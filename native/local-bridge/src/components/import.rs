@@ -1,9 +1,10 @@
-use super::store::{Key, Store, entrypoint_for, is_valid_segment, require_executable};
+use super::{store::{Key, Store, entrypoint_for, is_valid_segment, require_executable}, workspace::ToolWorkspace};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, Metadata},
     io::{self, BufReader, Read},
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::{ffi::OsStrExt, fs::{PermissionsExt, symlink}},
     path::{Component, Path, PathBuf},
 };
 
@@ -19,6 +20,12 @@ pub(super) struct ImportRequest {
     generation: String,
     launcher: Option<String>,
     active_package: Option<PathBuf>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct CaptureRequest {
+    source: PathBuf,
+    target: String,
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -117,6 +124,126 @@ fn equal_files(left: &Path, left_meta: &Metadata, right: &Path, right_meta: &Met
     Ok(true)
 }
 
+fn hash_file(path: &Path, hash: &mut Sha256) -> io::Result<()> {
+    let mut file = File::open(path)?;
+    let mut buffer = [0u8; 128 * 1024];
+    loop {
+        let count = file.read(&mut buffer)?;
+        if count == 0 { return Ok(()); }
+        hash.update(&buffer[..count]);
+    }
+}
+
+fn package_entries(root: &Path, dir: &Path, entries: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path == root.join(SOURCE_MARKER) { continue; }
+        if entry.file_type()?.is_dir() {
+            package_entries(root, &path, entries)?;
+        }
+        entries.push(path);
+    }
+    Ok(())
+}
+
+// Preserve the original local-Codex package identity, including path order,
+// entry types and executable bits. The marker is not part of its own digest.
+fn package_digest(root: &Path) -> io::Result<String> {
+    fn field(hash: &mut Sha256, value: &[u8]) {
+        hash.update(value);
+        hash.update([0]);
+    }
+    let mut entries = Vec::new();
+    package_entries(root, root, &mut entries)?;
+    entries.sort_by(|a, b| a.as_os_str().as_bytes().cmp(b.as_os_str().as_bytes()));
+    let mut hash = Sha256::new();
+    for path in entries {
+        let relative = path.strip_prefix(root).map_err(io::Error::other)?;
+        field(&mut hash, relative.as_os_str().as_bytes());
+        let metadata = path.symlink_metadata()?;
+        if metadata.file_type().is_symlink() {
+            field(&mut hash, b"link");
+            field(&mut hash, fs::read_link(&path)?.as_os_str().as_bytes());
+        } else if metadata.is_dir() {
+            field(&mut hash, b"directory");
+        } else if metadata.is_file() {
+            field(&mut hash, if metadata.permissions().mode() & 0o100 != 0 { b"executable" } else { b"file" });
+            field(&mut hash, metadata.len().to_string().as_bytes());
+            hash_file(&path, &mut hash)?;
+        } else {
+            return Err(invalid("Unsupported component entry"));
+        }
+    }
+    Ok(hex::encode(hash.finalize()))
+}
+
+fn codex_metadata_target(target: &str) -> &'static str {
+    if target.starts_with("linux-x64") || target.starts_with("android-x64") {
+        "x86_64-unknown-linux-musl"
+    } else {
+        "aarch64-unknown-linux-musl"
+    }
+}
+
+/// Capture executable content only. The repository lock and immutable release
+/// layout are shared with normal downloads; capture never changes selection.
+pub(super) fn capture_cli(store: &Store, tool: &str, request: CaptureRequest) -> io::Result<String> {
+    let source = request.source.canonicalize()?;
+    let work = ToolWorkspace::open_wait(store, tool)?;
+    let stage = work.create_stage_dir()?;
+    let package = stage.join("package");
+    let result = (|| {
+        let digest = if tool == "codex" {
+            super::sources::require_codex_package(&source, None, codex_metadata_target(&request.target))?;
+            copy_package(&source, &package, &source)?;
+            super::sources::require_codex_package(&package, None, codex_metadata_target(&request.target))?;
+            package_digest(&package)?
+        } else {
+            require_executable(&source)?;
+            fs::create_dir(&package)?;
+            let bin = package.join(tool);
+            fs::copy(&source, &bin)?;
+            fs::set_permissions(&bin, fs::Permissions::from_mode(0o700))?;
+            let mut hash = Sha256::new();
+            hash_file(&bin, &mut hash)?;
+            hex::encode(hash.finalize())
+        };
+        let version = if tool == "codex" { format!("local-{digest}") }
+            else { format!("local-{}", &digest[..10]) };
+        let key = Key { name: tool.into(), target: request.target, version: version.clone() };
+        let dest = store.release_dir(&key)?;
+        if dest.symlink_metadata().is_ok() {
+            let marker = fs::read_to_string(dest.join(SOURCE_MARKER))?;
+            if marker.trim() != digest { return Err(invalid("Local release identity differs")); }
+            let existing = if tool == "codex" {
+                super::sources::require_codex_package(&dest, None, codex_metadata_target(&key.target))?;
+                package_digest(&dest)?
+            } else {
+                let mut hash = Sha256::new();
+                let bin = dest.join(tool);
+                require_executable(&bin)?;
+                hash_file(&bin, &mut hash)?;
+                hex::encode(hash.finalize())
+            };
+            if existing != digest { return Err(invalid("Local release content differs")); }
+            return Ok(version);
+        }
+        let marker = package.join(SOURCE_MARKER);
+        match fs::remove_file(&marker) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        fs::write(&marker, format!("{digest}\n"))?;
+        fs::create_dir_all(dest.parent().ok_or_else(|| invalid("Missing component target"))?)?;
+        fs::rename(&package, dest)?;
+        Ok(version)
+    })();
+    let _ = fs::remove_dir_all(stage);
+    result
+}
+
 // Retain the environment's immutable version layout. Existing processes can
 // keep their pinned payload while the terminal alias atomically switches.
 pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> io::Result<bool> {
@@ -140,6 +267,14 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
         return Err(invalid("CLI release is missing its provenance marker"));
     }
     require_executable(&source.join(&request.entry))?;
+    if tool == "codex" && request.entry == "bin/codex" {
+        super::sources::require_codex_package(&source,
+            (!version.starts_with("local-")).then_some(version.as_str()),
+            codex_metadata_target(&key.target))?;
+        if version.starts_with("local-") && version.as_str() != format!("local-{}", package_digest(&source)?) {
+            return Err(invalid("Local Codex package identity differs"));
+        }
+    }
 
     let versions = request.home.join(CLI_HOME).join(tool).join(version);
     // Direct CLI entries can be resolved from the actual environment alias.
@@ -248,6 +383,53 @@ mod tests {
         assert!(import_cli(&store, "opencode", request("third", None)).is_err());
         assert_eq!(alias.canonicalize()?, second.join("opencode"));
         assert!(!versions.join("third").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn captured_release_is_reused_without_changing_selection() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let store = Store::new(temp.path().join("components"));
+        let source = temp.path().join("opencode");
+        fs::write(&source, b"native-cli")?;
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o700))?;
+        let capture = || CaptureRequest { source: source.clone(), target: "linux-arm64".into() };
+        let version = capture_cli(&store, "opencode", capture())?;
+        assert_eq!(capture_cli(&store, "opencode", capture())?, version);
+        assert!(store.active("opencode", "linux-arm64").is_err());
+        assert_eq!(fs::read(store.root.join("opencode/linux-arm64").join(&version).join("opencode"))?, b"native-cli");
+        Ok(())
+    }
+
+    #[test]
+    fn captured_codex_identity_covers_helpers_but_not_marker() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let store = Store::new(temp.path().join("components"));
+        let source = temp.path().join("codex");
+        for entry in ["bin/codex", "codex-path/rg", "codex-resources/bwrap"] {
+            let file = source.join(entry);
+            fs::create_dir_all(file.parent().unwrap())?;
+            fs::write(&file, entry)?;
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o700))?;
+        }
+        fs::write(source.join("codex-package.json"),
+            br#"{"version":"1.2.3","target":"aarch64-unknown-linux-musl","entrypoint":"bin/codex"}"#)?;
+        let capture = || CaptureRequest { source: source.clone(), target: "linux-arm64".into() };
+        let version = capture_cli(&store, "codex", capture())?;
+        fs::write(source.join(SOURCE_MARKER), "old-marker")?;
+        assert_eq!(capture_cli(&store, "codex", capture())?, version);
+        fs::write(source.join("codex-path/rg"), b"updated-helper")?;
+        assert_ne!(capture_cli(&store, "codex", capture())?, version);
+        let home = temp.path().join("home");
+        fs::create_dir(&home)?;
+        let request = || ImportRequest {
+            home: home.clone(), target: "linux-arm64".into(), version: version.clone(),
+            entry: "bin/codex".into(), generation: "first".into(), launcher: None, active_package: None,
+        };
+        let release = store.root.join("codex/linux-arm64").join(&version);
+        fs::write(release.join("codex-path/rg"), b"tampered")?;
+        assert!(import_cli(&store, "codex", request()).is_err());
+        assert!(!home.join(".local/bin/codex").exists());
         Ok(())
     }
 
