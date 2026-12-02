@@ -291,7 +291,8 @@ fn cli_version_order(a: &str, b: &str) -> std::cmp::Ordering {
 
 // Inventory and selection use the same package inspection. Do not advertise
 // incomplete standalone Codex bundles or omit the supported legacy static release.
-fn inspect_cli_release(directory: &Path, tool: &str, version: &str) -> Option<(PathBuf, super::extract::CliElf)> {
+pub(super) fn inspect_cli_release(directory: &Path, tool: &str, version: &str) -> Option<(PathBuf, super::extract::CliElf)> {
+    checked_marker(directory).ok()?;
     let mut entry = entrypoint_for(tool);
     let legacy_codex = tool == "codex" && !directory.join(&entry).exists();
     if legacy_codex { entry = PathBuf::from("codex"); }
@@ -304,6 +305,19 @@ fn inspect_cli_release(directory: &Path, tool: &str, version: &str) -> Option<(P
             (!version.starts_with("local-")).then_some(version), elf.codex_target()).ok()?;
     }
     Some((entry, elf))
+}
+
+fn release_entry(directory: &Path, tool: &str, version: &str) -> io::Result<PathBuf> {
+    if is_cli_tool(tool) {
+        let canonical = directory.canonicalize()?;
+        let (entry, _) = inspect_cli_release(&canonical, tool, version)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Incomplete CLI release"))?;
+        return Ok(directory.join(entry));
+    }
+    checked_marker(directory)?;
+    let entry = directory.join(entrypoint_for(tool));
+    require_component(tool, &entry)?;
+    Ok(entry)
 }
 
 impl Store {
@@ -333,7 +347,7 @@ impl Store {
             let inspect = |version: &str| -> Option<CliRelease> {
                 if !is_valid_segment(version) { return None; }
                 let directory = target_dir.join(version);
-                if !fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) || checked_marker(&directory).is_err() { return None; }
+                if !fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) { return None; }
                 let (entry, elf) = inspect_cli_release(&directory, tool, version)?;
                 if !elf.compatible(&query.abi, &query.libc, query.allow_glibc_loader) { return None; }
                 Some(CliRelease { directory, entry, version: version.to_owned(), requires_glibc: elf.libc() == Some("glibc") })
@@ -432,17 +446,12 @@ impl Store {
             target: target.to_owned(),
             version,
         };
-        let path = self.path(&key)?;
-        require_component(name, &path)?;
-        checked_marker(&self.release_dir(&key)?)?;
-        Ok(path)
+        release_entry(&self.release_dir(&key)?, name, &key.version)
     }
 
     pub fn activate(&self, key: &Key) -> io::Result<()> {
-        let path = self.path(key)?;
-        require_component(&key.name, &path)?;
         let release = self.release_dir(key)?;
-        checked_marker(&release)?;
+        release_entry(&release, &key.name, &key.version)?;
         let parent = release
             .parent()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid store path"))?;
@@ -495,7 +504,7 @@ impl Store {
     }
 
     pub fn publish(&self, key: &Key, stage: &Path) -> io::Result<()> {
-        let path = self.path(key)?;
+        let dest = self.release_dir(key)?;
         let stage_parent = stage.parent();
         let stage_name = stage.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if stage_parent != Some(self.root.as_path()) || !stage_name.starts_with(".stage-") {
@@ -505,15 +514,13 @@ impl Store {
             ));
         }
         checked_dir(stage)?;
-        require_component(&key.name, &stage.join(entrypoint_for(&key.name)))?;
-        checked_marker(stage)?;
-        let dest = self.release_dir(key)?;
+        release_entry(stage, &key.name, &key.version)?;
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)?;
             let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
         }
         if let Err(err) = fs::rename(stage, &dest) {
-            if require_component(&key.name, &path).is_err() {
+            if release_entry(&dest, &key.name, &key.version).is_err() {
                 return Err(err);
             }
         }
@@ -636,12 +643,7 @@ impl Store {
         if !meta.file_type().is_dir() {
             return false;
         }
-        if checked_marker(&release).is_err() { return false; }
-        if is_cli_tool(tool) {
-            let Ok(directory) = release.canonicalize() else { return false; };
-            return inspect_cli_release(&directory, tool, version).is_some();
-        }
-        require_component(tool, &release.join(entrypoint_for(tool))).is_ok()
+        release_entry(&release, tool, version).is_ok()
     }
 
     fn cache_bytes_for(&self, tool: &str) -> u64 {
@@ -738,5 +740,10 @@ mod cli_inventory_tests {
         let release = store.resolve_cli_release("codex", &query).unwrap().unwrap();
         assert_eq!(release.version, "1.0.0");
         assert_eq!(release.entry, PathBuf::from("codex"));
+        assert!(store.active("codex", TOOL_TARGET).is_err());
+        let key = |version: &str| Key { name: "codex".into(), target: TOOL_TARGET.into(), version: version.into() };
+        assert!(store.activate(&key("2.0.0")).is_err());
+        store.activate(&key("1.0.0")).unwrap();
+        assert_eq!(store.active("codex", TOOL_TARGET).unwrap(), target.join("1.0.0/codex"));
     }
 }
