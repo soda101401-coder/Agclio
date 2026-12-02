@@ -140,6 +140,18 @@ object AppMotion {
             label = "disclosure_rotation"
         )
 
+    /** Normalized linear cycle, owned by the visible consumer. Read State in draw/layout. */
+    @Composable
+    fun repeatingPhase(active: Boolean, durationMs: Int, label: String): androidx.compose.runtime.State<Float>? {
+        if (!active || LocalReducedMotion.current) return null
+        return rememberInfiniteTransition(label = label).animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(durationMs, easing = LinearEasing)),
+            label = "${label}_phase"
+        )
+    }
+
     /** Status dots share a single breathing rhythm; semantic opacity remains caller-owned. */
     @Composable
     fun statusPulseAlpha(active: Boolean, minimumAlpha: Float = 0.4f): Float {

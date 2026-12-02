@@ -302,7 +302,7 @@ fun TurnStatusPill(
     var activeMorph by remember { mutableStateOf<ArcToCheckMorph?>(null) }
     val morphElapsed = remember { Animatable(0f) }
 
-    LaunchedEffect(snapshot.phase, animationsOn) {
+    LaunchedEffect(snapshot.phase, isWorking, animationsOn) {
         if (isWorking && animationsOn) {
             activeMorph = null
             morphElapsed.snapTo(0f)
@@ -356,17 +356,17 @@ fun TurnStatusPill(
                 isFailed -> Box(modifier = Modifier.size(6.dp).background(contentColors.error, CircleShape))
                 isTerminalOther -> Box(modifier = Modifier.size(6.dp).background(mutedText, CircleShape))
                 else -> {
-                    val morphMs = morphElapsed.value.toDouble()
-                    val popScale = if (isDone && animationsOn) ArcToCheckMorph.scale(morphMs) else 1f
                     Canvas(
                         modifier = Modifier
                             .size(15.dp)
                             .graphicsLayer {
-                                scaleX = popScale
-                                scaleY = popScale
+                                val scale = if (isDone && animationsOn) ArcToCheckMorph.scale(morphElapsed.value.toDouble()) else 1f
+                                scaleX = scale
+                                scaleY = scale
                             }
                     ) {
                         if (isDone) {
+                            val morphMs = morphElapsed.value.toDouble()
                             val morph = activeMorph
                             if (morph != null && animationsOn) {
                                 val c = lerp(

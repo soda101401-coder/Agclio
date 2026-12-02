@@ -17,7 +17,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -102,70 +102,70 @@ fun Modifier.composerActiveBorderGlow(
         val baseHaloAlpha = if (isDark) 130f else 88f
         val baseBorderAlpha = if (isDark) 235f else 210f
 
-        Modifier.drawWithContent {
+        Modifier.drawWithCache {
             val w = size.width
             val h = size.height
-            if (w <= 0f || h <= 0f) {
-                drawContent()
-                return@drawWithContent
-            }
-
             val cx = w * 0.5f
             val cy = h * 0.5f
-            val angle = angleState?.value ?: 35f
-            val breath = breathState?.value ?: 0.9f
             val strokePx = borderWidth.toPx()
             val inset = strokePx * 0.5f
             val radiusPx = (cornerRadius.toPx() - inset)
                 .coerceIn(0f, ((minOf(w, h) - strokePx) * 0.5f).coerceAtLeast(0f))
-            // The parent has only 2dp of bottom clearance. Keep the entire feather
-            // inside that space instead of clipping a large blurred layer at a hard edge.
+            // Keep the feather inside the available clearance.
             val haloSpreadPx = 1.8.dp.toPx()
-
+            // Cache by draw size/configuration, not by the animation frame.
             val shader = SweepGradient(cx, cy, argbStops, null)
-            matrix.reset()
-            matrix.setRotate(angle, cx, cy)
-            shader.setLocalMatrix(matrix)
+            onDrawWithContent {
+                if (w <= 0f || h <= 0f) {
+                    drawContent()
+                    return@onDrawWithContent
+                }
+                val angle = angleState?.value ?: 35f
+                val breath = breathState?.value ?: 0.9f
+                matrix.reset()
+                matrix.setRotate(angle, cx, cy)
+                shader.setLocalMatrix(matrix)
 
-            // 1. Feathered halo, drawn on the exact same rounded outline as the rim.
-            // No BlurMaskFilter: antialiased strokes retain smooth edges on GPU canvases.
-            haloPaint.shader = shader
-            drawIntoCanvas { canvas ->
-                val nativeCanvas = canvas.nativeCanvas
-                haloWeights.forEachIndexed { index, weight ->
-                    val spread = haloSpreadPx * (haloWeights.size - index) / haloWeights.size
-                    haloPaint.strokeWidth = strokePx + 2f * spread
-                    haloPaint.alpha = (baseHaloAlpha * breath * weight).toInt().coerceIn(0, 255)
-                    nativeCanvas.drawRoundRect(
+                // 1. Feathered halo, drawn on the exact same rounded outline as the rim.
+                // No BlurMaskFilter: antialiased strokes retain smooth edges on GPU canvases.
+                haloPaint.shader = shader
+                drawIntoCanvas { canvas ->
+                    val nativeCanvas = canvas.nativeCanvas
+                    haloWeights.forEachIndexed { index, weight ->
+                        val spread = haloSpreadPx * (haloWeights.size - index) / haloWeights.size
+                        haloPaint.strokeWidth = strokePx + 2f * spread
+                        haloPaint.alpha = (baseHaloAlpha * breath * weight).toInt().coerceIn(0, 255)
+                        nativeCanvas.drawRoundRect(
+                            inset,
+                            inset,
+                            w - inset,
+                            h - inset,
+                            radiusPx,
+                            radiusPx,
+                            haloPaint
+                        )
+                    }
+                }
+
+                // 2. Composer card content
+                drawContent()
+
+                // 3. Crisp luminous travelling rim on the stationary perimeter
+                borderPaint.shader = shader
+                borderPaint.strokeWidth = strokePx
+                borderPaint.alpha = (baseBorderAlpha * (0.88f + 0.12f * breath)).toInt().coerceIn(0, 255)
+
+                drawIntoCanvas { canvas ->
+                    canvas.nativeCanvas.drawRoundRect(
                         inset,
                         inset,
                         w - inset,
                         h - inset,
                         radiusPx,
                         radiusPx,
-                        haloPaint
+                        borderPaint
                     )
                 }
-            }
-
-            // 2. Composer card content
-            drawContent()
-
-            // 3. Crisp luminous travelling rim on the stationary perimeter
-            borderPaint.shader = shader
-            borderPaint.strokeWidth = strokePx
-            borderPaint.alpha = (baseBorderAlpha * (0.88f + 0.12f * breath)).toInt().coerceIn(0, 255)
-
-            drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.drawRoundRect(
-                    inset,
-                    inset,
-                    w - inset,
-                    h - inset,
-                    radiusPx,
-                    radiusPx,
-                    borderPaint
-                )
             }
         }
     }

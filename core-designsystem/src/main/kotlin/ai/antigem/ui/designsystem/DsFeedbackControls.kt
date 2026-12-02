@@ -257,12 +257,7 @@ fun DsActivityIndicator(
         ready = true
     }
     val reduced = AntiGemDesign.reducedMotion
-    val phase = if (reduced || !ready) null else {
-        val transition = rememberInfiniteTransition(label = "ds_activity_ring")
-        transition.animateFloat(0f, 1f, infiniteRepeatable(
-            animation = tween(AppMotion.Durations.ACTIVITY_RING_CYCLE, easing = LinearEasing)),
-            label = "ds_activity_ring_phase")
-    }
+    val phase = AppMotion.repeatingPhase(ready, AppMotion.Durations.ACTIVITY_RING_CYCLE, "ds_activity_ring")
     Canvas(modifier.size(diameter).semantics {
         progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
     }) {
@@ -294,12 +289,7 @@ fun DsIndeterminateTrack(
     trackHeight: Dp = 3.dp
 ) {
     val trackColor = dsSoftSelectedFill()
-    val phase = if (AntiGemDesign.reducedMotion) null else {
-        val transition = rememberInfiniteTransition(label = "ds_indeterminate_track")
-        transition.animateFloat(0f, 1f, infiniteRepeatable(
-            animation = tween(AppMotion.Durations.INDETERMINATE_TRACK_CYCLE, easing = LinearEasing)),
-            label = "ds_track_phase")
-    }
+    val phase = AppMotion.repeatingPhase(true, AppMotion.Durations.INDETERMINATE_TRACK_CYCLE, "ds_indeterminate_track")
     Canvas(modifier.fillMaxWidth().height(trackHeight).semantics {
         progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
     }) {

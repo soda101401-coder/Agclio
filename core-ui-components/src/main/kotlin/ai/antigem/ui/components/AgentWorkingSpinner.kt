@@ -6,12 +6,6 @@ import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.chatContentColors
-import ai.antigem.theme.LocalReducedMotion
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -43,15 +37,7 @@ internal fun AgentWorkingGlyph(
     runPhase: AgentRunPhase? = null
 ) {
     val color = if (active || runPhase != null) chatContentColors().runIndicator(runPhase, agentThinkingForeground()) else agentThinkingForeground()
-    val animate = active && !LocalReducedMotion.current
-    val progress = if (animate) {
-        rememberInfiniteTransition(label = "agent_star").animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(AppMotion.Durations.ACTIVITY_RING_CYCLE, easing = LinearEasing)),
-            label = "agent_star_phase"
-        )
-    } else null
+    val progress = AppMotion.repeatingPhase(active, AppMotion.Durations.ACTIVITY_RING_CYCLE, "agent_star")
     val path = remember { Path() }
     Canvas(modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) {
         val phase = progress?.value ?: 0f
