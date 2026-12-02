@@ -131,11 +131,6 @@ internal fun CommandsSettingsScreen(
     cardBg: Color,
     cardBorder: BorderStroke
 ) {
-    val commandAutoExecutionPolicy by authPrefs.commandAutoExecutionPolicy.collectAsState(
-        initial = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
-    )
-    val commandSandboxEnabled by authPrefs.commandSandboxEnabled.collectAsState(initial = false)
-    val requireApprovalForFileEdits by authPrefs.requireApprovalForFileEdits.collectAsState(initial = false)
     val defaultApprovalScope by authPrefs.defaultApprovalScope.collectAsState(initial = "PERMISSION_SCOPE_ONCE")
 
     val globalSecuritySettings by securityManager.globalSecuritySettings.collectAsState()
@@ -145,9 +140,6 @@ internal fun CommandsSettingsScreen(
     val isProjectsLoading by securityManager.isProjectsLoading.collectAsState()
 
     CommandsSubScreen(
-        commandAutoExecutionPolicy = commandAutoExecutionPolicy,
-        commandSandboxEnabled = commandSandboxEnabled,
-        requireApprovalForFileEdits = requireApprovalForFileEdits,
         defaultApprovalScope = defaultApprovalScope,
         globalSecuritySettings = globalSecuritySettings,
         globalSettingsError = globalSettingsError,
@@ -164,11 +156,6 @@ internal fun CommandsSettingsScreen(
         onSetProjectInheritGlobal = { securityManager.setProjectInheritGlobal(it) },
         onSetProjectPreset = { proj, presetId -> securityManager.applySecurityPreset(proj, presetId) },
         onRefreshSecurityAndProjects = { securityManager.loadSecurityAndProjectSettings() },
-        onSetCommandAutoExecutionPolicy = { securityManager.setCommandAutoExecutionPolicy(it) },
-        onSetCommandSandboxEnabled = { securityManager.setCommandSandboxEnabled(it) },
-        onSetRequireApprovalForFileEdits = { enabled ->
-            settingsWriteScope.launch { authPrefs.setRequireApprovalForFileEdits(enabled) }
-        },
         onSetDefaultApprovalScope = { scope ->
             settingsWriteScope.launch { authPrefs.setDefaultApprovalScope(scope) }
         },
@@ -325,9 +312,6 @@ internal fun DataProtectionSubScreen(
 
 @Composable
 private fun CommandsSubScreen(
-    commandAutoExecutionPolicy: String,
-    commandSandboxEnabled: Boolean,
-    requireApprovalForFileEdits: Boolean,
     defaultApprovalScope: String,
     globalSecuritySettings: ai.antigem.data.remote.AgyHubClient.GlobalUserSettings?,
     globalSettingsError: String? = null,
@@ -344,9 +328,6 @@ private fun CommandsSubScreen(
     onSetProjectInheritGlobal: (ai.antigem.data.remote.AgyHubClient.ProjectItem) -> Unit,
     onSetProjectPreset: (ai.antigem.data.remote.AgyHubClient.ProjectItem, presetId: String) -> Unit,
     onRefreshSecurityAndProjects: () -> Unit,
-    onSetCommandAutoExecutionPolicy: (String) -> Unit,
-    onSetCommandSandboxEnabled: (Boolean) -> Unit,
-    onSetRequireApprovalForFileEdits: (Boolean) -> Unit,
     onSetDefaultApprovalScope: (String) -> Unit,
     onAddPermissionRule: (action: String, pattern: String, decision: String) -> Unit,
     onRemovePermissionRule: (rawRule: String) -> Unit,
@@ -437,9 +418,9 @@ private fun CommandsSubScreen(
     }
 
     val activeAutoExec = globalSecuritySettings.autoExecutionPolicy
-    val activeFileAccess = globalSecuritySettings?.nonWorkspaceFileAccessPolicy ?: "AGENT_SETTING_POLICY_ASK"
-    val activeArtifactReview = globalSecuritySettings?.artifactReviewMode ?: "ARTIFACT_REVIEW_MODE_ALWAYS"
-    val activeSandbox = globalSecuritySettings?.enableTerminalSandbox ?: commandSandboxEnabled
+    val activeFileAccess = globalSecuritySettings.nonWorkspaceFileAccessPolicy
+    val activeArtifactReview = globalSecuritySettings.artifactReviewMode
+    val activeSandbox = globalSecuritySettings.enableTerminalSandbox
 
     val isDefaultMode = activeAutoExec.contains("OFF", ignoreCase = true) && activeFileAccess.contains("ASK", ignoreCase = true)
     val isMachineMode = activeAutoExec.contains("OFF", ignoreCase = true) && activeFileAccess.contains("ALLOW", ignoreCase = true)
@@ -759,32 +740,7 @@ private fun CommandsSubScreen(
                     )
                 }
 
-                DsHairlineDivider()
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            text = stringResource(R.string.settings_dialog_review_file_edits_writes),
-                            style = AntiGemDesign.typography.rowTitle,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(R.string.settings_dialog_prompt_for_confirmation_before_assistant_applies_file),
-                            style = AntiGemDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 15.sp
-                        )
-                    }
-                    DsSwitch(
-                        checked = requireApprovalForFileEdits,
-                        onCheckedChange = onSetRequireApprovalForFileEdits
-                    )
-                }
             }
         }
 
