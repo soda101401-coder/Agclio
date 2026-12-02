@@ -2,7 +2,7 @@ name: Shared component checks
 
 on:
   push:
-    branches: [feature/cli-components, feature/unified-runtime-core, staging/go-free-apk-packaging, main]
+    branches: [feature/cli-components, feature/unified-runtime-core, main]
     paths:
       - 'rust-toolchain.toml'
       - 'scripts/build-rust-android.sh'

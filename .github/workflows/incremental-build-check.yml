@@ -17,30 +17,22 @@ on:
       - '.github/workflows/incremental-build-check.yml'
       - 'gradle.properties'
       - 'settings.gradle.kts'
+      - 'rust-toolchain.toml'
+      - 'gradle/wrapper/**'
       - '**/build.gradle.kts'
       - 'gradle/libs.versions.toml'
       - 'scripts/build-rust-android.sh'
       - 'scripts/build_all_apks.sh'
-      - 'core-runtime/src/**'
-      - 'core-terminal-view/src/**'
-      - 'core-bridge/src/**'
-      - 'core-prefs/src/**'
-      - 'agent-providers/src/**'
-      - 'agent-paseo/src/**'
+      - '**/src/**'
       - 'native/**'
-      - 'core-ui-components/src/**'
-      - 'core-designsystem/src/**'
-      - 'core-ui-theme/src/**'
-      - 'core-navigation/src/**'
-      - 'feature-chat/src/**'
-      - 'feature-settings/src/**'
 
 permissions:
   contents: read
 
 concurrency:
   group: agclio-incremental-build-check-${{ inputs.runtime_only && 'runtime' || inputs.chat_previews && github.sha || 'push' }}
-  cancel-in-progress: true
+  # Let the running revision finish; retain only the newest pending revision.
+  cancel-in-progress: false
 
 jobs:
   kotlin-check:
@@ -148,12 +140,12 @@ jobs:
           cargo check --locked --workspace --manifest-path native/Cargo.toml --jobs 4
           cargo test --locked --workspace --manifest-path native/Cargo.toml --jobs 4
       - name: Run native process and bridge smoke tests
-        if: ${{ inputs.runtime_only }}
         run: |
           set -euo pipefail
           cargo build --locked --workspace --manifest-path native/Cargo.toml --jobs 4
-          python3 native/runtime-core/smoke.py native/target/debug/agclio-runtime-core
-          python3 native/local-bridge/smoke.py native/target/debug/agclio-local-bridge native/target/debug/agclio-runtime-core
+          target=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path native/Cargo.toml | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
+          python3 native/runtime-core/smoke.py "$target/debug/agclio-runtime-core"
+          python3 native/local-bridge/smoke.py "$target/debug/agclio-local-bridge" "$target/debug/agclio-runtime-core"
       - name: Save Rust cache
         if: ${{ steps.rust-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4

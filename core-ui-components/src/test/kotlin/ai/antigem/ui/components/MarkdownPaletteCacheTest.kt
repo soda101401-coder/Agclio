@@ -20,7 +20,7 @@ class MarkdownPaletteCacheTest {
 
     @Test
     fun switchingPresetsUpdatesInlineCodeAndLinkColors() {
-        val sample = "Check `build.gradle.kts` and [docs](https://example.com)"
+        val sample = "Run `echo hi`, check `build.gradle.kts` and [docs](https://example.com)"
 
         ChatPaletteSettings.select(ChatPalettePreset.CLASSIC)
         val classic = MarkdownTextCache.getOrCompute(sample, isDark = false)
@@ -31,15 +31,25 @@ class MarkdownPaletteCacheTest {
         ChatPaletteSettings.select(ChatPalettePreset.VIVID)
         val vivid = MarkdownTextCache.getOrCompute(sample, isDark = false)
 
-        val classicColors = classic.annotatedString.spanStyles.map { it.item.color }.toSet()
-        val spectrumColors = spectrum.annotatedString.spanStyles.map { it.item.color }.toSet()
-        val vividColors = vivid.annotatedString.spanStyles.map { it.item.color }.toSet()
-
-        assert(ChatContentColors.forTheme(false, ChatPalettePreset.CLASSIC).inlineCode in classicColors)
-        assert(ChatContentColors.forTheme(false, ChatPalettePreset.SPECTRUM).inlineCode in spectrumColors)
-        assert(ChatContentColors.forTheme(false, ChatPalettePreset.VIVID).inlineCode in vividColors)
-        assertNotEquals(classicColors, spectrumColors)
-        assertNotEquals(spectrumColors, vividColors)
+        fun checkRoles(result: FormattedInlineResult, preset: ChatPalettePreset) {
+            val rendered = result.annotatedString
+            val palette = ChatContentColors.forTheme(false, preset)
+            fun colorOf(token: String): Color {
+                val start = rendered.text.indexOf(token)
+                check(start >= 0) { "Missing rendered token: $token" }
+                return rendered.spanStyles.last {
+                    it.start <= start && it.end >= start + token.length && it.item.color != Color.Unspecified
+                }.item.color
+            }
+            assertEquals(palette.inlineCode, colorOf("echo hi"))
+            assertEquals(palette.link, colorOf("build.gradle.kts"))
+            assertEquals(palette.link, colorOf("docs"))
+        }
+        checkRoles(classic, ChatPalettePreset.CLASSIC)
+        checkRoles(spectrum, ChatPalettePreset.SPECTRUM)
+        checkRoles(vivid, ChatPalettePreset.VIVID)
+        assertNotEquals(classic.annotatedString.spanStyles, spectrum.annotatedString.spanStyles)
+        assertNotEquals(spectrum.annotatedString.spanStyles, vivid.annotatedString.spanStyles)
     }
 
     @Test
