@@ -69,6 +69,8 @@ struct Session {
     // them as pending or permitting a second answer.
     answered: VecDeque<(Value, String)>,
     subscribed: BTreeSet<String>,
+    // Keep the native completion across UI reconnects and normal event-buffer eviction.
+    login_completion: Option<Value>,
 }
 
 impl Session {
@@ -556,6 +558,8 @@ impl Codex {
             if let Some(key) = session.resolve_request(id) {
                 frame["key"] = json!(key);
             }
+        } else if method == "account/login/completed" {
+            session.login_completion = Some(value["params"].clone());
         } else if method == "thread/started" {
             if let Some(id) = thread_id(&value["params"]) {
                 session.subscribed.insert(id.to_owned());
@@ -580,6 +584,7 @@ impl Codex {
             "running": state.running, "generation": self.generation, "next_seq": state.next_seq,
             "buffer_start": state.buffer_start(),
             "pending": state.pending_snapshot(),
+            "login_completion": state.login_completion,
         }})
         .to_string()
         .into()
