@@ -197,7 +197,9 @@ internal fun ChatComposerArea(
             }
         }.distinctUntilChanged()
     }
-    val acpComposer by acpComposerFlow.collectAsStateWithLifecycle(initialValue = null)
+    val acpComposer = key(currentConv?.id) {
+        acpComposerFlow.collectAsStateWithLifecycle(initialValue = null).value
+    }
     val acpQuestion = acpComposer?.first
     val isSiwc = currentConv?.siwcAccountId != null
     val hasBackendControls = isSiwc || activeControls != null || currentConv?.acpProvider != null
@@ -955,9 +957,14 @@ internal fun ChatComposerArea(
                         }
                         isPaseoChat -> {
                             val provider = paseoProviders.firstOrNull { it.id == (currentConv?.paseoProvider ?: paseoSelection.provider) }
-                            val sessionControls by viewModel.paseoBackend.sessionControls.collectAsState()
                             val draft = currentConv?.id?.startsWith("paseo-draft:") == true
-                            val native = sessionControls[currentConv?.id]
+                            val native = key(currentConv?.id) {
+                                val id = currentConv?.id
+                                val focused = remember(viewModel, id) {
+                                    viewModel.paseoBackend.sessionControls.map { it[id] }.distinctUntilChanged()
+                                }
+                                focused.collectAsStateWithLifecycle(initialValue = null).value
+                            }
                             val modelId = if (draft) selectedModelId.ifBlank { paseoSelection.model.orEmpty() } else native?.model.orEmpty()
                             val model = provider?.models?.firstOrNull { it.id == modelId }
                             val thinkingId = if (draft) paseoSelection.thinkingOptionId.takeIf {
