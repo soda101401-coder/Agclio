@@ -226,23 +226,34 @@ async fn serve(host: Host, mut socket: WebSocket) {
 async fn account_rpc<W, R>(input: &mut W, output: &mut tokio::io::Lines<R>, id: u64,
     method: &str, params: Value) -> io::Result<Value>
 where W: tokio::io::AsyncWrite + Unpin, R: tokio::io::AsyncBufRead + Unpin {
-    let mut message = serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
+    let mut message = serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
+        .map_err(io::Error::other)?;
     message.push(b'\n');
     input.write_all(&message).await?;
     input.flush().await?;
     while let Some(line) = output.next_line().await? {
-        let value: Value = serde_json::from_str(&line)?;
+        let value: Value = serde_json::from_str(&line).map_err(io::Error::other)?;
         if value.get("method").is_some() {
             if let Some(request_id) = value.get("id") {
-                let mut response = serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": request_id,
-                    "error": {"code": -32601, "message": "Unsupported account-only client request"}}))?;
+                let reply = if value["method"] == "session/request_permission" {
+                    json!({"jsonrpc": "2.0", "id": request_id, "result": {"outcome": {"outcome": "cancelled"}}})
+                } else {
+                    json!({"jsonrpc": "2.0", "id": request_id,
+                        "error": {"code": -32601, "message": "Unsupported account-only client request"}})
+                };
+                let mut response = serde_json::to_vec(&reply).map_err(io::Error::other)?;
                 response.push(b'\n');
                 input.write_all(&response).await?;
                 input.flush().await?;
             }
             continue;
         }
-        if value["id"] == id { return Ok(value); }
+        if value["id"] == id {
+            if value.get("result").is_none() && value.get("error").is_none() {
+                return Err(io::Error::other("ACP CLI did not return an RPC result"));
+            }
+            return Ok(value);
+        }
     }
     Err(io::Error::other("ACP CLI closed before returning the account result"))
 }
@@ -251,7 +262,7 @@ async fn native_account<W, R>(action: AccountAction, input: &mut W, output: R) -
 where W: tokio::io::AsyncWrite + Unpin, R: tokio::io::AsyncBufRead + Unpin {
     let mut output = output.lines();
     let init = timeout(Duration::from_secs(30), account_rpc(input, &mut output, 1,
-        "initialize", json!({"protocolVersion": 1, "clientCapabilities": {}}))).await??;
+        "initialize", json!({"protocolVersion": 1, "clientCapabilities": {}}))).await.map_err(io::Error::other)??;
     if let Some(error) = init.get("error") { return Ok(json!({"nativeError": error})); }
     let initialization = &init["result"];
     if initialization["protocolVersion"] != 1 {
@@ -272,7 +283,7 @@ where W: tokio::io::AsyncWrite + Unpin, R: tokio::io::AsyncBufRead + Unpin {
         }
         AccountAction::Logout => {
             if !auth["logout"].is_object() { return Err(io::Error::other("ACP agent does not advertise logout")); }
-            let reply = timeout(Duration::from_secs(30), account_rpc(input, &mut output, 2, "logout", json!({}))).await??;
+            let reply = timeout(Duration::from_secs(30), account_rpc(input, &mut output, 2, "logout", json!({}))).await.map_err(io::Error::other)??;
             if let Some(error) = reply.get("error") { return Ok(json!({"nativeError": error})); }
             status_id = 3;
         }
