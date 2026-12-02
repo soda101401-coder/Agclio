@@ -66,7 +66,10 @@ data class AppComponentSizes(
     val settingsRowMinHeight: Dp = 58.dp,
     val topBarCircleButton: Dp = 44.dp,
     val primaryPillHeight: Dp = 40.dp,
-    val composerActionButton: Dp = 36.dp
+    val composerActionButton: Dp = 36.dp,
+    val agentExecutionCompactRow: Dp = 30.dp,
+    val agentExecutionRow: Dp = 36.dp,
+    val agentExecutionIcon: Dp = 16.dp
 )
 
 @Immutable

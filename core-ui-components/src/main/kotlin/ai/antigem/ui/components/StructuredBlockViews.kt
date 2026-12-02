@@ -83,19 +83,6 @@ private fun formatCategoryCounts(counts: List<OperationSummaryCount>): String = 
         "$prefix ${op.count}"
     }
 
-private fun executionStateLabel(state: ExecutionState): String = when (state) {
-    ExecutionState.QUEUED -> "排队中"
-    ExecutionState.RUNNING -> "运行中"
-    ExecutionState.WAITING_APPROVAL -> "待审批"
-    ExecutionState.WAITING_INPUT -> "待回复"
-    ExecutionState.SUCCESS -> "已完成"
-    ExecutionState.FAILED -> "失败"
-    ExecutionState.REJECTED -> "已拒绝"
-    ExecutionState.TERMINATED -> "已终止"
-    ExecutionState.CANCELED -> "已取消"
-    ExecutionState.UNKNOWN -> "未知"
-}
-
 @Composable
 private fun executionStateColor(state: ExecutionState): Color =
     chatContentColors().executionActionColor(state, agentThinkingForeground(state == ExecutionState.RUNNING), agentThinkingForeground())
@@ -105,16 +92,10 @@ private fun ExecutionStateGlyph(state: ExecutionState) {
     if (state == ExecutionState.RUNNING) {
         AgentWorkingGlyph()
     } else {
-        val icon = when (state) {
-            ExecutionState.SUCCESS -> DsRoundedIcons.Check
-            ExecutionState.FAILED -> DsRoundedIcons.Warning
-            ExecutionState.REJECTED, ExecutionState.CANCELED -> DsRoundedIcons.Close
-            ExecutionState.TERMINATED -> DsRoundedIcons.Stop
-            else -> DsRoundedIcons.Clock
-        }
+        val icon = executionStateIcon(state) ?: DsRoundedIcons.Clock
         Icon(icon, contentDescription = executionStateLabel(state),
             tint = chatContentColors().executionResultColor(state, chatContentColors().activity, agentThinkingForeground()),
-            modifier = Modifier.size(16.dp))
+            modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
     }
 }
 
@@ -144,7 +125,7 @@ fun PlanProgressCard(
         headerContentColor = attention?.let { executionStateColor(it) } ?: agentThinkingForeground(active),
         leading = {
             if (active) AgentWorkingGlyph()
-            else Icon(DsRoundedIcons.List, null, tint = agentThinkingForeground(), modifier = Modifier.size(16.dp))
+            else Icon(DsRoundedIcons.List, null, tint = agentThinkingForeground(), modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
         }
     ) {
         if (total > 0) {
@@ -236,7 +217,7 @@ fun FileDiffCard(
         expanded = expanded, onToggle = { expanded = !expanded },
         modifier = modifier, summary = diffStatSummary, compact = true,
         headerContentColor = chatContentColors().editing,
-        leading = { Icon(DsRoundedIcons.Diff, null, tint = chatContentColors().editing, modifier = Modifier.size(16.dp)) }
+        leading = { Icon(DsRoundedIcons.Diff, null, tint = chatContentColors().editing, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) }
     ) {
         block.entries.forEach { entry ->
             FileDiffEntrySection(entry = entry, eventId = block.id, links = links)
@@ -502,7 +483,7 @@ private fun ExecutionNoticeRow(
     Row(modifier = modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xxs),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
         if (state == ExecutionState.RUNNING) AgentWorkingGlyph()
-        else Icon(icon, null, tint = color, modifier = Modifier.size(16.dp))
+        else Icon(icon, null, tint = color, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
         Text(label, style = AntiGemDesign.typography.rowSubtitle, color = color)
     }
 }
@@ -514,7 +495,7 @@ fun BackgroundTaskStatusCard(count: Int, onOpen: (() -> Unit)?, modifier: Modifi
         Row(
             modifier = Modifier.fillMaxWidth()
                 .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
-                .heightIn(min = if (onOpen != null) AntiGemDesign.sizes.touchTarget else 30.dp)
+                .heightIn(min = if (onOpen != null) AntiGemDesign.sizes.touchTarget else AntiGemDesign.sizes.agentExecutionCompactRow)
                 .padding(horizontal = AntiGemDesign.spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
@@ -523,7 +504,7 @@ fun BackgroundTaskStatusCard(count: Int, onOpen: (() -> Unit)?, modifier: Modifi
             Text("后台任务 · $count", style = AntiGemDesign.typography.rowSubtitle,
                 color = chatContentColors().collaboration, modifier = Modifier.weight(1f))
             if (onOpen != null) Icon(DsRoundedIcons.Right, null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
         }
     }
 }
@@ -554,7 +535,7 @@ fun RawEventFallbackCard(
                     )
                 },
                 compact = true,
-                minHeight = 30.dp
+                minHeight = AntiGemDesign.sizes.agentExecutionCompactRow
             )
 
             DsExpandableContent(expanded = expanded) {

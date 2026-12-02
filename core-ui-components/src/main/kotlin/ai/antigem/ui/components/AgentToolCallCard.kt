@@ -217,19 +217,11 @@ fun AgentToolCallCard(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
                     .clickable { ToolCallExpansionCache.setExpanded(toolCall, !isExpanded) }
-                    .heightIn(min = if (highlighted) AntiGemDesign.sizes.touchTarget else 30.dp)
+                    .heightIn(min = if (highlighted) AntiGemDesign.sizes.touchTarget else AntiGemDesign.sizes.agentExecutionCompactRow)
                     .padding(horizontal = AntiGemDesign.spacing.sm, vertical = if (attention) AntiGemDesign.spacing.xxs else 0.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val statusIcon = when {
-                    isPendingApproval || isWaitingInput || isQueued || isRunning -> DsRoundedIcons.Clock
-                    isCanceled -> DsRoundedIcons.Close
-                    isTerminated -> DsRoundedIcons.Stop
-                    isRejected -> DsRoundedIcons.Close
-                    isFailed -> DsRoundedIcons.Warning
-                    isSuccess -> DsRoundedIcons.Check
-                    else -> null
-                }
+                val statusIcon = executionStateIcon(visualState)
                 Box(Modifier.size(AntiGemDesign.iconSizes.sm), contentAlignment = Alignment.Center) {
                     if (isRunning) AgentWorkingGlyph(runPhase = runPhase)
                     else if (statusIcon != null) {
@@ -311,7 +303,7 @@ fun AgentToolCallCard(
                     contentDescription = if (isExpanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                     modifier = Modifier
-                        .size(16.dp)
+                        .size(AntiGemDesign.sizes.agentExecutionIcon)
                         .rotate(rotation)
                 )
             }

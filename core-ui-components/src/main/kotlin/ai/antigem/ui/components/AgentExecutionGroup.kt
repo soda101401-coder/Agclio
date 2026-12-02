@@ -51,6 +51,29 @@ internal fun ChatContentColors.executionActionColor(state: ExecutionState, behav
 internal fun ChatContentColors.executionResultColor(state: ExecutionState, behavior: Color, neutral: Color): Color =
     if (state == ExecutionState.SUCCESS) success else executionActionColor(state, behavior, neutral)
 
+internal fun executionStateLabel(state: ExecutionState): String = when (state) {
+    ExecutionState.QUEUED -> "排队中"
+    ExecutionState.RUNNING -> "运行中"
+    ExecutionState.WAITING_APPROVAL -> "待审批"
+    ExecutionState.WAITING_INPUT -> "待回复"
+    ExecutionState.SUCCESS -> "已完成"
+    ExecutionState.FAILED -> "失败"
+    ExecutionState.REJECTED -> "已拒绝"
+    ExecutionState.TERMINATED -> "已终止"
+    ExecutionState.CANCELED -> "已取消"
+    ExecutionState.UNKNOWN -> "未知"
+}
+
+internal fun executionStateIcon(state: ExecutionState): androidx.compose.ui.graphics.vector.ImageVector? = when (state) {
+    ExecutionState.SUCCESS -> DsRoundedIcons.Check
+    ExecutionState.FAILED -> DsRoundedIcons.Warning
+    ExecutionState.REJECTED, ExecutionState.CANCELED -> DsRoundedIcons.Close
+    ExecutionState.TERMINATED -> DsRoundedIcons.Stop
+    ExecutionState.QUEUED, ExecutionState.RUNNING,
+    ExecutionState.WAITING_APPROVAL, ExecutionState.WAITING_INPUT -> DsRoundedIcons.Clock
+    ExecutionState.UNKNOWN -> null
+}
+
 /** Shared compact execution surface; active work has a stronger neutral surface. */
 @Composable
 internal fun AgentExecutionSurface(
@@ -91,7 +114,7 @@ fun AgentExecutionGroup(
             title = title, expanded = expanded, onToggle = onToggle, summary = summary,
             modifier = Modifier,
             leading = leading, compact = compact, contentColor = headerContentColor,
-            minHeight = if (compact) 30.dp else 36.dp
+            minHeight = if (compact) AntiGemDesign.sizes.agentExecutionCompactRow else AntiGemDesign.sizes.agentExecutionRow
         )
         if (content != null) DsExpandableContent(expanded) {
             Column(

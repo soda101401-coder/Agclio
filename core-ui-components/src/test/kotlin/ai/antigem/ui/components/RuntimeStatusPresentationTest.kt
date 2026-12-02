@@ -15,6 +15,13 @@ import org.junit.Test
 class RuntimeStatusPresentationTest {
 
     @Test
+    fun terminalExecutionLabelsKeepDistinctResults() {
+        val results = listOf(ExecutionState.SUCCESS, ExecutionState.FAILED, ExecutionState.REJECTED,
+            ExecutionState.TERMINATED, ExecutionState.CANCELED)
+        assertEquals(results.size, results.map(::executionStateLabel).distinct().size)
+    }
+
+    @Test
     fun chatActionAndResultColorsFollowEveryPalette() {
         val neutral = Color.Gray
         for (preset in ChatPalettePreset.entries) {

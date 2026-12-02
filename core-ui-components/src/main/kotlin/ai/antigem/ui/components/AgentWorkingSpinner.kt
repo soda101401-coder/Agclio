@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.theme.AppMotion
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.LocalReducedMotion
 import androidx.compose.animation.core.LinearEasing
@@ -52,7 +53,7 @@ internal fun AgentWorkingGlyph(
         )
     } else null
     val path = remember { Path() }
-    Canvas(modifier.size(16.dp)) {
+    Canvas(modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) {
         val phase = progress?.value ?: 0f
         val stretch = ((1.0 - cos(phase * 2.0 * PI)) * 0.5).toFloat()
         val unit = size.minDimension / 24f
@@ -81,8 +82,8 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
     val label = snapshot?.phase?.compactLabel()
         ?: stringResource(R.string.agent_working_spinner_running)
     Row(
-        modifier = modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(min = 30.dp).padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.padding(horizontal = AntiGemDesign.spacing.lg).fillMaxWidth().heightIn(min = AntiGemDesign.sizes.agentExecutionCompactRow).padding(horizontal = AntiGemDesign.spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AgentWorkingGlyph(active = active && snapshot?.phase?.needsAttention != true, runPhase = snapshot?.phase)

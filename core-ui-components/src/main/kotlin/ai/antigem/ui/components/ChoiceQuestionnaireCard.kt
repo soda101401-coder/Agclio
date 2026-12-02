@@ -44,7 +44,7 @@ fun ChoiceQuestionnaireCard(
             modifier = modifier.fillMaxWidth(), compact = true,
             summary = stringResource(R.string.choice_questionnaire_card_count, count),
             headerContentColor = chatContentColors().interaction,
-            leading = { Icon(DsRoundedIcons.Success, null, tint = chatContentColors().success, modifier = Modifier.size(16.dp)) }
+            leading = { Icon(DsRoundedIcons.Success, null, tint = chatContentColors().success, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) }
         ) {
             pairs.forEachIndexed { index, item ->
                 if (index > 0) DsHairlineDivider()
@@ -211,18 +211,23 @@ private fun QuestionPanelStatusRow(toolCall: ToolCall, questionnaire: ChoiceQues
     val waiting = state == ExecutionState.WAITING_INPUT || state == ExecutionState.QUEUED
     val colors = chatContentColors()
     val statusColor = colors.executionActionColor(state, colors.interaction, agentThinkingForeground())
-    val title = stringResource(when {
-        waiting -> R.string.choice_questionnaire_card_waiting
-        state == ExecutionState.RUNNING -> R.string.choice_questionnaire_card_sent
-        else -> R.string.choice_questionnaire_card_closed
-    })
+    val title = when {
+        waiting -> stringResource(R.string.choice_questionnaire_card_waiting)
+        state == ExecutionState.RUNNING -> stringResource(R.string.choice_questionnaire_card_sent)
+        state.isTerminal -> executionStateLabel(state)
+        else -> stringResource(R.string.choice_questionnaire_card_closed)
+    }
     AgentExecutionSurface(active = waiting, modifier = modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 30.dp).padding(horizontal = AntiGemDesign.spacing.sm),
+        Row(Modifier.fillMaxWidth().heightIn(min = AntiGemDesign.sizes.agentExecutionCompactRow).padding(horizontal = AntiGemDesign.spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-            Icon(if (state == ExecutionState.RUNNING) DsRoundedIcons.Success else DsRoundedIcons.Help, null,
+            Icon(when {
+                state == ExecutionState.RUNNING -> DsRoundedIcons.Success
+                state.isTerminal -> executionStateIcon(state) ?: DsRoundedIcons.Help
+                else -> DsRoundedIcons.Help
+            }, null,
                 tint = statusColor,
-                modifier = Modifier.size(16.dp))
+                modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
             Text(title, style = AntiGemDesign.typography.rowSubtitle, color = statusColor,
                 modifier = Modifier.weight(1f))
             Text(stringResource(R.string.choice_questionnaire_card_count, questionnaire.questions.size),
