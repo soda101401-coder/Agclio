@@ -46,8 +46,10 @@ fun SlashCommandOverlay(
     query: String,
     runsOnTap: (SlashCommandItem) -> Boolean,
     onPick: (SlashCommandItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    agent: ai.antigem.domain.model.AgentKind? = null
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val order = listOf("plugin", "custom", "app", "command")
     val grouped = items.groupBy { if (it.type in order) it.type else "skill" }
         .toList()
@@ -79,7 +81,7 @@ fun SlashCommandOverlay(
                     }
                 }
                 items(list, key = { "${it.type}_${it.command}" }) { item ->
-                    SlashRow(item, group, runsOnTap(item)) { onPick(item) }
+                    SlashRow(item, slashCommandPresentation(context, agent, item), group, runsOnTap(item)) { onPick(item) }
                 }
             }
         }
@@ -87,15 +89,16 @@ fun SlashCommandOverlay(
 }
 
 @Composable
-private fun SlashRow(item: SlashCommandItem, group: SlashGroup, runs: Boolean, onClick: () -> Unit) {
-    val title = listOf(item.command, item.argumentHint).filter { it.isNotBlank() }.joinToString(" ")
+private fun SlashRow(item: SlashCommandItem, presentation: SlashCommandPresentation, group: SlashGroup, runs: Boolean, onClick: () -> Unit) {
+    val title = listOfNotNull(item.command, presentation.label).joinToString(" · ")
+    val subtitle = listOf(item.argumentHint, presentation.description).filter { it.isNotBlank() }.joinToString("  ")
     val tag = item.pluginName ?: when {
-        item.type == "app" -> "打开"
-        runs -> "执行"
+        item.type == "app" -> stringResource(R.string.slash_action_open)
+        runs -> stringResource(R.string.slash_action_run)
         else -> null
     }
     ai.antigem.ui.designsystem.DsCompactRow(
-        title = title, subtitle = item.description.takeIf { it.isNotBlank() }, onClick = onClick,
+        title = title, subtitle = subtitle.takeIf { it.isNotBlank() }, onClick = onClick,
         leading = {
             Icon(if (item.type == "skill" && item.pluginName == null) DsRoundedIcons.Agent else group.icon,
                 null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(DsRoundedIcons.messageSize))
