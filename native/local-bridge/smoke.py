@@ -715,7 +715,8 @@ with HTTPServer(("127.0.0.1", int(port)), Upstream) as server:
                 reloads.touch()
                 plans[generation] = {
                     "runtime_id": f"app:linux:{distro}", "generation": generation,
-                    "execution_id": record.name, "port": upstream, "password": password,
+                    "execution_id": record.name, "executable": sys.executable,
+                    "port": upstream, "password": password,
                     "cwd": str(home), "env": dict(os.environ),
                     "argv": [sys.executable, "-u", "-c", cli, str(upstream),
                              authorization, str(version), str(reloads)],
@@ -758,6 +759,16 @@ with HTTPServer(("127.0.0.1", int(port)), Upstream) as server:
             for generation, plan in plans.items():
                 code, _, body = post(bind, plan)
                 assert code == 200 and json.loads(body)["version"] == fixtures[generation][0].read_text(), body
+            binding = "/api/local/opencode/binding"
+            assert request(port, binding, method="POST")[0] == 401
+            for generation, plan in plans.items():
+                code, _, body = post(binding, {"runtime_id": plan["runtime_id"]})
+                recovered = json.loads(body)
+                assert code == 200 and recovered["bound"], recovered
+                for key in ("generation", "execution_id", "executable", "port", "password"):
+                    assert recovered[key] == plan[key], (key, recovered)
+            code, _, body = post(binding, {"runtime_id": "app:linux:missing"})
+            assert code == 200 and not json.loads(body)["bound"]
             first_receipt = json.loads(subprocess.check_output(
                 [core, "session-status-v1", str(fixtures[first_generation][2])]))
             assert first_receipt["phase"] == "running" and not first_receipt["lease_inactive"], first_receipt
@@ -786,6 +797,10 @@ with HTTPServer(("127.0.0.1", int(port)), Upstream) as server:
             assert receipt["cleanup_confirmed"] and receipt["lease_inactive"], receipt
             assert request(port, route, headers(retired))[0] == 409
             assert request(port, health, headers(retired))[0] == 409
+            code, _, body = post(binding, {"runtime_id": retired_plan["runtime_id"]})
+            assert code == 200 and not json.loads(body)["bound"]
+            code, _, body = post(binding, {"runtime_id": plans[remaining]["runtime_id"]})
+            assert code == 200 and json.loads(body)["generation"] == remaining
             assert request(port, route, headers(remaining))[0] == 200
             assert [row["generation"] for row in json.loads(request(port, inventory, auth)[2])["instances"]] == [remaining]
 
@@ -875,7 +890,8 @@ HTTPServer(("127.0.0.1", int(sys.argv[1])), OpenCode).serve_forever()
         generation = "00000000-0000-4000-8000-000000000000"
         native_auth = "Basic " + base64.b64encode(b"opencode:fixture").decode()
         body = {"runtime_id": "app:linux:test", "generation": generation, "execution_id": record.name,
-                "port": upstream, "password": "fixture", "cwd": str(files), "env": dict(os.environ),
+                "executable": sys.executable, "port": upstream, "password": "fixture",
+                "cwd": str(files), "env": dict(os.environ),
                 "argv": [sys.executable, "-u", "-c", cli, str(upstream), native_auth]}
         env = dict(os.environ, AGCLIO_RUNTIME_CORE=core, AGCLIO_PERSISTENCE_LEASE_ROOT=str(lease_root))
         with start(binary, "--token-file", str(token), "--home-dir", str(files),
