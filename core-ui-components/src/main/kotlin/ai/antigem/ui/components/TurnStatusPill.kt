@@ -290,7 +290,8 @@ fun TurnStatusPill(
         targetValue = when {
             isFailed -> contentColors.error
             isAttention -> attentionColor
-            isWorking -> contentColors.activity
+            isWorking -> attentionColor
+            isDone -> contentColors.success
             else -> MaterialTheme.colorScheme.onSurface
         },
         animationSpec = AppMotion.standardTween(reducedMotion = reducedMotion),

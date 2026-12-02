@@ -353,8 +353,8 @@ private fun AppearanceSubScreen(
                 0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_running_glow)) {
                     ComposerGlowSettingsSection(glow)
                 }
-                1 -> AppearanceInlineControl(stringResource(R.string.agclio_inline_accent)) {
-                    ChatInlineAccentSettings()
+                1 -> AppearanceInlineControl(stringResource(R.string.chat_palette_title)) {
+                    ChatPaletteControls()
                 }
                 2 -> AppearanceInlineControl(stringResource(R.string.agclio_chat_style)) {
                     val style by ChatDisplayPrefs.visualStyle.collectAsState()
@@ -512,19 +512,5 @@ private fun ComposerGlowSettingsSection(config: ai.antigem.data.preferences.Comp
                 onPreviewChange = { previewPreset = it }
             )
         }
-    }
-}
-
-@Composable
-private fun ChatInlineAccentSettings() {
-    Surface(
-        shape = RoundedCornerShape(AntiGemDesign.radii.lg),
-        color = MaterialTheme.colorScheme.background,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        ai.antigem.ui.components.FormattedInlineText(
-            text = stringResource(R.string.agclio_inline_accent_preview),
-            modifier = Modifier.padding(AntiGemDesign.spacing.md)
-        )
     }
 }

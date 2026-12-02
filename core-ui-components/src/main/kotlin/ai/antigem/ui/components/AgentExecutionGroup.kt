@@ -21,14 +21,15 @@ internal fun agentThinkingForeground(active: Boolean = false): Color =
     else if (isAppInDarkTheme()) Color(0xFFA6A6A6) else Color(0xFF696969)
 
 /** Shared phase-to-palette mapping; the theme module remains independent of domain models.
- * Only live indicators use behavior colors; ordinary historical records stay neutral.
+ * Behavior colors are retained in both live and historical records.
  */
 internal fun ChatContentColors.runIndicator(phase: AgentRunPhase?): Color = when (phase) {
-    AgentRunPhase.READING -> linkMuted
-    AgentRunPhase.SEARCHING -> link
-    AgentRunPhase.EDITING, AgentRunPhase.TESTING_BUILDING -> inlineCode
-    AgentRunPhase.RUNNING_COMMAND -> inlineCodeMuted
-    AgentRunPhase.CALLING_MCP, AgentRunPhase.DELEGATING, AgentRunPhase.WAITING_INPUT -> interaction
+    AgentRunPhase.READING -> reading
+    AgentRunPhase.SEARCHING -> searching
+    AgentRunPhase.EDITING -> editing
+    AgentRunPhase.TESTING_BUILDING, AgentRunPhase.RUNNING_COMMAND -> execution
+    AgentRunPhase.CALLING_MCP, AgentRunPhase.DELEGATING -> collaboration
+    AgentRunPhase.WAITING_INPUT -> interaction
     AgentRunPhase.RETRYING, AgentRunPhase.RATE_LIMITED, AgentRunPhase.RECONNECTING,
     AgentRunPhase.WAITING_APPROVAL -> warning
     AgentRunPhase.COMPLETED -> success

@@ -89,6 +89,7 @@ object ThemeManager {
         appContext = context.applicationContext
         val p = context.applicationContext.getSharedPreferences("app_themes", Context.MODE_PRIVATE)
         prefs = p
+        ChatPaletteSettings.init(p)
         frostedGlassEnabled = p.getBoolean("frosted_glass", false)
         glassBlurRadius = p.getInt("glass_blur_radius", 20).coerceIn(1, 32)
         cardTransparency = p.getInt("card_transparency", if (frostedGlassEnabled) 12 else 0).coerceIn(0, 60)

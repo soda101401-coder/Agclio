@@ -193,10 +193,10 @@ fun SubagentActivityCard(
     AgentExecutionGroup(
         title = title, expanded = expanded, onToggle = { expanded = !expanded },
         modifier = modifier, summary = summary, compact = true, active = active,
-        headerContentColor = executionStateColor(block.status),
+        headerContentColor = if (active || block.status == ExecutionState.SUCCESS) chatContentColors().collaboration else executionStateColor(block.status),
         leading = {
             if (active) AgentWorkingGlyph(runPhase = AgentRunPhase.DELEGATING)
-            else Icon(DsRoundedIcons.Hub, null, tint = executionStateColor(block.status), modifier = Modifier.size(16.dp))
+            else Icon(DsRoundedIcons.Hub, null, tint = if (block.status == ExecutionState.SUCCESS) chatContentColors().collaboration else executionStateColor(block.status), modifier = Modifier.size(16.dp))
         }
     ) {
         block.agentType.takeIf { it.isNotBlank() && it != title }?.let {

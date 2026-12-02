@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_palette_title">Chat content colors</string>
+    <string name="chat_palette_classic">Classic</string>
+    <string name="chat_palette_spectrum">Spectrum</string>
+    <string name="chat_palette_vivid">Vivid</string>
+    <string name="chat_palette_custom">Custom</string>
+    <string name="chat_palette_light">Light preview</string>
+    <string name="chat_palette_dark">Dark preview</string>
+    <string name="chat_palette_base">Base palette</string>
+    <string name="chat_palette_role">Semantic role</string>
+    <string name="chat_palette_hex">Hex color (#RRGGBB)</string>
+    <string name="chat_palette_apply">Apply color</string>
+    <string name="chat_palette_reset">Reset custom colors</string>
+    <string name="chat_palette_invalid">Enter six hexadecimal digits.</string>
+    <string name="chat_palette_contrast">Low text contrast on the preview background (below 4.5:1).</string>
+    <string name="chat_palette_preview">Live preview</string>
+    <string name="chat_palette_activity">Thinking / generating</string>
+    <string name="chat_palette_reading">Reading</string>
+    <string name="chat_palette_searching">Searching</string>
+    <string name="chat_palette_execution">Execution / build</string>
+    <string name="chat_palette_editing">Editing / code</string>
+    <string name="chat_palette_collaboration">Collaboration / MCP</string>
+    <string name="chat_palette_interaction">User interaction</string>
+    <string name="chat_palette_success">Success</string>
+    <string name="chat_palette_error">Failure</string>
+    <string name="chat_palette_warning">Warning / retry</string>
+    <string name="chat_palette_link">Links / artifacts</string>
+</resources>

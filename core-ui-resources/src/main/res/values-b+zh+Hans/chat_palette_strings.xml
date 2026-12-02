@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_palette_title">聊天内容配色</string>
+    <string name="chat_palette_classic">经典</string>
+    <string name="chat_palette_spectrum">光谱</string>
+    <string name="chat_palette_vivid">跃色</string>
+    <string name="chat_palette_custom">自定义</string>
+    <string name="chat_palette_light">浅色预览</string>
+    <string name="chat_palette_dark">深色预览</string>
+    <string name="chat_palette_base">基础配色</string>
+    <string name="chat_palette_role">语义角色</string>
+    <string name="chat_palette_hex">颜色（#RRGGBB）</string>
+    <string name="chat_palette_apply">应用颜色</string>
+    <string name="chat_palette_reset">恢复预设配色</string>
+    <string name="chat_palette_invalid">请输入六位十六进制色值。</string>
+    <string name="chat_palette_contrast">预览背景上的文字对比度较低（不足 4.5:1）。</string>
+    <string name="chat_palette_preview">实时预览</string>
+    <string name="chat_palette_activity">思考 / 生成</string>
+    <string name="chat_palette_reading">读取</string>
+    <string name="chat_palette_searching">搜索</string>
+    <string name="chat_palette_execution">执行 / 构建</string>
+    <string name="chat_palette_editing">编辑 / 代码</string>
+    <string name="chat_palette_collaboration">协作 / MCP</string>
+    <string name="chat_palette_interaction">用户交互</string>
+    <string name="chat_palette_success">成功</string>
+    <string name="chat_palette_error">失败</string>
+    <string name="chat_palette_warning">警告 / 重试</string>
+    <string name="chat_palette_link">链接 / 产物</string>
+</resources>

@@ -184,18 +184,17 @@ fun AgentToolCallCard(
     }
 
     val contentColors = chatContentColors()
-    val runPhase = if (isRunning) AgentRunPhase.fromToolCategory(
+    val runPhase = AgentRunPhase.fromToolCategory(
         toolCall.toolType.toSemanticCategory(toolCall.name, toolCall.command)
-    ) else null
+    )
+    val behaviorColor = contentColors.runIndicator(runPhase)
     val technicalCommand = isBash || isMcp || isGrep || isFind || isSearch || isMath || isViewFile || isEditFile || isListDir || isReader
     val actionColor = when {
         isPendingApproval -> contentColors.warning
         isWaitingInput -> contentColors.interaction
-        isRunning -> contentColors.activity
-        isSuccess -> MaterialTheme.colorScheme.onSurface
+        isRunning || isSuccess -> behaviorColor
         isTerminated || isFailed -> contentColors.error
-        isRejected -> MaterialTheme.colorScheme.onSurfaceVariant
-        else -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     val reducedMotion = LocalReducedMotion.current
@@ -208,10 +207,10 @@ fun AgentToolCallCard(
     val statusColor = when {
         isPendingApproval -> contentColors.warning
         isWaitingInput -> contentColors.interaction
-        isRunning -> contentColors.activity
+        isRunning -> behaviorColor
+        isSuccess -> contentColors.success
         isTerminated || isFailed -> contentColors.error
-        isRejected -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     val attention = isPendingApproval || isWaitingInput || isFailed || isTerminated || isRejected || isImageOutput
@@ -252,11 +251,7 @@ fun AgentToolCallCard(
                         Text(
                             text = actionPrefix,
                             style = if (attention) AntiGemDesign.typography.sectionTitle else AntiGemDesign.typography.rowSubtitle,
-                            color = when {
-                                isRunning -> agentThinkingForeground(true)
-                                attention -> actionColor
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
+                            color = actionColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -486,20 +481,11 @@ fun AgentToolCallCard(
                             text = if (isViewFile || isEditFile || isListDir || isReader) rememberLinkedOutput(commandPrefix.substringBefore('\n')) else androidx.compose.ui.text.AnnotatedString(commandPrefix.substringBefore('\n')),
                             fontFamily = if (isBash || isMcp) FontFamily.Monospace else FontFamily.Default,
                             style = AntiGemDesign.typography.sectionTitle,
-                            color = if (technicalCommand) contentColors.inlineCodeMuted else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
+                            color = if (technicalCommand) behaviorColor else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
-
-                        val headerDurationMs = toolCall.durationMs
-                        if (headerDurationMs != null && headerDurationMs > 0) {
-                            Text(
-                                text = formatDuration(headerDurationMs),
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                modifier = Modifier.padding(horizontal = 6.dp)
-                            )
-                        }
 
                         if (quoteHandler != null && toolCall.output.isNotBlank() && !isImageOutput) {
                             ai.antigem.ui.designsystem.DsIconButton(
@@ -524,7 +510,7 @@ fun AgentToolCallCard(
                         )
                     }
 
-                    if ('\n' in toolCall.command) {
+                    if ('\n' in toolCall.command || toolCall.command.length > 120) {
                         CodeBlock(toolCall.command, language = toolCommandLanguage(toolCall.command, isBash), readOnly = true, plainText = !isBash)
                     }
                     Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
