@@ -285,7 +285,17 @@ impl Host {
 
 async fn bind(State(host): State<Host>, Json(request): Json<Bind>) -> Response {
     // Client disconnect must not interrupt a partially launched process.
-    match tokio::spawn(async move { host.bind(request).await }).await {
+    match tokio::spawn(async move {
+        let execution_id = request.guest.as_ref().map(|guest| guest.execution_id.clone())
+            .or_else(|| request.execution_id.clone());
+        let outcome = host.bind(request).await;
+        if outcome.is_err() {
+            if let Some(id) = execution_id {
+                host.manager.seal_failed_unstarted(&id).await;
+            }
+        }
+        outcome
+    }).await {
         Ok(Ok((value, prepare_ms, source_sha256))) => {
             let mut snapshot = snapshot_with_prepare(value, Some(prepare_ms));
             snapshot["sourceSha256"] = json!(source_sha256);

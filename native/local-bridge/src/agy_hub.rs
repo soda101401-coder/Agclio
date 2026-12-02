@@ -158,6 +158,10 @@ impl HubManager {
         self.active.lock().await.as_ref().map(Instance::status)
     }
 
+    pub(crate) async fn seal_failed_unstarted(&self, execution_id: &str) {
+        crate::runtime_stdio::seal_failed_unstarted(&self.core, execution_id).await;
+    }
+
     /// Recover the result of the same admitted execution, not a new launch.
     pub(crate) async fn replay_bind(&self, execution_id: &str) -> Option<(HubStatus, String)> {
         self.active.lock().await.as_ref()

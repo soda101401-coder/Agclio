@@ -165,18 +165,45 @@ object RustCodexRuntime {
         }
     }
 
+    private fun nativeInstanceId(runtimeId: String): String =
+        java.util.UUID.nameUUIDFromBytes(runtimeId.toByteArray(Charsets.UTF_8)).toString()
+
+    private fun nativeBinding(instance: Instance, runtime: RuntimeEnvironment,
+        session: RustLocalBridge.Session): Binding? {
+        val native = session.codexBinding(nativeInstanceId(runtime.id))
+        if (native == null) {
+            if (instance.binding?.session === session) {
+                instance.binding = null
+                _bindingRevision.update { it + 1 }
+            }
+            return null
+        }
+        instance.binding?.takeIf {
+            it.session === session && it.generation == native.generation && !it.terminal.get()
+        }?.let { return it }
+        return Binding(session, runtime, native.executable, runtime.processEnvironmentDefaults(),
+            native.componentVersion, native.sharedServerUrl, native.generation,
+            observationEnded = java.util.concurrent.atomic.AtomicBoolean(true)).also {
+            instance.binding = it
+            _bindingRevision.update { revision -> revision + 1 }
+        }
+    }
+
     /** A read-only operation can pin the current host without starting or rebinding it.
      * Callers must use this binding directly, not call session()/binding() inside the lease. */
     suspend fun <T> withExistingBinding(context: Context, runtimeId: String? = null, action: suspend (Binding) -> T): T =
         withContext(Dispatchers.IO) {
             val id = runtimeId ?: RuntimeEnvironments.current(context).id
-            val instance = instances[id] ?: error("Codex is not running. Open Codex first.")
+            check(managesLocal(context) && isAgentEnabled(context)) { "Codex is unavailable." }
+            val instance = instances.computeIfAbsent(id) { Instance() }
             instance.lock.withLock {
-                val current = existingBinding(context, id) ?: error("Codex is not running. Open Codex first.")
-                check(isActiveBinding(context, current) &&
-                    (!current.observationEnded.get() || current.session.codexRunning(current.generation))) {
-                    "Codex runtime binding changed. Reopen Codex and refresh."
-                }
+                val host = LocalServerManager.activeRustHost()
+                    ?: error("Codex is not running. Open Codex first.")
+                val cached = existingBinding(context, id)
+                val current = cached?.takeIf { !it.observationEnded.get() }
+                    ?: selectedRuntime(context, id)?.let { nativeBinding(instance, it, host) }
+                    ?: error("Codex is not running. Open Codex first.")
+                check(isActiveBinding(context, current)) { "Codex runtime binding changed. Reopen Codex and refresh." }
                 action(current)
             }
         }
@@ -211,21 +238,10 @@ object RustCodexRuntime {
                 }
                 val runtime = selectedRuntime(context, id)
                     ?: throw java.io.IOException("Codex 原运行环境不可用或不支持受监管 stdio：$id")
-                val instanceId = java.util.UUID.nameUUIDFromBytes(id.toByteArray(Charsets.UTF_8)).toString()
+                val instanceId = nativeInstanceId(id)
                 val session = LocalServerManager.ensureRustHost(context)
+                if (!restart) nativeBinding(instance, runtime, session)?.let { return@start it }
                 val environment = runtime.processEnvironmentDefaults()
-                if (!restart) {
-                    val native = session.codexBinding(instanceId)
-                    if (native != null) {
-                        return@start Binding(session, runtime, native.executable, environment, native.componentVersion,
-                            native.sharedServerUrl, native.generation,
-                            observationEnded = java.util.concurrent.atomic.AtomicBoolean(true)).also {
-                            instance.binding = it
-                            _bindingRevision.update { revision -> revision + 1 }
-                        }
-                    }
-                    instance.binding = null
-                }
                 RuntimeEnvironments.withUse(runtime) {
                     val home = runtime.homePath
                     val executable = try {
