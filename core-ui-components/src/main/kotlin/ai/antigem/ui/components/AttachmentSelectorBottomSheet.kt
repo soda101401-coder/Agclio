@@ -24,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
@@ -143,7 +142,7 @@ fun AttachmentSelectorBottomSheet(
         }
     } else {
         // Other screens without a composer trigger retain their existing presentation.
-        Dialog(
+        ai.antigem.ui.designsystem.DsModalDialog(
             onDismissRequest = { close() },
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
         ) {

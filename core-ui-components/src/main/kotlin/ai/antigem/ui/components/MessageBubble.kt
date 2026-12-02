@@ -19,12 +19,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -34,8 +32,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,8 +46,6 @@ import ai.antigem.data.remote.HubMediaResolver
 import kotlinx.coroutines.launch
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
-import kotlinx.coroutines.delay
-import java.text.NumberFormat
 import java.util.Locale
 
 @Composable
@@ -424,7 +418,7 @@ fun UserMessageBubble(
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
                                     .clickable {
                                         if (isTextExpanded) collapseRequests++
                                         isTextExpanded = !isTextExpanded
@@ -683,18 +677,6 @@ fun AssistantMessageFooter(
     }
 }
 
-private val WAITING_PHRASES = listOf(
-    "正在问 AGY",
-    "正在想怎么答",
-    "正在组织回答",
-    "正在收集上下文",
-    "正在处理",
-    "正在综合",
-    "正在串联线索",
-    "正在分析请求",
-    "正在拟回答"
-)
-
 @Composable
 fun ModelTypingIndicator(
     modelId: String,
@@ -802,7 +784,7 @@ private fun UserMessageImageItem(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
             .clickable {
                 when {
@@ -912,11 +894,11 @@ private fun UserMessageDocumentItem(
     }
 
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(AntiGemDesign.radii.md),
         color = MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
             .clickable {
                 if (attachment.reference && attachment.path.isNotBlank()) {
                     // a file on the agent's machine (sent by path): opened like any file link (encoded, the handler decodes)

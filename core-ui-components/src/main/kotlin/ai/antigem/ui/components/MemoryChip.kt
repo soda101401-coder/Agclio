@@ -7,7 +7,6 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -123,7 +122,8 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     var asked by remember(key) { mutableStateOf(false) }
     var busy by remember(key) { mutableStateOf(false) }
     var error by remember(key) { mutableStateOf<String?>(null) }
-    var expanded by remember(key) { mutableStateOf(false) }
+    val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    var expanded by remember(key, detailed) { mutableStateOf(detailed) }
     var confirmUndo by remember(key) { mutableStateOf(false) }
     var undoPreview by remember(key, storageScope) { mutableStateOf<MemoryBridgeClient.UndoPreview?>(null) }
     val scope = rememberCoroutineScope()
@@ -166,8 +166,8 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
     val canUndo = complete && scopeMatches && (localRecord || enabled) &&
         s?.found == true && !s.undone && s.action in setOf("saved", "updated", "deleted")
 
-    DsGroupedCard(
-        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp)
+    AgentExecutionSurface(active = !asked && complete && scopeMatches,
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             DsSettingsRow(

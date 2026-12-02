@@ -21,7 +21,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 /**
@@ -38,7 +37,7 @@ fun SelectTextSheet(content: String, onDismiss: () -> Unit) {
     val formattedScroll = rememberScrollState()
     val sourceScroll = rememberScrollState()
 
-    Dialog(
+    ai.antigem.ui.designsystem.DsModalDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
