@@ -211,6 +211,15 @@ class PaseoChatBackend(
     private val _slashCommands = MutableStateFlow<List<SlashCommandItem>>(emptyList())
     val slashCommands = _slashCommands.asStateFlow()
     private var slashCommandsJob: Job? = null
+    data class SessionControls(
+        val model: String?,
+        val modeId: String?,
+        val thinkingOptionId: String?,
+        val availableModes: Set<String>,
+    )
+    private val _sessionControls = MutableStateFlow<Map<String, SessionControls>>(emptyMap())
+    val sessionControls = _sessionControls.asStateFlow()
+
     private val selection get() = _connectionConfig.value.selection
     private var currentId: String? = null
     private class TimelineReplica {
@@ -389,6 +398,7 @@ class PaseoChatBackend(
             connectionTestJob?.cancel()
             _connectionTest.value = null
             _submissions.value = emptyMap()
+            _sessionControls.value = emptyMap()
             _usage.value = emptyMap()
             client.resetConnection()
             _connected.value = false
@@ -476,6 +486,11 @@ class PaseoChatBackend(
 
     fun selectPaseoProvider(provider: String, model: String? = null) {
         val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
+        if (!conv.id.startsWith("paseo-draft:")) {
+            // agent.config.apply cannot replace the native provider.
+            if (provider == conv.paseoProvider && model != null) selectPaseoModel(model)
+            return
+        }
         val resolvedModel = model.orEmpty()
         val previous = selection
         val providerChanged = previous.provider != provider
@@ -487,56 +502,62 @@ class PaseoChatBackend(
             thinkingOptionId = if (modelChanged) null else previous.thinkingOptionId,
             featuresJson = if (providerChanged) "{}" else previous.featuresJson
         ))
-        if (!conv.id.startsWith("paseo-draft:") && resolvedModel.isNotBlank()) {
-            updateAgent(conv.id, settings = selectedSettings(provider, resolvedModel))
-        }
     }
 
     fun selectPaseoModel(model: String) {
         val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
-        store.currentConversation.value = conv.copy(modelId = model)
-        persistSelection(selection.copy(model = model, profileId = null,
-            thinkingOptionId = selection.thinkingOptionId.takeIf { selection.model == model }))
-        if (!conv.id.startsWith("paseo-draft:")) {
-            updateAgent(conv.id, settings = selectedSettings(conv.paseoProvider, model))
+        val provider = _providers.value.firstOrNull { it.id == conv.paseoProvider } ?: return
+        if (provider.models.none { it.id == model }) return
+        if (conv.id.startsWith("paseo-draft:")) {
+            store.currentConversation.value = conv.copy(modelId = model)
+            persistSelection(selection.copy(model = model, profileId = null,
+                thinkingOptionId = selection.thinkingOptionId.takeIf { selection.model == model }))
+        } else {
+            applySessionControls(conv, PaseoAgentSettings(provider.id, model = model))
         }
     }
 
     fun selectPaseoMode(modeId: String?) {
-        val conv = store.currentConversation.value?.takeIf { it.paseo }
-        val providerId = conv?.paseoProvider ?: selection.provider.orEmpty()
-        val availableModes = _providers.value.firstOrNull { it.id == providerId }?.modes?.map { it.id }.orEmpty()
+        val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
+        val provider = _providers.value.firstOrNull { it.id == conv.paseoProvider } ?: return
+        val draft = conv.id.startsWith("paseo-draft:")
+        val availableModes = if (draft) provider.modes.map { it.id }
+            else _sessionControls.value[conv.id]?.availableModes.orEmpty().toList()
+        if (modeId == null || modeId !in availableModes) return
         scope.launch {
             val normalized = RustPermissionManager.paseoValidateMode(
-                context = app,
-                providerId = providerId,
-                modeId = modeId,
-                availableModes = availableModes
-            ).getOrElse { err ->
-                _error.value = err.message ?: "Paseo 权限模式不可用"
+                context = app, providerId = provider.id, modeId = modeId, availableModes = availableModes
+            ).getOrElse {
+                _error.value = it.message ?: "Paseo 权限模式不可用"
                 return@launch
             }
-            val nextSelection = selection.copy(modeId = normalized, profileId = null)
-            if (conv == null || conv.id.startsWith("paseo-draft:")) {
-                persistSelection(nextSelection)
-                return@launch
-            }
-            val nextSettings = selectedSettings(conv.paseoProvider, conv.modelId).copy(modeId = normalized)
-            runCatching { client.updateAgent(conv.id, settings = nextSettings) }
-                .onSuccess {
-                    persistSelection(nextSelection)
-                    syncAgents()
-                }
-                .onFailure { _error.value = it.message ?: "切换 Paseo 权限模式失败" }
+            if (draft) {
+                if (store.currentConversation.value?.id == conv.id)
+                    persistSelection(selection.copy(modeId = normalized, profileId = null))
+            } else applySessionControls(conv, PaseoAgentSettings(provider.id, modeId = normalized))
         }
     }
 
     fun selectPaseoThinking(thinkingOptionId: String?) {
-        val normalized = thinkingOptionId?.takeIf(String::isNotBlank)
-        persistSelection(selection.copy(thinkingOptionId = normalized, profileId = null))
         val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
-        if (!conv.id.startsWith("paseo-draft:")) {
-            updateAgent(conv.id, settings = selectedSettings(conv.paseoProvider, conv.modelId))
+        val provider = _providers.value.firstOrNull { it.id == conv.paseoProvider } ?: return
+        val draft = conv.id.startsWith("paseo-draft:")
+        val modelId = if (draft) conv.modelId else _sessionControls.value[conv.id]?.model ?: return
+        val model = provider.models.firstOrNull { it.id == modelId } ?: return
+        if (thinkingOptionId == null || model.thinkingOptions.none { it.id == thinkingOptionId }) return
+        if (draft) persistSelection(selection.copy(thinkingOptionId = thinkingOptionId, profileId = null))
+        else applySessionControls(conv, PaseoAgentSettings(provider.id, thinkingOptionId = thinkingOptionId))
+    }
+
+    private fun applySessionControls(conv: Conversation, settings: PaseoAgentSettings) {
+        val server = client.serverId ?: return
+        scope.launch {
+            if (!client.connected || client.serverId != server) return@launch
+            runCatching { client.updateAgent(conv.id, settings = settings) }
+                .onSuccess {
+                    if (client.serverId == server) refreshTimeline(conv.id)
+                }
+                .onFailure { _error.value = it.message ?: "Paseo 会话设置修改失败" }
         }
     }
 
@@ -732,6 +753,7 @@ class PaseoChatBackend(
                 ?: "Paseo 未返回已创建的 Agent")
         }
         val conv = agent.toConversation(parentId)
+        observeSessionControls(agent)
         upsert(conv)
         onCreated(conv)
         if (!openConversation) return conv
@@ -1380,6 +1402,7 @@ class PaseoChatBackend(
                         agent.optString("archivedAt").isNotBlank())
                     if (conversation.id.isNotBlank()) {
                         entries[conversation.id] = conversation
+                        observeSessionControls(agent)
                         updateUsage(conversation.id, agent.optJSONObject("lastUsage"))
                     }
                 }
@@ -1396,6 +1419,7 @@ class PaseoChatBackend(
                     else hasMore
                 } }
             }
+            _sessionControls.update { controls -> controls.filterKeys { it in entries } }
             _teamDirectoryReady.value = true
             val mapped = _conversations.value
             val visibleId = store.currentConversation.value?.takeIf { it.paseo }?.id
@@ -1779,6 +1803,7 @@ class PaseoChatBackend(
             updatedAt = if (agent.optString("updatedAt").isBlank()) existing.updatedAt else received.updatedAt,
             archived = if (!agent.has("archivedAt")) existing.archived else !agent.isNull("archivedAt") && agent.optString("archivedAt").isNotBlank(),
         )
+        observeSessionControls(agent)
         updateUsage(conv.id, agent.optJSONObject("lastUsage"))
         upsert(conv)
         if (store.currentConversation.value?.id == conv.id) store.currentConversation.value = conv
@@ -1861,13 +1886,32 @@ class PaseoChatBackend(
         return out
     }
 
+    private fun observeSessionControls(agent: JSONObject) {
+        val id = agent.optString("id").takeIf(String::isNotBlank) ?: return
+        val runtime = agent.optJSONObject("runtimeInfo")
+        val available = agent.optJSONArray("availableModes")
+        fun JSONObject?.nativeString(key: String): String? =
+            this?.takeUnless { it.isNull(key) }?.optString(key)?.takeIf(String::isNotBlank)
+        val controls = SessionControls(
+            model = runtime.nativeString("model"),
+            modeId = agent.nativeString("currentModeId"),
+            thinkingOptionId = runtime.nativeString("thinkingOptionId")
+                ?: agent.nativeString("effectiveThinkingOptionId"),
+            availableModes = (0 until (available?.length() ?: 0)).mapNotNull {
+                available?.optJSONObject(it).nativeString("id")
+            }.toSet(),
+        )
+        _sessionControls.update { it + (id to controls) }
+    }
+
     private fun JSONObject.toConversation(parent: String? = null): Conversation {
         val id = optString("id")
         val labels = optJSONObject("labels") ?: JSONObject()
         val parentId = parent ?: labels.optString("paseo.parent-agent-id").takeIf(String::isNotBlank)
         val status = optString("status", "idle")
         val timestamp = parseTime(optString("updatedAt"))
-        return Conversation(id = id, sessionId = id, title = optString("title").ifBlank { "Paseo Agent" }, modelId = optString("model"),
+        return Conversation(id = id, sessionId = id, title = optString("title").ifBlank { "Paseo Agent" }, modelId = optJSONObject("runtimeInfo")?.optString("model")?.takeIf { it.isNotBlank() && it != "null" }
+            ?: optString("model").takeUnless { it == "null" }.orEmpty(),
             createdAt = parseTime(optString("createdAt")), updatedAt = timestamp,
             isRunning = status in setOf("initializing", "running") || !isNull("activeTurn"),
             runStatus = status, workspaceUri = optString("cwd").takeIf(String::isNotBlank)?.let { "file://$it" } ?: "", parentConversationId = parentId,
