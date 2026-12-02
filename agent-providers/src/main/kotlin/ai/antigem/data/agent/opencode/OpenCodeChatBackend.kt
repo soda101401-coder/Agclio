@@ -12,6 +12,7 @@ import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.ChatProjectionScheduler
 import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.data.agent.observeCliJob
+import ai.antigem.data.agent.resumeCliJob
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -870,26 +871,39 @@ class OpenCodeChatBackend(
             }
     }
 
-    /** Installs ([action] "install") or updates ("update") OpenCode on the server and follows the job's log. */
+    private var remoteCliMonitor: Job? = null
+
+    private suspend fun onCliJobFinished(ok: Boolean) {
+        refreshStatus()
+        if (ok) {
+            refreshModels()
+            refreshSessions()
+        }
+    }
+
+    /** Start the operation through its owner and observe the resulting native job. */
     fun startCliJob(action: String) {
-        backendScope.launch {
+        val remote = AuthPreferences.isRemoteEndpoint()
+        if (remote && remoteCliMonitor?.isActive == true) return
+        val monitor = backendScope.launch {
             observeCliJob(
                 agent = "OpenCode", action = action, state = _cliJob,
                 start = client::startCliJob, poll = client::cliJob,
                 waitThroughMissing = false, notify = { _toasts.tryEmit(it) },
-            ) { ok ->
-                refreshStatus()
-                if (ok) {
-                    refreshModels()
-                    refreshSessions()
-                }
-            }
+                onFinished = ::onCliJobFinished,
+            )
         }
+        if (remote) remoteCliMonitor = monitor
     }
 
-    /** Picks up a job that is still running (the settings page was reopened). */
+    /** Local settings already observe LocalCliJobs; only remote jobs need reattachment. */
     fun refreshCliJob() {
-        backendScope.launch { client.cliJob().onSuccess { _cliJob.value = it } }
+        if (!AuthPreferences.isRemoteEndpoint() || remoteCliMonitor?.isActive == true) return
+        remoteCliMonitor = backendScope.launch {
+            resumeCliJob("OpenCode", _cliJob, client::cliJob,
+                waitThroughMissing = false, notify = { _toasts.tryEmit(it) },
+                onFinished = ::onCliJobFinished)
+        }
     }
 
     fun restartServer(onDone: (String?) -> Unit = {}) {
