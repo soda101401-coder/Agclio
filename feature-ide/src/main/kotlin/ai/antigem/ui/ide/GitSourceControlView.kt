@@ -1346,6 +1346,60 @@ private fun GitFileRow(
     }
 }
 
+/** Open the existing commit detail presentation for an explicit, conversation-owned reference. */
+@Composable
+internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var details by remember(reference) { mutableStateOf<GitCommitDetails?>(null) }
+    var loading by remember(reference) { mutableStateOf(true) }
+    var openingDiff by remember(reference) { mutableStateOf(false) }
+    var error by remember(reference) { mutableStateOf<String?>(null) }
+    fun sameConnection() = reference.connectionScope == ai.antigem.data.local.RustPublicServices.gitConnectionScope()
+    LaunchedEffect(reference) {
+        details = if (sameConnection()) GitApiClient.getCommitDetails(reference.projectPath, reference.hash) else null
+        if (!sameConnection()) details = null
+        loading = false
+        if (details == null) error = "当前仓库无法解析此提交：${reference.hash}"
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = dsGroupedCardColor(),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(16.dp).heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Git 提交", style = MaterialTheme.typography.titleMedium)
+                Text(reference.projectPath, style = MaterialTheme.typography.bodySmall)
+                if (loading || openingDiff) DsActivityIndicator(modifier = Modifier.size(20.dp))
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                details?.let { commit ->
+                    CommitLogRow(
+                        commit = GitCommitLog(commit.hash, commit.shortHash, commit.author, commit.date, commit.subject),
+                        isExpanded = true, details = commit,
+                        onOpenFileDiff = { filePath ->
+                            if (!openingDiff) scope.launch {
+                                openingDiff = true
+                                val diff = if (sameConnection())
+                                    GitApiClient.getCommitFileDiff(reference.projectPath, commit.hash, filePath) else null
+                                openingDiff = false
+                                if (diff != null && sameConnection()) {
+                                    IdeDaemonManager.setActiveProject(ProjectItem(name = reference.projectPath.substringAfterLast('/'), path = reference.projectPath))
+                                    val path = if (filePath.startsWith("/")) filePath else "${reference.projectPath.trimEnd('/')}/$filePath"
+                                    IdeDaemonManager.openDiffTab(path, diff, false, commit.hash)
+                                    onDismiss()
+                                } else error = "无法读取该提交的文件变更"
+                            }
+                        }
+                    )
+                }
+                DsButton(text = stringResource(R.string.accounts_ui_cancel), onClick = onDismiss, kind = DsButtonKind.TEXT,
+                    modifier = Modifier.align(Alignment.End))
+            }
+        }
+    }
+}
+
 @Composable
 private fun CommitLogRow(
     commit: GitCommitLog,
