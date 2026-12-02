@@ -40,10 +40,12 @@ internal object TermuxProcessEnvironment {
         needsLinuxResolver: Boolean = false): Map<String, String> {
         if (!LocalEnvironmentManager.isTermuxInstalled(context)) return emptyMap()
         return buildMap {
+            val systemProxy = LinuxHttpsProxy.systemEnvironment(context, explicit)
+            putAll(systemProxy)
             // Native Bionic programs use Android DNS. Static Linux/Go and glibc
             // binaries can instead look for /etc/resolv.conf and fall back to ::1:53.
             // Scope the existing Android DNS-backed tunnel to those launches.
-            if (needsLinuxResolver && !LinuxHttpsProxy.hasExplicitProxy(explicit)) {
+            if (needsLinuxResolver && systemProxy.isEmpty() && !LinuxHttpsProxy.hasExplicitProxy(explicit)) {
                 try {
                     val endpoint = if (RuntimeHostService.isRuntimeProcess(context))
                         LinuxGuestDns.prepareTermuxLaunchProxy(context)
