@@ -27,6 +27,30 @@ pub fn guard_parent(command: &mut Command) {
     }
 }
 
+fn open_pidfd(pid: libc::pid_t) -> Option<OwnedFd> {
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0u32) };
+    (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd as libc::c_int) })
+}
+
+// pidfd is a wakeup only: waitid/waitpid still own child exit and reaping.
+// A finite timeout also observes parent death on kernels without a signal.
+fn wait_exit_hint(fd: Option<&OwnedFd>) -> io::Result<()> {
+    if let Some(fd) = fd {
+        let mut event = libc::pollfd {
+            fd: fd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        if unsafe { libc::poll(&mut event, 1, 100) } < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted { return Err(error); }
+        }
+    } else {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Ok(())
+}
+
 impl SupervisedChild {
     pub fn spawn(command: &mut Command, owned_tree: bool) -> io::Result<Self> {
         // Reparent orphaned members of the CLI group to the supervisor.
@@ -69,24 +93,9 @@ impl SupervisedChild {
 
     /// The fd is only a wakeup. waitid still pins and verifies the group leader.
     pub fn wait_until_exit(&mut self, cancelled: impl Fn() -> bool) -> io::Result<()> {
-        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, self.pid, 0u32) };
-        let fd = (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd as libc::c_int) });
+        let fd = open_pidfd(self.pid);
         while !cancelled() && !self.exited()? {
-            if let Some(fd) = &fd {
-                let mut event = libc::pollfd {
-                    fd: fd.as_raw_fd(),
-                    events: libc::POLLIN,
-                    revents: 0,
-                };
-                if unsafe { libc::poll(&mut event, 1, 100) } < 0 {
-                    let error = io::Error::last_os_error();
-                    if error.kind() != io::ErrorKind::Interrupted {
-                        return Err(error);
-                    }
-                }
-            } else {
-                std::thread::sleep(Duration::from_millis(50));
-            }
+            wait_exit_hint(fd.as_ref())?;
         }
         Ok(())
     }
@@ -156,6 +165,7 @@ pub fn supervise_owned(
         };
         unsafe { libc::_exit(status) };
     }
+    let mut worker_fd = open_pidfd(worker);
     let mut forwarded = false;
     let mut status = 0;
     loop {
@@ -174,7 +184,11 @@ pub fn supervise_owned(
                 return Err(error);
             }
         }
-        std::thread::sleep(Duration::from_millis(10));
+        if wait_exit_hint(worker_fd.as_ref()).is_err() {
+            // Keep the owning supervisor alive if a wakeup fd becomes unusable.
+            worker_fd = None;
+            wait_exit_hint(None)?;
+        }
     }
     reap_descendants(-1, Instant::now() + Duration::from_secs(1))?;
     Ok(if libc::WIFEXITED(status) {

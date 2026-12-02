@@ -31,6 +31,8 @@ class RuntimeHostService : Service() {
     private val journal by lazy { RuntimeHostJournal(this) }
     private val dnsDispatcher = Dispatchers.IO.limitedParallelism(1)
     private var foreground = false
+    private var notifiedActiveCount: Int? = null
+    private var lastPublishedSnapshot: RuntimeHostSnapshot? = null
     private var startedId = 0
     @Volatile private var destroyed = false
     private val clientEnvironments = mutableMapOf<IBinder, MutableSet<LinuxTerminalRuntime>>()
@@ -684,18 +686,20 @@ class RuntimeHostService : Service() {
         manager.createNotificationChannel(NotificationChannel(CHANNEL,
             getString(ai.antigem.core.runtime.R.string.runtime_host_notification_channel), NotificationManager.IMPORTANCE_LOW))
         if (!foreground) {
-            startForeground(NOTIFICATION, notification())
+            val count = jobs.values.count { it.active }
+            startForeground(NOTIFICATION, notification(count))
             foreground = true
+            notifiedActiveCount = count
         }
     }
 
-    private fun notification(): Notification {
+    private fun notification(activeCount: Int): Notification {
         val stop = PendingIntent.getService(this, 1, Intent(this, RuntimeHostService::class.java).apply {
             action = RuntimeHostProtocol.NOTIFICATION_STOP
         }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(getString(ai.antigem.core.runtime.R.string.runtime_host_notification_title))
-            .setContentText(getString(ai.antigem.core.runtime.R.string.runtime_host_notification_count, jobs.values.count { it.active }))
+            .setContentText(getString(ai.antigem.core.runtime.R.string.runtime_host_notification_count, activeCount))
             .setOngoing(true).addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,
                 getString(ai.antigem.core.runtime.R.string.runtime_host_notification_stop), stop).build()).build()
     }
@@ -714,16 +718,33 @@ class RuntimeHostService : Service() {
     private fun publish() {
         if (destroyed) return
         syncWake()
-        if (foreground) runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION, notification()) }
+        if (foreground) {
+            val count = jobs.values.count { it.active }
+            if (notifiedActiveCount != count) runCatching {
+                getSystemService(NotificationManager::class.java)?.let { manager ->
+                    manager.notify(NOTIFICATION, notification(count))
+                    notifiedActiveCount = count
+                }
+            }
+        }
         if (clients.isNotEmpty()) {
             val snapshot = current()
-            clients.values.toList().forEach { sendSnapshot(it.first, snapshot) }
+            if (snapshot != lastPublishedSnapshot) {
+                lastPublishedSnapshot = snapshot
+                clients.values.toList().forEach { sendSnapshot(it.first, snapshot) }
+            }
+        } else {
+            lastPublishedSnapshot = null
         }
     }
 
     private fun idleIfNeeded() {
         if (jobs.values.any { it.active }) return
-        if (foreground) { stopForeground(STOP_FOREGROUND_REMOVE); foreground = false }
+        if (foreground) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            foreground = false
+            notifiedActiveCount = null
+        }
         syncWake()
         publish()
         if (startedId != 0) { stopSelfResult(startedId); startedId = 0 }
