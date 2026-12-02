@@ -381,12 +381,13 @@ internal fun ChatComposerArea(
                             showToast(message, ChatToastType.INFO)
                         }
                     }
-                    if (chatSubagents.isNotEmpty()) {
-                        Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                            ai.antigem.ui.claude.ClaudeSubagentsControl(
-                                chatSubagents, onOpen = { id -> fileLinkHandler.onOpenConversation(id) }
-                            )
-                        }
+                }
+                // Both native backends publish parent-linked child conversations.
+                if ((isClaudeChat || isOpenCodeChat) && chatSubagents.isNotEmpty()) {
+                    Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        ai.antigem.ui.claude.ClaudeSubagentsControl(
+                            chatSubagents, onOpen = { id -> fileLinkHandler.onOpenConversation(id) }
+                        )
                     }
                 }
                 // Only surface ACP connection/install strip above composer when disconnected or connecting;
