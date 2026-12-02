@@ -588,7 +588,13 @@ class OpenCodeChatBackend(
     /** OpenCode is enabled: check the server, load models and chats, follow the event stream. */
     private fun isFocusedNativeChat(conversation: Conversation? = store.currentConversation.value): Boolean =
         conversation?.agent == AgentKind.OPENCODE && conversation.acpProvider == null &&
-            conversation.siwcAccountId == null && !conversation.paseo
+            conversation.siwcAccountId == null && !conversation.paseo && !conversation.isCloud
+
+    private fun isFocusedDefaultChat(conversation: Conversation? = store.currentConversation.value): Boolean {
+        if (conversation == null || !isFocusedNativeChat(conversation)) return false
+        val owner = client.sessionRuntimeId(conversation.id)
+        return owner == null || owner == ai.antigem.data.local.RuntimeEnvironments.current(application).id
+    }
 
     fun start() {
         if (loopJob?.isActive == true) return
@@ -750,14 +756,14 @@ class OpenCodeChatBackend(
         modelLimits = emptyMap()
         defaultModelId = null
         _agents.value = emptyList()
-        if (AuthPreferences.isRemoteEndpoint() || isFocusedNativeChat()) retryConnections()
+        if (AuthPreferences.isRemoteEndpoint() || isFocusedDefaultChat()) retryConnections()
     }
 
     override fun retryConnections() {
         backendScope.launch {
             refreshStatus(showProgress = true)
-            refreshModels()
-            refreshChatModels()
+            if (!client.usesRustRuntime() || !isFocusedNativeChat() || isFocusedDefaultChat()) refreshModels()
+            if (!client.usesRustRuntime() || (isFocusedNativeChat() && !isFocusedDefaultChat())) refreshChatModels()
             refreshSessions()
             backendScope.launch(worker) { attachedId?.takeIf { it in created }?.let { reload(it) } }
         }
