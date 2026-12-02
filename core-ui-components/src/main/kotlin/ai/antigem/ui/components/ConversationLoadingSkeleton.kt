@@ -8,9 +8,9 @@ import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsSkeletonLine
 import ai.antigem.ui.designsystem.dsSkeletonBrush
+import ai.antigem.ui.designsystem.dsSkeletonFill
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
@@ -21,12 +21,9 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,9 +41,6 @@ fun DrawerEngineWarmingUpView(
         modifier = modifier
     )
 }
-
-@Composable
-fun shimmerBrush(): Brush = dsSkeletonBrush()
 
 @Composable
 fun ConversationLoadingSkeleton(
@@ -70,7 +64,7 @@ fun ConversationLoadingSkeleton(
                     .width(200.dp)
                     .height(44.dp)
                     .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp))
-                    .background(brush)
+                    .dsSkeletonFill(brush)
             )
         }
 
@@ -107,7 +101,7 @@ fun ConversationLoadingSkeleton(
                     .width(160.dp)
                     .height(40.dp)
                     .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp))
-                    .background(brush)
+                    .dsSkeletonFill(brush)
             )
         }
 

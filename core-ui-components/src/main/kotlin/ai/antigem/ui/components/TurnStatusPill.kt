@@ -36,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -226,7 +225,7 @@ private fun PulsingStatusDot(color: Color, animated: Boolean) {
     Box(
         modifier = Modifier
             .size(6.dp)
-            .alpha(alpha)
+            .graphicsLayer { this.alpha = alpha?.value ?: 1f }
             .background(color, CircleShape)
     )
 }

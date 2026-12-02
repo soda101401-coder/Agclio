@@ -32,6 +32,7 @@ import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -319,31 +321,36 @@ fun DsLoadingRow(label: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** One brush per loading region. Consumers share it across placeholders; reduced motion is static. */
+/** One brush state per loading region; read it only in draw, not composition. */
 @Composable
-fun dsSkeletonBrush(): Brush {
+fun dsSkeletonBrush(): State<Brush> {
     val color = MaterialTheme.colorScheme.surfaceVariant
-    if (AntiGemDesign.reducedMotion) return SolidColor(color.copy(alpha = 0.65f))
-    val transition = rememberInfiniteTransition(label = "ds_skeleton")
-    val offset by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1200f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(AppMotion.Durations.SKELETON_CYCLE, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "ds_skeleton_offset"
-    )
-    return Brush.linearGradient(
-        colors = listOf(color.copy(alpha = 0.65f), color.copy(alpha = 0.25f), color.copy(alpha = 0.65f)),
-        start = Offset(offset - 400f, offset - 400f),
-        end = Offset(offset, offset)
-    )
+    val phase = AppMotion.repeatingPhase(true, AppMotion.Durations.SKELETON_CYCLE, "ds_skeleton")
+    return remember(color, phase) {
+        val colors = listOf(color.copy(alpha = 0.65f), color.copy(alpha = 0.25f), color.copy(alpha = 0.65f))
+        val still = SolidColor(colors.first())
+        derivedStateOf<Brush> {
+            if (phase == null) still
+            else {
+                val offset = phase.value * 1200f
+                Brush.linearGradient(
+                    colors = colors,
+                    start = Offset(offset - 400f, offset - 400f),
+                    end = Offset(offset, offset)
+                )
+            }
+        }
+    }
+}
+
+/** Shared shimmer fill for custom placeholder shapes; caller owns the clip. */
+fun Modifier.dsSkeletonFill(brush: State<Brush>): Modifier = drawBehind {
+    drawRect(brush = brush.value)
 }
 
 @Composable
-fun DsSkeletonLine(brush: Brush, height: Dp, modifier: Modifier = Modifier) {
-    Box(modifier.height(height).clip(RoundedCornerShape(AntiGemDesign.radii.xs)).background(brush))
+fun DsSkeletonLine(brush: State<Brush>, height: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.height(height).clip(RoundedCornerShape(AntiGemDesign.radii.xs)).dsSkeletonFill(brush))
 }
 
 /** Native nested-scroll refresh; host supplies real refreshing state and owns the request. */

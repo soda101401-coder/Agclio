@@ -18,7 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,7 +60,7 @@ fun AgentSheetHeader(
                 label = stringResource(R.string.agent_sheet_ui_refresh),
                 onClick = onRefresh,
                 enabled = !refreshing,
-                modifier = Modifier.size(38.dp).rotate(angle),
+                modifier = Modifier.size(38.dp).graphicsLayer { rotationZ = angle?.value ?: 0f },
                 iconSize = 20.dp
             )
         }

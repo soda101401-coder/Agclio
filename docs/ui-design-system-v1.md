@@ -134,7 +134,7 @@
 
 缓动由 AppMotion.Easings 提供：Standard（0.2,0,0,1）、EmphasizedDecelerate（0.05,0.7,0.1,1）、EmphasizedAccelerate（0.3,0,0.8,0.15）。弹簧由 Springs.snappy、gentle、pressFeedback 提供；手势进度、物理回弹和连续循环按各自契约，不能套用固定时间替代跟手行为。循环加载的目标周期由[反馈与执行规范](#反馈加载折叠与-agent-执行-v1)定义，现有代码偏差见第 5 节。
 
-循环节奏继续按用途保留，统一由 AppMotion.Durations 提供：刷新图标 800ms/圈，状态圆点 850ms/单程（完整呼吸 1700ms），版本标记 1600ms/圈，输入框流光 3200ms/圈、呼吸 2200ms/单程，运行胶囊弧线旋转 1000ms、呼吸 1600ms、完成变形 640ms（520−110+230ms）。状态圆点及刷新图标分别使用 AppMotion.statusPulseAlpha / refreshRotation，减少动效时静态显示。M17 圆环、M18 未知进度与 S01 星芒通过 AppMotion.repeatingPhase 统一线性循环生命周期，保持各自几何与节奏，动画值在绘制阶段读取；S02 完成变形进度在绘制及 graphicsLayer 读取，S03 流光渐变按尺寸与配置缓存、每帧仅更新矩阵及透明度。滚动边缘回弹复用 Springs.overscrollReturn，保留原物理参数。自定义预测返回确认与取消均从当前进度和近期手势速度连续收尾，使用无过冲弹簧；系统原生手势与 Navigation 3 的收尾仍由宿主管理。M07 原生与 Compose 窗口同步使用 Standard 淡入及退出曲线、EmphasizedDecelerate 进入缩放曲线。
+循环节奏继续按用途保留，统一由 AppMotion.Durations 提供：刷新图标 800ms/圈，状态圆点 850ms/单程（完整呼吸 1700ms），版本标记 1600ms/圈，输入框流光 3200ms/圈、呼吸 2200ms/单程，运行胶囊弧线旋转 1000ms、呼吸 1600ms、完成变形 640ms（520−110+230ms）。状态圆点及刷新图标分别使用 AppMotion.statusPulseAlpha / refreshRotation，返回动画 State 供 graphicsLayer 读取，减少动效时静态显示；M20 骨架屏通过 dsSkeletonBrush 共享同一区域的画刷状态，dsSkeletonFill / DsSkeletonLine 在绘制阶段读取，保持 1400ms 周期及原渐变参数。M17 圆环、M18 未知进度与 S01 星芒通过 AppMotion.repeatingPhase 统一线性循环生命周期，保持各自几何与节奏，动画值在绘制阶段读取；S02 完成变形进度在绘制及 graphicsLayer 读取，S03 流光渐变按尺寸与配置缓存、每帧仅更新矩阵及透明度。滚动边缘回弹复用 Springs.overscrollReturn，保留原物理参数。自定义预测返回确认与取消均从当前进度和近期手势速度连续收尾，使用无过冲弹簧；系统原生手势与 Navigation 3 的收尾仍由宿主管理。M07 原生与 Compose 窗口同步使用 Standard 淡入及退出曲线、EmphasizedDecelerate 进入缩放曲线。
 
 ### 2. 基础交互动效（14 类）
 

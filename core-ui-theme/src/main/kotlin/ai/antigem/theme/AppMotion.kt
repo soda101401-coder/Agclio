@@ -154,23 +154,23 @@ object AppMotion {
 
     /** Status dots share a single breathing rhythm; semantic opacity remains caller-owned. */
     @Composable
-    fun statusPulseAlpha(active: Boolean, minimumAlpha: Float = 0.4f): Float {
-        if (!active || LocalReducedMotion.current) return 1f
+    fun statusPulseAlpha(active: Boolean, minimumAlpha: Float = 0.4f): androidx.compose.runtime.State<Float>? {
+        if (!active || LocalReducedMotion.current) return null
         return rememberInfiniteTransition(label = "status_pulse").animateFloat(
             1f, minimumAlpha,
             infiniteRepeatable(tween(Durations.STATUS_PULSE_HALF_CYCLE), RepeatMode.Reverse),
             label = "status_alpha"
-        ).value
+        )
     }
 
     @Composable
-    fun refreshRotation(active: Boolean): Float {
-        if (!active || LocalReducedMotion.current) return 0f
+    fun refreshRotation(active: Boolean): androidx.compose.runtime.State<Float>? {
+        if (!active || LocalReducedMotion.current) return null
         return rememberInfiniteTransition(label = "refresh_rotation").animateFloat(
             0f, 360f,
             infiniteRepeatable(tween(Durations.REFRESH_ROTATION_CYCLE, easing = LinearEasing), RepeatMode.Restart),
             label = "refresh_angle"
-        ).value
+        )
     }
 
     /** Bottom-anchored compact cards share reveal timing and displacement. */

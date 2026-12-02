@@ -330,7 +330,7 @@ fun AgentStatusDot(top: Color, bottom: Color?, modifier: Modifier = Modifier, si
 fun AgentStatusDot(colors: List<Color>, modifier: Modifier = Modifier, size: Dp = 11.dp, pulsing: Boolean = false) {
     val alpha = ai.antigem.theme.AppMotion.statusPulseAlpha(pulsing)
     val slices = colors.ifEmpty { listOf(MaterialTheme.colorScheme.onSurfaceVariant) }
-    Canvas(modifier.size(size).graphicsLayer { this.alpha = alpha }) {
+    Canvas(modifier.size(size).graphicsLayer { this.alpha = alpha?.value ?: 1f }) {
         when {
             slices.distinct().size == 1 -> drawCircle(slices.first())
             slices.size == 2 -> {
