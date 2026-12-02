@@ -172,12 +172,13 @@ internal fun MessageAnchorScrubber(
                 val x = size.width / 2
                 val inset = 12.dp.toPx()
                 val travel = (size.height - 2 * inset).coerceAtLeast(1f)
-                drawLine(color.copy(alpha = .18f), Offset(x, inset), Offset(x, inset + travel), strokeWidth = 2.dp.toPx())
-                // Bound marker count on very long transcripts.
-                val stride = ((displayedAnchors.size + 39) / 40).coerceAtLeast(1)
-                for (i in displayedAnchors.indices step stride) {
-                    drawCircle(color.copy(alpha = .30f), radius = 1.5.dp.toPx(),
-                        center = Offset(x, inset + travel * i / displayedAnchors.lastIndex.coerceAtLeast(1)))
+                if (dragging) {
+                    drawLine(color.copy(alpha = .18f), Offset(x, inset), Offset(x, inset + travel), strokeWidth = 2.dp.toPx())
+                    val stride = ((displayedAnchors.size + 9) / 10).coerceAtLeast(1)
+                    for (i in displayedAnchors.indices step stride) {
+                        drawCircle(color.copy(alpha = .30f), radius = 1.5.dp.toPx(),
+                            center = Offset(x, inset + travel * i / displayedAnchors.lastIndex.coerceAtLeast(1)))
+                    }
                 }
                 val y = inset + travel * selected / displayedAnchors.lastIndex.coerceAtLeast(1)
                 val w = if (dragging) 7.dp.toPx() else 4.dp.toPx()

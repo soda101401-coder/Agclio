@@ -170,6 +170,9 @@ fun CodeBlock(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val chatStyle = LocalChatVisualStyle.current.tokens()
+    val shape = RoundedCornerShape(chatStyle?.cornerRadius ?: AntiGemDesign.radii.md)
+    val borderAlpha = chatStyle?.codeBorder ?: 0.10f
     var isCopied by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(0) } // 0 = Code, 1 = Preview
     var reloadKey by remember { mutableStateOf(0) }
@@ -214,9 +217,9 @@ fun CodeBlock(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = AntiGemDesign.spacing.sm)
-            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+            .clip(shape)
             .background(AppColors.codeBg)
-            .border(AntiGemDesign.borders.hairline, AppColors.codeText.copy(alpha = 0.10f), RoundedCornerShape(AntiGemDesign.radii.md))
+            .then(if (borderAlpha > 0f) Modifier.border(AntiGemDesign.borders.hairline, AppColors.codeText.copy(alpha = borderAlpha), shape) else Modifier)
     ) {
         // Header Bar
         Row(

@@ -1193,4 +1193,10 @@
     <string name="agclio_paseo_diag_error">Reason: %1$s</string>
     <string name="agclio_paseo_tools_timeout">Reading or saving Paseo tool settings timed out.</string>
     <string name="agclio_paseo_tools_error">Cannot read or save Paseo tool settings.</string>
+    <string name="agclio_chat_style">Chat style</string>
+    <string name="agclio_chat_style_minimal">Minimal</string>
+    <string name="agclio_chat_style_standard">Standard</string>
+    <string name="agclio_chat_style_engineering">Engineering</string>
+    <string name="agclio_chat_style_expressive">Expressive</string>
+    <string name="agclio_chat_style_preview">### Build summary\nThe checks passed locally.\n\n&gt; Review the changes before merging.\n\n```text\nchecks: passed\n```</string>
 </resources>

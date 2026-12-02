@@ -20,7 +20,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
@@ -186,7 +185,7 @@ fun AgentToolCallCard(
         label = "tool_chevron_rotation"
     )
 
-    val dotColor = when {
+    val statusColor = when {
         isPendingApproval -> AppColors.warning
         isRunning -> MaterialTheme.colorScheme.onSurface
         isTerminated || isFailed -> AppColors.danger
@@ -195,25 +194,39 @@ fun AgentToolCallCard(
     }
 
     val attention = isPendingApproval || isFailed || isTerminated || isRejected || isImageOutput
-    val container = if (attention) modifier
-        .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
+    val chatStyle = LocalChatVisualStyle.current.tokens()
+    val highlighted = attention || chatStyle?.emphasizeTools == true
+    val container = if (highlighted) modifier
+        .clip(RoundedCornerShape(chatStyle?.cornerRadius ?: AntiGemDesign.radii.cardGroup))
         .background(dsGroupedCardColor()) else modifier
-    Column(container.fillMaxWidth()) {
+    val animatedContainer = if (chatStyle?.expressiveMotion == true && !reducedMotion && !isRunning) {
+        container.animateContentSize(animationSpec = AppMotion.Springs.pressFeedback())
+    } else {
+        container
+    }
+    Column(animatedContainer.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
                     .clickable { ToolCallExpansionCache.setExpanded(toolCall, !isExpanded) }
-                    .heightIn(min = if (attention) AntiGemDesign.sizes.touchTarget else 30.dp)
+                    .heightIn(min = if (highlighted) AntiGemDesign.sizes.touchTarget else 30.dp)
                     .padding(horizontal = AntiGemDesign.spacing.sm, vertical = if (attention) AntiGemDesign.spacing.xxs else 0.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                )
+                val statusIcon = when {
+                    isPendingApproval || isRunning -> DsRoundedIcons.Clock
+                    isTerminated -> DsRoundedIcons.Stop
+                    isRejected -> DsRoundedIcons.Close
+                    isFailed -> DsRoundedIcons.Warning
+                    isSuccess -> DsRoundedIcons.Check
+                    else -> null
+                }
+                Box(Modifier.size(AntiGemDesign.iconSizes.sm), contentAlignment = Alignment.Center) {
+                    if (statusIcon != null) {
+                        Icon(statusIcon, contentDescription = null, tint = statusColor)
+                    }
+                }
 
                 Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
 

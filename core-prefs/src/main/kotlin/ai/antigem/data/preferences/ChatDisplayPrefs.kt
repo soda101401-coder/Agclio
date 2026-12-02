@@ -21,8 +21,11 @@ enum class ChatInlineAccent(val lightArgb: Long, val darkArgb: Long) {
     fun argb(isDark: Boolean): Long = if (isDark) darkArgb else lightArgb
 }
 
+enum class ChatVisualStyle { MINIMAL, STANDARD, ENGINEERING, EXPRESSIVE }
+
 object ChatDisplayPrefs {
     private const val PREFS_NAME = "chat_display_policy"
+    private const val KEY_STYLE = "visual_style"
     private const val KEY_MODE = "mode"
     private const val KEY_INLINE_ACCENT = "inline_accent"
     private const val KEY_SHOW_THINKING = "show_thinking"
@@ -36,6 +39,9 @@ object ChatDisplayPrefs {
     private val _policy = MutableStateFlow(ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD))
     val policy: StateFlow<ChatDisplayPolicy> = _policy.asStateFlow()
 
+    private val _visualStyle = MutableStateFlow(ChatVisualStyle.MINIMAL)
+    val visualStyle: StateFlow<ChatVisualStyle> = _visualStyle.asStateFlow()
+
     private val _inlineAccent = MutableStateFlow(ChatInlineAccent.BLUE)
     val inlineAccent: StateFlow<ChatInlineAccent> = _inlineAccent.asStateFlow()
 
@@ -44,6 +50,8 @@ object ChatDisplayPrefs {
         if (prefs != null) return
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = sp
+        val styleName = sp.getString(KEY_STYLE, null)
+        _visualStyle.value = ChatVisualStyle.entries.firstOrNull { it.name == styleName } ?: ChatVisualStyle.MINIMAL
         val accentName = sp.getString(KEY_INLINE_ACCENT, ChatInlineAccent.BLUE.name)
         _inlineAccent.value = ChatInlineAccent.entries.firstOrNull { it.name == accentName } ?: ChatInlineAccent.BLUE
         val modeName = sp.getString(KEY_MODE, ChatDisplayMode.STANDARD.name)
@@ -56,6 +64,11 @@ object ChatDisplayPrefs {
             showToolResults = sp.getBoolean(KEY_SHOW_TOOL_RESULTS, defaults.showToolResults),
             showIntermediateText = sp.getBoolean(KEY_SHOW_INTERMEDIATE, defaults.showIntermediateText)
         )
+    }
+
+    fun setVisualStyle(style: ChatVisualStyle) {
+        _visualStyle.value = style
+        prefs?.edit()?.putString(KEY_STYLE, style.name)?.apply()
     }
 
     fun setInlineAccent(accent: ChatInlineAccent) {

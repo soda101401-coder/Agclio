@@ -1193,4 +1193,10 @@
     <string name="agclio_paseo_diag_error">原因：%1$s</string>
     <string name="agclio_paseo_tools_timeout">读取或保存 Paseo 工具设置超时。</string>
     <string name="agclio_paseo_tools_error">无法读取或保存 Paseo 工具设置。</string>
+    <string name="agclio_chat_style">聊天样式</string>
+    <string name="agclio_chat_style_minimal">极简</string>
+    <string name="agclio_chat_style_standard">标准</string>
+    <string name="agclio_chat_style_engineering">工程</string>
+    <string name="agclio_chat_style_expressive">灵动</string>
+    <string name="agclio_chat_style_preview">### 构建摘要\n本地检查已通过。\n\n&gt; 合并前请查看文件变更。\n\n```text\nchecks: passed\n```</string>
 </resources>

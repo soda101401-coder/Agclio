@@ -1,5 +1,7 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.preferences.ChatDisplayPrefs
+import ai.antigem.ui.components.LocalChatVisualStyle
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsMaterialHost
 import ai.antigem.ui.designsystem.dsMaterialSource
@@ -1631,7 +1633,9 @@ fun ChatScreen(
             showSettingsDialog = true
         }
     )
+    val chatVisualStyle by ChatDisplayPrefs.visualStyle.collectAsStateWithLifecycle()
     CompositionLocalProvider(
+        LocalChatVisualStyle provides chatVisualStyle,
         LocalFileLinkHandler provides fileLinkHandler,
         androidx.compose.ui.platform.LocalUriHandler provides safeUriHandler
     ) {

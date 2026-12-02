@@ -8,6 +8,10 @@ package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.data.preferences.ChatInlineAccent
+import ai.antigem.data.preferences.ChatVisualStyle
+import ai.antigem.ui.components.MarkdownContent
+import ai.antigem.ui.components.LocalChatVisualStyle
+import androidx.compose.runtime.CompositionLocalProvider
 import ai.antigem.data.preferences.ChatDisplayPrefs
 import androidx.annotation.StringRes
 import ai.antigem.theme.AppColors
@@ -345,13 +349,26 @@ private fun AppearanceSubScreen(
         }
 
         DsSectionHeader(stringResource(R.string.agclio_ui_chat))
-        DsSettingsGroup(2, containerColor = cardBg) { index ->
+        DsSettingsGroup(3, containerColor = cardBg) { index ->
             when (index) {
                 0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_running_glow)) {
                     ComposerGlowSettingsSection(glow)
                 }
                 1 -> AppearanceInlineControl(stringResource(R.string.agclio_inline_accent)) {
                     ChatInlineAccentSettings()
+                }
+                2 -> AppearanceInlineControl(stringResource(R.string.agclio_chat_style)) {
+                    val style by ChatDisplayPrefs.visualStyle.collectAsState()
+                    val options = listOf(
+                        ChatVisualStyle.MINIMAL to stringResource(R.string.agclio_chat_style_minimal),
+                        ChatVisualStyle.STANDARD to stringResource(R.string.agclio_chat_style_standard),
+                        ChatVisualStyle.ENGINEERING to stringResource(R.string.agclio_chat_style_engineering),
+                        ChatVisualStyle.EXPRESSIVE to stringResource(R.string.agclio_chat_style_expressive)
+                    )
+                    SettingsSegments(options, style, ChatDisplayPrefs::setVisualStyle)
+                    CompositionLocalProvider(LocalChatVisualStyle provides style) {
+                        MarkdownContent(stringResource(R.string.agclio_chat_style_preview))
+                    }
                 }
             }
         }

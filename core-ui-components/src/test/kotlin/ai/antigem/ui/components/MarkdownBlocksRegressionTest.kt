@@ -1,0 +1,69 @@
+package ai.antigem.ui.components
+
+import ai.antigem.domain.model.ToolCall
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MarkdownBlocksRegressionTest {
+    @Test
+    fun groupsParagraphsAndParsesBothHeadingStyles() {
+        assertEquals(
+            listOf(
+                MarkdownBlock.Header(1, "Title"),
+                MarkdownBlock.Paragraph("One line\nand a [file](src/main.kt)"),
+                MarkdownBlock.Header(2, "Next")
+            ),
+            parseMarkdownBlocks("Title\n=====\n\nOne line\nand a [file](src/main.kt)\n\n## Next ##")
+        )
+    }
+
+    @Test
+    fun parsesNestedOrderedAndTaskLists() {
+        assertEquals(
+            listOf(
+                MarkdownBlock.Numbered("4.", "Parent"),
+                MarkdownBlock.Task(true, "Completed", indent = 1),
+                MarkdownBlock.Bullet(1, "Child"),
+                MarkdownBlock.Numbered("5.", "Next")
+            ),
+            parseMarkdownBlocks("4. Parent\n   - [x] Completed\n   - Child\n5. Next")
+        )
+    }
+
+    @Test
+    fun retainsGfmTableAlignmentAndEscapedPipes() {
+        assertEquals(
+            listOf(MarkdownBlock.Table(
+                listOf("left", "right"),
+                listOf(listOf("a|b", "**c**")),
+                listOf(TableAlignment.CENTER, TableAlignment.RIGHT)
+            )),
+            parseMarkdownBlocks("| left | right |\n| :---: | ---: |\n| a\\|b | **c** |")
+        )
+    }
+
+    @Test
+    fun keepsShorterFencesAndLegacyTagsInsideStreamingCode() {
+        val prefix = "````text\n```\n<execute_command>example</execute_command>"
+        val expected = MarkdownBlock.Code("text", "```\n<execute_command>example</execute_command>")
+        assertEquals(listOf(expected), parseMarkdownBlocks(prefix))
+        assertEquals(listOf(expected, MarkdownBlock.Paragraph("After")), parseMarkdownBlocks("$prefix\n````\n\nAfter"))
+    }
+
+    @Test
+    fun retainsNativeMathAndOnlyUsesReportedToolStatus() {
+        val marker = "<execute_command>example</execute_command>"
+        val tool = ToolCall(id = "test-tool", command = "example", status = "SUCCESS", exitCode = 0)
+        assertEquals(
+            listOf(
+                MarkdownBlock.Paragraph("Before"),
+                MarkdownBlock.Math("x^2"),
+                MarkdownBlock.AgentTool(tool),
+                MarkdownBlock.Paragraph("⚠️ This is a model-authored warning.")
+            ),
+            parseMarkdownBlocks("Before\n\n\$\$x^2\$\$\n$marker\n\n⚠️ This is a model-authored warning.", listOf(tool))
+        )
+        assertTrue(parseMarkdownBlocks(marker).none { it is MarkdownBlock.AgentTool })
+    }
+}

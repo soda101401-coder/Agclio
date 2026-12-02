@@ -12,6 +12,9 @@ on:
       - 'gradle/libs.versions.toml'
       - 'scripts/build-rust-android.sh'
       - 'scripts/build_all_apks.sh'
+      - 'core-ui-components/src/**'
+      - 'feature-chat/src/**'
+      - 'feature-settings/src/**'
 
 permissions:
   contents: read
@@ -53,6 +56,11 @@ jobs:
           "$sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
       - name: Compile Kotlin (parallel)
         run: ./gradlew :app:compileDebugKotlin --parallel --max-workers=4 --console=plain
+
+      - name: Run Markdown and chat display regression tests
+        run: >-
+          ./gradlew :core-ui-components:testDebugUnitTest :feature-chat:testDebugUnitTest
+          --parallel --max-workers=4 --console=plain
 
   rust-check:
     runs-on: ubuntu-latest
