@@ -26,7 +26,7 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.LinuxInstallStatus
-import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.ui.components.LinuxDistroBrandLogo
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -54,7 +54,7 @@ private enum class LinuxDetailPage { BACKUP, NETWORK, MAINTENANCE, DIAGNOSTICS }
 internal fun IndependentLinuxSettings(
     cardBg: Color,
     onOpenTerminal: () -> Unit,
-    onInstallTermux: () -> Unit = {}
+    onInstallTermux: () -> Unit
 ) {
     val context = LocalContext.current
     val states by LinuxEnvironmentManager.states.collectAsState()
@@ -80,7 +80,7 @@ internal fun IndependentLinuxSettings(
             if (index == installed.size) {
                 DsSettingsRow(
                     title = stringResource(R.string.linux_catalog_builtin),
-                    subtitle = if (currentRuntime is RuntimeEnvironment.Termux) currentLabel else installedLabel,
+                    subtitle = if (currentRuntime.identity.type == RuntimeEnvironmentType.TERMUX) currentLabel else installedLabel,
                     icon = DsRoundedIcons.Terminal, showChevron = true, onClick = onInstallTermux
                 )
             } else {
