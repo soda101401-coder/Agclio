@@ -2,6 +2,8 @@ package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.LocalReducedMotion
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -33,8 +35,12 @@ import kotlin.math.cos
  * Fixed 16dp drawing area; animation state is read only in the drawing phase.
  */
 @Composable
-internal fun AgentWorkingGlyph(modifier: Modifier = Modifier, active: Boolean = true) {
-    val color = agentThinkingForeground(active)
+internal fun AgentWorkingGlyph(
+    modifier: Modifier = Modifier,
+    active: Boolean = true,
+    runPhase: AgentRunPhase? = null
+) {
+    val color = if (active || runPhase?.needsAttention == true) chatContentColors().runIndicator(runPhase) else agentThinkingForeground()
     val animate = active && !LocalReducedMotion.current
     val progress = if (animate) {
         rememberInfiniteTransition(label = "agent_star").animateFloat(
@@ -78,7 +84,7 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AgentWorkingGlyph(active = active)
-        Text(label, color = agentThinkingForeground(active), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        AgentWorkingGlyph(active = active && snapshot?.phase?.needsAttention != true, runPhase = snapshot?.phase)
+        Text(label, color = if (snapshot?.phase?.needsAttention == true) chatContentColors().runIndicator(snapshot?.phase) else agentThinkingForeground(active), fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
