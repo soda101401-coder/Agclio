@@ -569,8 +569,16 @@ async fn command(State(state): State<ConfigState>, proxy: Option<Extension<OpenC
     } else {tokio::task::spawn_blocking(move || run(&state, command)).await};
     let (code, body) = match result {
         Ok(Ok(body)) => {
-            if reload && let Some(Extension(proxy)) = proxy
-                && proxy.reload(&headers).await.is_err() {
+            let reload_failed = if reload {
+                if let Some(Extension(proxy)) = proxy {
+                    proxy.reload(&headers).await.is_err()
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if reload_failed {
                 (StatusCode::SERVICE_UNAVAILABLE, json!({"success":false,"error":"配置已保存，但 OpenCode 尚未重新加载；请重启 OpenCode 后检查。"}))
             } else {
                 (StatusCode::OK, body)

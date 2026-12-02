@@ -2,7 +2,6 @@ package ai.antigem.data.local
 
 import android.content.Context
 import android.util.Log
-import android.os.FileObserver
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1053,39 +1052,7 @@ object LocalServerManager {
         }
     }
 
-    /** Watch only this guest's login file. The CLI remains the authentication authority. */
-    @Suppress("DEPRECATION")
-    private class HubAccountWatch(private val home: File, private val wake: Channel<Unit>) : AutoCloseable {
-        private val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.MOVED_FROM or
-            FileObserver.CREATE or FileObserver.DELETE or FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
-        private var gemini: FileObserver? = null
-        @Volatile private var reattach = true
-        private val parent = object : FileObserver(home.absolutePath, mask) {
-            override fun onEvent(event: Int, path: String?) {
-                if (path == ".gemini") { reattach = true; wake.trySend(Unit) }
-            }
-        }
-        init { parent.startWatching() }
-        fun attach() {
-            if (!reattach && gemini != null) return
-            reattach = false
-            gemini?.stopWatching()
-            gemini = null
-            val dir = File(home, ".gemini")
-            if (!dir.isDirectory) return
-            gemini = object : FileObserver(dir.absolutePath, mask) {
-                override fun onEvent(event: Int, path: String?) {
-                    if (event and (FileObserver.DELETE_SELF or FileObserver.MOVE_SELF) != 0) {
-                        reattach = true
-                        wake.trySend(Unit)
-                    } else if (path == "jetski-standalone-oauth-token") wake.trySend(Unit)
-                }
-            }.also { it.startWatching() }
-        }
-        override fun close() { gemini?.stopWatching(); parent.stopWatching() }
-    }
-
-    /** Observe the actual native Hub process and RPC; explicit restart handles failures. */
+    /** Subscribe to the Rust-owned AGY Hub watch WebSocket stream; explicit restart handles failures. */
     private fun observeAgyHubPreview(initial: RustAgyHubRuntime.Binding) {
         val instance = checkNotNull(hubInstances[initial.plan.runtime.id])
         instance.observer?.cancel()
@@ -1093,111 +1060,105 @@ object LocalServerManager {
             val deadline = android.os.SystemClock.elapsedRealtime() + 45_000L
             var ready = false
             var failedProbes = 0
-            val wake = Channel<Unit>(Channel.CONFLATED)
-            val runtime = initial.plan.environment
-            val home = when (runtime) {
-                is RuntimeEnvironment.IndependentLinux -> File(
-                    LinuxEnvironmentManager.rootfs(checkNotNull(agyHubContext), runtime.distro),
-                    runtime.homePath.removePrefix("/"))
-                else -> File(runtime.homePath)
-            }
-            val watcher = runCatching { HubAccountWatch(home, wake) }.getOrNull()
-            try {
-                while (isActive && instance.binding === initial) {
-                    runCatching { watcher?.attach() }
-                    var probeFailure: String? = null
-                    val status = try {
-                        initial.probe(includeAccountIdentity = ready)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (e: Exception) {
-                        probeFailure = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-                        null
+            while (isActive && instance.binding === initial) {
+                val updates = Channel<JSONObject?>(Channel.CONFLATED)
+                var closeReason: String? = null
+                val socket = initial.watch(
+                    onObservation = { updates.trySend(it) },
+                    onClosed = { reason ->
+                        closeReason = reason
+                        updates.trySend(null)
+                        updates.close()
                     }
-                    if (probeFailure == null && status != null) {
-                        probeFailure = status.optString("probeError").takeIf { !status.isNull("probeError") && it.isNotBlank() }
-                            ?: status.optString("error").takeIf { !status.isNull("error") && it.isNotBlank() }
-                    }
-                    val terminal = when {
-                        !initial.session.isAlive || status?.optString("phase") == "failed" -> AgyHubPreviewPhase.FAILED
-                        status?.optString("phase") in setOf("stopped", "exited") -> AgyHubPreviewPhase.EXITED
-                        else -> null
-                    }
-                    val wasReady = ready
-                    var rpcFailure: String? = null
-                    val rpc = if (terminal == null && status != null) try {
-                        initial.verifyRpc(observation = status)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (e: Exception) {
-                        rpcFailure = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-                        null
-                    } else null
-                    val cliFailure = if (terminal != null) when (status?.optString("diagnostic")) {
-                        "Loader" -> "动态加载器或共享库不可用"
-                        "ExecutableFormat" -> "可执行文件格式或 ABI 不兼容"
-                        "PermissionDenied" -> "文件或进程访问被拒绝"
-                        "PortOccupied" -> "监听端口已被占用"
-                        "Dns" -> "DNS 域名解析失败"
-                        "Tls" -> "TLS 证书验证失败"
-                        "NetworkUnreachable" -> "网络不可达"
-                        "MissingFile" -> "运行所需文件不存在"
-                        "StorageFull" -> "存储空间不足"
-                        "ReadOnly" -> "文件系统只读"
-                        "Panic", "Fatal", "Signal" -> "CLI 发生致命错误"
-                        else -> null
-                    } else null
-                    val observedError = (cliFailure ?: rpcFailure ?: probeFailure)?.let { reason ->
-                        if (terminal == null || status == null) reason else {
-                            val recent = status.optJSONArray("recentDiagnostics")
-                            val codes = if (recent == null) emptyList() else
-                                (0 until recent.length()).map { recent.optString(it) }.filter { it.isNotBlank() }
-                            if (codes.isEmpty()) reason else
-                                "$reason · CLI 诊断：${codes.joinToString(" → ")}（输出 ${status.optLong("outputLines")} 行）"
+                )
+                var terminated = false
+                try {
+                    for (status in updates) {
+                        if (!isActive || instance.binding !== initial) {
+                            terminated = true
+                            break
                         }
-                    }
-                    agyHubLock.withLock {
-                        if (instance.binding !== initial) return@launch
-                        if (terminal != null) {
-                            if (terminal == AgyHubPreviewPhase.FAILED) initial.plan.abandon()
-                            publishAgyHubPreview(terminal, initial, error = observedError, instance = instance, observation = status)
-                        } else if (rpc != null) {
-                            failedProbes = 0
-                            if (!ready) {
-                                val totalMs = (android.os.SystemClock.elapsedRealtime() - instance.launchElapsedMs).coerceAtLeast(0L)
-                                instance.startupMetrics = instance.startupMetrics?.let { m ->
-                                    m.copy(readyMs = (totalMs - m.cliResolveMs - m.digestMs - m.bindTotalMs).coerceAtLeast(0L), totalMs = totalMs)
+                        var probeFailure: String? = if (status == null) closeReason else null
+                        if (probeFailure == null && status != null) {
+                            probeFailure = status.optString("probeError").takeIf { !status.isNull("probeError") && it.isNotBlank() }
+                                ?: status.optString("error").takeIf { !status.isNull("error") && it.isNotBlank() }
+                        }
+                        val terminal = when {
+                            !initial.session.isAlive || status?.optString("phase") == "failed" -> AgyHubPreviewPhase.FAILED
+                            status?.optString("phase") in setOf("stopped", "exited") -> AgyHubPreviewPhase.EXITED
+                            else -> null
+                        }
+                        var rpcFailure: String? = null
+                        val rpc = if (terminal == null && status != null) try {
+                            initial.verifyRpc(observation = status)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (e: Exception) {
+                            rpcFailure = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                            null
+                        } else null
+                        val cliFailure = if (terminal != null) when (status?.optString("diagnostic")) {
+                            "Loader" -> "动态加载器或共享库不可用"
+                            "ExecutableFormat" -> "可执行文件格式或 ABI 不兼容"
+                            "PermissionDenied" -> "文件或进程访问被拒绝"
+                            "PortOccupied" -> "监听端口已被占用"
+                            "Dns" -> "DNS 域名解析失败"
+                            "Tls" -> "TLS 证书验证失败"
+                            "NetworkUnreachable" -> "网络不可达"
+                            "MissingFile" -> "运行所需文件不存在"
+                            "StorageFull" -> "存储空间不足"
+                            "ReadOnly" -> "文件系统只读"
+                            "Panic", "Fatal", "Signal" -> "CLI 发生致命错误"
+                            else -> null
+                        } else null
+                        val observedError = (cliFailure ?: rpcFailure ?: probeFailure)?.let { reason ->
+                            if (terminal == null || status == null) reason else {
+                                val recent = status.optJSONArray("recentDiagnostics")
+                                val codes = if (recent == null) emptyList() else
+                                    (0 until recent.length()).map { recent.optString(it) }.filter { it.isNotBlank() }
+                                if (codes.isEmpty()) reason else
+                                    "$reason · CLI 诊断：${codes.joinToString(" → ")}（输出 ${status.optLong("outputLines")} 行）"
+                            }
+                        }
+                        agyHubLock.withLock {
+                            if (instance.binding !== initial) return@launch
+                            if (terminal != null) {
+                                if (terminal == AgyHubPreviewPhase.FAILED) initial.plan.abandon()
+                                publishAgyHubPreview(terminal, initial, error = observedError, instance = instance, observation = status)
+                            } else if (rpc != null) {
+                                failedProbes = 0
+                                if (!ready) {
+                                    val totalMs = (android.os.SystemClock.elapsedRealtime() - instance.launchElapsedMs).coerceAtLeast(0L)
+                                    instance.startupMetrics = instance.startupMetrics?.let { m ->
+                                        m.copy(readyMs = (totalMs - m.cliResolveMs - m.digestMs - m.bindTotalMs).coerceAtLeast(0L), totalMs = totalMs)
+                                    }
+                                    ready = true
                                 }
-                                ready = true
-                            }
-                            publishAgyHubPreview(AgyHubPreviewPhase.READY, initial, rpc, instance = instance, observation = status)
-                        } else {
-                            failedProbes++
-                            // Keep a verified binding through transient RPC failures only
-                            // while native ownership and the discovery token still match.
-                            val previous = instance.rpc
-                            val sameNative = previous != null &&
-                                status?.optString("csrfCandidate") == previous.csrf &&
-                                initial.selectionMatches(checkNotNull(agyHubContext))
-                            if (!ready || !sameNative || failedProbes >= 3) {
-                                val phase = if (ready || android.os.SystemClock.elapsedRealtime() >= deadline)
-                                    AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
-                                publishAgyHubPreview(phase, initial, error = observedError, instance = instance)
+                                publishAgyHubPreview(AgyHubPreviewPhase.READY, initial, rpc, instance = instance, observation = status)
+                            } else if (status != null || !initial.session.isAlive) {
+                                failedProbes++
+                                val previous = instance.rpc
+                                val sameNative = previous != null &&
+                                    status?.optString("csrfCandidate") == previous.csrf &&
+                                    initial.selectionMatches(checkNotNull(agyHubContext))
+                                if (!ready || !sameNative || failedProbes >= 3) {
+                                    val phase = if (ready || android.os.SystemClock.elapsedRealtime() >= deadline)
+                                        AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
+                                    publishAgyHubPreview(phase, initial, error = observedError, instance = instance)
+                                }
                             }
                         }
+                        if (terminal != null) {
+                            terminated = true
+                            break
+                        }
                     }
-                    if (terminal != null) break
-                    if (!wasReady && ready && rpc?.loggedIn == true) continue
-                    val interval = if (!ready) 250L else if (failedProbes > 0) 1_000L else 30_000L
-                    if (withTimeoutOrNull(interval) { wake.receive(); true } == true) {
-                        // Coalesce atomic file replacement and chmod/close bursts.
-                        delay(700L)
-                        while (wake.tryReceive().isSuccess) { }
-                    }
+                } finally {
+                    socket.close(1000, null)
+                    updates.close()
                 }
-            } finally {
-                watcher?.close()
-                wake.close()
+                if (terminated || !initial.session.isAlive) break
+                delay(1_000L)
             }
         }
     }

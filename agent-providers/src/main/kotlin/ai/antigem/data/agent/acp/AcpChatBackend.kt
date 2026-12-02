@@ -16,7 +16,6 @@ import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.validateNativeAgyConfig
-import ai.antigem.data.agent.codex.CodexPreferences
 import ai.antigem.data.agent.opencode.OpenCodePreferences
 import ai.antigem.data.agent.AgentChatControlBackend
 import ai.antigem.data.agent.AgentControl
@@ -2356,8 +2355,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val preferred = record.selectedMode ?: RustPermissionManager.acpLaunchPermissions(
             context = app,
             providerId = record.provider.id,
-            applyPermissionMode = true,
-            codexMode = if (record.provider.id == "codex") CodexPreferences(app).permissionMode.value else null
+            applyPermissionMode = true
         ).getOrNull()?.restoreModeId ?: return setup
         val config = (setup["configOptions"] as? JsonArray)?.filterIsInstance<JsonObject>()
             ?.firstOrNull { it.str("category") == "mode" || it.str("id") == "mode" }

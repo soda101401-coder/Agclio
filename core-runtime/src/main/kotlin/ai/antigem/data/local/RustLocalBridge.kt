@@ -126,6 +126,14 @@ object RustLocalBridge {
 
         internal fun agyHubStatus(runtimeId: String): JSONObject = call(agyHubPath(runtimeId, "status"))
 
+        internal fun agyHubWatchRequest(runtimeId: String, generation: Long): Request {
+            require(generation > 0)
+            return Request.Builder()
+                .url("$baseUrl${agyHubPath(runtimeId, "watch")}?generation=$generation")
+                .header(authHeaderName, "1")
+                .build()
+        }
+
         internal fun agyHubRequest(runtimeId: String, operation: String, generation: Long,
             includeAccountIdentity: Boolean = false): JSONObject {
             require(operation in setOf("stop", "probe", "diagnostics", "begin-login", "reserve-store", "release-store") && generation > 0)

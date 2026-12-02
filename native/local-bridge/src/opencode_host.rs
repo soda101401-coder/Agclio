@@ -194,10 +194,12 @@ async fn bind(State(host): State<Host>, Json(plan): Json<Bind>) -> impl IntoResp
     result(tokio::spawn(async move {
         let id = plan.execution_id.clone();
         let outcome = host.bind(plan).await;
-        if outcome.is_err() && let Ok(record) = fresh_execution_record(&id) {
-            let _ = tokio::process::Command::new(&host.core).env_clear()
-                .arg("session-seal-unstarted-v1").arg(record).arg("stdio-v1")
-                .output().await;
+        if outcome.is_err() {
+            if let Ok(record) = fresh_execution_record(&id) {
+                let _ = tokio::process::Command::new(&host.core).env_clear()
+                    .arg("session-seal-unstarted-v1").arg(record).arg("stdio-v1")
+                    .output().await;
+            }
         }
         outcome
     }).await.map_err(io::Error::other).and_then(|value| value))

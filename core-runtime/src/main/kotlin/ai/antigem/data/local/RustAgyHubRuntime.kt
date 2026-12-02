@@ -89,6 +89,29 @@ internal object RustAgyHubRuntime {
         }
         fun probe(includeAccountIdentity: Boolean): JSONObject =
             session.agyHubRequest(plan.runtime.id, "probe", generation, includeAccountIdentity).also { plan.observe(it) }
+        fun watch(onObservation: (JSONObject) -> Unit, onClosed: (String?) -> Unit): okhttp3.WebSocket =
+            RustLocalBridge.healthClient.newWebSocket(
+                session.agyHubWatchRequest(plan.runtime.id, generation),
+                object : okhttp3.WebSocketListener() {
+                    override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
+                        val observation = runCatching { JSONObject(text) }.getOrNull() ?: return
+                        if (observation.optLong("generation", -1L) == generation) {
+                            plan.observe(observation)
+                            onObservation(observation)
+                        }
+                    }
+                    override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
+                        webSocket.close(1000, null)
+                        onClosed(reason.ifBlank { null })
+                    }
+                    override fun onClosed(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
+                        onClosed(reason.ifBlank { null })
+                    }
+                    override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {
+                        onClosed(t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName)
+                    }
+                }
+            )
         fun stop() = session.agyHubRequest(plan.runtime.id, "stop", generation).also {
             plan.observe(it)
             check(it.optString("phase") in setOf("stopped", "exited")) { "Hub stop not confirmed" }

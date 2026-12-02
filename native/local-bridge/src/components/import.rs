@@ -142,13 +142,14 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
     require_executable(&source.join(&request.entry))?;
 
     let versions = request.home.join(CLI_HOME).join(tool).join(version);
-    if let Some(active) = request.active_package
-        && active.file_name().and_then(|v| v.to_str()) == Some("package")
-        && active.parent().and_then(Path::parent) == Some(versions.as_path())
-        && canonical_directory(&active).is_ok()
-        && identical_package(&source, &active).unwrap_or(false)
-    {
-        return Ok(true);
+    if let Some(active) = request.active_package {
+        if active.file_name().and_then(|v| v.to_str()) == Some("package")
+            && active.parent().and_then(Path::parent) == Some(versions.as_path())
+            && canonical_directory(&active).is_ok()
+            && identical_package(&source, &active).unwrap_or(false)
+        {
+            return Ok(true);
+        }
     }
 
     let bin = request.home.join(".local/bin");
