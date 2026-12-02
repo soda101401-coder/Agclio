@@ -40,7 +40,7 @@ internal object LinuxGuestDnsFiles {
     }.distinct().take(3)
 
     private data class Locations(val resolver: Path, val receipt: Path, val journal: Path, val backup: Path)
-    private fun paths(root: File): Locations? {
+    private fun paths(root: File, termux: Boolean = false): Locations? {
         val parent = root.parentFile ?: return null
         val base = parent.parentFile ?: return null
         val etc = File(root, "etc")
@@ -53,7 +53,8 @@ internal object LinuxGuestDnsFiles {
         if (canonicalParent != File(canonicalBase, parent.name) ||
             canonicalRoot != File(canonicalParent, root.name) ||
             etc.canonicalFile != File(canonicalRoot, "etc")) return null
-        val env = canonicalParent.toPath()
+        // Termux metadata travels with its prefix across atomic install/repair swaps.
+        val env = if (termux) canonicalRoot.toPath() else canonicalParent.toPath()
         return Locations(etc.canonicalFile.toPath().resolve("resolv.conf"), env.resolve("android-resolver-owner"),
             env.resolve("android-resolver-pending"), env.resolve("android-resolver-original"))
     }
@@ -246,8 +247,9 @@ internal object LinuxGuestDnsFiles {
         finish(p, change)
     }
 
-    fun ownership(root: File): Result {
-        val p = paths(root) ?: return Result.UNSAFE_PATH
+    fun ownership(root: File): Result = paths(root)?.let(::ownership) ?: Result.UNSAFE_PATH
+
+    private fun ownership(p: Locations): Result {
         if (!recover(p)) return Result.GUEST_OWNED
         val current = entry(p.resolver)
         val previous = metadata(p.receipt)
@@ -282,9 +284,23 @@ internal object LinuxGuestDnsFiles {
     } ?: false
     private fun content(servers: List<String>) = HEADER + normalizeServers(servers).joinToString("") { "nameserver $it\n" }
 
-    fun update(root: File, servers: List<String>): Result {
-        val p = paths(root) ?: return Result.UNSAFE_PATH
-        val owner = ownership(root)
+    fun update(root: File, servers: List<String>): Result =
+        paths(root)?.let { update(it, servers) } ?: Result.UNSAFE_PATH
+
+    /** Reuse the resolver ownership protocol for Termux's prefix. Only the
+     * exact old app-generated default is migrated; arbitrary edits are preserved. */
+    fun updateTermux(root: File, servers: List<String>): Result {
+        val p = paths(root, termux = true) ?: return Result.UNSAFE_PATH
+        if (normalizeServers(servers).isEmpty()) return ownership(p)
+        if (metadata(p.receipt) == null && metadata(p.backup) == null && !Files.exists(p.journal, NOFOLLOW_LINKS) &&
+            entry(p.resolver) == managed("nameserver 8.8.8.8\nnameserver 8.8.4.4\nnameserver 1.1.1.1\n")) {
+            return takeover(p, servers)
+        }
+        return update(p, servers)
+    }
+
+    private fun update(p: Locations, servers: List<String>): Result {
+        val owner = ownership(p)
         if (owner != Result.MANAGED) return owner
         val addresses = normalizeServers(servers)
         // Missing link information is not permission to erase a working resolver.
@@ -295,14 +311,16 @@ internal object LinuxGuestDnsFiles {
             return Result.GUEST_OWNED
         if (current == managed(next) && receiptMatches(current, metadata(p.receipt))) return Result.MANAGED
         // Preserve absence before the first automatic adoption too.
-        if (current.kind == "missing" && !hasBackup(root)) writeMetadata(p.backup, current.encode())
+        if (current.kind == "missing" && !Files.isRegularFile(p.backup, NOFOLLOW_LINKS)) writeMetadata(p.backup, current.encode())
         try { transact(p, Change(current, managed(next), next, false)) }
         catch (_: FileAlreadyExistsException) { return Result.GUEST_OWNED }
         return Result.MANAGED
     }
 
-    fun takeover(root: File, servers: List<String>): Result {
-        val p = paths(root) ?: return Result.UNSAFE_PATH
+    fun takeover(root: File, servers: List<String>): Result =
+        paths(root)?.let { takeover(it, servers) } ?: Result.UNSAFE_PATH
+
+    private fun takeover(p: Locations, servers: List<String>): Result {
         require(recover(p)) { "Unresolved resolver transaction; preserve guest changes" }
         val addresses = normalizeServers(servers)
         require(addresses.isNotEmpty()) { "No usable DNS addresses; enter explicit servers or retain guest DNS" }
