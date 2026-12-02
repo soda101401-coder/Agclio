@@ -247,26 +247,21 @@ where
     install_with_workspace(store, name, requested, work, log).await
 }
 
-async fn install_cli_worker<L>(store: &Store, name: &str, reuse: bool, mut log: L) -> Result<String, String>
-where
-    L: FnMut(&str),
+async fn prepare_cli_release<L>(
+    store: &Store, tool: &str, mut query: store::CliReleaseQuery, reuse: bool, mut log: L,
+) -> Result<store::CliRelease, String>
+where L: FnMut(&str),
 {
-    // Recheck after acquiring the repository lock: another environment may
-    // have just downloaded this CLI while this worker was waiting.
-    let work = ToolWorkspace::open_wait(store, name).map_err(|e| e.to_string())?;
-    let target = store.target_for(name);
+    let work = ToolWorkspace::open_wait(store, tool).map_err(|e| e.to_string())?;
     if reuse {
-        if let Ok(path) = store.active(name, target) {
-            if validate_cli_elf(&path, target).is_ok() {
-                if let Some(version) = path.ancestors().nth(entrypoint_for(name).components().count())
-                    .and_then(Path::file_name).and_then(|name| name.to_str()) {
-                    log(&format!("Reusing {name} {version}"));
-                    return Ok(version.to_owned());
-                }
-            }
+        if let Some(release) = store.resolve_cli_release(tool, &query).map_err(|e| e.to_string())? {
+            log(&format!("Reusing {tool} {}", release.version));
+            return Ok(release);
         }
     }
-    install_with_workspace(store, name, "", work, log).await
+    query.version = Some(install_with_workspace(store, tool, "", work, log).await?);
+    store.resolve_cli_release(tool, &query).map_err(|e| e.to_string())?
+        .ok_or_else(|| "Downloaded CLI is incompatible with the requesting environment".to_owned())
 }
 
 async fn install_with_workspace<L>(
@@ -492,7 +487,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
     }
     if args.len() < 2 || args.len() > 3 || !known_tool(&args[1]) || !Path::new(&args[0]).is_absolute() {
         eprintln!(
-            "usage: component-tool [--server-managed] <absolute-store> <tool> [--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate|--target=linux-arm64-musl|--ensure-cli|--ensure-cli-musl] or component-tool [--server-managed] <absolute-store> --inventory"
+            "usage: component-tool [--server-managed] <absolute-store> <tool> [--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate|--target=linux-arm64-musl|--prepare-cli-json=JSON|--resolve-cli-json=JSON|--capture-json=JSON|--import-json=JSON] or component-tool [--server-managed] <absolute-store> --inventory"
         );
         return 2;
     }
@@ -526,23 +521,10 @@ pub async fn tool_main(args: &[String]) -> i32 {
         };
         let store = if request.musl { Store::for_arm64_musl(args[0].as_str()) }
             else { make_store(&args[0]) };
-        let result: Result<store::CliRelease, String> = async {
-            let work = ToolWorkspace::open_wait(&store, tool).map_err(|e| e.to_string())?;
-            let mut query = request.query;
-            if request.reuse_installed {
-                if let Some(release) = store.resolve_cli_release(tool, &query).map_err(|e| e.to_string())? {
-                    println!("Reusing {tool} {}", release.version);
-                    return Ok(release);
-                }
-            }
-            let version = install_with_workspace(&store, tool, "", work, |line| {
-                println!("{line}");
-                let _ = io::stdout().flush();
-            }).await?;
-            query.version = Some(version);
-            store.resolve_cli_release(tool, &query).map_err(|e| e.to_string())?
-                .ok_or_else(|| "Downloaded CLI is incompatible with the requesting environment".to_owned())
-        }.await;
+        let result = prepare_cli_release(&store, tool, request.query, request.reuse_installed, |line| {
+            println!("{line}");
+            let _ = io::stdout().flush();
+        }).await;
         return match result {
             Ok(release) => {
                 println!("AGCLIO_CLI_RELEASE {}", serde_json::json!(release));
@@ -588,10 +570,8 @@ pub async fn tool_main(args: &[String]) -> i32 {
         };
     }
     let cli_flag = args.get(2).map(String::as_str);
-    let ensure_cli = !server_managed && is_cli_tool(tool)
-        && matches!(cli_flag, Some("--ensure-cli" | "--ensure-cli-musl"));
     let musl = !server_managed && is_cli_tool(tool)
-        && matches!(cli_flag, Some("--target=linux-arm64-musl" | "--ensure-cli-musl"));
+        && cli_flag == Some("--target=linux-arm64-musl");
     let store = if musl { Store::for_arm64_musl(args[0].as_str()) } else { make_store(&args[0]) };
 
     if args.get(2).is_some_and(|v| v == "--active-path") {
@@ -715,7 +695,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
 
     let sdk = is_sdk_package(tool);
     if (sdk && (args.len() != 3 || args[2] != "--accept-android-sdk-license"))
-        || (!sdk && args.len() != 2 && !musl && !ensure_cli)
+        || (!sdk && args.len() != 2 && !musl)
     {
         eprintln!("explicit Android SDK license acceptance required for Google packages");
         return 2;
@@ -726,7 +706,10 @@ pub async fn tool_main(args: &[String]) -> i32 {
         let _ = io::stdout().flush();
     };
     let result = if !server_managed && is_cli_tool(tool) {
-        install_cli_worker(&store, tool, ensure_cli, log).await
+        match ToolWorkspace::open_wait(&store, tool) {
+            Ok(work) => install_with_workspace(&store, tool, "", work, log).await,
+            Err(error) => Err(error.to_string()),
+        }
     } else {
         install_tool_version(&store, tool, "", log).await
     };
@@ -1115,11 +1098,16 @@ mod cli_worker_tests {
             drop(work);
         });
         let mut log = Vec::new();
-        let version = install_cli_worker(&store, "opencode", true, |line| log.push(line.to_owned()))
+        let query = store::CliReleaseQuery {
+            abi: "arm64-v8a".into(), libc: "musl".into(), allow_glibc_loader: false,
+            preferred_targets: vec![key.target.clone()], version: None,
+        };
+        let release = prepare_cli_release(&store, "opencode", query, true, |line| log.push(line.to_owned()))
             .await.unwrap();
         publisher.join().unwrap();
 
-        assert_eq!(version, key.version);
+        assert_eq!(release.version, key.version);
+        assert_eq!(release.directory.join(release.entry), store.active("opencode", &key.target).unwrap());
         assert_eq!(log, vec!["Reusing opencode 1.2.3".to_owned()]);
         assert!(store.active("opencode", &key.target).is_ok());
         assert!(store.active("opencode", TOOL_TARGET).is_err());
