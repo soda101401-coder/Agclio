@@ -953,7 +953,7 @@ object LocalServerManager {
                             return@withLock
                         }
                     }
-                    if (supportsAgyHub(app, runtime)) restartStandaloneHubLocked(app, runtime)
+                    if (supportsAgyHub(app, runtime)) restartStandaloneHubLocked(app, runtime, restart)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1066,9 +1066,9 @@ object LocalServerManager {
     }
 
     private suspend fun beginAgyHubLocked(context: Context, runtime: RuntimeEnvironment,
-        instance: HubInstance): RustAgyHubRuntime.Binding {
+        instance: HubInstance, restart: Boolean): RustAgyHubRuntime.Binding {
         check(localAgyEnabled(context)) { "Local AGY is not enabled" }
-        check(instance.runtimeId == runtime.id && instance.port == null && instance.pending == null)
+        val previousPlans = listOfNotNull(instance.binding?.plan, instance.pending?.plan).distinct()
         val uri = java.net.URI(AuthPreferences.currentHubUrl)
         check(uri.scheme == "http" && uri.host in setOf("127.0.0.1", "localhost") && uri.port in 1..65535)
         val launchStart = android.os.SystemClock.elapsedRealtime()
@@ -1076,7 +1076,6 @@ object LocalServerManager {
         instance.startupMetrics = null
         agyHubContext = context.applicationContext
         publishAgyHubPreview(AgyHubPreviewPhase.STARTING, instance = instance)
-        var bindAttempted = false
         try {
             return withContext(NonCancellable) {
                 // Public host startup is independent of resolving the target
@@ -1092,10 +1091,15 @@ object LocalServerManager {
                     throw failure
                 }
                 val bindStart = android.os.SystemClock.elapsedRealtime()
-                RustAgyHubRuntime.bind(host, plan) {
-                    bindAttempted = true
+                RustAgyHubRuntime.bind(host, plan, restart = restart) {
                     instance.pending = PendingHubBind(host, plan)
                 }.also { binding ->
+                    // Native admission has retired any replaced process. Consume
+                    // its original execution receipt before replacing the projection.
+                    previousPlans.forEach { old ->
+                        runCatching { old.finishFromRecord() }
+                            .onFailure { Log.w(TAG, "Hub execution receipt unavailable", it) }
+                    }
                     instance.pending = null
                     instance.port = binding.port
                     val bindTotalMs = android.os.SystemClock.elapsedRealtime() - bindStart
@@ -1123,7 +1127,6 @@ object LocalServerManager {
         } catch (failure: Exception) {
             // A lost bind response can leave a Rust-owned instance. Keep the
             // projection until its owner reports the result.
-            if (!bindAttempted) instance.port = null
             Log.w(TAG, "Rust Hub startup failed", failure)
             publishAgyHubPreview(AgyHubPreviewPhase.FAILED, error = failure.message ?: failure.javaClass.simpleName, instance = instance)
             throw failure
@@ -1285,14 +1288,14 @@ object LocalServerManager {
     }
 
     /** Retry after confirmed cleanup; never fall back to the local Go owner. */
-    private suspend fun restartStandaloneHubLocked(context: Context, runtime: RuntimeEnvironment) {
+    private suspend fun restartStandaloneHubLocked(context: Context, runtime: RuntimeEnvironment,
+        restart: Boolean = true) {
         val instance = hubInstance(runtime.id)
         check(!rustHostPaused) { "Rust host is stopped" }
         selectHub(context, runtime.id)
         withContext(NonCancellable) {
             try {
-                stopLocalAgyHubLocked(instance)
-                beginAgyHubLocked(context, runtime, instance)
+                beginAgyHubLocked(context, runtime, instance, restart)
             } catch (failure: Exception) {
                 publishAgyHubPreview(AgyHubPreviewPhase.FAILED,
                     error = failure.message ?: failure.javaClass.simpleName, instance = instance)

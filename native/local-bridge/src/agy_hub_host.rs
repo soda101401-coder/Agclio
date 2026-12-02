@@ -38,6 +38,8 @@ struct Bind {
     source_sha256: String,
     framed_token: String,
     #[serde(default)]
+    restart: bool,
+    #[serde(default)]
     image_arg_index: usize,
     #[serde(default)]
     guest: Option<GuestBinding>,
@@ -179,14 +181,6 @@ impl Host {
                 return Err(io::Error::other("Original Hub execution is no longer active"));
             }
         }
-        // Recover only if a previous Hub actually entered Failed; normal binds skip redundant probing.
-        if self.manager.status().await.is_some_and(|s| matches!(s.phase, HubPhase::Failed)) {
-            self.manager.recover_failed().await?;
-        }
-        if self.manager.status().await.is_some_and(|s|
-            matches!(s.phase, HubPhase::Starting | HubPhase::Failed)) {
-            return Err(io::Error::other("Previous Hub must stop and be reaped"));
-        }
         if request.guest.as_ref().map(|guest| guest.distro.as_str()) != self.guest_scope.as_deref() {
             return Err(io::Error::other("Hub request targets another environment"));
         }
@@ -244,6 +238,21 @@ impl Host {
             || plan.argv.iter().filter(|arg| arg.starts_with("--hub-port=")).count() != 1
             || !plan.argv.contains(&format!("--hub-port={}", plan.port)) {
             return Err(io::Error::other("Invalid native Hub arguments"));
+        }
+        // Only the native owner decides whether to retire a previous process.
+        // Replays have already returned above; ordinary admission never replaces
+        // a live Hub. Do this before taking the image lease for the new execution.
+        if let Some(previous) = self.manager.status().await {
+            match previous.phase {
+                HubPhase::Starting if request.restart => {
+                    self.manager.stop(previous.generation).await?;
+                }
+                HubPhase::Starting => {
+                    return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Hub already running"));
+                }
+                HubPhase::Failed => self.manager.recover_failed().await?,
+                _ => {}
+            }
         }
         let directory = self.directory.clone();
         let prepare_start = Instant::now();

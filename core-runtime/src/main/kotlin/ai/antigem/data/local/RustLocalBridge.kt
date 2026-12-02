@@ -122,13 +122,13 @@ object RustLocalBridge {
                 "/api/local/agy/hub/${distro.container}/$operation"
             }
 
-        internal fun bindAgyHub(plan: RustAgyHubRuntime.Plan, expectedDigest: String): AgyHubBindResult {
+        internal fun bindAgyHub(plan: RustAgyHubRuntime.Plan, expectedDigest: String, restart: Boolean): AgyHubBindResult {
             val result = call(agyHubPath(plan.runtime.id, "bind"), JSONObject()
                 .put("plan", JSONObject().put("argv", JSONArray(plan.argv))
                     .put("cwd", plan.cwd.absolutePath).put("env", JSONObject(plan.env))
                     .put("port", plan.port))
                 .put("source_sha256", expectedDigest).put("framed_token", plan.framedToken)
-                .put("image_arg_index", plan.imageArgIndex)
+                .put("image_arg_index", plan.imageArgIndex).put("restart", restart)
                 .apply {
                     val linux = plan.environment as? RuntimeEnvironment.IndependentLinux
                     if (linux == null) put("execution_id", plan.ticket.executionId)

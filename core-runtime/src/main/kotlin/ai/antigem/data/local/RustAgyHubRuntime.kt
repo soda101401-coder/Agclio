@@ -298,18 +298,19 @@ internal object RustAgyHubRuntime {
     fun recoverBinding(session: RustLocalBridge.Session, plan: Plan): Binding? =
         session.agyHubBinding(plan)?.let { Binding(session, it.generation, plan, it) }
 
-    fun bind(session: RustLocalBridge.Session, plan: Plan, expectedDigest: String = "", beforeRequest: () -> Unit = {}): Binding {
+    fun bind(session: RustLocalBridge.Session, plan: Plan, expectedDigest: String = "",
+        restart: Boolean = false, beforeRequest: () -> Unit = {}): Binding {
         var requested = false
         try {
             plan.ticket.arm()
             beforeRequest()
             requested = true
             val result = try {
-                session.bindAgyHub(plan, expectedDigest)
+                session.bindAgyHub(plan, expectedDigest, restart)
             } catch (failure: java.io.IOException) {
                 if (!session.isAlive) throw failure
                 // Replay the same execution record, never start another image.
-                session.bindAgyHub(plan, expectedDigest)
+                session.bindAgyHub(plan, expectedDigest, restart)
             }
             return Binding(session, result.generation, plan, result)
         } catch (failure: Exception) {
