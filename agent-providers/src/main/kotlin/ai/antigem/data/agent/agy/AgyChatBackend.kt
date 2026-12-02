@@ -1193,7 +1193,6 @@ class AgyChatBackend(
     }
 
     override fun selectConversation(id: String) {
-        ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(application)
         Log.d("CHAT_OPEN_DEBUG", "👉 [ChatViewModel.selectConversation] id=$id, activeStreamId=$activeStreamConversationId, isLoading=${_isLoadingConversation.value}, msgCount=${_messages.value.size}")
         if (id == activeStreamConversationId && !_isLoadingConversation.value && _messages.value.isNotEmpty()) {
             Log.d("CHAT_OPEN_DEBUG", "👉 [ChatViewModel.selectConversation] Skipped: already active conversation with messages")
@@ -1230,6 +1229,22 @@ class AgyChatBackend(
             // this app's pending queued sends for the chat (the daemon's queue arrives with the first frame)
             refreshQueuedMessages(id)
             chatModels[id]?.let { _selectedModelId.value = it }
+            // Reuse the recorded owner rather than the currently selected environment.
+            if (!conv.isCloud && ai.antigem.data.local.LocalServerManager.ownsAgyHub() &&
+                !localCascadeMatches(id)) {
+                val owner = nativeRuntimeId(id)
+                if (owner != null) {
+                    val manager = ai.antigem.data.local.LocalServerManager
+                    manager.ensureAgyHubStarted(application, owner)?.join()
+                    withTimeoutOrNull(45_000L) {
+                        manager.agyHubPreviewStatus.first { it.phase !=
+                            ai.antigem.data.local.LocalServerManager.AgyHubPreviewPhase.STARTING }
+                    }
+                }
+            } else if (conv.isCloud) {
+                ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(application)
+            }
+            if (activeStreamConversationId != id) return@launch
             // Selecting an ID alone is not evidence that the active Hub owns it.
             if (!localCascadeMatches(id, conv.isCloud)) {
                 _conversationError.value = "AGY 会话所属环境尚未连接或无法确认。"
