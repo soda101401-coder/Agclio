@@ -1,6 +1,8 @@
 package ai.antigem.ui.components
 
 import ai.antigem.theme.chatContentColors
+import ai.antigem.theme.ChatContentColors
+import ai.antigem.domain.model.AgentRunPhase
 
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
@@ -17,6 +19,22 @@ import androidx.compose.ui.unit.dp
 internal fun agentThinkingForeground(active: Boolean = false): Color =
     if (active) chatContentColors().activity
     else if (isAppInDarkTheme()) Color(0xFFA6A6A6) else Color(0xFF696969)
+
+/** Shared phase-to-palette mapping; the theme module remains independent of domain models.
+ * Only live indicators use behavior colors; ordinary historical records stay neutral.
+ */
+internal fun ChatContentColors.runIndicator(phase: AgentRunPhase?): Color = when (phase) {
+    AgentRunPhase.READING -> linkMuted
+    AgentRunPhase.SEARCHING -> link
+    AgentRunPhase.EDITING, AgentRunPhase.TESTING_BUILDING -> inlineCode
+    AgentRunPhase.RUNNING_COMMAND -> inlineCodeMuted
+    AgentRunPhase.CALLING_MCP, AgentRunPhase.DELEGATING, AgentRunPhase.WAITING_INPUT -> interaction
+    AgentRunPhase.RETRYING, AgentRunPhase.RATE_LIMITED, AgentRunPhase.RECONNECTING,
+    AgentRunPhase.WAITING_APPROVAL -> warning
+    AgentRunPhase.COMPLETED -> success
+    AgentRunPhase.FAILED -> error
+    else -> activity
+}
 
 /** Shared compact execution surface; active work has a stronger neutral surface. */
 @Composable
