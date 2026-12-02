@@ -559,8 +559,8 @@ pub async fn tool_main(args: &[String]) -> i32 {
             .map_err(io::Error::other)
             .and_then(|request| import::import_cli(&make_store(&args[0]), tool, request))
         {
-            Ok(reused) => {
-                println!("{}", serde_json::json!({"reused": reused}));
+            Ok(imported) => {
+                println!("{}", serde_json::json!(imported));
                 0
             }
             Err(error) => {
