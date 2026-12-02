@@ -1,53 +1,25 @@
 package ai.antigem.ui.components
 
-import ai.antigem.ui.designsystem.DsExpandableContent
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
-import ai.antigem.ui.designsystem.DsActionPair
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsStateTextField
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsCheckbox
-import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsRadioButton
-import ai.antigem.ui.designsystem.DsStatusPill
-import ai.antigem.ui.designsystem.DsStatusTone
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import ai.antigem.ui.designsystem.dsTextFieldColors
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.*
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import ai.antigem.data.remote.dto.AskQuestionOptionDto
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.*
 import ai.antigem.theme.QuotaGreen
 
-/** True where the chat shows unanswered questions in the docked question panel; the card then stays compact. */
-val LocalQuestionPanelActive = staticCompositionLocalOf { false }
+/** Only the question actually hosted by the composer is represented by an inline status row. */
+val LocalDockedQuestionId = staticCompositionLocalOf<String?> { null }
+val LocalQuestionInteractionEnabled = staticCompositionLocalOf { true }
 
 @Composable
 fun ChoiceQuestionnaireCard(
@@ -58,476 +30,58 @@ fun ChoiceQuestionnaireCard(
     modifier: Modifier = Modifier
 ) {
     val questionnaire = toolCall.questionnaire
-
-    val isCompleted = toolCall.status == "SUCCESS" || toolCall.status == "COMPLETED" || toolCall.status == "DONE"
-
-    if (questionnaire == null || questionnaire.questions.isEmpty()) {
-        // Fallback display if unparseable
-        Surface(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            shape = RoundedCornerShape(12.dp),
-            color = ai.antigem.theme.AppColors.card,
-            border = BorderStroke(1.dp, ai.antigem.theme.AppColors.border)
+    val state = ExecutionState.fromLegacyStatus(toolCall.status)
+    if (state == ExecutionState.SUCCESS) {
+        val pairs = remember(toolCall.output, questionnaire) { parseAnswerSummary(toolCall.output, questionnaire) }
+        val detailed = LocalChatDisplayMode.current == ChatDisplayMode.DETAILED
+        var expanded by remember(toolCall.id, detailed) { mutableStateOf(detailed) }
+        val count = questionnaire?.questions?.size?.takeIf { it > 0 } ?: pairs.size
+        AgentExecutionGroup(
+            title = stringResource(R.string.choice_questionnaire_card_preferences_submitted),
+            expanded = expanded, onToggle = { expanded = !expanded },
+            modifier = modifier.fillMaxWidth(), compact = true,
+            summary = stringResource(R.string.choice_questionnaire_card_count, count),
+            leading = { Icon(DsRoundedIcons.Success, null, tint = QuotaGreen, modifier = Modifier.size(16.dp)) }
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Help,
-                        contentDescription = null,
-                        tint = AppColors.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.choice_questionnaire_card_questionnaire),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ai.antigem.theme.AppColors.onBackground
-                    )
+            pairs.forEachIndexed { index, item ->
+                if (index > 0) DsHairlineDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)) {
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(item.question, style = AntiGemDesign.typography.sectionTitle,
+                            color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs), verticalAlignment = Alignment.Top) {
+                        Text(stringResource(R.string.choice_questionnaire_card_a), style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        androidx.compose.foundation.text.selection.SelectionContainer(modifier = Modifier.weight(1f)) {
+                            Text(item.answer, style = AntiGemDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = toolCall.command,
-                    fontSize = 12.sp,
-                    color = ai.antigem.theme.AppColors.textSecondary
-                )
             }
         }
         return
     }
-
-    if (LocalQuestionPanelActive.current && !isCompleted) {
+    if (questionnaire == null || questionnaire.questions.isEmpty()) {
+        AgentExecutionSurface(active = state.isActive, modifier = modifier.fillMaxWidth()) {
+            Column(Modifier.padding(AntiGemDesign.spacing.sm), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                Text(stringResource(R.string.choice_questionnaire_card_questionnaire), style = AntiGemDesign.typography.sectionTitle)
+                Text(toolCall.command, style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        return
+    }
+    if (LocalDockedQuestionId.current == toolCall.id || !LocalQuestionInteractionEnabled.current || state.isTerminal || state == ExecutionState.RUNNING) {
         QuestionPanelStatusRow(toolCall, questionnaire, modifier)
         return
     }
-
-    // State for user selections: Map of QuestionId -> Set of selected OptionIds/Labels
-    val selectedOptions = remember(toolCall.id) { mutableStateMapOf<String, Set<String>>() }
-    // TextFieldState per QuestionId preserves Chinese IME composing text, cursor, and selection across recompositions
-    val customAnswerStates = remember(toolCall.id) { mutableMapOf<String, androidx.compose.foundation.text.input.TextFieldState>() }
-    fun customStateFor(qid: String): androidx.compose.foundation.text.input.TextFieldState =
-        customAnswerStates.getOrPut(qid) { androidx.compose.foundation.text.input.TextFieldState() }
-    // State tracking whether "Other" is checked for a QuestionId
-    val otherSelected = remember(toolCall.id) { mutableStateMapOf<String, Boolean>() }
-
-    val hasSelections = selectedOptions.values.any { it.isNotEmpty() } ||
-            customAnswerStates.values.any { it.text.isNotBlank() }
-
-    if (isCompleted) {
-        DsGroupedCard(modifier = modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp)
-            ) {
-                // Completed Summary State
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Success,
-                        contentDescription = null,
-                        tint = QuotaGreen,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.choice_questionnaire_card_preferences_submitted),
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ai.antigem.theme.AppColors.onBackground
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                val pairs = remember(toolCall.output, questionnaire) {
-                    parseAnswerSummary(toolCall.output, questionnaire)
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(ai.antigem.theme.AppColors.fill)
-                        .border(BorderStroke(1.dp, ai.antigem.theme.AppColors.border), RoundedCornerShape(8.dp))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    pairs.forEachIndexed { index, item ->
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            // Question row with Q prefix
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Text(
-                                    text = "问：",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ai.antigem.theme.AppColors.info,
-                                    modifier = Modifier.padding(end = 6.dp)
-                                )
-                                Text(
-                                    text = item.question,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = ai.antigem.theme.AppColors.onBackground,
-                                    lineHeight = 17.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(4.dp))
-
-                            // Answer row with A / arrow prefix
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.choice_questionnaire_card_a),
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = QuotaGreen,
-                                    modifier = Modifier.padding(start = 6.dp, end = 6.dp)
-                                )
-                                Text(
-                                    text = item.answer,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = ai.antigem.theme.AppColors.onBackground,
-                                    lineHeight = 17.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-
-                        if (index < pairs.lastIndex) {
-                            DsHairlineDivider(modifier = Modifier.padding(top = 4.dp))
-                        }
-                    }
-                }
-            }
-        }
-    } else {
-        AgentRequestFrame(
-            title = questionnaire.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.choice_questionnaire_card_questionnaire),
-            icon = DsRoundedIcons.Help,
-            counter = if (questionnaire.questions.size > 1) "${questionnaire.questions.size}" else null,
-            modifier = modifier.padding(vertical = 6.dp),
-            actions = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
-                ) {
-                    DsActionPair(
-                        secondaryLabel = stringResource(R.string.agent_question_panel_skip),
-                        primaryLabel = if (questionnaire.questions.size > 1) {
-                            stringResource(R.string.choice_questionnaire_card_submit_all)
-                        } else {
-                            stringResource(R.string.agent_question_panel_submit)
-                        },
-                        onSecondary = {
-                            val skipResponses = questionnaire.questions.map { q ->
-                                AskQuestionResponseItemDto(
-                                    question = q.prompt,
-                                    options = q.options.map { AskQuestionOptionDto(id = it.id, text = it.label) },
-                                    isMultiSelect = if (q.isMultiSelect) true else null,
-                                    skipped = true
-                                )
-                            }
-                            onSkip(skipResponses)
-                        },
-                        onPrimary = {
-                            val responses = questionnaire.questions.map { q ->
-                                val opts = q.options.map { AskQuestionOptionDto(id = it.id, text = it.label) }
-                                val selected = selectedOptions[q.id] ?: emptySet()
-                                val isOther = otherSelected[q.id] == true
-                                val customText = customStateFor(q.id).text.toString().trim()
-
-                                if (selected.isEmpty() && (!isOther || customText.isBlank())) {
-                                    AskQuestionResponseItemDto(
-                                        question = q.prompt,
-                                        options = opts,
-                                        isMultiSelect = if (q.isMultiSelect) true else null,
-                                        skipped = true
-                                    )
-                                } else {
-                                    AskQuestionResponseItemDto(
-                                        question = q.prompt,
-                                        options = opts,
-                                        isMultiSelect = if (q.isMultiSelect) true else null,
-                                        selectedOptionIds = if (selected.isNotEmpty()) selected.toList() else null,
-                                        writeInResponse = if (isOther && customText.isNotBlank()) customText else null
-                                    )
-                                }
-                            }
-                            val summary = formatSelectionsSummary(
-                                questionnaire = questionnaire,
-                                selectedOptions = selectedOptions,
-                                otherSelected = otherSelected,
-                                customAnswers = customAnswerStates.mapValues { it.value.text.toString() }
-                            )
-                            onSubmit(responses, summary)
-                        },
-                        primaryEnabled = hasSelections
-                    )
-                    if (onCancel != null) {
-                        DsButton(
-                            text = stringResource(R.string.accounts_ui_cancel),
-                            onClick = { onCancel.invoke() },
-                            kind = DsButtonKind.TEXT,
-                            modifier = Modifier.align(Alignment.End)
-                        )
-                    }
-                }
-            }
-        ) {
-            questionnaire.questions.forEachIndexed { qIndex, question ->
-                val isOtherChecked = otherSelected[question.id] == true
-                val currentCustomState = customStateFor(question.id)
-
-                QuestionBlockView(
-                    question = question,
-                    questionNumber = qIndex + 1,
-                    totalQuestions = questionnaire.questions.size,
-                    selectedOptions = selectedOptions,
-                    isOtherChecked = isOtherChecked,
-                    customTextState = currentCustomState,
-                    onOptionToggled = { optId ->
-                        val current = selectedOptions[question.id] ?: emptySet()
-                        if (question.isMultiSelect) {
-                            val next = if (current.contains(optId)) current - optId else current + optId
-                            selectedOptions[question.id] = next
-                        } else {
-                            otherSelected[question.id] = false
-                            selectedOptions[question.id] = if (current.contains(optId)) emptySet() else setOf(optId)
-                        }
-                    },
-                    onOtherToggled = {
-                        val nextChecked = !isOtherChecked
-                        otherSelected[question.id] = nextChecked
-                        if (!question.isMultiSelect && nextChecked) {
-                            selectedOptions[question.id] = emptySet()
-                        }
-                    }
-                )
-
-                if (qIndex < questionnaire.questions.lastIndex) {
-                    DsHairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuestionBlockView(
-    question: ChoiceQuestion,
-    questionNumber: Int,
-    totalQuestions: Int,
-    selectedOptions: Map<String, Set<String>>,
-    isOtherChecked: Boolean,
-    customTextState: androidx.compose.foundation.text.input.TextFieldState,
-    onOptionToggled: (String) -> Unit,
-    onOtherToggled: () -> Unit
-) {
-    val currentSelected = selectedOptions[question.id] ?: emptySet()
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // Question Header: Icon + Title + Multi-select Pill
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = DsRoundedIcons.Chat,
-                contentDescription = null,
-                tint = ai.antigem.theme.AppColors.textSecondary,
-                modifier = Modifier.size(16.dp)
-            )
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Text(
-                text = question.prompt,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = ai.antigem.theme.AppColors.onBackground,
-                modifier = Modifier.weight(1f)
-            )
-
-            if (question.isMultiSelect) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = ai.antigem.theme.AppColors.fill,
-                    modifier = Modifier.padding(start = 4.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.choice_questionnaire_card_multi_select),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = ai.antigem.theme.AppColors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            } else if (totalQuestions > 1) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = ai.antigem.theme.AppColors.fill,
-                    modifier = Modifier.padding(start = 4.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.agent_question_panel_of, questionNumber.toString(), totalQuestions.toString()),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = ai.antigem.theme.AppColors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-        }
-
-        val qDesc = question.description
-        if (!qDesc.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = qDesc,
-                fontSize = 11.5.sp,
-                color = ai.antigem.theme.AppColors.textSecondary,
-                modifier = Modifier.padding(start = 24.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Options List
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            question.options.forEachIndexed { optIndex, option ->
-                val isSelected = currentSelected.contains(option.id) || currentSelected.contains(option.label)
-
-                OptionRow(
-                    index = optIndex + 1,
-                    label = option.label,
-                    description = option.description,
-                    isSelected = isSelected,
-                    isMultiSelect = question.isMultiSelect,
-                    onClick = { onOptionToggled(option.id) }
-                )
-            }
-
-            // Always render "Other (write your answer)" option
-            val otherIndex = question.options.size + 1
-            OptionRow(
-                index = otherIndex,
-                label = "其他（自行填写）",
-                description = null,
-                isSelected = isOtherChecked,
-                isMultiSelect = question.isMultiSelect,
-                onClick = onOtherToggled
-            )
-
-            // Inline text field revealed when "Other" is checked
-            DsExpandableContent(expanded = isOtherChecked) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 28.dp, top = 4.dp, bottom = 4.dp)
-                ) {
-                    DsStateTextField(
-                        state = customTextState,
-                        placeholder = stringResource(R.string.choice_questionnaire_card_type_your_custom_answer_here),
-                        textStyle = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 3
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OptionRow(
-    index: Int,
-    label: String,
-    description: String?,
-    isSelected: Boolean,
-    isMultiSelect: Boolean,
-    onClick: () -> Unit
-) {
-    val bgColor = if (isSelected) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
-    val borderColor = if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
-            .clickable { onClick() },
-        shape = RoundedCornerShape(AntiGemDesign.radii.md),
-        color = bgColor,
-        border = BorderStroke(AntiGemDesign.borders.hairline, borderColor)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Number Box [ 1 ], [ 2 ], etc.
-            Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = if (isSelected) ai.antigem.ui.designsystem.dsHighContrastFill() else ai.antigem.ui.designsystem.dsSoftSelectedFill(),
-                modifier = Modifier.size(20.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "$index",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isSelected) ai.antigem.ui.designsystem.dsOnHighContrastFill() else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            // Option Label
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    fontSize = 12.5.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = ai.antigem.theme.AppColors.onBackground
-                )
-                if (!description.isNullOrBlank()) {
-                    Text(
-                        text = description,
-                        fontSize = 10.5.sp,
-                        color = ai.antigem.theme.AppColors.textSecondary
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(6.dp))
-
-            if (isMultiSelect) {
-                DsCheckbox(checked = isSelected, onCheckedChange = null)
-            } else {
-                DsRadioButton(selected = isSelected, onClick = null)
-            }
-        }
-    }
+    ai.antigem.ui.agents.QuestionnaireRequestPanel(
+        toolCall = toolCall,
+        title = questionnaire.title.ifBlank { stringResource(R.string.choice_questionnaire_card_questionnaire) },
+        onSubmit = onSubmit, onSkip = onSkip, onCancel = onCancel, modifier = modifier.fillMaxWidth()
+    )
 }
 
 fun formatSelectionsSummary(
@@ -650,44 +204,24 @@ private fun parseAnswerSummary(output: String, questionnaire: ChoiceQuestionnair
 /** Compact in-chat state of a question answered through the docked panel. */
 @Composable
 private fun QuestionPanelStatusRow(toolCall: ToolCall, questionnaire: ChoiceQuestionnaire, modifier: Modifier) {
-    val waiting = toolCall.status == "AWAITING_CHOICE"
-    val (title, tint) = when {
-        waiting -> "等待你的回答" to AppColors.primary
-        toolCall.status == "RUNNING" -> "回答已发送" to QuotaGreen
-        else -> "问题已关闭" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-    }
-    Surface(
-        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = tint.copy(alpha = 0.06f),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.3f))
-    ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-            Icon(
-                if (waiting) DsRoundedIcons.Help else DsRoundedIcons.Success,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(17.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                questionnaire.questions.take(3).forEach { q ->
-                    Text(
-                        "• ${q.prompt}",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                        maxLines = 2,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                    )
-                }
-                if (questionnaire.questions.size > 3) {
-                    Text(stringResource(R.string.choice_questionnaire_card_more, (questionnaire.questions.size - 3).toString()), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
-                }
-                if (waiting) {
-                    Text(stringResource(R.string.choice_questionnaire_card_answer_in_the_panel_above_the_message), fontSize = 11.5.sp, color = tint, modifier = Modifier.padding(top = 4.dp))
-                }
-            }
+    val state = ExecutionState.fromLegacyStatus(toolCall.status)
+    val waiting = state == ExecutionState.WAITING_INPUT || state == ExecutionState.QUEUED
+    val title = stringResource(when {
+        waiting -> R.string.choice_questionnaire_card_waiting
+        state == ExecutionState.RUNNING -> R.string.choice_questionnaire_card_sent
+        else -> R.string.choice_questionnaire_card_closed
+    })
+    AgentExecutionSurface(active = waiting, modifier = modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 30.dp).padding(horizontal = AntiGemDesign.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            Icon(if (state == ExecutionState.RUNNING) DsRoundedIcons.Success else DsRoundedIcons.Help, null,
+                tint = if (state == ExecutionState.RUNNING) QuotaGreen else agentThinkingForeground(waiting),
+                modifier = Modifier.size(16.dp))
+            Text(title, style = AntiGemDesign.typography.rowSubtitle, color = agentThinkingForeground(waiting),
+                modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.choice_questionnaire_card_count, questionnaire.questions.size),
+                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

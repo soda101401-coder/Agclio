@@ -58,7 +58,13 @@
     <string name="chat_telemetry_dialog_custom_instructions_active">"Custom instructions active"</string>
     <string name="chat_telemetry_dialog_using_default_system_instruction">"Using default system instruction"</string>
     <string name="choice_questionnaire_card_questionnaire">"Questionnaire"</string>
-    <string name="choice_questionnaire_card_preferences_submitted">"Preferences Submitted"</string>
+    <string name="choice_questionnaire_card_preferences_submitted">"Answers submitted"</string>
+    <string name="choice_questionnaire_card_count">%1$d items</string>
+    <string name="choice_questionnaire_card_waiting">Waiting for your answer</string>
+    <string name="choice_questionnaire_card_sent">Answers sent</string>
+    <string name="choice_questionnaire_card_closed">Question closed</string>
+    <string name="choice_questionnaire_card_request_title">Confirmation needed</string>
+    <string name="choice_questionnaire_card_other">Other…</string>
     <string name="choice_questionnaire_card_a">"↳ A:"</string>
     <string name="choice_questionnaire_card_submit_all">"Submit All"</string>
     <string name="choice_questionnaire_card_multi_select">"Multi-select"</string>
@@ -230,7 +236,7 @@
     <string name="raw_payload_dialog_wrap_on">"Wrap: ON"</string>
     <string name="raw_payload_dialog_wrap_off">"Wrap: OFF"</string>
     <string name="raw_payload_dialog_toggle_wrap">"Toggle Wrap"</string>
-    <string name="raw_payload_dialog_formatted_json_payload_transmitted_to_google_cloudcode">"Formatted JSON payload transmitted to Google CloudCode API:"</string>
+    <string name="raw_payload_dialog_formatted_json_payload">"Native JSON payload (formatted for reading):"</string>
     <string name="raw_payload_dialog_copy_json">"Copy JSON"</string>
     <string name="shared_chat_viewer_modal_messages_antigem_shared_trajectory">"%1$s messages · Agclio Shared Trajectory"</string>
     <string name="shared_chat_viewer_modal_no_messages_found_in_this_trajectory">"No messages found in this trajectory"</string>

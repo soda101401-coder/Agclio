@@ -64,17 +64,20 @@ internal fun AgyHubTerminalsSheet(conversationId: String, onDismiss: () -> Unit)
                 snapshot?.let { state ->
                     if (state.omitted > 0) DsHintBanner(text = "另有 "+state.omitted+" 项归属不明确或超限，未列入管理。", tone = DsStatusTone.WARNING)
                     state.terminals.forEach { terminal ->
-                        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(terminal.title.ifBlank { "原生终端" }, style = AntiGemDesign.typography.rowTitle)
-                                SelectionContainer { Text(terminal.cwd, style = AntiGemDesign.typography.rowSubtitle) }
-                                Text(terminal.pid?.let { "PID: $it" } ?: "PID 未提供",
-                                    style = AntiGemDesign.typography.rowSubtitle)
-                                if (terminal.pid == null || terminal.createdAt == null) DsHintBanner(text = "原生终端身份不完整，无法安全关闭。")
-                                DsButton(text = "关闭终端", kind = DsButtonKind.DANGER,
-                                    enabled = !busy && terminal.pid != null && terminal.createdAt != null,
-                                    modifier = Modifier.fillMaxWidth(), onClick = { selected = terminal })
-                            }
+                        val validIdentity = terminal.pid != null && terminal.createdAt != null
+                        var expanded by remember(terminal.pid, terminal.createdAt, terminal.title) { mutableStateOf(false) }
+                        ai.antigem.ui.components.AgentExecutionGroup(
+                            title = terminal.title.ifBlank { "原生终端" },
+                            summary = if (validIdentity) "PID ${terminal.pid}" else "身份不完整",
+                            expanded = expanded, onToggle = { expanded = !expanded }, compact = true,
+                            headerContentColor = if (!validIdentity) MaterialTheme.colorScheme.onSurfaceVariant else null,
+                            leading = { androidx.compose.material3.Icon(DsRoundedIcons.Terminal, null) }
+                        ) {
+                            SelectionContainer { Text(terminal.cwd, style = AntiGemDesign.typography.rowSubtitle) }
+                            Text(terminal.pid?.let { "PID: $it" } ?: "PID 未提供", style = AntiGemDesign.typography.rowSubtitle)
+                            if (!validIdentity) DsHintBanner(text = "原生终端身份不完整，无法安全关闭。")
+                            DsButton(text = "关闭终端", kind = DsButtonKind.DANGER,
+                                enabled = !busy && validIdentity, modifier = Modifier.fillMaxWidth(), onClick = { selected = terminal })
                         }
                     }
                 }

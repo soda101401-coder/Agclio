@@ -19,12 +19,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -34,8 +32,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,8 +46,6 @@ import ai.antigem.data.remote.HubMediaResolver
 import kotlinx.coroutines.launch
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
-import kotlinx.coroutines.delay
-import java.text.NumberFormat
 import java.util.Locale
 
 @Composable
@@ -424,7 +418,7 @@ fun UserMessageBubble(
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
                                     .clickable {
                                         if (isTextExpanded) collapseRequests++
                                         isTextExpanded = !isTextExpanded
@@ -683,68 +677,12 @@ fun AssistantMessageFooter(
     }
 }
 
-private val WAITING_PHRASES = listOf(
-    "正在问 AGY",
-    "正在想怎么答",
-    "正在组织回答",
-    "正在收集上下文",
-    "正在处理",
-    "正在综合",
-    "正在串联线索",
-    "正在分析请求",
-    "正在拟回答"
-)
-
 @Composable
 fun ModelTypingIndicator(
     modelId: String,
     modifier: Modifier = Modifier
 ) {
-    var phraseIndex by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(Unit) {
-        phraseIndex = (0 until WAITING_PHRASES.size).random()
-        while (true) {
-            delay(3500L)
-            phraseIndex = (phraseIndex + 1) % WAITING_PHRASES.size
-        }
-    }
-
-    val phrase = WAITING_PHRASES.getOrElse(phraseIndex) { WAITING_PHRASES[0] }
-
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            WaitingDotsText(phrase = phrase)
-        }
-    }
-}
-
-@Composable
-private fun WaitingDotsText(phrase: String) {
-    val dots by produceState(initialValue = ".") {
-        var count = 1
-        while (true) {
-            delay(500L)
-            count = (count % 3) + 1
-            value = ".".repeat(count)
-        }
-    }
-
-    Text(
-        text = "$phrase$dots",
-        fontSize = 12.5.sp,
-        fontWeight = FontWeight.Medium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        letterSpacing = 0.2.sp
-    )
+    AgentWorkingSpinner(modifier = modifier)
 }
 
 fun formatDuration(durationMs: Long): String {
@@ -766,51 +704,16 @@ fun ContextSummaryCheckpointBanner(
     summaryText: String,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember { mutableStateOf(false) }
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = 8.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { expanded = !expanded },
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        border = BorderStroke(1.dp, AppColors.primary.copy(alpha = 0.35f))
+    val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    var expanded by remember(summaryText, detailed) { mutableStateOf(detailed) }
+    AgentExecutionGroup(
+        title = stringResource(R.string.message_bubble_context_compacted_history_summarized),
+        expanded = expanded, onToggle = { expanded = !expanded },
+        modifier = modifier, compact = true,
+        leading = { Icon(DsRoundedIcons.Context, null, tint = agentThinkingForeground(), modifier = Modifier.size(16.dp)) }
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.message_bubble_context_compacted_history_summarized),
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AppColors.primary,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = if (expanded) stringResource(R.string.message_bubble_hide) else stringResource(R.string.message_bubble_show_details),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                )
-            }
-
-            if (expanded) {
-                Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
-                Spacer(modifier = Modifier.height(8.dp))
-                SelectionContainer {
-                    Text(
-                        text = summaryText,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                    )
-                }
-            }
+        SelectionContainer {
+            Text(summaryText, style = AntiGemDesign.typography.rowSubtitle)
         }
     }
 }
@@ -881,7 +784,7 @@ private fun UserMessageImageItem(
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
             .clickable {
                 when {
@@ -991,11 +894,11 @@ private fun UserMessageDocumentItem(
     }
 
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(AntiGemDesign.radii.md),
         color = MaterialTheme.colorScheme.background.copy(alpha = 0.55f),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
             .clickable {
                 if (attachment.reference && attachment.path.isNotBlank()) {
                     // a file on the agent's machine (sent by path): opened like any file link (encoded, the handler decodes)

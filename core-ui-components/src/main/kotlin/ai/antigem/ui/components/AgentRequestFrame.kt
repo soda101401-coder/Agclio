@@ -23,6 +23,7 @@ fun AgentRequestFrame(
     icon: ImageVector? = null,
     tone: DsStatusTone = DsStatusTone.NEUTRAL,
     actions: @Composable ColumnScope.() -> Unit = {},
+    headerTrailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     DsGroupedCard(modifier = modifier) {
@@ -37,6 +38,7 @@ fun AgentRequestFrame(
                 Text(title, Modifier.weight(1f), style = AntiGemDesign.typography.rowTitle)
                 if (counter != null) Text(counter, style = AntiGemDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                headerTrailing?.invoke()
             }
             if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -19,13 +19,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.File
 
@@ -57,12 +54,11 @@ fun ProjectPickerDialog(
     workingDirectoryContent: (@Composable () -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    Dialog(
+    ai.antigem.ui.designsystem.DsModalDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(matchParentWidth = true)
-        ai.antigem.ui.designsystem.ApplyModalWindowMotion()
         BoxWithConstraints(
             Modifier.fillMaxWidth().padding(vertical = 8.dp),
             contentAlignment = Alignment.Center

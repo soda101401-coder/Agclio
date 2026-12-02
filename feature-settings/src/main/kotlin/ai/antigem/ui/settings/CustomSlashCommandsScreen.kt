@@ -60,7 +60,7 @@ fun CustomSlashCommandsScreen() {
                 onClick = { creating = true }, kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.Add)
         }
         if (CustomSlashCommands.commands.isEmpty()) {
-            DsEmptyState(icon = DsRoundedIcons.Terminal,
+            DsEmptyState(icon = DsRoundedIcons.Command,
                 title = stringResource(R.string.custom_slash_commands_screen_no_custom_commands_yet))
         } else {
             DsSettingsGroup(CustomSlashCommands.commands.size) { index ->
@@ -68,7 +68,7 @@ fun CustomSlashCommandsScreen() {
                 DsSettingsRow(
                     title = "/${command.name}",
                     subtitle = command.description.takeIf { it.isNotBlank() },
-                    icon = DsRoundedIcons.Terminal,
+                    icon = DsRoundedIcons.Command,
                     trailingText = if (CustomSlashCommands.isDefault(command.name))
                         stringResource(R.string.custom_slash_commands_screen_built_in) else null,
                     showChevron = true,

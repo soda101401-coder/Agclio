@@ -8,23 +8,10 @@ package ai.antigem.ui.chat
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsLabeledDivider
 
-import android.view.WindowManager
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import ai.antigem.theme.AppMotion
-import ai.antigem.data.agent.paseo.PaseoConnectionMode
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import ai.antigem.ui.components.ChatToast
-import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.AppToastHelper
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
 import androidx.compose.animation.*
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.components.AppIconImage
@@ -35,105 +22,44 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.activity.compose.BackHandler
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.rounded.LightMode
-import ai.antigem.data.preferences.AuthPreferences
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.collectAsState
-import ai.antigem.data.daemon.FileNode
-import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
-import ai.antigem.data.daemon.IdeDaemonManager
-import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
-import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ToolType
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import ai.antigem.theme.*
 import ai.antigem.ui.components.ActiveContextSummaryCard
-import ai.antigem.ui.components.AttachmentSelectorBottomSheet
-import ai.antigem.ui.components.ChatInputBar
 import ai.antigem.ui.components.LiveSummarizingCard
 import ai.antigem.ui.components.MessageBubble
-import ai.antigem.ui.components.RawPayloadDialog
-import ai.antigem.ui.components.LocalTerminalDialog
-import ai.antigem.ui.components.LocalTerminalContent
-import ai.antigem.ui.settings.LocalToolsInstallDialog
-import ai.antigem.ui.drawer.ChatHistoryDrawer
-import ai.antigem.ui.models.ModelSelectorBottomSheet
-import ai.antigem.ui.models.ThinkingSelectorBottomSheet
-import ai.antigem.ui.settings.SettingsDialog
 import ai.antigem.ui.components.MarkdownBlock
 import ai.antigem.ui.components.MarkdownBlockView
-import ai.antigem.ui.components.parseMarkdownBlocks
 import ai.antigem.ui.components.UserMessageBubble
 import ai.antigem.ui.components.AssistantMessageFooter
 import ai.antigem.ui.components.ThinkingAccordion
-import ai.antigem.ui.components.FileLinkHandler
 import ai.antigem.ui.components.LocalFileLinkHandler
-import ai.antigem.ui.components.FileDetailsDialog
-import ai.antigem.ui.components.MarkdownDocViewerModal
-import ai.antigem.ui.components.SharedChatViewerModal
-import ai.antigem.ui.components.SharedChatLoadingDialog
-import ai.antigem.ui.components.ProjectPickerDialog
-import ai.antigem.ui.components.ToolCallExpansionCache
-import ai.antigem.ui.components.CodeBlockExpansionCache
-import android.app.Activity
-import ai.antigem.ui.drawer.ArtifactsDrawerContent
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
@@ -145,7 +71,6 @@ import ai.antigem.data.checkpoint.CheckpointSummary
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.remote.SlashCommandsCache
 import ai.antigem.data.agent.paseo.PaseoSubmission
-import ai.antigem.ui.cloud.cloudProjectsSection
 
 
 @Stable
@@ -185,7 +110,9 @@ internal data class ChatTimelineUiState(
     val showWorkingRow: Boolean,
     val scrollDirection: ScrollDirection,
     val backgroundTaskCount: Int? = null,
-    val visibleRunSnapshot: ai.antigem.domain.model.AgentRunSnapshot? = null
+    val visibleRunSnapshot: ai.antigem.domain.model.AgentRunSnapshot? = null,
+    val dockedQuestionId: String? = null,
+    val showToolResults: Boolean = true
 )
 
 @Stable
@@ -384,7 +311,8 @@ internal fun ChatTimeline(
                         CompositionLocalProvider(
                             ai.antigem.ui.components.LocalChatInlineAccent provides inlineAccentColor,
                             androidx.compose.ui.platform.LocalDensity provides customDensity,
-                            ai.antigem.ui.components.LocalQuestionPanelActive provides true,
+                            ai.antigem.ui.components.LocalDockedQuestionId provides state.dockedQuestionId,
+                            ai.antigem.ui.components.LocalQuestionInteractionEnabled provides !isReadOnlyChat,
                             ai.antigem.ui.components.LocalChatWebViewCache provides chatWebViewCache,
                             ai.antigem.ui.components.LocalAgentQuoteHandler provides if (isReadOnlyChat) null else callbacks.onQuote
                         ) {
@@ -511,11 +439,12 @@ internal fun ChatTimeline(
                                                         val child = nativeAcp?.takeIf { it.transcript.conversation.id == state.currentConv?.id }
                                                             ?.nativeChildren?.firstOrNull { it.sessionId == sb.childConversationId }
                                                         val live = child?.toActivity()
-                                                        val display = if (!acp) sb else sb.copy(
-                                                            status = live?.status ?: ai.antigem.domain.model.ExecutionState.UNKNOWN,
-                                                            role = live?.role ?: sb.role,
-                                                            agentType = live?.agentType ?: "实时活动未知",
-                                                            resultSummary = live?.resultSummary ?: sb.resultSummary)
+                                                        val display = if (!acp || sb.status.isTerminal || live == null) sb else sb.copy(
+                                                            status = live.status,
+                                                            role = live.role.ifBlank { sb.role },
+                                                            agentType = live.agentType.ifBlank { sb.agentType },
+                                                            resultSummary = if (state.showToolResults)
+                                                                live.resultSummary.ifBlank { sb.resultSummary } else sb.resultSummary)
                                                         ai.antigem.ui.components.SubagentActivityCard(
                                                             block = display,
                                                             onOpenChild = when {
@@ -698,38 +627,15 @@ internal fun ChatTimeline(
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 12.dp + bottomOverlayPadding)
                     ) {
-                        Surface(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    callbacks.onHideScrollButton()
-                                    scope.launch {
-                                        if (showUpArrow) {
-                                            listState.scrollToItem(0)
-                                        } else {
-                                            listState.scrollToItem(feedItems.size)
-                                        }
-                                    }
-                                },
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 6.dp,
-                            shadowElevation = 6.dp,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                Icon(
-                                    imageVector = if (showUpArrow) DsRoundedIcons.ArrowUp else DsRoundedIcons.ArrowDown,
-                                    contentDescription = if (showUpArrow) stringResource(R.string.chat_screen_jump_to_top) else stringResource(R.string.chat_screen_jump_to_bottom),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                        ai.antigem.ui.designsystem.DsCircleIconButton(
+                            icon = if (showUpArrow) DsRoundedIcons.ArrowUp else DsRoundedIcons.ArrowDown,
+                            contentDescription = if (showUpArrow) stringResource(R.string.chat_screen_jump_to_top)
+                                else stringResource(R.string.chat_screen_jump_to_bottom),
+                            onClick = {
+                                callbacks.onHideScrollButton()
+                                scope.launch { listState.scrollToItem(if (showUpArrow) 0 else feedItems.size) }
                             }
-                        }
+                        )
                     }
 
                     // Floating Slash Commands & Skills Autocomplete Suggestions
@@ -764,14 +670,23 @@ internal fun ChatTimeline(
                     }
 
                     val customCommands = ai.antigem.data.remote.CustomSlashCommands.commands.toList()
-                    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands) {
+                    val slashAgent = when {
+                        currentConv?.paseo == true -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
+                        currentConv?.acpProvider != null -> when (currentConv?.acpProvider?.lowercase()) {
+                            "agy" -> ai.antigem.domain.model.AgentKind.AGY
+                            "codex" -> ai.antigem.domain.model.AgentKind.CODEX
+                            "claude" -> ai.antigem.domain.model.AgentKind.CLAUDE
+                            "opencode" -> ai.antigem.domain.model.AgentKind.OPENCODE
+                            else -> null
+                        }
+                        else -> currentConv?.agent
+                    }
+                    val slashLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales.toLanguageTags()
+                    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale) {
                         if (!isSlashActive) emptyList()
                         else {
                             (ai.antigem.data.remote.PromptExpansion.baseSlashItems() + effectiveSlashCommands).filter { item ->
-                                slashQuery.isBlank() ||
-                                item.name.contains(slashQuery, ignoreCase = true) ||
-                                item.command.removePrefix("/").contains(slashQuery, ignoreCase = true) ||
-                                item.description.contains(slashQuery, ignoreCase = true)
+                                slashCommandPresentation(context, slashAgent, item).matches(item, slashQuery)
                             }
                         }
                     }
@@ -792,6 +707,7 @@ internal fun ChatTimeline(
                         SlashCommandOverlay(
                             items = slashSuggestions,
                             query = slashQuery,
+                            agent = slashAgent,
                             runsOnTap = slashRunsOnTap,
                             onPick = { item ->
                                 val before = inputState.text.substring(0, slashIndex)
@@ -861,53 +777,24 @@ internal fun ChatTimeline(
                             .align(Alignment.BottomCenter)
                             .padding(horizontal = 14.dp, vertical = 6.dp)
                     ) {
-                        Surface(
+                        ai.antigem.ui.designsystem.DsFloatingPopover(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                            shadowElevation = 8.dp,
-                            tonalElevation = 6.dp
+                            contentPadding = PaddingValues(vertical = AntiGemDesign.spacing.xs)
                         ) {
-                            LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 220.dp)
-                                    .padding(vertical = 4.dp)
-                            ) {
+                            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
                                 items(fileSuggestions, key = { file -> file.path }) { file ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                val newText = inputState.text.substring(0, atIndex) + "@${file.path} "
-                                                inputState.setTextAndPlaceCursorAtEnd(newText)
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = if (file.isDir) DsRoundedIcons.Folder else DsRoundedIcons.File,
-                                            contentDescription = null,
-                                            tint = AppColors.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = file.name,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = file.path,
-                                            fontSize = 11.sp,
-                                            color = Color.Gray,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                    ai.antigem.ui.designsystem.DsCompactRow(
+                                        title = file.name, subtitle = file.path,
+                                        leading = {
+                                            Icon(if (file.isDir) DsRoundedIcons.Folder else DsRoundedIcons.File,
+                                                null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(DsRoundedIcons.messageSize))
+                                        },
+                                        onClick = {
+                                            val newText = inputState.text.substring(0, atIndex) + "@${file.path} "
+                                            inputState.setTextAndPlaceCursorAtEnd(newText)
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -916,7 +803,7 @@ internal fun ChatTimeline(
 
                 // Dynamic Bridge / Project / Model Initialization Banner
                 AnimatedVisibility(
-                    visible = isAgyChat && !bridgeStatusMessage.isNullOrBlank(),
+                    visible = isAgyChat && !bridgeStatusMessage.isNullOrBlank() && !isReconnecting && isServerOnline != false,
                     enter = AppMotion.Transitions.expand(reducedMotion),
                     exit = AppMotion.Transitions.collapse(reducedMotion)
                 ) {

@@ -280,10 +280,12 @@ fun DsStateTextField(
     placeholder: String,
     modifier: Modifier = Modifier,
     maxLines: Int = 3,
-    textStyle: TextStyle = MaterialTheme.typography.bodyMedium
+    textStyle: TextStyle = MaterialTheme.typography.bodyMedium,
+    enabled: Boolean = true
 ) {
     OutlinedTextField(
         state = state,
+        enabled = enabled,
         placeholder = { Text(placeholder, style = textStyle, color = MaterialTheme.colorScheme.onSurfaceVariant) },
         textStyle = textStyle,
         modifier = modifier,

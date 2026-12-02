@@ -2,11 +2,9 @@ package ai.antigem.ui.components
 
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
-import ai.antigem.theme.AppMotion
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsExpandableContent
 
-import ai.antigem.theme.LocalReducedMotion
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -25,11 +23,7 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.widget.ImageView
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,7 +33,6 @@ import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -48,35 +41,19 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.OpenInFull
-import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import android.util.Log
@@ -104,7 +81,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.filled.BrokenImage
 import coil.compose.AsyncImage
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
@@ -608,7 +584,7 @@ fun NativeMathView(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(AntiGemDesign.radii.md),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
     ) {
@@ -739,7 +715,7 @@ fun MermaidDiagramView(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(AntiGemDesign.radii.md),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
     ) {
@@ -881,7 +857,7 @@ fun MermaidFullscreenDialog(
         }
     }
 
-    Dialog(
+    ai.antigem.ui.designsystem.DsModalDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
@@ -1208,60 +1184,17 @@ fun MarkdownDetailsView(
     details: MarkdownBlock.Details,
     modifier: Modifier = Modifier
 ) {
-    var isExpanded by remember { mutableStateOf(details.defaultOpen) }
-    val rotationAngle by animateFloatAsState(
-        targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, LocalReducedMotion.current),
-        label = "details_arrow"
-    )
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 5.dp),
-        shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+    var isExpanded by remember(details.summary, details.defaultOpen) { mutableStateOf(details.defaultOpen) }
+    ai.antigem.ui.designsystem.DsCard(
+        modifier = modifier, flat = true, contentPadding = PaddingValues(0.dp)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { isExpanded = !isExpanded }
-                    .heightIn(min = AntiGemDesign.sizes.touchTarget)
-                    .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.Down,
-                    contentDescription = if (isExpanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
-                    tint = DsRoundedIcons.foreground(),
-                    modifier = Modifier
-                        .size(DsRoundedIcons.messageSize)
-                        .rotate(rotationAngle)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                FormattedInlineText(
-                    text = details.summary,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            DsExpandableContent(expanded = isExpanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 28.dp, end = 12.dp, top = 2.dp, bottom = 10.dp)
-                ) {
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                    // Own container, rebuilt on toggle so a selection can't outlive the expand/collapse
-                    key(isExpanded) {
-                        SelectionContainer { MarkdownContent(content = details.body) }
-                    }
+        ai.antigem.ui.designsystem.DsDisclosureHeader(
+            title = details.summary, expanded = isExpanded, onToggle = { isExpanded = !isExpanded }
+        )
+        DsExpandableContent(expanded = isExpanded) {
+            Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md)) {
+                key(isExpanded) {
+                    SelectionContainer { MarkdownContent(content = details.body) }
                 }
             }
         }
@@ -1278,63 +1211,26 @@ fun AgentErrorCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var isExpanded by remember { mutableStateOf(false) }
-    val isDark = isAppInDarkTheme()
-
-    val cardBg = ai.antigem.theme.AppColors.dangerContainer
-    val cardBorder = ai.antigem.theme.AppColors.dangerContainer
-    val errorColor = if (isDark) ai.antigem.theme.AppColors.danger else ai.antigem.theme.AppColors.danger
-
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = cardBg,
-        border = BorderStroke(1.dp, cardBorder)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp)
-        ) {
-            // Header Row: Icon, Title, Error Code pill, Copy Button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.Error,
-                    contentDescription = stringResource(R.string.markdown_content_error),
-                    tint = errorColor,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = error.title.ifBlank { "智能体执行出错" },
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = errorColor
-                )
-                if (error.errorCode != null && error.errorCode != 0) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = errorColor.copy(alpha = 0.15f)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.markdown_content_code, error.errorCode.toString()),
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = errorColor,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                        )
-                    }
+    val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    var expanded by remember(error, detailed) { mutableStateOf(detailed) }
+    val errorColor = MaterialTheme.colorScheme.error
+    val summary = error.userMessage.takeIf { it.isNotBlank() && it != error.title }
+        ?: error.shortError.takeIf { it.isNotBlank() && it != error.title }
+    AgentExecutionSurface(active = false, modifier = modifier) {
+        Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                Icon(DsRoundedIcons.Error, stringResource(R.string.markdown_content_error),
+                    tint = errorColor, modifier = Modifier.size(16.dp))
+                Text(error.title.ifBlank { "智能体执行出错" },
+                    style = AntiGemDesign.typography.rowTitle, color = errorColor,
+                    modifier = Modifier.weight(1f))
+                error.errorCode?.takeIf { it != 0 }?.let {
+                    Text(stringResource(R.string.markdown_content_code, it.toString()),
+                        style = AntiGemDesign.typography.rowSubtitle, color = errorColor)
                 }
-                Spacer(modifier = Modifier.weight(1f))
-
-                DsIconButton(
-                    icon = DsIconKind.Copy.vector,
+                DsIconButton(icon = DsIconKind.Copy.vector,
                     label = stringResource(R.string.markdown_content_copy_error_details),
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -1347,111 +1243,29 @@ fun AgentErrorCard(
                             if (error.fullError.isNotBlank()) appendLine("\nFull Trace:\n${error.fullError}")
                             if (error.rawJson.isNotBlank()) appendLine("\nRaw JSON:\n${error.rawJson}")
                         }.trim()
-                        val clip = ClipData.newPlainText("Error Details", copyText)
-                        clipboard.setPrimaryClip(clip)
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Error Details", copyText))
                         AppToastHelper.showToast(context.getString(R.string.markdown_content_error_details_copied), ChatToastType.SUCCESS)
-                    },
-                    tint = errorColor.copy(alpha = 0.7f),
-                    iconSize = 14.dp,
-                    modifier = Modifier.size(24.dp)
-                )
+                    }, tint = MaterialTheme.colorScheme.onSurfaceVariant, iconSize = DsRoundedIcons.messageSize)
             }
-
-            // User message / short error
-            if (error.userMessage.isNotBlank() && error.userMessage != error.title) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = error.userMessage,
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
-                    lineHeight = 18.sp
-                )
-            }
-
-            if (error.shortError.isNotBlank() && error.shortError != error.userMessage) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = error.shortError,
-                    fontSize = 12.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-                    lineHeight = 17.sp
-                )
-            }
-
-            // the fix, when the agent knows it (an account to reconnect)
+            summary?.let { SelectionContainer { Text(it, style = AntiGemDesign.typography.rowSubtitle) } }
             if (error.action == ai.antigem.ui.opencode.OpenCodeUiEvents.ACTION_PROVIDERS) {
-                Spacer(modifier = Modifier.height(8.dp))
-                DsButton(
-                    text = stringResource(R.string.markdown_content_reconnect_in_settings),
+                DsButton(text = stringResource(R.string.markdown_content_reconnect_in_settings),
                     onClick = { ai.antigem.ui.opencode.OpenCodeUiEvents.requestProviders() },
-                    kind = DsButtonKind.OUTLINE,
-                    minHeight = 36.dp
-                )
+                    kind = DsButtonKind.OUTLINE)
             }
-
-            // Full Error / Stack Trace / JSON Accordion if present
-            val hasVerboseDetails = error.fullError.isNotBlank() || error.rawJson.isNotBlank() || error.errorId.isNotBlank()
-            if (hasVerboseDetails) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { isExpanded = !isExpanded }
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Down,
-                        contentDescription = if (isExpanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        modifier = Modifier
-                            .size(16.dp)
-                            .rotate(if (isExpanded) 180f else 0f)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (isExpanded) stringResource(R.string.markdown_content_hide_error_details_stack_trace) else stringResource(R.string.markdown_content_view_error_details_stack_trace),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = isExpanded,
-                    enter = AppMotion.Transitions.expand(LocalReducedMotion.current),
-                    exit = AppMotion.Transitions.collapse(LocalReducedMotion.current)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(ai.antigem.theme.AppColors.dangerContainer)
-                            .padding(8.dp)
-                    ) {
-                        if (error.errorId.isNotBlank()) {
-                            Text(
-                                text = stringResource(R.string.markdown_content_error_id, error.errorId.toString()),
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                        }
-                        val verboseText = error.fullError.ifBlank { error.rawJson }
-                        SelectionContainer {
-                            Text(
-                                text = verboseText,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                lineHeight = 15.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
-                            )
-                        }
-                    }
+            val detail = listOfNotNull(
+                error.shortError.takeIf { it.isNotBlank() && it != summary && it != error.title },
+                error.errorId.takeIf { it.isNotBlank() }?.let { "ID: $it" },
+                error.fullError.takeIf { it.isNotBlank() },
+                error.rawJson.takeIf { it.isNotBlank() && it != error.fullError }
+            ).joinToString("\n\n")
+            if (detail.isNotBlank()) {
+                ai.antigem.ui.designsystem.DsDisclosureHeader(
+                    title = stringResource(R.string.markdown_content_view_error_details_stack_trace),
+                    expanded = expanded, onToggle = { expanded = !expanded }, compact = true
+                )
+                DsExpandableContent(expanded = expanded) {
+                    SelectionContainer { Text(detail, style = AntiGemDesign.typography.codeBlock) }
                 }
             }
         }
@@ -1490,15 +1304,15 @@ fun MarkdownImageView(
 
         Surface(
             modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(AntiGemDesign.radii.md))
                 .border(
                     BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)),
-                    RoundedCornerShape(12.dp)
+                    RoundedCornerShape(AntiGemDesign.radii.md)
                 )
                 .clickable {
                     showFullDialog = true
                 },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(AntiGemDesign.radii.md),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
         ) {
             Box(
@@ -1647,7 +1461,7 @@ fun YouTubeVideoView(
     var customViewCallback by remember { mutableStateOf<android.webkit.WebChromeClient.CustomViewCallback?>(null) }
 
     if (customFullscreenView != null) {
-        androidx.compose.ui.window.Dialog(
+        ai.antigem.ui.designsystem.DsModalDialog(
             onDismissRequest = {
                 try {
                     customViewCallback?.onCustomViewHidden()
@@ -1697,7 +1511,7 @@ fun YouTubeVideoView(
     }
 
     Card(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
         ),

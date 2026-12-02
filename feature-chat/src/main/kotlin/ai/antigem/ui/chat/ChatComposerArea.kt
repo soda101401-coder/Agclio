@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -157,6 +158,7 @@ internal fun ChatComposerArea(
     onComposerWidthChanged: (Int) -> Unit,
     onAttachmentAnchorChanged: (IntRect) -> Unit,
     onTurnStatusChanged: (AgentRunSnapshot?, Boolean) -> Unit,
+    onDockedQuestionChanged: (String?) -> Unit,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
@@ -324,12 +326,16 @@ internal fun ChatComposerArea(
                         messages
                     )
                 }
+                val dockedQuestion = pendingQuestion?.takeIf {
+                    !isReadOnlyChat && acpQuestion == null && approvalItems.isEmpty()
+                }
+                SideEffect { onDockedQuestionChanged(dockedQuestion?.toolCall?.id) }
                 AnimatedVisibility(
-                    visible = pendingQuestion != null && acpQuestion == null && approvalItems.isEmpty(),
+                    visible = dockedQuestion != null,
                     enter = AppMotion.Transitions.expand(reducedMotion),
                     exit = AppMotion.Transitions.collapse(reducedMotion)
                 ) {
-                    pendingQuestion?.let { q ->
+                    dockedQuestion?.let { q ->
                         ai.antigem.ui.agents.AgentQuestionPanel(
                             question = q,
                             onSubmit = { responses, summary -> viewModel.submitUserChoices(q.toolCall, q.messageId, responses, summary) },
@@ -613,6 +619,16 @@ internal fun ChatComposerArea(
                         }
                     } else null,
                     textFieldState = inputState,
+                    slashCommandActive = findSlashTrigger(inputState.text) != null,
+                    onSlashCommandClick = {
+                        val current = inputState.text.toString()
+                        if (findSlashTrigger(current) == null) {
+                            val separator = if (current.isEmpty() || current.last().isWhitespace()) "" else " "
+                            inputState.setTextAndPlaceCursorAtEnd(current + separator + "/")
+                        }
+                        chatInputFocusRequester.requestFocus()
+                        keyboardController?.show()
+                    },
                     onOpenModelSelector = {
                         focusManager.clearFocus(force = true)
                         keyboardController?.hide()

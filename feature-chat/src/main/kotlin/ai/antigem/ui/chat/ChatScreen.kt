@@ -815,14 +815,7 @@ fun ChatScreen(
     }
     // The `/` and `@` popups depend only on the command / mention being typed, so ordinary typing doesn't redraw this screen
     val slashTrigger by remember {
-        derivedStateOf {
-            val text = inputState.text
-            val index = text.lastIndexOf('/')
-            val isCommand = index == 0 || (index > 0 && text[index - 1].isWhitespace())
-            if (isCommand && !text.subSequence(index, text.length).contains(' ')) {
-                SlashTrigger(index, text.subSequence(index + 1, text.length).toString(), text.subSequence(0, index).isBlank())
-            } else null
-        }
+        derivedStateOf { findSlashTrigger(inputState.text) }
     }
     val mentionTrigger by remember {
         derivedStateOf {
@@ -835,6 +828,7 @@ fun ChatScreen(
     }
     var visibleRunSnapshot by remember(currentConv?.id) { mutableStateOf<ai.antigem.domain.model.AgentRunSnapshot?>(null) }
     var statusInWorkspace by remember(currentConv?.id) { mutableStateOf(false) }
+    var dockedQuestionId by remember(currentConv?.id) { mutableStateOf<String?>(null) }
     var floatingStatusHeight by remember { mutableIntStateOf(0) }
     var pendingMessageAction by remember { mutableStateOf<PendingMessageAction?>(null) }
     // Project checkpoints: the open chat's restore points, the "go back" sheet, and the one-time "track this project?"
@@ -1543,6 +1537,8 @@ fun ChatScreen(
         showWorkingRow = showWorkingRow,
         scrollDirection = scrollDirection,
         visibleRunSnapshot = visibleRunSnapshot,
+        dockedQuestionId = dockedQuestionId,
+        showToolResults = chatDisplayPolicy.showToolResults,
         backgroundTaskCount = activeRunState.takeIf { it.conversationId == currentConv?.id }?.backgroundTaskCount
     )
     val timelineCallbacks = ChatTimelineCallbacks(
@@ -1852,6 +1848,7 @@ fun ChatScreen(
                     composerWidthPx = composerWidthPx,
                     onComposerWidthChanged = { composerWidthPx = it },
                     onAttachmentAnchorChanged = { attachmentAnchor = it },
+                    onDockedQuestionChanged = { dockedQuestionId = it },
                     onTurnStatusChanged = { snapshot, inWorkspace ->
                         visibleRunSnapshot = snapshot
                         statusInWorkspace = inWorkspace
@@ -2282,6 +2279,14 @@ data class PendingMessageAction(val type: MessageActionType, val message: ChatMe
 
 /** A `/command` being typed (no space after it yet): where its `/` is, the text after it, and whether only blanks precede it. */
 internal data class SlashTrigger(val index: Int, val query: String, val nothingBefore: Boolean)
+
+internal fun findSlashTrigger(text: CharSequence): SlashTrigger? {
+    val index = text.lastIndexOf('/')
+    val isCommand = index == 0 || (index > 0 && text[index - 1].isWhitespace())
+    return if (isCommand && !text.subSequence(index, text.length).contains(' ')) {
+        SlashTrigger(index, text.subSequence(index + 1, text.length).toString(), text.subSequence(0, index).isBlank())
+    } else null
+}
 
 /** An `@file` mention being typed (no space after it yet): where its `@` is and the text after it. */
 internal data class MentionTrigger(val index: Int, val query: String)

@@ -56,18 +56,20 @@ internal fun CodexBackgroundTerminalsSheet(
                 notice?.let { DsHintBanner(text = it, tone = noticeTone) }
                 if (!busy && terminals?.isEmpty() == true) DsEmptyState(icon = DsRoundedIcons.Terminal, title = "没有运行中的后台终端", kind = DsEmptyStateKind.INLINE)
                 terminals.orEmpty().forEach { terminal ->
-                    DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SelectionContainer { Text(terminal.command, style = AntiGemDesign.typography.rowTitle) }
-                            Text(terminal.cwd, style = AntiGemDesign.typography.rowSubtitle)
-                            Text(listOfNotNull("Codex ID: ${terminal.processId}",
-                                terminal.osPid?.let { "PID: $it" },
-                                terminal.cpuPercent?.let { "CPU: $it%" },
-                                terminal.rssKb?.let { "RSS: $it KB" }).joinToString(" · "),
-                                style = AntiGemDesign.typography.rowSubtitle)
-                            DsButton(text = "终止此进程", kind = DsButtonKind.OUTLINE,
-                                enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { selected = terminal })
-                        }
+                    var expanded by remember(terminal.processId) { mutableStateOf(false) }
+                    ai.antigem.ui.components.AgentExecutionGroup(
+                        title = terminal.command, summary = terminal.osPid?.let { "PID $it" },
+                        expanded = expanded, onToggle = { expanded = !expanded }, compact = true,
+                        leading = { androidx.compose.material3.Icon(DsRoundedIcons.Terminal, null) }
+                    ) {
+                        SelectionContainer { Text(terminal.command, style = AntiGemDesign.typography.rowTitle) }
+                        SelectionContainer { Text(terminal.cwd, style = AntiGemDesign.typography.rowSubtitle) }
+                        Text(listOfNotNull("Codex ID: ${terminal.processId}",
+                            terminal.osPid?.let { "PID: $it" }, terminal.cpuPercent?.let { "CPU: $it%" },
+                            terminal.rssKb?.let { "RSS: $it KB" }).joinToString(" · "),
+                            style = AntiGemDesign.typography.rowSubtitle)
+                        DsButton(text = "终止此进程", kind = DsButtonKind.OUTLINE,
+                            enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { selected = terminal })
                     }
                 }
                 DsButton(text = "清理全部后台终端", kind = DsButtonKind.OUTLINE,

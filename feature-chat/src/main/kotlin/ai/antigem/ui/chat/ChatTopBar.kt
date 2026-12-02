@@ -9,24 +9,9 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsWorkspaceTopBar
 
-import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import ai.antigem.ui.components.ChatToast
-import ai.antigem.ui.components.ChatToastType
-import ai.antigem.ui.components.AppToastHelper
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
-import android.util.Log
-import android.view.WindowManager
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.compose.animation.*
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,24 +23,10 @@ import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.ui.components.ChatTelemetryContent
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsActionItem
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.activity.compose.BackHandler
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import ai.antigem.data.preferences.AuthPreferences
@@ -64,77 +35,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.collectAsState
-import ai.antigem.data.daemon.FileNode
-import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
-import ai.antigem.data.daemon.IdeDaemonManager
-import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
-import ai.antigem.domain.model.ToolType
 import ai.antigem.theme.*
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import ai.antigem.ui.components.ActiveContextSummaryCard
-import ai.antigem.ui.components.AttachmentSelectorBottomSheet
-import ai.antigem.ui.components.ChatInputBar
-import ai.antigem.ui.components.LiveSummarizingCard
-import ai.antigem.ui.components.MessageBubble
-import ai.antigem.ui.components.RawPayloadDialog
-import ai.antigem.ui.components.LocalTerminalDialog
-import ai.antigem.ui.components.LocalTerminalContent
-import ai.antigem.ui.settings.LocalToolsInstallDialog
-import ai.antigem.ui.drawer.ChatHistoryDrawer
-import ai.antigem.ui.models.ModelSelectorBottomSheet
-import ai.antigem.ui.models.ThinkingSelectorBottomSheet
-import ai.antigem.ui.settings.SettingsDialog
-import ai.antigem.ui.components.MarkdownBlock
-import ai.antigem.ui.components.MarkdownBlockView
-import ai.antigem.ui.components.parseMarkdownBlocks
-import ai.antigem.ui.components.UserMessageBubble
-import ai.antigem.ui.components.AssistantMessageFooter
-import ai.antigem.ui.components.ThinkingAccordion
-import ai.antigem.ui.components.FileLinkHandler
-import ai.antigem.ui.components.LocalFileLinkHandler
-import ai.antigem.ui.components.FileDetailsDialog
-import ai.antigem.ui.components.MarkdownDocViewerModal
-import ai.antigem.ui.components.SharedChatViewerModal
-import ai.antigem.ui.components.SharedChatLoadingDialog
-import ai.antigem.ui.components.ProjectPickerDialog
-import ai.antigem.ui.components.ToolCallExpansionCache
-import ai.antigem.ui.components.CodeBlockExpansionCache
-import android.app.Activity
-import ai.antigem.ui.drawer.ArtifactsDrawerContent
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import java.io.File
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import ai.antigem.domain.model.Conversation
-import ai.antigem.ui.cloud.cloudProjectsSection
 import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
@@ -781,39 +701,17 @@ private fun TopBarAgentDropdownPopover(
                 ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
                 ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
             }
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(enabled = interactive) { closeWithAction { onSelect(agent) } },
-                shape = RoundedCornerShape(14.dp),
-                color = if (isSelected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ai.antigem.ui.components.AgentBrandLogo(
-                        agent = agent,
+            DsActionItem(
+                text = { Text(label) },
+                onClick = { closeWithAction { onSelect(agent) } },
+                enabled = interactive, selected = isSelected,
+                leadingIconSize = ai.antigem.ui.components.BrandLogoSizes.Menu,
+                leadingIcon = {
+                    ai.antigem.ui.components.AgentBrandLogo(agent = agent,
                         size = ai.antigem.ui.components.BrandLogoSizes.Menu,
-                        tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = label,
-                        fontSize = 16.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
-                        if (isSelected) ai.antigem.ui.designsystem.DsSelectionCheck()
-                    }
+                        tone = ai.antigem.ui.components.BrandLogoTone.BrandColor)
                 }
-            }
+            )
         }
     }
 }
@@ -830,74 +728,20 @@ private fun TopBarWorkspaceDropdownPopover(
     TopBarDropdownPopup(expanded, onDismiss) { interactive, closeWithAction ->
         workspaces.forEach { (path, name) ->
             val isSelected = path == selectedPath
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(enabled = interactive) { closeWithAction { onSelectPath(path) } },
-                shape = RoundedCornerShape(14.dp),
-                color = if (isSelected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Folder,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = name,
-                        fontSize = 15.5.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.size(AntiGemDesign.iconSizes.md), contentAlignment = Alignment.Center) {
-                        if (isSelected) ai.antigem.ui.designsystem.DsSelectionCheck()
-                    }
-                }
-            }
+            DsActionItem(
+                text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                onClick = { closeWithAction { onSelectPath(path) } },
+                enabled = interactive, selected = isSelected,
+                leadingIcon = { Icon(DsRoundedIcons.Folder, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
+            )
         }
         ai.antigem.ui.designsystem.DsHairlineDivider(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
         )
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .clickable(enabled = interactive) { closeWithAction(onOpenFullPicker) },
-            shape = RoundedCornerShape(14.dp),
-            color = Color.Transparent
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.FolderOpen,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = "项目目录",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+        DsActionItem(
+            text = { Text("项目目录") }, enabled = interactive,
+            onClick = { closeWithAction(onOpenFullPicker) },
+            leadingIcon = { Icon(DsRoundedIcons.FolderOpen, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
+        )
     }
 }

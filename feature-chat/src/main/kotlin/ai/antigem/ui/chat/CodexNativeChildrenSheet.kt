@@ -46,6 +46,7 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(child?.title ?: "原生子 Agent", style = MaterialTheme.typography.titleLarge)
+            child?.let { SelectionContainer { Text(it.id, style = AntiGemDesign.typography.rowSubtitle) } }
             Text("只读官方会话记录 · 收到原生活动事件后刷新；不接管或重新启动子 Agent", style = AntiGemDesign.typography.rowSubtitle)
             DsActionGroup(actions = buildList {
                 if (child != null) add(DsAction("返回列表", { child = null }, DsButtonKind.TEXT,
@@ -58,16 +59,13 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
                 if (data.truncated) DsHintBanner(text = "已达到查询上限，可能还有其他子会话。", tone = DsStatusTone.WARNING)
                 if (!loading && data.children.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "未发现可确认的子 Agent。", kind = DsEmptyStateKind.INLINE)
                 data.children.forEach { entry ->
-                    DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(entry.title, style = AntiGemDesign.typography.rowTitle)
-                            Text(listOfNotNull(entry.role, entry.model, entry.status, if (entry.archived) "已归档" else null)
-                                .joinToString(" · "), style = AntiGemDesign.typography.rowSubtitle)
-                            Text(entry.id, style = AntiGemDesign.typography.rowSubtitle)
-                            DsButton(text = "查看独立执行历史", kind = DsButtonKind.OUTLINE,
-                                modifier = Modifier.fillMaxWidth(), onClick = { child = entry })
-                        }
-                    }
+                    DsCompactRow(
+                        title = entry.title,
+                        subtitle = listOfNotNull(entry.role, entry.model, entry.status, if (entry.archived) "已归档" else null).joinToString(" · "),
+                        leading = { androidx.compose.material3.Icon(DsRoundedIcons.Hub, null) },
+                        trailing = { androidx.compose.material3.Icon(DsRoundedIcons.Right, null) },
+                        onClick = { child = entry }
+                    )
                 }
             } else history?.let { data ->
                 if (data.truncated) DsHintBanner(text = "仅展示最近 120 轮历史。", tone = DsStatusTone.WARNING)

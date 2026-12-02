@@ -124,7 +124,9 @@ fun ChatInputBar(
     onAttachmentAnchorChanged: ((IntRect) -> Unit)? = null,
     onModelAnchorChanged: ((IntRect) -> Unit)? = null,
     separateWorkspace: Boolean = false,
-    workspaceStatus: (@Composable () -> Unit)? = null
+    workspaceStatus: (@Composable () -> Unit)? = null,
+    onSlashCommandClick: (() -> Unit)? = null,
+    slashCommandActive: Boolean = false
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -566,6 +568,17 @@ fun ChatInputBar(
                                         .rotate(plusRotation)
                                 )
                             }
+                        }
+
+                        if (onSlashCommandClick != null) {
+                            DsIconButton(
+                                icon = DsRoundedIcons.Slash,
+                                label = stringResource(R.string.settings_section_slash_commands_title),
+                                onClick = onSlashCommandClick,
+                                modifier = Modifier.size(actionBtnSize),
+                                tint = if (slashCommandActive) AppColors.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                iconSize = DsRoundedIcons.fileTreeSize
+                            )
                         }
 
                         composerActions?.invoke()
