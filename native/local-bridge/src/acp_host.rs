@@ -1,6 +1,6 @@
 //! Android ACP connections use Runtime Core's owned stdio supervisor.
 use crate::{
-    runtime_stdio::{fresh_execution_record, launch_runtime, terminate},
+    runtime_stdio::{fresh_execution_record, launch_runtime, seal_failed_unstarted, terminate},
     wait_for_shutdown,
 };
 use axum::{
@@ -77,21 +77,27 @@ async fn serve(host: Host, mut socket: WebSocket) {
             return Err(io::Error::other("ACP launch plan too large"));
         }
         let plan: Launch = serde_json::from_str(plan.as_str()).map_err(io::Error::other)?;
-        let record = fresh_execution_record(&plan.execution_id)?;
-        let frame = serde_json::to_vec(&json!({"argv": plan.argv, "env": plan.env, "owned_tree": true}))
-            .map_err(io::Error::other)?;
-        if frame.len() > LAUNCH_LIMIT || *host.shutdown.borrow() {
-            return Err(io::Error::other("ACP launch plan unavailable"));
+        let result = async {
+            let record = fresh_execution_record(&plan.execution_id)?;
+            let frame = serde_json::to_vec(&json!({"argv": plan.argv, "env": plan.env, "owned_tree": true}))
+                .map_err(io::Error::other)?;
+            if frame.len() > LAUNCH_LIMIT || *host.shutdown.borrow() {
+                return Err(io::Error::other("ACP launch plan unavailable"));
+            }
+            launch_runtime(&host.core, &plan.cwd, &frame, Some(&record)).await
+        }.await;
+        if result.is_err() {
+            seal_failed_unstarted(&host.core, &plan.execution_id).await;
         }
-        launch_runtime(&host.core, &plan.cwd, &frame, Some(&record)).await
+        result
     }.await;
     let (mut child, mut stdin, stdout, stderr) = match launched {
         Ok(child) => child,
         Err(_) => {
-            let _ = socket.send(Message::Close(Some(CloseFrame {
+            let _ = timeout(Duration::from_secs(1), socket.send(Message::Close(Some(CloseFrame {
                 code: close_code::ERROR,
                 reason: "启动 ACP CLI 失败，请检查当前环境及 CLI 安装。".into(),
-            }))).await;
+            })))).await;
             return;
         }
     };
