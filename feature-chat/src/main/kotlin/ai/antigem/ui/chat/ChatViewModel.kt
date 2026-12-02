@@ -553,8 +553,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
         agyBackend.retryConnections()
         if (isClaudeActive) claudeBackend.retryConnections()
-        if (isOpenCodeEnabled) openCodeBackend.retryConnections()
-        if (isCodexEnabled) codexBackend.retryConnections()
+        val remote = AuthPreferences.isRemoteEndpoint()
+        if (isOpenCodeEnabled && (remote || isOpenCodeActive)) openCodeBackend.retryConnections()
+        if (isCodexEnabled && (remote || isCodexActive)) codexBackend.retryConnections()
     }
     fun onAppForegrounded() {
         siwcProvider.refresh()
@@ -1901,6 +1902,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
         viewModelScope.launch {
             val server = ai.antigem.data.local.LocalServerManager
+            var previousGeneration: String? = null
             combine(remoteConnection, server.rustHostStatus) { remote, status ->
                 if (remote || status !is ai.antigem.data.local.LocalServerStatus.Running) null
                 else server.rustHostConnection().generation
@@ -1909,8 +1911,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 val connection = server.rustHostConnection()
                 if (connection.generation != generation ||
                     connection.status !is ai.antigem.data.local.LocalServerStatus.Running) return@collect
-                // The recovered host may serve a stored session even when the
-                // currently selected environment is not supported by its CLI.
+                val recovering = previousGeneration != null && previousGeneration != generation
+                previousGeneration = generation
+                // The initial local Agent connection is requested by the focused
+                // backend. A later host replacement only reconnects the open chat.
                 val focused = store.currentConversation.value?.takeIf { it.siwcAccountId == null && it.acpProvider == null && !it.paseo && !it.isCloud }
                 val openCodeOwned = focused?.takeIf { it.agent == AgentKind.OPENCODE }
                     ?.let { openCodeBackend.nativeRuntimeId(it.id) } != null
@@ -1919,9 +1923,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 val claudeOwned = focused?.takeIf { it.agent == AgentKind.CLAUDE }?.let {
                     runCatching { ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(application, it.id) }.getOrNull()
                 } != null
-                if (isOpenCodeEnabled && (openCodeOwned || ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(application)))
+                if (recovering && isOpenCodeEnabled && focused?.agent == AgentKind.OPENCODE &&
+                    (openCodeOwned || ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(application)))
                     openCodeBackend.retryConnections()
-                if (isCodexEnabled && (codexOwned || ai.antigem.data.local.RustCodexRuntime.canRun(application)))
+                if (recovering && isCodexEnabled && focused?.agent == AgentKind.CODEX &&
+                    (codexOwned || ai.antigem.data.local.RustCodexRuntime.canRun(application)))
                     codexBackend.retryConnections()
                 if (isClaudeEnabled) {
                     val defaultAvailable = ai.antigem.data.local.RustClaudeRuntime.managesLocal()
