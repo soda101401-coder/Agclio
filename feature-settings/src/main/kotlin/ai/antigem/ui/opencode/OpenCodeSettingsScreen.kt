@@ -168,6 +168,73 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (
     )
 }
 
+/** The runtime catalogue is distinct from the installed SKILL.md file inventory. */
+@Composable
+private fun OpenCodeRegisteredSkills(backend: OpenCodeChatBackend, inventoryRevision: Int) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val remote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+    val endpoint = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl
+    val directory = project?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }?.let {
+        if (remote) it else ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(context, it)
+    }
+    val state by backend.state.collectAsState()
+    var revision by remember(backend, runtime.id, endpoint, directory) { mutableStateOf(0) }
+    var expanded by remember(backend, runtime.id, endpoint, directory) { mutableStateOf(false) }
+    var skills by remember(backend, runtime.id, endpoint, directory) { mutableStateOf<List<Pair<String, String>>?>(null) }
+    var failure by remember(backend, runtime.id, endpoint, directory) { mutableStateOf<String?>(null) }
+    var loading by remember(backend, runtime.id, endpoint, directory) { mutableStateOf(true) }
+
+    LaunchedEffect(backend, runtime.id, endpoint, directory, state, revision, inventoryRevision) {
+        loading = true
+        failure = null
+        skills = null
+        try {
+            val location = backend.client.mcpLocation(directory)
+            val registered = backend.client.get("/skill", location).getOrThrow().obj()?.a("data")
+                ?: error("OpenCode 未返回技能目录。")
+            skills = registered.mapNotNull { entry ->
+                val item = entry.obj() ?: return@mapNotNull null
+                val id = item.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                id to item.str("description").orEmpty()
+            }.sortedBy { it.first.lowercase() }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            failure = e.message ?: "无法读取原生技能。"
+        } finally {
+            loading = false
+        }
+    }
+    SettingsContentCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                DsSectionHeader("OpenCode 已注册技能", subtitle = directory ?: "服务默认工作区")
+            }
+            DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新原生技能", enabled = !loading,
+                loading = loading, onClick = { revision++ })
+        }
+        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+        if (loading) Text("正在读取 OpenCode 技能目录…", style = AntiGemDesign.typography.rowSubtitle)
+        skills?.let { entries ->
+            if (entries.isEmpty()) Text("当前未返回已注册技能。", style = AntiGemDesign.typography.rowSubtitle)
+            else {
+                DsButton(text = if (expanded) "收起技能（${entries.size}）" else "查看技能（${entries.size}）",
+                    kind = DsButtonKind.TEXT, onClick = { expanded = !expanded })
+                if (expanded) entries.forEachIndexed { index, (id, description) ->
+                    if (index > 0) DsHairlineDivider()
+                    Text(id, style = AntiGemDesign.typography.rowTitle)
+                    if (description.isNotBlank()) Text(description, style = AntiGemDesign.typography.rowSubtitle)
+                }
+            }
+        }
+        Text("此处显示 OpenCode 原生注册结果；实际加载仍由当前 Agent 的权限和策略决定。下方仅管理已导入的技能文件。",
+            style = AntiGemDesign.typography.rowSubtitle)
+    }
+}
+
 /** One page of Settings → OpenCode. */
 @Composable
 fun OpenCodeSettingsScreen(
@@ -175,12 +242,15 @@ fun OpenCodeSettingsScreen(
     page: OpenCodeSettingsPage = OpenCodeSettingsPage.SERVER
 ) {
     if (page == OpenCodeSettingsPage.SKILLS) {
+        var skillRevision by remember(backend) { mutableStateOf(0) }
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OpenCodeNativePluginsPanel(backend)
-            ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.OPENCODE, AppColors.primary)
+            OpenCodeRegisteredSkills(backend, skillRevision)
+            ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.OPENCODE, AppColors.primary,
+                onChanged = { skillRevision++ })
         }
         return
     }
