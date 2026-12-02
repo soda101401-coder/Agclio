@@ -50,8 +50,8 @@ import ai.antigem.theme.QuotaGreen
 @Composable
 fun ActiveContextSummaryCard(
     summaryText: String,
-    onEditSummary: (String) -> Unit,
-    onDeleteSummary: () -> Unit,
+    onEditSummary: ((String) -> Unit)? = null,
+    onDeleteSummary: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var isExpanded by remember { mutableStateOf(false) }
@@ -66,15 +66,17 @@ fun ActiveContextSummaryCard(
         androidx.compose.foundation.text.selection.SelectionContainer {
             Text(summaryText, style = MaterialTheme.typography.bodyMedium)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.context_summary_card_edit_summary),
-                onClick = { showEditDialog = true }, iconSize = DsRoundedIcons.messageSize)
-            DsIconButton(icon = DsRoundedIcons.Delete, label = stringResource(R.string.context_summary_card_delete_summary),
-                onClick = onDeleteSummary, tint = MaterialTheme.colorScheme.error, iconSize = DsRoundedIcons.messageSize)
+        if (onEditSummary != null || onDeleteSummary != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onEditSummary != null) DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.context_summary_card_edit_summary),
+                    onClick = { showEditDialog = true }, iconSize = DsRoundedIcons.messageSize)
+                if (onDeleteSummary != null) DsIconButton(icon = DsRoundedIcons.Delete, label = stringResource(R.string.context_summary_card_delete_summary),
+                    onClick = onDeleteSummary, tint = MaterialTheme.colorScheme.error, iconSize = DsRoundedIcons.messageSize)
+            }
         }
     }
 
-    if (showEditDialog) {
+    if (showEditDialog && onEditSummary != null) {
         EditSummaryDialog(
             initialText = summaryText,
             onSave = {

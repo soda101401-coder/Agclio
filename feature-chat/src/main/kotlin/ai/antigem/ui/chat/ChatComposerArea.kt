@@ -56,6 +56,8 @@ import ai.antigem.ui.components.ChatInputBar
 import ai.antigem.ui.components.FileLinkHandler
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import ai.antigem.data.agent.claude.limitsOf
@@ -187,9 +189,16 @@ internal fun ChatComposerArea(
     val currentConv = state.currentConv
     val routedControls by viewModel.activeControls.collectAsState()
     val activeControls = routedControls?.takeIf { it.conversationId == currentConv?.id }
-    val activeAcp by viewModel.activeAcp.collectAsState()
-    val acpQuestion = activeAcp?.takeIf { it.transcript.conversation.id == currentConv?.id }
-        ?.elicitations?.firstOrNull()
+    val acpComposerFlow = remember(viewModel, currentConv?.id) {
+        val id = currentConv?.id
+        viewModel.activeAcp.map { session ->
+            session?.takeIf { it.transcript.conversation.id == id }?.let {
+                Triple(it.elicitations.firstOrNull(), it.transcript.conversation.sessionId, it.transcript.runtimeId to it.error)
+            }
+        }.distinctUntilChanged()
+    }
+    val acpComposer by acpComposerFlow.collectAsStateWithLifecycle(initialValue = null)
+    val acpQuestion = acpComposer?.first
     val isSiwc = currentConv?.siwcAccountId != null
     val hasBackendControls = isSiwc || activeControls != null || currentConv?.acpProvider != null
     val draftAgent by viewModel.newChatAgent.collectAsState()
@@ -347,7 +356,7 @@ internal fun ChatComposerArea(
                     acpQuestion?.let { question ->
                         val id = currentConv?.id
                         val attributedSession = question.nativeSessionId?.takeIf {
-                            it != activeAcp?.transcript?.conversation?.sessionId
+                            it != acpComposer?.second
                         }
                         if (id != null) AcpElicitationPanel(question, attributedSessionId = attributedSession) { action, content ->
                             viewModel.acpBackend.answerElicitation(id, question.id, action, content)
@@ -402,8 +411,7 @@ internal fun ChatComposerArea(
                             actionLabel = stringResource(R.string.agclio_connection_retry), onAction = viewModel::reconnectChatControls)
                     }
                 } else if (hasBackendControls && !isReadOnlyChat) {
-                    val acpSessions by viewModel.acpBackend.sessions.collectAsState()
-                    val acpError = currentConv?.id?.let { acpSessions[it]?.error }
+                    val acpError = acpComposer?.third?.second
                     activeControls?.takeIf { it.connection != ai.antigem.data.agent.AgentConnection.READY }?.let { controls ->
                         AgentConnectionStrip(
                             agent = currentConv?.agent ?: draftAgent,
@@ -442,7 +450,7 @@ internal fun ChatComposerArea(
                     !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
                 var workspaceRuntimeId by remember(currentConv?.id, showLocalRuntime) { mutableStateOf<String?>(null) }
                 LaunchedEffect(showLocalRuntime, currentConv?.id, currentConv?.agent, currentConv?.acpProvider,
-                    activeAcp?.transcript?.runtimeId, state.codexState, state.openCodeState, state.claudeState,
+                    acpComposer?.third?.first, state.codexState, state.openCodeState, state.claudeState,
                     systemConnectionState, workspaceExpanded) {
                     if (!showLocalRuntime) {
                         workspaceRuntimeId = null

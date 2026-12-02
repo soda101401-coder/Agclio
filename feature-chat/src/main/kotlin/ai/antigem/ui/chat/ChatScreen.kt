@@ -264,14 +264,6 @@ fun ChatScreen(
     val providerSelectedModelId by viewModel.selectedModelId.collectAsStateWithLifecycle()
     val selectedModelId = if (isPaseoChat) currentConv?.modelId.orEmpty() else providerSelectedModelId
     val availableModels by viewModel.availableModels.collectAsStateWithLifecycle()
-    val modelDisplayNames = remember(availableModels) {
-        buildMap {
-            availableModels.forEach { model ->
-                put(model.id, model.displayName)
-                if (model.key.isNotBlank()) putIfAbsent(model.key, model.displayName)
-            }
-        }
-    }
     val enabledModels by viewModel.enabledModels.collectAsStateWithLifecycle()
     val isRefreshingModels by viewModel.isRefreshingModels.collectAsStateWithLifecycle()
     val quotas by viewModel.quotas.collectAsStateWithLifecycle()
@@ -425,8 +417,6 @@ fun ChatScreen(
     var cloudPreviewInApp by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var showCloudRunCommand by remember { mutableStateOf(false) }
 
-    val pendingApprovals by viewModel.pendingApprovals.collectAsStateWithLifecycle()
-
     fun showToast(message: String, type: ChatToastType? = null) =
         AppToastHelper.showToast(message, type)
 
@@ -438,9 +428,7 @@ fun ChatScreen(
     val hasChosenAgents by viewModel.hasChosenAgents.collectAsStateWithLifecycle()
     val isApplyingAgents by viewModel.isApplyingAgents.collectAsStateWithLifecycle()
     val claudeStartup by claudeBackend.startupStatus.collectAsStateWithLifecycle()
-    val claudeModelList = if (isClaudeChat) claudeBackend.availableModels.collectAsStateWithLifecycle().value else emptyList()
     val claudeModelsError by claudeBackend.modelsError.collectAsStateWithLifecycle()
-    val claudeModelsRefreshing by claudeBackend.isRefreshingModels.collectAsStateWithLifecycle()
     var showClaudeUsage by remember { mutableStateOf(false) }
     val claudeState by viewModel.claudeAccount.state.collectAsStateWithLifecycle()
     val claudeNativeAccount by viewModel.claudeAccount.sessionAccount.collectAsStateWithLifecycle()
@@ -862,7 +850,7 @@ fun ChatScreen(
     var statusInWorkspace by remember(currentConv?.id) { mutableStateOf(false) }
     var dockedQuestionId by remember(currentConv?.id) { mutableStateOf<String?>(null) }
     var floatingStatusHeight by remember { mutableIntStateOf(0) }
-    var pendingMessageAction by remember { mutableStateOf<PendingMessageAction?>(null) }
+    var pendingMessageAction by remember(currentConv?.id) { mutableStateOf<PendingMessageAction?>(null) }
     // Project checkpoints: the open chat's restore points, the "go back" sheet, and the one-time "track this project?"
     val messageCheckpoints by viewModel.messageCheckpoints.collectAsStateWithLifecycle()
     val checkpointSettings by ai.antigem.data.checkpoint.ProjectCheckpoints.settings.collectAsStateWithLifecycle()
@@ -1273,10 +1261,10 @@ fun ChatScreen(
             family = ai.antigem.domain.model.ModelFamily.OTHER
         )
     } else if (isClaudeChat) {
-        claudeModelList.find { it.id == selectedModelId } ?: AiModel(
+        availableModels.find { it.id == selectedModelId } ?: AiModel(
             id = selectedModelId.ifBlank { "default" },
             displayName = when {
-                claudeModelsRefreshing -> stringResource(R.string.main_ui_loading_models)
+                isRefreshingModels -> stringResource(R.string.main_ui_loading_models)
                 claudeModelsError != null -> stringResource(R.string.main_ui_models_unavailable)
                 else -> stringResource(R.string.main_ui_choose_model)
             },

@@ -65,6 +65,8 @@ import ai.antigem.ui.components.LocalFileLinkHandler
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.ScrollState
 import ai.antigem.domain.model.Conversation
@@ -161,7 +163,13 @@ internal fun ChatTimeline(
     val claudeBackend = viewModel.claudeBackend
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
-    val nativeAcp by viewModel.activeAcp.collectAsState()
+    val nativeChildrenFlow = remember(viewModel, state.currentConv?.id) {
+        val id = state.currentConv?.id
+        viewModel.activeAcp.map { session ->
+            session?.takeIf { it.transcript.conversation.id == id }?.nativeChildren.orEmpty()
+        }.distinctUntilChanged()
+    }
+    val nativeChildren by nativeChildrenFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val bridgeStatusMessage by viewModel.bridgeStatusMessage.collectAsState()
     val isReconnecting by viewModel.isReconnecting.collectAsState()
@@ -342,9 +350,7 @@ internal fun ChatTimeline(
                                                     )
                                                 } else {
                                                     ActiveContextSummaryCard(
-                                                        summaryText = feedItem.message.content,
-                                                        onEditSummary = { viewModel.updateSummaryMessage(feedItem.message.id, it) },
-                                                        onDeleteSummary = { viewModel.deleteSummaryMessage(feedItem.message.id) }
+                                                        summaryText = feedItem.message.content
                                                     )
                                                 }
                                             }
@@ -433,8 +439,7 @@ internal fun ChatTimeline(
                                                         ai.antigem.ui.components.PlanProgressCard(sb)
                                                     is ai.antigem.domain.model.StructuredBlock.SubagentActivity -> {
                                                         val acp = state.currentConv?.acpProvider == "agy"
-                                                        val child = nativeAcp?.takeIf { it.transcript.conversation.id == state.currentConv?.id }
-                                                            ?.nativeChildren?.firstOrNull { it.sessionId == sb.childConversationId }
+                                                        val child = nativeChildren.firstOrNull { it.sessionId == sb.childConversationId }
                                                         val live = child?.toActivity()
                                                         val display = if (!acp || sb.status.isTerminal || live == null) sb else sb.copy(
                                                             status = live.status,

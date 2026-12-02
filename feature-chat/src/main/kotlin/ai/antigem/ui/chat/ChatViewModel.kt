@@ -2,7 +2,6 @@ package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.AgentBackendRegistry
-import ai.antigem.data.agent.updateConversationRow
 import ai.antigem.data.agent.AgentChatControls
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.promptFacts
@@ -1847,24 +1846,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
         }
     }
-
-    fun updateSummaryMessage(messageId: String, newSummary: String) = editSummaryMessages { messages ->
-        messages.map { if (it.id == messageId) it.copy(content = newSummary) else it }
-    }
-
-    fun deleteSummaryMessage(messageId: String) = editSummaryMessages { messages ->
-        messages.filterNot { it.id == messageId }
-    }
-
-    private fun editSummaryMessages(edit: (List<ChatMessage>) -> List<ChatMessage>) {
-        val conv = _currentConversation.value ?: return
-        val updated = edit(_messages.value)
-        _messages.value = updated
-        val updatedConv = conv.copy(summary = updated.lastOrNull { it.role == MessageRole.SUMMARY }?.content)
-        _currentConversation.value = updatedConv
-        _conversations.updateConversationRow(updatedConv.id) { updatedConv }
-    }
-
 
     private val _isNetworkConnectedState = MutableStateFlow(isNetworkConnected())
     val isNetworkConnectedState: StateFlow<Boolean> = _isNetworkConnectedState.asStateFlow()
