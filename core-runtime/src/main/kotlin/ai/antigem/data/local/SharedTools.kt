@@ -225,23 +225,6 @@ object SharedTools {
         File(it.source, relative)
     }
 
-    internal suspend fun installPortableCli(
-        context: Context, agent: String, env: EnvironmentTarget,
-        reuseInstalled: Boolean, onOutput: (String) -> Unit
-    ): Pair<File, String> {
-        val compatibleEnvironment = if (env.id == "app:termux") env.copy(supportsGlibcLoader = true) else env
-        val request = cliReleaseQuery(compatibleEnvironment, null)
-            .put("reuseInstalled", reuseInstalled)
-            .put("musl", env.abi == "arm64-v8a" && env.libc == RuntimeLibc.MUSL)
-        val result = ComponentTasks.execute(context, listOf(agent, "--prepare-cli-json=$request"), 3600,
-            onOutput = { line -> if (!line.startsWith("AGCLIO_CLI_RELEASE ")) onOutput(line) })
-        check(result.exitCode == 0) { result.output.takeLast(2048).ifBlank { "CLI installation failed" } }
-        val payload = checkNotNull(result.output.lineSequence().lastOrNull {
-            it.startsWith("AGCLIO_CLI_RELEASE ")
-        }?.substringAfter("AGCLIO_CLI_RELEASE ")) { "CLI installation did not return a release" }
-        return readCliRelease(JSONObject(payload))
-    }
-
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
 
     /** A one-shot app-owned operation; never start or connect the public Bridge. */
@@ -934,19 +917,6 @@ object SharedTools {
             .put("preferredTargets", org.json.JSONArray(preferredTargetsFor(env.abi, env.libc, env.supportsGlibcLoader)))
             .put("version", requestedVersion)
 
-    private fun readCliRelease(release: JSONObject): Pair<File, String> =
-        File(release.getString("directory")) to release.getString("entry")
-
-    private suspend fun resolveCompatibleStoreRelease(
-        context: Context, toolId: String, env: EnvironmentTarget, requestedVersion: String? = null,
-    ): Pair<File, String>? {
-        val request = cliReleaseQuery(env, requestedVersion)
-        val result = ComponentTasks.execute(context, listOf(toolId, "--resolve-cli-json=$request"),
-            120, trimOutput = true)
-        check(result.exitCode == 0) { result.output.ifBlank { "CLI 版本查询失败" } }
-        return JSONObject(result.output).optJSONObject("release")?.let(::readCliRelease)
-    }
-
     private fun copyDirectoryClean(sourceDir: File, destDir: File) {
         val srcPath = sourceDir.canonicalFile.toPath()
         val parent = checkNotNull(destDir.parentFile)
@@ -1047,38 +1017,54 @@ object SharedTools {
         }
     }
 
-    /** Offline-first import from App Software Repository into the target environment's
-     * native install directory (~/.local/bin and ~/.local/share/agclio/cli).
-     * Never copies accounts, auth, HOME, config, or user data. */
-    /** The native worker owns the full guest install/update/select operation.
-     * The caller holds the environment's existing use lease. */
-    internal suspend fun deployGuestCli(
+    /** Rust owns release selection, download, import and launcher generation.
+     * The caller holds the existing environment use lease. */
+    internal suspend fun deployCli(
         context: Context, toolId: String, env: EnvironmentTarget, requestedVersion: String?,
-        reuseInstalled: Boolean, onVersion: (String) -> Unit, onOutput: (String) -> Unit,
+        download: Boolean, reuseInstalled: Boolean,
+        onVersion: (String) -> Unit = {}, onOutput: (String) -> Unit = {},
     ): ImportOutcome {
         val app = context.applicationContext
-        val distro = checkNotNull(env.distro)
         val home = checkNotNull(hostHomeDir(app, env)).canonicalFile
-        val request = JSONObject().put("home", home.absolutePath)
-            .put("generation", java.util.UUID.randomUUID().toString())
-            .put("query", cliReleaseQuery(env, requestedVersion))
-            .put("reuseInstalled", reuseInstalled)
-            .put("preparationLock", LinuxPreparationGate.lockFile(app, distro).absolutePath)
-        val result = ComponentTasks.execute(app, listOf(toolId, "--deploy-cli-json=$request"), 3600,
-            onOutput = { line ->
-                when {
-                    line.startsWith("AGCLIO_CLI_VERSION ") -> onVersion(line.substringAfter(' '))
-                    !line.startsWith("AGCLIO_CLI_IMPORTED ") -> onOutput(line)
-                }
-            })
-        check(result.exitCode == 0) { result.output.takeLast(2048).ifBlank { "CLI 安装失败" } }
-        val payload = checkNotNull(result.output.lineSequence().lastOrNull {
-            it.startsWith("AGCLIO_CLI_IMPORTED ")
-        }?.substringAfter(' ')) { "CLI 未返回安装结果" }
-        return importedOutcome(toolId, env, home, JSONObject(payload))
-    }
-
-    private fun importedOutcome(toolId: String, env: EnvironmentTarget, home: File, imported: JSONObject): ImportOutcome {
+        val termux = env.id == "app:termux"
+        val target = if (termux) env.copy(supportsGlibcLoader = true) else env
+        val platform = if (termux) {
+            val lib = File(LocalEnvironmentManager.getPrefixDir(app), "glibc/lib")
+            JSONObject()
+                .put("shell", File(LocalEnvironmentManager.getBinDir(app), "bash").absolutePath)
+                .put("loader", File(lib, LocalEnvironmentManager.GLIBC_LOADER).absolutePath)
+                .put("libraryDir", lib.absolutePath)
+                .put("audit", LocalEnvironmentManager.GLIBC_SIGSYS_SHIM?.let { File(lib, it).absolutePath })
+        } else null
+        suspend fun deploy(version: String?, fetch: Boolean): JSONObject {
+            val request = JSONObject().put("home", home.absolutePath)
+                .put("generation", java.util.UUID.randomUUID().toString())
+                .put("query", cliReleaseQuery(target, version))
+                .put("reuseInstalled", reuseInstalled).put("download", fetch)
+                .put("preparationLock", env.distro?.let { LinuxPreparationGate.lockFile(app, it).absolutePath })
+                .put("termux", platform)
+            val result = ComponentTasks.execute(app, listOf(toolId, "--deploy-cli-json=$request"), 3600,
+                onOutput = { line ->
+                    when {
+                        line.startsWith("AGCLIO_CLI_VERSION ") -> onVersion(line.substringAfter(' '))
+                        !line.startsWith("AGCLIO_CLI_DEPLOYMENT ") -> onOutput(line)
+                    }
+                })
+            check(result.exitCode == 0) { result.output.takeLast(2048).ifBlank { "CLI 安装失败" } }
+            val payload = checkNotNull(result.output.lineSequence().lastOrNull {
+                it.startsWith("AGCLIO_CLI_DEPLOYMENT ")
+            }?.substringAfter(' ')) { "CLI 未返回安装结果" }
+            return JSONObject(payload)
+        }
+        var imported = deploy(requestedVersion, download)
+        if (imported.optBoolean("needsLoader")) {
+            // Only Android installs the bundled system compatibility environment.
+            check(LocalEnvironmentManager.ensureTermuxGlibcEnvironment(app)) { "Termux glibc 环境不可用" }
+            imported = deploy(imported.getString("version"), false)
+            check(!imported.optBoolean("needsLoader")) { "Termux glibc 环境不可用" }
+        }
+        if (imported.optBoolean("missing")) return ImportOutcome(toolId, env.id, env.title, false,
+            missingInStore = true, message = "软件仓库缺少兼容 ${env.title} 的 $toolId 安装包，请先下载。")
         val version = imported.getString("version")
         val payload = imported.getString("payload")
         val path = if (env.distro != null) "/root/$payload" else File(home, payload).absolutePath
@@ -1088,108 +1074,24 @@ object SharedTools {
             message = message, executablePath = path)
     }
 
+    /** Offline import preserves an existing compatible user installation unless requested otherwise. */
     suspend fun importCliToEnvironment(
-        context: Context,
-        toolId: String,
-        env: EnvironmentTarget,
-        requestedVersion: String? = null,
-        force: Boolean = false,
-        preparedRelease: Pair<File, String>? = null,
+        context: Context, toolId: String, env: EnvironmentTarget,
+        requestedVersion: String? = null, force: Boolean = false,
     ): ImportOutcome = withContext(Dispatchers.IO) {
         val app = context.applicationContext
-        val existing = if (force) null else inspectEnvironmentCli(app, env, toolId)
-        if (existing != null && existing.installed && existing.compatible &&
-            (requestedVersion == null || existing.version == requestedVersion)) {
-            val label = existing.version ?: existing.path.orEmpty()
-            return@withContext ImportOutcome(
-                toolId = toolId,
-                environmentId = env.id,
-                environmentTitle = env.title,
-                success = true,
-                version = existing.version,
-                message = "${env.title} 已有兼容安装文件 $toolId ($label)，跳过重复导入",
-                executablePath = existing.path,
-            )
-        }
-        // Direct guest imports resolve a retained version in the same Rust worker.
-        // Only Termux needs the selected ELF beforehand to prepare its Android loader.
-        var resolved = preparedRelease?.takeIf {
-            it.first.name == requestedVersion && (env.id != "app:termux" || env.supportsGlibcLoader)
-        }
-        fun missing() = ImportOutcome(toolId, env.id, env.title, false, missingInStore = true,
-            message = "软件仓库缺少兼容 ${env.title} (${env.libc.name.lowercase()}) 的 $toolId 安装包，请先下载。")
-        if (env.distro == null) {
-            if (resolved == null) resolved = resolveCompatibleStoreRelease(app, toolId, env, requestedVersion)
-            if (resolved == null && env.id == "app:termux" && !env.supportsGlibcLoader) {
-                val ready = LinuxEnvironmentLease.useTermux(app).use {
-                    LocalEnvironmentManager.ensureTermuxGlibcEnvironment(app)
-                }
-                if (ready) resolved = resolveCompatibleStoreRelease(app, toolId,
-                    env.copy(supportsGlibcLoader = true), requestedVersion)
+        try {
+            val runtime = checkNotNull(RuntimeEnvironments.byId(app, env.id)?.takeIf { it.isInstalled }) {
+                "目标环境不可用：${env.title}"
             }
-            if (resolved == null) return@withContext missing()
-        }
-        val home = hostHomeDir(app, env)
-            ?: return@withContext ImportOutcome(toolId, env.id, env.title, false, message = "目标环境目录不可用：${env.title}")
-
-        suspend fun performInstall(): ImportOutcome {
-            val canonicalHome = home.canonicalFile
-            val generation = java.util.UUID.randomUUID().toString()
-            val request = JSONObject().put("home", canonicalHome.absolutePath).put("generation", generation)
-            val selected = resolved
-            if (selected == null) {
-                request.put("query", cliReleaseQuery(env, requestedVersion))
-            } else {
-                val (releaseDir, relativeEntry) = selected
-                val version = releaseDir.name
-                request.put("target", releaseDir.parentFile!!.name).put("version", version).put("entry", relativeEntry)
-                if (env.id == "app:termux") {
-                    val packageDir = File(canonicalHome, ".local/share/agclio/cli/$toolId/$version/$generation/package")
-                    val sourceEntry = File(releaseDir, relativeEntry)
-                    val elf = checkNotNull(RuntimeElf.read(sourceEntry))
-                    fun launcher(entry: File): String? {
-                        val executable = if (elf.libc == RuntimeLibc.GLIBC) entry else sourceEntry
-                        val loader = TermuxProcessEnvironment.glibcStdioPlan(app, executable, emptyList(), preReadElf = elf)
-                            ?: return null
-                        val shell = File(LocalEnvironmentManager.getBinDir(app), "bash")
-                        check(shell.canExecute()) { "Termux shell unavailable" }
-                        return "#!${shell.absolutePath}\n" + loader.shellExec(forwardArguments = true) + "\n"
-                    }
-                    val requestedLauncher = launcher(File(packageDir, relativeEntry))
-                    val reusable = if (requestedLauncher != null) runCatching {
-                        val activeEntry = SharedCliReuse.resolveInHome(canonicalHome, ".local/bin/$toolId", guest = false)
-                            ?: return@runCatching null
-                        val active = managedEntry(canonicalHome, toolId, activeEntry)
-                            ?.takeIf { it.version == version } ?: return@runCatching null
-                        val activePackage = File(active.payload.path.removeSuffix("/$relativeEntry"))
-                        val script = File(activePackage.parentFile, "launcher")
-                        val expected = launcher(active.payload)
-                        activePackage.takeIf {
-                            expected != null && activeEntry == script && script.canExecute() &&
-                                script.readText() == expected && it.name == "package" &&
-                                File(it, relativeEntry) == active.payload
-                        }
-                    }.getOrNull() else null
-                    request.put("launcher", requestedLauncher).put("active_package", reusable?.absolutePath)
-                }
-            }
-            val result = ComponentTasks.execute(app, listOf(toolId, "--import-json=$request"), 3600, trimOutput = true)
-            check(result.exitCode == 0) { result.output.ifBlank { "CLI 导入失败" } }
-            val imported = JSONObject(result.output)
-            if (imported.optBoolean("missing")) return missing()
-            return importedOutcome(toolId, env, canonicalHome, imported)
-        }
-
-        return@withContext try {
-            if (env.distro != null) {
-                val cancellation = currentCoroutineContext().job
-                LinuxPreparationGate.withLock(app, env.distro) {
-                    LinuxEnvironmentLease.use(app, env.distro).use {
-                        runBlocking(cancellation) { performInstall() }
-                    }
-                }
-            } else {
-                LinuxEnvironmentLease.useTermux(app).use { performInstall() }
+            RuntimeEnvironments.withUse(runtime) {
+                val existing = if (force) null else inspectEnvironmentCli(app, env, toolId)
+                if (existing != null && existing.installed && existing.compatible &&
+                    (requestedVersion == null || existing.version == requestedVersion)) {
+                    ImportOutcome(toolId, env.id, env.title, true, version = existing.version,
+                        message = "${env.title} 已有兼容安装文件 $toolId，跳过重复导入",
+                        executablePath = existing.path)
+                } else deployCli(app, toolId, env, requestedVersion, download = false, reuseInstalled = true)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
