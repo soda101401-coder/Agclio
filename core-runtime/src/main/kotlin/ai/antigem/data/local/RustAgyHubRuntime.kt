@@ -150,7 +150,7 @@ internal object RustAgyHubRuntime {
             val resolveStart = SystemClock.elapsedRealtime()
             val (source, sourceElf) = executableWithElf(runtime, name)
             val home = File(runtime.homePath).canonicalFile
-            val defaults = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
+            val defaults = runtime.hubEnvironmentDefaults()
             val env = defaults + mapOf(
                 "HOME" to home.absolutePath, "USERPROFILE" to home.absolutePath,
                 "PATH" to defaults["PATH"].orEmpty(),
