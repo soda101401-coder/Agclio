@@ -272,8 +272,16 @@ struct DeployCli {
     generation: String,
     preparation_lock: Option<PathBuf>,
     termux: Option<import::TermuxLauncher>,
-    reuse_installed: bool,
-    download: bool,
+    action: DeployAction,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum DeployAction {
+    Install,
+    Update,
+    Select,
+    Import,
 }
 
 #[derive(Serialize)]
@@ -291,13 +299,15 @@ enum Deployment {
 async fn deploy_cli<L>(store: &Store, tool: &str, request: DeployCli, mut log: L)
     -> Result<Deployment, String>
 where L: FnMut(&str) {
-    let release = if request.query.version.is_some() || !request.download {
+    let release = if request.query.version.is_some()
+        || matches!(request.action, DeployAction::Select | DeployAction::Import) {
         let Some(release) = store.resolve_cli_release(tool, &request.query).map_err(|e| e.to_string())? else {
             return Ok(Deployment::Missing { missing: true });
         };
         release
     } else {
-        prepare_cli_release(store, tool, request.query, request.reuse_installed, &mut log).await?
+        prepare_cli_release(store, tool, request.query,
+            matches!(request.action, DeployAction::Install), &mut log).await?
     };
     log(&format!("AGCLIO_CLI_VERSION {}", release.version));
     let platform = request.termux.filter(|_| release.requires_glibc);
@@ -1126,7 +1136,7 @@ mod cli_worker_tests {
         let request = |version: &str| DeployCli {
             home: home.clone(), generation: "selected".into(),
             preparation_lock: Some(temp.path().join("preparation.lock")), termux: None,
-            reuse_installed: true, download: false,
+            action: DeployAction::Select,
             query: store::CliReleaseQuery {
                 abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false,
                 version: Some(version.into()),
