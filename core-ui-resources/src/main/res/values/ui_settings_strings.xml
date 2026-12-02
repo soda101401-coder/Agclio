@@ -105,14 +105,8 @@
     <string name="android_automation_screen_adds_what_accessibility_can_t_do_pressing">"Adds what accessibility can't do: pressing any key, installing, uninstalling and force-stopping apps, and running adb shell commands."</string>
     <string name="android_automation_screen_open_adb_connect">"Open ADB Connect"</string>
     <string name="android_automation_screen_then_add_the_mcp">"Then add the MCP"</string>
-    <string name="android_dev_screen_get_setup_files">"Get setup files"</string>
-    <string name="android_dev_screen_update_to_v">"Update to v%1$s"</string>
-    <string name="android_dev_screen_download_again">"Download again"</string>
-    <string name="android_dev_screen_check_for_update">"Check for update"</string>
     <string name="android_dev_screen_check">"Check"</string>
     <string name="android_dev_screen_change">"Change"</string>
-    <string name="android_dev_screen_owner_repo_branch">"owner/repo@branch"</string>
-    <string name="android_dev_screen_default">"Default"</string>
     <string name="android_dev_screen_not_installed">"Not installed"</string>
     <string name="android_dev_screen_plugins">"Plugins"</string>
     <string name="cascade_mcp_catalog_dialog_cascade_mcp_catalog">"Cascade MCP Catalog"</string>
