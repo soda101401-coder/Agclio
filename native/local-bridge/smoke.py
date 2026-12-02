@@ -587,6 +587,13 @@ for line in sys.stdin:
             assert receipt["phase"] == "cancelled" and receipt["exit_code"] == 143, receipt
             assert receipt["cleanup_confirmed"] and receipt["lease_inactive"], receipt
             assert receipt["registered_at_ms"] is None, receipt
+            missing = execution_record("e")
+            code, failure = post(bind, dict(plan("missing"), execution_id=missing.name,
+                                            argv=["/nonexistent-agclio-cli"]))
+            assert code == 503 and "process exited before protocol initialization" in failure["error"], failure
+            receipt = json.loads(subprocess.check_output([core, "session-status-v1", str(missing)]))
+            assert receipt["phase"] == "exited" and receipt["exit_code"] == 127, receipt
+            assert receipt["cleanup_confirmed"] and receipt["lease_inactive"], receipt
             assert post(rpc, {"method": "account/read"}, b)[1]["result"]["fixture"] == "environment-b"
 
             assert post(stop, {"generation": a})[0] == 200

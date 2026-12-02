@@ -290,7 +290,16 @@ fn run_request(
         }
         ("stdio-v1", None) => {
             command.process_group(0);
-            let mut child = SupervisedChild::spawn(&mut command, request.owned_tree)?;
+            let mut child = match SupervisedChild::spawn(&mut command, request.owned_tree) {
+                Ok(child) => child,
+                // A failed exec has no running CLI. Preserve conventional
+                // command exit codes instead of the supervisor-failure code.
+                Err(error) if matches!(error.raw_os_error(), Some(libc::ENOENT | libc::EACCES | libc::ENOEXEC)) => {
+                    eprintln!("Agclio runtime could not execute {program}: {error}");
+                    return Ok((Phase::Exited, if error.raw_os_error() == Some(libc::ENOENT) { 127 } else { 126 }));
+                }
+                Err(error) => return Err(error),
+            };
             running()?;
             child.wait_until_exit(cancelled)?;
             let status = child.finish()?;

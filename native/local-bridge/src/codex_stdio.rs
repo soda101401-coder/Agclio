@@ -368,7 +368,7 @@ impl Codex {
                 "optOutNotificationMethods": ["turn/moderationMetadata", "rawResponseItem/completed", "rawResponse/completed"]}
         }), Duration::from_secs(45)).await;
         if init["success"] != true {
-            server.stop().await?;
+            let cleanup = server.stop().await;
             let reason = server.inner.lock().await.exit_reason;
             let message = match reason {
                 Some("Codex CLI closed its protocol output") =>
@@ -376,11 +376,16 @@ impl Codex {
                 Some(reason) => format!("Codex app-server protocol initialization failed: {reason}"),
                 None => "Codex app-server protocol initialization failed".to_owned(),
             };
-            return Err(io::Error::other(message));
+            return Err(io::Error::other(match cleanup {
+                Ok(()) => message,
+                Err(error) => format!("{message}; cleanup: {error}"),
+            }));
         }
         if let Err(error) = server.write(&json!({"method": "initialized"})).await {
-            server.stop().await?;
-            return Err(error);
+            return Err(match server.stop().await {
+                Ok(()) => error,
+                Err(cleanup) => io::Error::other(format!("{error}; cleanup: {cleanup}")),
+            });
         }
         Ok(server)
     }
