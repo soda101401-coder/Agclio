@@ -31,7 +31,14 @@ class AgyAuthService {
         val req = LoginRequest(is_gcp_tos = false)
         if (!LocalServerManager.ownsAgyHub() && !ai.antigem.data.remote.RemoteServerManager.usesManagedRustAgy()) return@withContext withAgyHubTimeout(hubUrl, 120) { it.Login().execute(req).auth_result }
         try {
-            AgyBridgeService.instance.beginNativeLoginFeedback()
+            // URL feedback is a UI convenience, not a prerequisite for the native Login.
+            try {
+                AgyBridgeService.instance.beginNativeLoginFeedback()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w(TAG, "Login URL feedback unavailable: " + failure.javaClass.simpleName)
+            }
             // Login can wait on the browser; preserve native streaming client's
             // existing timeout instead of the short unary management deadline.
             withAgyHubTimeout(hubUrl, 120) { it.Login().execute(req).auth_result }.also {

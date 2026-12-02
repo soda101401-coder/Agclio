@@ -391,7 +391,30 @@ class AgyChatBackend(
         }
     }
 
-    /** Waits for the hub to report a signed-in account; keeps the "Signing in…" state on until it does or time runs out. */
+    /** Native Login/GetAuthStatus owns the authentication result. Details and quota
+     * are refreshed afterwards and cannot turn a successful login into a failure. */
+    private fun finishHubLogin(hubUrl: String, current: () -> Boolean) {
+        if (!current() || !_isAuthBusy.value) return
+        _agyAuthInfo.value = ai.antigem.data.remote.AgyHubClient.AgyAuthInfo(
+            status = ai.antigem.data.remote.AgyHubClient.AgyAuthStatus.AUTHENTICATED,
+            isLoggedIn = true
+        )
+        agyBridgeService.updateAuthState(isAuth = true, isChecking = false)
+        lastAuthCheckTimeMs = System.currentTimeMillis()
+        _isAuthBusy.value = false
+        _pendingLoginUrl.value = null
+        _agyLoginIssue.value = null
+        agyBridgeService.clearNativeLoginFeedback()
+        loginPollJob?.cancel()
+        _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_login_success))
+        backendScope.launch {
+            val info = agyHubClient.fetchDetailedAuthInfo(hubUrl).getOrNull()
+            if (!current()) return@launch
+            if (info?.isLoggedIn == true) _agyAuthInfo.value = info
+            refreshQuotas(force = true)
+        }
+    }
+
     private fun startLoginPoll(hubUrl: String) {
         val origin = loginOrigin()
         val revision = loginRevision.get()
@@ -400,38 +423,26 @@ class AgyChatBackend(
         agyBridgeService.updateAuthChecking(true)
         loginPollJob?.cancel()
         loginPollJob = backendScope.launch {
-                val startTime = System.currentTimeMillis()
-                // a remote hub needs time for the user to paste the redirect address
-                val maxWaitMs = if (AuthPreferences.currentRemoteMode) 420_000L else 120_000L
-                while (isActive && current() && System.currentTimeMillis() - startTime < maxWaitMs) {
-                    delay(800)
-                    if (!current()) break
-
-                    if (isNetworkConnected()) {
-                        val res = agyHubClient.fetchDetailedAuthInfo(hubUrl)
-                        if (!current()) break
-                        if (res.isSuccess && res.getOrThrow().isLoggedIn) {
-                            val authed = res.getOrThrow()
-                            _agyAuthInfo.value = authed
-                            agyBridgeService.updateAuthState(isAuth = true, isChecking = false)
-                            lastAuthCheckTimeMs = System.currentTimeMillis()
-                            _isAuthBusy.value = false
-                            _pendingLoginUrl.value = null
-                            agyBridgeService.clearNativeLoginFeedback()
-                            _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_login_success))
-                            refreshQuotas(force = true)
-                            return@launch
-                        }
-                    }
-                }
-                if (loginRevision.get() == revision) {
-                    _isAuthBusy.value = false
-                    _pendingLoginUrl.value = null
-                    agyBridgeService.clearNativeLoginFeedback()
-                    agyBridgeService.updateAuthChecking(false)
-                    if (current()) _agyLoginIssue.value = AgyLoginIssue("登录尚未获得原生确认，请重新登录或检查 Hub 状态。")
+            val startTime = System.currentTimeMillis()
+            val maxWaitMs = if (AuthPreferences.currentRemoteMode) 420_000L else 120_000L
+            while (isActive && current() && System.currentTimeMillis() - startTime < maxWaitMs) {
+                delay(3_000)
+                if (!current()) break
+                val status = agyHubClient.getAuthStatus(hubUrl)
+                if (!current()) break
+                if (status.getOrNull() == true) {
+                    finishHubLogin(hubUrl, ::current)
+                    return@launch
                 }
             }
+            if (loginRevision.get() == revision) {
+                _isAuthBusy.value = false
+                _pendingLoginUrl.value = null
+                agyBridgeService.clearNativeLoginFeedback()
+                agyBridgeService.updateAuthChecking(false)
+                if (current()) _agyLoginIssue.value = AgyLoginIssue("登录尚未获得原生确认，请重新登录或检查 Hub 状态。")
+            }
+        }
     }
 
     /** Remote sign-in: the pasted address reached the server, so the sign-in is finishing: show "Signing in…" until it is done. */
@@ -442,10 +453,6 @@ class AgyChatBackend(
     fun loginToAgyHub(force: Boolean = false) {
         // Do not overlap native login RPCs even when the UI requests force.
         if (loginRpcJob?.isCompleted == false || (_isAuthBusy.value && !force)) return
-        if (!isNetworkConnected()) {
-            _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_login_offline))
-            return
-        }
         _isAuthBusy.value = true
         agyBridgeService.updateAuthChecking(true)
         loginPollJob?.cancel()
@@ -460,29 +467,9 @@ class AgyChatBackend(
             val hubUrl = origin.hub
             if (!current()) return@launch
 
-            // Pre-check: if user is already authenticated, finish immediately!
-            val preCheck = agyHubClient.fetchDetailedAuthInfo(hubUrl)
-            if (!current()) {
-                if (loginRevision.get() == revision) {
-                    _isAuthBusy.value = false
-                    agyBridgeService.updateAuthChecking(false)
-                }
-                return@launch
-            }
-            if (preCheck.isSuccess && preCheck.getOrThrow().isLoggedIn) {
-                val authed = preCheck.getOrThrow()
-                _agyAuthInfo.value = authed
-                agyBridgeService.updateAuthState(isAuth = true, isChecking = false)
-                lastAuthCheckTimeMs = System.currentTimeMillis()
-                _isAuthBusy.value = false
-                _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_login_success_as, authed.displayName))
-                refreshQuotas(force = true)
-                return@launch
-            }
-
             _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_login_starting))
 
-            // 1. Poll for successful auth completion concurrently every 800ms
+            // Poll only the native authentication state while Login waits for the browser.
             startLoginPoll(hubUrl)
 
             // 2. Kick off login RPC on daemon (Login RPC opens browser / triggers auth flow)
@@ -497,10 +484,14 @@ class AgyChatBackend(
                         _isAuthBusy.value = false
                         agyBridgeService.clearNativeLoginFeedback()
                         agyBridgeService.updateAuthChecking(false)
-                        _agyLoginIssue.value = AgyLoginIssue("原生登录请求未获确认，请检查 Hub 连接后重试。")
+                        _agyLoginIssue.value = AgyLoginIssue(failure.message ?: "原生登录请求未获确认。")
                         return@launch
                     }
                     val authResult = result.getOrNull()
+                    if (authResult?.has_valid_auth == true) {
+                        finishHubLogin(hubUrl, ::current)
+                        return@launch
+                    }
                     if (authResult != null && !authResult.has_valid_auth) {
                         val verificationUrl = authResult.ineligible?.verification_url?.takeIf { it.isNotBlank() }
                             ?: authResult.verification_required?.verification_url?.takeIf { it.isNotBlank() }
