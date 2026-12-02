@@ -35,6 +35,7 @@ internal object LinuxGuestDns {
     private val lock = Any()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val tracked = mutableSetOf<LinuxTerminalRuntime>()
+    private var termuxTracked = false
     private val _states = MutableStateFlow<Map<LinuxTerminalRuntime, LinuxDnsState>>(emptyMap())
     val states = _states.asStateFlow()
     private var callback: ConnectivityManager.NetworkCallback? = null
@@ -163,7 +164,7 @@ internal object LinuxGuestDns {
     private fun prune(context: Context) {
         tracked.retainAll(tracked.filter { LinuxEnvironmentManager.installed(context, it) }.toSet())
         _states.value = _states.value.filterKeys { it in tracked }
-        if (tracked.isEmpty()) stopLocked()
+        if (tracked.isEmpty() && !termuxTracked) stopLocked()
     }
     private fun stopLocked() {
         val old = callback
@@ -177,7 +178,7 @@ internal object LinuxGuestDns {
     fun unregister(distro: LinuxTerminalRuntime) = synchronized(lock) {
         tracked.remove(distro)
         _states.value = _states.value - distro
-        if (tracked.isEmpty()) stopLocked()
+        if (tracked.isEmpty() && !termuxTracked) stopLocked()
     }
     /** Read the latest service reference set while holding the DNS lock.
      * A delayed reconcile must not remove a newly registered environment. */
@@ -185,11 +186,12 @@ internal object LinuxGuestDns {
         val keep = desired()
         tracked.retainAll(keep)
         _states.value = _states.value.filterKeys { it in tracked }
-        if (tracked.isEmpty() && callback != null) stopLocked()
+        if (tracked.isEmpty() && !termuxTracked && callback != null) stopLocked()
     }
 
     fun stop() = synchronized(lock) {
         tracked.clear()
+        termuxTracked = false
         _states.value = emptyMap()
         httpsProxy?.close()
         httpsProxy = null
@@ -206,8 +208,40 @@ internal object LinuxGuestDns {
                 // No captured DNS snapshot: the disk write always sees the latest
                 // serialized event and current per-environment setting.
                 tracked.toList().forEach { refresh(context, it) }
+                if (termuxTracked) refreshTermux(context)
             }
         }
+    }
+
+    /** One subscription for the installed Termux prefix, sharing the Android
+     * network callback with independent Linux. No polling or launch-time repair. */
+    fun observeTermux(context: Context) = synchronized(lock) {
+        check(RuntimeHostService.isRuntimeProcess(context))
+        if (!LocalEnvironmentManager.isTermuxInstalled(context)) return@synchronized
+        termuxTracked = true
+        observe(context)
+        refreshTermux(context)
+    }
+
+    private fun refreshTermux(context: Context) {
+        val addresses = snapshot.directServers(null)
+        if (addresses.isEmpty()) return
+        runCatching {
+            val directory = LinuxEnvironmentLease.prepareTermuxPersistenceLease(context)
+            LinuxEnvironmentLease.useDirectory(directory).use {
+                if (!LocalEnvironmentManager.isTermuxInstalled(context)) return@use
+                LinuxEnvironmentLease.dnsWriteTermux(context).use {
+                    val prefix = LocalEnvironmentManager.getPrefixDir(context)
+                    LinuxGuestDnsFiles.updateTermux(prefix, addresses)
+                    // Normally glibc follows the prefix's resolv.conf symlink.
+                    // Update only an independent regular/missing fallback file.
+                    val glibc = java.io.File(prefix, "glibc")
+                    val resolver = java.io.File(glibc, "etc/resolv.conf")
+                    if (!java.nio.file.Files.isSymbolicLink(resolver.toPath()) && resolver.parentFile?.isDirectory == true)
+                        LinuxGuestDnsFiles.updateTermux(glibc, addresses)
+                }
+            }
+        }.onFailure { Log.w("LinuxGuestDns", "Termux resolver refresh unavailable", it) }
     }
 
     fun prepare(context: Context, distro: LinuxTerminalRuntime): LinuxDnsState = synchronized(lock) {
