@@ -538,35 +538,38 @@ pub async fn cli_release(client: &Client, name: &str, target: &str) -> Result<To
     }
 }
 
+/// The same standalone package contract applies to downloaded and locally captured Codex.
+pub(super) fn require_codex_package(root: &Path, expected_version: Option<&str>, expected_target: &str) -> io::Result<()> {
+    #[derive(Deserialize)]
+    struct CodexMeta {
+        #[serde(alias = "Version")]
+        version: String,
+        #[serde(alias = "Target")]
+        target: String,
+        #[serde(alias = "Entrypoint")]
+        entrypoint: String,
+    }
+    let raw = fs::read(root.join("codex-package.json"))?;
+    let metadata: CodexMeta = serde_json::from_slice(&raw)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+    if !is_valid_segment(&metadata.version)
+        || expected_version.is_some_and(|v| metadata.version != v.strip_prefix("rust-v").unwrap_or(v))
+        || metadata.target != expected_target
+        || metadata.entrypoint != "bin/codex"
+    {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid Codex standalone package metadata"));
+    }
+    for entry in ["bin/codex", "codex-path/rg", "codex-resources/bwrap"] {
+        require_executable(&root.join(entry))?;
+    }
+    Ok(())
+}
+
 pub fn extract_cli(name: &str, rel: &ToolRelease, archive: &Path, stage: &Path, target: &str) -> io::Result<()> {
     match name {
         "codex" => {
             unpack_tar_gz(archive, stage, "")?;
-            let raw = fs::read(stage.join("codex-package.json"))?;
-            #[derive(Deserialize)]
-            struct CodexMeta {
-                #[serde(alias = "Version")]
-                version: String,
-                #[serde(alias = "Target")]
-                target: String,
-                #[serde(alias = "Entrypoint")]
-                entrypoint: String,
-            }
-            let metadata: CodexMeta = serde_json::from_slice(&raw)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
-            let expected_ver = rel.version.strip_prefix("rust-v").unwrap_or(&rel.version);
-            if metadata.version != expected_ver
-                || metadata.target != codex_cli_target(target).map_err(io::Error::other)?
-                || metadata.entrypoint != "bin/codex"
-            {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "invalid Codex standalone package metadata",
-                ));
-            }
-            for helper in ["codex-path/rg", "codex-resources/bwrap"] {
-                require_executable(&stage.join(helper))?;
-            }
+            require_codex_package(stage, Some(&rel.version), codex_cli_target(target).map_err(io::Error::other)?)?;
         }
         "claude" => {
             let mut input = File::open(archive)?;
