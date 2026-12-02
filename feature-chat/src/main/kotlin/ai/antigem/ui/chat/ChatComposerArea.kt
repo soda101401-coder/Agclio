@@ -523,20 +523,26 @@ internal fun ChatComposerArea(
                     quota = if (state.showModelQuota) currentQuota else null,
                     showModelSelector = true,
                     separateWorkspace = separateWorkspace,
-                    workspaceStatus = if (separateWorkspace && visibleRunSnapshot != null) {
+                    workspaceStatus = if (separateWorkspace) {
                         {
-                            ai.antigem.ui.components.TurnStatusPill(
-                                snapshot = visibleRunSnapshot,
-                                modifier = Modifier.width(104.dp),
-                                onClick = callbacks.onOpenChatTelemetry,
-                                floatingBackdrop = true,
-                                compact = true
-                            )
+                            // Reserve the same status slot while idle so the workspace name
+                            // never shifts or expands into it when an Agent starts running.
+                            Box(Modifier.width(104.dp), contentAlignment = Alignment.CenterEnd) {
+                                if (visibleRunSnapshot != null) {
+                                    ai.antigem.ui.components.TurnStatusPill(
+                                        snapshot = visibleRunSnapshot,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = callbacks.onOpenChatTelemetry,
+                                        floatingBackdrop = true,
+                                        compact = true
+                                    )
+                                }
+                            }
                         }
                     } else null,
                     workspaceAction = if (showBottomWorkspace) {
                         {
-                            Box(Modifier.widthIn(max = 200.dp)) {
+                            Box {
                                 Surface(
                                     onClick = {
                                         focusManager.clearFocus(force = true)
