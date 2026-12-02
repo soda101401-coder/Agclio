@@ -1703,6 +1703,25 @@ private fun ChatHistoryItemRow(
     }
 }
 
+/** Local search filter treatment: preserve the compact history-search appearance. */
+@Composable
+private fun HistorySearchFilterSurface(
+    selected: Boolean,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val shape = RoundedCornerShape(8.dp)
+    Surface(
+        shape = shape,
+        color = if (selected) AppColors.primary.copy(alpha = 0.15f)
+            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        border = BorderStroke(1.dp, if (selected) AppColors.primary
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)),
+        modifier = Modifier.clip(shape).clickable(onClick = onClick),
+        content = content
+    )
+}
+
 @Composable
 fun SearchChatsDialog(
     conversations: List<Conversation>,
@@ -1849,21 +1868,7 @@ fun SearchChatsDialog(
                     // Time filters
                     listOf("All", "Today", "Past 7d", "Past 30d").forEach { timeLabel ->
                         val isSelected = selectedTimeFilter == timeLabel
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isSelected) AppColors.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
-                                alpha = 0.35f
-                            ),
-                            border = BorderStroke(
-                                1.dp,
-                                if (isSelected) AppColors.primary else MaterialTheme.colorScheme.outlineVariant.copy(
-                                    alpha = 0.2f
-                                )
-                            ),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { selectedTimeFilter = timeLabel }
-                        ) {
+                        HistorySearchFilterSurface(selected = isSelected, onClick = { selectedTimeFilter = timeLabel }) {
                             Text(
                                 text = stringResource(when (timeLabel) {
                                     "Today" -> R.string.main_ui_today
@@ -1891,21 +1896,7 @@ fun SearchChatsDialog(
 
                         workspaces.forEach { wsName ->
                             val isSelected = selectedWorkspaceFilter == wsName
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isSelected) AppColors.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(
-                                    alpha = 0.35f
-                                ),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isSelected) AppColors.primary else MaterialTheme.colorScheme.outlineVariant.copy(
-                                        alpha = 0.2f
-                                    )
-                                ),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { selectedWorkspaceFilter = wsName }
-                            ) {
+                            HistorySearchFilterSurface(selected = isSelected, onClick = { selectedWorkspaceFilter = wsName }) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,

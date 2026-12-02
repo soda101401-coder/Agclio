@@ -48,7 +48,6 @@ import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsHighContrastFill
@@ -439,20 +438,24 @@ internal fun QuickAction(icon: ImageVector, label: String, tint: Color = Materia
     }
 }
 
+/** File action sheet keeps its own reviewed compact layout and long-press interaction. */
 @Composable
 internal fun SheetRow(icon: ImageVector, title: String, subtitle: String? = null, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, titleColor: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
-    DsActionItem(
-        onClick = onClick,
-        leadingIcon = { Icon(icon, null, tint = tint, modifier = Modifier.size(AntiGemDesign.iconSizes.md)) },
-        leadingIconSize = AntiGemDesign.iconSizes.md,
-        text = {
-            Column {
-                Text(title, color = titleColor)
-                if (subtitle != null) Text(subtitle, style = AntiGemDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickableCompat(onClick = onClick, onLongClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, color = titleColor, fontWeight = FontWeight.Medium)
+            if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    )
+    }
 }
 
 internal fun fileKindIcon(kind: FileKind, name: String = ""): ImageVector = when (kind) {
