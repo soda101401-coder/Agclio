@@ -73,7 +73,8 @@ internal object LinuxGuestDns {
         return s.links(n.networkHandle, addresses, privateDns, p.interfaceName, p.nat64Prefix?.toString(),
             p.linkAddresses.any { it.address is java.net.Inet4Address },
             p.linkAddresses.any { it.address is java.net.Inet6Address && !it.address.isLinkLocalAddress },
-            raw.count { LinuxGuestDnsFiles.normalizeServers(listOf(it)).isEmpty() })
+            raw.count { LinuxGuestDnsFiles.normalizeServers(listOf(it)).isEmpty() },
+            LinuxGuestDnsFiles.normalizeDomains(p.domains.orEmpty().split(Regex("\\s+"))))
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences("independent-linux-dns", Context.MODE_PRIVATE)
@@ -95,14 +96,13 @@ internal object LinuxGuestDns {
 
     /** Sample the normal host resolver once during new environment provisioning.
      * Use the app's assigned network, including VPN DNS; do not force public DNS. */
-    fun initialServers(context: Context): List<String> = runCatching {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return emptyList()
-        val active = cm.activeNetwork ?: return emptyList()
-        val properties = cm.getLinkProperties(active) ?: return emptyList()
-        if (properties.isPrivateDnsActive || properties.privateDnsServerName != null ||
-            cm.activeNetwork != active) return emptyList()
-        LinuxGuestDnsFiles.normalizeServers(properties.dnsServers.mapNotNull { it.hostAddress })
-    }.getOrDefault(emptyList())
+    fun initialNetwork(context: Context): LinuxNetworkSnapshot = runCatching {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return LinuxNetworkSnapshot()
+        val active = cm.activeNetwork ?: return LinuxNetworkSnapshot(present = false)
+        val properties = cm.getLinkProperties(active) ?: return LinuxNetworkSnapshot()
+        if (cm.activeNetwork != active) return LinuxNetworkSnapshot()
+        links(LinuxNetworkSnapshot().available(active.networkHandle), active, properties)
+    }.getOrDefault(LinuxNetworkSnapshot())
 
     private fun seed(cm: ConnectivityManager) {
         // Only outside callbacks; verify the default did not change while sampling.
@@ -232,13 +232,13 @@ internal object LinuxGuestDns {
                 if (!LocalEnvironmentManager.isTermuxInstalled(context)) return@use
                 LinuxEnvironmentLease.dnsWriteTermux(context).use {
                     val prefix = LocalEnvironmentManager.getPrefixDir(context)
-                    LinuxGuestDnsFiles.updateTermux(prefix, addresses)
+                    LinuxGuestDnsFiles.updateTermux(prefix, addresses, snapshot.searchDomains)
                     // Normally glibc follows the prefix's resolv.conf symlink.
                     // Update only an independent regular/missing fallback file.
                     val glibc = java.io.File(prefix, "glibc")
                     val resolver = java.io.File(glibc, "etc/resolv.conf")
                     if (!java.nio.file.Files.isSymbolicLink(resolver.toPath()) && resolver.parentFile?.isDirectory == true)
-                        LinuxGuestDnsFiles.updateTermux(glibc, addresses)
+                        LinuxGuestDnsFiles.updateTermux(glibc, addresses, snapshot.searchDomains)
                 }
             }
         }.onFailure { Log.w("LinuxGuestDns", "Termux resolver refresh unavailable", it) }
@@ -348,7 +348,7 @@ internal object LinuxGuestDns {
         LinuxEnvironmentLease.dnsWrite(app, distro).use {
             require(LinuxEnvironmentManager.installed(app, distro)) { "Environment changed during DNS request" }
             save(app, distro, "guest")
-            check(LinuxGuestDnsFiles.takeover(root, addresses) ==
+            check(LinuxGuestDnsFiles.takeover(root, addresses, if (manual == null) snapshot.searchDomains else emptyList()) ==
                 LinuxGuestDnsFiles.Result.MANAGED) { "Unsafe resolver path" }
             save(app, distro, manual?.joinToString(","))
         }
@@ -394,7 +394,7 @@ internal object LinuxGuestDns {
                 manual != null -> LinuxDnsMode.MANUAL
                 else -> LinuxDnsMode.AUTO
             }
-            val outcome = if (guest) LinuxGuestDnsFiles.Result.GUEST_OWNED else LinuxGuestDnsFiles.update(root, addresses)
+            val outcome = if (guest) LinuxGuestDnsFiles.Result.GUEST_OWNED else LinuxGuestDnsFiles.update(root, addresses, if (manual == null) snapshot.searchDomains else emptyList())
             val resolver = LinuxResolverStatus.valueOf(LinuxGuestDnsFiles.resolver(root).name)
             val configured = if (outcome == LinuxGuestDnsFiles.Result.MANAGED)
                 LinuxGuestDnsFiles.configuredServers(root) else emptyList()
