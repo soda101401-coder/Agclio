@@ -246,8 +246,7 @@ sealed class RuntimeEnvironment {
         selection: LinuxExecutorSelection? = null,
         selectionIdentity: String? = null
     ) : Owned(context) {
-        // PRoot projections may require disk IO. Resolve at first execution,
-        // not while rendering settings or querying the runtime identity.
+        // Bind the environment only when first used, not when rendering settings.
         private val pinnedChoice: Pair<String, LinuxExecutorSelection> by lazy {
             LinuxEnvironmentLease.use(context, distro).use {
                 val identity = checkNotNull(LinuxMaintenanceTransaction.environmentIdentity(context, distro)) {
@@ -344,8 +343,7 @@ sealed class RuntimeEnvironment {
             }
             val selected = checkNotNull(choice.selected)
             return LinuxEnvironmentManager.launchPlan(context, distro,
-                request.copy(workspace = request.workspace ?: workspace), LinuxExecutorSelector.policy(selected.executor), tools,
-                requirements, pinnedMode = selected.mode)
+                request.copy(workspace = request.workspace ?: workspace), checkNotNull(selected.mode), tools)
         }
     }
 
