@@ -218,8 +218,8 @@ object LocalServerManager {
                     LinuxEnvironmentLease.use(context, it.distro)
                 }
                 try {
-                    // .gemini is mounted from the same host HOME in both environments.
-                    val home = File(context.filesDir, "home").canonicalFile
+                    val home = runtime.hostFile(runtime.homePath).canonicalFile
+                    check(home.isDirectory) { "AGY environment HOME unavailable" }
                     check(!isBusy()) { "AGY is running a task" }
                     withContext(NonCancellable) {
                         stopAgyHubPreviewLocked()
