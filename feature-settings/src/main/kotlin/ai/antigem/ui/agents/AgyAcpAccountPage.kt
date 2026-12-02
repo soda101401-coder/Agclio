@@ -101,7 +101,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         }
     }
 
-    fun refresh(verify: Boolean = false) = run {
+    fun refresh() = run {
         val selected = RuntimeEnvironments.current(context)
         if (!selected.isInstalled || !selected.supportsStdio || AuthPreferences.currentRemoteMode) {
             cliAvailable = null
@@ -120,7 +120,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             }
         }
         if (cliAvailable == true) {
-            val observed = backend.probeAgyAccount(verifySession = verify, targetRuntimeId = selected.id)
+            val observed = backend.probeAgyAccount(targetRuntimeId = selected.id)
             account = observed.takeIf { it.runtimeId == RuntimeEnvironments.current(context).id }
         } else account = null
     }
@@ -191,7 +191,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                             backend.applySelectedAgyRelease(runtime.identity,
                                 startIfStopped = installJob?.let { it.kind == "install" && it.activationPending } == true)
                             LocalCliJobs.markAgyActivationApplied(runtime.id)
-                            account = backend.probeAgyAccount(verifySession = false)
+                            account = backend.probeAgyAccount()
                         } })
                 }
             }
@@ -291,8 +291,8 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         }
         if (!busy && terminal == null && cliAvailable == true && (signedIn || account?.state != "unauthenticated")) {
             DsSettingsGroup(1) {
-                DsSettingsRow(title = "验证 ACP 连接", icon = DsRoundedIcons.Refresh,
-                    enabled = !installing, showChevron = true, onClick = { refresh(verify = true) })
+                DsSettingsRow(title = "刷新登录状态", icon = DsRoundedIcons.Refresh,
+                    enabled = !installing, showChevron = true, onClick = { refresh() })
             }
         }
         if (cliAvailable == true && account?.state == "authenticated") {
@@ -326,7 +326,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                     enabled = !busy && !installing && terminal == null && !showQuotaTerminal, destructive = true, onClick = { confirmLogout = true })
             }
         }
-        DsHintBanner(text = "使用官方 AGY CLI 认证，凭据由 AGY 管理。连接验证仅建立空会话，不发送模型请求。")
+        DsHintBanner(text = "使用官方 AGY CLI 认证，凭据由 AGY 管理。登录状态查询不会创建会话。")
     }
     if (embedded) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), content = accountContent)
@@ -346,7 +346,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                     try {
                         LocalCliJobs.selectInstalledVersion(context, "agy", version, runtime.identity)
                         releases = LocalCliJobs.installedReleases(context, "agy")
-                        account = backend.probeAgyAccount(verifySession = false)
+                        account = backend.probeAgyAccount()
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (e: Exception) {
