@@ -54,7 +54,7 @@ internal object TermuxProcessEnvironment {
                 }
             }
             try {
-                putAll(LinuxGuestCertificates.termuxEnvironment(getPrefixDir(context), explicit))
+                putAll(LinuxGuestCertificates.termuxEnvironment(getPrefixDir(context), explicit, systemBundle = null))
             } catch (failure: Exception) {
                 Log.w(TAG, "Termux CA bundle unavailable: " + failure.javaClass.simpleName)
             }
