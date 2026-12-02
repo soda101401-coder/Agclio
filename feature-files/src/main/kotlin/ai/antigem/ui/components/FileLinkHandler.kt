@@ -46,7 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import ai.antigem.ui.designsystem.DsModalDialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.File
 import java.text.SimpleDateFormat
@@ -239,7 +239,7 @@ fun MarkdownDocViewerModal(
     var source by rememberSaveable(filePath) { mutableStateOf(false) }
     val sourceScroll = rememberScrollState()
 
-    Dialog(
+    DsModalDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {

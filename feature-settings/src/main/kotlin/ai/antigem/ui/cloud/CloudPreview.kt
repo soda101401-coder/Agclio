@@ -60,7 +60,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
+import ai.antigem.ui.designsystem.DsModalDialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.agent.agy.AgyCloud
 import ai.antigem.domain.model.ChatMessage
@@ -186,7 +186,7 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
         webView?.loadUrl("https://$PREVIEW_HOST$p")
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    DsModalDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.systemBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

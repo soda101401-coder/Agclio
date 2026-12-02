@@ -34,7 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import ai.antigem.ui.designsystem.DsModalDialog
 import androidx.compose.ui.window.DialogProperties
 
 /**
@@ -57,7 +57,7 @@ fun OnboardingStepScreen(
     onBack: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Dialog(
+    DsModalDialog(
         onDismissRequest = { onBack?.invoke() },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,

@@ -52,7 +52,7 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import androidx.compose.ui.window.Dialog
+import ai.antigem.ui.designsystem.DsModalDialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
@@ -943,7 +943,7 @@ private fun GitSourceControlContent(
         LaunchedEffect(remoteLog, running) {
             if (running) outputScroll.scrollTo(outputScroll.maxValue)
         }
-        Dialog(onDismissRequest = { if (!running) executionError = null }) {
+        DsModalDialog(onDismissRequest = { if (!running) executionError = null }) {
             Surface(
                 shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
                 color = dsGroupedCardColor(),
@@ -1361,7 +1361,7 @@ internal fun CommitReferenceDialog(reference: IdeDaemonManager.CommitReference, 
         loading = false
         if (details == null) error = "当前仓库无法解析此提交：${reference.hash}"
     }
-    Dialog(onDismissRequest = onDismiss) {
+    DsModalDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
             color = dsGroupedCardColor(),

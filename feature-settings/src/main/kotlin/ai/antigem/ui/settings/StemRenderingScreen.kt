@@ -27,7 +27,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import ai.antigem.ui.designsystem.DsModalDialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.context.GlobalContext
 import ai.antigem.data.render.RenderBundle
@@ -188,7 +188,7 @@ private fun mb(bytes: Long): String = if (bytes <= 0) "0 MB" else "%.1f MB".form
 private fun StemGuideDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val blocks = remember { parseMarkdownBlocks(RenderBundle.guideText(context), emptyList()) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    DsModalDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Row(

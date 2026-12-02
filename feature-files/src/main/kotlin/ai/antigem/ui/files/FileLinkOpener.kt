@@ -14,7 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import ai.antigem.ui.designsystem.DsModalDialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import ai.antigem.data.files.ExplorerEntry
@@ -288,7 +288,7 @@ fun FileLinkOpenerHost(opener: FileLinkOpener) {
 
 @Composable
 private fun BusyDialog(label: String, progress: Float?, onCancel: () -> Unit) {
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(dismissOnClickOutside = false)) {
+    DsModalDialog(onDismissRequest = onCancel, properties = DialogProperties(dismissOnClickOutside = false)) {
         Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sheet), color = dsGroupedCardColor(), modifier = Modifier.widthIn(min = 260.dp, max = 360.dp)) {
             Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (progress == null) {
