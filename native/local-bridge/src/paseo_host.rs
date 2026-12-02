@@ -37,6 +37,10 @@ struct Daemon {
 }
 
 impl Daemon {
+    fn live(&self) -> bool {
+        self.exit.borrow().is_none() && self.exit.has_changed().is_ok() && !*self.stop.borrow()
+    }
+
     async fn stop(&mut self) -> io::Result<()> {
         self.stop.send_replace(true);
         match *self.exit.wait_for(Option::is_some).await.map_err(io::Error::other)? {
@@ -101,7 +105,13 @@ impl Host {
             return Err(io::Error::other("Bridge is stopping"));
         }
         if let Some(daemon) = current.as_mut() {
-            if daemon.exit.borrow().is_none() {
+            if daemon.execution_id == launch.execution_id {
+                if daemon.live() {
+                    return Ok(json!({"success": true}));
+                }
+                return Err(io::Error::other("Original Paseo execution is no longer active"));
+            }
+            if daemon.live() {
                 return Err(io::Error::other("Paseo is already running in this environment"));
             }
             daemon.stop().await?;
@@ -138,10 +148,15 @@ impl Host {
         };
         if let Err(error) = ready {
             drop(input);
-            let status = terminate(&mut child).await?;
+            let status = terminate(&mut child).await;
             drop(log_task);
-            if !cleanup_confirmed(status) {
-                return Err(io::Error::other("Paseo process cleanup not confirmed"));
+            if !status.is_ok_and(cleanup_confirmed) {
+                // Keep an unconfirmed native owner visible and prevent another
+                // launch from replacing it as if cleanup had succeeded.
+                let (stop, _) = watch::channel(true);
+                let (_, exit) = watch::channel(Some(false));
+                *current = Some(Daemon { execution_id: launch.execution_id, home, owner, stop, exit });
+                return Err(io::Error::other(format!("{error}; Paseo process cleanup not confirmed")));
             }
             return Err(io::Error::other(format!("{error}. Startup log: {}", launch.log.display())));
         }
@@ -173,11 +188,19 @@ impl Host {
             };
             current.as_ref().map(|daemon| {
                 let exit = *daemon.exit.borrow();
+                let phase = match exit {
+                    Some(true) => "reaped",
+                    Some(false) => "failed",
+                    None if daemon.exit.has_changed().is_err() => "failed",
+                    None if *daemon.stop.borrow() => "stopping",
+                    None => "live",
+                };
                 json!({
                     "runtimeId": runtime_id,
                     "executionId": daemon.execution_id,
-                    "running": exit.is_none() && daemon.exit.has_changed().is_ok() && !*daemon.stop.borrow(),
+                    "running": daemon.live(),
                     "reaped": exit == Some(true),
+                    "phase": phase,
                 })
             })
         }).collect::<Vec<_>>();
@@ -187,8 +210,10 @@ impl Host {
     pub(crate) async fn stop_all(&self) -> io::Result<()> {
         let slots: Vec<_> = self.daemons.lock().unwrap().values().cloned().collect();
         futures_util::future::join_all(slots.into_iter().map(|slot| async move {
-            if let Some(daemon) = slot.lock().await.as_mut() {
+            let mut current = slot.lock().await;
+            if let Some(daemon) = current.as_mut() {
                 daemon.stop().await?;
+                *current = None;
             }
             Ok(())
         })).await.into_iter().collect::<io::Result<Vec<_>>>().map(|_| ())
@@ -273,8 +298,7 @@ async fn owns(State(host): State<Host>, Json(request): Json<Ownership>) -> impl 
     if let Some(slot) = host.slot(&request.runtime_id) {
         let current = slot.lock().await;
         if let Some(daemon) = current.as_ref() {
-            found = daemon.exit.borrow().is_none() && daemon.exit.has_changed().is_ok()
-                && !*daemon.stop.borrow()
+            found = daemon.live()
                 && request.home.canonicalize().is_ok_and(|home| home == daemon.home)
                 && daemon.owner.owns(request.pid).unwrap_or(false);
         }
@@ -314,6 +338,30 @@ async fn stop(State(host): State<Host>, Json(request): Json<Stop>) -> impl IntoR
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn same_execution_replays_without_restarting_the_native_daemon() {
+        let (_shutdown, receiver) = watch::channel(false);
+        let host = Host::new(PathBuf::from("runtime-core"), receiver);
+        let (stop, stopped) = watch::channel(false);
+        let (done, exit) = watch::channel(None);
+        let owner = Identity::capture(std::process::id()).unwrap();
+        host.daemons.lock().unwrap().insert("app:termux".into(), Arc::new(AsyncMutex::new(Some(Daemon {
+            execution_id: "original".into(), home: "/tmp".into(), owner, stop, exit,
+        }))));
+        let request = |id: &str| Launch {
+            runtime_id: "app:termux".into(), execution_id: id.into(), argv: Vec::new(),
+            cwd: "/tmp".into(), env: BTreeMap::new(), home: "/tmp".into(),
+            log: "/tmp/paseo.log".into(), default_port: 6799,
+        };
+        assert_eq!(host.bind(request("original")).await.unwrap()["success"], true);
+        assert!(host.bind(request("different")).await.is_err());
+        assert!(!*stopped.borrow());
+        done.send_replace(Some(false));
+        assert!(host.bind(request("original")).await.is_err());
+        assert_eq!(host.snapshot().await["instances"][0]["phase"], "failed");
+        assert!(host.stop_all().await.is_err());
+    }
 
     #[tokio::test]
     async fn inventory_does_not_wait_for_an_in_flight_daemon_operation() {

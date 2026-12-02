@@ -3,6 +3,9 @@ package ai.antigem.data.local
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import java.io.IOException
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,7 +38,15 @@ object RustPaseoRuntime {
             .put("default_port", defaultPort)
         try {
             ticket.arm()
-            host.call("/api/local/paseo/bind", launch, timeoutSeconds = 110)
+            try {
+                host.call("/api/local/paseo/bind", launch, timeoutSeconds = 110)
+            } catch (failure: IOException) {
+                currentCoroutineContext().ensureActive()
+                if (!host.isAlive) throw failure
+                // Replay the original execution, rather than stopping a daemon
+                // whose successful bind response was lost.
+                host.call("/api/local/paseo/bind", launch, timeoutSeconds = 110)
+            }
             ready()
         } catch (failure: Throwable) {
             withContext(NonCancellable) {

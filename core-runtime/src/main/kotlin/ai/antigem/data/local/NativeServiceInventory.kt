@@ -117,9 +117,11 @@ internal object NativeServiceInventoryReader {
             val row = rows.getJSONObject(index)
             val id = row.optString("runtimeId").takeIf { it.isNotBlank() }
                 ?: row.optString("executionId").takeIf { it.isNotBlank() }
-            val phase = when {
-                row.optBoolean("running") -> NativeServicePhase.LIVE
-                row.optBoolean("reaped") -> NativeServicePhase.REAPED
+            val phase = when (row.optString("phase")) {
+                "live" -> NativeServicePhase.LIVE
+                "stopping" -> NativeServicePhase.STOPPING
+                "reaped" -> NativeServicePhase.REAPED
+                "failed" -> NativeServicePhase.FAILED
                 else -> NativeServicePhase.UNKNOWN
             }
             NativeServiceEntry(RuntimeExecutionAgent.OTHER, phase, sessionId = id, runtimeId = row.runtimeId())
