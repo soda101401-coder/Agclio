@@ -4,12 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LinuxProbeHintTest {
-    @Test fun priorSuccessfulCandidateIsTriedFirstWithoutRemovingAlternatives() {
-        val candidates = listOf(0, 1, 2, 3)
-        assertEquals(listOf(2, 0, 1, 3), LinuxCompatibility.preferredFirst(candidates, 2))
-        assertEquals(candidates, LinuxCompatibility.preferredFirst(candidates, 0))
-        assertEquals(candidates, LinuxCompatibility.preferredFirst(candidates, 4))
-        assertEquals(candidates, LinuxCompatibility.preferredFirst(candidates, null))
-        assertEquals(listOf(true, false), LinuxCompatibility.preferredFirst(listOf(false, true), true))
+    @Test fun verifiedProotResultRetainsEveryObservedCapability() {
+        val observed = LinuxCompatibility.ProotCapabilities(
+            compatibilityMode = true,
+            hardLinks = LinuxCompatibility.HardLinks.UNAVAILABLE,
+            simulatedHardLinks = LinuxCompatibility.HardLinks.UNKNOWN,
+            identity = LinuxCompatibility.Capability.AVAILABLE,
+            permissions = LinuxCompatibility.Capability.AVAILABLE,
+            fileLocks = LinuxCompatibility.Capability.UNAVAILABLE,
+            packagePrerequisites = LinuxCompatibility.Capability.UNKNOWN
+        )
+        assertEquals(observed, LinuxCompatibility.decodeProotResult(LinuxCompatibility.encodeProotResult(observed)))
+    }
+
+    @Test fun legacyHintsAndMalformedResultsAreNotTreatedAsVerified() {
+        for (value in listOf("", "true", "false", "true,AVAILABLE", "yes,AVAILABLE,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN",
+            "true,INVALID,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN")) {
+            assertNull(LinuxCompatibility.decodeProotResult(value))
+        }
     }
 }
