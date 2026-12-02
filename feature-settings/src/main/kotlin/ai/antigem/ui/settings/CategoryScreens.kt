@@ -106,8 +106,6 @@ internal fun ChatSettingsScreen(
     val groupChatsByWorkspace by authPrefs.groupChatsByWorkspace.collectAsState(initial = false)
     remember { ai.antigem.data.render.RenderBundle.init(context) }
     val stemInstalled by ai.antigem.data.render.RenderBundle.installed.collectAsState()
-    val colors = MaterialTheme.colorScheme
-    val neutralIcon = colors.onSurface.copy(alpha = 0.86f)
 
     Column(
         Modifier
@@ -116,9 +114,8 @@ internal fun ChatSettingsScreen(
             .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        ChatMessageDisplaySettings(cardBg)
-
         DsSectionHeader(stringResource(R.string.agclio_chat_display))
+        ChatMessageDisplaySettings(cardBg)
         DsSettingsGroup(if (showModelQuota) 4 else 3, containerColor = cardBg) { index ->
             val item = if (!showModelQuota && index > 0) index + 1 else index
             when (item) {

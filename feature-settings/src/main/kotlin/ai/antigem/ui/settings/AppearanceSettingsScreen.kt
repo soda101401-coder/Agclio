@@ -146,7 +146,6 @@ internal fun AppearanceSettingsScreen(
     val chatFontScale by authPrefs.chatFontScale.collectAsState(initial = 1.0f)
 
     AppearanceSubScreen(
-        authPrefs = authPrefs,
         chatFontScale = chatFontScale,
         cardBg = cardBg,
         cardBorder = cardBorder,
@@ -205,7 +204,6 @@ private fun ThemesSubScreen(
 // ==========================================
 @Composable
 private fun AppearanceSubScreen(
-    authPrefs: AuthPreferences,
     chatFontScale: Float,
     cardBg: Color,
     cardBorder: BorderStroke,
@@ -387,22 +385,22 @@ internal fun TerminalLauncherSettings(authPrefs: AuthPreferences, cardBg: Color)
         ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(context = context, enabled = true, style = style)
         coroutineScope.launch { authPrefs.setTerminalLauncherStyle(style) }
     }
-        DsSectionHeader(stringResource(R.string.agclio_ui_terminal))
-        DsSettingsGroup(if (isTerminalLauncherEnabled) 2 else 1, containerColor = cardBg) { index ->
-            when (index) {
-                0 -> DsSettingsRow(stringResource(R.string.settings_dialog_separate_terminal_app_icon),
-                    trailing = { DsSwitch(isTerminalLauncherEnabled, { enable ->
-                        isTerminalLauncherEnabled = enable
-                        ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(
-                            context = context, enabled = enable, style = terminalLauncherStyle)
-                        coroutineScope.launch { authPrefs.setTerminalLauncherEnabled(enable) }
-                    }) })
-                1 -> DsAnchoredChoiceRow(stringResource(R.string.agclio_ui_icon_style), listOf(
-                    DsSegmentOption(ai.antigem.data.preferences.TerminalLauncherManager.STYLE_ANTITERM, "AntiTerm"),
-                    DsSegmentOption(ai.antigem.data.preferences.TerminalLauncherManager.STYLE_TERMUX, "Termux")
-                ), terminalLauncherStyle, ::setTerminalStyle)
-            }
+    DsSectionHeader(stringResource(R.string.agclio_ui_terminal))
+    DsSettingsGroup(if (isTerminalLauncherEnabled) 2 else 1, containerColor = cardBg) { index ->
+        when (index) {
+            0 -> DsSettingsRow(stringResource(R.string.settings_dialog_separate_terminal_app_icon),
+                trailing = { DsSwitch(isTerminalLauncherEnabled, { enable ->
+                    isTerminalLauncherEnabled = enable
+                    ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(
+                        context = context, enabled = enable, style = terminalLauncherStyle)
+                    coroutineScope.launch { authPrefs.setTerminalLauncherEnabled(enable) }
+                }) })
+            1 -> DsAnchoredChoiceRow(stringResource(R.string.agclio_ui_icon_style), listOf(
+                DsSegmentOption(ai.antigem.data.preferences.TerminalLauncherManager.STYLE_ANTITERM, "AntiTerm"),
+                DsSegmentOption(ai.antigem.data.preferences.TerminalLauncherManager.STYLE_TERMUX, "Termux")
+            ), terminalLauncherStyle, ::setTerminalStyle)
         }
+    }
 }
 
 /** Direct manipulation stays visible; only configuration detail opens on demand. */

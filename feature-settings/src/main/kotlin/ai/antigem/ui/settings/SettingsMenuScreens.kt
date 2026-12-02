@@ -114,18 +114,24 @@ internal fun MainSettingsMenuScreen(
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
     onNavigate: (SettingsSection) -> Unit
 ) {
-    val context = LocalContext.current
     val useSshTerminal by authPrefs.useSshTerminal.collectAsState(initial = false)
+    MainSettingsMenu(currentSettingsRuntimeLabel(), useSshTerminal, cardBg, scrollState, enabledAgents, onNavigate)
+}
+
+/** Both runtime and terminal summaries use the selected environment, not AGY connection state. */
+@Composable
+internal fun currentSettingsRuntimeLabel(): String {
+    val context = LocalContext.current
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    val runtimeLabel = when {
+    return when {
+        AuthPreferences.currentRemoteMode && AuthPreferences.currentRemoteTunnel -> stringResource(R.string.agclio_ui_runtime_tunnel)
         AuthPreferences.currentRemoteMode -> stringResource(R.string.agclio_ui_runtime_server)
         runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.TERMUX -> "Termux"
         runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.UBUNTU_CHROOT -> "Ubuntu chroot"
         runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX -> runtime.id.substringAfterLast(':')
         else -> "Android"
     }
-    MainSettingsMenu(runtimeLabel, useSshTerminal, cardBg, scrollState, enabledAgents, onNavigate)
 }
 
 /**
@@ -256,7 +262,7 @@ private fun MainSettingsMenu(
                     else -> "Antigravity"
                 }),
                 row(SettingsSection.SERVERS, DsIconKind.Runtime.vector, c.info, runtimeLabel),
-                row(SettingsSection.SHARED_TOOLS, DsIconKind.Code.vector, c.accentTeal),
+                row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal),
                 row(
                     SettingsSection.TERMINAL,
                     DsIconKind.Terminal.vector,

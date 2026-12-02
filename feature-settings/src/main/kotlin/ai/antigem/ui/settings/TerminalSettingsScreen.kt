@@ -130,13 +130,7 @@ internal fun TerminalSettingsScreen(
             .padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        TerminalLauncherSettings(authPrefs, MaterialTheme.colorScheme.surface)
-        val runtimeLabel = when {
-            remoteMode && AuthPreferences.currentRemoteTunnel -> stringResource(R.string.agclio_ui_runtime_tunnel)
-            remoteMode -> stringResource(R.string.agclio_ui_runtime_server)
-            authPrefs.isChrootModeSync() -> "Ubuntu chroot"
-            else -> stringResource(R.string.app_name)
-        }
+        val runtimeLabel = currentSettingsRuntimeLabel()
         GroupedSettingsSurface(2, MaterialTheme.colorScheme.surface) { index ->
             if (index == 0) {
                 SettingsDetailRow(
@@ -354,5 +348,7 @@ internal fun TerminalSettingsScreen(
                 saveTerminalPreferences(fontSizeState, cursorStyleState, size, themeState)
             }
         }
+
+        TerminalLauncherSettings(authPrefs, MaterialTheme.colorScheme.surface)
     }
 }
