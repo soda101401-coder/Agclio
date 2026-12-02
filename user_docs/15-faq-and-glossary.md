@@ -7,7 +7,7 @@ This guide answers the most frequently asked questions about AntiGem and provide
 ## ❓ Frequently Asked Questions (FAQ)
 
 ### Q: Can I use AntiGem completely offline without internet?
-**A:** Yes, for local coding and terminal tasks! The built-in Linux environment, code editor, terminal, file manager, and notes work 100% offline. If you want AI assistance while offline, you can connect AntiGem to an offline local model (e.g. Ollama running on your local network) using OpenCode. Cloud models require an active internet connection.
+**A:** Yes, for local coding and terminal tasks! The built-in Linux environment, code editor, terminal, and file manager work 100% offline. If you want AI assistance while offline, you can connect AntiGem to an offline local model (e.g. Ollama running on your local network) using OpenCode. Cloud models require an active internet connection.
 
 ### Q: Where are my code files actually stored on my phone?
 **A:** Your files live in AntiGem’s secure internal storage directory (`/data/user/0/ai.antigem/files/home/antigem` or `~/projects`). You can also link AntiGem directly to your phone's public `Downloads` or `Documents` folder by running `termux-setup-storage` in the terminal.
@@ -16,7 +16,7 @@ This guide answers the most frequently asked questions about AntiGem and provide
 **A:** Normal chatting, editing code, and browsing use very little battery—comparable to reading a web page. However, running heavy build scripts (like compiling C++ or building large projects) will use more CPU power. If battery life is a concern, use **Remote Server Mode** (see [Guide 12](12-server-mode-and-remote-access.md)) to let your computer do the heavy lifting while your phone stays cool.
 
 ### Q: Can I build real, working Android apps or websites on my phone?
-**A:** Absolutely. You can run Node.js, Python, Rust, Go, and web servers directly inside AntiGem. You can view websites in the built-in browser, and test Android apps using wireless ADB debugging.
+**A:** Absolutely. You can run Node.js, Python, Rust, Go, and web servers directly inside AntiGem. You can open project websites in the system browser, and test Android apps using wireless ADB debugging.
 
 ### Q: Is my code or data sent to third parties?
 **A:** AntiGem itself does not sell or track your code. When you talk to an AI agent, your prompt and referenced files are sent only to the AI provider you selected (Google for Antigravity, Anthropic for Claude Code, or your own private server for OpenCode). If you use OpenCode with a self-hosted Ollama server, zero data ever leaves your local network.

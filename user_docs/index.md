@@ -96,12 +96,11 @@ The built-in terminal, the virtual key rows, sessions and tabs, pinch zoom, and 
 ### [06 — Web Preview](06-browser-and-web-preview.md)
 Opening local and remote project previews through Android.
 
-### [07 — Files & Notes](07-files-and-notes.md)
-Browsing and organizing files on your phone, and keeping notes and to-do lists.
+### [07 — Files](07-files-and-notes.md)
+Browsing and organizing workspace files and accessible phone storage.
 
-- 📁 Part 1: The File Explorer
-- 📝 Part 2: Notes & To-Do Lists
-- 🛠️ Troubleshooting Files & Notes Issues
+- 📁 File Explorer
+- 🛠️ Troubleshooting Files
 
 ### [08 — GitHub Integration](08-github-integration.md)
 Signing in to GitHub, your account, your commit identity, cloning and managing repositories, and publishing new projects.

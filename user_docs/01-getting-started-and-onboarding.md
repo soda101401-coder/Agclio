@@ -110,8 +110,7 @@ After completing onboarding, you arrive at the **Chat** screen. A compact, float
   - 💬 **Chat**: Returns to your conversation with the AI.
   - 💻 **IDE**: Opens the code editor, project files, and Git tab.
   - ⌨️ **Terminal**: Opens your Linux command prompt.
-  - 🌐 **Browser**: Opens the web preview browser to test websites or web apps.
-  - 📝 **Notes**: Opens your quick notes and to-do lists.
+  - ▶️ **Run**: Opens running tasks and their terminal output.
   - 📁 **Files**: Opens the built-in file explorer to browse folders on your phone.
 - **Moving it out of the way**: Touch and drag the switcher anywhere along the edges of your screen.
 - **Auto-Collapse**: After a few seconds of inactivity, the switcher smoothly shrinks into a compact bubble icon so it never obstructs your view. Tap the bubble to expand the full dock again.

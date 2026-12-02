@@ -36,7 +36,7 @@ Explore the guides below to learn how each part of AntiGem works:
 | **04** | [Projects & Code Editor (IDE)](04-projects-and-ide.md) | Managing coding projects, writing code, viewing images, running apps, using Git, reviewing diffs, and viewing daemon logs. |
 | **05** | [Terminal & Linux Shell](05-terminal-and-shell.md) | Using the built-in terminal, managing multiple tabs (tmux), virtual touch keys, running commands, and connecting over SSH. |
 | **06** | [Web Preview](06-browser-and-web-preview.md) | Opening project development servers in the system browser. |
-| **07** | [Files & Notes](07-files-and-notes.md) | Browsing and organizing files on your phone, opening files shared from other apps, and keeping persistent notes and to-do lists. |
+| **07** | [Files](07-files-and-notes.md) | Browsing and organizing files on your phone and opening files shared from other apps. |
 | **08** | [GitHub Integration](08-github-integration.md) | Signing in to GitHub (web device code or token), downloading (cloning) repositories, and publishing new projects. |
 | **09** | [Tools & MCP Servers](09-mcp-servers-and-tools.md) | Connecting extra capabilities (browser, terminal, device automation) safely using Model Context Protocol (MCP) presets and custom servers. |
 | **10** | [Skills & Plugins](10-plugins-and-skills.md) | Expanding what your AI agents can do with custom skills (`SKILL.md`), plugin repositories, and custom slash commands. |

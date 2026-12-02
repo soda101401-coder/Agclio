@@ -17,18 +17,14 @@ AntiGem manages MCP configurations through the global `mcp_config.json` file and
 
 ## ⚡ 2. Quick Presets & Built-In Integrations
 
-In the **Quick Presets & Templates** section, AntiGem provides pre-configured, one-tap server templates, plus **REA**:
+In the MCP settings, **Presets** provides pre-configured server templates:
 
 | Preset Name | Subtitle / Function | Transport & Connection |
 | :--- | :--- | :--- |
-| **Custom Plugin MCP** | *Pick an installed plugin* | Opens a picker allowing you to select and expose the MCP tools bundled with an installed plugin |
-| **Plugin Developer** | *Build & test AntiGem plugins* | Local bridge `/extension_developer` for creating and testing custom AntiGem plugins |
 | **Terminal** | *Run commands in the terminal* | Local bridge `/terminal` (`terminal_mcp`) for running shell commands and inspecting build processes |
 | **Android** | *Tap, type & read this phone* | Local bridge `/android` (`android_automation_mcp`) for device automation, screen reading, and UI interaction |
-| **Notes & To-dos** | *Read & edit your notes* | Local bridge `/notes` (`notes_mcp`) for searching, reading, creating, and modifying local user notes |
 | **Theme** | *Create & switch app themes* | Local bridge `/theme` (`theme_mcp`) for generating, previewing, and applying custom app color schemes |
 | **Stitch** | *Google Stitch UI design · API key* | Remote SSE endpoint (`https://stitch.googleapis.com/mcp`) for generating UI prototypes using Google Stitch (requires entering your `X-Goog-Api-Key` in HTTP headers) |
-| **REA** | *Reverse engineering · APK & native* | Local Stdio server (`rea-mcp`) for analyzing APKs, Flutter, React Native and native code. Opens a dialog to choose how the agent sees its tools and which tool groups it may use; needs REA installed in **Settings → REA** first. The same preset is in Claude Code's and OpenCode's MCP settings. See [16 — Reverse Engineering with REA](16-reverse-engineering-rea.md). |
 
 Tapping any preset tile opens the editor with all required arguments pre-filled, making it easy to configure or activate in seconds. If a preset is already active, its tile displays an added badge.
 
