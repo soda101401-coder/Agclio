@@ -148,7 +148,7 @@ fun AgentToolCallCard(
         isRunning && isGenImg -> "正在生成图片…"
         isRunning && isMcp -> "正在执行 MCP 工具…"
         isRunning && isSystemNotice -> "系统事件…"
-        isRunning -> "正在 Termux 中执行…"
+        isRunning -> "执行命令"
 
         isSuccess && isSystemNotice -> "通知"
         isSuccess && isSearch -> "网页搜索"
@@ -160,7 +160,7 @@ fun AgentToolCallCard(
         isSuccess && (isFind || isGrep) -> "已搜索代码"
         isSuccess && isGenImg -> "已生成图片"
         isSuccess && isMcp -> "MCP 工具"
-        isSuccess -> "已运行 bash"
+        isSuccess -> "已执行命令"
 
         isTerminated -> "已停止："
         isRejected -> "已拒绝："
@@ -202,8 +202,8 @@ fun AgentToolCallCard(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
                     .clickable { ToolCallExpansionCache.setExpanded(toolCall, !isExpanded) }
-                    .heightIn(min = if (attention) AntiGemDesign.sizes.touchTarget else 36.dp)
-                    .padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xxs),
+                    .heightIn(min = if (attention) AntiGemDesign.sizes.touchTarget else 30.dp)
+                    .padding(horizontal = AntiGemDesign.spacing.sm, vertical = if (attention) AntiGemDesign.spacing.xxs else 0.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -251,7 +251,7 @@ fun AgentToolCallCard(
                         }
                     }
 
-                    if (toolCall.command.isNotBlank() || (isSystemNotice && toolCall.output.isNotBlank())) {
+                    if ((attention || isSystemNotice) && (toolCall.command.isNotBlank() || (isSystemNotice && toolCall.output.isNotBlank()))) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (isSystemNotice) toolCall.output.ifBlank { toolCall.command } else toolCall.command,

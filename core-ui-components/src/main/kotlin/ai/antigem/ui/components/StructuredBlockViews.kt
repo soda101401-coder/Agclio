@@ -687,13 +687,11 @@ fun TurnExecutionSummaryCard(
             if (noticeCount > 0) "通知 $noticeCount" else null
         ).joinToString(" · ")
     }
-    val headline = remember(summaryText, stepCount, countsLabel, isRunning) {
+    val headline = remember(summaryText, stepCount, countsLabel, expanded) {
         if (summaryText.isNotBlank()) {
             summaryText
         } else {
-            val lead = if (isRunning) "执行中" else "执行记录"
-            val fallback = "$lead · $stepCount 项"
-            if (countsLabel.isNotBlank()) "$lead · $countsLabel" else fallback
+            if (expanded && countsLabel.isNotBlank()) "执行记录 · $countsLabel" else "执行记录 · $stepCount 项"
         }
     }
 
@@ -701,8 +699,8 @@ fun TurnExecutionSummaryCard(
         title = headline, expanded = expanded, onToggle = onToggle,
         modifier = modifier, compact = true,
         leading = {
-            if (isRunning && !AntiGemDesign.reducedMotion) {
-                DsActivityIndicator(diameter = 14.dp)
+            if (isRunning) {
+                AgentWorkingGlyph()
             } else {
                 Icon(
                     imageVector = if (!isRunning && stepCount > 0) DsRoundedIcons.Success else DsRoundedIcons.Agent,

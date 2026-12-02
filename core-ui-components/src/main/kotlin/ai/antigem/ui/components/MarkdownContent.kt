@@ -200,7 +200,7 @@ fun MarkdownBlockView(
                 thoughtText = block.thought,
                 durationMs = block.durationMs,
                 isStreaming = block.isStreaming,
-                modifier = modifier.padding(vertical = 4.dp)
+                modifier = modifier
             )
         }
         is MarkdownBlock.AgentTool -> {

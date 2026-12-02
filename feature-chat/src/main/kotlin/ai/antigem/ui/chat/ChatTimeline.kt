@@ -271,6 +271,18 @@ internal fun ChatTimeline(
     val isAtTop = state.isAtTop
     val showScrollButton = state.showScrollButton
     val showWorkingRow = state.showWorkingRow
+    // The existing fold projection keeps expanded children directly after their header.
+    val groupedStepKeys = remember(feedItems) {
+        buildSet {
+            feedItems.forEachIndexed { index, item ->
+                if (item is ChatFeedItem.CompletedTools && item.expanded) {
+                    feedItems.drop(index + 1).take(item.count).forEach { add(it.key) }
+                }
+            }
+        }
+    }
+    // Do not add another running row when the active execution group's star is already visible.
+    val hasActiveExecutionGroup = feedItems.any { it is ChatFeedItem.CompletedTools && it.isRunning }
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
     val scrollDirection = state.scrollDirection
 
@@ -460,7 +472,7 @@ internal fun ChatTimeline(
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 0.dp)
+                                                    .padding(start = if (feedItem.key in groupedStepKeys) 24.dp else 16.dp, end = 16.dp)
                                             ) {
                                                 ThinkingAccordion(
                                                     thoughtText = feedItem.thoughtText,
@@ -496,7 +508,7 @@ internal fun ChatTimeline(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 3.dp)
+                                                    .padding(start = if (feedItem.key in groupedStepKeys) 24.dp else 16.dp, end = 16.dp, top = if (feedItem.key in groupedStepKeys) 0.dp else 3.dp, bottom = if (feedItem.key in groupedStepKeys) 0.dp else 3.dp)
                                             ) {
                                                 when (val sb = feedItem.block) {
                                                     is ai.antigem.domain.model.StructuredBlock.PlanProgress ->
@@ -541,7 +553,7 @@ internal fun ChatTimeline(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = if (feedItem.block is MarkdownBlock.AgentTool || feedItem.block is MarkdownBlock.AgentThought) 0.dp else 2.dp)
+                                                    .padding(start = if (feedItem.key in groupedStepKeys) 24.dp else 16.dp, end = 16.dp, top = if (feedItem.block is MarkdownBlock.AgentTool || feedItem.block is MarkdownBlock.AgentThought) 0.dp else 2.dp, bottom = if (feedItem.block is MarkdownBlock.AgentTool || feedItem.block is MarkdownBlock.AgentThought) 0.dp else 2.dp)
                                             ) {
                                                 val isTool = feedItem.block is MarkdownBlock.AgentTool
                                                 val blockView: @Composable () -> Unit = {
@@ -631,7 +643,7 @@ internal fun ChatTimeline(
                                         }
                                     }
 
-                                    if (showWorkingRow) {
+                                    if (showWorkingRow && !hasActiveExecutionGroup) {
                                         item(key = "working_spinner", contentType = "working_spinner") {
                                             ai.antigem.ui.components.AgentWorkingSpinner(
                                                 compacting = isClaudeChat && claudeCompacting,

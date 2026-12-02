@@ -40,7 +40,7 @@ fun AgentExecutionGroup(
             title = title, expanded = expanded, onToggle = onToggle, summary = summary,
             modifier = Modifier,
             leading = leading, compact = compact, contentColor = headerContentColor,
-            minHeight = 36.dp
+            minHeight = if (compact) 30.dp else 36.dp
         )
         if (content != null) DsExpandableContent(expanded) {
             Column(
