@@ -721,12 +721,6 @@ object RemoteServerManager {
         submit("restart") { startInternal(context.applicationContext, force = true) }
     }
 
-    suspend fun restartAndWait(context: Context) {
-        appContext = context.applicationContext
-        ensureSupervisor(context)
-        startInternal(context.applicationContext, force = true)
-    }
-
     suspend fun stopCompletely() {
         stopInternal()
     }

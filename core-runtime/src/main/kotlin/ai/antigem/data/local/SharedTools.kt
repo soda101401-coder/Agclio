@@ -214,13 +214,8 @@ object SharedTools {
         null
     }.getOrNull()
 
-    internal fun configuredCliVersion(context: Context, id: String): String? =
-        target(root(context), id)?.let(::activeVersion)
-
     internal fun portableCliVersion(context: Context, id: String): String? =
         bindCli(root(context), id, RuntimeLibc.GLIBC)?.let { File(it.source).name }
-
-    internal fun hasPortableCli(context: Context, id: String): Boolean = portableCliVersion(context, id) != null
 
     internal fun portableCliBinary(
         context: Context,
@@ -231,33 +226,6 @@ object SharedTools {
         val relative = if (id == "codex" && it.pathEntry != it.guest) "bin/codex" else id
         File(it.source, relative)
     }
-
-    internal fun portableCodexBinary(context: Context, libc: RuntimeLibc): File? =
-        portableCliBinary(context, "codex", libc)
-
-    internal fun requireCompatibleCodex(context: Context, libc: RuntimeLibc) {
-        val store = target(root(context), "codex") ?: return
-        val version = activeVersion(store) ?: return
-        val release = File(store, version)
-        val bundled = File(release, "bin/codex")
-        val binary = if (Files.exists(bundled.toPath(), NOFOLLOW_LINKS)) bundled else File(release, "codex")
-        if (!binary.isFile || binary.canonicalFile != binary.absoluteFile) return
-        val elf = try { RuntimeElf.read(binary) } catch (error: IllegalArgumentException) {
-            throw java.io.IOException("Codex $version has an unsupported or invalid ELF header.", error)
-        } ?: return
-        if (elf.abi !in Build.SUPPORTED_ABIS || (elf.interpreter != null && elf.libc != libc)) {
-            throw java.io.IOException("Codex $version ABI or loader is incompatible (${elf.abi} / ${elf.interpreter}).")
-        }
-    }
-
-    internal fun portableClaudeBinary(context: Context): File? =
-        portableCliBinary(context, "claude", RuntimeLibc.GLIBC)
-
-    internal fun portableAgyBinary(context: Context): File? =
-        portableCliBinary(context, "agy", RuntimeLibc.GLIBC)
-
-    internal fun portableOpenCodeBinary(context: Context): File? =
-        portableCliBinary(context, "opencode", RuntimeLibc.GLIBC)
 
     private val cliDownloadLocks = listOf("agy", "claude", "codex", "opencode").associateWith { Mutex() }
 
@@ -976,11 +944,6 @@ object SharedTools {
         }
         return EnvToolStatus(env.id, tool.id, false, null, null, false, false)
     }
-
-    fun inspectAllEnvironments(context: Context): Map<String, List<EnvToolStatus>> =
-        installedEnvironments(context).associate { env ->
-            env.id to cliTools.map { inspectEnvironmentCli(context, env, it.id) }
-        }
 
     private fun resolveCompatibleStoreRelease(
         root: File,

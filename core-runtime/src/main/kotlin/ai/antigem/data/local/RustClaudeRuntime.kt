@@ -85,11 +85,7 @@ object RustClaudeRuntime {
         if (runtime is RuntimeEnvironment.IndependentLinux) RustClaudeLinux.hostPath(context, runtime, path)
         else File(path).canonicalFile
 
-    internal fun acceptsNewChats(context: Context): Boolean = selected(context) != null
-
     fun managesLocal(): Boolean = app?.let { selected(it) != null } == true
-
-    fun routesNativeChat(id: String): Boolean = app?.let { sessionRuntime(it, id) != null } == true
 
     private fun marker(context: Context, id: String, runtime: RuntimeEnvironment): File? {
         if (!id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))) return null

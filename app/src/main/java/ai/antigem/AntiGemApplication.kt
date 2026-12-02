@@ -75,7 +75,6 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
             remoteStop = { ai.antigem.data.remote.RemoteServerManager.stop() }
             remoteDisconnect = { ai.antigem.data.remote.RemoteServerManager.disconnect() }
             remoteRestart = { ctx -> ai.antigem.data.remote.RemoteServerManager.restart(ctx) }
-            remoteRestartAndWait = { ctx -> ai.antigem.data.remote.RemoteServerManager.restartAndWait(ctx) }
             remoteStopCompletely = { ai.antigem.data.remote.RemoteServerManager.stopCompletely() }
             friendlyError = { err -> ai.antigem.data.remote.RemoteServerManager.friendly(err) }
             termuxApiBuiltInMethods = { ai.antigem.data.receiver.TermuxApiReceiver.BUILT_IN_METHODS }

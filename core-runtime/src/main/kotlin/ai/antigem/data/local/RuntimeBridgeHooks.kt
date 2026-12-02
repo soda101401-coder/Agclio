@@ -26,7 +26,6 @@ object RuntimeBridgeHooks {
     @Volatile var remoteStop: () -> Unit = {}
     @Volatile var remoteDisconnect: () -> Unit = {}
     @Volatile var remoteRestart: (Context) -> Unit = {}
-    @Volatile var remoteRestartAndWait: suspend (Context) -> Unit = {}
     @Volatile var remoteStopCompletely: suspend () -> Unit = {}
     @Volatile var friendlyError: (Throwable) -> String = { it.message ?: it.javaClass.simpleName }
     @Volatile var termuxApiBuiltInMethods: () -> Collection<String> = { emptyList() }

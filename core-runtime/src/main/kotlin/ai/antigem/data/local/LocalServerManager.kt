@@ -286,6 +286,11 @@ object LocalServerManager {
             }
         }
 
+    private fun sha256Email(email: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(email.trim().lowercase(java.util.Locale.ROOT).toByteArray())
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+
     /**
      * Local file-store compatibility only. No credentials cross the bridge.
      * Switch/clear are one serialized stop -> change -> rebind transaction.
@@ -309,8 +314,7 @@ object LocalServerManager {
                         if (action == "state" && it.optBoolean("success")) {
                             val current = it.optJSONObject("current") ?: JSONObject()
                             val email = current.optString("email").trim().lowercase(java.util.Locale.ROOT)
-                            val digest = java.security.MessageDigest.getInstance("SHA-256")
-                                .digest(email.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
+                            val digest = sha256Email(email)
                             // A local file does not establish that AGY actually uses it.
                             val nativeLoggedIn = rpc.loggedIn
                             if (nativeLoggedIn != null && (nativeLoggedIn != current.optBoolean("signedIn") ||
@@ -362,11 +366,7 @@ object LocalServerManager {
                         try {
                             val changed = result.getOrThrow()
                             if (!changed.optBoolean("success")) return@withContext changed
-                            val expected = if (action == "switch") {
-                                java.security.MessageDigest.getInstance("SHA-256")
-                                    .digest(body.optString("email").trim().lowercase(java.util.Locale.ROOT).toByteArray())
-                                    .joinToString("") { "%02x".format(it.toInt() and 255) }
-                            } else null
+                            val expected = if (action == "switch") sha256Email(body.optString("email")) else null
                             // A successful file update is not successful sign-in.
                             val verified = withTimeoutOrNull(30_000L) {
                                 while (true) {
@@ -490,10 +490,6 @@ object LocalServerManager {
     internal fun activeRustHost(): RustLocalBridge.Session? = rustHost?.takeIf(::isCurrentRustHost)
 
     internal fun isActiveRustHost(session: RustLocalBridge.Session): Boolean = isCurrentRustHost(session)
-
-    /** Resolve quick permission options on the existing host; never launch or restart a service for UI controls. */
-    suspend fun permissionShortcuts(source: String, ids: List<String>): List<Pair<String, String>> =
-        RustPermissionManager.shortcuts(source, ids)
 
     /** Query only the existing authenticated host. Do not invoke ensureRustHost,
      * acquire the launch lock, or touch native session streams. */
@@ -1361,18 +1357,6 @@ object LocalServerManager {
             .onFailure { Log.w(TAG, "Previous Hub stop before restart failed", it) }
         delay(200)
         startServerSafely(context, forceRestart = true)
-    }
-
-    /** Restarts the server and waits until it is starting again (agent selection changed). */
-    suspend fun restartServerAndWait(context: Context) {
-        if (AuthPreferences.currentRemoteMode) {
-            hasInitialAutoStarted = true
-            RuntimeBridgeHooks.remoteRestartAndWait(context)
-            return
-        }
-        hasInitialAutoStarted = true
-        activeJob?.cancelAndJoin()
-        operationLock.withLock { restartLocalLocked(context) }
     }
 
     /**

@@ -34,14 +34,4 @@ class RuntimeStartupBehaviorTest {
         assertEquals("ready", gate.start(false) { starts++; "ready" })
         assertEquals(2, starts)
     }
-
-    @Test fun startupFeedbackReportsOnlyFixedLabelsAndHandlesFinalUnterminatedLine() {
-        val feedback = CliStartupFeedback()
-        feedback.drain("unrelated secret-token\nerror while loading shared libraries: private-path".byteInputStream())
-        assertEquals("动态加载器或共享库不可用", feedback.summary())
-        feedback.drain(("x".repeat(17000) + "permission denied\n").byteInputStream())
-        assertEquals("动态加载器或共享库不可用", feedback.summary())
-        feedback.drain("lookup private.example: no such host\n".byteInputStream())
-        assertEquals("DNS 域名解析失败", feedback.summary())
-    }
 }
