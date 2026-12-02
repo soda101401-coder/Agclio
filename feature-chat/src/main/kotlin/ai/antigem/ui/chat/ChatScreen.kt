@@ -529,7 +529,7 @@ fun ChatScreen(
         if (isAgyAcpChat && currentConv?.sessionId?.isNotBlank() == true &&
             observedAgyAcpAccount?.state == "authenticated" &&
             observedAgyAcpAccount?.runtimeId == agyAcpSessionRuntimeId) {
-            viewModel.acpBackend.ensureConnected(currentConv.id)
+            currentConv?.id?.let(viewModel.acpBackend::ensureConnected)
         }
     }
     val agyHubEntry = if (isAgyChat || ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
