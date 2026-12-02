@@ -32,6 +32,7 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsEmptyState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ import androidx.compose.ui.res.stringResource
 
 private enum class LinuxDetailPage { BACKUP, NETWORK, MAINTENANCE, DIAGNOSTICS }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit) {
     val context = LocalContext.current

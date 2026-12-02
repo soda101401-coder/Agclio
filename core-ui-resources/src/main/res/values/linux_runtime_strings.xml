@@ -42,6 +42,7 @@
     <string name="linux_maintenance_unconfirmed">Unconfirmed execution records · protected</string>
     <string name="linux_maintenance_interrupted">Interrupted maintenance · recovery required</string>
     <string name="linux_maintenance_image">Installed: %1$s\nCatalog: %2$s</string>
+    <string name="linux_maintenance_cancelled">Maintenance cancelled</string>
     <string name="linux_maintenance_cancel">Cancel maintenance</string>
     <string name="linux_maintenance_recover">Recover interrupted transaction</string>
     <string name="linux_maintenance_repair">Repair managed files</string>
@@ -99,7 +100,7 @@
     <string name="linux_guide_runtime_subtitle">Local environments, remote connections and environment switching</string>
     <string name="linux_guide_termux">Built-in Agclio: app-owned Termux-compatible environment without root.</string>
     <string name="linux_guide_independent">Independent Linux: install a separate distribution without root using the available packaged executor. Each distribution has its own guest files and software.</string>
-    <string name="linux_guide_chroot">Ubuntu chroot: a root-required Ubuntu environment using the device's chroot support.</string>
+    <string name="linux_guide_chroot">Ubuntu chroot: a root-required Ubuntu environment using chroot support on the device.</string>
     <string name="linux_guide_remote">Remote server: connect directly to an existing remote server through its configured service address.</string>
     <string name="linux_guide_tunnel">SSH tunnel: forward remote loopback service ports over SSH without exposing those ports publicly.</string>
     <string name="linux_guide_components">Install or update Agent CLIs through Components &amp; tools or the corresponding Agent settings. Use the terminal to run commands in the selected environment.</string>

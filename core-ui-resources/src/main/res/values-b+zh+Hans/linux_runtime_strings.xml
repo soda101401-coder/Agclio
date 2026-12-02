@@ -42,6 +42,7 @@
     <string name="linux_maintenance_unconfirmed">存在未确认执行记录 · 已保护</string>
     <string name="linux_maintenance_interrupted">维护中断 · 需要恢复</string>
     <string name="linux_maintenance_image">实际镜像：%1$s\n当前可安装：%2$s</string>
+    <string name="linux_maintenance_cancelled">维护已取消</string>
     <string name="linux_maintenance_cancel">取消维护</string>
     <string name="linux_maintenance_recover">恢复中断事务</string>
     <string name="linux_maintenance_repair">修复应用管理文件</string>

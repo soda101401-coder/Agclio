@@ -76,17 +76,22 @@ jobs:
       - name: Render chat style previews
         id: chat-previews
         if: ${{ !cancelled() && inputs.chat_previews }}
-        run: >-
-          ./gradlew :core-ui-components:updateChatStylesDefaultDebugTestSuite
-          -Pandroid.experimental.enableScreenshotTest=true
-          -Pandroid.experimental.testSuiteSupport=true
-          --console=plain
+        run: |
+          flags=(-Pandroid.experimental.enableScreenshotTest=true -Pandroid.experimental.testSuiteSupport=true --console=plain)
+          tasks=$(./gradlew :core-ui-components:tasks --all "${flags[@]}")
+          task=$(awk '$1 ~ /^update.*ChatStyles.*TestSuite$/ {print $1}' <<< "$tasks")
+          if [[ -z "$task" ]]; then
+            echo "$tasks"
+            echo "The chat style screenshot suite did not register an update task." >&2
+            exit 1
+          fi
+          ./gradlew ":core-ui-components:$task" "${flags[@]}"
       - name: Upload chat style previews
         if: ${{ !cancelled() && steps.chat-previews.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: chat-style-previews
-          path: core-ui-components/src/chatStylesDefaultDebug/reference/
+          path: core-ui-components/src/**/reference/*.png
           if-no-files-found: error
 
   rust-check:
