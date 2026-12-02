@@ -190,25 +190,30 @@ object LocalCliJobs {
         val runtime = requireRuntime(context, origin)
         RuntimeEnvironments.withUse(runtime) {
             val target = requireTarget(context, origin)
-            val release = if (selectedVersion == null) {
-                SharedTools.installPortableCli(context, agent, target, reuseInstalled = action == "install") { line ->
-                    append(key, line)
-                }
-            } else null
-            val version = selectedVersion ?: checkNotNull(release).first.name
-            if (release != null) {
-                synchronized(lock) {
-                    _states.value = jobs + (key to jobs.getValue(key).copy(repositoryVersion = version))
-                }
+            fun repositoryVersion(version: String) = synchronized(lock) {
+                _states.value = jobs + (key to jobs.getValue(key).copy(repositoryVersion = version))
             }
-            val imported = SharedTools.importCliToEnvironment(context, agent, target, requestedVersion = version,
-                force = action != "install", preparedRelease = release)
+            val imported = if (target.distro != null) {
+                SharedTools.deployGuestCli(context, agent, target, selectedVersion,
+                    reuseInstalled = action == "install", onVersion = ::repositoryVersion,
+                    onOutput = { append(key, it) })
+            } else {
+                // Android owns the installation of its optional glibc loader.
+                val release = if (selectedVersion == null) {
+                    SharedTools.installPortableCli(context, agent, target, reuseInstalled = action == "install") {
+                        append(key, it)
+                    }
+                } else null
+                val version = selectedVersion ?: checkNotNull(release).first.name
+                repositoryVersion(version)
+                SharedTools.importCliToEnvironment(context, agent, target, requestedVersion = version,
+                    force = action != "install", preparedRelease = release)
+            }
             append(key, imported.message)
             check(imported.success) { imported.message }
-            check(imported.version == version) { "CLI 返回的导入版本不一致" }
             synchronized(lock) {
                 _states.value = jobs + (key to jobs.getValue(key).copy(
-                    repositoryVersion = version, importedVersion = imported.version))
+                    repositoryVersion = imported.version, importedVersion = imported.version))
             }
             val path = checkNotNull(imported.executablePath) { "CLI 未返回已安装的执行文件" }
             val result = runtime.executeArgv(listOf(path, "--version"), timeoutSeconds = 30)
