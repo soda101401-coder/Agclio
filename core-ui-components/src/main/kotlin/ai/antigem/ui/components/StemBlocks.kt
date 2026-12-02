@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.chatContentColors
+
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
 import ai.antigem.ui.designsystem.DsIconButton
@@ -127,9 +129,9 @@ fun StemBlockView(kind: StemKind, code: String, modifier: Modifier = Modifier) {
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Outlined.Science, null, tint = AppColors.primary, modifier = Modifier.size(15.dp))
+                Icon(Icons.Outlined.Science, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(kind.label, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AppColors.primary, letterSpacing = 0.5.sp)
+                Text(kind.label, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, letterSpacing = 0.5.sp)
                 Spacer(Modifier.weight(1f))
                 StemTabs(selectedTab) { selectedTab = it }
                 Spacer(Modifier.width(4.dp))
@@ -174,13 +176,13 @@ private fun StemTabs(selected: Int, onSelect: (Int) -> Unit) {
             Box(
                 Modifier
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (selected == i) AppColors.primary else Color.Transparent)
+                    .background(if (selected == i) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
                     .clickable { onSelect(i) }
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
                     label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                    color = if (selected == i) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    color = if (selected == i) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -347,7 +349,7 @@ private fun TikzBody(code: String, isDark: Boolean, onSvg: (String) -> Unit) {
             StemStatus("正在用 TeX 编译…（首次会花几秒）", Modifier.align(Alignment.BottomCenter))
         }
         "error" -> Column(Modifier.fillMaxWidth().padding(10.dp)) {
-            Text(stringResource(R.string.stem_blocks_couldn_t_compile_this_tikz_picture), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+            Text(stringResource(R.string.stem_blocks_couldn_t_compile_this_tikz_picture), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = chatContentColors().error)
             Spacer(Modifier.height(6.dp))
             SelectionContainer {
                 Text(
@@ -375,7 +377,7 @@ private fun TikzBody(code: String, isDark: Boolean, onSvg: (String) -> Unit) {
 @Composable
 private fun StemStatus(text: String, modifier: Modifier = Modifier) {
     Row(modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        DsActivityIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = AppColors.primary)
+        DsActivityIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = chatContentColors().activity)
         Spacer(Modifier.width(8.dp))
         Text(text, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

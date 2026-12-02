@@ -1,5 +1,7 @@
 package ai.antigem.ui.components
 
+import ai.antigem.theme.chatContentColors
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -258,6 +260,8 @@ fun TurnStatusPill(
     val reducedMotion = LocalReducedMotion.current
     val animationsOn = !reducedMotion
     val isAttention = snapshot.phase.needsAttention
+    val contentColors = chatContentColors()
+    val attentionColor = if (snapshot.phase == AgentRunPhase.WAITING_INPUT) contentColors.interaction else contentColors.warning
     val isDone = snapshot.phase == AgentRunPhase.COMPLETED
     val isFailed = snapshot.phase == AgentRunPhase.FAILED
     val isTerminalOther = snapshot.phase == AgentRunPhase.INTERRUPTED || snapshot.phase == AgentRunPhase.CANCELED
@@ -284,8 +288,8 @@ fun TurnStatusPill(
 
     val textColor by animateColorAsState(
         targetValue = when {
-            isFailed -> AppColors.danger
-            isAttention -> AppColors.warning
+            isFailed -> contentColors.error
+            isAttention -> attentionColor
             isDone -> MaterialTheme.colorScheme.onSurface
             else -> MaterialTheme.colorScheme.onSurface
         },
@@ -318,8 +322,8 @@ fun TurnStatusPill(
         }
     }
 
-    val spinnerColor = MaterialTheme.colorScheme.onSurface
-    val checkColor = AppColors.success
+    val spinnerColor = contentColors.activity
+    val checkColor = contentColors.success
     val mutedText = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
     // Counts are already in the timeline disclosure; retain only exceptional live status here.
     val badgeText = remember(snapshot.activeSubagentCount, snapshot.retryAttempt, snapshot.maxRetries) {
@@ -343,8 +347,8 @@ fun TurnStatusPill(
             horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)
         ) {
             when {
-                isAttention -> PulsingStatusDot(color = AppColors.warning, animated = animationsOn)
-                isFailed -> Box(modifier = Modifier.size(6.dp).background(AppColors.danger, CircleShape))
+                isAttention -> PulsingStatusDot(color = attentionColor, animated = animationsOn)
+                isFailed -> Box(modifier = Modifier.size(6.dp).background(contentColors.error, CircleShape))
                 isTerminalOther -> Box(modifier = Modifier.size(6.dp).background(mutedText, CircleShape))
                 else -> {
                     val morphMs = morphElapsed.value.toDouble()

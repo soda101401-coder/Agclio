@@ -1,5 +1,7 @@
 package ai.antigem.ui.agents
 
+import ai.antigem.theme.chatContentColors
+
 import ai.antigem.theme.AppMotion
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -164,6 +166,7 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
         counter = if (count > 1) stringResource(R.string.agent_approval_panel_1_of, count.toString()) else null,
         icon = item.icon,
         tone = DsStatusTone.NEUTRAL,
+        iconColor = chatContentColors().warning,
         actions = {
             if (denying) {
                 DsTextField(

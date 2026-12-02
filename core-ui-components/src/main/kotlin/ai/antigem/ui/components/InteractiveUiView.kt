@@ -154,7 +154,7 @@ fun InteractiveUiView(
                     Icon(
                         imageVector = DsRoundedIcons.Touch,
                         contentDescription = null,
-                        tint = AppColors.primary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(17.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -177,7 +177,7 @@ fun InteractiveUiView(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(if (selectedTab == 0) AppColors.primary else Color.Transparent)
+                                .background(if (selectedTab == 0) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
                                 .clickable { selectedTab = 0 }
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
@@ -185,13 +185,13 @@ fun InteractiveUiView(
                                 text = stringResource(R.string.interactive_ui_view_app),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (selectedTab == 0) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                color = if (selectedTab == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(if (selectedTab == 1) AppColors.primary else Color.Transparent)
+                                .background(if (selectedTab == 1) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
                                 .clickable { selectedTab = 1 }
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         ) {
@@ -199,7 +199,7 @@ fun InteractiveUiView(
                                 text = stringResource(R.string.code_block_code),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (selectedTab == 1) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                color = if (selectedTab == 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -222,7 +222,7 @@ fun InteractiveUiView(
                         label = stringResource(R.string.interactive_ui_view_open_fullscreen),
                         onClick = { isFullscreen = true },
                         modifier = Modifier.size(28.dp),
-                        tint = AppColors.primary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         iconSize = 18.dp
                     )
                 }
@@ -315,7 +315,7 @@ fun InteractiveUiView(
                             Icon(
                                 imageVector = DsRoundedIcons.Touch,
                                 contentDescription = null,
-                                tint = AppColors.primary,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -338,7 +338,7 @@ fun InteractiveUiView(
                                 icon = DsRoundedIcons.FullscreenExit,
                                 label = stringResource(R.string.interactive_ui_view_exit_fullscreen),
                                 onClick = { isFullscreen = false },
-                                tint = AppColors.primary
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }

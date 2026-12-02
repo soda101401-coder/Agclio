@@ -412,13 +412,13 @@ fun CodeBlock(
                             text = if (isExpanded) stringResource(R.string.code_block_collapse_code_block_2) else stringResource(R.string.code_block_show_all_lines_more, lineCount.toString(), hiddenLines.toString()),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = AppColors.primary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                             contentDescription = null,
-                            tint = AppColors.primary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(14.dp)
                         )
                     }

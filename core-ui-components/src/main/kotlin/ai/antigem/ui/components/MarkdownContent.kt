@@ -551,15 +551,13 @@ fun NativeMathView(
     val texLatex = remember(cleanLatex, chemOn) {
         if (chemOn) ai.antigem.data.render.ChemNotation.expand(cleanLatex) else cleanLatex
     }
-    val isChem = texLatex != cleanLatex
 
     val cacheKey = texLatex.hashCode() * 31 + textColor * 7 + textSizePx.toInt()
     val jLatexDrawable = remember(texLatex, textColor, textSizePx, isDark) {
         mathDrawableCache.get(cacheKey) ?: run {
             val built = try {
-                // First attempt: Colorized LaTeX formula with syntax highlighting (chemistry stays one colour)
-                val colorizedLatex = texLatex
-                JLatexMathDrawable.builder(colorizedLatex)
+                // Preserve authored formula colors; otherwise render with the neutral text color.
+                JLatexMathDrawable.builder(texLatex)
                     .textSize(textSizePx)
                     .color(textColor)
                     .background(android.graphics.Color.TRANSPARENT)
@@ -734,7 +732,7 @@ fun MermaidDiagramView(
                 Icon(
                     imageVector = DsRoundedIcons.Agent,
                     contentDescription = null,
-                    tint = AppColors.primary,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -742,7 +740,7 @@ fun MermaidDiagramView(
                     text = stringResource(R.string.markdown_content_mermaid_diagram),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = AppColors.primary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     letterSpacing = 0.5.sp
                 )
 
@@ -1216,7 +1214,7 @@ fun AgentErrorCard(
     val context = LocalContext.current
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
     var expanded by remember(error, detailed) { mutableStateOf(detailed) }
-    val errorColor = MaterialTheme.colorScheme.error
+    val errorColor = chatContentColors().error
     val summary = error.userMessage.takeIf { it.isNotBlank() && it != error.title }
         ?: error.shortError.takeIf { it.isNotBlank() && it != error.title }
     AgentExecutionSurface(active = false, modifier = modifier) {
@@ -1349,7 +1347,7 @@ fun MarkdownImageView(
                     DsActivityIndicator(
                         modifier = Modifier.size(24.dp),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary
+                        color = chatContentColors().activity
                     )
                 }
 
@@ -1361,7 +1359,7 @@ fun MarkdownImageView(
                         Icon(
                             imageVector = DsRoundedIcons.ImageOff,
                             contentDescription = stringResource(R.string.markdown_content_failed_to_load_image),
-                            tint = MaterialTheme.colorScheme.error,
+                            tint = chatContentColors().error,
                             modifier = Modifier.size(32.dp)
                         )
                         Spacer(modifier = Modifier.height(4.dp))
@@ -1574,7 +1572,7 @@ fun YouTubeVideoView(
                                 ai.antigem.data.media.YouTubeMediaSessionManager.release()
                             },
                             modifier = Modifier.size(28.dp),
-                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                            tint = chatContentColors().error.copy(alpha = 0.85f),
                             iconSize = 16.dp
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -2515,9 +2513,8 @@ private fun buildRichAnnotatedString(
             // \ce{...} / \pu{...} chemistry rewritten into plain LaTeX (Settings → STEM & diagrams), kept one colour
             val texMath = if (ai.antigem.data.render.RenderBundle.isActive(ai.antigem.data.render.RenderComponent.CHEM))
                 ai.antigem.data.render.ChemNotation.expand(mathContent) else mathContent
-            val colorizedMath = texMath
             val drawable = try {
-                JLatexMathDrawable.builder(colorizedMath)
+                JLatexMathDrawable.builder(texMath)
                     .textSize(textSizePx)
                     .color(baseColor)
                     .background(android.graphics.Color.TRANSPARENT)
