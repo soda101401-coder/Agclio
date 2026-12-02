@@ -652,9 +652,29 @@ fun ChatScreen(
                 claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.DEFAULTS
                 showSettingsDialog = true
             }
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Permissions -> {
+                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.PERMISSIONS
+                showSettingsDialog = true
+            }
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Plugins -> {
+                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.PLUGINS
+                showSettingsDialog = true
+            }
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Skills -> {
+                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.SKILLS
+                showSettingsDialog = true
+            }
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Memory -> {
+                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
+                showSettingsDialog = true
+            }
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Account -> {
+                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT
+                showSettingsDialog = true
+            }
             ai.antigem.data.agent.claude.ClaudeAppCommand.NewChat -> viewModel.startNewChat(ai.antigem.domain.model.AgentKind.CLAUDE)
             is ai.antigem.data.agent.claude.ClaudeAppCommand.Done ->
-                ai.antigem.ui.components.AppToastHelper.showToast(cmd.message, ai.antigem.ui.components.ChatToastType.SUCCESS)
+                ai.antigem.ui.components.AppToastHelper.showToast(cmd.message, ai.antigem.ui.components.ChatToastType.INFO)
         }
     }
     var showAccountsDialog by remember { mutableStateOf(false) }
