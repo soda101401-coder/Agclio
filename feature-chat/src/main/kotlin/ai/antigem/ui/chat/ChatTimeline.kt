@@ -670,14 +670,13 @@ internal fun ChatTimeline(
                     }
 
                     val customCommands = ai.antigem.data.remote.CustomSlashCommands.commands.toList()
-                    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands) {
+                    val slashAgent = currentConv?.agent
+                    val slashLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales.toLanguageTags()
+                    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale) {
                         if (!isSlashActive) emptyList()
                         else {
                             (ai.antigem.data.remote.PromptExpansion.baseSlashItems() + effectiveSlashCommands).filter { item ->
-                                slashQuery.isBlank() ||
-                                item.name.contains(slashQuery, ignoreCase = true) ||
-                                item.command.removePrefix("/").contains(slashQuery, ignoreCase = true) ||
-                                item.description.contains(slashQuery, ignoreCase = true)
+                                slashCommandPresentation(context, slashAgent, item).matches(item, slashQuery)
                             }
                         }
                     }
@@ -698,6 +697,7 @@ internal fun ChatTimeline(
                         SlashCommandOverlay(
                             items = slashSuggestions,
                             query = slashQuery,
+                            agent = slashAgent,
                             runsOnTap = slashRunsOnTap,
                             onPick = { item ->
                                 val before = inputState.text.substring(0, slashIndex)
