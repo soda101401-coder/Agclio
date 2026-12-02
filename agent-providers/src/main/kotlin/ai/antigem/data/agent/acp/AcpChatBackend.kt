@@ -730,14 +730,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
         var state = auth?.str("state")
         var verified = false
-        if ((verifySession || state == null) && client.isOpen) {
+        if (verifySession && client.isOpen) {
             val session = try { client.newSession(directory) } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: AcpRpcException) {
-                if (rpcCode(failure) == -32000) {
-                    state = "unauthenticated"
-                    verificationError = null
-                } else verificationError = "AGY 会话连接失败，请检查网络与 CLI 版本。"
+                verificationError = "AGY 会话连接失败，请检查网络与 CLI 版本。"
                 null
             } catch (_: Exception) {
                 verificationError = "AGY 会话连接失败，请检查运行环境与网络。"
@@ -796,7 +793,6 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         try { client.authenticationStatus() } catch (failure: AcpRpcException) {
             when (rpcCode(failure)) {
                 -32601 -> null
-                -32000 -> buildJsonObject { put("state", "unauthenticated") }
                 else -> throw failure
             }
         }
@@ -851,7 +847,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtimeId = RuntimeEnvironments.current(app).id
         val operation = beginAgyAuthentication()
         try {
-            withAgyAuthClient(targetRuntimeId = runtimeId, onDiagnostic = { line ->
+            val account = withAgyAuthClient(targetRuntimeId = runtimeId, onDiagnostic = { line ->
                 // Browser launch is owned by AGY; expose its Google URL only if it prints one.
                 // Never log or persist the OAuth URL or the callback.
                 googleSignInUrl(line)?.let { url ->
@@ -861,9 +857,20 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                         }
                     }
                 }
-            }) { client, _, _ -> client.authenticate("oauth-personal") }
-            check(RuntimeEnvironments.current(app).id == runtimeId && !AuthPreferences.currentRemoteMode)
-            probeAgyAccount(verifySession = true, targetRuntimeId = runtimeId)
+            }) { client, _, owner ->
+                client.authenticate("oauth-personal")
+                // Successful authenticate is a native RPC result. Read the
+                // account from this same process, without creating a chat.
+                val auth = try {
+                    readAgyAuthStatus(client)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                accountSnapshot(client, owner, auth, auth?.str("state") ?: "authenticated")
+            }
+            account.also(::publishAgyAccount)
         } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
             throw java.io.IOException("AGY 授权等待超时，请重新登录或使用终端验证码登录。", timeout)
         } finally {
@@ -877,7 +884,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         try {
             withAgyAuthClient(targetRuntimeId = runtimeId) { client, _, _ -> client.logout() }
             check(RuntimeEnvironments.current(app).id == runtimeId && !AuthPreferences.currentRemoteMode)
-            probeAgyAccount(verifySession = true, targetRuntimeId = runtimeId)
+            probeAgyAccount(targetRuntimeId = runtimeId)
         } finally {
             finishAgyTerminalLogin(operation)
         }

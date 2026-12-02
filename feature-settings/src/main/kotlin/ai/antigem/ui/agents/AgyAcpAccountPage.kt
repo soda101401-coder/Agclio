@@ -60,7 +60,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     var loginAttempt by remember { mutableStateOf<String?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var alternateLogin by remember(runtime.id) { mutableStateOf(false) }
-    var loginTried by remember(runtime.id) { mutableStateOf(false) }
     var historyResult by remember(runtime.id, account?.email) { mutableStateOf<String?>(null) }
     var terminal by remember { mutableStateOf<LocalPtySession?>(null) }
     var terminalOperation by remember { mutableStateOf<String?>(null) }
@@ -233,11 +232,10 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             DsButton(text = "取消", kind = DsButtonKind.TEXT, onClick = { operation?.cancel() })
         }
         (failure ?: account?.verificationError)?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        val headless = runtime.identity.type == RuntimeEnvironmentType.INDEPENDENT_LINUX
         val canBrowser = account?.offersGoogleLogin != false && runtime.supportsStdio
         val canTerminal = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio &&
             runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX)
-        val preferTerminal = canTerminal && (headless || !canBrowser)
+        val preferTerminal = canTerminal && !canBrowser
         val useTerminal = if (canTerminal && canBrowser && alternateLogin) !preferTerminal else preferTerminal
         val signedIn = account?.state == "authenticated"
         val canLogin = !busy && !installing && cliAvailable == true && terminal == null &&
@@ -248,7 +246,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                     subtitle = if (useTerminal) "终端验证码" else "Google 授权",
                     enabled = canLogin, showChevron = true,
                     onClick = {
-                        loginTried = true
                         if (useTerminal) {
                                 run {
                                     check(!AuthPreferences.currentRemoteMode)
@@ -280,13 +277,13 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                         } else {
                             run(login = true) {
                                 account = backend.signInAgy()
-                                if (account?.verifiedSession != true)
-                                    failure = account?.verificationError ?: "授权尚未通过连接验证，请重试。"
+                                if (account?.state != "authenticated")
+                                    failure = account?.verificationError ?: "CLI 尚未返回已登录状态。"
                             }
                         }
                     })
             }
-            if (loginTried && canBrowser && canTerminal) {
+            if (canBrowser && canTerminal) {
                 DsButton(text = if (useTerminal) "改用浏览器授权" else "改用终端验证码",
                     kind = DsButtonKind.TEXT, enabled = canLogin,
                     onClick = { alternateLogin = !alternateLogin })
@@ -374,7 +371,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             terminal = null
             terminalOperation?.let(backend::finishAgyTerminalLogin)
             terminalOperation = null
-            refresh(verify = true)
+            refresh()
         }
         DsContentDialog(
             onDismiss = ::closeTerminal,

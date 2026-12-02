@@ -43,6 +43,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         ai.antigem.crash.CrashHandler.install(this)
         // the crash screen's own process needs none of the startup below
         if (ai.antigem.crash.CrashHandler.isCrashProcess(this)) return
+        ai.antigem.data.local.LinuxBrowserBridge.attach(this)
         // Configure build metadata, ports, runtime hooks, and inspector callbacks before hydration
         ai.antigem.data.preferences.ComposerGlowPrefs.init(this)
         ai.antigem.data.preferences.AppBuildConfig.configure(

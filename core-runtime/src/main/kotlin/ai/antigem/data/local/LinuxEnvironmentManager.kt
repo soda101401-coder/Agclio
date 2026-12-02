@@ -986,7 +986,8 @@ object LinuxEnvironmentManager {
     private fun prootPlan(
         context: Context, root: File, argv: List<String>, workspace: String, projects: String,
         guestCwd: String, guestEnv: Map<String, String>, compatibility: Boolean, libc: RuntimeLibc,
-        isolatedProbe: Boolean = false
+        isolatedProbe: Boolean = false,
+        browserDirectory: File? = null
     ): LocalPtyLaunch {
         val native = File(context.applicationInfo.nativeLibraryDir)
         val executable = checkNotNull(prootExecutable(context)) { "This command requires the packaged kernel-exec backend" }
@@ -1009,6 +1010,7 @@ object LinuxEnvironmentManager {
             if (!isolatedProbe) {
                 addAll(listOf("-b", "$projects:$GUEST_PROJECTS"))
                 if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
+                browserDirectory?.let { addAll(listOf("-b", "${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}")) }
             }
             addAll(listOf("-w", guestCwd, "/usr/bin/env", "-i"))
             addAll(effectiveGuestEnv.map { (key, value) -> "$key=$value" })
@@ -1078,11 +1080,26 @@ object LinuxEnvironmentManager {
             }
             // Use the same guest identity for both executors. IndependentLinux exposes
             // /root as its HOME; explicit per-launch overrides still take precedence.
-            val finalIdentity = LinuxSystemBindings.guestIdentity(root, guestEnv + request.environment)
+            val identity = LinuxSystemBindings.guestIdentity(root, guestEnv + request.environment)
+            val browserDirectory = try {
+                val home = checkNotNull(LinuxRootfsIdentity.resolve(root, "/root"))
+                val guestDirectory = File(home, LinuxBrowserBridge.GUEST_DIR.substringAfterLast('/'))
+                if (Files.notExists(guestDirectory.toPath(), NOFOLLOW_LINKS)) guestDirectory.mkdir()
+                check(Files.isDirectory(guestDirectory.toPath(), NOFOLLOW_LINKS))
+                LinuxBrowserBridge.directory(context, distro)
+            } catch (failure: Exception) {
+                android.util.Log.w("LinuxEnvironmentManager", "Linux browser opener unavailable", failure)
+                null
+            }
+            val finalIdentity = if (browserDirectory == null) identity else identity + mapOf(
+                "PATH" to (LinuxBrowserBridge.GUEST_DIR + ":" + identity.getValue("PATH")),
+                "BROWSER" to (identity["BROWSER"] ?: LinuxBrowserBridge.GUEST_DIR + "/open-url")
+            )
             val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) finalIdentity.getValue("HOME") else "/workspace"
             if (mode == LinuxExecutorMode.PROOT_NORMAL || mode == LinuxExecutorMode.PROOT_COMPATIBLE) {
                 return@withLock prootPlan(context, root, request.argv, workspace, projects, guestCwd,
-                    finalIdentity, mode == LinuxExecutorMode.PROOT_COMPATIBLE, distro.libc)
+                    finalIdentity, mode == LinuxExecutorMode.PROOT_COMPATIBLE, distro.libc,
+                    browserDirectory = browserDirectory)
             }
             val crest = distro.crestExecutable(context)
             fun crestPlan(argv: List<String>, environment: Map<String, String>, cwd: String, mappedWorkspace: String): LocalPtyLaunch {
@@ -1093,6 +1110,7 @@ object LinuxEnvironmentManager {
                     environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
                     addAll(listOf("--bind", "$projects:$GUEST_PROJECTS"))
                     if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
+                    browserDirectory?.let { addAll(listOf("--bind", "${it.absolutePath}:${LinuxBrowserBridge.GUEST_DIR}")) }
                     (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
                     add(root.absolutePath)
                     addAll(argv)
