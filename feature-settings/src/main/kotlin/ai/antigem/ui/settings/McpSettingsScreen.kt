@@ -190,6 +190,16 @@ internal fun SkillsAndPluginsSettingsScreen(
     val pluginActionStatusMessage by pluginsManager.pluginActionStatusMessage.collectAsState()
     val pluginActionErrorMessage by pluginsManager.pluginActionErrorMessage.collectAsState()
 
+    val context = LocalContext.current
+    val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
+    val hub by auth.agyHubUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
+    val owner by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val account by ai.antigem.data.remote.AgyAccounts.state.collectAsState()
+    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+    val origin = remember(hub, owner.accountRevision, owner.hostGeneration, owner.generation, account?.current?.email) {
+        pluginsManager.readOrigin()
+    }
+    key(origin, project?.path) {
     SkillsAndPluginsSubScreen(
         skills = allSkills,
         isSkillsLoading = isSkillsLoading,
@@ -213,6 +223,7 @@ internal fun SkillsAndPluginsSettingsScreen(
         cardBorder = cardBorder,
         localImportsAvailable = !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     )
+    }
 }
 
 private data class McpPreset(

@@ -93,6 +93,10 @@ class AgyPluginsManager(
     private var skillsJob: Job? = null
     private var installedPluginsJob: Job? = null
     private var catalogJob: Job? = null
+    private var installedOrigin: AgyMcpManager.ReadOrigin? = null
+    private var catalogOrigin: AgyMcpManager.ReadOrigin? = null
+
+    fun readOrigin() = mcpManager.readOrigin()
 
     fun loadAllSkills(scope: String = _skillsFilterScope.value) {
         val origin = mcpManager.readOrigin()
@@ -139,6 +143,7 @@ class AgyPluginsManager(
     fun loadAllInstalledPlugins() {
         val origin = mcpManager.readOrigin()
         installedPluginsJob?.cancel()
+        installedOrigin = null
         _installedPlugins.value = emptyList()
         _isInstalledPluginsLoading.value = true
         installedPluginsJob = backendScope.launch {
@@ -147,6 +152,7 @@ class AgyPluginsManager(
                 currentCoroutineContext().ensureActive()
                 if (mcpManager.readOrigin() != origin) return@launch
                 if (res.isSuccess) {
+                    installedOrigin = origin
                     _installedPlugins.value = res.getOrDefault(emptyList())
                 } else {
                     _pluginActionErrorMessage.value = "加载插件失败：${res.exceptionOrNull()?.message}"
@@ -164,6 +170,7 @@ class AgyPluginsManager(
     fun loadGooglePluginsCatalog() {
         val origin = mcpManager.readOrigin()
         catalogJob?.cancel()
+        catalogOrigin = null
         _googlePluginsCatalog.value = emptyList()
         _isGooglePluginsLoading.value = true
         catalogJob = backendScope.launch {
@@ -172,6 +179,7 @@ class AgyPluginsManager(
                 currentCoroutineContext().ensureActive()
                 if (mcpManager.readOrigin() != origin) return@launch
                 if (res.isSuccess) {
+                    catalogOrigin = origin
                     _googlePluginsCatalog.value = res.getOrDefault(emptyList())
                 } else {
                     _pluginActionErrorMessage.value = "加载 Google 插件失败：${res.exceptionOrNull()?.message}"
@@ -187,15 +195,22 @@ class AgyPluginsManager(
     }
 
     fun installGooglePlugin(pluginId: String, pluginName: String = pluginId) {
+        val origin = catalogOrigin?.takeIf { it == readOrigin() } ?: run {
+            loadGooglePluginsCatalog()
+            return
+        }
         backendScope.launch {
             _installingGooglePluginId.value = pluginId
             _pluginActionErrorMessage.value = null
             _pluginActionStatusMessage.value = null
             try {
-                val res = agyHubClient.downloadBuildWithGooglePlugin(pluginId)
+                if (origin != readOrigin()) return@launch
+                val res = agyHubClient.downloadBuildWithGooglePlugin(pluginId, origin.hub)
+                if (origin != readOrigin()) return@launch
                 if (res.isSuccess) {
                     _pluginActionStatusMessage.value = "已成功安装 $pluginName！"
                     delay(400)
+                    if (origin != readOrigin()) return@launch
                     loadAllInstalledPlugins()
                     loadAllSkills()
                     loadMcpServers()
@@ -213,15 +228,22 @@ class AgyPluginsManager(
     }
 
     fun deleteInstalledPlugin(pluginId: String, pluginName: String = pluginId) {
+        val origin = installedOrigin?.takeIf { it == readOrigin() } ?: run {
+            loadAllInstalledPlugins()
+            return
+        }
         backendScope.launch {
             _deletingPluginId.value = pluginId
             _pluginActionErrorMessage.value = null
             _pluginActionStatusMessage.value = null
             try {
-                val res = agyHubClient.deletePlugin(pluginId)
+                if (origin != readOrigin()) return@launch
+                val res = agyHubClient.deletePlugin(pluginId, origin.hub)
+                if (origin != readOrigin()) return@launch
                 if (res.isSuccess) {
                     _pluginActionStatusMessage.value = "已成功卸载 $pluginName。"
                     delay(400)
+                    if (origin != readOrigin()) return@launch
                     loadAllInstalledPlugins()
                     loadAllSkills()
                     loadMcpServers()
