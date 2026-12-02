@@ -2773,6 +2773,29 @@ private val CHOICE_REGEX = Regex("<(ask_choices|user_choice)>([\\s\\S]*?)</(ask_
 private val EXEC_CMD_REGEX = Regex("<execute_command>([\\s\\S]*?)</execute_command>")
 private val WEB_SEARCH_REGEX = Regex("<web_search>([\\s\\S]*?)</web_search>")
 private val READ_URL_REGEX = Regex("<read_url>([\\s\\S]*?)</read_url>")
+/** Response actions use the answer projection, never the complete execution transcript.
+ * Unknown prose remains visible for providers without reliable phase metadata. */
+internal fun responseTextForActions(message: ai.antigem.domain.model.ChatMessage): String {
+    if (message.structuredBlocks.isNotEmpty()) {
+        return MemoryBlocks.strip(message.structuredBlocks.sortedBy { it.sequence }
+            .filterIsInstance<ai.antigem.domain.model.StructuredBlock.Text>()
+            .filter { !it.isIntermediate || it.isFinal }
+            .map { it.markdown }
+            .joinToString("\n\n")).trim()
+    }
+    // The same legacy markers recognized by the Markdown parser, preserving the original prose.
+    var content = message.content
+    fun removeDelimited(start: Regex, end: Regex) {
+        content = Regex(start.pattern + "[\\s\\S]*?" + end.pattern, RegexOption.IGNORE_CASE)
+            .replace(content, "")
+    }
+    removeDelimited(THOUGHT_START_REGEX, THOUGHT_END_REGEX)
+    removeDelimited(ERROR_START_REGEX, ERROR_END_REGEX)
+    for (marker in listOf(TOOL_MARKER_REGEX, UNIFIED_TOOL_REGEX, CHOICE_REGEX,
+        EXEC_CMD_REGEX, WEB_SEARCH_REGEX, READ_URL_REGEX)) content = marker.replace(content, "")
+    return MemoryBlocks.strip(content).trim()
+}
+
 private val VIDEO_OPEN_TAG_REGEX = Regex("<video\\b[^>]*>", RegexOption.IGNORE_CASE)
 private val SOURCE_TAG_REGEX = Regex("<source\\b[^>]*>", RegexOption.IGNORE_CASE)
 private val HTML_SRC_ATTR_REGEX = Regex("""\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)

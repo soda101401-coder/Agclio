@@ -26,12 +26,14 @@ fun ThinkingAccordion(
         else -> stringResource(R.string.agclio_execution_thinking)
     }
     AgentThinkingDisclosure(title, expanded, { expanded = !expanded }, modifier, isStreaming = isStreaming) {
-        SelectionContainer {
-            FormattedInlineText(
-                text = thoughtText,
-                style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
-                modifier = Modifier.fillMaxWidth()
-            )
+        CompositionLocalProvider(LocalChatVisualStyle provides null) {
+            SelectionContainer {
+                FormattedInlineText(
+                    text = thoughtText,
+                    style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }

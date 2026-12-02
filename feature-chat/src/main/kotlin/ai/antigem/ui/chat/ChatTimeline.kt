@@ -568,7 +568,13 @@ internal fun ChatTimeline(
                                                     is MarkdownBlock.Alert, is MarkdownBlock.Table -> true
                                                     else -> false
                                                 }
-                                                CompositionLocalProvider(ai.antigem.ui.components.LocalWebViewSlot provides feedItem.key) {
+                                                val replyStyle = ai.antigem.ui.components.LocalChatVisualStyle.current
+                                                val isProcess = feedItem.isIntermediate || isTool ||
+                                                    feedItem.block is MarkdownBlock.AgentThought || feedItem.block is MarkdownBlock.AgentError
+                                                CompositionLocalProvider(
+                                                    ai.antigem.ui.components.LocalWebViewSlot provides feedItem.key,
+                                                    ai.antigem.ui.components.LocalChatVisualStyle provides if (isProcess) null else replyStyle
+                                                ) {
                                                     val quote = when (val block = feedItem.block) {
                                                         is MarkdownBlock.Paragraph -> block.text
                                                         is MarkdownBlock.Header -> block.text

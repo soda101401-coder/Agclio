@@ -204,17 +204,11 @@ fun AgentToolCallCard(
     }
 
     val attention = isPendingApproval || isWaitingInput || isFailed || isTerminated || isRejected || isImageOutput
-    val chatStyle = LocalChatVisualStyle.current.tokens()
-    val highlighted = attention || chatStyle?.emphasizeTools == true
+    val highlighted = attention
     val container = if (highlighted) modifier
         .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
         .background(dsGroupedCardColor()) else modifier
-    val animatedContainer = if (chatStyle?.expressiveMotion == true && !reducedMotion && !isRunning) {
-        container.animateContentSize(animationSpec = AppMotion.Springs.pressFeedback())
-    } else {
-        container
-    }
-    Column(animatedContainer.fillMaxWidth()) {
+    Column(container.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
