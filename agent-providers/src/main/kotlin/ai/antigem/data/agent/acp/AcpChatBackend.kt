@@ -261,9 +261,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private val mutableAgyLoginUrl = MutableStateFlow<String?>(null)
     val agyLoginUrl = mutableAgyLoginUrl.asStateFlow()
     // All credential mutations are serialized on Main, including the interactive PTY.
-    @Volatile private var agyAuthOperation: Pair<String, String>? = null
+    private val agyAuthOperations = java.util.concurrent.ConcurrentHashMap<String, String>()
     private fun agyAuthBusy(runtimeId: String?): Boolean =
-        agyAuthOperation?.let { runtimeId == null || it.first == runtimeId } == true
+        if (runtimeId == null) agyAuthOperations.isNotEmpty() else agyAuthOperations.containsKey(runtimeId)
     private fun selectedAgyAuthBusy(): Boolean = agyAuthBusy(RuntimeEnvironments.current(app).id)
     data class QuotaState(val loading: Boolean = false, val data: JsonObject? = null, val error: String? = null,
         val runtimeId: String? = null, val accountIdentity: String? = null, val observedAtMs: Long? = null,
@@ -807,7 +807,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun beginAgyAuthentication(): String {
         val runtimeId = RuntimeEnvironments.current(app).id
         val hubInEnvironment = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value.runtimeId == runtimeId
-        check(agyAuthOperation == null && !(hubInEnvironment && AgyAccounts.busy.value)) { "AGY 账号操作正在进行" }
+        check(!agyAuthBusy(runtimeId) && !(hubInEnvironment && AgyAccounts.busy.value)) { "AGY 账号操作正在进行" }
         val affected = sessions.value.values.filter {
             it.transcript.provider.usesManagedAgyAccount && it.transcript.runtimeId == runtimeId
         }
@@ -815,7 +815,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             it.busy || it.generating
         }) { "请先结束当前环境正在运行的 AGY 任务" }
         val id = UUID.randomUUID().toString()
-        agyAuthOperation = runtimeId to id
+        agyAuthOperations[runtimeId] = id
         affected.forEach { disconnect(it.transcript.conversation.id) }
         mutableAgyAcpAccount.value = null
         mutableAgyLoginUrl.value = null
@@ -843,9 +843,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
 
     fun finishAgyTerminalLogin(id: String) {
-        if (agyAuthOperation?.second != id) return
-        mutableAgyLoginUrl.value = null
-        agyAuthOperation = null
+        val runtimeId = agyAuthOperations.entries.firstOrNull { it.value == id }?.key ?: return
+        if (agyAuthOperations.remove(runtimeId, id) && RuntimeEnvironments.current(app).id == runtimeId)
+            mutableAgyLoginUrl.value = null
     }
 
     suspend fun signInAgy(): AgyAcpAccount = withContext(Dispatchers.Main.immediate) {
@@ -857,7 +857,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 // Never log or persist the OAuth URL or the callback.
                 googleSignInUrl(line)?.let { url ->
                     scope.launch {
-                        if (agyAuthOperation == (runtimeId to operation) && RuntimeEnvironments.current(app).id == runtimeId) {
+                        if (agyAuthOperations[runtimeId] == operation && RuntimeEnvironments.current(app).id == runtimeId) {
                             mutableAgyLoginUrl.value = url
                         }
                     }
@@ -1728,7 +1728,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     /** Global AGY startup settings affect every ACP process. Never interrupt a live turn
      * or a known native background task just to change a preference. */
-    fun canReloadAgyPermissions(): Boolean = agyAuthOperation == null &&
+    fun canReloadAgyPermissions(): Boolean = agyAuthOperations.isEmpty() &&
         sessions.value.values.filter { it.transcript.provider.id == "agy" }.none {
             it.busy || it.connecting || it.generating || it.approvals.isNotEmpty() ||
                 it.elicitations.isNotEmpty() || it.runSnapshot().phase.isActive ||
