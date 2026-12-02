@@ -256,23 +256,40 @@ private fun DiffStatBadge(text: String, color: Color) {
     }
 }
 
-private val DIFF_HUNK = Regex("""^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@.*$""")
+private val DIFF_HUNK = Regex("""^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@.*$""")
 
 /** Only context and added lines exist in the new file. Removed lines remain in the diff. */
 internal fun diffNewLineNumbers(lines: List<String>): List<Int?> {
-    var next: Int? = null
+    var next = 0
+    var oldRemaining = 0
+    var newRemaining = 0
     return lines.map { line ->
         val hunk = DIFF_HUNK.matchEntire(line)
         if (hunk != null) {
-            next = hunk.groupValues[1].toIntOrNull()
+            oldRemaining = hunk.groupValues[1].toIntOrNull() ?: 1
+            next = hunk.groupValues[2].toIntOrNull() ?: 0
+            newRemaining = hunk.groupValues[3].toIntOrNull() ?: 1
             null
-        } else if (line.startsWith(" ") || line.startsWith("+") && !line.startsWith("+++")) {
-            next?.takeIf { it > 0 }.also { if (next != null) next = next!! + 1 }
-        } else if (line.startsWith("-") && !line.startsWith("---") || line.startsWith("\\")) {
-            null
-        } else {
-            next = null
-            null
+        } else when {
+            line.startsWith(" ") && oldRemaining > 0 && newRemaining > 0 -> {
+                oldRemaining--
+                newRemaining--
+                (next++).takeIf { it > 0 }
+            }
+            line.startsWith("+") && newRemaining > 0 -> {
+                newRemaining--
+                (next++).takeIf { it > 0 }
+            }
+            line.startsWith("-") && oldRemaining > 0 -> {
+                oldRemaining--
+                null
+            }
+            line.startsWith("\\") -> null
+            else -> {
+                oldRemaining = 0
+                newRemaining = 0
+                null
+            }
         }
     }
 }
@@ -354,15 +371,12 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                                 modifier = Modifier.widthIn(min = 36.dp).clickable { links.onOpenFile("${entry.path}:$sourceLine") }.padding(end = 6.dp)
                             ) else Spacer(Modifier.width(36.dp))
                             Text(
-                            text = line.ifEmpty { " " },
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = fg,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(bg)
-                                .padding(horizontal = 4.dp)
+                                text = line.ifEmpty { " " },
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = fg,
+                                modifier = Modifier.background(bg).padding(horizontal = 4.dp)
                             )
                         }
                     }
