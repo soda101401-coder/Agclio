@@ -24,6 +24,8 @@ pub(crate) struct AcpLaunchRequest {
 pub(crate) fn shortcut_mapping(source: &str) -> &'static [(&'static str, &'static str)] {
     match source {
         "acp:agy" => &[
+            ("agy-auto-approve", "auto"),
+            ("agy-ask", "manual"),
             ("default", "manual"),
             ("accept-edits", "edit"),
             ("auto", "smart"),
