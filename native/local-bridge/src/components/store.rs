@@ -467,8 +467,7 @@ impl Store {
         let active = read_small(&target_dir.join("active"), 129)
             .ok()
             .map(|s| s.trim().to_owned())
-            .filter(|v| is_valid_segment(v))
-            .filter(|v| self.is_verified_release(&target_dir, tool, v));
+            .filter(|v| is_valid_segment(v));
 
         let mut releases = Vec::new();
         if let Ok(entries) = fs::read_dir(&target_dir) {
@@ -484,6 +483,8 @@ impl Store {
             }
         }
         releases.sort_by(|a, b| b.version.cmp(&a.version));
+        // The same inventory pass has already inspected every listed release.
+        let active = active.filter(|version| releases.iter().any(|release| &release.version == version));
         let bytes = releases.iter().map(|r| r.bytes).sum();
         ComponentTargetInventory {
             target: target.to_owned(),
