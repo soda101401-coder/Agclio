@@ -250,7 +250,7 @@ object LocalCliJobs {
     }
 
     private fun requireTarget(context: Context, origin: RuntimeEnvironmentIdentity): SharedTools.EnvironmentTarget {
-        return checkNotNull(SharedTools.installedEnvironments(context).firstOrNull { it.id == origin.id }) {
+        return checkNotNull(SharedTools.installedEnvironment(context, origin.id)) {
             "目标运行环境不支持 CLI 导入：${origin.id}"
         }
     }
