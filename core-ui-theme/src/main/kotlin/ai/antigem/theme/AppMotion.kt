@@ -80,7 +80,6 @@ object AppMotion {
         const val RUN_COMPLETION_MORPH = 520.0
         const val RUN_COMPLETION_POP_LEAD = 110.0
         const val RUN_COMPLETION_POP = 230.0
-        const val PREDICTIVE_BACK_COMMIT = MICRO
 
         fun resolve(durationMs: Int, reducedMotion: Boolean): Int =
             if (reducedMotion) INSTANT else durationMs
@@ -90,14 +89,16 @@ object AppMotion {
         val Standard: Easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
         val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
         val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
-        // Android predictive Back: immediate response, progressively gentler retreat.
-        val PredictiveBackScale: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
-        // Keep the full page opaque during most of the gesture to avoid offscreen
-        // compositing and overlapping page text. Ease out only in the final 15%.
-        val PredictiveBackFade: Easing = Easing { fraction ->
-            val t = ((fraction - 0.85f) / (1f - 0.85f)).coerceIn(0f, 1f)
-            t * t * (3f - 2f * t)
+        // Android full-screen predictive Back: fade through at 35%, without
+        // overlapping the two pages' content. Overlay dismissal reveals its live backdrop.
+        val PredictiveBackScale: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
+        val PredictiveBackExitFade: Easing = Easing { fraction ->
+            (fraction / PredictiveBackFadeThreshold).coerceIn(0f, 1f)
         }
+        val PredictiveBackEnterFade: Easing = Easing { fraction ->
+            ((fraction - PredictiveBackFadeThreshold) / (1f - PredictiveBackFadeThreshold)).coerceIn(0f, 1f)
+        }
+        val PredictiveBackOverlayFade: Easing = Easing { fraction -> fraction * fraction }
     }
 
     object Springs {
@@ -152,7 +153,9 @@ object AppMotion {
         standardTween(if (open) Durations.FAST else Durations.MICRO, reducedMotion)
 
     // Shared by NavDisplay and retained full-screen surfaces driven by system Back progress.
-    const val PredictiveBackTargetScale = 0.92f
+    const val PredictiveBackTargetScale = 0.90f
+    const val PredictiveBackEnterScale = 1.10f
+    const val PredictiveBackFadeThreshold = 0.35f
 
     object Transitions {
         fun notificationEnter(reducedMotion: Boolean): EnterTransition =
@@ -221,9 +224,12 @@ object AppMotion {
         /** A gesture-seekable page retreat. Navigation owns progress, commit and cancellation. */
         fun predictivePop(reducedMotion: Boolean = false): ContentTransform {
             if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
-            return EnterTransition.None togetherWith (
+            return (
+                scaleIn(initialScale = PredictiveBackEnterScale, animationSpec = tween(Durations.EMPHASIZED, easing = Easings.PredictiveBackScale)) +
+                    fadeIn(animationSpec = tween(Durations.EMPHASIZED, easing = Easings.PredictiveBackEnterFade))
+                ) togetherWith (
                 scaleOut(targetScale = PredictiveBackTargetScale, animationSpec = tween(Durations.EMPHASIZED, easing = Easings.PredictiveBackScale)) +
-                    fadeOut(animationSpec = tween(Durations.EMPHASIZED, easing = Easings.PredictiveBackFade))
+                    fadeOut(animationSpec = tween(Durations.EMPHASIZED, easing = Easings.PredictiveBackExitFade))
                 )
         }
 

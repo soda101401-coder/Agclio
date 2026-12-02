@@ -258,9 +258,8 @@ class MainActivity : ComponentActivity() {
                         val isBackPreview by remember(backProgress) {
                             derivedStateOf { backProgress.value > 0f }
                         }
-                        val previewMode = if (isBackPreview) {
-                            previousViewMode.takeIf { it != currentViewMode } ?: AppViewMode.CHAT
-                        } else null
+                        val backDestination = previousViewMode.takeIf { it != currentViewMode } ?: AppViewMode.CHAT
+                        val previewMode = backDestination.takeIf { isBackPreview }
 
                         val terminalSessions by ai.antigem.data.local.LocalTerminalManager.sessions.collectAsState()
                         var hasEverOpenedTerminal by remember { mutableStateOf(false) }
@@ -294,6 +293,7 @@ class MainActivity : ComponentActivity() {
                                         .placeRouteContent(
                                             visible = currentViewMode == AppViewMode.CHAT,
                                             preview = previewMode == AppViewMode.CHAT,
+                                            keepMeasured = backDestination == AppViewMode.CHAT,
                                             backProgress = backProgress
                                         )
                                         .dsMaterialSource(currentViewMode == AppViewMode.CHAT)
@@ -323,6 +323,7 @@ class MainActivity : ComponentActivity() {
                                         .placeRouteContent(
                                             visible = currentViewMode == AppViewMode.IDE,
                                             preview = previewMode == AppViewMode.IDE,
+                                            keepMeasured = backDestination == AppViewMode.IDE,
                                             backProgress = backProgress
                                         )
                                         .dsMaterialSource(currentViewMode == AppViewMode.IDE)
@@ -353,11 +354,12 @@ class MainActivity : ComponentActivity() {
                                         .placeRouteContent(
                                             visible = currentViewMode == AppViewMode.TERMINAL,
                                             preview = previewMode == AppViewMode.TERMINAL,
+                                            keepMeasured = backDestination == AppViewMode.TERMINAL,
                                             backProgress = backProgress
                                         )
                                         .dsMaterialSource(currentViewMode == AppViewMode.TERMINAL)
                                 ) {
-                                    if (isTerminalVisible || previewMode == AppViewMode.TERMINAL || (hasEverOpenedTerminal && terminalSessions.isNotEmpty())) {
+                                    if (isTerminalVisible || previewMode == AppViewMode.TERMINAL || (hasEverOpenedTerminal && (terminalSessions.isNotEmpty() || backDestination == AppViewMode.TERMINAL))) {
                                         ai.antigem.ui.components.LocalTerminalContent(
                                             isVisible = isTerminalVisible,
                                             onClose = {
@@ -377,6 +379,7 @@ class MainActivity : ComponentActivity() {
                                         .placeRouteContent(
                                             visible = currentViewMode == AppViewMode.FILES,
                                             preview = previewMode == AppViewMode.FILES,
+                                            keepMeasured = backDestination == AppViewMode.FILES,
                                             backProgress = backProgress
                                         )
                                         .dsMaterialSource(currentViewMode == AppViewMode.FILES)
@@ -426,6 +429,7 @@ class MainActivity : ComponentActivity() {
                                         .placeRouteContent(
                                             visible = currentViewMode == AppViewMode.RUN,
                                             preview = previewMode == AppViewMode.RUN,
+                                            keepMeasured = backDestination == AppViewMode.RUN,
                                             backProgress = backProgress
                                         )
                                         .dsMaterialSource(currentViewMode == AppViewMode.RUN)
