@@ -841,27 +841,29 @@ object LocalServerManager {
     }
 
     /** On-demand lazy startup for AGY Hub when the user enters AGY chat or AGY settings. */
-    fun ensureAgyHubStarted(context: Context) {
-        if (!localAgyEnabled(context) || !rustHostAvailable(context)) return
+    fun ensureAgyHubStarted(context: Context, runtimeId: String = RuntimeEnvironments.current(context).id): Job? {
+        if (!localAgyEnabled(context) || !rustHostAvailable(context)) return null
         val app = context.applicationContext
-        managerScope.launch {
-            runCatching {
+        return managerScope.launch {
+            try {
                 agyHubLock.withLock {
                     if (!localAgyEnabled(app)) return@withLock
+                    val runtime = RuntimeEnvironments.byId(app, runtimeId) ?: return@withLock
+                    val current = agyHubPreviewBinding
                     val phase = agyHubPreviewStatus.value.phase
-                    if (agyHubPreviewBinding != null &&
+                    if (current?.plan?.runtime?.id == runtimeId &&
                         phase in setOf(AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING)) {
                         return@withLock
                     }
-                    val runtime = RuntimeEnvironments.current(app)
-                    if (supportsAgyHub(app, runtime)) {
-                        restartStandaloneHubLocked(app, runtime)
-                    }
+                    // The native Hub is currently single-instance. Never retire
+                    // another environment's live task to open an idle chat.
+                    if (current != null && RuntimeBridgeHooks.agyTasksRunning()) return@withLock
+                    if (supportsAgyHub(app, runtime)) restartStandaloneHubLocked(app, runtime)
                 }
-            }.onFailure { failure ->
-                if (failure !is CancellationException) {
-                    Log.w(TAG, "[ServerManager] On-demand AGY Hub startup failed", failure)
-                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w(TAG, "[ServerManager] On-demand AGY Hub startup failed", failure)
             }
         }
     }
