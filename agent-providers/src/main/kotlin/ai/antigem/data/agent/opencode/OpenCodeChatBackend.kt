@@ -632,7 +632,10 @@ class OpenCodeChatBackend(
         eventsJob = backendScope.launch(worker) {
             kotlinx.coroutines.coroutineScope {
                 val jobs = mutableMapOf<OpenCodeBridgeClient.McpLocation, Job>()
-                while (isActive) {
+                val auth = AuthPreferences.getInstance(application)
+                combine(ai.antigem.data.local.RustOpenCodeRuntime.bindingRevision,
+                    ai.antigem.data.local.LocalServerManager.rustHostStatus,
+                    auth.observeRemoteMode(), auth.agyBridgeHttpUrl) { _, _, _, _ -> Unit }.collect {
                     val desired = client.activeLocations()
                     // Locations are freshly allocated on each inventory read. Retain
                     // an event stream while its server generation is unchanged.
@@ -644,7 +647,6 @@ class OpenCodeChatBackend(
                         if (jobs.keys.none { client.sameServer(it, scope) })
                             jobs[scope] = launch { followEvents(scope) }
                     }
-                    delay(500)
                 }
             }
         }
