@@ -199,6 +199,22 @@ internal fun projectPaseoRow(
     }
 }
 
+/** Turn completion closes narration, not independent native tool or plan state. */
+internal fun finishPaseoNarration(message: ChatMessage): ChatMessage {
+    if (message.role != MessageRole.ASSISTANT) return message
+    if (!message.isStreaming && message.structuredBlocks.none {
+        (it is StructuredBlock.Text && it.isStreaming) ||
+            (it is StructuredBlock.Thinking && it.isStreaming)
+    }) return message
+    return message.copy(isStreaming = false, structuredBlocks = message.structuredBlocks.map { block ->
+        when (block) {
+            is StructuredBlock.Text -> if (block.isStreaming) block.copy(isStreaming = false, status = ExecutionState.SUCCESS) else block
+            is StructuredBlock.Thinking -> if (block.isStreaming) block.copy(isStreaming = false, status = ExecutionState.SUCCESS) else block
+            else -> block
+        }
+    })
+}
+
 /** Paseo v0.18.2 ToolCallDetail discriminated union. Keep omitted update fields from the prior call. */
 internal fun projectPaseoTool(item: JSONObject, id: String, previous: ToolCall?): ToolCall {
     val detail = item.optJSONObject("detail")

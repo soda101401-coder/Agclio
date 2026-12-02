@@ -235,7 +235,8 @@ class PaseoChatBackend(
         val pending = ArrayDeque<PaseoTimelineRow>()
     }
     private val timelineReplicas = ConcurrentHashMap<String, TimelineReplica>()
-    private val timelinePublications = Channel<String>(Channel.CONFLATED)
+    private val dirtyTimelines = ConcurrentHashMap.newKeySet<String>()
+    private val timelinePublications = Channel<Unit>(Channel.CONFLATED)
     private var reconnecting = false
     private val syncMutex = Mutex()
     private val coreMutex = Mutex()
@@ -348,9 +349,11 @@ class PaseoChatBackend(
             }
         }
         scope.launch(Dispatchers.Default) {
-            for (id in timelinePublications) {
-                kotlinx.coroutines.delay(24)
-                publishTimeline(id)
+            for (signal in timelinePublications) {
+                delay(24)
+                for (id in dirtyTimelines.toList()) {
+                    if (dirtyTimelines.remove(id)) publishTimeline(id)
+                }
             }
         }
         val config = _connectionConfig.value
@@ -420,6 +423,7 @@ class PaseoChatBackend(
             submittedPermissions.clear()
             turnPhases.value = emptyMap()
             _activities.value = emptyMap()
+            dirtyTimelines.clear()
             timelineReplicas.clear()
             currentId = null
             if (store.currentConversation.value?.paseo == true) {
@@ -1631,7 +1635,8 @@ class PaseoChatBackend(
                     applyTimelineRow(id, replica.messages, row, live = true)
                     replica.revision++
                     replica.position = row.position
-                    timelinePublications.trySend(id)
+                    dirtyTimelines.add(id)
+                    timelinePublications.trySend(Unit)
                 }
                 false
             }
@@ -1673,13 +1678,18 @@ class PaseoChatBackend(
     private fun finishTimelineTurn(id: String) {
         val replica = timelineReplicas[id] ?: return
         synchronized(replica) {
-            val index = replica.messages.indexOfLast { it.isStreaming }
-            if (index >= 0) {
-                replica.messages[index] = replica.messages[index].copy(isStreaming = false)
-                replica.revision++
+            var changed = false
+            for (index in replica.messages.indices) {
+                val message = replica.messages[index]
+                val finished = finishPaseoNarration(message)
+                if (finished !== message) {
+                    replica.messages[index] = finished
+                    changed = true
+                }
             }
+            if (changed) replica.revision++
         }
-        if (store.currentConversation.value?.id == id) publishTimeline(id)
+        publishTimeline(id)
     }
 
     private suspend fun refreshTimeline(id: String) = withContext(Dispatchers.IO) {

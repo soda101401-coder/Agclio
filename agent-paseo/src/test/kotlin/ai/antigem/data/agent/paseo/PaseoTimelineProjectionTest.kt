@@ -7,6 +7,7 @@ import ai.antigem.domain.model.ToolType
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class PaseoTimelineProjectionTest {
@@ -46,6 +47,24 @@ class PaseoTimelineProjectionTest {
         assertEquals("/workspace", (blocks[1] as StructuredBlock.ToolExecution).toolCall.output)
         assertEquals("Done", (blocks[2] as StructuredBlock.Text).markdown)
         assertTrue(!(blocks[2] as StructuredBlock.Text).isIntermediate)
+    }
+
+    @Test
+    fun finishClosesNarrationWithoutChangingNativeToolState() {
+        val messages = mutableListOf<ChatMessage>()
+        fun row(seq: Long, payload: String) = projectPaseoRow(messages, "session",
+            PaseoTimelineRow(PaseoTimelinePosition("epoch", seq), JSONObject(payload), ""), live = true)
+        row(1, """{"type":"assistant_message","messageId":"reply","text":"Checking"}""")
+        row(2, """{"type":"tool_call","callId":"a","status":"running","detail":{"type":"shell","command":"pwd"}}""")
+        row(3, """{"type":"assistant_message","messageId":"reply","text":"Done"}""")
+        val before = messages.single()
+        val closed = finishPaseoNarration(before)
+        assertEquals(false, closed.isStreaming)
+        assertTrue(closed.structuredBlocks.filterIsInstance<StructuredBlock.Text>().none { it.isStreaming })
+        assertEquals(before.toolCalls, closed.toolCalls)
+        assertEquals(before.structuredBlocks.filterIsInstance<StructuredBlock.ToolExecution>(),
+            closed.structuredBlocks.filterIsInstance<StructuredBlock.ToolExecution>())
+        assertSame(closed, finishPaseoNarration(closed))
     }
 
     @Test
