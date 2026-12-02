@@ -25,7 +25,7 @@ type OAuthSlot = Arc<tokio::sync::Mutex<Option<NativeOAuth>>>;
 type OAuthKey = (Option<String>, String);
 
 struct NativeOAuth {
-    method: serde_json::Value,
+    request: serde_json::Value,
     attempt_id: String,
     reply: serde_json::Value,
 }
@@ -570,7 +570,7 @@ async fn start_oauth(proxy: OpenCodeProxy, endpoint: Arc<Endpoint>, target: Url,
                     Err(_) => return failure(StatusCode::BAD_GATEWAY, "OpenCode authorization status unavailable"),
                 };
                 if oauth_pending(&status) {
-                    if previous.method == body["methodID"] {
+                    if previous.request == body {
                         return Json(previous.reply.clone()).into_response();
                     }
                     return failure(StatusCode::CONFLICT, "OpenCode already has an active authorization");
@@ -593,7 +593,7 @@ async fn start_oauth(proxy: OpenCodeProxy, endpoint: Arc<Endpoint>, target: Url,
             Err(_) => return failure(StatusCode::BAD_GATEWAY, "OpenCode did not return authorization"),
         };
         if let Some(id) = oauth_data(&reply)["attemptID"].as_str() {
-            *attempt = Some(NativeOAuth { method: body["methodID"].clone(),
+            *attempt = Some(NativeOAuth { request: body,
                 attempt_id: id.to_owned(), reply: reply.clone() });
         }
         (status, Json(reply)).into_response()
@@ -672,14 +672,14 @@ mod tests {
         let proxy = OpenCodeProxy::with_upstream(Upstream::Fixed(Arc::new(Endpoint {
             port, password: "test".into(), generation: None,
         }))).unwrap();
-        let start = |method: &str| {
+        let start = |method: &str, account: &str| {
             Request::builder().method("POST")
                 .uri("/api/opencode/x/integration/github/connect/oauth?location%5Bdirectory%5D=%2Froot")
                 .header("content-type", "application/json")
-                .body(Body::from(json!({"methodID":method}).to_string())).unwrap()
+                .body(Body::from(json!({"methodID":method,"answer":{"account":account}}).to_string())).unwrap()
         };
-        let first = forward(State(proxy.clone()), start("browser"));
-        let duplicate = forward(State(proxy.clone()), start("browser"));
+        let first = forward(State(proxy.clone()), start("browser", "first"));
+        let duplicate = forward(State(proxy.clone()), start("browser", "first"));
         let (first, duplicate) = tokio::join!(first, duplicate);
         for response in [first, duplicate] {
             assert!(response.status().is_success());
@@ -688,13 +688,15 @@ mod tests {
             assert_eq!(oauth_data(&body)["attemptID"], "attempt-1");
         }
         assert_eq!(starts.load(Ordering::SeqCst), 1);
-        let other = forward(State(proxy.clone()), start("device")).await;
+        let different_account = forward(State(proxy.clone()), start("browser", "second")).await;
+        assert_eq!(different_account.status(), StatusCode::CONFLICT);
+        let other = forward(State(proxy.clone()), start("device", "first")).await;
         assert_eq!(other.status(), StatusCode::CONFLICT);
         let cancel = Request::builder().method("DELETE")
             .uri("/api/opencode/x/integration/github/connect/oauth/attempt-1?location%5Bdirectory%5D=%2Froot")
             .body(Body::empty()).unwrap();
         assert!(forward(State(proxy.clone()), cancel).await.status().is_success());
-        assert!(forward(State(proxy), start("device")).await.status().is_success());
+        assert!(forward(State(proxy), start("device", "first")).await.status().is_success());
         assert_eq!(starts.load(Ordering::SeqCst), 2);
         task.abort();
     }
