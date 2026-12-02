@@ -1938,7 +1938,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }.distinctUntilChanged().drop(1).collect {
                 if (isCodexEnabled) codexBackend.onDefaultRuntimeChanged()
                 if (isOpenCodeEnabled) openCodeBackend.onDefaultRuntimeChanged()
-                if (isClaudeEnabled) claudeAccount.refreshStatus()
+                if (isClaudeEnabled) {
+                    claudeAccount.refreshStatus()
+                    launch(Dispatchers.IO) { claudeBackend.refreshSessions() }
+                }
             }
         }
         // a chat hit "not logged in": the cached status is stale

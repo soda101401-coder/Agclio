@@ -350,6 +350,7 @@ class CodexChatBackend(
                         val stream = EventStream(binding)
                         eventStreams[binding] = stream
                         jobs[binding] = launch { followEvents(stream) }
+                        if (binding != null) launch { refreshThreads(binding) }
                     }
                 }
             }
@@ -439,6 +440,12 @@ class CodexChatBackend(
         _status.value = null
         _state.value = CodexState.CHECKING
         if (AuthPreferences.isRemoteEndpoint() || isFocusedDefaultChat()) retryConnections()
+        else backendScope.launch {
+            // Switching back to an existing service does not produce another
+            // attachment event. Refresh the selected history without disturbing
+            // the open conversation in another environment.
+            RustCodexRuntime.existingBinding(application)?.let { refreshThreads(it) }
+        }
     }
 
     override fun retryConnections() {

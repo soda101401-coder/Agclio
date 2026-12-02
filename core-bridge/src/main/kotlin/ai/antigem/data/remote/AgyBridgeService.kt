@@ -745,6 +745,7 @@ class AgyBridgeService(
                 if (!selected) monitorLegacyHubStatus(wsUrl) else flow {
                     var previousRevision: Long? = null
                     var previousRuntime: String? = null
+                    var previousGeneration: Pair<String?, Long?>? = null
                     var previousStatus: AgyHubStatus? = null
                     var previousBridgeOnline: Boolean? = null
                     combine(LocalServerManager.agyHubPreviewStatus, LocalServerManager.rustHostStatus) { state, _ ->
@@ -767,6 +768,9 @@ class AgyBridgeService(
                             current.status == "online" -> BridgeConnectionState.CONNECTED_READY
                             else -> BridgeConnectionState.CONNECTING
                         }
+                        val generation = state.hostGeneration to state.generation
+                        val scopeChanged = previousRuntime != state.runtimeId || previousGeneration != generation ||
+                            previousRevision != state.accountRevision
                         if (previousRuntime != state.runtimeId) {
                             AgyAccounts.onNativeRuntimeChanged()
                             notifyAgyAccountChanged()
@@ -775,8 +779,9 @@ class AgyBridgeService(
                             notifyAgyAccountChanged()
                         }
                         previousRuntime = state.runtimeId
+                        previousGeneration = generation
                         previousRevision = state.accountRevision
-                        if (previousStatus != current || previousBridgeOnline != bridgeOnline) {
+                        if (scopeChanged || previousStatus != current || previousBridgeOnline != bridgeOnline) {
                             previousStatus = current
                             previousBridgeOnline = bridgeOnline
                             emit(current)

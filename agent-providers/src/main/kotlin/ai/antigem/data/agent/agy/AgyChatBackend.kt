@@ -782,7 +782,8 @@ class AgyChatBackend(
                                 val curConv = _currentConversation.value
                                 val curId = curConv?.id
                                 if (!curId.isNullOrBlank() && curId != "new" && curConv.agent == AgentKind.AGY &&
-                                    curConv.acpProvider == null && !curConv.paseo && curConv.title != "New Chat") {
+                                    curConv.acpProvider == null && !curConv.paseo && curConv.title != "New Chat" &&
+                                    (!native || curConv.isCloud || nativeRuntimeId(curId) == hubRuntimeId())) {
                                     _conversationError.value = null
                                     _isLoadingConversation.value = true
                                     startPersistentStream(curId)

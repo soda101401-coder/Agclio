@@ -650,8 +650,12 @@ class OpenCodeChatBackend(
                             jobs.remove(scope)?.cancel()
                     }
                     for (scope in desired) {
-                        if (jobs.keys.none { client.sameServer(it, scope) })
+                        if (jobs.keys.none { client.sameServer(it, scope) }) {
                             jobs[scope] = launch { followEvents(scope) }
+                            if (scope.native) launch {
+                                sessionRefreshLock.withLock { refreshSessions(scope) }
+                            }
+                        }
                     }
                 }
             }
@@ -773,6 +777,12 @@ class OpenCodeChatBackend(
         defaultModelId = null
         _agents.value = emptyList()
         if (AuthPreferences.isRemoteEndpoint() || isFocusedDefaultChat()) retryConnections()
+        else backendScope.launch {
+            val selected = ai.antigem.data.local.RuntimeEnvironments.current(application).id
+            client.activeLocations().firstOrNull { it.runtimeId == selected }?.let { scope ->
+                sessionRefreshLock.withLock { refreshSessions(scope) }
+            }
+        }
     }
 
     override fun retryConnections() {
@@ -1141,7 +1151,6 @@ class OpenCodeChatBackend(
             try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return@withContext }
             list.forEach { client.rememberSessionRuntime(it.id, scope.runtimeId) }
             fun onScope(id: String) = !scope.native || client.sessionRuntimeId(id) == scope.runtimeId
-            val same = client.sameServer(sessionListScopes[scope.runtimeId], scope)
             sessionListScopes[scope.runtimeId] = scope
             // A failed active-status request is not evidence that all turns stopped.
             if (active != null) {
@@ -1149,7 +1158,7 @@ class OpenCodeChatBackend(
                 running.addAll(active.keys.filter { onScope(it) })
             }
             val current = list.filter { onScope(it.id) }
-            val previous = if (same && !snapshot.complete) lastServerList else lastServerList.filterNot { onScope(it.id) }
+            val previous = if (!snapshot.complete) lastServerList else lastServerList.filterNot { onScope(it.id) }
             val merged = (current + previous).distinctBy { it.id }
             val listedIds = current.mapTo(HashSet()) { it.id }
             created.addAll(listedIds)
