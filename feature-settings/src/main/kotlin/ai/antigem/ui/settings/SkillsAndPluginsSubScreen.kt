@@ -84,7 +84,8 @@ fun SkillsAndPluginsSubScreen(
     errorMessage: String?,
     onClearStatus: () -> Unit,
     cardBg: Color,
-    cardBorder: BorderStroke
+    cardBorder: BorderStroke,
+    localImportsAvailable: Boolean = true
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0: Skills, 1: Installed Plugins, 2: Google Marketplace
     var selectedSkillForDetail by remember { mutableStateOf<SkillDefinitionDto?>(null) }
@@ -168,7 +169,7 @@ fun SkillsAndPluginsSubScreen(
             // Tab Content
             when (selectedTab) {
                 0 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DsSettingsGroup(2) { index ->
+                    if (localImportsAvailable) DsSettingsGroup(2) { index ->
                         if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agent_github_skills),
                             icon = DsRoundedIcons.Add, showChevron = true, onClick = { showSkillsFromGitHub = true })
                         else DsSettingsRow(title = "本地技能", icon = DsRoundedIcons.Folder,
@@ -183,7 +184,7 @@ fun SkillsAndPluginsSubScreen(
                     )
                 }
                 1 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DsSettingsGroup(1) {
+                    if (localImportsAvailable) DsSettingsGroup(1) {
                         DsSettingsRow(title = stringResource(R.string.agclio_agent_github_plugins),
                             icon = DsRoundedIcons.Add, showChevron = true, onClick = { showPluginFromGitHub = true })
                     }
@@ -213,19 +214,19 @@ fun SkillsAndPluginsSubScreen(
         }
     }
 
-    if (showLocalSkills) {
+    if (localImportsAvailable && showLocalSkills) {
         AgentSkillsSubPage(AgentKind.AGY, AppColors.primary, "本地技能", manageOnly = true) {
             showLocalSkills = false
             onRefreshSkills()
         }
     }
-    if (showSkillsFromGitHub) {
+    if (localImportsAvailable && showSkillsFromGitHub) {
         AgentSkillsSubPage(AgentKind.AGY, AppColors.primary, "添加技能", addOnly = true) {
             showSkillsFromGitHub = false
             onRefreshSkills()
         }
     }
-    if (showPluginFromGitHub) {
+    if (localImportsAvailable && showPluginFromGitHub) {
         AgyGitHubPluginDialog(
             accent = AppColors.primary,
             onInstalled = { onRefreshInstalledPlugins(); onRefreshSkills() },

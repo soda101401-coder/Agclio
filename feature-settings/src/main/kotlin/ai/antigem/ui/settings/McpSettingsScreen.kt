@@ -210,7 +210,8 @@ internal fun SkillsAndPluginsSettingsScreen(
         errorMessage = pluginActionErrorMessage,
         onClearStatus = { pluginsManager.clearPluginActionStatus() },
         cardBg = cardBg,
-        cardBorder = cardBorder
+        cardBorder = cardBorder,
+        localImportsAvailable = !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
     )
 }
 

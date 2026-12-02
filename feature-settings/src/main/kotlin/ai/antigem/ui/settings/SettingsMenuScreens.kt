@@ -305,7 +305,6 @@ private fun MainSettingsMenu(
 internal fun AntigravitySettingsMenu(
     securityManager: ai.antigem.data.agent.agy.AgySecuritySettingsManager,
     mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
-    pluginsManager: ai.antigem.data.agent.agy.AgyPluginsManager,
     cardBg: Color,
     onNavigate: (SettingsSection) -> Unit
 ) {
@@ -318,8 +317,6 @@ internal fun AntigravitySettingsMenu(
     val commandAutoExecutionPolicy = hubSettings?.autoExecutionPolicy.orEmpty()
     val mcpServers = if (nativeSettings) emptyList() else mcpManager.mcpServers.collectAsState().value
     val mcpOrigin = if (nativeSettings) null else mcpManager.mcpReadOrigin.collectAsState().value
-    val allSkills = if (nativeSettings) emptyList() else pluginsManager.allSkills.collectAsState().value
-    val installedPlugins = if (nativeSettings) emptyList() else pluginsManager.installedPlugins.collectAsState().value
     val c = ai.antigem.theme.AppColors
     val activeMcp = mcpServers.count { it.isEnabled }
     val (mcpValue, mcpColor) = when {
@@ -364,8 +361,7 @@ internal fun AntigravitySettingsMenu(
             ),
             listOf(
                 SettingsRowItem(DsRoundedIcons.Mcp, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor) { onNavigate(SettingsSection.MCP) },
-                SettingsRowItem(DsRoundedIcons.Skills, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes),
-                    if (nativeSettings) null else stringResource(R.string.settings_skill_plugin_count, allSkills.size, installedPlugins.size)) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
+                SettingsRowItem(DsRoundedIcons.Skills, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes)) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
             ),
             listOf(
                 SettingsRowItem(DsRoundedIcons.Cloud, AppColors.info, stringResource(SettingsSection.AGY_CLOUD.titleRes),

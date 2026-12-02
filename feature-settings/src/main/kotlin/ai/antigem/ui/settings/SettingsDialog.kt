@@ -521,7 +521,6 @@ fun SettingsDialog(
                         SettingsSection.ANTIGRAVITY -> AntigravitySettingsMenu(
                             securityManager = securityManager,
                             mcpManager = mcpManager,
-                            pluginsManager = pluginsManager,
                             cardBg = cardBg,
                             onNavigate = { currentSection = it }
                         )
