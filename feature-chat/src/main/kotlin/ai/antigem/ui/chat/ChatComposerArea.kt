@@ -951,13 +951,16 @@ internal fun ChatComposerArea(
                         }
                         isPaseoChat -> {
                             val provider = paseoProviders.firstOrNull { it.id == (currentConv?.paseoProvider ?: paseoSelection.provider) }
-                            val modelId = selectedModelId.ifBlank { paseoSelection.model.orEmpty() }
+                            val sessionControls by viewModel.paseoBackend.sessionControls.collectAsState()
+                            val draft = currentConv?.id?.startsWith("paseo-draft:") == true
+                            val native = sessionControls[currentConv?.id]
+                            val modelId = if (draft) selectedModelId.ifBlank { paseoSelection.model.orEmpty() } else native?.model.orEmpty()
                             val model = provider?.models?.firstOrNull { it.id == modelId }
-                            val thinkingId = paseoSelection.thinkingOptionId.takeIf {
+                            val thinkingId = if (draft) paseoSelection.thinkingOptionId.takeIf {
                                 paseoSelection.provider == provider?.id && paseoSelection.model == modelId
-                            } ?: model?.defaultThinkingOptionId
-                            val modeId = paseoSelection.modeId.takeIf { paseoSelection.provider == provider?.id }
-                                ?: provider?.defaultModeId
+                            } else native?.thinkingOptionId
+                            val modeId = if (draft) paseoSelection.modeId.takeIf { paseoSelection.provider == provider?.id }
+                                else native?.modeId
                             quotaWindows = emptyList()
                             workModes = emptyList()
                             tierOptions = model?.thinkingOptions.orEmpty().map { option ->
@@ -966,7 +969,7 @@ internal fun ChatComposerArea(
                                 }
                             }
                             permissionSource = provider?.id?.let { "paseo:$it" }
-                            permissionOptions = provider?.modes.orEmpty().map { option ->
+                            permissionOptions = provider?.modes.orEmpty().filter { draft || it.id in native?.availableModes.orEmpty() }.map { option ->
                                 ComposerPermissionOption(option.id, option.label, option.id == modeId) {
                                     viewModel.paseoBackend.selectPaseoMode(option.id)
                                 }
