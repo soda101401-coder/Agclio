@@ -237,4 +237,53 @@ mod tests {
         assert!(!versions.join("third").exists());
         Ok(())
     }
+
+    #[test]
+    fn shared_release_import_and_update_preserve_other_environment_and_auth() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let store = Store::new(temp.path().join("components"));
+        let termux = temp.path().join("termux");
+        let linux = temp.path().join("linux");
+        let auth_path = ".local/share/opencode/auth.json";
+        for (home, account) in [(&termux, b"termux-account".as_slice()), (&linux, b"linux-account!".as_slice())] {
+            fs::create_dir_all(home.join(".local/share/opencode"))?;
+            fs::write(home.join(auth_path), account)?;
+        }
+        for (version, payload) in [("1.2.3", b"old-release"), ("1.2.4", b"new-release")] {
+            let release = store.root.join("opencode/linux-arm64").join(version);
+            fs::create_dir_all(&release)?;
+            fs::write(release.join(SOURCE_MARKER), format!("{}\n", "a".repeat(64)))?;
+            fs::write(release.join("opencode"), payload)?;
+            fs::set_permissions(release.join("opencode"), fs::Permissions::from_mode(0o700))?;
+        }
+        let request = |home: &Path, version: &str, generation: &str| ImportRequest {
+            home: home.to_owned(),
+            target: "linux-arm64".into(),
+            version: version.into(),
+            entry: "opencode".into(),
+            generation: generation.into(),
+            launcher: None,
+            active_package: None,
+        };
+        let alias = ".local/bin/opencode";
+        assert!(!import_cli(&store, "opencode", request(&termux, "1.2.3", "first"))?);
+        assert!(!import_cli(&store, "opencode", request(&linux, "1.2.3", "first"))?);
+        let pinned_termux = termux.join(alias).canonicalize()?;
+        let pinned_linux = linux.join(alias).canonicalize()?;
+        assert_ne!(pinned_termux, pinned_linux);
+
+        assert!(!import_cli(&store, "opencode", request(&termux, "1.2.4", "second"))?);
+        assert_ne!(termux.join(alias).canonicalize()?, pinned_termux);
+        assert_eq!(fs::read(termux.join(alias))?, b"new-release");
+        assert_eq!(fs::read(pinned_termux)?, b"old-release");
+        assert_eq!(linux.join(alias).canonicalize()?, pinned_linux);
+        assert_eq!(fs::read(linux.join(alias))?, b"old-release");
+        assert_eq!(fs::read(termux.join(auth_path))?, b"termux-account");
+        assert_eq!(fs::read(linux.join(auth_path))?, b"linux-account!");
+        assert_eq!(
+            fs::read(store.root.join("opencode/linux-arm64/1.2.3/opencode"))?,
+            b"old-release"
+        );
+        Ok(())
+    }
 }
