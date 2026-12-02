@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -618,6 +619,16 @@ internal fun ChatComposerArea(
                         }
                     } else null,
                     textFieldState = inputState,
+                    slashCommandActive = findSlashTrigger(inputState.text) != null,
+                    onSlashCommandClick = {
+                        val current = inputState.text.toString()
+                        if (findSlashTrigger(current) == null) {
+                            val separator = if (current.isEmpty() || current.last().isWhitespace()) "" else " "
+                            inputState.setTextAndPlaceCursorAtEnd(current + separator + "/")
+                        }
+                        chatInputFocusRequester.requestFocus()
+                        keyboardController?.show()
+                    },
                     onOpenModelSelector = {
                         focusManager.clearFocus(force = true)
                         keyboardController?.hide()
