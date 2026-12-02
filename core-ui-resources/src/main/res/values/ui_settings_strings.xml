@@ -802,14 +802,6 @@
     <string name="settings_dialog_checks_github_releases_for_new_versions_and">"Checks GitHub releases for new versions and downloads the matching APK directly."</string>
     <string name="settings_dialog_checking_github">"Checking GitHub..."</string>
     <string name="settings_dialog_check_for_updates">"Check for Updates"</string>
-    <string name="settings_dialog_agy_ide_bridge_binary">"IDE bridge binary"</string>
-    <string name="settings_dialog_in_downloads">"Exported"</string>
-    <string name="settings_dialog_not_exported">"NOT EXPORTED"</string>
-    <string name="settings_dialog_export_the_compiled_agy_ide_bridge_daemon">"Export agy_ide_bridge to Downloads for custom runtimes or external terminals."</string>
-    <string name="settings_dialog_path">"Path: %1$s"</string>
-    <string name="settings_dialog_size_kb_modified">"Size: %1$s KB • Modified: %2$s"</string>
-    <string name="settings_dialog_export_to_downloads">"Export to Downloads"</string>
-    <string name="settings_dialog_view_file">"View Downloads"</string>
     <string name="settings_dialog_resources_repository">"Resources &amp; Repository"</string>
     <string name="settings_dialog_github_repository">"GitHub Repository"</string>
     <string name="settings_dialog_release_changelogs">"Release Changelogs"</string>

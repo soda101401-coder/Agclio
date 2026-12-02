@@ -169,7 +169,6 @@
     <string name="local_server_output_dialog_copy_log">"复制日志"</string>
     <string name="local_server_output_dialog_start_server">"启动服务器"</string>
     <string name="local_server_output_dialog_stop_server">"停止服务器"</string>
-    <string name="local_server_output_dialog_no_bridge_process_running_tap_restart_above">"没有桥接进程正在运行。\n点击上面的“重新启动”即可运行 agy_ide_bridge"</string>
     <string name="local_terminal_dialog_restoring_active_terminal_sessions">"正在恢复活动终端会话…"</string>
     <string name="local_terminal_dialog_minimize_restore">"最小化/恢复"</string>
     <string name="local_terminal_dialog_maximize">"最大化"</string>

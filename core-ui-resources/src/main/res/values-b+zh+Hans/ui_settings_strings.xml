@@ -802,14 +802,6 @@
     <string name="settings_dialog_checks_github_releases_for_new_versions_and">"检查 GitHub 版本是否有新版本并直接下载匹配的 APK。"</string>
     <string name="settings_dialog_checking_github">"正在检查 GitHub …"</string>
     <string name="settings_dialog_check_for_updates">"检查更新"</string>
-    <string name="settings_dialog_agy_ide_bridge_binary">"IDE 桥二进制文件"</string>
-    <string name="settings_dialog_in_downloads">"已导出"</string>
-    <string name="settings_dialog_not_exported">"未出口"</string>
-    <string name="settings_dialog_export_the_compiled_agy_ide_bridge_daemon">"将 agy_ide_bridge 导出到公共下载目录，供自定义运行环境或外部终端使用。"</string>
-    <string name="settings_dialog_path">"路径：%1$s"</string>
-    <string name="settings_dialog_size_kb_modified">"尺寸：%1$s KB • 修改：%2$s"</string>
-    <string name="settings_dialog_export_to_downloads">"导出到下载"</string>
-    <string name="settings_dialog_view_file">"查看下载目录"</string>
     <string name="settings_dialog_resources_repository">"资源和仓库"</string>
     <string name="settings_dialog_github_repository">"GitHub 仓库"</string>
     <string name="settings_dialog_release_changelogs">"发布变更日志"</string>

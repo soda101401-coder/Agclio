@@ -166,9 +166,6 @@
     <string name="settings_space_manager_failed">"Could not open Space Manager: %1$s"</string>
     <string name="settings_up_to_date">"Agclio is up to date!"</string>
     <string name="settings_update_check_failed">"Update check failed: %1$s"</string>
-    <string name="settings_bridge_saved">"Saved agy_ide_bridge to Downloads!"</string>
-    <string name="settings_bridge_export_failed">"Failed to export bridge binary"</string>
-    <string name="settings_bridge_download_path">"Downloads: %1$s"</string>
     <string name="settings_plugin_saved">"%1$s saved to Downloads/AntiGem"</string>
     <string name="settings_plugin_save_failed">"Could not save %1$s: %2$s"</string>
     <string name="settings_history_no_folder">"No project folder"</string>

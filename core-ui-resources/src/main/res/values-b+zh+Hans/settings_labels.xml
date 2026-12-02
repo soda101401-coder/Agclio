@@ -166,9 +166,6 @@
     <string name="settings_space_manager_failed">"无法打开存储管理：%1$s"</string>
     <string name="settings_up_to_date">"Agclio 已是最新版本！"</string>
     <string name="settings_update_check_failed">"检查更新失败：%1$s"</string>
-    <string name="settings_bridge_saved">"已将 agy_ide_bridge 保存到“下载”！"</string>
-    <string name="settings_bridge_export_failed">"导出桥接程序失败"</string>
-    <string name="settings_bridge_download_path">"下载位置：%1$s"</string>
     <string name="settings_plugin_saved">"已将 %1$s 保存到 Downloads/AntiGem"</string>
     <string name="settings_plugin_save_failed">"无法保存 %1$s：%2$s"</string>
     <string name="settings_history_no_folder">"没有项目文件夹"</string>
