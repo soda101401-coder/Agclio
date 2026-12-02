@@ -216,4 +216,19 @@
     <string name="settings_section_context_memory_title">"Context &amp; memory"</string>
     <string name="settings_section_context_memory_subtitle">"Global instructions, shared memory &amp; history"</string>
     <string name="settings_shared_skills_title">"Shared skills"</string>
+    <string name="settings_group_personal">"Personalization"</string>
+    <string name="settings_group_runtime">"Agents &amp; environment"</string>
+    <string name="settings_group_shared">"Shared capabilities"</string>
+    <string name="settings_group_system">"System"</string>
+    <string name="settings_group_account_service">"Account &amp; service"</string>
+    <string name="settings_group_execution">"Execution &amp; permissions"</string>
+    <string name="settings_group_models_execution">"Models &amp; execution"</string>
+    <string name="settings_group_extensions">"Extensions &amp; memory"</string>
+    <string name="settings_group_cloud">"Cloud &amp; connections"</string>
+    <string name="settings_group_advanced">"Advanced"</string>
+    <string name="settings_group_integrations">"Integrations"</string>
+    <string name="settings_group_device">"Device tools"</string>
+    <string name="settings_group_backup">"Backup &amp; recovery"</string>
+    <string name="settings_group_protection">"Protection"</string>
+    <string name="settings_group_configuration">"Configuration"</string>
 </resources>

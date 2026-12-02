@@ -180,6 +180,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
+        DsSectionHeader(stringResource(R.string.settings_group_account_service))
         DsSettingsGroup(1) {
             DsSettingsRow(
                 title = "Paseo",
@@ -219,12 +220,14 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 } else {
                     DsSettingsRow(title = stringResource(R.string.paseo_local_service_source),
                         subtitle = "getpaseo/paseo · GitHub Releases", showChevron = true,
+                        leading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) },
                         onClick = { uriHandler.openUri("https://github.com/getpaseo/paseo/releases") })
                 }
             }
             if (localService.installing) DsLoadingRow(stringResource(R.string.paseo_local_service_installing))
             localService.error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         }
+        DsSectionHeader(stringResource(R.string.settings_group_configuration))
         DsSettingsGroup(PaseoSettingsPage.entries.size) { index ->
             val item = PaseoSettingsPage.entries[index]
             DsSettingsRow(

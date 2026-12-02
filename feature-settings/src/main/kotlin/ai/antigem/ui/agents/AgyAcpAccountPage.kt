@@ -31,7 +31,8 @@ import java.util.UUID
 internal fun AgyAcpAccountEntry() {
     var open by remember { mutableStateOf(false) }
     DsSettingsGroup(1) {
-        DsSettingsRow(title = "AGY 账号（ACP）", icon = DsRoundedIcons.Account,
+        DsSettingsRow(title = "AGY 账号（ACP）",
+            leading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) },
             showChevron = true, onClick = { open = true })
     }
     if (open) AgyAcpAccountPage { open = false }

@@ -121,7 +121,9 @@ internal fun AboutSubScreen(
         DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
                 0 -> DsSettingsRow(buildTitle, icon = DsRoundedIcons.About, showChevron = true, onClick = { showBuild = true })
-                1 -> DsSettingsRow(stringResource(R.string.settings_dialog_github_repository), icon = DsRoundedIcons.Code, showChevron = true, onClick = { openUrl(PROJECT_URL) })
+                1 -> DsSettingsRow(stringResource(R.string.settings_dialog_github_repository),
+                    leading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) },
+                    showChevron = true, onClick = { openUrl(PROJECT_URL) })
                 2 -> DsSettingsRow(stringResource(R.string.settings_dialog_release_changelogs), icon = DsRoundedIcons.History, showChevron = true, onClick = { openUrl("$PROJECT_URL/releases") })
                 else -> DsSettingsRow(licenseTitle, icon = DsRoundedIcons.File, showChevron = true, onClick = { showLicense = true })
             }

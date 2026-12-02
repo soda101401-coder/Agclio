@@ -245,16 +245,16 @@ fun DsSettingsRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (leading != null) {
-            Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) { leading() }
-            Spacer(Modifier.width(14.dp))
-        } else if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(if (roundedIcon) DsRoundedIcons.settingsSize else 22.dp)
-            )
+        if (leading != null || icon != null) {
+            Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                if (leading != null) leading()
+                else if (icon != null) Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(if (roundedIcon) DsRoundedIcons.settingsSize else 22.dp)
+                )
+            }
             Spacer(Modifier.width(14.dp))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -262,7 +262,7 @@ fun DsSettingsRow(
                 text = title,
                 style = AntiGemDesign.typography.rowTitle,
                 color = contentColor,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             if (!subtitle.isNullOrBlank()) {

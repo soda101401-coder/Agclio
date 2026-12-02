@@ -115,9 +115,14 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
     }
     @Composable
     fun row(page: CodexSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
-        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor) { onOpen(page) }
+        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor,
+            leading = if (page == CodexSettingsPage.ACCOUNT) {
+                @Composable { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.CODEX, size = 24.dp) }
+            } else null
+        ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
+        groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_execution), stringResource(R.string.settings_group_extensions), stringResource(R.string.settings_group_cloud)),
         groups = listOf(
             listOf(
                 row(CodexSettingsPage.ACCOUNT, DsRoundedIcons.Account,

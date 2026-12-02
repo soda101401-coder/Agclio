@@ -199,6 +199,7 @@ fun AgentsSettingsPage(
         .bouncyVerticalScroll(rememberScrollState())
         .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+        ai.antigem.ui.designsystem.DsSectionHeader(stringResource(R.string.settings_section_agents_title))
         DsSettingsGroup(AGENT_OPTIONS.size, containerColor = cardBg) { index ->
             val option = AGENT_OPTIONS[index]
             val actual = option.agent in enabled
@@ -234,7 +235,8 @@ fun AgentsSettingsPage(
                 }, enabled = !isApplying && (!checked || selected.size > 1))
             }
         }
-        SettingsRowGroup(items = actionRows, cardBg = cardBg)
+        SettingsRowGroup(items = actionRows, cardBg = cardBg,
+            label = stringResource(R.string.settings_group_integrations))
         if (hasChanges || isApplying) {
             DsButton(
                 text = stringResource(if (isApplying) R.string.agents_setup_ui_restarting else R.string.agents_setup_ui_apply_and_restart_app),

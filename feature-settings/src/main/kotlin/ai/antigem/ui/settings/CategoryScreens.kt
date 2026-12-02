@@ -303,6 +303,7 @@ internal fun DevToolsMenuScreen(
 
     SettingsRowList(
         cardBg = cardBg,
+        groupLabels = listOf(stringResource(R.string.settings_group_integrations), stringResource(R.string.settings_group_device)),
         groups = listOf(
             listOfNotNull(githubRow),
             listOfNotNull(
@@ -334,6 +335,7 @@ internal fun DataAndSecurityMenuScreen(
 
     SettingsRowList(
         cardBg = cardBg,
+        groupLabels = listOf(stringResource(R.string.settings_group_backup), stringResource(R.string.settings_group_protection)),
         groups = listOf(
             listOfNotNull(
                 if (isLocalToolsInstalled && !AuthPreferences.currentRemoteMode) {
@@ -354,7 +356,9 @@ internal fun DataAndSecurityMenuScreen(
                         else -> stringResource(R.string.settings_off)
                     },
                     valueColor = if (checkpointSettings?.isOn == true) QuotaGreen else null
-                ) { onNavigate(SettingsSection.PROJECT_CHECKPOINTS) },
+                ) { onNavigate(SettingsSection.PROJECT_CHECKPOINTS) }
+            ),
+            listOf(
                 SettingsRowItem(
                     DsRoundedIcons.Security,
                     c.success,

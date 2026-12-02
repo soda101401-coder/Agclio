@@ -144,9 +144,14 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (
     }
     @Composable
     fun row(page: OpenCodeSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
-        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor) { onOpen(page) }
+        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor,
+            leading = if (page == OpenCodeSettingsPage.SERVER) {
+                @Composable { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.OPENCODE, size = 24.dp) }
+            } else null
+        ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
+        groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_models_execution), stringResource(R.string.settings_group_extensions)),
         groups = listOf(
             listOf(row(OpenCodeSettingsPage.SERVER, DsRoundedIcons.Server,
                 if (state == OpenCodeState.READY) status?.version ?: state.label else state.label,

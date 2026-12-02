@@ -180,9 +180,14 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, onOpen: (Claude
     val allowCount = settings?.let { deps.config.rules("allow").size } ?: 0
     @Composable
     fun row(page: ClaudeSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
-        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor) { onOpen(page) }
+        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor,
+            leading = if (page == ClaudeSettingsPage.ACCOUNT) {
+                @Composable { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.CLAUDE, size = 24.dp) }
+            } else null
+        ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
+        groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_models_execution), stringResource(R.string.settings_group_extensions), stringResource(R.string.settings_group_advanced)),
         groups = listOf(
             listOf(row(ClaudeSettingsPage.ACCOUNT, DsRoundedIcons.Account, accountBadge, accountColor)),
             listOf(

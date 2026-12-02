@@ -237,6 +237,7 @@ private fun MainSettingsMenu(
         scrollState = scrollState,
         cardBg = cardBg,
         edgeToEdgeBottom = true,
+        groupLabels = listOf(stringResource(R.string.settings_group_personal), stringResource(R.string.settings_group_runtime), stringResource(R.string.settings_group_shared), stringResource(R.string.settings_group_system), null),
         groups = listOf(
             listOf(
                 row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo, ai.antigem.theme.ThemeManager.current.name),
@@ -279,7 +280,12 @@ private fun MainSettingsMenu(
                 row(SettingsSection.DATA_SECURITY, DsIconKind.Security.vector, c.success)
             ),
             listOf(
-                row(SettingsSection.ABOUT, DsIconKind.About.vector, c.accentAlt, "v${ai.antigem.data.preferences.AppBuildConfig.versionName}")
+                SettingsRowItem(
+                    DsIconKind.About.vector, c.accentAlt, resources.getString(SettingsSection.ABOUT.titleRes),
+                    "v${ai.antigem.data.preferences.AppBuildConfig.versionName}",
+                    leading = { ai.antigem.ui.components.AppIconImage(contentDescription = null,
+                        modifier = Modifier.size(24.dp).clip(RoundedCornerShape(6.dp))) }
+                ) { onNavigate(SettingsSection.ABOUT) }
             )
         )
     )
@@ -331,11 +337,12 @@ internal fun AntigravitySettingsMenu(
     val cloudOn by ai.antigem.data.agent.agy.AgyCloud.enabled.collectAsState()
     SettingsRowList(
         cardBg = cardBg,
+        groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_execution), stringResource(R.string.settings_group_extensions), stringResource(R.string.settings_group_cloud)),
         groups = listOf(
             listOf(
-                SettingsRowItem(DsRoundedIcons.Terminal, AppColors.info, stringResource(SettingsSection.AGY_CLI.titleRes), cliValue, cliColor) { onNavigate(SettingsSection.AGY_CLI) },
-                SettingsRowItem(DsRoundedIcons.Cloud, AppColors.info, stringResource(SettingsSection.AGY_CLOUD.titleRes),
-                    if (cloudOn) stringResource(R.string.settings_on) else stringResource(R.string.settings_off), if (cloudOn) QuotaGreen else null) { onNavigate(SettingsSection.AGY_CLOUD) }
+                SettingsRowItem(DsRoundedIcons.Terminal, AppColors.info, stringResource(SettingsSection.AGY_CLI.titleRes), cliValue, cliColor,
+                    leading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) }
+                ) { onNavigate(SettingsSection.AGY_CLI) }
             ),
             listOfNotNull(
                 SettingsRowItem(DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor) {
@@ -348,6 +355,10 @@ internal fun AntigravitySettingsMenu(
                 SettingsRowItem(DsRoundedIcons.Mcp, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor) { onNavigate(SettingsSection.MCP) },
                 SettingsRowItem(DsRoundedIcons.Skills, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes),
                     stringResource(R.string.settings_skill_plugin_count, allSkills.size, installedPlugins.size)) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
+            ),
+            listOf(
+                SettingsRowItem(DsRoundedIcons.Cloud, AppColors.info, stringResource(SettingsSection.AGY_CLOUD.titleRes),
+                    if (cloudOn) stringResource(R.string.settings_on) else stringResource(R.string.settings_off), if (cloudOn) QuotaGreen else null) { onNavigate(SettingsSection.AGY_CLOUD) }
             )
         )
     )

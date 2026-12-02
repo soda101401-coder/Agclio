@@ -216,4 +216,19 @@
     <string name="settings_section_context_memory_title">"上下文与记忆"</string>
     <string name="settings_section_context_memory_subtitle">"全局指令、公共记忆与历史记录"</string>
     <string name="settings_shared_skills_title">"共享技能"</string>
+    <string name="settings_group_personal">"个性化"</string>
+    <string name="settings_group_runtime">"智能体与环境"</string>
+    <string name="settings_group_shared">"共享能力"</string>
+    <string name="settings_group_system">"系统"</string>
+    <string name="settings_group_account_service">"账户与服务"</string>
+    <string name="settings_group_execution">"执行与权限"</string>
+    <string name="settings_group_models_execution">"模型与执行"</string>
+    <string name="settings_group_extensions">"扩展与记忆"</string>
+    <string name="settings_group_cloud">"云端与连接"</string>
+    <string name="settings_group_advanced">"高级"</string>
+    <string name="settings_group_integrations">"集成"</string>
+    <string name="settings_group_device">"设备工具"</string>
+    <string name="settings_group_backup">"备份与恢复"</string>
+    <string name="settings_group_protection">"数据保护"</string>
+    <string name="settings_group_configuration">"配置"</string>
 </resources>

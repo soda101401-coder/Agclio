@@ -370,7 +370,7 @@ private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolea
                         AgentKind.CODEX -> "Codex"
                         AgentKind.AGY -> "Antigravity"
                         AgentKind.OPENCODE -> "OpenCode"
-                    }, trailing = {
+                    }, leading = { ai.antigem.ui.components.AgentBrandLogo(target, size = 24.dp) }, trailing = {
                         ai.antigem.ui.designsystem.DsSwitch(checked = enabled, enabled = busy[s.id] == null, onCheckedChange = { next ->
                             if (busy[s.id] == null) {
                                 busy[s.id] = "assign"

@@ -46,7 +46,8 @@ fun SettingsRowList(
     horizontalPadding: Dp = AntiGemDesign.spacing.lg,
     verticalPadding: Dp = AntiGemDesign.spacing.lg,
     groupSpacing: Dp = AntiGemDesign.spacing.xxl,
-    edgeToEdgeBottom: Boolean = false
+    edgeToEdgeBottom: Boolean = false,
+    groupLabels: List<String?> = emptyList()
 ) {
     Column(
         modifier.fillMaxSize()
@@ -55,14 +56,20 @@ fun SettingsRowList(
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalArrangement = Arrangement.spacedBy(groupSpacing)
     ) {
-        groups.filter { it.isNotEmpty() }.forEach { SettingsRowGroup(it, cardBg) }
+        groups.forEachIndexed { index, items ->
+            if (items.isNotEmpty()) SettingsRowGroup(items, cardBg, groupLabels.getOrNull(index))
+        }
     }
 }
 
 @Composable
-fun SettingsRowGroup(items: List<SettingsRowItem>, cardBg: Color) {
-    DsSettingsGroup(count = items.size, containerColor = cardBg) { index ->
-        SettingsRow(items[index])
+fun SettingsRowGroup(items: List<SettingsRowItem>, cardBg: Color, label: String? = null) {
+    if (items.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        if (!label.isNullOrBlank()) DsSectionHeader(label)
+        DsSettingsGroup(count = items.size, containerColor = cardBg) { index ->
+            SettingsRow(items[index])
+        }
     }
 }
 
