@@ -2447,6 +2447,8 @@ fi
         }
 
         prepareTermuxGlibc(context, refresh = true)
+        runCatching { LinuxGuestCertificates.termuxEnvironment(prefixDir, emptyMap()) }
+            .onFailure { Log.w(TAG, "Termux CA preparation unavailable", it) }
 
         // Ensure README in projects directory
         val readme = File(projectsDir, "README.md")
