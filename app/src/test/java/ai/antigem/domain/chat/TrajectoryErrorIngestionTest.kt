@@ -13,6 +13,26 @@ import org.junit.Test
 class TrajectoryErrorIngestionTest {
 
     @Test
+    fun firstUserMessageIsNotASupplementEvenWithLegacyTag() {
+        val engine = TrajectoryEngine()
+        val steeringTag = ai.antigem.data.remote.services.AgyChatService.STEERING_TAG
+        fun userStep(text: String, tags: List<String> = emptyList()) = Step(
+            type = CortexStepType.CORTEX_STEP_TYPE_USER_INPUT,
+            status = CortexStepStatus.CORTEX_STEP_STATUS_DONE,
+            user_input = CortexStepUserInput(query = text, tags = tags)
+        )
+        val messages = engine.ingestStepsDirect(
+            listOf(
+                userStep("First request", listOf(steeringTag)),
+                userStep("Next ordinary request"),
+                userStep("Explicit supplement", listOf(steeringTag))
+            ),
+            "test-supplement"
+        ).filter { it.role == MessageRole.USER }
+        assertEquals(listOf(false, false, true), messages.map { it.isSupplement })
+    }
+
+    @Test
     fun testErrorMessageStepIngestion() {
         val engine = TrajectoryEngine()
         engine.reset("test-conv-error")

@@ -2014,7 +2014,8 @@ class TrajectoryEngine {
         val clientMessageId = tags.firstOrNull { it.startsWith(CLIENT_MSG_TAG_PREFIX) }?.removePrefix(CLIENT_MSG_TAG_PREFIX)?.takeIf { it.isNotBlank() }
         val createdAt = parseTimestampToMillis(step.metadata?.created_at)?.takeIf { it > 0 }
         val voice = VoiceTurn.parse(userText, tags)
-        val isSupplement = ai.antigem.data.remote.services.AgyChatService.STEERING_TAG in tags
+        // The first trajectory step cannot supplement a prior user turn; older clients mislabeled it.
+        val isSupplement = stepIndex != 0 && ai.antigem.data.remote.services.AgyChatService.STEERING_TAG in tags
         // files sent by path are listed in the message's hidden text: shown as cards (the text keeps the list, hidden
         // on screen, so editing the message brings the files back)
         val attachments = extractUserAttachments(step.user_input, stepIndex) +

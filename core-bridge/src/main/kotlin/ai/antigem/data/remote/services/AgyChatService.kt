@@ -77,6 +77,11 @@ class AgyChatService {
         /** Stored alongside the native message tag; survives trajectory replay without changing the prompt. */
         const val STEERING_TAG = "agclio:steer"
 
+        internal fun promptTags(clientMessageId: String?, isSupplement: Boolean): List<String> = buildList {
+            if (!clientMessageId.isNullOrBlank()) add(clientMsgTag(clientMessageId))
+            if (isSupplement) add(STEERING_TAG)
+        }
+
         // Only a leading command token is executable; ordinary absolute paths such as /a/b remain text.
         internal fun slashName(text: String): String? =
             Regex("""^/([A-Za-z0-9_.:-]+)(?=\s|$)""").find(text.trimStart())?.groupValues?.get(1)
@@ -189,7 +194,9 @@ class AgyChatService {
         // media already in daemon form (a queued message sent again with "Send now")
         rawMedia: List<Media> = emptyList(),
         // a cloud chat (Remote Agents) ignores requested_model after its start; it switches models by plan_model
-        cloud: Boolean = false
+        cloud: Boolean = false,
+        // Only an explicit in-flight instruction is a supplement, regardless of delivery strategy.
+        isSupplement: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val resolvedModelStr = resolveModelEnum(modelEnum)
         val modelProto = toModelProto(resolvedModelStr)
@@ -249,10 +256,7 @@ class AgyChatService {
                 )
             ),
             delivery_strategy = deliveryStrategy,
-            tags = buildList {
-                if (!clientMessageId.isNullOrBlank()) add(clientMsgTag(clientMessageId))
-                if (deliveryStrategy == MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION) add(STEERING_TAG)
-            },
+            tags = promptTags(clientMessageId, isSupplement),
             client_message_id = clientMessageId.orEmpty()
         )
 
