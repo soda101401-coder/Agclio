@@ -253,8 +253,8 @@ object SharedTools {
         return result.output
     }
 
-    private suspend fun componentInventory(context: Context): Map<String, SharedToolInventory> = withContext(Dispatchers.IO) {
-        val payload = JSONObject(componentCommand(context, "--inventory"))
+    private suspend fun componentInventory(context: Context, vararg args: String): Map<String, SharedToolInventory> = withContext(Dispatchers.IO) {
+        val payload = JSONObject(componentCommand(context, *args))
         check(payload.optBoolean("success")) { payload.optString("error", "Component inventory failed") }
         val items = payload.getJSONArray("components")
         val components = (0 until items.length()).associate { i ->
@@ -284,18 +284,18 @@ object SharedTools {
     }
 
     suspend fun inventory(context: Context): Map<SharedTool, SharedToolInventory> {
-        val components = componentInventory(context)
+        val components = componentInventory(context, "--inventory-shared")
         return SharedTool.entries.associateWith { tool ->
             checkNotNull(components[tool.id]) { "Missing component ${tool.id}" }
         }
     }
 
     internal suspend fun cliInventory(context: Context, agent: String): SharedToolInventory =
-        checkNotNull(componentInventory(context)[agent]) { "Missing CLI inventory: $agent" }
+        checkNotNull(componentInventory(context, agent, "--inventory")[agent]) { "Missing CLI inventory: $agent" }
 
     /** One inventory read for the CLI management page, not one worker per CLI. */
     suspend fun cliInventories(context: Context): Map<String, SharedToolInventory> =
-        componentInventory(context).filterKeys { id -> cliTools.any { it.id == id } }
+        componentInventory(context, "--inventory-cli")
 
     /** Explicit update check: no download, activation, or runtime startup. */
     suspend fun latestCliVersion(context: Context, agent: String): String {
