@@ -9,6 +9,7 @@ import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.AgentCliPath
 import ai.antigem.ui.settings.AgentModeSetting
 import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.settings.AgentCatalogText
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Logout
@@ -569,10 +570,10 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
         skills.forEach { skill ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(skill.name, style = AntiGemDesign.typography.rowTitle)
-                    Text(listOfNotNull(skill.scope, skill.path).joinToString(" · "),
+                    Text(AgentCatalogText.name(skill.name), style = AntiGemDesign.typography.rowTitle)
+                    Text(listOfNotNull(skill.scope?.let(AgentCatalogText::name), skill.path).joinToString(" · "),
                         style = AntiGemDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (skill.description.isNotBlank()) Text(skill.description,
+                    if (skill.description.isNotBlank()) Text(AgentCatalogText.description(skill.description),
                         style = AntiGemDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(8.dp))
