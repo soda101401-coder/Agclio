@@ -254,8 +254,8 @@ impl HubManager {
         // Drain both native output streams without exposing raw credentials.
         drop(input);
         let feedback = Arc::new(Mutex::new(Feedback::default()));
-        let out_task = tokio::spawn(agy_hub_feedback::drain(output, feedback.clone()));
-        let err_task = tokio::spawn(agy_hub_feedback::drain(errors, feedback.clone()));
+        let mut out_task = tokio::spawn(agy_hub_feedback::drain(output, feedback.clone()));
+        let mut err_task = tokio::spawn(agy_hub_feedback::drain(errors, feedback.clone()));
         let final_feedback = feedback.clone();
         let (stop, stop_rx) = watch::channel(false);
         let (done_tx, done) = watch::channel(None);
@@ -294,8 +294,14 @@ impl HubManager {
                     phase = HubPhase::Failed;
                 }
             }
-            out_task.abort();
-            err_task.abort();
+            // Preserve the last native error line on exit; never wait indefinitely
+            // for a descendant that retained an output pipe.
+            if timeout(std::time::Duration::from_millis(100), async {
+                let _ = tokio::join!(&mut out_task, &mut err_task);
+            }).await.is_err() {
+                out_task.abort();
+                err_task.abort();
+            }
             final_feedback.lock().await.clear_login();
             // Release the private image and lease before publishing a terminal state.
             if phase == HubPhase::Failed {
