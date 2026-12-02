@@ -497,6 +497,60 @@ pub async fn tool_main(args: &[String]) -> i32 {
         return 2;
     }
     let tool = &args[1];
+    if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--resolve-cli-json=")) {
+        if server_managed || !is_cli_tool(tool) { return 2; }
+        return match serde_json::from_str::<store::CliReleaseQuery>(body)
+            .map_err(io::Error::other)
+            .and_then(|query| make_store(&args[0]).resolve_cli_release(tool, &query))
+        {
+            Ok(release) => {
+                println!("{}", serde_json::json!({"release": release}));
+                0
+            }
+            Err(error) => { eprintln!("{error}"); 1 }
+        };
+    }
+    if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--prepare-cli-json=")) {
+        if server_managed || !is_cli_tool(tool) { return 2; }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Prepare {
+            #[serde(flatten)]
+            query: store::CliReleaseQuery,
+            reuse_installed: bool,
+            musl: bool,
+        }
+        let request: Prepare = match serde_json::from_str(body) {
+            Ok(request) => request,
+            Err(error) => { eprintln!("{error}"); return 2; }
+        };
+        let store = if request.musl { Store::for_arm64_musl(args[0].as_str()) }
+            else { make_store(&args[0]) };
+        let result: Result<store::CliRelease, String> = async {
+            let work = ToolWorkspace::open_wait(&store, tool).map_err(|e| e.to_string())?;
+            let mut query = request.query;
+            if request.reuse_installed {
+                if let Some(release) = store.resolve_cli_release(tool, &query).map_err(|e| e.to_string())? {
+                    println!("Reusing {tool} {}", release.version);
+                    return Ok(release);
+                }
+            }
+            let version = install_with_workspace(&store, tool, "", work, |line| {
+                println!("{line}");
+                let _ = io::stdout().flush();
+            }).await?;
+            query.version = Some(version);
+            store.resolve_cli_release(tool, &query).map_err(|e| e.to_string())?
+                .ok_or_else(|| "Downloaded CLI is incompatible with the requesting environment".to_owned())
+        }.await;
+        return match result {
+            Ok(release) => {
+                println!("AGCLIO_CLI_RELEASE {}", serde_json::json!(release));
+                0
+            }
+            Err(error) => { eprintln!("{error}"); 1 }
+        };
+    }
     if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--capture-json=")) {
         if server_managed || !is_cli_tool(tool) {
             return 2;
