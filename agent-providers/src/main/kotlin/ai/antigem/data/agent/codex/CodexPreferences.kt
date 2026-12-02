@@ -17,9 +17,6 @@ class CodexPreferences(context: Context) {
     /** Reasoning effort ("low", "medium", "high", …); blank = the model's default. */
     val effort: StateFlow<String> = _effort.asStateFlow()
 
-    private val _permissionMode = MutableStateFlow(prefs.getString(KEY_MODE, MODE_AUTO) ?: MODE_AUTO)
-    /** [MODE_READ_ONLY], [MODE_ASK], [MODE_AUTO] or [MODE_FULL]. */
-    val permissionMode: StateFlow<String> = _permissionMode.asStateFlow()
 
     fun setModel(id: String) {
         prefs.edit().putString(KEY_MODEL, id).apply()
@@ -31,16 +28,10 @@ class CodexPreferences(context: Context) {
         _effort.value = effort
     }
 
-    fun setPermissionMode(mode: String) {
-        require(mode in MODES || nativeProfileId(mode) != null) { "Unknown Codex permission mode" }
-        prefs.edit().putString(KEY_MODE, mode).apply()
-        _permissionMode.value = mode
-    }
 
     companion object {
         private const val KEY_MODEL = "model"
         private const val KEY_EFFORT = "effort"
-        private const val KEY_MODE = "permission_mode"
 
         /** Reads the project; asks before any change or command that needs more. */
         const val MODE_READ_ONLY = "read-only"
