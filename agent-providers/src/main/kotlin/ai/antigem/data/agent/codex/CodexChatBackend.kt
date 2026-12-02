@@ -644,21 +644,14 @@ class CodexChatBackend(
                 val binding = client.captureLocalBinding()
                 client.rpc("account/login/start", buildJsonObject { put("type", type) }, binding = binding)
                     .onSuccess { res ->
-                        val o = res.obj()
-                        val id = o.str("loginId")?.takeIf(String::isNotBlank)
-                        val url = o.str(if (deviceCode) "verificationUrl" else "authUrl")
-                            ?.takeIf(String::isNotBlank)
-                        val code = if (deviceCode) o.str("userCode")?.takeIf(String::isNotBlank) else null
-                        if (id == null || url == null || (deviceCode && code == null)) {
+                        val login = nativeLogin(res.obj(), binding)
+                        if (login == null) {
                             _toasts.tryEmit("无法启动登录：Codex 未返回完整的授权信息。")
                             return@onSuccess
                         }
-                        val login = CodexLogin(id, url, code, binding)
                         _login.value = login
-                        val completion = earlyLoginCompletions.remove(binding to id)
-                        if (completion != null) {
-                            completeLogin(id, completion, binding)
-                        } else expireLoginAttempt(login)
+                        val completion = earlyLoginCompletions.remove(binding to login.loginId)
+                        if (completion != null) completeLogin(login.loginId, completion, binding)
                     }
                     .onFailure { _toasts.tryEmit("无法启动登录：${it.message}") }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -672,16 +665,14 @@ class CodexChatBackend(
         }
     }
 
-    // Only the matching native login completion can confirm this attempt.
-    // Do not treat an already signed-in account as completion of a new login.
-    private fun expireLoginAttempt(login: CodexLogin) {
-        backendScope.launch(worker) {
-            delay(15 * 60_000L)
-            if (_login.value != login) return@launch
-            _login.value = null
-            _toasts.tryEmit("Codex 未返回此次登录结果，请刷新账号状态。")
-            if (controlsDefault(login.binding)) refreshAccount()
-        }
+    // Project the native start result; the CLI decides when an attempt ends.
+    private fun nativeLogin(result: JsonObject?, binding: RustCodexRuntime.Binding?): CodexLogin? {
+        val id = result.str("loginId")?.takeIf(String::isNotBlank) ?: return null
+        val browser = result.str("authUrl")?.takeIf(String::isNotBlank)
+        if (browser != null) return CodexLogin(id, browser, null, binding)
+        val url = result.str("verificationUrl")?.takeIf(String::isNotBlank) ?: return null
+        val code = result.str("userCode")?.takeIf(String::isNotBlank) ?: return null
+        return CodexLogin(id, url, code, binding)
     }
 
     fun cancelLogin() {
@@ -3266,6 +3257,16 @@ class CodexChatBackend(
                     "attached" -> {
                         st.o("login_completion")?.let { completion ->
                             completion.str("loginId")?.let { completeLogin(it, completion, binding) }
+                        }
+                        // A reconnect restores an in-progress native attempt instead
+                        // of requiring a second login. Older remote bridges omit this field.
+                        if (st?.containsKey("login_start") == true) {
+                            val native = nativeLogin(st.o("login_start"), binding)
+                            if (native != null && controlsDefault(binding) && _login.value == null) {
+                                _login.value = native
+                            } else if (native == null && _login.value?.binding === binding && !startingLogin) {
+                                _login.value = null
+                            }
                         }
                         val generation = st.long("generation")
                         val changed = stream.generation != null && generation != null && stream.generation != generation
