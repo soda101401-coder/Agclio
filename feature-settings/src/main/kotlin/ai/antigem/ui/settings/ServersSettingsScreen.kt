@@ -636,11 +636,12 @@ internal fun ServersSubScreen(
         }
         DsSectionHeader("当前环境")
         val pages = buildList {
-            if (!remote) add(RuntimePage.LINUX)
+            // Local environment management remains available even with a remote runtime selected.
+            add(RuntimePage.LINUX)
             if (!remote && phoneChroot) add(RuntimePage.UBUNTU)
             add(RuntimePage.CONNECTION)
             if (!remote) add(RuntimePage.HOST_TASKS)
-            add(RuntimePage.PATHS)
+            if (remote || phoneLinux == null) add(RuntimePage.PATHS)
             if (remote) add(RuntimePage.SSH)
             if (remote && !tunnel) add(RuntimePage.PROXY)
             if (remote) add(RuntimePage.FORWARDS)
@@ -693,7 +694,8 @@ internal fun ServersSubScreen(
         }
         if (hasUnsavedChanges || applying) {
         DsButton(
-            text = "应用并重启",
+            text = stringResource(if (!remote && !AuthPreferences.currentRemoteMode && runtime != activeRuntime)
+                R.string.linux_apply_default_runtime else R.string.linux_save_runtime_settings),
             enabled = !applying, loading = applying,
             leadingIcon = DsRoundedIcons.Save,
             modifier = Modifier.fillMaxWidth(),
@@ -775,11 +777,16 @@ internal fun ServersSubScreen(
                         authPrefs.saveRemoteListenSync(listenBridge, listenHub, listenBind)
                         authPrefs.saveEdgeHeaderSync(edgeName, edgeValue)
                     } else {
-                        authPrefs.saveAgyBinaryPath(agyBinPath.trim().ifBlank { authPrefs.getDefaultAgyBinaryPath() })
-                        authPrefs.saveClaudeBinaryPath(claudeBinPath.trim().ifBlank { authPrefs.getDefaultClaudeBinaryPath() })
-                        authPrefs.saveOpenCodeBinaryPath(openCodeBinPath.trim().ifBlank { authPrefs.getDefaultOpenCodeBinaryPath() })
-                        authPrefs.saveCodexBinaryPath(codexBinPath.trim().ifBlank { authPrefs.getDefaultCodexBinaryPath() })
-                        authPrefs.saveChrootBinariesSync(authPrefs.getChrootBridgeBinSync(), chrootAgyBin, chrootClaudeBin, chrootOpenCodeBin, chrootCodexBin)
+                        // A Linux guest resolves its own CLI. Do not write hidden paths
+                        // belonging to other environments when applying its selection.
+                        if (phoneLinux == null && !phoneChroot) {
+                            authPrefs.saveAgyBinaryPath(agyBinPath.trim().ifBlank { authPrefs.getDefaultAgyBinaryPath() })
+                            authPrefs.saveClaudeBinaryPath(claudeBinPath.trim().ifBlank { authPrefs.getDefaultClaudeBinaryPath() })
+                            authPrefs.saveOpenCodeBinaryPath(openCodeBinPath.trim().ifBlank { authPrefs.getDefaultOpenCodeBinaryPath() })
+                            authPrefs.saveCodexBinaryPath(codexBinPath.trim().ifBlank { authPrefs.getDefaultCodexBinaryPath() })
+                        } else if (phoneChroot) {
+                            authPrefs.saveChrootBinariesSync(authPrefs.getChrootBridgeBinSync(), chrootAgyBin, chrootClaudeBin, chrootOpenCodeBin, chrootCodexBin)
+                        }
                     }
                     }
                     when {
@@ -1320,7 +1327,8 @@ internal fun ServersSubScreen(
             FeatureGuideSection(stringResource(R.string.linux_guide_get_started),
                 stringResource(R.string.linux_guide_install),
                 stringResource(R.string.linux_guide_select),
-                stringResource(R.string.linux_guide_components))
+                stringResource(R.string.linux_guide_components),
+                stringResource(R.string.linux_guide_guest_cli))
             FeatureGuideSection(stringResource(R.string.linux_settings_host_tasks),
                 stringResource(R.string.runtime_host_boundary),
                 stringResource(R.string.linux_guide_services))

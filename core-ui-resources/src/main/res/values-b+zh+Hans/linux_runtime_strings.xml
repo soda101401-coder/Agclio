@@ -112,4 +112,7 @@
     <string name="linux_guide_dns_modes">DNS 配置</string>
     <string name="linux_guide_host_connected">Rust 已连接</string>
     <string name="linux_guide_host_disconnected">Rust 未连接</string>
+    <string name="linux_apply_default_runtime">应用默认运行环境</string>
+    <string name="linux_save_runtime_settings">保存运行环境配置</string>
+    <string name="linux_guide_guest_cli">独立 Linux 从所选发行版解析 CLI，不使用 Termux 或 Ubuntu chroot 的手动路径设置。</string>
 </resources>

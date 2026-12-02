@@ -112,4 +112,7 @@
     <string name="linux_guide_dns_modes">DNS configuration</string>
     <string name="linux_guide_host_connected">Rust connected</string>
     <string name="linux_guide_host_disconnected">Rust disconnected</string>
+    <string name="linux_apply_default_runtime">Apply default runtime</string>
+    <string name="linux_save_runtime_settings">Save runtime settings</string>
+    <string name="linux_guide_guest_cli">Independent Linux resolves CLIs in the selected distribution rather than using manual Termux or Ubuntu chroot paths.</string>
 </resources>
