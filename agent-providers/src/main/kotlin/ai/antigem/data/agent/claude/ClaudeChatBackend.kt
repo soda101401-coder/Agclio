@@ -1248,6 +1248,12 @@ class ClaudeChatBackend(
             "context" -> ClaudeAppCommand.Context
             "mcp" -> if (arg.isBlank()) ClaudeAppCommand.Mcp else null
             "config" -> if (arg.isBlank()) ClaudeAppCommand.Settings else null
+            "permissions", "allowed-tools" -> if (arg.isBlank()) ClaudeAppCommand.Permissions else null
+            "plugin" -> if (arg.isBlank()) ClaudeAppCommand.Plugins else null
+            "skills" -> if (arg.isBlank()) ClaudeAppCommand.Skills else null
+            "memory" -> if (arg.isBlank()) ClaudeAppCommand.Memory else null
+            "login" -> if (arg.isBlank()) ClaudeAppCommand.Account else null
+
             "clear", "new" -> ClaudeAppCommand.NewChat
             "model" -> if (arg.isBlank()) ClaudeAppCommand.ModelPicker else {
                 selectModel(arg)
@@ -1889,6 +1895,12 @@ class ClaudeChatBackend(
             "effort" to "设置推理强度",
             "mcp" to "MCP 服务",
             "config" to "Claude Code 设置",
+            "permissions" to "原生权限规则",
+            "allowed-tools" to "原生权限规则",
+            "plugin" to "插件管理",
+            "skills" to "技能管理",
+            "memory" to "原生记忆与指令",
+            "login" to "账户登录",
             "clear" to "新建聊天"
         )
 
