@@ -507,7 +507,7 @@ object SharedTools {
                     mounts.all { it.guest.startsWith("/opt/agclio/cli/") } &&
                     if (policy == LinuxExecPolicy.KERNEL_EXEC) mounts.isEmpty() else privateCliPaths.isEmpty()
                 policy == LinuxExecPolicy.KERNEL_EXEC -> mounts.isEmpty() && sdk == null
-                else -> privateCliPaths.isEmpty() && privateTools.isEmpty()
+                else -> privateCliPaths.isEmpty()
             }
         fun requireComponents(requirements: LinuxExecutorRequirements) {
             require(!requirements.sharedSdk || sdk != null) { "Required shared SDK is unavailable" }
@@ -583,14 +583,12 @@ object SharedTools {
     internal fun missingRequirements(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
         requirements: LinuxExecutorRequirements): String? {
         val nativeTools = NativeToolPackages.verifiedGuestTools(LinuxEnvironmentManager.rootfs(context, distro), distro)
-        val mapped = requirements.copy(sharedTools = requirements.sharedTools - nativeTools.keys)
-        componentMappingFailure(distro.libc, policy, mapped)?.let { return it }
-        if (mapped.sharedTools.isEmpty() && !requirements.sharedSdk) return null
+        val installed = nativeTools.keys + localPortableTools(LinuxEnvironmentManager.rootfs(context, distro)).keys
+        val missing = requirements.sharedTools - installed
+        if (missing.isNotEmpty()) return "Install tools into the target environment first: " + missing.joinToString { it.id }
+        if (!requirements.sharedSdk) return null
+        componentMappingFailure(distro.libc, policy, requirements.copy(sharedTools = emptySet()))?.let { return it }
         val store = root(context)
-        val missing = mapped.sharedTools.filter { tool ->
-            tool.sdkData || activeRelease(store, tool)?.let { compatibleTool(it, tool, distro.libc) } != true
-        }
-        if (missing.isNotEmpty()) return "Missing or incompatible shared components: " + missing.joinToString { it.id }
         if (requirements.sharedSdk) {
             val active = SharedTool.entries.mapNotNull { tool ->
                 activeRelease(store, tool)?.takeIf { tool.sdkData || compatibleTool(it, tool, distro.libc) }?.let { tool to it }
@@ -601,27 +599,70 @@ object SharedTools {
         return null
     }
 
-    internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding =
-        LinuxPreparationGate.withLock(context, distro) {
-        val nativeTools = NativeToolPackages.verifiedGuestTools(LinuxEnvironmentManager.rootfs(context, distro), distro)
-        if (policy == LinuxExecPolicy.KERNEL_EXEC &&
-            LinuxEnvironmentManager.installed(context, distro)) {
-            val store = root(context)
-            // CLIs are imported directly into the environment's own rootfs
-            // (/root/.local/bin), never runtime-projected during Agent launch.
-            val projected = if (distro.libc == RuntimeLibc.GLIBC) {
-                (kernelProjectionTools - nativeTools.keys).mapNotNull { tool ->
-                    val release = activeRelease(store, tool)?.takeIf { compatibleTool(it, tool, distro.libc) }
-                        ?: return@mapNotNull null
-                    runCatching {
-                        tool to ManagedCliProjection.prepareRelease(context, distro,
-                            Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}"), tool.id, tool.entryPath)
-                    }.onFailure { android.util.Log.w("SharedTools", "Private tool projection failed: ${tool.id}", it) }.getOrNull()
-                }.toMap()
-            } else emptyMap()
-            return@withLock Binding(emptyList(), privateCliPaths = emptyList(), privateTools = projected, nativeTools = nativeTools)
+    // Portable releases are copied only by an explicit install action. Each
+    // guest owns its selected release; changing the repository does not change PATH.
+    fun canImportPortableTool(context: Context, tool: SharedTool): Boolean {
+        val runtime = RuntimeEnvironments.current(context)
+        return !tool.sdkData && tool != SharedTool.ANDROID_BUILD_TOOLS &&
+            runtime is RuntimeEnvironment.IndependentLinux && runtime.isInstalled &&
+            runtime.distro.libc == RuntimeLibc.GLIBC && version(context, tool) != null
+    }
+
+    fun importPortableTool(context: Context, tool: SharedTool) {
+        val app = context.applicationContext
+        val runtime = RuntimeEnvironments.current(app) as? RuntimeEnvironment.IndependentLinux ?: return
+        if (tool.sdkData || tool == SharedTool.ANDROID_BUILD_TOOLS || runtime.distro.libc != RuntimeLibc.GLIBC) return
+        startJob(tool, exclusiveGroup = "native-packages:${runtime.id}") {
+            LinuxEnvironmentLease.use(app, runtime.distro).use {
+                LinuxPreparationGate.withLock(app, runtime.distro) {
+                    val release = activeRelease(root(app), tool) ?: error("软件仓库没有可导入的发行包")
+                    check(compatibleTool(release, tool, runtime.distro.libc)) { "发行包与目标环境不兼容" }
+                    val guest = ManagedCliProjection.prepareRelease(app, runtime.distro,
+                        Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}"), tool.id, tool.entryPath)
+                    val guestRoot = LinuxEnvironmentManager.rootfs(app, runtime.distro).canonicalFile
+                    val dir = File(guestRoot, guest.removePrefix("/")).parentFile!!
+                    check(dir.canonicalFile == dir.absoluteFile && dir.toPath().startsWith(guestRoot.toPath()))
+                    val marker = Files.createTempFile(dir.toPath(), ".selected-", ".tmp")
+                    try {
+                        Files.write(marker, release.name.toByteArray(Charsets.UTF_8))
+                        Files.move(marker, File(dir, "selected").toPath(),
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    } finally {
+                        Files.deleteIfExists(marker)
+                    }
+                    update(tool, SharedToolState(message = "${runtime.distro.title}: 已导入 ${release.name}"))
+                }
+            }
         }
-        binding(root(context), distro, policy, nativeTools)
+    }
+
+    internal fun localPortableTools(root: File): Map<SharedTool, String> =
+        SharedTool.entries.filterNot { it.sdkData || it == SharedTool.ANDROID_BUILD_TOOLS }.mapNotNull { tool ->
+            val path = runCatching {
+                val base = root.canonicalFile
+                val dir = File(base, "opt/agclio/kernel-tools/${tool.id}")
+                val marker = File(dir, "selected")
+                if (dir.canonicalFile != dir.absoluteFile ||
+                    !Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) || marker.length() !in 1L..128L)
+                    return@runCatching null
+                val version = marker.readText().trim().takeIf(segment::matches) ?: return@runCatching null
+                val release = File(dir, version)
+                if (release.canonicalFile != release.absoluteFile || !File(release, tool.entryPath).canExecute())
+                    return@runCatching null
+                "/opt/agclio/kernel-tools/${tool.id}/$version"
+            }.getOrNull() ?: return@mapNotNull null
+            tool to path
+        }.toMap()
+
+    internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
+        val guestRoot = LinuxEnvironmentManager.rootfs(context, distro)
+        val nativeTools = NativeToolPackages.verifiedGuestTools(guestRoot, distro)
+        val localTools = localPortableTools(guestRoot)
+        // SDK remains a separate read-only build-tool view until it has its own
+        // explicit installation flow. Ordinary tools never mount the store.
+        val sdk = if (policy == LinuxExecPolicy.DEFAULT && distro.libc == RuntimeLibc.GLIBC)
+            runCatching { SharedAndroidSdk.layout(root(context)) }.getOrNull() else null
+        return Binding(emptyList(), sdk = sdk, privateTools = localTools, nativeTools = nativeTools)
     }
 
     // =========================================================================
