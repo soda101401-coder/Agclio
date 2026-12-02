@@ -538,26 +538,15 @@ object SharedTools {
         }?.guest.orEmpty()
     }
 
-    /**
-     * The APP owns every release. A guest sees only its selected version via a bind,
-     * not the component repository, active index or unrelated app files.
-     * Do not inject glibc into musl or silently substitute writable PRoot mounts.
-     */
+    /** Local installations are the only ordinary tool paths exposed to the guest.
+     * The Android SDK is the existing read-only build-tool exception. */
     internal fun binding(root: File, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
-        nativeTools: Map<SharedTool, String> = emptyMap()): Binding {
-        if (policy != LinuxExecPolicy.DEFAULT) return Binding(emptyList(), nativeTools = nativeTools)
-        // Agent CLIs are explicitly imported into this environment. Mounting store
-        // releases into PATH here would shadow the terminal's selected generation.
+        nativeTools: Map<SharedTool, String> = emptyMap(), guestRoot: File? = null): Binding {
         if (distro.libc != RuntimeLibc.GLIBC) return Binding(emptyList(), nativeTools = nativeTools)
-        // Resolve each selected release once for both ordinary tools and the SDK view.
-        val active = SharedTool.entries.mapNotNull { tool ->
-            activeRelease(root, tool)?.takeIf { tool.sdkData || compatibleTool(it, tool, distro.libc) }?.let { tool to it }
-        }.toMap()
-        val mounts = active.filterKeys { !it.sdkData && it !in nativeTools }.map { (tool, release) ->
-            require(':' !in release.path && '\n' !in release.path)
-            Mount(release.absolutePath, "/opt/agclio/tools/${tool.id}")
-        }
-        return Binding(mounts, SharedAndroidSdk.layout(root, active), nativeTools = nativeTools)
+        val localTools = guestRoot?.let(::localPortableTools).orEmpty()
+        val sdk = if (policy == LinuxExecPolicy.DEFAULT)
+            runCatching { SharedAndroidSdk.layout(root) }.getOrNull() else null
+        return Binding(emptyList(), sdk = sdk, privateTools = localTools, nativeTools = nativeTools)
     }
 
     private fun compatibleTool(release: File, tool: SharedTool, libc: RuntimeLibc): Boolean = runCatching {
@@ -656,13 +645,7 @@ object SharedTools {
 
     internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
         val guestRoot = LinuxEnvironmentManager.rootfs(context, distro)
-        val nativeTools = NativeToolPackages.verifiedGuestTools(guestRoot, distro)
-        val localTools = localPortableTools(guestRoot)
-        // SDK remains a separate read-only build-tool view until it has its own
-        // explicit installation flow. Ordinary tools never mount the store.
-        val sdk = if (policy == LinuxExecPolicy.DEFAULT && distro.libc == RuntimeLibc.GLIBC)
-            runCatching { SharedAndroidSdk.layout(root(context)) }.getOrNull() else null
-        return Binding(emptyList(), sdk = sdk, privateTools = localTools, nativeTools = nativeTools)
+        return binding(root(context), distro, policy, NativeToolPackages.verifiedGuestTools(guestRoot, distro), guestRoot)
     }
 
     // =========================================================================
