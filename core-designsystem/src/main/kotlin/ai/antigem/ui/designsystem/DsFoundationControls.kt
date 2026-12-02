@@ -95,6 +95,27 @@ fun DsModalDialog(
     }
 }
 
+/** Reader/editor modal: shared window motion and sheet geometry, with caller-owned size and border treatment. */
+@Composable
+fun DsModalDialog(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier,
+    properties: DialogProperties = DialogProperties(),
+    border: BorderStroke? = null,
+    content: @Composable () -> Unit
+) {
+    DsModalDialog(onDismissRequest = onDismissRequest, properties = properties) {
+        Surface(
+            modifier = modifier,
+            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
+            color = dsGroupedCardColor(),
+            tonalElevation = AntiGemDesign.elevation.flat,
+            border = border,
+            content = content
+        )
+    }
+}
+
 /** Shared dialog shell for progress, custom forms and multi-action content.
  * Window policy remains with the caller (e.g. non-dismissible installation).
  */

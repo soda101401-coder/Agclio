@@ -5,7 +5,6 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -85,57 +84,54 @@ fun FullPromptDialog(prompt: String, attachmentCount: Int = 0, onDismiss: () -> 
         if (prompt.contains("<attached-files>")) append(" · file list")
     }
 
-    DsModalDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = dsGroupedCardColor(),
-            tonalElevation = AntiGemDesign.elevation.flat,
-            modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 720.dp).fillMaxHeight(0.88f)
-        ) {
-            Column(Modifier.padding(AntiGemDesign.spacing.lg)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.full_prompt_dialog_full_prompt), style = MaterialTheme.typography.titleLarge)
-                        Text(stats, style = AntiGemDesign.typography.rowSubtitle, color = muted)
-                    }
-                    DsIconButton(
-                        icon = DsIconKind.Close.vector,
-                        label = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss
-                    )
+    DsModalDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.95f).widthIn(max = 720.dp).fillMaxHeight(0.88f)
+    ) {
+        Column(Modifier.padding(AntiGemDesign.spacing.lg)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.full_prompt_dialog_full_prompt), style = MaterialTheme.typography.titleLarge)
+                    Text(stats, style = AntiGemDesign.typography.rowSubtitle, color = muted)
                 }
-                Text(
-                    "发送给智能体的完整内容，包括聊天中隐藏的部分。" +
-                        if (attachmentCount > 0) " 同时发送了 $attachmentCount 个附件（未显示）。" else "",
-                    style = AntiGemDesign.typography.rowSubtitle, color = muted,
-                    modifier = Modifier.padding(top = AntiGemDesign.spacing.xs)
-                )
-                Spacer(Modifier.height(AntiGemDesign.spacing.sm))
-                Surface(
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth().weight(1f)
-                ) {
-                    SelectionContainer {
-                        Text(
-                            styled,
-                            style = AntiGemDesign.typography.codeBlock,
-                            modifier = Modifier.verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.md)
-                        )
-                    }
-                }
-                DsActionPair(
-                    modifier = Modifier.padding(top = AntiGemDesign.spacing.sm),
-                    secondaryLabel = stringResource(R.string.accounts_ui_close),
-                    primaryLabel = stringResource(R.string.full_prompt_dialog_copy_all),
-                    onSecondary = onDismiss,
-                    onPrimary = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Full prompt", prompt))
-                        AppToastHelper.showToast("完整提示已复制", ChatToastType.SUCCESS)
-                    }
+                DsIconButton(
+                    icon = DsIconKind.Close.vector,
+                    label = stringResource(R.string.accounts_ui_close),
+                    onClick = onDismiss
                 )
             }
+            Text(
+                "发送给智能体的完整内容，包括聊天中隐藏的部分。" +
+                    if (attachmentCount > 0) " 同时发送了 $attachmentCount 个附件（未显示）。" else "",
+                style = AntiGemDesign.typography.rowSubtitle, color = muted,
+                modifier = Modifier.padding(top = AntiGemDesign.spacing.xs)
+            )
+            Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+            Surface(
+                shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth().weight(1f)
+            ) {
+                SelectionContainer {
+                    Text(
+                        styled,
+                        style = AntiGemDesign.typography.codeBlock,
+                        modifier = Modifier.verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.md)
+                    )
+                }
+            }
+            DsActionPair(
+                modifier = Modifier.padding(top = AntiGemDesign.spacing.sm),
+                secondaryLabel = stringResource(R.string.accounts_ui_close),
+                primaryLabel = stringResource(R.string.full_prompt_dialog_copy_all),
+                onSecondary = onDismiss,
+                onPrimary = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Full prompt", prompt))
+                    AppToastHelper.showToast("完整提示已复制", ChatToastType.SUCCESS)
+                }
+            )
         }
     }
 }

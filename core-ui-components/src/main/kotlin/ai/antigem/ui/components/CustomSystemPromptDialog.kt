@@ -13,7 +13,6 @@ import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -155,140 +154,137 @@ Available slash commands: /goal, /schedule, /browser, /plan, /grill-me, /teamwor
         """.trimIndent()
     }
 
-    DsModalDialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = dsGroupedCardColor(),
-            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    DsModalDialog(
+        onDismissRequest = onDismiss,
+        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth(0.95f)
+            .fillMaxHeight(0.82f)
+            .padding(AntiGemDesign.spacing.sm)
+    ) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.82f)
-                .padding(AntiGemDesign.spacing.sm)
+                .fillMaxSize()
+                .padding(AntiGemDesign.spacing.lg)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(AntiGemDesign.spacing.lg)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Agent,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(DsRoundedIcons.popoverSize)
-                        )
-                        Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
-                        Text(
-                            text = stringResource(R.string.chat_telemetry_dialog_chat_system_prompt),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    if (selectedTab == 0) {
-                        DsIconButton(
-                            icon = DsIconKind.Copy.vector,
-                            label = stringResource(R.string.custom_system_prompt_dialog_copy_prompt),
-                            onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val clip = ClipData.newPlainText("Antigravity System Prompt", defaultSystemPrompt)
-                                clipboard.setPrimaryClip(clip)
-                                AppToastHelper.showToast("系统提示已复制到剪贴板", ChatToastType.SUCCESS)
-                            },
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = DsRoundedIcons.Agent,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                    )
+                    Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
+                    Text(
+                        text = stringResource(R.string.chat_telemetry_dialog_chat_system_prompt),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
-
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
-
-                DsSlidingSelector(
-                    options = listOf(
-                        DsSegmentOption(0, stringResource(R.string.custom_system_prompt_dialog_active_prompt)),
-                        DsSegmentOption(1, stringResource(R.string.custom_system_prompt_dialog_custom_override))
-                    ),
-                    selected = selectedTab,
-                    onSelect = { selectedTab = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    equalWidth = true
-                )
-
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
 
                 if (selectedTab == 0) {
-                    // Full compiled Antigravity System Prompt
-                    Surface(
-                        shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                        color = dsGroupedCanvasColor(),
-                        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    ) {
-                        SelectionContainer {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(AntiGemDesign.spacing.md)
-                                    .verticalScroll(rememberScrollState())
-                            ) {
-                                Text(
-                                    text = defaultSystemPrompt,
-                                    style = AntiGemDesign.typography.codeBlock,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    // Custom override prompt
-                    DsTextField(
-                        value = promptText,
-                        onValueChange = { promptText = it },
-                        placeholder = stringResource(R.string.custom_system_prompt_dialog_e_g_you_are_an_expert_android),
-                        singleLine = false,
-                        minLines = 8,
-                        maxLines = 20,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
+                    DsIconButton(
+                        icon = DsIconKind.Copy.vector,
+                        label = stringResource(R.string.custom_system_prompt_dialog_copy_prompt),
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            val clip = ClipData.newPlainText("Antigravity System Prompt", defaultSystemPrompt)
+                            clipboard.setPrimaryClip(clip)
+                            AppToastHelper.showToast("系统提示已复制到剪贴板", ChatToastType.SUCCESS)
+                        },
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
 
-                if (selectedTab == 1) {
-                    if (promptText.isNotBlank()) {
-                        DsButton(
-                            text = stringResource(R.string.claude_providers_page_reset),
-                            onClick = { promptText = "" },
-                            kind = DsButtonKind.TEXT,
-                            leadingIcon = DsRoundedIcons.Refresh,
-                            contentColor = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    DsActionPair(
-                        secondaryLabel = stringResource(R.string.accounts_ui_close),
-                        primaryLabel = stringResource(R.string.custom_system_prompt_dialog_save_prompt),
-                        onSecondary = onDismiss,
-                        onPrimary = {
-                            onSavePrompt(promptText.ifBlank { null })
-                            onDismiss()
+            DsSlidingSelector(
+                options = listOf(
+                    DsSegmentOption(0, stringResource(R.string.custom_system_prompt_dialog_active_prompt)),
+                    DsSegmentOption(1, stringResource(R.string.custom_system_prompt_dialog_custom_override))
+                ),
+                selected = selectedTab,
+                onSelect = { selectedTab = it },
+                modifier = Modifier.fillMaxWidth(),
+                equalWidth = true
+            )
+
+            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
+
+            if (selectedTab == 0) {
+                // Full compiled Antigravity System Prompt
+                Surface(
+                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                    color = dsGroupedCanvasColor(),
+                    border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    SelectionContainer {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(AntiGemDesign.spacing.md)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                text = defaultSystemPrompt,
+                                style = AntiGemDesign.typography.codeBlock,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
-                    )
-                } else {
+                    }
+                }
+            } else {
+                // Custom override prompt
+                DsTextField(
+                    value = promptText,
+                    onValueChange = { promptText = it },
+                    placeholder = stringResource(R.string.custom_system_prompt_dialog_e_g_you_are_an_expert_android),
+                    singleLine = false,
+                    minLines = 8,
+                    maxLines = 20,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+
+            if (selectedTab == 1) {
+                if (promptText.isNotBlank()) {
                     DsButton(
-                        text = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss,
+                        text = stringResource(R.string.claude_providers_page_reset),
+                        onClick = { promptText = "" },
+                        kind = DsButtonKind.TEXT,
+                        leadingIcon = DsRoundedIcons.Refresh,
+                        contentColor = MaterialTheme.colorScheme.error,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+                DsActionPair(
+                    secondaryLabel = stringResource(R.string.accounts_ui_close),
+                    primaryLabel = stringResource(R.string.custom_system_prompt_dialog_save_prompt),
+                    onSecondary = onDismiss,
+                    onPrimary = {
+                        onSavePrompt(promptText.ifBlank { null })
+                        onDismiss()
+                    }
+                )
+            } else {
+                DsButton(
+                    text = stringResource(R.string.accounts_ui_close),
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

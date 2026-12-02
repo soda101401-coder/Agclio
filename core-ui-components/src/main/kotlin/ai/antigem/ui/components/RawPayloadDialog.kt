@@ -5,7 +5,6 @@ import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsRoundedIcons
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.DsPresetChip
 import androidx.compose.ui.res.stringResource
 import android.content.ClipData
@@ -55,108 +54,105 @@ fun RawPayloadDialog(
     val verticalScroll = rememberScrollState()
     val horizontalScroll = rememberScrollState()
 
-    DsModalDialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = dsGroupedCardColor(),
-            border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
+    DsModalDialog(
+        onDismissRequest = onDismiss,
+        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth(0.98f)
+            .fillMaxHeight(0.86f)
+            .padding(AntiGemDesign.spacing.sm)
+    ) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth(0.98f)
-                .fillMaxHeight(0.86f)
-                .padding(AntiGemDesign.spacing.sm)
+                .fillMaxSize()
+                .padding(AntiGemDesign.spacing.lg)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(AntiGemDesign.spacing.lg)
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Header
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = DsRoundedIcons.Code,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(DsRoundedIcons.popoverSize)
-                        )
-                        Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
-                        Text(
-                            text = stringResource(R.string.raw_payload_dialog_raw_request_payload),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    // Wrap Lines Toggle Button
-                    DsPresetChip(
-                        label = if (wrapLines) stringResource(R.string.raw_payload_dialog_wrap_on) else stringResource(R.string.raw_payload_dialog_wrap_off),
-                        selected = wrapLines,
-                        onClick = { wrapLines = !wrapLines },
-                        leadingIcon = DsRoundedIcons.WrapText
+                    Icon(
+                        imageVector = DsRoundedIcons.Code,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                    )
+                    Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
+                    Text(
+                        text = stringResource(R.string.raw_payload_dialog_raw_request_payload),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
 
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
-                Text(
-                    text = stringResource(R.string.raw_payload_dialog_formatted_json_payload),
-                    style = AntiGemDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
-
-                // JSON Content Box
-                Surface(
-                    shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                    color = AppColors.codeBg,
-                    border = BorderStroke(AntiGemDesign.borders.hairline, AppColors.codeText.copy(alpha = AntiGemDesign.alpha.hairlineBorder)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    val boxModifier = if (wrapLines) {
-                        Modifier
-                            .fillMaxSize()
-                            .padding(AntiGemDesign.spacing.md)
-                            .verticalScroll(verticalScroll)
-                    } else {
-                        Modifier
-                            .fillMaxSize()
-                            .padding(AntiGemDesign.spacing.md)
-                            .verticalScroll(verticalScroll)
-                            .horizontalScroll(horizontalScroll)
-                    }
-
-                    Box(modifier = boxModifier) {
-                        Text(
-                            text = prettyJson,
-                            style = AntiGemDesign.typography.codeBlock,
-                            color = AppColors.codeText,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
-
-                DsActionPair(
-                    secondaryLabel = stringResource(R.string.accounts_ui_close),
-                    primaryLabel = stringResource(R.string.raw_payload_dialog_copy_json),
-                    onSecondary = onDismiss,
-                    onPrimary = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Raw Payload JSON", prettyJson))
-                        AppToastHelper.showToast("格式化 JSON 已复制到剪贴板", ChatToastType.SUCCESS)
-                    }
+                // Wrap Lines Toggle Button
+                DsPresetChip(
+                    label = if (wrapLines) stringResource(R.string.raw_payload_dialog_wrap_on) else stringResource(R.string.raw_payload_dialog_wrap_off),
+                    selected = wrapLines,
+                    onClick = { wrapLines = !wrapLines },
+                    leadingIcon = DsRoundedIcons.WrapText
                 )
             }
+
+            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
+            Text(
+                text = stringResource(R.string.raw_payload_dialog_formatted_json_payload),
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
+
+            // JSON Content Box
+            Surface(
+                shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                color = AppColors.codeBg,
+                border = BorderStroke(AntiGemDesign.borders.hairline, AppColors.codeText.copy(alpha = AntiGemDesign.alpha.hairlineBorder)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                val boxModifier = if (wrapLines) {
+                    Modifier
+                        .fillMaxSize()
+                        .padding(AntiGemDesign.spacing.md)
+                        .verticalScroll(verticalScroll)
+                } else {
+                    Modifier
+                        .fillMaxSize()
+                        .padding(AntiGemDesign.spacing.md)
+                        .verticalScroll(verticalScroll)
+                        .horizontalScroll(horizontalScroll)
+                }
+
+                Box(modifier = boxModifier) {
+                    Text(
+                        text = prettyJson,
+                        style = AntiGemDesign.typography.codeBlock,
+                        color = AppColors.codeText,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_close),
+                primaryLabel = stringResource(R.string.raw_payload_dialog_copy_json),
+                onSecondary = onDismiss,
+                onPrimary = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Raw Payload JSON", prettyJson))
+                    AppToastHelper.showToast("格式化 JSON 已复制到剪贴板", ChatToastType.SUCCESS)
+                }
+            )
         }
     }
 }
