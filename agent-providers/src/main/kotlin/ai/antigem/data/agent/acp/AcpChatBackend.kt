@@ -14,7 +14,6 @@ import ai.antigem.data.local.RuntimeLaunchRequest
 import ai.antigem.data.local.RuntimeExecutionOwner
 import ai.antigem.data.local.RuntimeExecutionRole
 import ai.antigem.data.local.RuntimeExecutionAgent
-import ai.antigem.data.local.LinuxExecPolicy
 import ai.antigem.data.local.RuntimeStdioProcess
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
@@ -506,7 +505,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             "AGY 账号仅使用官方内置 ACP Provider。"
         }
         val independent = RuntimeEnvironments.independentDistro(runtime) != null
-        val providerRuntime = cliRuntime(runtime, provider, selection)
+        val providerRuntime = cliRuntime(runtime, selection)
         val selected = providerRuntime
         val directory = resolveDirectory(selection, selected)
         if (provider.id == "agy" && !selected.supportsStdio) {
@@ -546,14 +545,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             owner = RuntimeExecutionOwner(role, agent, conversationId)))
     }
 
-    private fun cliRuntime(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String): RuntimeEnvironment {
-        val distro = RuntimeEnvironments.independentDistro(runtime) ?: return runtime
+    private fun cliRuntime(runtime: RuntimeEnvironment, selection: String): RuntimeEnvironment {
+        if (RuntimeEnvironments.independentDistro(runtime) == null) return runtime
         val translated = RuntimeEnvironments.projectPathForRuntime(app, runtime, selection)
-        val workspace = if (translated != selection) null else hostWorkspace(selection)
-        if (provider.id != "opencode" && workspace == null) return runtime
-        // Keep serve/TUI/ACP on the same strict PRoot policy for native self-exec.
-        if (provider.id == "opencode") return RuntimeEnvironments.openCodeExecution(app, runtime, workspace)
-        return RuntimeEnvironments.independentLinux(app, distro, LinuxExecPolicy.DEFAULT, workspace)
+        return RuntimeEnvironments.withWorkspace(runtime, if (translated != selection) null else hostWorkspace(selection))
     }
 
     private fun hostWorkspace(selection: String): File? = File(selection).takeIf {
@@ -569,7 +564,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val known = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it) }
         val found = (known + registry.orEmpty()).mapNotNull { provider ->
             currentCoroutineContext().ensureActive()
-            val selected = cliRuntime(runtime, provider, provider.directory)
+            val selected = cliRuntime(runtime, provider.directory)
             if (!selected.supportsStdio) return@mapNotNull null
             val directory = runCatching { resolveDirectory(provider.directory, selected) }
                 .getOrNull() ?: return@mapNotNull null
