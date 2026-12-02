@@ -706,6 +706,11 @@ class AgyChatBackend(
 
     private fun conversationQueueOrigin(id: String): QueueOrigin = queueOrigin(nativeRuntimeId(id))
 
+    fun canConfigureConversationSecurity(conversation: Conversation?): Boolean =
+        securityManager.settingsMatchConversation(conversation, unstarted = conversation?.id in unstartedCascadeIds) &&
+            (conversation == null || (conversation.workspaceUri.isNullOrBlank() && conversation.cloudProjectId == null) ||
+                securityManager.projectFor(conversation) != null)
+
     private data class AccountPresentation(
         val models: List<AiModel>,
         val summary: ai.antigem.domain.model.QuotaSummaryResponse?,
