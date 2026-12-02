@@ -816,7 +816,8 @@ object LinuxEnvironmentManager {
         return try {
             LinuxPreparationGate.withLock(context, distro) {
             val mappedRequirements = if (requirements.sharedTools.isEmpty()) requirements else
-                requirements.copy(sharedTools = requirements.sharedTools - NativeToolPackages.verifiedGuestTools(root, distro).keys)
+                requirements.copy(sharedTools = requirements.sharedTools -
+                    (NativeToolPackages.verifiedGuestTools(root, distro).keys + SharedTools.localPortableTools(root).keys))
             LinuxExecutorSelector.select(availability, preference, mappedRequirements) { executor ->
             var hostReady: Boolean? = null
             try {
