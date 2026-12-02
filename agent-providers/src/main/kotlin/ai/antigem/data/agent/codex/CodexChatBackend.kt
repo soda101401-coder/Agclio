@@ -347,14 +347,25 @@ class CodexChatBackend(
             kotlinx.coroutines.coroutineScope {
                 val jobs = mutableMapOf<RustCodexRuntime.Binding?, Job>()
                 val auth = AuthPreferences.getInstance(application)
+                var remoteScope: String? = null
                 combine(RustCodexRuntime.bindingRevision,
                     ai.antigem.data.local.LocalServerManager.rustHostStatus,
-                    auth.observeRemoteMode(), auth.agyBridgeHttpUrl) { _, _, _, _ -> Unit }.collect {
+                    auth.observeRemoteMode(), auth.agyBridgeHttpUrl,
+                    ai.antigem.data.local.RuntimeEnvironments.observeCurrent(application)) { _, _, _, _, _ -> Unit }.collect {
+                    val selectedRemote = defaultAccountScope().takeIf { AuthPreferences.isRemoteEndpoint() }
+                    if (remoteScope != selectedRemote) {
+                        jobs.remove(null)?.cancel()
+                        eventStreams.remove(null)
+                        loginAttempts.remove(null)
+                        earlyLoginCompletions.keys.removeAll { it.first == null }
+                        remoteScope = selectedRemote
+                    }
                     val bindings = if (client.usesRustRuntime()) RustCodexRuntime.activeBindings(application)
                         else listOf(null)
                     for (binding in jobs.keys.toList() - bindings.toSet()) {
                         jobs.remove(binding)?.cancel()
                         eventStreams.remove(binding)
+                        loginAttempts.remove(binding)
                         pendingAll.values.removeAll { it.binding === binding }
                         emitNow()
                     }
@@ -363,8 +374,8 @@ class CodexChatBackend(
                         val stream = EventStream(binding)
                         eventStreams[binding] = stream
                         jobs[binding] = launch { followEvents(stream) }
-
                     }
+                    publishLogin()
                 }
             }
         }
@@ -412,6 +423,9 @@ class CodexChatBackend(
         _status.value = null
         _state.value = CodexState.DISABLED
         backendScope.launch(worker) {
+            loginAttempts.clear()
+            startingLogin.clear()
+            earlyLoginCompletions.clear()
             if (!RustCodexRuntime.isAgentEnabled(application)) {
                 localConversations.clear()
                 lastServerList = emptyList()
@@ -627,9 +641,16 @@ class CodexChatBackend(
 
     // ------------------------------------------------------------------ account
 
-    // Accessed on worker together with the Codex event stream.
-    private var startingLogin = false
+    // Native login snapshots are projected per instance, never shared across HOME directories.
+    private val loginAttempts = mutableMapOf<RustCodexRuntime.Binding?, CodexLogin>()
+    private val startingLogin = mutableSetOf<String>()
     private val earlyLoginCompletions = mutableMapOf<Pair<RustCodexRuntime.Binding?, String>, JsonObject>()
+
+    private fun publishLogin() {
+        val selected = RustCodexRuntime.existingBinding(application)
+        _login.value = if (AuthPreferences.isRemoteEndpoint()) loginAttempts[null]
+            else selected?.let { loginAttempts[it] }
+    }
 
     /**
      * Starts a ChatGPT sign-in. [deviceCode]: a code to type on any device (works with a remote server too);
@@ -639,12 +660,17 @@ class CodexChatBackend(
         val origin = defaultAccountScope()
         backendScope.launch(worker) {
             if (origin != defaultAccountScope()) return@launch
-            if (startingLogin || _login.value != null) return@launch
-            startingLogin = true
+            if (!startingLogin.add(origin)) return@launch
+            var owner: RustCodexRuntime.Binding? = null
             try {
                 val type = if (deviceCode) "chatgptDeviceCode" else "chatgpt"
                 val binding = client.captureLocalBinding()
+                owner = binding
                 if (origin != defaultAccountScope() || !controlsDefault(binding)) return@launch
+                if (loginAttempts[binding] != null) {
+                    publishLogin()
+                    return@launch
+                }
                 client.rpc("account/login/start", buildJsonObject { put("type", type) }, binding = binding)
                     .onSuccess { res ->
                         val login = nativeLogin(res.obj(), binding)
@@ -652,7 +678,9 @@ class CodexChatBackend(
                             _toasts.tryEmit("无法启动登录：Codex 未返回完整的授权信息。")
                             return@onSuccess
                         }
-                        _login.value = login
+                        if (binding == null && origin != defaultAccountScope()) return@onSuccess
+                        loginAttempts[binding] = login
+                        publishLogin()
                         val completion = earlyLoginCompletions.remove(binding to login.loginId)
                         if (completion != null) completeLogin(login.loginId, completion, binding)
                     }
@@ -662,8 +690,8 @@ class CodexChatBackend(
             } catch (failure: Exception) {
                 _toasts.tryEmit("无法启动登录：${failure.message}")
             } finally {
-                startingLogin = false
-                earlyLoginCompletions.clear()
+                startingLogin.remove(origin)
+                earlyLoginCompletions.keys.removeAll { it.first === owner }
             }
         }
     }
@@ -680,28 +708,35 @@ class CodexChatBackend(
 
     fun cancelLogin() {
         val login = _login.value ?: return
+        val origin = defaultAccountScope()
         backendScope.launch(worker) {
-            if (_login.value != login) return@launch
+            if (loginAttempts[login.binding] != login ||
+                (login.binding == null && origin != defaultAccountScope())) return@launch
             client.rpc("account/login/cancel", buildJsonObject { put("loginId", login.loginId) }, binding = login.binding)
                 .onSuccess { result ->
-                    if (_login.value != login) return@onSuccess
+                    if (loginAttempts[login.binding] != login) return@onSuccess
                     when (result.obj().str("status")) {
-                        "canceled", "notFound" -> _login.value = null
+                        "canceled", "notFound" -> {
+                            loginAttempts.remove(login.binding)
+                            publishLogin()
+                        }
                         else -> _toasts.tryEmit("无法确认 Codex 登录已取消。")
                     }
                 }
                 .onFailure {
-                    if (_login.value == login) _toasts.tryEmit("无法取消登录：${it.message}")
+                    if (loginAttempts[login.binding] == login) _toasts.tryEmit("无法取消登录：${it.message}")
                 }
         }
     }
 
     private fun completeLogin(id: String, params: JsonObject, binding: RustCodexRuntime.Binding?) {
-        if (_login.value?.let { it.loginId == id && it.binding === binding } != true) {
-            if (startingLogin && earlyLoginCompletions.size < 16) earlyLoginCompletions[binding to id] = params
+        if (loginAttempts[binding]?.loginId != id) {
+            val origin = binding?.runtime?.id ?: defaultAccountScope()
+            if (origin in startingLogin && earlyLoginCompletions.size < 16) earlyLoginCompletions[binding to id] = params
             return
         }
-        _login.value = null
+        loginAttempts.remove(binding)
+        publishLogin()
         if (params.str("success") == "true") {
             finishSuccessfulLogin(binding)
         } else {
@@ -711,7 +746,6 @@ class CodexChatBackend(
     }
 
     private fun finishSuccessfulLogin(binding: RustCodexRuntime.Binding?) {
-        _login.value = null
         _toasts.tryEmit("已登录 Codex")
         backendScope.launch {
             if (controlsDefault(binding)) {
@@ -3292,11 +3326,13 @@ class CodexChatBackend(
                         // of requiring a second login. Older remote bridges omit this field.
                         if (st?.containsKey("login_start") == true) {
                             val native = nativeLogin(st.o("login_start"), binding)
-                            if (native != null && controlsDefault(binding) && _login.value == null) {
-                                _login.value = native
-                            } else if (native == null && _login.value?.binding === binding && !startingLogin) {
-                                _login.value = null
+                            val origin = binding?.runtime?.id ?: defaultAccountScope()
+                            if (native != null) {
+                                loginAttempts[binding] = native
+                            } else if (origin !in startingLogin) {
+                                loginAttempts.remove(binding)
                             }
+                            publishLogin()
                         }
                         val generation = st.long("generation")
                         val changed = stream.generation != null && generation != null && stream.generation != generation
@@ -3338,9 +3374,9 @@ class CodexChatBackend(
                         if (controlsDefault(binding) && _state.value != CodexState.READY) backendScope.launch { refreshStatus() }
                     }
                     "exited" -> {
-                        if (_login.value?.binding === binding && _login.value != null) {
-                            _login.value = null
-                            _toasts.tryEmit("Codex 登录服务已停止，请重新登录。")
+                        if (loginAttempts.remove(binding) != null) {
+                            if (controlsDefault(binding)) _toasts.tryEmit("Codex 登录服务已停止，请重新登录。")
+                            publishLogin()
                         }
                         // every running turn ended with the process
                         running.removeAll { threadOnBinding(it, binding) }
