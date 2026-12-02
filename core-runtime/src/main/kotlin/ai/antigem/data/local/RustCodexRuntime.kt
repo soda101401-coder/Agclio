@@ -81,6 +81,12 @@ object RustCodexRuntime {
     fun activeBindings(context: Context): List<Binding> =
         instances.values.mapNotNull { it.binding?.takeIf { binding -> isActiveBinding(context, binding) } }
 
+    // Existing bindings survive host exit until replaced or explicitly stopped.
+    internal fun recoveryRuntimeIds(host: RustLocalBridge.Session?): Set<String> =
+        instances.values.mapNotNull { it.binding }
+            .filter { host == null || it.session === host }
+            .mapTo(mutableSetOf()) { it.runtime.id }
+
     fun isActiveBinding(context: Context, binding: Binding): Boolean =
         managesLocal(context) && isAgentEnabled(context) &&
             instances[binding.runtime.identity.id]?.binding === binding &&

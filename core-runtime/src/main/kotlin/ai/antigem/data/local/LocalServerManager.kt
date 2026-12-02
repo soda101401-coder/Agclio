@@ -545,14 +545,18 @@ object LocalServerManager {
         managerScope.launch {
             operationLock.withLock {
                 try {
-                    val recoveryRuntimes = if (restart || rustHost?.isAlive != true) {
+                    val previousHost = rustHost
+                    val recovering = restart || (previousHost?.isAlive != true && !rustHostPaused)
+                    val codexRuntimes = if (recovering) RustCodexRuntime.recoveryRuntimeIds(previousHost) else emptySet()
+                    val openCodeRuntimes = if (recovering) RustOpenCodeRuntime.recoveryRuntimeIds(previousHost) else emptySet()
+                    val hubRuntimes = if (recovering) {
                         agyHubLock.withLock {
-                            val previous = hubInstances.values.mapNotNull { it.binding?.plan?.environment }
+                            val previous = hubInstances.values.mapNotNull { it.binding?.plan?.runtime?.id }.toSet()
                             runCatching { stopAllAgyHubsLocked() }
                                 .onFailure { Log.w(TAG, "AGY Hub stop before host restart failed; continuing host restart", it) }
                             previous
                         }
-                    } else emptyList()
+                    } else emptySet()
                     rustHostLock.withLock {
                         if (restart || rustHost?.let { !it.isAlive && !it.processExited } == true) {
                             rustHostPaused = true
@@ -561,19 +565,19 @@ object LocalServerManager {
                         rustHostPaused = false
                         startRustHostLocked(app)
                     }
-                    if (recoveryRuntimes.isNotEmpty()) {
-                        agyHubLock.withLock {
-                            for (runtime in recoveryRuntimes) {
-                                if (supportsAgyHub(app, runtime)) {
-                                    try { restartStandaloneHubLocked(app, runtime) }
-                                    catch (cancelled: CancellationException) { throw cancelled }
-                                    catch (failure: Exception) { Log.w(TAG, "AGY Hub recovery failed", failure) }
-                                }
-                            }
+                    val selected = RuntimeEnvironments.current(app)
+                    startEnabledLocalServices(app, selected)
+                    // Restore only services previously bound in historical environments.
+                    // Each uses its existing runtime-scoped bind path, independently.
+                    for (id in (hubRuntimes + codexRuntimes + openCodeRuntimes) - selected.id) {
+                        val runtime = RuntimeEnvironments.byId(app, id) ?: continue
+                        val services = buildSet {
+                            if (id in hubRuntimes) add(RuntimeExecutionAgent.AGY)
+                            if (id in codexRuntimes) add(RuntimeExecutionAgent.CODEX)
+                            if (id in openCodeRuntimes) add(RuntimeExecutionAgent.OPENCODE)
                         }
+                        startEnabledLocalServices(app, runtime, services = services, selectedOnly = false)
                     }
-                    // Reconnect the selected environment's enabled persistent CLIs as well.
-                    startEnabledLocalServices(app, RuntimeEnvironments.current(app))
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -832,15 +836,17 @@ object LocalServerManager {
     /** Warm the selected environment's persistent services independently. Each
      * native runtime keeps its existing per-environment startup gate and binding.
      * Session-scoped CLIs (e.g. Claude) remain on demand. No downloads here. */
-    private fun startEnabledLocalServices(app: Context, runtime: RuntimeEnvironment, restart: Boolean = false) {
+    private fun startEnabledLocalServices(app: Context, runtime: RuntimeEnvironment, restart: Boolean = false,
+        services: Set<RuntimeExecutionAgent> = setOf(RuntimeExecutionAgent.AGY, RuntimeExecutionAgent.CODEX, RuntimeExecutionAgent.OPENCODE),
+        selectedOnly: Boolean = true) {
         if (!runtime.isInstalled || AuthPreferences.isRemoteEndpoint() ||
             !ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)) return
-        if (supportsAgyHub(app, runtime)) ensureAgyHubStarted(app, runtime.id, restart)
+        if (RuntimeExecutionAgent.AGY in services && supportsAgyHub(app, runtime)) ensureAgyHubStarted(app, runtime.id, restart)
         if (!runtime.supportsStdio) return
-        if (RustCodexRuntime.managesLocal(app) && RustCodexRuntime.isAgentEnabled(app)) {
+        if (RuntimeExecutionAgent.CODEX in services && RustCodexRuntime.managesLocal(app) && RustCodexRuntime.isAgentEnabled(app)) {
             managerScope.launch {
                 try {
-                    if (RuntimeEnvironments.current(app).id == runtime.id && rustHost?.let(::isCurrentRustHost) == true)
+                    if ((!selectedOnly || RuntimeEnvironments.current(app).id == runtime.id) && rustHost?.let(::isCurrentRustHost) == true)
                         RustCodexRuntime.bindForRuntime(app, runtime.id, restart)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -851,11 +857,12 @@ object LocalServerManager {
                 }
             }
         }
-        if ((runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux) &&
+        if (RuntimeExecutionAgent.OPENCODE in services &&
+            (runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux) &&
             RustOpenCodeRuntime.isAgentEnabled(app)) {
             managerScope.launch {
                 try {
-                    if (RuntimeEnvironments.current(app).id == runtime.id && rustHost?.let(::isCurrentRustHost) == true)
+                    if ((!selectedOnly || RuntimeEnvironments.current(app).id == runtime.id) && rustHost?.let(::isCurrentRustHost) == true)
                         RustOpenCodeRuntime.bindForRuntime(app, runtime.id, restart)
                 } catch (cancelled: CancellationException) {
                     throw cancelled

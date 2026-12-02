@@ -185,6 +185,10 @@ object RustOpenCodeRuntime {
                 binding.live }?.connection
         }
 
+    internal fun recoveryRuntimeIds(host: RustLocalBridge.Session?): Set<String> =
+        bindings.values.filter { host == null || it.host === host }
+            .mapTo(mutableSetOf()) { it.connection.runtimeId }
+
     /** Native PTY socket tickets are single-use and scoped to the current process/location.
      * HTTP remains on the authenticated Rust relay; WebSocket uses its exact private loopback
      * endpoint because the HTTP relay deliberately strips Upgrade headers. No password export. */
