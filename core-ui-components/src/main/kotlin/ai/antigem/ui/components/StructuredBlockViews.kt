@@ -118,7 +118,8 @@ private fun ExecutionStateGlyph(state: ExecutionState) {
             else -> DsRoundedIcons.Clock
         }
         Icon(icon, contentDescription = executionStateLabel(state),
-            tint = executionStateColor(state), modifier = Modifier.size(16.dp))
+            tint = if (state == ExecutionState.SUCCESS) chatContentColors().success else executionStateColor(state),
+            modifier = Modifier.size(16.dp))
     }
 }
 
