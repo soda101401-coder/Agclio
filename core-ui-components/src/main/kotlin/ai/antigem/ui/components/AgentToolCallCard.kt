@@ -6,7 +6,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsIconButton
 
 import ai.antigem.theme.AppMotion
-import ai.antigem.theme.LocalReducedMotion
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -16,7 +15,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.*
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -197,12 +195,7 @@ fun AgentToolCallCard(
     val technicalCommand = isBash || isMcp || isGrep || isFind || isSearch || isMath || isViewFile || isEditFile || isListDir || isReader
     val actionColor = contentColors.executionActionColor(visualState, behaviorColor, neutralColor)
 
-    val reducedMotion = LocalReducedMotion.current
-    val rotation by animateFloatAsState(
-        targetValue = if (isExpanded) 90f else 0f,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
-        label = "tool_chevron_rotation"
-    )
+    val rotation by AppMotion.disclosureRotation(isExpanded)
 
     val statusColor = contentColors.executionResultColor(visualState, behaviorColor, neutralColor)
 

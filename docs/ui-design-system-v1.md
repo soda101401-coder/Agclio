@@ -109,7 +109,7 @@
 | core-terminal-view / feature-run / feature-notes | 原生终端外围、快捷键与标签、运行控制、笔记 |
 | core-designsystem / core-ui-theme | 公共控件、主题、焦点、回弹、浮窗、动效；收口旧重复代码 |
 
-迁移原则：业务默认直接引用公共组件，已有控件不在功能页面重复实现；缺失能力优先补充对应公共层的内容插槽、语义状态或尺寸规格。特殊平台窗口、终端、媒体、协议原生渲染等保留必要的原生调用，并在新增调用处以 `// ui-native: 具体原因` 标记。先验证公共组件与依赖编译，再按实际入口替换；不重写业务、渲染或原生协议。扫描直接 AlertDialog/ModalBottomSheet/DropdownMenu/TextField/Button/局部动画/固定颜色和圆角，逐项分类为替换、平台原生、专用渲染或已删除。保留有理由的例外并记录，而非机械禁止所有原语。删除确认无引用的旧实现。现有静态检查支持全量候选审计以及基线差异门禁：新增非公共组件调用与应用 UI/资源中的 Emoji 触发失败，后端文本候选需要人工核查；颜色及动效仍按语义审查。CI 在 main 与共同开发分支 staging/go-free-apk-packaging 运行静态检查。既有复合组件声明、局部语义色及直接表面调用进入全量审查报告，新增复合组件和局部语义色候选进入差异审查；候选按真实职责核对，不机械作为违规。既有残留继续逐项迁移，不能把基线豁免视为验收。建立静态检查和实际回归；覆盖深浅色、横竖屏、大字体、TalkBack、减少动效、IME/系统返回、运行中切换、权限审批、失败重试以及原生 CLI。未编译、未迁移、未真机验收不能标为已完成。
+迁移原则：业务默认直接引用公共组件，已有控件不在功能页面重复实现；缺失能力优先补充对应公共层的内容插槽、语义状态或尺寸规格。特殊平台窗口、终端、媒体、协议原生渲染等保留必要的原生调用，并在新增调用处以 `// ui-native: 具体原因` 标记。先验证公共组件与依赖编译，再按实际入口替换；不重写业务、渲染或原生协议。扫描直接 AlertDialog/ModalBottomSheet/DropdownMenu/TextField/Button/局部动画/固定颜色和圆角，逐项分类为替换、平台原生、专用渲染或已删除。保留有理由的例外并记录，而非机械禁止所有原语。删除确认无引用的旧实现。现有静态检查支持全量候选审计以及基线差异门禁：新增非公共组件调用与应用 UI/资源中的 Emoji 触发失败，后端文本候选需要人工核查；颜色及其他动画原语按语义审查，新增局部硬编码动效参数按差异门禁检查。CI 在 main 与共同开发分支 staging/go-free-apk-packaging 运行静态检查。既有复合组件声明、局部语义色及直接表面调用进入全量审查报告，新增复合组件和局部语义色候选进入差异审查；候选按真实职责核对，不机械作为违规。既有残留继续逐项迁移，不能把基线豁免视为验收。建立静态检查和实际回归；覆盖深浅色、横竖屏、大字体、TalkBack、减少动效、IME/系统返回、运行中切换、权限审批、失败重试以及原生 CLI。未编译、未迁移、未真机验收不能标为已完成。
 
 当前设计规范已经确认，公共组件与预览是候选实现，迁移及构建由约定外部环境完成。
 
@@ -144,7 +144,7 @@
 | --- | --- | --- |
 | M01 | 按压 | pressScaleFeedback；默认 0.97 缩放，Springs.pressFeedback 恢复；普通点击也可使用公共背景反馈 |
 | M02 | 选中与取消 | selectionEnter/Exit（FAST/MICRO）；公共选中色与勾选组件 |
-| M03 | 展开与折叠 | DsExpandableContent / expand、collapse；展开 NORMAL、收起 FAST、透明度 FAST/MICRO；公共设置行与折叠标题的箭头统一使用 AppMotion.disclosureRotation（0→90°、FAST） |
+| M03 | 展开与折叠 | DsExpandableContent / expand、collapse；展开 NORMAL、收起 FAST、透明度 FAST/MICRO；公共设置行、折叠标题与 Agent 工具调用卡的箭头统一使用 AppMotion.disclosureRotation（0→90°、FAST） |
 | M04 | 胶囊内容切换 | capsuleContent；淡入 FAST、0.96 起始缩放、snappy、淡出 MICRO |
 | M05 | 锚点菜单 | DsAnchoredPopup / popoverEnter、popoverExit；以真实锚点为中心从 0.82 缩放，淡入 FAST、淡出 MICRO；阴影与位移同步 |
 | M06 | 紧凑浮层 | DsFloatingPopover 等现有公共宿主 / popoverReveal；8dp 位移，入 FAST、出 MICRO |
