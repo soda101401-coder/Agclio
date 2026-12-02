@@ -124,6 +124,7 @@ internal class ChatComposerCallbacks(
     val onOpenCloudPreview: () -> Unit,
     val onOpenCloudRunCommand: () -> Unit,
     val onOpenModelSelector: () -> Unit,
+    val onPickSiwc: () -> Unit,
     val onSetModelPopoverOpen: (Boolean) -> Unit = {},
     val onOpenAttachmentSelector: () -> Unit,
     val onOpenStopConfirm: () -> Unit,
@@ -240,23 +241,20 @@ internal fun ChatComposerArea(
         isOpenCodeChat -> !openCodeState.isBlocking
         else -> !agyNotInstalled && systemConnectionState.canSend
     }
-    // Signed-out Claude can still choose an already configured custom provider.
-    val claudeCanPickProvider = isClaudeChat && !serverRestarting &&
-        claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT
-    val primaryAgent = if (isPaseoChat) ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
-        else currentConv?.agent ?: draftAgent
-    val teamSupported = !isSiwc && primaryAgent?.let { ai.antigem.data.agent.paseo.teamProviderId(it) } != null
-    val teamEntryAvailable = !isPaseoChat && teamSupported && currentConv?.isCloud != true
+    // SIWC has no native CLI. Returning to a native mode uses the remembered Agent.
+    val primaryAgent = when {
+        isSiwc -> draftAgent
+        isPaseoChat -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
+        else -> currentConv?.agent ?: draftAgent
+    }
+    val teamSupported = primaryAgent?.let { ai.antigem.data.agent.paseo.teamProviderId(it) } != null
     val isAgyAcp = currentConv?.acpProvider == "agy" ||
         (currentConv == null && primaryAgent == AgentKind.AGY &&
             !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
             ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp")
-    val agyPermissionEntry = !isPaseoChat && currentConv?.isCloud != true &&
-        (isAgyAcp || isAgyChat && primaryAgent == AgentKind.AGY)
-    val modelPanelAvailable = isSiwc || modelControlsReady || teamEntryAvailable || agyPermissionEntry || isCodexChat
-    val showModelEntry = modelPanelAvailable || claudeCanPickProvider
-    LaunchedEffect(modelPanelAvailable, state.activeConversationKey) {
-        if (!modelPanelAvailable) callbacks.onSetModelPopoverOpen(false)
+    // Cloud inference is selectable independently of local CLI connectivity.
+    LaunchedEffect(isReadOnlyChat) {
+        if (isReadOnlyChat) callbacks.onSetModelPopoverOpen(false)
     }
 
     val openClaudeSetup = callbacks.openClaudeSetup
@@ -519,7 +517,7 @@ internal fun ChatComposerArea(
                     else stringResource(R.string.chat_screen_server_is_offline_start_the_server_to),
                     selectedModel = currentModel,
                     quota = if (state.showModelQuota) currentQuota else null,
-                    showModelSelector = showModelEntry,
+                    showModelSelector = true,
                     separateWorkspace = separateWorkspace,
                     workspaceStatus = if (separateWorkspace && visibleRunSnapshot != null) {
                         {
@@ -619,11 +617,7 @@ internal fun ChatComposerArea(
                     onOpenModelSelector = {
                         focusManager.clearFocus(force = true)
                         keyboardController?.hide()
-                        if (modelPanelAvailable) {
-                            callbacks.onSetModelPopoverOpen(true)
-                        } else if (claudeCanPickProvider) {
-                            callbacks.onOpenModelSelector()
-                        }
+                        callbacks.onSetModelPopoverOpen(true)
                     },
                     isStreaming = isActivelyRunning,
                     isBackgroundActive = isBackgroundActive,
@@ -695,7 +689,7 @@ internal fun ChatComposerArea(
 
                 // Compact floating model, quota, reasoning-tier & execution-permission popover card
                 val activeModelAnchor = modelAnchor
-                if (state.isModelPopoverOpen && !isReadOnlyChat && modelPanelAvailable && composerWidthPx > 0 && activeModelAnchor != null) {
+                if (state.isModelPopoverOpen && !isReadOnlyChat && composerWidthPx > 0 && activeModelAnchor != null) {
                     val quotaWindows: List<ai.antigem.domain.model.QuotaWindowUi>
                     var quotaSections: List<Pair<String, List<ai.antigem.domain.model.QuotaWindowUi>>> = emptyList()
                     val workModes: List<ComposerTierOption>
@@ -1164,42 +1158,52 @@ internal fun ChatComposerArea(
                         }
                     }
 
-                    // Team selects a different execution owner, not a model or native CLI flag.
+                    // Execution owner is distinct from native Build/Plan and other Agent modes.
                     val teamSwitchScope = rememberCoroutineScope()
                     var switchingTeam by remember(activeConversationKey) { mutableStateOf(false) }
-                    val switchTeam: (Boolean?) -> Unit = { plan ->
-                        if (!switchingTeam) {
-                            if (inputState.text.isNotBlank() || attachments.isNotEmpty()) {
-                                showToast("请先清空或发送当前草稿，再切换工作模式。", ChatToastType.INFO)
-                            } else if (isPaseoChat) {
-                                if (viewModel.leaveTeamMode(currentConv?.id, plan)) callbacks.onSetModelPopoverOpen(false)
-                            } else if (primaryAgent != null) {
-                                switchingTeam = true
-                                teamSwitchScope.launch {
-                                    try {
-                                        if (viewModel.enterTeamMode(currentConv?.id, primaryAgent, selectedModelId)) {
-                                            callbacks.onSetModelPopoverOpen(false)
-                                        }
-                                    } finally {
-                                        switchingTeam = false
+                    fun canSwitchOwner(): Boolean {
+                        if (inputState.text.isNotBlank() || attachments.isNotEmpty() || isUploadingAttachment) {
+                            showToast("请先清空或发送当前草稿，再切换运行方式。", ChatToastType.INFO)
+                            return false
+                        }
+                        return !switchingTeam
+                    }
+                    val executionModes = buildList {
+                        if (!isPaseoChat || primaryAgent != null) {
+                            add(ComposerTierOption("native-solo", "Solo", !isPaseoChat && !isSiwc) {
+                                if (canSwitchOwner()) {
+                                    if (isPaseoChat) {
+                                        if (viewModel.leaveTeamMode(currentConv?.id)) callbacks.onSetModelPopoverOpen(false)
+                                    } else if (isSiwc && primaryAgent != null) {
+                                        viewModel.startNewChat(primaryAgent)
+                                        callbacks.onSetModelPopoverOpen(false)
                                     }
                                 }
+                            })
+                        }
+                        if (isPaseoChat || teamSupported && currentConv?.isCloud != true) {
+                            add(ComposerTierOption("paseo-team", if (switchingTeam) "Team…" else "Team", isPaseoChat) {
+                                if (canSwitchOwner() && primaryAgent != null) {
+                                    switchingTeam = true
+                                    teamSwitchScope.launch {
+                                        try {
+                                            if (viewModel.enterTeamMode(currentConv?.id, primaryAgent,
+                                                    if (isSiwc) "" else selectedModelId)) {
+                                                callbacks.onSetModelPopoverOpen(false)
+                                            }
+                                        } finally {
+                                            switchingTeam = false
+                                        }
+                                    }
+                                }
+                            })
+                        }
+                        add(ComposerTierOption("siwc-chat", "ChatGPT", isSiwc) {
+                            if (canSwitchOwner()) {
+                                callbacks.onSetModelPopoverOpen(false)
+                                callbacks.onPickSiwc()
                             }
-                        }
-                    }
-                    val displayedWorkModes = when {
-                        isPaseoChat && teamSupported -> {
-                            val solo = if (primaryAgent == AgentKind.CODEX) listOf(
-                                ComposerTierOption("native-build", "Build", false) { switchTeam(false) },
-                                ComposerTierOption("native-plan", "Plan", false) { switchTeam(true) }
-                            ) else listOf(ComposerTierOption("native-solo", "Solo", false) { switchTeam(null) })
-                            solo + ComposerTierOption("paseo-team", "Team", true) {}
-                        }
-                        !isPaseoChat && teamSupported && currentConv?.isCloud != true -> {
-                            val native = workModes.ifEmpty { listOf(ComposerTierOption("native-solo", "Solo", true) {}) }
-                            native + ComposerTierOption("paseo-team", if (switchingTeam) "Team…" else "Team", false) { switchTeam(null) }
-                        }
-                        else -> workModes
+                        })
                     }
 
                     ComposerModelCardPopover(
@@ -1210,7 +1214,8 @@ internal fun ChatComposerArea(
                         quotaSections = quotaSections.takeIf { state.showModelQuota }.orEmpty(),
                         quotaLoading = state.showModelQuota && hasBackendControls && chatControlQuota?.loading == true,
                         quotaError = chatControlQuota?.error.takeIf { state.showModelQuota && hasBackendControls },
-                        workModes = displayedWorkModes,
+                        executionModes = executionModes,
+                        workModes = if (isPaseoChat || isSiwc) emptyList() else workModes,
                         tierOptions = tierOptions,
                         permissionOptions = permissionOptions,
                         permissionTitle = permissionTitle,

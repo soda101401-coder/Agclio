@@ -184,8 +184,7 @@ internal fun ChatTopBar(
     onOpenLocalServerOutput: () -> Unit,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind> = emptySet(),
     newChatAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
-    onPickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = {},
-    onPickSiwc: () -> Unit = {}
+    onPickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -282,7 +281,7 @@ internal fun ChatTopBar(
                     ).filter { it in enabledAgents }
                 }
                 val isSiwc = currentConv?.siwcAccountId != null
-                val activeKey = if (isSiwc) "SIWC" else activeAgent.name
+                val activeKey = if (isSiwc) "" else activeAgent.name
                 val activeAgentLabel = if (isSiwc) "ChatGPT" else if (isPaseoChat && ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) == null) {
                     "Paseo"
                 } else when (activeAgent) {
@@ -333,7 +332,7 @@ internal fun ChatTopBar(
                                 ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
                             }
                             DsSegmentOption(value = agent.name, label = label, contentDescription = if (agent == ai.antigem.domain.model.AgentKind.CLAUDE) "Claude Code" else if (agent == ai.antigem.domain.model.AgentKind.AGY) "Antigravity" else label)
-                        } + DsSegmentOption(value = "SIWC", label = "ChatGPT", contentDescription = "ChatGPT")
+                        }
                     }
                     val capsuleTextStyle = MaterialTheme.typography.labelMedium.copy(
                         fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold
@@ -374,7 +373,7 @@ internal fun ChatTopBar(
                             shadowElevation = 0.dp
                         ) {
                             AnimatedContent(
-                                targetState = capsuleExpanded && agentOptions.size > 1,
+                                targetState = capsuleExpanded && (agentOptions.size > 1 || isSiwc && agentOptions.isNotEmpty()),
                                 transitionSpec = {
                                     val contentTransition = AppMotion.Transitions.capsuleContent(reducedMotion)
                                     contentTransition using SizeTransform(clip = false) { _, _ ->
@@ -388,7 +387,7 @@ internal fun ChatTopBar(
                                     DsSlidingSelector(
                                         options = agentOptions,
                                         selected = activeKey,
-                                        onSelect = { key -> if (key == "SIWC") onPickSiwc() else handlePickAgent(ai.antigem.domain.model.AgentKind.valueOf(key)) },
+                                        onSelect = { key -> handlePickAgent(ai.antigem.domain.model.AgentKind.valueOf(key)) },
                                         onSelectionSettled = { capsuleExpanded = false },
                                         equalWidth = false,
                                         shape = CircleShape,
@@ -409,8 +408,7 @@ internal fun ChatTopBar(
                                                 Text(option.label, style = capsuleTextStyle, color = contentColor,
                                                     maxLines = 1, softWrap = false)
                                             } else {
-                                                if (option.value == "SIWC") ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = 18.dp)
-                                                else ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.valueOf(option.value), size = 18.dp,
+                                                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.valueOf(option.value), size = 18.dp,
                                                     tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, tint = contentColor)
                                             }
                                         }
@@ -437,7 +435,7 @@ internal fun ChatTopBar(
                                                 },
                                                 onDoubleClick = if (longPressOpensModel) onOpenChatTelemetry else null,
                                                 onClick = {
-                                                    if (orderedAgents.isNotEmpty() || !isSiwc) {
+                                                    if (orderedAgents.size > 1 || isSiwc && orderedAgents.isNotEmpty()) {
                                                         capsuleExpanded = true
                                                     } else if (showStatusDot) {
                                                         statusMenuOpen = true
@@ -463,7 +461,7 @@ internal fun ChatTopBar(
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1
                                         )
-                                        if (orderedAgents.isNotEmpty() || !isSiwc) {
+                                        if (orderedAgents.size > 1 || isSiwc && orderedAgents.isNotEmpty()) {
                                             Icon(
                                                 imageVector = DsRoundedIcons.Code,
                                                 contentDescription = null,
@@ -499,7 +497,7 @@ internal fun ChatTopBar(
                                         },
                                         onDoubleClick = if (longPressOpensModel) onOpenChatTelemetry else null,
                                         onClick = {
-                                            if (orderedAgents.isNotEmpty() || !isSiwc) {
+                                            if (orderedAgents.isNotEmpty()) {
                                                 showAgentDropdown = true
                                             } else if (showStatusDot) {
                                                 statusMenuOpen = true
@@ -528,7 +526,7 @@ internal fun ChatTopBar(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (orderedAgents.isNotEmpty() || !isSiwc) {
+                                if (orderedAgents.isNotEmpty()) {
                                     Spacer(Modifier.width(2.dp))
                                     Icon(
                                         imageVector = DsRoundedIcons.Down,
@@ -607,7 +605,6 @@ internal fun ChatTopBar(
                             agents = orderedAgents,
                             selectedAgent = activeAgent,
                             selectedSiwc = isSiwc,
-                            onPickSiwc = onPickSiwc,
                             onSelect = handlePickAgent,
                             onDismiss = { showAgentDropdown = false }
                         )
@@ -770,15 +767,13 @@ private fun TopBarAgentDropdownPopover(
     agents: List<ai.antigem.domain.model.AgentKind>,
     selectedAgent: ai.antigem.domain.model.AgentKind,
     selectedSiwc: Boolean,
-    onPickSiwc: () -> Unit,
     onSelect: (ai.antigem.domain.model.AgentKind) -> Unit,
     onDismiss: () -> Unit,
 ) {
     TopBarDropdownPopup(expanded, onDismiss) { interactive, closeWithAction ->
-        (agents.map { it as ai.antigem.domain.model.AgentKind? } + listOf(null)).forEach { agent ->
-            val isSelected = if (agent == null) selectedSiwc else !selectedSiwc && agent == selectedAgent
+        agents.forEach { agent ->
+            val isSelected = !selectedSiwc && agent == selectedAgent
             val label = when (agent) {
-                null -> "ChatGPT"
                 ai.antigem.domain.model.AgentKind.AGY -> "AGY"
                 ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
                 ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
@@ -788,7 +783,7 @@ private fun TopBarAgentDropdownPopover(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable(enabled = interactive) { closeWithAction { if (agent == null) onPickSiwc() else onSelect(agent) } },
+                    .clickable(enabled = interactive) { closeWithAction { onSelect(agent) } },
                 shape = RoundedCornerShape(14.dp),
                 color = if (isSelected) ai.antigem.ui.designsystem.dsSoftSelectedFill() else Color.Transparent
             ) {
@@ -798,8 +793,7 @@ private fun TopBarAgentDropdownPopover(
                         .padding(horizontal = 14.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (agent == null) ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = 20.dp)
-                    else ai.antigem.ui.components.AgentBrandLogo(
+                    ai.antigem.ui.components.AgentBrandLogo(
                         agent = agent,
                         size = 20.dp,
                         tone = ai.antigem.ui.components.BrandLogoTone.BrandColor

@@ -101,6 +101,7 @@ internal fun ComposerModelCardPopover(
     quotaLoading: Boolean = false,
     quotaError: String? = null,
     workModes: List<ComposerTierOption>,
+    executionModes: List<ComposerTierOption> = emptyList(),
     tierOptions: List<ComposerTierOption>,
     permissionOptions: List<ComposerPermissionOption>,
     permissionTitle: String? = null,
@@ -208,6 +209,10 @@ internal fun ComposerModelCardPopover(
                             Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(18.dp))
                         }
+                    }
+                    if (executionModes.isNotEmpty()) {
+                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                        ControlOptions(DsRoundedIcons.Lightbulb, "运行方式", executionModes, track = true)
                     }
                     if (workModes.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))

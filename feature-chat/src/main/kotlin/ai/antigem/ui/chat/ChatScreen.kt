@@ -1472,8 +1472,7 @@ fun ChatScreen(
             onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
             enabledAgents = enabledAgents,
             newChatAgent = newChatAgent,
-            onPickAgent = pickAgent,
-            onPickSiwc = pickSiwc
+            onPickAgent = pickAgent
         )
     }
 
@@ -1609,6 +1608,7 @@ fun ChatScreen(
         onOpenCloudPreview = { showCloudPreview = true },
         onOpenCloudRunCommand = { showCloudRunCommand = true },
         onOpenModelSelector = { showModelSelector = true },
+        onPickSiwc = pickSiwc,
         onSetModelPopoverOpen = { showModelPopover = it },
         onOpenAttachmentSelector = { if (attachmentAnchor != null) showAttachmentSelector = true },
         onOpenStopConfirm = { showStopConfirmDialog = true },
