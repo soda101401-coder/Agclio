@@ -77,6 +77,43 @@ pub(super) struct ImportedCli {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ExistingCli {
+    pub path: PathBuf,
+    pub executable: String,
+    pub version: Option<String>,
+}
+
+impl ExistingCli {
+    pub(super) fn compatible(&self, tool: &str, query: &super::store::CliReleaseQuery,
+        loader_available: bool) -> bool {
+        if require_executable(&self.path).is_err() { return false; }
+        if query.version.as_ref().is_some_and(|version| self.version.as_ref() != Some(version)) {
+            return false;
+        }
+        let elf = match super::extract::read_cli_elf(&self.path) {
+            Ok(elf) => elf,
+            Err(_) => {
+                // User-installed CLI scripts are valid external entries, but
+                // an unreadable or incompatible ELF is not a shell script.
+                let mut magic = [0u8; 2];
+                return File::open(&self.path).and_then(|mut file| file.read_exact(&mut magic)).is_ok()
+                    && magic == *b"#!";
+            }
+        };
+        if !elf.compatible(&query.abi, &query.libc, query.allow_glibc_loader && loader_available) {
+            return false;
+        }
+        if tool == "codex" && self.path.parent().and_then(Path::file_name).is_some_and(|name| name == "bin")
+            && (self.path.ancestors().any(|parent| parent.ends_with(".codex/packages/standalone") || parent.ends_with(CLI_HOME))) {
+            let Some(package) = self.path.parent().and_then(Path::parent) else { return false; };
+            return super::sources::require_codex_package(package, None, elf.codex_target()).is_ok();
+        }
+        true
+    }
+}
+
+#[derive(Deserialize)]
 pub(super) struct CaptureRequest {
     source: PathBuf,
 }
@@ -572,6 +609,30 @@ mod tests {
         elf[56..58].copy_from_slice(&1u16.to_le_bytes());
         elf[64..68].copy_from_slice(&1u32.to_le_bytes());
         elf
+    }
+
+    #[test]
+    fn offline_reuse_uses_actual_elf_and_requested_version() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("opencode");
+        fs::write(&path, static_arm64())?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+        let existing = ExistingCli { path: path.clone(), executable: "/root/.local/bin/opencode".into(),
+            version: Some("1.2.3".into()) };
+        let mut query = super::super::store::CliReleaseQuery {
+            abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false, version: None,
+        };
+        assert!(existing.compatible("opencode", &query, false));
+        query.version = Some("2.0.0".into());
+        assert!(!existing.compatible("opencode", &query, false));
+        query.version = None;
+        query.abi = "x86_64".into();
+        assert!(!existing.compatible("opencode", &query, false));
+        fs::write(&path, b"#!/bin/sh\nexit 0\n")?;
+        assert!(existing.compatible("opencode", &query, false));
+        fs::write(&path, b"not an executable")?;
+        assert!(!existing.compatible("opencode", &query, false));
+        Ok(())
     }
 
     #[test]
