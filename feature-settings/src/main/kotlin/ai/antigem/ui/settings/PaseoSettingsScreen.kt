@@ -424,17 +424,28 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     DsHairlineDivider()
                     PaseoChoice(stringResource(R.string.agclio_paseo_model), selectedProvider?.models.orEmpty().map { it.id }, model.ifBlank { profile?.model.orEmpty() }) { value ->
                         model = value
-                        backend.setDefaultPaseoSelection(selectedProviderId, model, profile?.id)
+                        profile = null
+                        backend.setDefaultPaseoSelection(selectedProviderId, model, null)
                     }
                     DsHairlineDivider()
-                    PaseoChoice("Agent Profile", profiles.map { it.name }, profile?.name.orEmpty()) { name ->
-                        profile = profiles.firstOrNull { it.name == name }
-                        profile?.let {
-                            provider = it.provider
-                            model = it.model.orEmpty()
+                    val availableProfiles = profiles.filter { candidate ->
+                        providers.any { it.id == candidate.provider && it.available }
+                    }.distinctBy { it.id }
+                    DsAnchoredChoiceRow(
+                        title = "Agent Profile",
+                        options = availableProfiles.map { DsSegmentOption(value = it.id, label = it.name) },
+                        selected = profile?.id.orEmpty(),
+                        onSelect = { id ->
+                            availableProfiles.firstOrNull { it.id == id }?.let { chosen ->
+                                val previousModel = model.takeIf { selectedProviderId == chosen.provider }
+                                val chosenModel = chosen.model?.takeIf(String::isNotBlank) ?: previousModel
+                                profile = chosen
+                                provider = chosen.provider
+                                model = chosenModel.orEmpty()
+                                backend.setDefaultPaseoSelection(chosen.provider, chosenModel, chosen.id)
+                            }
                         }
-                        backend.setDefaultPaseoSelection(selectedProviderId, model, profile?.id)
-                    }
+                    )
                 }
             }
         }
