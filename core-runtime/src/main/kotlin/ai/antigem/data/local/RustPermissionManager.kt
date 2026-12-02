@@ -236,6 +236,13 @@ object RustPermissionManager {
     }
 
     /** Build OpenCode session `permissions` rule array JSON for `(mode, agent)`. */
+    suspend fun openCodeEffectiveMode(context: Context, rules: JSONArray?, agent: String): Result<String?> =
+        callParams(context, JSONObject()
+            .put("agent", "opencode-effective")
+            .put("agentMode", agent)
+            .apply { rules?.let { put("rules", it) } }
+        ).map { it.optNullableString("mode") }
+
     suspend fun openCodePermissionRules(context: Context, mode: String, agent: String): Result<JSONArray?> =
         callParams(
             context,
