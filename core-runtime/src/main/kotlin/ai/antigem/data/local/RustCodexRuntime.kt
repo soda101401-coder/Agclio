@@ -199,10 +199,12 @@ object RustCodexRuntime {
                 check(isAgentEnabled(context)) { "Codex is disabled in Agent settings." }
                 instance.binding?.let { binding ->
                     if (!restart && isActiveBinding(context, binding) &&
-                        (!binding.observationEnded.get() || binding.session.codexRunning(binding.generation))) {
+                        (!binding.observationEnded.get() ||
+                            runCatching { binding.session.codexRunning(binding.generation) }.getOrDefault(false))) {
                         return@start binding
                     }
-                    stopLocked(instance)
+                    // Binding replacement is decided by the Rust Host. A lost
+                    // status connection is not a request to stop the old CLI.
                 }
                 val runtime = selectedRuntime(context, id)
                     ?: throw java.io.IOException("Codex 原运行环境不可用或不支持受监管 stdio：$id")
