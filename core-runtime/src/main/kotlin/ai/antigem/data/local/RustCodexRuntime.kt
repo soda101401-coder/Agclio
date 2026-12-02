@@ -58,14 +58,6 @@ object RustCodexRuntime {
         return runtime.takeIf { it.isInstalled && it.supportsStdio }
     }
 
-    // Component identity belongs to the selected execution environment's own install.
-    private fun componentVersion(context: Context, runtime: RuntimeEnvironment?): String? = when (runtime) {
-        is RuntimeEnvironment.Termux -> SharedTools.readInstalledCliVersion(File(runtime.homePath), "codex")
-        is RuntimeEnvironment.IndependentLinux -> SharedTools.readInstalledCliVersion(
-            File(LinuxEnvironmentManager.rootfs(context, runtime.distro), "root"), "codex"
-        )
-        else -> null
-    }
 
     fun canRun(context: Context): Boolean = activeGeneration(context) != null || selectedRuntime(context) != null
 
@@ -200,10 +192,8 @@ object RustCodexRuntime {
                 val runtime = selectedRuntime(context, id)
                     ?: throw java.io.IOException("Codex 原运行环境不可用或不支持受监管 stdio：$id")
                 RuntimeEnvironments.withUse(runtime) {
-                    val defaults = runtime.processEnvironmentDefaults()
-                    val path = defaults["PATH"].orEmpty()
                     val home = runtime.homePath
-                    val environment = mapOf("PATH" to "$home/.local/bin:$home/.codex/packages/standalone/current/bin:$home/.npm-global/bin:$path")
+                    val environment = runtime.processEnvironmentDefaults()
                     val executable = try {
                         RuntimeEnvironments.resolveManagedCli(runtime, "codex") ?: runtime.resolveExecutable("codex", home, environment)
                     } catch (_: RuntimeExecutableNotFound) {
