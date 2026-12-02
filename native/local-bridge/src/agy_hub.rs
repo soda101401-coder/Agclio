@@ -739,4 +739,52 @@ mod tests {
         let reacquired = HubLease::acquire(dir.path()).unwrap();
         drop(reacquired);
     }
+
+    #[tokio::test]
+    async fn old_generation_cannot_stop_current_hub_and_exit_remains_observable() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = Arc::new(HubManager::new(std::env::current_exe().unwrap()).unwrap());
+        let (stop, mut stopping) = watch::channel(false);
+        let (done, completion) = watch::channel(None);
+        let exit_clock = Arc::new(AtomicU64::new(0));
+        *manager.active.lock().await = Some(Instance {
+            generation: 2,
+            port: 1235,
+            owner: Identity::capture(std::process::id()).unwrap(),
+            home: dir.path().to_path_buf(),
+            launched: SystemTime::now(),
+            exited_at_ms: exit_clock.clone(),
+            core_handshake_ms: 0,
+            image_cache_hit: false,
+            verified_discovery: Arc::new(Mutex::new(None)),
+            feedback: Arc::new(Mutex::new(Feedback::default())),
+            stop,
+            done: completion,
+            _failed_owner: Arc::new(Mutex::new(None)),
+        });
+
+        assert!(manager.stop(1).await.is_err());
+        assert!(manager.probe(1).await.is_err());
+        assert!(!*stopping.borrow());
+        assert_eq!(manager.status().await.unwrap().phase, HubPhase::Starting);
+
+        let owner = manager.clone();
+        let stop_task = tokio::spawn(async move { owner.stop(2).await });
+        timeout(Duration::from_secs(5), stopping.wait_for(|value| *value))
+            .await.unwrap().unwrap();
+        assert!(!stop_task.is_finished());
+        exit_clock.store(123, Ordering::Release);
+        done.send_replace(Some(HubPhase::Exited(7)));
+        let terminal = timeout(Duration::from_secs(5), stop_task)
+            .await.unwrap().unwrap().unwrap();
+        assert_eq!(terminal.phase, HubPhase::Exited(7));
+        assert_eq!(terminal.exited_at_ms, Some(123));
+
+        // Independent state readers, including a reconnecting observer, must
+        // receive the terminal result without restarting or probing the CLI.
+        assert_eq!(manager.status().await, Some(terminal.clone()));
+        assert_eq!(manager.probe(2).await.unwrap(), None);
+        assert!(manager.begin_login(2).await.is_err());
+        assert_eq!(manager.status().await, Some(terminal));
+    }
 }
