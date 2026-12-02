@@ -2,6 +2,11 @@ name: Incremental build configuration and compilation check
 
 on:
   workflow_dispatch:
+    inputs:
+      chat_previews:
+        description: Render the four chat style previews on the host
+        type: boolean
+        default: false
   push:
     branches: [staging/go-free-apk-packaging]
     paths:
@@ -20,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: agclio-incremental-build-check
+  group: agclio-incremental-build-check-${{ inputs.chat_previews && github.sha || 'push' }}
   cancel-in-progress: true
 
 jobs:
@@ -61,6 +66,21 @@ jobs:
         run: >-
           ./gradlew :core-ui-components:testDebugUnitTest :feature-chat:testDebugUnitTest
           --parallel --max-workers=4 --console=plain
+
+      - name: Render chat style previews
+        if: inputs.chat_previews
+        run: >-
+          ./gradlew :core-ui-components:updateChatStylesDefaultDebugTestSuite
+          -Pandroid.experimental.enableScreenshotTest=true
+          -Pandroid.experimental.testSuiteSupport=true
+          --console=plain
+      - name: Upload chat style previews
+        if: inputs.chat_previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-style-previews
+          path: core-ui-components/src/chatStylesDefaultDebug/reference/
+          if-no-files-found: error
 
   rust-check:
     runs-on: ubuntu-latest

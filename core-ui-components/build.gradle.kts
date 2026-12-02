@@ -16,6 +16,17 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     testOptions {
+        if (providers.gradleProperty("android.experimental.enableScreenshotTest").orNull == "true") {
+            screenshotTests.create("chatStyles") {
+                engineVersion = "0.0.1-alpha16"
+                targetVariants.add("debug")
+                dependencies {
+                    implementation(platform(libs.androidx.compose.bom))
+                    implementation(libs.androidx.compose.ui.tooling)
+                    implementation("com.android.tools.screenshot:screenshot-validation-api:0.0.1-alpha16")
+                }
+            }
+        }
         // Compose Preview needs the compiled host-test resource APK.
         unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true

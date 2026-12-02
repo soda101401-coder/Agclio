@@ -29,8 +29,8 @@ private fun EngineeringChatPreview() = ChatStylePreview(ChatVisualStyle.ENGINEER
 private fun ExpressiveChatPreview() = ChatStylePreview(ChatVisualStyle.EXPRESSIVE)
 
 @Composable
-private fun ChatStylePreview(style: ChatVisualStyle) {
-    GeminiTheme {
+fun ChatStylePreview(style: ChatVisualStyle) {
+    GeminiTheme(darkTheme = false) {
         Surface {
             CompositionLocalProvider(LocalChatVisualStyle provides style) {
                 Column(Modifier.padding(AntiGemDesign.spacing.lg)) {

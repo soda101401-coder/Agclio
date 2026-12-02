@@ -360,7 +360,7 @@ object ChatFeedCache {
                     }
                 }
                 is StructuredBlock.Text -> {
-                    val md = sb.markdown.trim()
+                    val md = sb.markdown
                     if (md.isNotBlank()) {
                         val parsed = parseMarkdownBlocks(md, emptyList())
                         for (i in parsed.indices) {
