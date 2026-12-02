@@ -153,6 +153,21 @@ fun DsButtonAnchoredPopup(
     }
 }
 
+/** M05: anchor-relative scale/opacity; window positioning and exit ownership stay with the host. */
+@Composable
+fun DsAnchoredPopupMotion(
+    visibleState: MutableTransitionState<Boolean>,
+    origin: TransformOrigin,
+    content: @Composable () -> Unit
+) {
+    val reduced = AntiGemDesign.reducedMotion
+    AnimatedVisibility(
+        visibleState = visibleState,
+        enter = AppMotion.Transitions.popoverEnter(reduced, origin),
+        exit = AppMotion.Transitions.popoverExit(reduced, origin)
+    ) { content() }
+}
+
 /**
  * Anchor-relative floating card. Place directly inside the same Box as its trigger.
  * No screen-wide scrim; outside tap and Back dismiss. Keep the popup mounted for its exit.
@@ -182,7 +197,6 @@ fun DsAnchoredPopup(
             currentOnClosed?.invoke()
         }
     }
-    val reduced = AntiGemDesign.reducedMotion
     val density = LocalDensity.current
     val padding = AntiGemDesign.spacing.sm
     val edge = with(density) { padding.roundToPx() }
@@ -220,9 +234,7 @@ fun DsAnchoredPopup(
             onDismissRequest = { if (expanded) onDismissRequest() },
             properties = PopupProperties(focusable = focusable)) {
             Box(Modifier.padding(padding)) {
-                AnimatedVisibility(visibleState = transition,
-                    enter = AppMotion.Transitions.popoverEnter(reduced, origin),
-                    exit = AppMotion.Transitions.popoverExit(reduced, origin)) {
+                DsAnchoredPopupMotion(visibleState = transition, origin = origin) {
                     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
                     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
                     val maxHeight = (screenHeight - padding * 2).coerceAtLeast(56.dp).coerceAtMost(560.dp)

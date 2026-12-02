@@ -6,6 +6,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
+import ai.antigem.ui.designsystem.DsAnchoredPopupMotion
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.compose.ui.unit.IntRect
@@ -290,7 +291,6 @@ internal fun ChatComposerArea(
                     }
                 }
                 // keep the last requests on screen while the panel animates away
-                val reducedMotion = AntiGemDesign.reducedMotion
                 val lastApprovalItems = remember(activeConversationKey) { arrayOf(emptyList<ai.antigem.ui.agents.ApprovalItem>()) }
                 SideEffect { if (approvalItems.isNotEmpty()) lastApprovalItems[0] = approvalItems }
                 DsExpandableContent(
@@ -607,14 +607,9 @@ internal fun ChatComposerArea(
                                         onDismissRequest = { workspaceExpanded = false },
                                         horizontalAlignment = Alignment.End
                                     ) {
-                                        AnimatedVisibility(
+                                        DsAnchoredPopupMotion(
                                             visibleState = workspaceTransition,
-                                            enter = AppMotion.Transitions.popoverEnter(
-                                                reducedMotion, androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                                            ),
-                                            exit = AppMotion.Transitions.popoverExit(
-                                                reducedMotion, androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                                            )
+                                            origin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
                                         ) {
                                             ai.antigem.ui.designsystem.DsFloatingPopover(
                                                 modifier = Modifier.width(panelWidth).heightIn(max = panelHeight),

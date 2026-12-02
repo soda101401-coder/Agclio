@@ -130,15 +130,19 @@ private fun DsListRowLayout(
 
 /**
  * Lazy list hosts use stable item keys and this placement modifier for insertion, removal and
- * reorder settling. Business-specific drag/reorder handling stays in the host.
+ * reorder settling. Appearance-only mode preserves streaming feed layout and avoids
+ * a departing working row overlapping its replacement. Business gestures stay in the host.
  */
 @Composable
-fun LazyItemScope.dsObjectItemMotion(modifier: Modifier = Modifier): Modifier {
+fun LazyItemScope.dsObjectItemMotion(
+    modifier: Modifier = Modifier,
+    appearanceOnly: Boolean = false
+): Modifier {
     val reduced = AntiGemDesign.reducedMotion
     return modifier.animateItem(
         fadeInSpec = if (reduced) null else AppMotion.standardTween(AppMotion.Durations.FAST),
-        placementSpec = if (reduced) null else AppMotion.Springs.snappy(),
-        fadeOutSpec = if (reduced) null else AppMotion.standardTween(AppMotion.Durations.MICRO)
+        placementSpec = if (reduced || appearanceOnly) null else AppMotion.Springs.snappy(),
+        fadeOutSpec = if (reduced || appearanceOnly) null else AppMotion.standardTween(AppMotion.Durations.MICRO)
     )
 }
 

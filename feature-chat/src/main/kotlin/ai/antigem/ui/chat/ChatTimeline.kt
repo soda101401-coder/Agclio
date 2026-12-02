@@ -7,6 +7,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.dsObjectItemMotion
 import ai.antigem.ui.designsystem.DsLabeledDivider
 
 import ai.antigem.theme.AppMotion
@@ -527,7 +528,7 @@ internal fun ChatTimeline(
                                             AssistantMessageFooter(
                                                 message = feedItem.message,
                                                 // fades in where the working row fades out (no pop-in at the end of a turn)
-                                                modifier = Modifier.animateItem(fadeInSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion), placementSpec = null, fadeOutSpec = null),
+                                                modifier = dsObjectItemMotion(appearanceOnly = true),
                                                 canRetry = !isReadOnlyChat && state.currentConv?.siwcAccountId == null,
                                                 onRetry = { targetMsg ->
                                                     viewModel.retryMessage(targetMsg.id)
@@ -576,7 +577,7 @@ internal fun ChatTimeline(
                                             ai.antigem.ui.components.AgentWorkingSpinner(
                                                 snapshot = state.visibleRunSnapshot,
                                                 // leaves in the frame the reply's footer arrives, which fades in in its place
-                                                modifier = Modifier.animateItem(fadeInSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion), placementSpec = null, fadeOutSpec = null)
+                                                modifier = dsObjectItemMotion(appearanceOnly = true)
                                             )
                                         }
                                     }

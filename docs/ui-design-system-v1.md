@@ -146,7 +146,7 @@
 | M02 | 选中与取消 | selectionEnter/Exit（FAST/MICRO）；公共选中色与勾选组件 |
 | M03 | 展开与折叠 | DsExpandableContent / expand、collapse；展开 NORMAL、收起 FAST、透明度 FAST/MICRO；公共设置行、折叠标题与 Agent 工具调用卡的箭头统一使用 AppMotion.disclosureRotation（0→90°、FAST） |
 | M04 | 胶囊内容切换 | capsuleContent；淡入 FAST、0.96 起始缩放、snappy、淡出 MICRO |
-| M05 | 锚点菜单 | DsAnchoredPopup / popoverEnter、popoverExit；以真实锚点为中心从 0.82 缩放，淡入 FAST、淡出 MICRO；阴影与位移同步 |
+| M05 | 锚点菜单 | DsAnchoredPopup / DsAnchoredPopupMotion / popoverEnter、popoverExit；历史菜单与工作区浮层共享过渡组件，保留各自定位及退出宿主；以真实锚点为中心从 0.82 缩放，淡入 FAST、淡出 MICRO；阴影与位移同步 |
 | M06 | 紧凑浮层 | DsFloatingPopover 等现有公共宿主 / popoverReveal；8dp 位移，入 FAST、出 MICRO |
 | M07 | 模态确认与内容弹窗 | DsConfirmDialog / DsContentDialog；目标轻微缩放及淡入淡出，modalEnter/Exit 定义公共参数；原生窗口由 DsModalDialog、DsConfirmDialog 与 DsContentDialog 复用对应 M07 窗口资源，保留原生 Dialog 生命周期 |
 | M08 | 顶部通知 | DsToastNotice / notificationEnter、notificationExit；从上方进入（高度 1/4），位移 NORMAL、淡入 FAST；向上退出同等位移并淡出 FAST（160ms） |
@@ -164,7 +164,7 @@
 | 编号 | 用途 | 统一引用 | 规格来源 |
 | --- | --- | --- | --- |
 | M15 | 分段滑动选择 | DsSlidingSelector | [基础控件](#基础控件-v1设计定稿)：点击/拖动、吸附、回弹；指示块与材质同步 |
-| M16 | 列表插入、删除、位置变化 | dsObjectItemMotion、稳定 key | [列表](#顶栏列表与图标-v1)：位置回弹、删除淡出；排序保留业务手势 |
+| M16 | 列表插入、删除、位置变化 | dsObjectItemMotion、稳定 key | [列表](#顶栏列表与图标-v1)：位置回弹、删除淡出；聊天流式列表使用 appearanceOnly，仅入场淡入，避免工作行与回复重叠；排序保留业务手势 |
 | M17 | 圆形未知加载 | DsActivityIndicator / DsLoadingRow | [圆形加载](#圆形加载已确认)：Fluent 单弧伸缩旋转 |
 | M18 | 横向未知进度 | DsIndeterminateTrack | [进度规范](#横向进度与确定进度圆环已确认)：往复式活动指示 |
 | M19 | 确定进度（横条、圆环） | DsProgress；公共确定圆环待补齐 | [进度规范](#横向进度与确定进度圆环已确认)：平滑追随真实进度 |
