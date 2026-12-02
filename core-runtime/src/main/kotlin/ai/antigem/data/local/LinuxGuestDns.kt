@@ -216,7 +216,9 @@ internal object LinuxGuestDns {
     }
 
     fun prepareLaunchProxy(context: Context, distro: LinuxTerminalRuntime): String? = synchronized(lock) {
-        val state = prepare(context, distro)
+        val state = _states.value[distro]?.takeIf {
+            it.network == snapshot && it.configuration != LinuxDnsConfiguration.UNAVAILABLE
+        } ?: prepare(context, distro)
         if (!systemHttpsEnabled(context, distro, state)) return@synchronized null
         sharedLaunchProxyLocked()
     }
