@@ -549,6 +549,11 @@ object ChatFeedCache {
         selectedModelId: String,
         dividers: Boolean = false,
         modelName: (String) -> String = { it }
+    ): List<ChatFeedItem> = buildFeedItems(messages, selectedModelId, dividers, ::dayLabel, modelName)
+
+    internal fun buildFeedItems(
+        messages: List<ChatMessage>, selectedModelId: String, dividers: Boolean,
+        formatDay: (Long) -> String, modelName: (String) -> String
     ): List<ChatFeedItem> {
         val result = ArrayList<ChatFeedItem>(messages.size * 3)
         val seenKeys = HashSet<String>()
@@ -568,10 +573,10 @@ object ChatFeedCache {
             if (dividers && msg.role == MessageRole.USER && !msg.isSupplement) {
                 val day = dayKey(msg.createdAt)
                 if (day != lastDay) {
-                    addItem(ChatFeedItem.Divider("day_$day", dayLabel(msg.createdAt)))
+                    addItem(ChatFeedItem.Divider("day_$day", formatDay(msg.createdAt)))
                     lastDay = day
                 } else if (lastPromptAt > 0 && msg.createdAt - lastPromptAt >= GAP_DIVIDER_MS) {
-                    addItem(ChatFeedItem.Divider("gap_${msg.id}", dayLabel(msg.createdAt)))
+                    addItem(ChatFeedItem.Divider("gap_${msg.id}", formatDay(msg.createdAt)))
                 }
                 lastPromptAt = msg.createdAt
                 promptStart = result.size

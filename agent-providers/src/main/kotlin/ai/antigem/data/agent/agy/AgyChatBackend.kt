@@ -324,8 +324,10 @@ class AgyChatBackend(
         if (ai.antigem.data.local.LocalServerManager.ownsAgyHub() && !userInitiated &&
             ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding() == null) return
         val origin = queueOrigin()
+        projectAccount(origin)
         val revision = authReadRevision.incrementAndGet()
-        backendScope.launch {
+        val pinned = runCatching { AgyHubPinnedOperation.capture(origin.runtimeId) }.getOrNull() ?: return
+        backendScope.launch(pinned) {
             fun current() = queueOrigin() == origin && authReadRevision.get() == revision
             if (!current()) return@launch
             val emailBefore = _agyAuthInfo.value.email.takeIf { _agyAuthInfo.value.isLoggedIn }
@@ -594,7 +596,8 @@ class AgyChatBackend(
     private fun refreshQuotaAfterRun() {
         quotaAfterRunJob?.cancel()
         val origin = queueOrigin()
-        quotaAfterRunJob = backendScope.launch {
+        val pinned = runCatching { AgyHubPinnedOperation.capture(origin.runtimeId) }.getOrNull() ?: return
+        quotaAfterRunJob = backendScope.launch(pinned) {
             delay(3_000) // the server books a run's usage a moment after it ends
             if (queueOrigin() != origin) return@launch
             agyHubClient.retrieveUserQuotaSummary(forceRefresh = true, hubUrl = origin.hub)
@@ -667,6 +670,39 @@ class AgyChatBackend(
 
     private fun conversationQueueOrigin(id: String): QueueOrigin = queueOrigin(nativeRuntimeId(id))
 
+    private data class AccountPresentation(
+        val models: List<AiModel>,
+        val summary: ai.antigem.domain.model.QuotaSummaryResponse?,
+        val auth: ai.antigem.data.remote.AgyHubClient.AgyAuthInfo,
+        val username: String,
+        val modelId: String
+    )
+    private val accountPresentations = mutableMapOf<String, Pair<QueueOrigin, AccountPresentation>>()
+    private var presentedOrigin: QueueOrigin? = null
+
+    @Synchronized
+    private fun projectAccount(origin: QueueOrigin) {
+        if (presentedOrigin == origin) return
+        presentedOrigin?.let { previous ->
+            previous.runtimeId?.let { id ->
+                accountPresentations[id] = previous to AccountPresentation(
+                    _availableModels.value, _quotaSummary.value, _agyAuthInfo.value,
+                    _userEmail.value, _selectedModelId.value)
+            }
+        }
+        presentedOrigin = origin
+        authReadRevision.incrementAndGet()
+        resetQuotaState()
+        val saved = origin.runtimeId?.let { accountPresentations[it] }?.takeIf { it.first == origin }?.second
+        _availableModels.value = saved?.models.orEmpty()
+        _agyAuthInfo.value = saved?.auth ?: ai.antigem.data.remote.AgyHubClient.AgyAuthInfo(
+            status = ai.antigem.data.remote.AgyHubClient.AgyAuthStatus.CHECKING)
+        _userEmail.value = saved?.username.orEmpty()
+        _selectedModelId.value = saved?.modelId.orEmpty()
+        recomputeEnabledModels()
+        saved?.summary?.let(::applyQuotaSummary)
+    }
+
     val connectionState: StateFlow<ai.antigem.data.remote.BridgeConnectionState> = combine(_isServerOnline, isCurrentChatActivelyRunning) { online, streaming ->
         when {
             online == false -> ai.antigem.data.remote.BridgeConnectionState.OFFLINE_ERROR
@@ -700,6 +736,11 @@ class AgyChatBackend(
 
     /** Starts hub monitoring, conversation sync and auth checks (formerly ChatViewModel.init). */
     fun start() {
+        backendScope.launch {
+            ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collect {
+                if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) projectAccount(queueOrigin())
+            }
+        }
         // 1. Hub status live monitoring via WebSocket
         backendScope.launch {
             while (currentCoroutineContext().isActive) {
@@ -2557,8 +2598,10 @@ class AgyChatBackend(
 
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) {
         val origin = queueOrigin()
+        projectAccount(origin)
         val revision = quotaReadRevision.incrementAndGet()
-        backendScope.launch {
+        val pinned = runCatching { AgyHubPinnedOperation.capture(origin.runtimeId) }.getOrNull() ?: return
+        backendScope.launch(pinned) {
             fun current() = queueOrigin() == origin && quotaReadRevision.get() == revision
             if (!current()) return@launch
             _isRefreshingModels.value = true

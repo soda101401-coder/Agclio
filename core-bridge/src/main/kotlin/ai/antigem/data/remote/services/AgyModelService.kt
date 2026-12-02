@@ -20,8 +20,6 @@ import java.util.concurrent.CopyOnWriteArraySet
 import exa.language_server_pb.GetAvailableModelsRequest
 import exa.language_server_pb.GetCascadeModelConfigsRequest
 import ai.antigem.domain.model.NativeModelContextOption
-import ai.antigem.data.local.LocalServerManager
-import ai.antigem.data.remote.AgyAccounts
 import kotlinx.coroutines.CancellationException
 import exa.language_server_pb.Model
 import exa.language_server_pb.RetrieveUserQuotaSummaryRequest
@@ -34,7 +32,7 @@ class AgyModelService {
         private const val TAG = "AgyModelService"
         val instance by lazy { AgyModelService() }
 
-        private val ISO_FORMAT = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+        private fun isoFormat() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }
 
@@ -126,9 +124,9 @@ class AgyModelService {
     ): Result<List<AiModel>> = withContext(Dispatchers.IO) {
         try {
             val req = GetAvailableModelsRequest(force_refresh = forceRefresh)
-            val identity = LocalServerManager.agyHubPreviewStatus.value
-            val account = AgyAccounts.executionGeneration
-            val (response, configs) = withAgyHub(hubUrl) { client ->
+            val operation = kotlinx.coroutines.currentCoroutineContext()[AgyHubPinnedOperation]
+                ?: AgyHubPinnedOperation.capture()
+            val (response, configs) = withContext(operation) { withAgyHubAccount(hubUrl) { client ->
                 val available = checkNotNull(client.GetAvailableModels().execute(req).response) {
                     "Empty models response from server"
                 }
@@ -139,16 +137,8 @@ class AgyModelService {
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { null }
                 available to native
-            }.getOrThrow()
-            fun verifyIdentity() {
-                val current = LocalServerManager.agyHubPreviewStatus.value
-                check(AuthPreferences.currentHubUrl == hubUrl &&
-                    identity.hostGeneration == current.hostGeneration && identity.generation == current.generation &&
-                    identity.accountRevision == current.accountRevision && account == AgyAccounts.executionGeneration) {
-                    "Hub model account or instance changed"
-                }
-            }
-            verifyIdentity()
+            }.getOrThrow() }
+            operation.verify()
 
             val modelsMap = response.models
             val sorts = response.agent_model_sorts.ifEmpty { response.battle_mode_model_sorts }
@@ -237,8 +227,7 @@ class AgyModelService {
                 )
             }
 
-            verifyIdentity()
-            updateModelRegistry(resultList)
+            operation.verify()
             Result.success(resultList)
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (e: Exception) {
@@ -256,13 +245,13 @@ class AgyModelService {
     ): Result<QuotaSummaryResponse> = withContext(Dispatchers.IO) {
         try {
             val req = RetrieveUserQuotaSummaryRequest(force_refresh = forceRefresh)
-            val identity = LocalServerManager.agyHubPreviewStatus.value
-            val account = AgyAccounts.executionGeneration
-            val quotaResp = withAgyHub(hubUrl) { client ->
+            val operation = kotlinx.coroutines.currentCoroutineContext()[AgyHubPinnedOperation]
+                ?: AgyHubPinnedOperation.capture()
+            val quotaResp = withContext(operation) { withAgyHubAccount(hubUrl) { client ->
                 checkNotNull(client.RetrieveUserQuotaSummary().execute(req).response) {
                     "Empty quota response from server"
                 }
-            }.getOrThrow()
+            }.getOrThrow() }
             val groupsList = mutableListOf<ModelQuotaGroup>()
 
             if (quotaResp != null) {
@@ -282,7 +271,7 @@ class AgyModelService {
                         val usedPct = String.format(Locale.US, "%.1f%%", (1.0f - remFraction) * 100f)
                         val resetTime = b.reset_time?.let { ts ->
                             val epochMs = ts.seconds * 1000L + (ts.nanos / 1_000_000L)
-                            ISO_FORMAT.format(Date(epochMs))
+                            isoFormat().format(Date(epochMs))
                         }
                         val bDesc = b.description
                         val countdown = formatQuotaResetCountdown(resetTime)
@@ -332,16 +321,11 @@ class AgyModelService {
                 }
             }
 
-            val current = LocalServerManager.agyHubPreviewStatus.value
-            check(AuthPreferences.currentHubUrl == hubUrl &&
-                identity.hostGeneration == current.hostGeneration && identity.generation == current.generation &&
-                identity.accountRevision == current.accountRevision && account == AgyAccounts.executionGeneration) {
-                "Hub quota account or instance changed"
-            }
+            operation.verify()
             Result.success(
                 QuotaSummaryResponse(
                     groups = groupsList,
-                    lastUpdated = ISO_FORMAT.format(Date())
+                    lastUpdated = isoFormat().format(Date())
                 )
             )
         } catch (cancelled: CancellationException) { throw cancelled }

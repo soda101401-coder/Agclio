@@ -107,7 +107,8 @@ class ChatDisplayPolicyTest {
         val supplement = prompt.copy(id = "supplement", content = "Check again", createdAt = 86400000L,
             isSupplement = true)
         val after = before.copy(id = "after", content = "Done", createdAt = 86401000L)
-        val feed = ChatFeedCache.buildFeedItems(listOf(prompt, before, supplement, after), "model", dividers = true)
+        val feed = ChatFeedCache.buildFeedItems(listOf(prompt, before, supplement, after), "model",
+            dividers = true, formatDay = { it.toString() }, modelName = { it })
         assertEquals(listOf("USER", "SUPPLEMENT"), feed.filterIsInstance<ChatFeedItem.User>().map { it.contentType })
         assertEquals(listOf("after"), feed.filterIsInstance<ChatFeedItem.AssistantFooter>().map { it.message.id })
         assertEquals(1, feed.filterIsInstance<ChatFeedItem.Divider>().size)
@@ -116,7 +117,8 @@ class ChatDisplayPolicyTest {
         }
         // A subsequent ordinary prompt is a real new turn.
         val ordinary = supplement.copy(isSupplement = false)
-        val normalFeed = ChatFeedCache.buildFeedItems(listOf(prompt, before, ordinary, after), "model", dividers = true)
+        val normalFeed = ChatFeedCache.buildFeedItems(listOf(prompt, before, ordinary, after), "model",
+            dividers = true, formatDay = { it.toString() }, modelName = { it })
         assertEquals(listOf("USER", "USER"), normalFeed.filterIsInstance<ChatFeedItem.User>().map { it.contentType })
         assertEquals(listOf("before", "after"), normalFeed.filterIsInstance<ChatFeedItem.AssistantFooter>().map { it.message.id })
     }
