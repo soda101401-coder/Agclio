@@ -599,6 +599,34 @@ class AgyChatBackend(
         }
     }
 
+    init {
+        // Use confirmed Hub settings and resolve each live native tool request once.
+        backendScope.launch(Dispatchers.Main.immediate) {
+            var owner: Pair<String, QueueOrigin>? = null
+            val attempted = mutableSetOf<Pair<String, Int>>()
+            combine(pendingApprovals, _currentConversation, securityManager.globalSecuritySettings,
+                securityManager.projectsList, _streamRun) { pending, conv, _, _, run ->
+                Triple(pending, conv, run)
+            }.collect { (pending, conv, run) ->
+                if (conv == null || run?.conversationId != conv.id || activeStreamConversationId != conv.id ||
+                    trajectoryEngine.conversationId != conv.id || !localCascadeMatches(conv.id, conv.isCloud)) return@collect
+                val origin = conversationQueueOrigin(conv.id)
+                val nextOwner = conv.id to origin
+                if (owner != nextOwner) { owner = nextOwner; attempted.clear() }
+                if (!securityManager.automaticToolApproval(conv, origin.hub)) return@collect
+                pending.forEach { approval ->
+                    val tool = approval.toolCall
+                    val step = tool.stepIndex ?: return@forEach
+                    val trajectory = tool.trajectoryId?.takeIf { it.isNotBlank() } ?: return@forEach
+                    // User questions and unknown interactions are not tool grants.
+                    if (tool.interactionType?.lowercase() !in setOf("permission", "mcp", "readurlcontent", "read_url_content", "browseraction", "browser_action")) return@forEach
+                    if (attempted.add(trajectory to step))
+                        approveAndExecuteTerminalTool(tool, approval.messageId, "PERMISSION_SCOPE_ONCE")
+                }
+            }
+        }
+    }
+
     private fun refreshQuotaAfterRun(runtimeId: String?) {
         quotaAfterRunJobs.remove(runtimeId)?.cancel()
         val origin = queueOrigin(runtimeId)
@@ -2728,12 +2756,16 @@ class AgyChatBackend(
         val trajectoryId = toolCall.trajectoryId?.takeIf { it.isNotBlank() }
             ?: trajectoryEngine.trajectoryId
 
+        if (!localCascadeMatches(conv.id, conv.isCloud)) return
+        val origin = conversationQueueOrigin(conv.id)
+        val pinned = runCatching { AgyHubPinnedOperation.capture(origin.runtimeId) }.getOrNull() ?: return
+
         trajectoryEngine.markStepResponded(stepIndex)
         trajectoryEngine.optimisticUpdateStepStatus(stepIndex, ai.antigem.data.remote.dto.CortexStepStatuses.RUNNING)
         _messages.value = trajectoryEngine.toChatMessages(conv.id)
 
-        backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
+        backendScope.launch(pinned) {
+            val hubUrl = origin.hub
             val resolvedScope = scope ?: authPrefs.defaultApprovalScope.firstOrNull() ?: "PERMISSION_SCOPE_ONCE"
             val resolvedInteractionType = toolCall.interactionType
                 ?: if (toolCall.name.startsWith("mcp_") || toolCall.name == "call_mcp_tool" || toolCall.name == "read_resource" || toolCall.name == "list_resources") "mcp" else "permission"
@@ -2753,9 +2785,11 @@ class AgyChatBackend(
                 _isStreaming.value = false
 
                 // Roll back optimistic state on failure so UI accurately reflects reality
-                trajectoryEngine.unmarkStepResponded(stepIndex)
-                trajectoryEngine.optimisticUpdateStepStatus(stepIndex, ai.antigem.data.remote.dto.CortexStepStatuses.WAITING)
-                _messages.value = trajectoryEngine.toChatMessages(conv.id)
+                if (_currentConversation.value?.id == conv.id && trajectoryEngine.conversationId == conv.id) {
+                    trajectoryEngine.unmarkStepResponded(stepIndex)
+                    trajectoryEngine.optimisticUpdateStepStatus(stepIndex, ai.antigem.data.remote.dto.CortexStepStatuses.WAITING)
+                    _messages.value = trajectoryEngine.toChatMessages(conv.id)
+                }
             }
         }
     }
