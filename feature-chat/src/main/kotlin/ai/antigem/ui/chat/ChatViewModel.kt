@@ -1467,7 +1467,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     // conversation-scoped user-message keys and storage selection.
     private val checkpointTargets = combine(
         store.currentConversation,
-        messages,
+        messages.map { list -> list.filter { it.role == MessageRole.USER } }.distinctUntilChanged(),
         ai.antigem.data.checkpoint.ProjectCheckpoints.settings,
         ai.antigem.data.checkpoint.ProjectCheckpoints.changes,
         ai.antigem.data.checkpoint.ProjectCheckpoints.byKey
@@ -1476,7 +1476,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (conv == null || storage == null) null
         else CheckpointTargets(conv.workspaceUri, buildMap {
             for (message in msgs) {
-                if (message.role != MessageRole.USER) continue
+                if (message.conversationId != conv.id) continue
                 checkpointKey(conv, message)?.let { put(message.id, it) }
             }
         }, changes, storage)
