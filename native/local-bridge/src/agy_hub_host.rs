@@ -200,15 +200,21 @@ impl Host {
         }
         let direct = plan.argv.get(image_arg_index).map(PathBuf::from)
             .ok_or_else(|| io::Error::other("Missing Hub executable"))?;
-        // Guest .gemini is bind-mounted from host HOME; discovery and account
-        // operations must read the same files as the running CLI.
-        let account_home = base.join("home");
-        // Scope derived from the same validated binding, never from the
-        // account API request. A different HOME cannot be selected here.
-        if request.guest.is_none() && (plan.cwd != account_home ||
-            plan.env.get("HOME").map(String::as_str) != account_home.to_str()) {
-            return Err(io::Error::other("Unexpected native Hub HOME"));
-        }
+        // Account discovery and mutations use the HOME of the bound CLI.
+        // Guest paths have already been validated by GuestBinding::paths.
+        let account_home = if let Some(guest) = request.guest.as_ref() {
+            let home = base.join("linux-runtimes").join(&guest.distro).join("rootfs/root");
+            if home.canonicalize()? != home || !home.is_dir() {
+                return Err(io::Error::other("Unexpected guest Hub HOME"));
+            }
+            home
+        } else {
+            let home = base.join("home");
+            if plan.cwd != home || plan.env.get("HOME").map(String::as_str) != home.to_str() {
+                return Err(io::Error::other("Unexpected native Hub HOME"));
+            }
+            home
+        };
         let account_scope = AccountScope::new(account_home.clone())?;
         if plan.argv.iter().filter(|arg| arg.as_str() == "--hub").count() != 1
             || plan.argv.iter().filter(|arg| arg.starts_with("--hub-port=")).count() != 1
