@@ -342,6 +342,10 @@ fun ChatScreen(
     val activeReportedUsage by viewModel.activeReportedUsage.collectAsState()
     val chatDisplayPolicy by viewModel.chatDisplayPolicy.collectAsState()
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var skipSettingsExit by remember { mutableStateOf(false) }
+    LaunchedEffect(showSettingsDialog) {
+        if (showSettingsDialog) skipSettingsExit = false
+    }
     var showSiwcAccount by remember { mutableStateOf(false) }
     var showSiwcOptions by remember { mutableStateOf(false) }
     val siwcChat by viewModel.siwcProvider.active.collectAsState()
@@ -1897,10 +1901,21 @@ fun ChatScreen(
     }
 
     // Settings Full-Screen Animated Overlay
+    val dismissSettings = {
+        showSettingsDialog = false
+        claudeSettingsPage = null
+        requestedSettingsSection = null
+        requestedAgyPermissionProtocol = null
+        openOpenCodeSettings = false
+        openCodeSettingsPage = null
+        openCodexSettings = false
+        codexSettingsPage = null
+    }
     AnimatedVisibility(
         visible = showSettingsDialog,
         enter = AppMotion.Transitions.sidePanelEnter(LocalReducedMotion.current),
-        exit = AppMotion.Transitions.sidePanelExit(LocalReducedMotion.current),
+        exit = if (skipSettingsExit) androidx.compose.animation.ExitTransition.None
+            else AppMotion.Transitions.sidePanelExit(LocalReducedMotion.current),
         modifier = Modifier.fillMaxSize()
     ) {
         SettingsDialog(
@@ -1933,15 +1948,10 @@ fun ChatScreen(
                 IdeDaemonManager.setActiveProject(project)
                 viewModel.onProjectChanged(project.path)
             },
-            onDismiss = {
-                showSettingsDialog = false
-                claudeSettingsPage = null
-                requestedSettingsSection = null
-                requestedAgyPermissionProtocol = null
-                openOpenCodeSettings = false
-                openCodeSettingsPage = null
-                openCodexSettings = false
-                codexSettingsPage = null
+            onDismiss = dismissSettings,
+            onPredictiveDismiss = {
+                skipSettingsExit = true
+                dismissSettings()
             }
         )
     }

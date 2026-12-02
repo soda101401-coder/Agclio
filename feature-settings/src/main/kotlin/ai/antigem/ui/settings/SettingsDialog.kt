@@ -20,9 +20,10 @@ import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import ai.antigem.navigation.AppPageNavDisplay
+import ai.antigem.navigation.rememberAppPredictiveBackProgress
+import ai.antigem.navigation.appPredictiveBackForeground
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -199,7 +200,8 @@ fun SettingsDialog(
     onOpenProject: (ProjectItem) -> Unit = {},
     onDismiss: () -> Unit,
     isActive: Boolean = true,
-    agyPermissionsUseAcp: Boolean? = null
+    agyPermissionsUseAcp: Boolean? = null,
+    onPredictiveDismiss: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val entrySection = when {
@@ -244,7 +246,12 @@ fun SettingsDialog(
             section.parent.takeUnless { section == SettingsSection.MAIN }
         }.toList().asReversed()
     }
-    BackHandler(enabled = isActive && currentSection == SettingsSection.MAIN) { onDismiss() }
+    val rootBackProgress by rememberAppPredictiveBackProgress(
+        enabled = isActive && currentSection == SettingsSection.MAIN
+    ) { previewed ->
+        if (previewed && onPredictiveDismiss != null) onPredictiveDismiss()
+        else onDismiss()
+    }
 
     val canvasBg = dsGroupedCanvasColor()
     val cardBg = dsGroupedCardColor()
@@ -257,7 +264,7 @@ fun SettingsDialog(
     // every list in settings bounces at its ends like iOS instead of Android's stretch
     ai.antigem.ui.components.ProvideBouncyOverscroll {
         Surface(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().appPredictiveBackForeground(rootBackProgress),
             color = canvasBg
         ) {
             AppPageNavDisplay(

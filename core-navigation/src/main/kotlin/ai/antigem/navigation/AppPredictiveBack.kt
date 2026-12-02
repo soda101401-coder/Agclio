@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
  * Preview never commits navigation; cancellation returns to the initial visual state.
  */
 @Composable
-fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: () -> Unit): State<Float> {
+fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Unit): State<Float> {
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val latestBack by rememberUpdatedState(onBack)
@@ -36,8 +36,9 @@ fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: () -> Unit): Sta
             events.collect { event ->
                 progress.snapTo(if (reducedMotion) 0f else event.progress.coerceIn(0f, 1f))
             }
+            val previewed = progress.value > 0f
             progress.snapTo(0f)
-            latestBack()
+            latestBack(previewed)
         } catch (cancelled: CancellationException) {
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 if (reducedMotion) progress.snapTo(0f)
