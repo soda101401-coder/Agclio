@@ -636,12 +636,15 @@ class CodexChatBackend(
      * otherwise a browser sign-in that comes back to Codex on this device (local server only).
      */
     fun startLogin(deviceCode: Boolean) {
+        val origin = defaultAccountScope()
         backendScope.launch(worker) {
+            if (origin != defaultAccountScope()) return@launch
             if (startingLogin || _login.value != null) return@launch
             startingLogin = true
             try {
                 val type = if (deviceCode) "chatgptDeviceCode" else "chatgpt"
                 val binding = client.captureLocalBinding()
+                if (origin != defaultAccountScope() || !controlsDefault(binding)) return@launch
                 client.rpc("account/login/start", buildJsonObject { put("type", type) }, binding = binding)
                     .onSuccess { res ->
                         val login = nativeLogin(res.obj(), binding)
@@ -678,17 +681,17 @@ class CodexChatBackend(
     fun cancelLogin() {
         val login = _login.value ?: return
         backendScope.launch(worker) {
-            if (_login.value?.loginId != login.loginId) return@launch
+            if (_login.value != login) return@launch
             client.rpc("account/login/cancel", buildJsonObject { put("loginId", login.loginId) }, binding = login.binding)
                 .onSuccess { result ->
-                    if (_login.value?.loginId != login.loginId) return@onSuccess
+                    if (_login.value != login) return@onSuccess
                     when (result.obj().str("status")) {
                         "canceled", "notFound" -> _login.value = null
                         else -> _toasts.tryEmit("无法确认 Codex 登录已取消。")
                     }
                 }
                 .onFailure {
-                    if (_login.value?.loginId == login.loginId) _toasts.tryEmit("无法取消登录：${it.message}")
+                    if (_login.value == login) _toasts.tryEmit("无法取消登录：${it.message}")
                 }
         }
     }
@@ -720,10 +723,22 @@ class CodexChatBackend(
     }
 
     fun logout() {
-        backendScope.launch {
-            client.rpc("account/logout")
-                .onSuccess { refreshAccount() }
-                .onFailure { _toasts.tryEmit("无法退出登录：${it.message}") }
+        val origin = defaultAccountScope()
+        backendScope.launch(worker) {
+            try {
+                if (origin != defaultAccountScope()) return@launch
+                val binding = client.captureLocalBinding()
+                if (origin != defaultAccountScope() || !controlsDefault(binding)) return@launch
+                client.rpc("account/logout", binding = binding)
+                    .onSuccess {
+                        if (origin == defaultAccountScope() && controlsDefault(binding)) refreshAccount()
+                    }
+                    .onFailure { _toasts.tryEmit("无法退出登录：${it.message}") }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _toasts.tryEmit("无法退出登录：${failure.message}")
+            }
         }
     }
 
