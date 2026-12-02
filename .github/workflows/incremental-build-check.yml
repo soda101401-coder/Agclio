@@ -147,6 +147,13 @@ jobs:
           set -euo pipefail
           cargo check --locked --workspace --manifest-path native/Cargo.toml --jobs 4
           cargo test --locked --workspace --manifest-path native/Cargo.toml --jobs 4
+      - name: Run native process and bridge smoke tests
+        if: ${{ inputs.runtime_only }}
+        run: |
+          set -euo pipefail
+          cargo build --locked --workspace --manifest-path native/Cargo.toml --jobs 4
+          python3 native/runtime-core/smoke.py native/target/debug/agclio-runtime-core
+          python3 native/local-bridge/smoke.py native/target/debug/agclio-local-bridge native/target/debug/agclio-runtime-core
       - name: Save Rust cache
         if: ${{ steps.rust-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
