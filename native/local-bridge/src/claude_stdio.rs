@@ -535,6 +535,8 @@ struct Host {
 #[derive(Deserialize)]
 struct SendFrame { generation:u64, frame:Value }
 #[derive(Deserialize)]
+struct SessionControl { generation:u64, request:Value, timeout_ms:Option<u64> }
+#[derive(Deserialize)]
 struct Cursor { generation:u64, since:u64 }
 #[derive(Deserialize)]
 struct Generation { generation:u64 }
@@ -653,6 +655,16 @@ async fn send(State(host): State<Host>, Path(id): Path<String>, Json(req): Json<
         Ok(Ok(())) => response(StatusCode::OK,json!({"success":true,"written":true})),
         Ok(Err(error)) => fail(StatusCode::CONFLICT,&error.to_string()),
         Err(_) => fail(StatusCode::CONFLICT,"Claude write outcome unknown"),
+    }
+}
+async fn session_control(State(host): State<Host>, Path(id): Path<String>, Json(req): Json<SessionControl>) -> Response {
+    let Some(instance) = host.instance(&id,req.generation).await else {
+        return fail(StatusCode::CONFLICT,"Claude generation changed");
+    };
+    let duration=Duration::from_millis(req.timeout_ms.unwrap_or(30_000).min(60_000));
+    match control::session_request(&instance,req.request,duration).await {
+        Ok(native)=>response(StatusCode::OK,native),
+        Err(error)=>fail(StatusCode::CONFLICT,&error.to_string()),
     }
 }
 async fn events(State(host): State<Host>, Path(id): Path<String>, Query(req): Query<Cursor>) -> Response {
@@ -820,6 +832,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .route("/api/local/claude/{id}/bind",post(bind))
         .route("/api/local/claude/{id}/binding",get(binding))
         .route("/api/local/claude/{id}/send",post(send))
+        .route("/api/local/claude/{id}/control",post(session_control))
         .route("/api/local/claude/{id}/events",get(events))
         .route("/api/local/claude/{id}/stop",post(stop))
         .route("/api/local/claude/{id}/restart",post(restart))
