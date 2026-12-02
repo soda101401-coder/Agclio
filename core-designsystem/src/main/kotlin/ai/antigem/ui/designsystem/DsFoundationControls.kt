@@ -80,6 +80,19 @@ fun ApplyModalWindowMotion() {
     }
 }
 
+/** Native modal window with the shared M07 animation; content keeps its own geometry. */
+@Composable
+fun DsModalDialog(
+    onDismissRequest: () -> Unit,
+    properties: DialogProperties = DialogProperties(),
+    content: @Composable () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismissRequest, properties = properties) {
+        ApplyModalWindowMotion()
+        content()
+    }
+}
+
 /** Shared dialog shell for progress, custom forms and multi-action content.
  * Window policy remains with the caller (e.g. non-dismissible installation).
  */
@@ -90,8 +103,7 @@ fun DsContentDialog(
     properties: DialogProperties = DialogProperties(),
     content: @Composable () -> Unit
 ) {
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = properties) {
-        ApplyModalWindowMotion()
+    DsModalDialog(onDismissRequest = onDismiss, properties = properties) {
         DsCard(
             modifier = modifier,
             cornerRadius = AntiGemDesign.radii.sheet,

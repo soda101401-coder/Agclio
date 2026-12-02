@@ -40,7 +40,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import ai.antigem.ui.designsystem.DsModalDialog
 import ai.antigem.data.preferences.AuthPreferences
 
 @Composable
@@ -155,7 +155,7 @@ Available slash commands: /goal, /schedule, /browser, /plan, /grill-me, /teamwor
         """.trimIndent()
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    DsModalDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
             color = dsGroupedCardColor(),

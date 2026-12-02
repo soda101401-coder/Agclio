@@ -62,6 +62,7 @@ fun ProjectPickerDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(matchParentWidth = true)
+        ai.antigem.ui.designsystem.ApplyModalWindowMotion()
         BoxWithConstraints(
             Modifier.fillMaxWidth().padding(vertical = 8.dp),
             contentAlignment = Alignment.Center

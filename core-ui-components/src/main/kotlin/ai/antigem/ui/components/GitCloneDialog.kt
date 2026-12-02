@@ -42,7 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import ai.antigem.ui.designsystem.DsModalDialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.daemon.ProjectItem
 import kotlinx.coroutines.delay
@@ -157,7 +157,7 @@ fun GitCloneDialog(
         if (logs.isNotEmpty()) listState.scrollToItem(logs.size - 1)
     }
 
-    Dialog(
+    DsModalDialog(
         onDismissRequest = { if (!isRunning) onDismiss() },
         properties = DialogProperties(
             dismissOnBackPress = !isRunning,

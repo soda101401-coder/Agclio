@@ -18,7 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import ai.antigem.ui.designsystem.DsModalDialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
@@ -83,7 +83,7 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
         appendLine()
         appendLine("以上为实际服务状态，不是 Agent 终端日志。")
     }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    DsModalDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.85f),
             shape = RoundedCornerShape(AntiGemDesign.radii.sheet),

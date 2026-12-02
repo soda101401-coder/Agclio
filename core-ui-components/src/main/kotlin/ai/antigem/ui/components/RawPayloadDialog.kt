@@ -25,7 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import ai.antigem.ui.designsystem.DsModalDialog
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -55,7 +55,7 @@ fun RawPayloadDialog(
     val verticalScroll = rememberScrollState()
     val horizontalScroll = rememberScrollState()
 
-    Dialog(onDismissRequest = onDismiss) {
+    DsModalDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
             color = dsGroupedCardColor(),
