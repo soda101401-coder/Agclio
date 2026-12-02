@@ -7,6 +7,7 @@ use std::{
 };
 
 pub const TOOL_TARGET: &str = "linux-arm64";
+pub const ARM64_MUSL_CLI_TARGET: &str = "linux-arm64-musl";
 pub const X64_CLI_TARGET: &str = "linux-x64";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -218,6 +219,10 @@ impl Store {
             store.cli_target = X64_CLI_TARGET;
         }
         store
+    }
+
+    pub fn for_arm64_musl(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into(), cli_target: ARM64_MUSL_CLI_TARGET }
     }
 
     pub fn target_for(&self, name: &str) -> &'static str {

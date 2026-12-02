@@ -274,7 +274,10 @@ object SharedTools {
             onOutput("Reusing the app's existing CLI release compatible with ${env.title}.")
             return@withLock release.name
         }
-        val result = ComponentTasks.execute(context, listOf(agent), 3600, onOutput = { onOutput(it) })
+        val download = if (env.abi == "arm64-v8a" && env.libc == RuntimeLibc.MUSL) {
+            listOf(agent, "--target=linux-arm64-musl")
+        } else listOf(agent)
+        val result = ComponentTasks.execute(context, download, 3600, onOutput = { onOutput(it) })
         check(result.exitCode == 0) {
             result.output.takeLast(2048).ifBlank { "CLI installation failed" }
         }
@@ -309,13 +312,22 @@ object SharedTools {
             item.getString("tool") to item
         }
         components.mapValues { (_, item) ->
-            val releases = item.getJSONArray("releases")
+            val targets = item.optJSONArray("targets")
+            val releases = buildList {
+                fun read(entries: org.json.JSONArray) {
+                    for (index in 0 until entries.length()) {
+                        val release = entries.getJSONObject(index)
+                        add(SharedToolRelease(release.getString("version"), release.getLong("bytes")))
+                    }
+                }
+                if (targets == null || targets.length() == 0) read(item.getJSONArray("releases"))
+                else for (index in 0 until targets.length()) read(targets.getJSONObject(index).getJSONArray("releases"))
+            }.groupBy { it.version }.map { (version, variants) ->
+                SharedToolRelease(version, variants.sumOf { it.bytes })
+            }
             SharedToolInventory(
                 item.optString("active").takeUnless { item.isNull("active") || it.isBlank() },
-                List(releases.length()) { index ->
-                    val release = releases.getJSONObject(index)
-                    SharedToolRelease(release.getString("version"), release.getLong("bytes"))
-                },
+                releases,
                 item.getLong("cacheBytes")
             )
         }

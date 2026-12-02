@@ -82,7 +82,10 @@ class LinuxExecutorSelectionTest {
         val readOnly = LinuxExecutorSelector.select(availability(crest = false),
             LinuxExecutorPreference.AUTO, LinuxExecutorRequirements(readOnlyMappings = true)) { error("unsafe probe") }
         assertNull(readOnly.executor)
-        assertEquals(LinuxExecutorFailure.READ_ONLY_MAPPING, readOnly.attempts.last().failure)
+        assertEquals(LinuxExecutorFailure.READ_ONLY_MAPPING,
+            readOnly.attempts.single { it.executor == LinuxExecutor.PROOT }.failure)
+        assertEquals(LinuxExecutorFailure.EXECUTOR_MISSING,
+            readOnly.attempts.single { it.executor == LinuxExecutor.CREST }.failure)
         val native = LinuxExecutorSelector.select(availability(), LinuxExecutorPreference.AUTO,
             LinuxExecutorRequirements(nativeHardlinks = true), ::success)
         assertEquals(LinuxExecutor.PROOT, native.executor)

@@ -341,14 +341,13 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         agent = ai.antigem.domain.model.AgentKind.AGY, conversationId = null, workingDir = null,
         isFrontendTurnActive = false, onStopFrontendTurn = {}, onDismissAndRefresh = { showQuotaTerminal = false })
     confirmVersion?.let { version ->
-        DsConfirmDialog(title = "切换 AGY CLI", message = "切换到已安装的 $version。请先结束 AGY 任务并关闭外部终端；空闲 ACP 会话将重新连接，受管 Hub 将重新绑定。不会清除登录或历史。",
+        DsConfirmDialog(title = "切换 AGY CLI", message = "将 $version 导入当前环境。已有会话继续使用原进程。",
             confirmLabel = "切换", dismissLabel = "取消", confirmEnabled = !busy && !installing && terminal == null && !showQuotaTerminal,
             onConfirm = {
                 confirmVersion = null
                 run {
                     try {
-                        backend.selectInstalledAgyVersion(version)
-                        LocalCliJobs.markAgyActivationApplied(runtime.id)
+                        LocalCliJobs.selectInstalledVersion(context, "agy", version, runtime.identity)
                         releases = LocalCliJobs.installedReleases(context, "agy")
                         account = backend.probeAgyAccount(verifySession = false)
                     } catch (cancelled: CancellationException) {

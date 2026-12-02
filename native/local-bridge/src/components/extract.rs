@@ -323,11 +323,11 @@ pub fn unpack_zip_prefixed(archive: &Path, stage: &Path, prefix: &str) -> io::Re
     Ok(())
 }
 
-/// Validate ELF64 CPU identity and glibc loader without executing the payload.
+/// Validate ELF64 CPU and the target loader without executing the payload.
 pub fn validate_cli_elf(path: &Path, target: &str) -> io::Result<()> {
-    use crate::components::store::{TOOL_TARGET, X64_CLI_TARGET};
+    use crate::components::store::{ARM64_MUSL_CLI_TARGET, TOOL_TARGET, X64_CLI_TARGET};
     let machine = match target {
-        TOOL_TARGET => 183,
+        TOOL_TARGET | ARM64_MUSL_CLI_TARGET => 183,
         X64_CLI_TARGET => 62,
         _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "unsupported CLI target")),
     };
@@ -384,12 +384,15 @@ pub fn validate_cli_elf(path: &Path, target: &str) -> io::Result<()> {
         f.seek(SeekFrom::Start(p_offset))?;
         let mut interp = vec![0u8; p_filesz as usize];
         f.read_exact(&mut interp)?;
-        if interp.last() != Some(&0)
-            || !String::from_utf8_lossy(&interp).contains("ld-linux")
-        {
+        let (loader, error) = if target == ARM64_MUSL_CLI_TARGET {
+            ("ld-musl-aarch64.so.1", "CLI is not compatible with musl Linux")
+        } else {
+            ("ld-linux", "CLI is not compatible with glibc Linux")
+        };
+        if interp.last() != Some(&0) || !String::from_utf8_lossy(&interp).contains(loader) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "CLI is not compatible with glibc Linux",
+                error,
             ));
         }
     }

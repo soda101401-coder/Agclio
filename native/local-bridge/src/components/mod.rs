@@ -456,12 +456,14 @@ pub async fn tool_main(args: &[String]) -> i32 {
     }
     if args.len() < 2 || args.len() > 3 || !known_tool(&args[1]) || !Path::new(&args[0]).is_absolute() {
         eprintln!(
-            "usage: component-tool [--server-managed] <absolute-store> <tool> [--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate] or component-tool [--server-managed] <absolute-store> --inventory"
+            "usage: component-tool [--server-managed] <absolute-store> <tool> [--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate|--target=linux-arm64-musl] or component-tool [--server-managed] <absolute-store> --inventory"
         );
         return 2;
     }
-    let store = make_store(&args[0]);
     let tool = &args[1];
+    let musl = !server_managed && is_cli_tool(tool)
+        && args.get(2).is_some_and(|arg| arg == "--target=linux-arm64-musl");
+    let store = if musl { Store::for_arm64_musl(args[0].as_str()) } else { make_store(&args[0]) };
 
     if args.get(2).is_some_and(|v| v == "--active-path") {
         if !is_cli_tool(tool) {
@@ -584,7 +586,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
 
     let sdk = is_sdk_package(tool);
     if (sdk && (args.len() != 3 || args[2] != "--accept-android-sdk-license"))
-        || (!sdk && args.len() != 2)
+        || (!sdk && args.len() != 2 && !musl)
     {
         eprintln!("explicit Android SDK license acceptance required for Google packages");
         return 2;

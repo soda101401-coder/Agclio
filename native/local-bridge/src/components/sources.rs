@@ -6,7 +6,7 @@ use crate::components::{
     },
     store::{
         entrypoint_for, is_cli_tool, is_valid_segment, is_valid_sha1, is_valid_sha256,
-        is_valid_sha512, require_executable, TOOL_TARGET, X64_CLI_TARGET,
+        is_valid_sha512, require_executable, ARM64_MUSL_CLI_TARGET, TOOL_TARGET, X64_CLI_TARGET,
     },
 };
 use base64::Engine as _;
@@ -376,7 +376,7 @@ pub async fn github_tool(client: &Client, name: &str) -> Result<ToolRelease, Str
 
 fn codex_cli_target(target: &str) -> Result<&'static str, String> {
     match target {
-        TOOL_TARGET => Ok("aarch64-unknown-linux-musl"),
+        TOOL_TARGET | ARM64_MUSL_CLI_TARGET => Ok("aarch64-unknown-linux-musl"),
         X64_CLI_TARGET => Ok("x86_64-unknown-linux-musl"),
         _ => Err(format!("unsupported CLI target {target}")),
     }
@@ -393,6 +393,11 @@ fn opencode_cli_target(target: &str) -> &str {
 pub async fn cli_release(client: &Client, name: &str, target: &str) -> Result<ToolRelease, String> {
     let codex_target = codex_cli_target(target)?;
     match name {
+        "agy" if target == ARM64_MUSL_CLI_TARGET => {
+            let repo = "google-antigravity/antigravity-cli";
+            let body = tool_text(client, &format!("https://api.github.com/repos/{repo}/releases/latest")).await?;
+            parse_github_tool_release(name, repo, r"^agy_cli_linux_arm64_musl\.tar\.gz$", &body)
+        }
         "agy" => {
             let arch = if target == X64_CLI_TARGET { "amd64" } else { "arm64" };
             let manifest_url = format!("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_{arch}.json");

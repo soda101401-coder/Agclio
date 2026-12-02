@@ -98,7 +98,7 @@ object RustOpenCodeRuntime {
         if (!LocalServerManager.rustHostAvailable(context)) return false
         if (bindings.values.any { LocalServerManager.ownsRustHostProcess(it.host) && it.handle.process.isAlive }) return true
         val runtime = RuntimeEnvironments.current(context)
-        return RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC ||
+        return (runtime is RuntimeEnvironment.IndependentLinux && runtime.isInstalled && runtime.supportsStdio) ||
             (runtime is RuntimeEnvironment.Termux && RustProcessRuntime.packaged(context))
     }
 

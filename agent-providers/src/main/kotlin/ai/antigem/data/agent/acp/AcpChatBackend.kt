@@ -824,26 +824,6 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return id
     }
 
-    /** Reuse the existing AGY exclusivity gate: no active turn is interrupted, idle
-     * ACP bindings are closed, and new turns wait until the atomic store selection ends. */
-    suspend fun selectInstalledAgyVersion(version: String) = withContext(Dispatchers.Main.immediate) {
-        check(!AuthPreferences.currentRemoteMode && LocalCliJobs.available(app))
-        val runtime = RuntimeEnvironments.current(app)
-        check(RuntimeEnvironments.supportsManagedAgy(app, runtime))
-        val operation = beginAgyAuthentication()
-        AgyAccounts.versionChanging = true
-        try {
-            withContext(NonCancellable) {
-                LocalCliJobs.selectInstalledVersion(app, "agy", version)
-                ai.antigem.data.local.LocalServerManager.applySelectedAgyRelease(app, runtime.identity)
-            }
-            check(RuntimeEnvironments.current(app).id == runtime.id) { "运行环境已切换，请重新检查" }
-        } finally {
-            AgyAccounts.versionChanging = false
-            finishAgyTerminalLogin(operation)
-        }
-    }
-
     suspend fun applySelectedAgyRelease(origin: ai.antigem.data.local.RuntimeEnvironmentIdentity,
         startIfStopped: Boolean = false) =
         withContext(Dispatchers.Main.immediate) {

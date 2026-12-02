@@ -84,11 +84,11 @@ object LocalCliJobs {
         return SharedTools.cliInventory(context.applicationContext, agent).copy(active = active)
     }
 
-    /** Caller owns the Agent's idle-session gate. Serialize with install/update jobs. */
-    suspend fun selectInstalledVersion(context: Context, agent: String, version: String) {
+    /** Import a retained version into the requested environment without rebinding sessions. */
+    suspend fun selectInstalledVersion(context: Context, agent: String, version: String,
+        origin: RuntimeEnvironmentIdentity) {
         val app = context.applicationContext
         require(agent in supportedAgents && available(app))
-        val origin = RuntimeEnvironments.current(app).identity
         val key = origin.id to agent
         val done = CompletableDeferred<Unit>()
         var operationFailure: Exception? = null
@@ -100,15 +100,18 @@ object LocalCliJobs {
             },
             onComplete = { failure ->
                 val error = failure ?: operationFailure
-                finish(key, if (error == null) 0 else if (error is CancellationException) 130 else 1)
+                finish(key, if (error == null) 0 else if (error is CancellationException) 130 else 1,
+                    activationPending = agent == "agy" && error == null)
                 if (error == null) done.complete(Unit) else done.completeExceptionally(error)
             }
         ) {
             try {
-                val envTarget = requireTarget(app, origin)
-                val outcome = SharedTools.importCliToEnvironment(app, agent, envTarget, requestedVersion = version, force = true)
-                check(outcome.success) { outcome.message }
-                verifyExecution(app, origin, agent, version)
+                RuntimeEnvironments.withUse(requireRuntime(app, origin)) {
+                    val envTarget = requireTarget(app, origin)
+                    val outcome = SharedTools.importCliToEnvironment(app, agent, envTarget, requestedVersion = version, force = true)
+                    check(outcome.success) { outcome.message }
+                    verifyExecution(app, origin, agent, version)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -238,11 +241,15 @@ object LocalCliJobs {
         }
     }
 
-    private fun requireTarget(context: Context, origin: RuntimeEnvironmentIdentity): SharedTools.EnvironmentTarget {
+    private fun requireRuntime(context: Context, origin: RuntimeEnvironmentIdentity): RuntimeEnvironment {
         val runtime = RuntimeEnvironments.byId(context, origin.id)
         check(runtime != null && runtime.identity == origin && runtime.isInstalled) {
             "目标运行环境不存在：${origin.id}"
         }
+        return runtime
+    }
+
+    private fun requireTarget(context: Context, origin: RuntimeEnvironmentIdentity): SharedTools.EnvironmentTarget {
         return checkNotNull(SharedTools.installedEnvironments(context).firstOrNull { it.id == origin.id }) {
             "目标运行环境不支持 CLI 导入：${origin.id}"
         }
@@ -263,41 +270,35 @@ object LocalCliJobs {
         check(result.exitCode == 0) {
             "$agent 实际执行失败：${result.output.takeLast(2048)}"
         }
-        val shell = if (runtime is RuntimeEnvironment.Termux)
-            java.io.File(LocalEnvironmentManager.getBinDir(context), "bash").absolutePath else "/bin/sh"
-        // Exercise the normal terminal PATH as well as the pinned supervisor executable.
-        val expectedAlias = "${runtime.homePath}/.local/bin/$agent"
-        val checkAlias = "test \"${'$'}(command -v \"${'$'}1\")\" = \"${'$'}2\" || exit 126; exec \"${'$'}1\" --version"
-        val terminal = runtime.executeArgv(listOf(shell, "-c", checkAlias, "sh", agent, expectedAlias),
-            timeoutSeconds = 30)
-        check(terminal.exitCode == 0) { "$agent 终端执行失败：${terminal.output.takeLast(2048)}" }
+
     }
 
     private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String, action: String) {
         val key = origin.id to agent
         try {
-            val downloadTarget = requireTarget(context, origin)
-            val v = SharedTools.installPortableCli(context, agent, downloadTarget, reuseInstalled = action == "install") { line ->
-                append(key, line)
+            RuntimeEnvironments.withUse(requireRuntime(context, origin)) {
+                val downloadTarget = requireTarget(context, origin)
+                val v = SharedTools.installPortableCli(context, agent, downloadTarget, reuseInstalled = action == "install") { line ->
+                    append(key, line)
+                }
+                synchronized(lock) {
+                    _states.value = jobs + (key to jobs.getValue(key).copy(repositoryVersion = v))
+                }
+                append(key, "CLI $v saved in the app software repository.")
+                val envTarget = downloadTarget
+                val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v, force = action == "update")
+                append(key, imported.message)
+                check(imported.success) { imported.message }
+                synchronized(lock) {
+                    _states.value = jobs + (key to jobs.getValue(key).copy(importedVersion = imported.version ?: v))
+                }
+                verifyExecution(context, origin, agent, v)
+                synchronized(lock) {
+                    _states.value = jobs + (key to jobs.getValue(key).copy(executionVerified = true))
+                }
+                append(key, "$agent --version executed successfully in ${envTarget.title}.")
+                finish(key, 0, activationPending = agent == "agy")
             }
-            synchronized(lock) {
-                _states.value = jobs + (key to jobs.getValue(key).copy(repositoryVersion = v))
-            }
-            append(key, "CLI $v saved in the app software repository.")
-            // Recheck after download: the originating environment may have been removed.
-            val envTarget = requireTarget(context, origin)
-            val imported = SharedTools.importCliToEnvironment(context, agent, envTarget, requestedVersion = v, force = action == "update")
-            append(key, imported.message)
-            check(imported.success) { imported.message }
-            synchronized(lock) {
-                _states.value = jobs + (key to jobs.getValue(key).copy(importedVersion = imported.version ?: v))
-            }
-            verifyExecution(context, origin, agent, v)
-            synchronized(lock) {
-                _states.value = jobs + (key to jobs.getValue(key).copy(executionVerified = true))
-            }
-            append(key, "$agent --version executed successfully in ${envTarget.title}.")
-            finish(key, 0, activationPending = agent == "agy")
         } catch (cancelled: CancellationException) {
             append(key, "Cancelled")
             finish(key, 130)
