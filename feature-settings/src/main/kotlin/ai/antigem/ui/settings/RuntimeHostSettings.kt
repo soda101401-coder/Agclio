@@ -36,6 +36,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     val snapshot by RuntimeHostClient.snapshot.collectAsState()
     val connected by RuntimeHostClient.connected.collectAsState()
     var busy by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var target by remember { mutableStateOf<BackgroundTarget?>(null) }
     var command by remember { mutableStateOf("") }
@@ -96,8 +97,6 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         }
     }
 
-    Text(stringResource(R.string.runtime_host_title), style = AntiGemDesign.typography.rowSubtitle)
-    DsHintBanner(text = stringResource(R.string.runtime_host_boundary), tone = DsStatusTone.WARNING)
     val status = snapshot
     if (status != null && connected) {
         Text(stringResource(R.string.runtime_host_status, status.servicePid, status.activeCount,
@@ -118,9 +117,9 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     }
     DsSettingsGroup(3, containerColor = cardBg) { index ->
         when (index) {
-            0 -> DsSettingsRow(title = stringResource(R.string.runtime_host_refresh), icon = DsRoundedIcons.Terminal,
+            0 -> DsSettingsRow(title = stringResource(R.string.runtime_host_refresh), icon = DsRoundedIcons.Refresh,
                 enabled = !busy, showChevron = false, onClick = { control { RuntimeHostClient.connect(app) } })
-            1 -> DsSettingsRow(title = stringResource(R.string.runtime_host_stop_all), icon = DsRoundedIcons.Stop,
+            1 -> DsSettingsRow(title = stringResource(R.string.runtime_host_stop_all), icon = DsRoundedIcons.Stop, destructive = true,
                 enabled = connected && !busy && status?.sessions?.any { it.phase.active && it.packageAction == null && it.generation == status?.generation } == true, showChevron = false,
                 onClick = { stoppingAll = status?.generation })
             else -> {
@@ -164,7 +163,6 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         }
     }
     DsSectionHeader(stringResource(R.string.runtime_local_executions_title))
-    Text(stringResource(R.string.runtime_local_executions_boundary), style = AntiGemDesign.typography.rowSubtitle)
     val activeLocal = localExecutions.filter { it.phase in setOf(RuntimeExecutionPhase.LAUNCHING,
         RuntimeExecutionPhase.RUNNING, RuntimeExecutionPhase.STOPPING) }
     val recentLocal = localExecutions.filterNot { it in activeLocal }.take(8)
@@ -210,7 +208,6 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             icon = DsRoundedIcons.Terminal, showChevron = false)
     }
     DsSectionHeader(stringResource(R.string.runtime_native_inventory_title))
-    Text(stringResource(R.string.runtime_native_inventory_boundary), style = AntiGemDesign.typography.rowSubtitle)
     val nativeRows = nativeInventory?.entries
     if (hostGeneration == null) Text(stringResource(R.string.runtime_native_host_unavailable),
         style = AntiGemDesign.typography.rowSubtitle)
@@ -252,6 +249,20 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 row.exitCode?.let { "exit=$it" }
             ).joinToString(" · "),
             icon = DsRoundedIcons.Terminal, showChevron = false)
+    }
+    FeatureGuideRow(title = stringResource(R.string.linux_guide_host_title),
+        subtitle = stringResource(R.string.linux_guide_host_subtitle), onClick = { showGuide = true })
+    if (showGuide) FeatureGuideDialog(title = stringResource(R.string.linux_guide_host_title),
+        onDismiss = { showGuide = false }) {
+        FeatureGuideSection(stringResource(R.string.linux_settings_background_tasks),
+            stringResource(R.string.runtime_host_boundary),
+            stringResource(R.string.runtime_host_command_hint),
+            stringResource(R.string.runtime_host_stop_hint))
+        FeatureGuideSection(stringResource(R.string.runtime_local_executions_title),
+            stringResource(R.string.runtime_local_executions_boundary))
+        FeatureGuideSection(stringResource(R.string.runtime_native_inventory_title),
+            stringResource(R.string.runtime_native_inventory_boundary),
+            stringResource(R.string.linux_guide_services))
     }
     target?.let { choice ->
         DsConfirmDialog(title = stringResource(R.string.runtime_host_start), confirmLabel = stringResource(R.string.runtime_host_start),

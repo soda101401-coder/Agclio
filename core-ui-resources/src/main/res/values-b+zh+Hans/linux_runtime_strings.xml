@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="linux_independent_title">Linux 运行环境</string>
-    <string name="linux_independent_detail">独立 Linux 环境（实验）。直接下载官方基础镜像，由 Crest 执行、Rust 监督进程。不改变智能体默认环境或既有 Termux 容器。</string>
+    <string name="linux_independent_detail">独立 Linux 环境使用各发行版的基础镜像，由可用的 Crest 或 PRoot 执行器运行，应用管理进程。与内置 Termux 环境分开管理。</string>
     <string name="linux_independent_unavailable">此 APK 缺少所需的 ARM64 原生执行器。</string>
     <string name="linux_independent_open">已安装 · 打开终端</string>
     <string name="linux_independent_install">下载并安装</string>
@@ -83,4 +83,31 @@
     <string name="linux_settings_background_tasks">后台任务</string>
     <string name="linux_settings_open_files">在文件管理器中打开</string>
     <string name="linux_settings_host_tasks">后台任务与服务</string>
+    <string name="linux_guide_title">Linux 环境使用指南</string>
+    <string name="linux_guide_subtitle">安装、系统工具、备份与故障排查</string>
+    <string name="linux_guide_get_started">开始使用</string>
+    <string name="linux_guide_install">在 Linux 环境中选择发行版并安装，安装完成后即可打开终端。Ubuntu、Debian 使用 APT，其他发行版使用各自的软件包工具。</string>
+    <string name="linux_guide_select">管理页面选择发行版只改变当前管理对象。需要让新的 Agent 任务使用该环境时，在上一级运行环境选择已安装的发行版并应用。</string>
+    <string name="linux_guide_packages">软件包管理可查看已安装软件、查询并执行受支持的事务；需要交互操作或界面未支持的软件包管理器时，使用终端。</string>
+    <string name="linux_guide_dns">自动 DNS 使用应用托管的解析配置，手动模式指定 DNS 服务器，Guest 模式由发行版自行管理。接管与恢复仅针对当前发行版。</string>
+    <string name="linux_guide_maintenance">修复处理受管理的环境与事务问题；重置使用新镜像替换 Guest，删除移除 Guest。重置或删除前请备份重要数据。</string>
+    <string name="linux_guide_diagnostics">工具无法运行时再打开高级诊断，选择可用的执行器进行兼容性检测。日常使用无需逐项运行这些检测。</string>
+    <string name="linux_guide_host_title">后台任务与服务指南</string>
+    <string name="linux_guide_host_subtitle">后台命令、停止任务与服务状态说明</string>
+    <string name="linux_guide_services">Agent 登录、CLI 安装及专属控制在各 Agent 页面完成。宿主执行记录和原生服务状态用于观察，不是另一套 Agent 管理入口。</string>
+    <string name="linux_guide_mode_title">运行方式</string>
+    <string name="linux_guide_runtime_subtitle">本机环境、远程连接与环境切换说明</string>
+    <string name="linux_guide_termux">Agclio 内置环境：应用自带的 Termux 兼容环境，无需 Root。</string>
+    <string name="linux_guide_independent">独立 Linux：通过可用的内置执行器安装独立发行版，无需 Root。每个发行版拥有自己的 Guest 文件和软件。</string>
+    <string name="linux_guide_chroot">Ubuntu chroot：利用设备的 chroot 支持运行 Ubuntu，需要 Root。</string>
+    <string name="linux_guide_remote">远程服务器：通过配置的服务地址直接连接已有远程服务器。</string>
+    <string name="linux_guide_tunnel">SSH 隧道：通过 SSH 转发远程回环地址上的服务端口，无需将这些端口暴露到公网。</string>
+    <string name="linux_guide_components">通过组件与工具或对应 Agent 设置安装、更新 CLI，在所选环境的终端中执行命令。</string>
+    <string name="linux_guide_proxy_title">反向代理与端口转发</string>
+    <string name="linux_guide_proxy">使用 nginx 反向代理时，如认证头含下划线，请启用 underscores_in_headers on; 避免认证头被丢弃。</string>
+    <string name="linux_guide_headers">代理访问头用于 HTTPS 反向代理的额外校验，可从连接设置复制代理配置。</string>
+    <string name="linux_guide_forward">SSH 端口转发将远程监听端口映射到本机回环端口（1024–65535），修改即时生效。</string>
+    <string name="linux_guide_package_queries">软件包查询</string>
+    <string name="linux_guide_package_actions">软件包操作</string>
+    <string name="linux_guide_dns_modes">DNS 配置</string>
 </resources>

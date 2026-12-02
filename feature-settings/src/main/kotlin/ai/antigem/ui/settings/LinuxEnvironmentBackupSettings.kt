@@ -106,7 +106,6 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
     val restoreAllowed = idle && LinuxEnvironmentManager.canInstall() &&
         (report?.identity != null || report?.state == "NOT_INSTALLED")
 
-    Text(stringResource(R.string.linux_backup_scope), style = AntiGemDesign.typography.rowSubtitle)
     DsHintBanner(text = stringResource(R.string.linux_backup_warning), tone = DsStatusTone.WARNING)
 
     if (visible.isEmpty()) Text(stringResource(R.string.linux_backup_empty), style = AntiGemDesign.typography.rowSubtitle)

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="linux_independent_title">Linux environments</string>
-    <string name="linux_independent_detail">Experimental independent Linux environments. Official base images are downloaded directly; Crest runs them with Rust process supervision. Agent defaults and existing Termux containers are unchanged.</string>
+    <string name="linux_independent_detail">Independent Linux uses a distribution base image and an available Crest or PRoot executor, with app-managed processes. It is managed separately from built-in Termux.</string>
     <string name="linux_independent_unavailable">This APK does not contain the required ARM64 native executors.</string>
     <string name="linux_independent_open">Installed · Open terminal</string>
     <string name="linux_independent_install">Download and install</string>
@@ -83,4 +83,31 @@
     <string name="linux_settings_background_tasks">Background tasks</string>
     <string name="linux_settings_open_files">Open in files</string>
     <string name="linux_settings_host_tasks">Background tasks &amp; services</string>
+    <string name="linux_guide_title">Linux environment guide</string>
+    <string name="linux_guide_subtitle">Installation, system tools, backups and troubleshooting</string>
+    <string name="linux_guide_get_started">Getting started</string>
+    <string name="linux_guide_install">In Linux environments, choose a distribution and install it. Open its terminal after installation. Ubuntu and Debian use APT; package tools depend on the distribution.</string>
+    <string name="linux_guide_select">Selecting a distribution for management does not switch the Agent runtime. To use it for new Agent tasks, select the installed distribution in Runtime settings and apply the change.</string>
+    <string name="linux_guide_packages">Use package management for installed packages, searches and supported transactions. Use the terminal for interactive commands or package managers without graphical transaction support.</string>
+    <string name="linux_guide_dns">Automatic DNS follows the managed resolver configuration; manual DNS sets explicit servers. Guest mode leaves resolver management to the guest. Takeover and restore apply to that distribution only.</string>
+    <string name="linux_guide_maintenance">Repair addresses managed environment and transaction issues. Reset replaces the guest with a fresh image; remove deletes it. Back up important guest data before reset or removal.</string>
+    <string name="linux_guide_diagnostics">Use advanced diagnostics when an installed tool fails to run. Select an available executor to test its actual compatibility; these tests are not required for normal use.</string>
+    <string name="linux_guide_host_title">Background tasks guide</string>
+    <string name="linux_guide_host_subtitle">Running commands, stopping tasks and reading service status</string>
+    <string name="linux_guide_services">Manage Agent login, CLI installation and Agent-specific controls on the corresponding Agent page. Host execution records and native service status are observations, not additional Agent controls.</string>
+    <string name="linux_guide_mode_title">Runtime mode</string>
+    <string name="linux_guide_runtime_subtitle">Local environments, remote connections and environment switching</string>
+    <string name="linux_guide_termux">Built-in Agclio: app-owned Termux-compatible environment without root.</string>
+    <string name="linux_guide_independent">Independent Linux: install a separate distribution without root using the available packaged executor. Each distribution has its own guest files and software.</string>
+    <string name="linux_guide_chroot">Ubuntu chroot: a root-required Ubuntu environment using the device's chroot support.</string>
+    <string name="linux_guide_remote">Remote server: connect directly to an existing remote server through its configured service address.</string>
+    <string name="linux_guide_tunnel">SSH tunnel: forward remote loopback service ports over SSH without exposing those ports publicly.</string>
+    <string name="linux_guide_components">Install or update Agent CLIs through Components &amp; tools or the corresponding Agent settings. Use the terminal to run commands in the selected environment.</string>
+    <string name="linux_guide_proxy_title">Reverse proxy &amp; port forwarding</string>
+    <string name="linux_guide_proxy">For nginx proxies, enable underscores_in_headers on; if authentication headers containing underscores would otherwise be discarded.</string>
+    <string name="linux_guide_headers">Proxy access headers provide an additional check for HTTPS reverse-proxy connections. The proxy configuration can be copied from the connection settings.</string>
+    <string name="linux_guide_forward">SSH forwarding maps a remote listening port to a local loopback port (1024–65535). Changes apply immediately.</string>
+    <string name="linux_guide_package_queries">Query packages</string>
+    <string name="linux_guide_package_actions">Package operations</string>
+    <string name="linux_guide_dns_modes">DNS configuration</string>
 </resources>

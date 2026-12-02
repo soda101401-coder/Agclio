@@ -62,6 +62,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
     }
     var page by remember { mutableStateOf<LinuxDetailPage?>(null) }
     var chooseDistro by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxEnvironmentManager.EnvironmentReport>?>(null) }
     var diagnosticError by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
@@ -69,17 +70,16 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
     var confirmation by remember { mutableStateOf<Triple<LinuxTerminalRuntime, LinuxMaintenanceOperation, String?>?>(null) }
     val selectedStatus = states[selected]
     LaunchedEffect(selected, selectedStatus, refresh) {
+        val distro = selected
         report = null
         diagnosticError = null
         if (selectedStatus?.phase?.busy != true) {
-            try { report = selected to LinuxEnvironmentManager.inspectEnvironment(context, selected) }
+            try { report = distro to LinuxEnvironmentManager.inspectEnvironment(context, distro) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { diagnosticError = error.message ?: "Environment inspection failed" }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
-        Text(stringResource(R.string.linux_independent_detail),
-            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!supported) DsHintBanner(text = stringResource(R.string.linux_independent_unavailable), tone = DsStatusTone.WARNING)
         val inspected = report?.takeIf { it.first == selected }?.second
         diagnosticError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
@@ -184,6 +184,9 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                     showChevron = true, onClick = { page = LinuxDetailPage.DIAGNOSTICS })
             }
         }
+        FeatureGuideRow(title = stringResource(R.string.linux_guide_title),
+            subtitle = stringResource(R.string.linux_guide_subtitle), onClick = { showGuide = true })
+        if (showGuide) LinuxEnvironmentGuide(onDismiss = { showGuide = false })
         if (page == LinuxDetailPage.BACKUP) SettingsSubPage(
             title = selected.title + " · " + stringResource(R.string.linux_backup_title),
             onBack = { if (!backupBusy) page = null }
@@ -285,7 +288,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                         Text("$name · $label", style = AntiGemDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    DsHintBanner(text = stringResource(R.string.linux_tool_probe_boundary), tone = DsStatusTone.WARNING)
+                    Hint(stringResource(R.string.linux_tool_probe_boundary))
                 }
             }
         }
@@ -303,4 +306,31 @@ private fun LinuxDistroLogo(distro: LinuxTerminalRuntime) {
         LinuxTerminalRuntime.ROCKY -> "rockylinux"
     }
     BrandLogo(BrandMarkSpec("linux-$slug"), size = 24.dp)
+}
+
+@Composable
+private fun LinuxEnvironmentGuide(onDismiss: () -> Unit) {
+    FeatureGuideDialog(title = stringResource(R.string.linux_guide_title), onDismiss = onDismiss) {
+        FeatureGuideSection(stringResource(R.string.linux_guide_get_started),
+            stringResource(R.string.linux_independent_detail),
+            stringResource(R.string.linux_guide_install),
+            stringResource(R.string.linux_guide_select))
+        FeatureGuideSection(stringResource(R.string.linux_settings_system),
+            stringResource(R.string.linux_guide_packages),
+            stringResource(R.string.linux_system_package_boundary),
+            stringResource(R.string.linux_system_observation_boundary),
+            stringResource(R.string.linux_system_storage_boundary),
+            stringResource(R.string.linux_system_paths_boundary))
+        FeatureGuideSection(stringResource(R.string.linux_dns_title),
+            stringResource(R.string.linux_guide_dns),
+            stringResource(R.string.linux_dns_change_hint),
+            stringResource(R.string.linux_dns_probe_boundary))
+        FeatureGuideSection(stringResource(R.string.linux_settings_maintenance),
+            stringResource(R.string.linux_guide_maintenance),
+            stringResource(R.string.linux_backup_scope),
+            stringResource(R.string.linux_backup_warning))
+        FeatureGuideSection(stringResource(R.string.linux_settings_diagnostics),
+            stringResource(R.string.linux_guide_diagnostics),
+            stringResource(R.string.linux_tool_probe_boundary))
+    }
 }

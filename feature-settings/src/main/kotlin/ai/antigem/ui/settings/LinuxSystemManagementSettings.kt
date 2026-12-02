@@ -150,6 +150,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     }
 
     val actions = mutableListOf<Triple<String, Boolean, () -> Unit>>()
+    val packageQueries = mutableListOf<Triple<String, Boolean, () -> Unit>>()
     fun action(label: String, available: Boolean = !busy, click: () -> Unit) { actions.add(Triple(label, available, click)) }
     when (section) {
         SystemSection.OVERVIEW -> {
@@ -170,12 +171,14 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         }
         SystemSection.PACKAGES -> {
             val apt = LinuxSystemManagement.family(distro) == LinuxSystemManagement.PackageFamily.APT
-            DsHintBanner(text = stringResource(R.string.linux_system_package_boundary), tone = DsStatusTone.WARNING)
+            Hint(stringResource(R.string.linux_system_package_boundary))
             if (apt) DsTextField(value = term, onValueChange = { term = it.take(128) },
                 label = stringResource(R.string.linux_system_package_name), singleLine = true)
             LinuxSystemManagement.Query.entries.filter { LinuxSystemManagement.supports(distro, it) }.forEach { q ->
                 val needsTerm = q in setOf(LinuxSystemManagement.Query.SEARCH, LinuxSystemManagement.Query.DETAIL)
-                action(queryLabel(q), !busy && (!needsTerm || term.isNotBlank())) { query(q, if (needsTerm) term.trim() else "") }
+                packageQueries.add(Triple(queryLabel(q), !busy && (!needsTerm || term.isNotBlank())) {
+                    query(q, if (needsTerm) term.trim() else "")
+                })
             }
             if (apt) LinuxSystemManagement.Action.entries.filterNot { it == LinuxSystemManagement.Action.CLEAN_CACHE }.forEach { a ->
                 val needsTerm = a in setOf(LinuxSystemManagement.Action.INSTALL, LinuxSystemManagement.Action.REMOVE, LinuxSystemManagement.Action.UPGRADE_ONE)
@@ -197,7 +200,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             }
         }
         SystemSection.PROCESSES -> {
-            DsHintBanner(text = stringResource(R.string.linux_system_observation_boundary), tone = DsStatusTone.WARNING)
+            Hint(stringResource(R.string.linux_system_observation_boundary))
             action(stringResource(R.string.linux_system_guest_ps)) { perform { ports = null; currentQuery = null; result = LinuxSystemManagement.processes(context, distro, policy) } }
             action(stringResource(R.string.linux_system_ports)) { perform { result = null; currentQuery = null; ports = LinuxSystemManagement.ports(context, distro, policy) } }
             ports?.let { report ->
@@ -248,7 +251,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             }
         }
         SystemSection.PATHS -> {
-            DsHintBanner(text = stringResource(R.string.linux_system_paths_boundary), tone = DsStatusTone.WARNING)
+            Hint(stringResource(R.string.linux_system_paths_boundary))
             val paths = LinuxSystemManagement.systemPaths(distro)
             if (paths.isNotEmpty()) DsSettingsGroup(paths.size, containerColor = cardBg) { index ->
                 val path = paths[index]
@@ -283,9 +286,22 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         DsLoadingRow(stringResource(R.string.linux_system_reading))
         if (!submitting) action(stringResource(R.string.linux_maintenance_cancel), true) { work?.cancel() }
     }
-    if (actions.isNotEmpty()) DsSettingsGroup(actions.size, containerColor = cardBg) { index ->
-        val item = actions[index]
-        DsSettingsRow(title = item.first, icon = DsRoundedIcons.Terminal, enabled = item.second, showChevron = false, onClick = item.third)
+    if (packageQueries.isNotEmpty()) {
+        DsSectionHeader(stringResource(R.string.linux_guide_package_queries))
+        DsSettingsGroup(packageQueries.size, containerColor = cardBg) { index ->
+            val item = packageQueries[index]
+            DsSettingsRow(title = item.first, icon = DsRoundedIcons.Search, enabled = item.second, onClick = item.third)
+        }
+    }
+    if (actions.isNotEmpty()) {
+        if (section == SystemSection.PACKAGES) DsSectionHeader(stringResource(R.string.linux_guide_package_actions))
+        DsSettingsGroup(actions.size, containerColor = cardBg) { index ->
+            val item = actions[index]
+            val destructive = section == SystemSection.PACKAGES && item.first == stringResource(R.string.linux_system_remove)
+            DsSettingsRow(title = item.first,
+                icon = if (destructive) DsRoundedIcons.Delete else DsRoundedIcons.Settings,
+                destructive = destructive, enabled = item.second, onClick = item.third)
+        }
     }
     result?.let { observed ->
         Text("exit=" + observed.exitCode, style = AntiGemDesign.typography.rowSubtitle)

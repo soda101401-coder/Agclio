@@ -589,6 +589,7 @@ internal fun ServersSubScreen(
         modifier = Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
+        DsSectionHeader(stringResource(R.string.linux_guide_mode_title))
         Column(Modifier.selectableGroup()) {
             DsSettingsGroup(runtimeModes.size, containerColor = cardBg) { index ->
                 val (target, title, subtitle) = runtimeModes[index]
@@ -668,13 +669,11 @@ internal fun ServersSubScreen(
                     onClick = { profileName = loadedProfile?.takeIf { it.first == remote }?.second.orEmpty(); profileWithSecrets = false; showSaveProfile = true })
             }
         }
-        DsSettingsGroup(if (canFactoryReset) 2 else 1, containerColor = cardBg) { index ->
-            when (index) {
-                0 -> DsSettingsRow(stringResource(R.string.agclio_ui_runtime_guide), icon = DsRoundedIcons.About,
-                    showChevron = true, onClick = { showGuide = true })
-                1 -> DsSettingsRow(stringResource(R.string.agclio_ui_factory_reset),
-                    destructive = true, enabled = !applying, showChevron = true, onClick = { showFactoryReset = true })
-            }
+        FeatureGuideRow(title = stringResource(R.string.agclio_ui_runtime_guide),
+            subtitle = stringResource(R.string.linux_guide_runtime_subtitle), onClick = { showGuide = true })
+        if (canFactoryReset) DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(stringResource(R.string.agclio_ui_factory_reset),
+                destructive = true, enabled = !applying, showChevron = true, onClick = { showFactoryReset = true })
         }
         saveFeedback?.let {
             DsHintBanner(text = it, icon = if (saveIsError) DsRoundedIcons.Error else DsRoundedIcons.Success,
@@ -1299,24 +1298,24 @@ internal fun ServersSubScreen(
     if (showServerLog) ServerLogDialog(context) { showServerLog = false }
 
     if (showGuide) {
-        FeatureGuideDialog(title = "运行环境与远程服务器指南", onDismiss = { showGuide = false }) {
-            DsGroupedCard {
-                Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                    DsSectionHeader("四种运行模式")
-                    Hint("• Agclio 内置环境：无需 root，在应用自带的 Termux 兼容环境中运行桥接与智能体。")
-                    Hint("• Ubuntu chroot：需 root（Magisk / KernelSU / APatch），运行完整 glibc Ubuntu 环境。")
-                    Hint("• 远程服务器：通过 https:// 反向代理或开放端口直接连接远程 VPS 上的桥接与 Hub。")
-                    Hint("• SSH 隧道：服务端仅监听 127.0.0.1，由本机通过 SSH 端口转发加密访问，无需暴露公网端口。")
-                }
-            }
-            DsGroupedCard {
-                Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                    DsSectionHeader("反向代理与端口转发")
-                    Hint("• 若使用 nginx 反向代理，请开启 underscores_in_headers on; 以免带下划线的安全认证头被丢弃导致 401。")
-                    Hint("• 代理访问头（第二层校验）仅在 https:// 反向代理场景生效，可点击「复制 nginx 规则」快速配置。")
-                    Hint("• SSH 端口转发将远程服务器 127.0.0.1 / 0.0.0.0 端口映射到本机 127.0.0.1（1024-65535），修改后即时生效。")
-                }
-            }
+        FeatureGuideDialog(title = stringResource(R.string.agclio_ui_runtime_guide), onDismiss = { showGuide = false }) {
+            FeatureGuideSection(stringResource(R.string.linux_guide_mode_title),
+                stringResource(R.string.linux_guide_termux),
+                stringResource(R.string.linux_guide_independent),
+                stringResource(R.string.linux_guide_chroot),
+                stringResource(R.string.linux_guide_remote),
+                stringResource(R.string.linux_guide_tunnel))
+            FeatureGuideSection(stringResource(R.string.linux_guide_get_started),
+                stringResource(R.string.linux_guide_install),
+                stringResource(R.string.linux_guide_select),
+                stringResource(R.string.linux_guide_components))
+            FeatureGuideSection(stringResource(R.string.linux_settings_host_tasks),
+                stringResource(R.string.runtime_host_boundary),
+                stringResource(R.string.linux_guide_services))
+            FeatureGuideSection(stringResource(R.string.linux_guide_proxy_title),
+                stringResource(R.string.linux_guide_proxy),
+                stringResource(R.string.linux_guide_headers),
+                stringResource(R.string.linux_guide_forward))
         }
     }
 }
