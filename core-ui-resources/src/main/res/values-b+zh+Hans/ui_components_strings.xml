@@ -58,7 +58,13 @@
     <string name="chat_telemetry_dialog_custom_instructions_active">"自定义指令激活"</string>
     <string name="chat_telemetry_dialog_using_default_system_instruction">"使用默认系统指令"</string>
     <string name="choice_questionnaire_card_questionnaire">"问卷调查"</string>
-    <string name="choice_questionnaire_card_preferences_submitted">"已提交偏好"</string>
+    <string name="choice_questionnaire_card_preferences_submitted">"已提交回答"</string>
+    <string name="choice_questionnaire_card_count">%1$d 项</string>
+    <string name="choice_questionnaire_card_waiting">等待你的回答</string>
+    <string name="choice_questionnaire_card_sent">回答已发送</string>
+    <string name="choice_questionnaire_card_closed">问题已关闭</string>
+    <string name="choice_questionnaire_card_request_title">需要确认</string>
+    <string name="choice_questionnaire_card_other">其他…</string>
     <string name="choice_questionnaire_card_a">"↳ 答："</string>
     <string name="choice_questionnaire_card_submit_all">"提交全部"</string>
     <string name="choice_questionnaire_card_multi_select">"多选"</string>
