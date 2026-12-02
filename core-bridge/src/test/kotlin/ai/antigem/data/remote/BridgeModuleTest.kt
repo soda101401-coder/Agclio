@@ -76,7 +76,8 @@ class BridgeModuleTest {
     }
 
     @Test
-    fun slashCommandsCache_hasBuiltInCommands() {
-        assertTrue(SlashCommandsCache.BUILTIN_COMMANDS.isNotEmpty())
+    fun slashCommandsCache_startsWithoutUnnegotiatedCommands() {
+        SlashCommandsCache.clearCache()
+        assertTrue(SlashCommandsCache.snapshot.value.items.isEmpty())
     }
 }
