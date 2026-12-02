@@ -1,6 +1,6 @@
 # AntiGem User Guide & Documentation
 
-Welcome to the **AntiGem** documentation! AntiGem is an all-in-one mobile development environment and AI assistant studio for Android. It combines coding agents, Paseo team sessions, a complete Linux terminal environment, a full-featured code editor (IDE), an in-app preview browser and a file manager—running directly on your phone or connected to your computer.
+Welcome to the **AntiGem** documentation! AntiGem is an all-in-one mobile development environment and AI assistant studio for Android. It combines coding agents, Paseo team sessions, a complete Linux terminal environment, a full-featured code editor (IDE), a run configuration screen and a file manager—running directly on your phone or connected to your computer.
 
 This documentation is written for everyday, non-technical users. You do not need to be a software developer or a command-line expert to use AntiGem. Every guide explains concepts in plain language, walks you through each screen step-by-step, describes what you should see, and shows you how to fix things when something doesn’t go as expected.
 
@@ -53,8 +53,8 @@ Explore the guides below to learn how each part of AntiGem works:
 
 AntiGem is designed so you can switch between doing different tasks without losing your place:
 
-1. **Persistent Screens**: The app has 6 core screens: **Chat**, **IDE**, **Terminal**, **Browser**, **Notes**, and **Files**. When you switch from writing code to chatting with the AI or browsing a website, your work stays open in the background—nothing is reset or closed.
-2. **The Floating App Switcher**: A small floating pill/bubble stays on your screen at all times. Tapping it lets you jump directly between Chat, Code, Terminal, Browser, Notes, and Files with a single tap.
+1. **Persistent Screens**: The app has five main screens: **Chat**, **IDE**, **Terminal**, **Files**, and **Run**. Project web URLs open in the system browser.
+2. **The Floating App Switcher**: A small floating pill/bubble stays on your screen at all times. Use it to switch between the app's main screens.
 3. **Paseo team sessions**: Create or reopen daemon-managed Agents from the chat drawer, then follow parent and child conversations in the shared chat interface.
 
 ---
@@ -62,8 +62,8 @@ AntiGem is designed so you can switch between doing different tasks without losi
 ## 🛠️ General Troubleshooting
 
 ### ❌ Symptom: The app feels slow, or UI lag occurs after long sessions.
-- **What to check**: Check how many terminal tabs and browser tabs are open, and check the floating diagnostics HUD.
-- **How to fix**: Close unused terminal sessions by typing `exit`, close unused browser tabs, and navigate to **Android Settings → Apps → AntiGem → Storage → "Manage space" → AntiGem Space Manager → "Clear Temporary Cache"**.
+- **What to check**: Check how many terminal sessions are open, and check the floating diagnostics HUD.
+- **How to fix**: Close unused terminal sessions by typing `exit`, and navigate to **Android Settings → Apps → AntiGem → Storage → "Manage space" → AntiGem Space Manager → "Clear Temporary Cache"**.
 
 ### ❌ Symptom: An AI agent produced code, but it doesn't appear in my project files.
 - **What to check**: Check if the agent paused waiting for an approval, or if it ran in Sandbox mode outside the active directory.

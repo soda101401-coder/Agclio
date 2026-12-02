@@ -106,12 +106,7 @@ AntiGem provides dedicated diagnostic instrumentation under **Settings → Diagn
   - Tap **Clear logs** to reset the captured log buffer.
   - Empty states: *"No network calls captured yet"* (when nothing has been logged) or *"No matching calls found"* (when search filters match nothing).
 
-### 3. Browser Diagnostic Logs
-- While using the built-in browser, tap the bottom telemetry indicator to view live logs:
-  - Tap **Show Diagnostic Logs (N)** to expand the recent console log entries and error traces.
-  - Tap **Hide Diagnostic Logs** to collapse them.
-
-### 4. How to Report a Bug
+### 3. How to Report a Bug
 If you encounter an issue that cannot be resolved:
 1. Open **Settings → Diagnostics & Performance**.
 2. Review the **Current Telemetry Snapshot** and **Network Inspector (Live Logs)** for failed calls (red status badges).
