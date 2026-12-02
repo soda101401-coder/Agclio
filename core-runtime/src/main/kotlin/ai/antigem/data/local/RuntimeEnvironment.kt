@@ -272,16 +272,14 @@ sealed class RuntimeEnvironment {
         private val actualPolicy: LinuxExecPolicy get() =
             LinuxExecutorSelector.policy(checkNotNull(choice.executor) { choice.reason })
         private val tools: SharedTools.Binding by lazy {
-            check(LinuxSystemBindings.hardlinkMetadata(LinuxEnvironmentManager.rootfs(context, distro)) ==
-                LinuxSystemBindings.HardlinkMetadata.CLEAR) { "Rootfs hardlink metadata is incompatible" }
             val chosen = actualPolicy
-            LinuxEnvironmentLease.use(context, distro).use {
-                (tools ?: SharedTools.binding(context, distro, chosen)).also {
-                    require(it.compatibleWith(chosen, distro.libc)) { "Shared component binding is incompatible" }
-                    it.requireComponents(requirements)
-                }
+            (tools ?: SharedTools.binding(context, distro, chosen)).also {
+                it.requireComponents(requirements)
             }
         }
+
+        internal fun withWorkspace(directory: File): IndependentLinux =
+            IndependentLinux(context, distro, policy, directory, preference = preference, requirements = requirements)
         override val identity = RuntimeEnvironmentIdentity("app:linux:${distro.container}", RuntimeEnvironmentType.INDEPENDENT_LINUX)
         override val isInstalled get() = LinuxEnvironmentManager.installed(context, distro)
         override val homePath = "/root"
@@ -344,9 +342,10 @@ sealed class RuntimeEnvironment {
             require(request.workspace == null || workspace == null || request.workspace == workspace) {
                 "This runtime is bound to another workspace"
             }
+            val selected = checkNotNull(choice.selected)
             return LinuxEnvironmentManager.launchPlan(context, distro,
-                request.copy(workspace = request.workspace ?: workspace), actualPolicy, tools,
-                requirements, pinnedMode = choice.selected?.mode)
+                request.copy(workspace = request.workspace ?: workspace), LinuxExecutorSelector.policy(selected.executor), tools,
+                requirements, pinnedMode = selected.mode)
         }
     }
 
@@ -704,16 +703,15 @@ object RuntimeEnvironments {
     fun native(context: Context): RuntimeEnvironment = RuntimeEnvironment.Native(context.applicationContext)
 
     fun independentLinux(
-        context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT,
+        context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy? = null,
         workspace: File? = null
-    ): RuntimeEnvironment = RuntimeEnvironment.IndependentLinux(context.applicationContext, distro, policy, workspace)
+    ): RuntimeEnvironment = RuntimeEnvironment.IndependentLinux(context.applicationContext, distro,
+        policy ?: LinuxExecPolicy.DEFAULT, workspace,
+        preference = policy?.let(LinuxExecutorSelector::preference) ?: LinuxExecutorPreference.AUTO)
 
-    /** OpenCode serve, native TUI and ACP use the same kernel-exec policy.
-     * The selected distro and user settings are unchanged; no fallback to Crest. */
-    fun openCodeExecution(context: Context, runtime: RuntimeEnvironment, workspace: File? = null): RuntimeEnvironment {
-        val distro = independentDistro(runtime) ?: return runtime
-        return independentLinux(context, distro, LinuxExecPolicy.KERNEL_EXEC, workspace)
-    }
+    fun withWorkspace(runtime: RuntimeEnvironment, workspace: File?): RuntimeEnvironment =
+        if (runtime is RuntimeEnvironment.IndependentLinux && workspace != null) runtime.withWorkspace(workspace)
+        else runtime
 
     /** Explicit backend choice without changing global DEFAULT. */
     fun independentLinux(
