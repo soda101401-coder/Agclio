@@ -100,7 +100,10 @@ object LocalCliJobs {
         val started = ComponentTasks.start(
             id = taskId(key),
             onStart = {
-                _states.value = jobs + (key to initial.copy(inventoryRevision = jobs[key]?.inventoryRevision ?: 0L))
+                val previous = jobs[key]
+                _states.value = jobs + (key to initial.copy(
+                    inventoryRevision = previous?.inventoryRevision ?: 0L,
+                    activationPending = previous?.activationPending == true))
             },
             onComplete = { failure ->
                 val code = when (failure) {
@@ -110,7 +113,7 @@ object LocalCliJobs {
                 }
                 if (failure != null) append(key, if (code == 130) "Cancelled"
                     else failure.message ?: "CLI operation failed")
-                finish(key, code, activationPending = agent == "agy" && code == 0)
+                finish(key, code)
                 if (failure == null) done?.complete(Unit) else done?.completeExceptionally(failure)
             }
         ) { runJob(context, origin, agent, action, selectedVersion) }
@@ -157,10 +160,10 @@ object LocalCliJobs {
             else job.copy(log = (job.log + text + "\n").takeLast(64 * 1024)))
     }
 
-    private fun finish(key: Pair<String, String>, code: Int, activationPending: Boolean = false) = synchronized(lock) {
+    private fun finish(key: Pair<String, String>, code: Int) = synchronized(lock) {
         val job = jobs.getValue(key)
         _states.value = jobs + (key to job.copy(running = false, exitCode = code,
-            activationPending = activationPending, inventoryRevision = job.inventoryRevision + 1))
+            inventoryRevision = job.inventoryRevision + 1))
     }
 
     fun markAgyActivationApplied(runtimeId: String) = synchronized(lock) {
@@ -199,8 +202,10 @@ object LocalCliJobs {
             append(key, imported.message)
             check(imported.success) { imported.message }
             synchronized(lock) {
-                _states.value = jobs + (key to jobs.getValue(key).copy(
-                    repositoryVersion = imported.version, importedVersion = imported.version))
+                val job = jobs.getValue(key)
+                _states.value = jobs + (key to job.copy(
+                    repositoryVersion = imported.version, importedVersion = imported.version,
+                    activationPending = job.activationPending || (agent == "agy" && imported.activated)))
             }
             val path = checkNotNull(imported.executablePath) { "CLI 未返回已安装的执行文件" }
             val result = runtime.executeArgv(listOf(path, "--version"), timeoutSeconds = 30)
