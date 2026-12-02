@@ -91,6 +91,19 @@ internal object LinuxGuestDns {
         scheduleRefresh(context)
     }
 
+    /** Sample the normal host resolver once during new environment provisioning.
+     * Do not force public DNS or override Android's encrypted/split DNS policy. */
+    fun initialServers(context: Context): List<String> = runCatching {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return emptyList()
+        val active = cm.activeNetwork ?: return emptyList()
+        val capabilities = cm.getNetworkCapabilities(active) ?: return emptyList()
+        val properties = cm.getLinkProperties(active) ?: return emptyList()
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+            properties.isPrivateDnsActive || properties.privateDnsServerName != null ||
+            cm.activeNetwork != active) return emptyList()
+        LinuxGuestDnsFiles.normalizeServers(properties.dnsServers.mapNotNull { it.hostAddress })
+    }.getOrDefault(emptyList())
+
     private fun seed(cm: ConnectivityManager) {
         // Only outside callbacks; verify the default did not change while sampling.
         try {
