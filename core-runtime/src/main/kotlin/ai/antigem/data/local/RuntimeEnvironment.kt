@@ -296,7 +296,7 @@ sealed class RuntimeEnvironment {
             if (id !in setOf("agy", "claude", "opencode", "codex")) return null
             // Software installation is decoupled from execution: resolve the CLI
             // actually installed in this environment's own rootfs first.
-            val target = SharedTools.installedEnvironments(context).firstOrNull { it.id == this.id }
+            val target = SharedTools.installedEnvironment(context, this.id)
             val installed = target?.let { SharedTools.inspectEnvironmentCli(context, it, id) }
             if (installed?.installed == true && installed.compatible && !installed.path.isNullOrBlank()) {
                 return installed.path
@@ -667,7 +667,7 @@ object RuntimeEnvironments {
         id !in setOf("agy", "claude", "opencode", "codex") -> null
         runtime is RuntimeEnvironment.IndependentLinux -> runtime.resolveManagedCli(id)
         runtime is RuntimeEnvironment.Termux -> {
-            val target = SharedTools.installedEnvironments(runtime.context).firstOrNull { it.id == runtime.id }
+            val target = SharedTools.installedEnvironment(runtime.context, runtime.id)
             target?.let { SharedTools.inspectEnvironmentCli(runtime.context, it, id) }
                 ?.takeIf { it.installed && it.compatible }
                 ?.path
