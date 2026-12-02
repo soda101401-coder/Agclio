@@ -771,11 +771,10 @@ impl LocalInventory {
     pub(crate) async fn snapshot(&self) -> Value {
         let rows = futures_util::future::join_all(self.hosts.iter().cloned().map(|host| async move {
             let runtime_id = host.guest_scope.as_deref().unwrap_or("app:termux").to_owned();
-            let mut body = if let Ok(_operation) = host.operations.try_lock() {
-                host.manager.status().await.map(snapshot)
-                    .unwrap_or_else(|| json!({"success": true, "bound": false, "phase": "stopped", "rpcReady": false}))
-            } else {
-                json!({"success": true, "bound": true, "phase": "starting", "rpcReady": false})
+            let mut body = match host.operations.try_lock() {
+                Ok(_operation) => host.manager.status().await.map(snapshot)
+                    .unwrap_or_else(|| json!({"success": true, "bound": false, "phase": "stopped", "rpcReady": false})),
+                Err(_) => json!({"success": true, "bound": true, "phase": "starting", "rpcReady": false}),
             };
             body["runtimeId"] = json!(runtime_id);
             body

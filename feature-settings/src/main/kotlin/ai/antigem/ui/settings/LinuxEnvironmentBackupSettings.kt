@@ -116,7 +116,7 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
             title = DateFormat.getDateTimeInstance().format(Date(item.createdAt)),
             subtitle = Formatter.formatFileSize(context, item.archiveBytes),
             icon = DsRoundedIcons.Archive, enabled = !busy, showChevron = false,
-            trailing = { DsSelectionCheck(selected = selected?.id == item.id) },
+            trailing = { if (selected?.id == item.id) DsSelectionCheck(enabled = !busy) },
             onClick = { selectedId = item.id })
     }
     selected?.let { item ->
