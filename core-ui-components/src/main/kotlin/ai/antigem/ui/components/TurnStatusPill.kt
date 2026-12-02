@@ -290,7 +290,7 @@ fun TurnStatusPill(
         targetValue = when {
             isFailed -> contentColors.error
             isAttention -> attentionColor
-            isDone -> MaterialTheme.colorScheme.onSurface
+            isWorking -> contentColors.activity
             else -> MaterialTheme.colorScheme.onSurface
         },
         animationSpec = AppMotion.standardTween(reducedMotion = reducedMotion),
@@ -427,7 +427,7 @@ fun TurnStatusPill(
                     fontSize = 11.5.sp,
                     lineHeight = if (floatingBackdrop) 15.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                     fontFamily = FontFamily.Monospace,
-                    color = mutedText,
+                    color = contentColors.inlineCodeMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
