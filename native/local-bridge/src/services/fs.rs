@@ -1025,6 +1025,7 @@ pub(super) fn guess_mime(path: &Path) -> &'static str {
         "webp" => "image/webp",
         "svg" => "image/svg+xml",
         "json" => "application/json",
+        "yaml" | "yml" => "application/yaml",
         "html" | "htm" => "text/html; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "js" | "mjs" => "application/javascript; charset=utf-8",
