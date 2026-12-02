@@ -55,6 +55,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.codex.CodexChatBackend
+import ai.antigem.data.agent.codex.CodexRpcException
+import ai.antigem.data.local.RustCodexRuntime
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.bool
 import ai.antigem.data.agent.opencode.o
@@ -64,7 +67,12 @@ import ai.antigem.theme.QuotaRed
 import ai.antigem.ui.claude.ClaudeCard
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -94,8 +102,9 @@ private data class CxPluginData(val marketplaces: List<CxMarketplace>, val loadE
 }
 
 private fun parsePluginList(result: JsonElement): CxPluginData {
-    val o = result as? JsonObject ?: return CxPluginData(emptyList(), emptyList())
-    val markets = o.a("marketplaces").orEmpty().mapNotNull { m ->
+    val o = result as? JsonObject ?: error("Codex 返回的插件目录格式无效")
+    val entries = o.a("marketplaces") ?: error("Codex 返回的插件目录缺少 marketplaces")
+    val markets = entries.mapNotNull { m ->
         val mo = m as? JsonObject ?: return@mapNotNull null
         val name = mo.str("name") ?: return@mapNotNull null
         val path = mo.str("path")
@@ -122,11 +131,16 @@ private fun parsePluginList(result: JsonElement): CxPluginData {
     return CxPluginData(markets, errors)
 }
 
-/** "method not found" from an older Codex: the plugin commands came with newer versions. */
-private fun friendly(e: Throwable, oldCodexMessage: String): String {
-    val msg = e.message ?: "Codex 没有响应"
-    return if (msg.contains("method not found", ignoreCase = true) || msg.contains("unknown variant", ignoreCase = true))
-        oldCodexMessage else msg
+/** Fall back only when the CLI explicitly does not implement the requested method. */
+private fun missingMethod(e: Throwable): Boolean =
+    e is CodexRpcException && (e.code == -32601 ||
+        (e.code == -32600 && e.message.orEmpty().contains("unknown variant", ignoreCase = true)))
+
+private fun friendly(e: Throwable, oldCodexMessage: String): String =
+    if (missingMethod(e)) oldCodexMessage else e.message ?: "Codex 没有响应"
+
+private fun localCatalogParams() = buildJsonObject {
+    put("marketplaceKinds", JsonArray(listOf(JsonPrimitive("local"))))
 }
 
 /**
@@ -138,10 +152,18 @@ private fun friendly(e: Throwable, oldCodexMessage: String): String {
 fun CodexPluginsPage(backend: CodexChatBackend) {
     val oldCodexMessage = stringResource(R.string.upgrade_201_controls_codex_too_old_to_manage_plugins)
     val scope = rememberCoroutineScope()
-    var data by remember { mutableStateOf<CxPluginData?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(false) }
+    val dataByTab = remember { mutableStateMapOf<Int, CxPluginData>() }
+    val errorsByTab = remember { mutableStateMapOf<Int, String>() }
+    val loadingByTab = remember { mutableStateMapOf<Int, Boolean>() }
     var tab by remember { mutableIntStateOf(0) }
+    val data = dataByTab[tab]
+    val error = errorsByTab[tab]
+    val loading = loadingByTab[tab] == true
+    var onlineRequested by remember { mutableStateOf(false) }
+    val targetLock = remember { Mutex() }
+    var targetReady by remember { mutableStateOf(false) }
+    var targetBinding by remember { mutableStateOf<RustCodexRuntime.Binding?>(null) }
+    var targetRemoteUrl by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var marketSource by remember { mutableStateOf("") }
     var addingMarket by remember { mutableStateOf(false) }
@@ -154,22 +176,68 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
     var aiSetup by remember { mutableStateOf<Pair<String, String?>?>(null) }
     var lastFailed by remember { mutableStateOf<Pair<String, String?>?>(null) }
 
-    suspend fun reload() {
-        loading = true
-        backend.client.rpc("plugin/list", buildJsonObject { }, timeoutMs = 90_000)
-            .onSuccess { data = parsePluginList(it); error = null }
-            .onFailure { error = friendly(it, oldCodexMessage) }
-        loading = false
+    // Keep the inventory and its mutations on the same Codex instance.
+    suspend fun pluginRpc(method: String, params: JsonObject, timeoutMs: Long): Result<JsonElement> =
+        runCatching {
+            val binding = targetLock.withLock {
+                if (!targetReady) {
+                    targetBinding = backend.client.captureLocalBinding()
+                    targetRemoteUrl = if (targetBinding == null) AuthPreferences.currentBridgeHttpUrl else null
+                    targetReady = true
+                }
+                check(if (targetRemoteUrl != null) {
+                    AuthPreferences.isRemoteEndpoint() && AuthPreferences.currentBridgeHttpUrl == targetRemoteUrl
+                } else !AuthPreferences.isRemoteEndpoint()) {
+                    "Codex 运行环境已切换，请重新打开插件页面。"
+                }
+                targetBinding
+            }
+            backend.client.rpc(method, params, timeoutMs = timeoutMs, binding = binding).getOrThrow()
+        }.onFailure { if (it is CancellationException) throw it }
+
+    suspend fun reload(index: Int = tab, online: Boolean = index == 1 && onlineRequested) {
+        if (loadingByTab[index] == true) return
+        loadingByTab[index] = true
+        errorsByTab.remove(index)
+        try {
+            val response = when (index) {
+                0 -> {
+                    val installed = pluginRpc("plugin/installed", buildJsonObject { }, 90_000)
+                    if (installed.exceptionOrNull()?.let(::missingMethod) == true)
+                        pluginRpc("plugin/list", localCatalogParams(), 90_000)
+                    else installed
+                }
+                1 -> pluginRpc("plugin/list", if (online) buildJsonObject { } else localCatalogParams(), 90_000)
+                else -> pluginRpc("plugin/list", localCatalogParams(), 90_000)
+            }
+            val parsed = response.mapCatching(::parsePluginList)
+            parsed.onSuccess { dataByTab[index] = it }
+                .onFailure { errorsByTab[index] = friendly(it, oldCodexMessage) }
+        } finally {
+            loadingByTab.remove(index)
+        }
     }
-    LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(tab) {
+        if (dataByTab[tab] == null) {
+            val index = tab
+            scope.launch { reload(index) }
+        }
+    }
+
+    suspend fun refreshAfterMutation() {
+        // Other tabs reload when opened; the current tab retains its last result if refresh fails.
+        val index = tab
+        dataByTab.keys.toList().filter { it != index }.forEach { dataByTab.remove(it) }
+        reload(index)
+    }
 
     fun run(key: String, action: String, method: String, params: JsonObject, done: (JsonElement) -> String) {
         ops[key] = action
         scope.launch {
-            backend.client.rpc(method, params, timeoutMs = 300_000)
+            pluginRpc(method, params, 300_000)
                 .onSuccess {
                     toast(done(it))
-                    reload()
+                    refreshAfterMutation()
                     // a plugin brings skills: the "/" menu reads them again
                     backend.refreshSkills()
                 }
@@ -213,7 +281,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
         if (d == null) {
             Column(Modifier.padding(SettingsDesign.PageGutter)) {
                 if (error != null) {
-                    Text(error!!, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
+                    Text(error, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.height(8.dp))
                     DsButton(
                         text = stringResource(R.string.checkpoint_restore_sheet_try_again),
@@ -243,7 +311,15 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
             Modifier.fillMaxSize(), state = listState,
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (error != null) item(key = "error") { Text(error!!, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) }
+            if (error != null) item(key = "error") {
+                Text(error, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
+                DsButton(
+                    text = stringResource(R.string.checkpoint_restore_sheet_try_again),
+                    onClick = { scope.launch { reload() } },
+                    kind = DsButtonKind.OUTLINE,
+                    enabled = !loading
+                )
+            }
             d.loadErrors.forEachIndexed { i, e -> item(key = "le$i") { Text(e, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error) } }
             when (tab) {
                 0 -> {
@@ -264,6 +340,18 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                     }
                 }
                 1 -> {
+                    item(key = "online_catalog") {
+                        DsButton(
+                            text = if (onlineRequested) "刷新在线目录" else "加载在线目录",
+                            onClick = {
+                                onlineRequested = true
+                                scope.launch { reload(1, online = true) }
+                            },
+                            kind = DsButtonKind.OUTLINE,
+                            enabled = !loading,
+                            loading = loading
+                        )
+                    }
                     item(key = "search") {
                         DsSearchField(
                             value = query,
@@ -315,13 +403,13 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                     onClick = {
                                         addingMarket = true
                                         scope.launch {
-                                            backend.client.rpc("marketplace/add", buildJsonObject { put("source", marketSource) }, timeoutMs = 300_000)
+                                            pluginRpc("marketplace/add", buildJsonObject { put("source", marketSource) }, 300_000)
                                                 .onSuccess { res ->
                                                     val o = res as? JsonObject
                                                     val name = o.str("marketplaceName") ?: marketSource
                                                     toast(if (o.bool("alreadyAdded") == true) "$name 之前就添加过了" else "已添加 $name：在下面挑选它的插件。")
                                                     marketSource = ""
-                                                    reload()
+                                                    refreshAfterMutation()
                                                     // open it with its plugins, so they can be installed right here
                                                     expandedMarket = name
                                                     marketQuery = ""
@@ -330,8 +418,11 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                                 }
                                                 .onFailure {
                                                     toast(friendly(it, oldCodexMessage), ok = false)
-                                                    aiSetup = marketSource to friendly(it, oldCodexMessage)
-                                                    lastFailed = aiSetup
+                                                    // A timed-out mutation may already have succeeded. Do not suggest repeating it.
+                                                    if (it !is CodexRpcException || !it.outcomeUnknown) {
+                                                        aiSetup = marketSource to friendly(it, oldCodexMessage)
+                                                        lastFailed = aiSetup
+                                                    }
                                                 }
                                             addingMarket = false
                                         }
