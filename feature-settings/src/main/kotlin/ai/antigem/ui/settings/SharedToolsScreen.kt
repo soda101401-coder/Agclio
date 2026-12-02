@@ -269,6 +269,12 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                 enabled = !busy,
                                 onClick = { SharedTools.importPortableTool(context, tool) })
                         }
+                        if (envTool?.path?.startsWith("/opt/agclio/kernel-tools/") == true) {
+                            DsSettingsRow(title = "导出完整发行包到公共仓库",
+                                subtitle = "保留当前安装和版本，不自动切换其他环境",
+                                enabled = !busy,
+                                onClick = { SharedTools.exportPortableTool(context, tool, runtime.id) })
+                        }
                         if (SharedTools.canInstallNative(context, tool)) {
                             DsSettingsRow(title = "安装到当前环境（原生软件包）",
                                 subtitle = "使用环境的软件源及安装包缓存",
