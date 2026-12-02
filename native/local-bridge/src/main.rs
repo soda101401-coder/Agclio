@@ -458,7 +458,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             protected = protected.merge(opencode_config::routes(config, opencode.clone()));
         }
-        let opencode_inventory = opencode.clone();
         if let Some(upstream) = opencode {
             protected = protected.merge(opencode_proxy::routes(upstream));
         }
@@ -549,7 +548,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             let services_inventory = LocalServicesInventory {
                 codex: codex_host,
                 claude: claude_host,
-                opencode: opencode_inventory,
+                opencode: local_opencode_cleanup.clone(),
                 agy_hub: agy_hub_inventory,
                 paseo,
             };
@@ -652,7 +651,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 struct LocalServicesInventory {
     codex: codex_host::Host,
     claude: Option<claude_stdio::Host>,
-    opencode: Option<opencode_proxy::OpenCodeProxy>,
+    opencode: Option<opencode_host::Host>,
     agy_hub: Option<agy_hub_host::LocalInventory>,
     paseo: paseo_host::Host,
 }
@@ -661,17 +660,9 @@ async fn local_services_inventory(State(services): State<LocalServicesInventory>
     let claude = services.claude.as_ref().map(|host| {
         host.snapshot().unwrap_or_else(|error| serde_json::json!({"success": false, "error": error}))
     });
-    let (codex, opencode, agy_hub, paseo) = tokio::join!(
+    let opencode = services.opencode.as_ref().map(opencode_host::Host::snapshot);
+    let (codex, agy_hub, paseo) = tokio::join!(
         services.codex.snapshot(),
-        async {
-            match &services.opencode {
-                Some(proxy) => Some(
-                    proxy.snapshot().await
-                        .unwrap_or_else(|(_, error)| serde_json::json!({"success": false, "error": error})),
-                ),
-                None => None,
-            }
-        },
         async {
             match &services.agy_hub {
                 Some(hub) => Some(hub.snapshot().await),

@@ -58,7 +58,13 @@ internal object NativeServiceInventoryReader {
         return List(rows.length()) { index ->
             val row = rows.getJSONObject(index)
             val id = row.optString("generation").takeIf { it.isNotBlank() }
-            val phase = if (row.optBoolean("running")) NativeServicePhase.LIVE else NativeServicePhase.UNKNOWN
+            val phase = when (row.optString("phase")) {
+                "live" -> NativeServicePhase.LIVE
+                "stopping" -> NativeServicePhase.STOPPING
+                "reaped" -> NativeServicePhase.REAPED
+                "failed" -> NativeServicePhase.FAILED
+                else -> NativeServicePhase.UNKNOWN
+            }
             NativeServiceEntry(agent, phase, sessionId = id)
         }
     }

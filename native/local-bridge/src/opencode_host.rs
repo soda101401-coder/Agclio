@@ -5,7 +5,7 @@ use crate::{
     runtime_stdio::{fresh_execution_record, launch_runtime_admitted, seal_failed_unstarted, terminate},
     wait_for_shutdown,
 };
-use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::post, Json, Router};
+use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::{get, post}, Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, io, path::PathBuf, sync::{Arc, Mutex}, time::Duration};
@@ -240,10 +240,34 @@ impl Host {
         })).await.into_iter().collect::<io::Result<Vec<_>>>().map(|_| ())
     }
 
+    /// Inventory is the owner table, not a health probe of published endpoints.
+    pub(crate) fn snapshot(&self) -> Value {
+        let slots: Vec<_> = self.instances.lock().unwrap().iter()
+            .map(|(id, slot)| (id.clone(), slot.clone())).collect();
+        let instances: Vec<_> = slots.into_iter().filter_map(|(id, slot)| {
+            let Ok(current) = slot.try_lock() else {
+                return Some(json!({"runtimeId": id, "phase": "unknown", "running": false}));
+            };
+            current.as_ref().map(|running| {
+                let phase = match running.done.borrow().as_ref() {
+                    Some(Ok(())) => "reaped",
+                    Some(Err(_)) => "failed",
+                    None if running.done.has_changed().is_err() => "failed",
+                    None if *running.stop.borrow() => "stopping",
+                    None => "live",
+                };
+                json!({"runtimeId": id, "generation": running.generation,
+                    "phase": phase, "running": phase == "live", "version": running.version})
+            })
+        }).collect();
+        json!({"success": true, "instances": instances})
+    }
+
     pub(crate) fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
         Router::new()
             .route("/api/local/opencode/bind", post(bind))
             .route("/api/local/opencode/binding", post(binding))
+            .route("/api/local/opencode/inventory", get(inventory))
             .route("/api/local/opencode/stop", post(stop))
             .route("/api/local/opencode/stop-all", post(stop_all))
             .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
@@ -272,6 +296,10 @@ async fn bind(State(host): State<Host>, Json(plan): Json<Bind>) -> impl IntoResp
 }
 
 // This owner-scoped response is not part of the public service inventory.
+async fn inventory(State(host): State<Host>) -> Json<Value> {
+    Json(host.snapshot())
+}
+
 async fn binding(State(host): State<Host>, Json(request): Json<BindingRequest>) -> Json<Value> {
     Json(host.binding(&request.runtime_id).await)
 }
@@ -326,6 +354,25 @@ mod lifecycle_tests {
         assert!(!*stop.borrow());
         let slot = host.instances.lock().unwrap()["app:termux"].clone();
         assert_eq!(slot.lock().await.as_ref().unwrap().generation, current);
+    }
+
+    #[tokio::test]
+    async fn inventory_reads_owner_state_without_probing_or_waiting_for_operations() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = test_host(temp.path());
+        let (_stop, done) = insert_running(&host, "app:termux", "original");
+        let (other_stop, _other_done) = insert_running(&host, "app:linux:ubuntu", "other");
+        let rows = host.snapshot()["instances"].as_array().unwrap().clone();
+        assert!(rows.iter().all(|row| row["phase"] == "live" && row["running"] == true));
+        done.send_replace(Some(Err("cleanup failed".into())));
+        let slot = host.instances.lock().unwrap()["app:linux:ubuntu"].clone();
+        let operation = slot.lock().await;
+        let rows = host.snapshot()["instances"].as_array().unwrap().clone();
+        assert!(rows.iter().any(|row| row["runtimeId"] == "app:termux" && row["phase"] == "failed"));
+        assert!(rows.iter().any(|row| row["runtimeId"] == "app:linux:ubuntu" && row["phase"] == "unknown"));
+        assert!(!*other_stop.borrow());
+        assert!(rows.iter().all(|row| row.get("password").is_none()));
+        drop(operation);
     }
 
     #[tokio::test]

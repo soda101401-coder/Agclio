@@ -324,7 +324,6 @@ where
 {
     Router::new()
         .route("/api/opencode/status", get(status))
-        .route("/api/local/opencode/inventory", get(inventory))
         .route("/api/opencode/credentials", get(credentials))
         .route("/api/opencode/oauth-callback", axum::routing::post(oauth_callback))
         .route(PREFIX, any(forward))
@@ -360,34 +359,6 @@ async fn status(State(upstream): State<OpenCodeProxy>, headers: HeaderMap) -> Re
     }
 }
 
-impl OpenCodeProxy {
-    pub(crate) async fn snapshot(&self) -> Result<serde_json::Value, (StatusCode, &'static str)> {
-        let Upstream::Instances(directory) = &self.upstream else {
-            return Err((StatusCode::NOT_FOUND, "OpenCode instance inventory is unavailable"));
-        };
-        let Ok(entries) = std::fs::read_dir(directory) else {
-            return Err((StatusCode::SERVICE_UNAVAILABLE, "OpenCode endpoint directory is unavailable"));
-        };
-        let endpoints: Vec<_> = entries.filter_map(Result::ok).filter_map(|entry| {
-            let name = entry.file_name();
-            self.endpoint(name.to_str()?.strip_suffix(".json"))
-        }).take(32).collect();
-        let instances = futures_util::future::join_all(endpoints.into_iter().map(|endpoint| {
-            async move {
-                let version = self.observed_version(&endpoint).await;
-                json!({"generation": endpoint.generation, "running": version.is_some(), "version": version})
-            }
-        })).await;
-        Ok(json!({"success": true, "instances": instances}))
-    }
-}
-
-async fn inventory(State(upstream): State<OpenCodeProxy>) -> Response {
-    match upstream.snapshot().await {
-        Ok(value) => Json(value).into_response(),
-        Err((status, error)) => failure(status, error),
-    }
-}
 
 async fn probe_version(client:&Client, endpoint:&Endpoint)->Option<String> {
     let mut response = client.get(format!("http://127.0.0.1:{}/api/info", endpoint.port))
@@ -542,8 +513,6 @@ mod tests {
         let path = proxy.publish(12345, "test-password", generation, "native-version").unwrap();
         let endpoint = proxy.endpoint(Some(generation)).unwrap();
         assert_eq!(proxy.observed_version(&endpoint).await.as_deref(), Some("native-version"));
-        let snapshot = proxy.snapshot().await.unwrap();
-        assert_eq!(snapshot["instances"][0]["version"], "native-version");
         proxy.unpublish(generation, &path);
         assert!(proxy.endpoint(Some(generation)).is_none());
         assert!(!proxy.health.lock().unwrap().contains_key(generation));

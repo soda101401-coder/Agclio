@@ -828,6 +828,10 @@ with HTTPServer(("127.0.0.1", int(port)), Upstream) as server:
                 raise AssertionError(f"OpenCode health did not reach {expected}")
             fixtures[remaining][0].write_text("  ")
             await_health(503)
+            owner_rows = json.loads(request(port, inventory, auth)[2])["instances"]
+            assert len(owner_rows) == 1 and owner_rows[0]["phase"] == "live", owner_rows
+            aggregate = json.loads(request(port, "/api/local/services/inventory", auth)[2])
+            assert aggregate["opencode"]["instances"] == owner_rows, aggregate
             fixtures[remaining][0].write_text("2.4.9")
             assert json.loads(await_health(200))["version"] == "2.4.9"
             # Start Codex beside the remaining OpenCode instance. Leave both
