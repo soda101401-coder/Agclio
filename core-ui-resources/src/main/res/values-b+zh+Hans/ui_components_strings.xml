@@ -236,7 +236,7 @@
     <string name="raw_payload_dialog_wrap_on">"环绕：开"</string>
     <string name="raw_payload_dialog_wrap_off">"环绕：关闭"</string>
     <string name="raw_payload_dialog_toggle_wrap">"切换包裹"</string>
-    <string name="raw_payload_dialog_formatted_json_payload_transmitted_to_google_cloudcode">"传输到 Google CloudCode API 的格式化 JSON 有效负载："</string>
+    <string name="raw_payload_dialog_formatted_json_payload">"原生 JSON 数据（格式化显示）："</string>
     <string name="raw_payload_dialog_copy_json">"复制 JSON"</string>
     <string name="shared_chat_viewer_modal_messages_antigem_shared_trajectory">"%1$s 消息 · Agclio 共享轨迹"</string>
     <string name="shared_chat_viewer_modal_no_messages_found_in_this_trajectory">"在此轨迹中找不到消息"</string>

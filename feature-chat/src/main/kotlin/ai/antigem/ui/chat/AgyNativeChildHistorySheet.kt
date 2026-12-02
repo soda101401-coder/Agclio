@@ -116,28 +116,21 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 }
                 for (task in tasks) key(task.sessionId, task.taskId) {
                     var expanded by remember { mutableStateOf(false) }
-                    DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            DsDisclosureHeader(title = "任务 · step ${task.stepIdx}", expanded = expanded,
-                                onToggle = { expanded = !expanded }, summary = task.taskId)
-                            DsStatusPill(label = task.status, tone = when (task.status) {
-                                "原生命令失败" -> DsStatusTone.DANGER
-                                else -> DsStatusTone.NEUTRAL
-                            })
-                            if (session?.connected != true) Text("已断开 · 仅历史观测",
-                                style = AntiGemDesign.typography.rowSubtitle)
-                            DsExpandableContent(expanded = expanded) {
-                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    SelectionContainer {
-                                        Text(listOfNotNull("任务 ID：${task.taskId}", "step ${task.stepIdx}",
-                                            task.toolId?.let { "工具 ID：$it" }, task.action?.let { "操作：$it" },
-                                            task.observedAtMs?.let { "观测时间：${java.time.Instant.ofEpochMilli(it)}" })
-                                            .joinToString("\n"), style = AntiGemDesign.typography.rowSubtitle)
-                                    }
-                                    task.diagnostic?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
-                                }
-                            }
+                    ai.antigem.ui.components.AgentExecutionGroup(
+                        title = "任务 · step ${task.stepIdx}", expanded = expanded, onToggle = { expanded = !expanded },
+                        summary = task.status + if (session?.connected != true) " · 历史" else "", compact = true,
+                        headerContentColor = if (task.status == "原生命令失败") MaterialTheme.colorScheme.error else null,
+                        leading = { androidx.compose.material3.Icon(DsRoundedIcons.History, null) }
+                    ) {
+                        if (session?.connected != true) Text("已断开 · 仅历史观测",
+                            style = AntiGemDesign.typography.rowSubtitle)
+                        SelectionContainer {
+                            Text(listOfNotNull("任务 ID：${task.taskId}", "step ${task.stepIdx}",
+                                task.toolId?.let { "工具 ID：$it" }, task.action?.let { "操作：$it" },
+                                task.observedAtMs?.let { "观测时间：${java.time.Instant.ofEpochMilli(it)}" })
+                                .joinToString("\n"), style = AntiGemDesign.typography.rowSubtitle)
                         }
+                        task.diagnostic?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
                     }
                 }
             }
@@ -175,20 +168,23 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                     tone = DsStatusTone.WARNING)
                 if (!loading && data.children.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "未发现可确认的子会话记录。", kind = DsEmptyStateKind.INLINE)
                 for (child in data.children) {
-                    DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(child.role.ifBlank { child.typeName.ifBlank { "子 Agent" } }, style = AntiGemDesign.typography.rowTitle)
-                            Text(child.sessionId, style = AntiGemDesign.typography.rowSubtitle)
-                            Text(when (child.nativeState) {
-                                "SUBAGENT_STATE_KILLED" -> "原生记录：已终止"
-                                "SUBAGENT_STATE_ALIVE" -> "原生记录：存活，实时活动未知"
-                                else -> "原生记录：${child.nativeState ?: "未知"}"
-                            }, style = AntiGemDesign.typography.rowSubtitle)
-                            if (child.prompt.isNotBlank()) Text(child.prompt, style = MaterialTheme.typography.bodyMedium)
-                            Text("${child.launchTool} · ${child.launchToolId}", style = AntiGemDesign.typography.rowSubtitle)
-                            if (childId == null) DsButton(text = "查看独立执行历史", kind = DsButtonKind.OUTLINE,
-                                modifier = Modifier.fillMaxWidth(), onClick = { childId = child.sessionId })
-                        }
+                    val title = child.role.ifBlank { child.typeName.ifBlank { "子 Agent" } }
+                    val status = when (child.nativeState) {
+                        "SUBAGENT_STATE_KILLED" -> "已终止"
+                        "SUBAGENT_STATE_ALIVE" -> "存活 · 实时活动未知"
+                        else -> child.nativeState ?: "未知"
+                    }
+                    var expanded by remember(child.sessionId, childId) { mutableStateOf(childId != null) }
+                    ai.antigem.ui.components.AgentExecutionGroup(
+                        title = title, summary = status, expanded = expanded,
+                        onToggle = { expanded = !expanded }, compact = true,
+                        leading = { androidx.compose.material3.Icon(DsRoundedIcons.Hub, null) }
+                    ) {
+                        SelectionContainer { Text(child.sessionId, style = AntiGemDesign.typography.rowSubtitle) }
+                        if (child.prompt.isNotBlank()) SelectionContainer { Text(child.prompt, style = MaterialTheme.typography.bodyMedium) }
+                        Text("${child.launchTool} · ${child.launchToolId}", style = AntiGemDesign.typography.rowSubtitle)
+                        if (childId == null) DsButton(text = "查看独立执行历史", kind = DsButtonKind.OUTLINE,
+                            modifier = Modifier.fillMaxWidth(), onClick = { childId = child.sessionId })
                     }
                 }
                 if (childId != null) {

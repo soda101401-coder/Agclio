@@ -710,8 +710,7 @@ private fun TopBarAgentDropdownPopover(
                     ai.antigem.ui.components.AgentBrandLogo(agent = agent,
                         size = ai.antigem.ui.components.BrandLogoSizes.Menu,
                         tone = ai.antigem.ui.components.BrandLogoTone.BrandColor)
-                },
-                trailingIcon = { if (isSelected) ai.antigem.ui.designsystem.DsSelectionCheck() }
+                }
             )
         }
     }
@@ -733,8 +732,7 @@ private fun TopBarWorkspaceDropdownPopover(
                 text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 onClick = { closeWithAction { onSelectPath(path) } },
                 enabled = interactive, selected = isSelected,
-                leadingIcon = { Icon(DsRoundedIcons.Folder, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) },
-                trailingIcon = { if (isSelected) ai.antigem.ui.designsystem.DsSelectionCheck() }
+                leadingIcon = { Icon(DsRoundedIcons.Folder, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
             )
         }
         ai.antigem.ui.designsystem.DsHairlineDivider(

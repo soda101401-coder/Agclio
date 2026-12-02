@@ -11,7 +11,6 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
 import kotlinx.coroutines.ensureActive
-import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.theme.AntiGemDesign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Column
@@ -161,7 +160,6 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
         else -> "正在读取旧版记忆记录…"
     }
     val description = s?.description?.takeIf { it.isNotBlank() } ?: info.description
-    val summary = listOf(info.file, description).filter { it.isNotBlank() }.joinToString(" — ")
     val localRecord = storageScope.startsWith("local:")
     val canUndo = complete && scopeMatches && (localRecord || enabled) &&
         s?.found == true && !s.undone && s.action in setOf("saved", "updated", "deleted")
@@ -170,13 +168,17 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            DsSettingsRow(
-                title = title,
-                subtitle = summary.takeIf { it.isNotBlank() },
-                icon = DsRoundedIcons.Memory,
-                expanded = expanded,
-                onClick = { expanded = !expanded },
-                trailing = {
+            ai.antigem.ui.designsystem.DsDisclosureHeader(
+                title = title, expanded = expanded, onToggle = { expanded = !expanded },
+                summary = info.file.takeIf { it.isNotBlank() }, compact = true,
+                leading = { androidx.compose.material3.Icon(DsRoundedIcons.Memory, null,
+                    tint = agentThinkingForeground(), modifier = Modifier.size(16.dp)) }
+            )
+            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            DsExpandableContent(expanded = expanded) {
+                Column {
+                    DsHairlineDivider()
+                    Column(Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm)) {
                     if (busy || canUndo) {
                         DsButton(
                             text = stringResource(R.string.browser_screen_undo),
@@ -207,13 +209,7 @@ fun MemoryChipView(body: String, complete: Boolean, modifier: Modifier = Modifie
                             minHeight = 36.dp
                         )
                     }
-                }
-            )
-            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            DsExpandableContent(expanded = expanded) {
-                Column {
-                    DsHairlineDivider()
-                    Column(Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm)) {
+                        if (description.isNotBlank() && description != info.description) MemoryField("实际描述", description)
                         if (info.delete) {
                             MemoryField("请求删除", info.file.ifBlank { "（无名称）" })
                         } else {

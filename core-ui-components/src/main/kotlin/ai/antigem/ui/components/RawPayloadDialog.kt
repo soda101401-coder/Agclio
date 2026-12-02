@@ -105,7 +105,7 @@ fun RawPayloadDialog(
 
                 Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
                 Text(
-                    text = stringResource(R.string.raw_payload_dialog_formatted_json_payload_transmitted_to_google_cloudcode),
+                    text = stringResource(R.string.raw_payload_dialog_formatted_json_payload),
                     style = AntiGemDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

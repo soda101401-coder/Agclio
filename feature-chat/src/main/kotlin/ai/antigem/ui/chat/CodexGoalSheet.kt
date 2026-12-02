@@ -83,11 +83,13 @@ internal fun CodexGoalSheet(backend: CodexChatBackend, conversationId: String, o
                     DsAction("更新预算", { backend.goalAction("budget $parsedBudget") },
                         enabled = loaded && !busy && parsedBudget != null && parsedBudget > 0)
                 ))
-                DsButton(text = "清除目标", kind = DsButtonKind.OUTLINE, enabled = loaded && !busy,
-                    modifier = Modifier.fillMaxWidth(), onClick = { confirmClear = true })
             }
-            DsButton(text = "刷新", kind = DsButtonKind.TEXT, enabled = !busy,
-                modifier = Modifier.fillMaxWidth(), onClick = { backend.goalAction("status", quiet = true) })
+            DsActionGroup(actions = buildList {
+                add(DsAction("刷新", { backend.goalAction("status", quiet = true) },
+                    DsButtonKind.TEXT, enabled = !busy))
+                if (goal != null) add(DsAction("清除目标", { confirmClear = true },
+                    DsButtonKind.DANGER, enabled = loaded && !busy))
+            })
         }
     }
     if (confirmClear) DsConfirmDialog(title = "清除持续目标", message = "移除当前目标；不会删除聊天记录。",

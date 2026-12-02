@@ -236,7 +236,7 @@
     <string name="raw_payload_dialog_wrap_on">"Wrap: ON"</string>
     <string name="raw_payload_dialog_wrap_off">"Wrap: OFF"</string>
     <string name="raw_payload_dialog_toggle_wrap">"Toggle Wrap"</string>
-    <string name="raw_payload_dialog_formatted_json_payload_transmitted_to_google_cloudcode">"Formatted JSON payload transmitted to Google CloudCode API:"</string>
+    <string name="raw_payload_dialog_formatted_json_payload">"Native JSON payload (formatted for reading):"</string>
     <string name="raw_payload_dialog_copy_json">"Copy JSON"</string>
     <string name="shared_chat_viewer_modal_messages_antigem_shared_trajectory">"%1$s messages · Agclio Shared Trajectory"</string>
     <string name="shared_chat_viewer_modal_no_messages_found_in_this_trajectory">"No messages found in this trajectory"</string>

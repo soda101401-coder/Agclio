@@ -803,7 +803,7 @@ internal fun ChatTimeline(
 
                 // Dynamic Bridge / Project / Model Initialization Banner
                 AnimatedVisibility(
-                    visible = isAgyChat && !bridgeStatusMessage.isNullOrBlank(),
+                    visible = isAgyChat && !bridgeStatusMessage.isNullOrBlank() && !isReconnecting && isServerOnline != false,
                     enter = AppMotion.Transitions.expand(reducedMotion),
                     exit = AppMotion.Transitions.collapse(reducedMotion)
                 ) {

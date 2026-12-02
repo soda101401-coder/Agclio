@@ -57,52 +57,20 @@ fun ActiveContextSummaryCard(
     var isExpanded by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
 
-    DsGroupedCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm)
+    AgentExecutionGroup(
+        title = stringResource(R.string.context_summary_card_context_memory),
+        summary = stringResource(R.string.context_summary_card_active_summary),
+        expanded = isExpanded, onToggle = { isExpanded = !isExpanded }, compact = true, modifier = modifier,
+        leading = { Icon(DsRoundedIcons.Context, null, tint = agentThinkingForeground(), modifier = Modifier.size(16.dp)) }
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            DsSettingsRow(
-                title = stringResource(R.string.context_summary_card_context_memory),
-                subtitle = stringResource(R.string.context_summary_card_active_summary),
-                icon = DsRoundedIcons.Context,
-                expanded = isExpanded,
-                onClick = { isExpanded = !isExpanded },
-                trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        DsIconButton(
-                            icon = DsRoundedIcons.Edit,
-                            label = stringResource(R.string.context_summary_card_edit_summary),
-                            onClick = { showEditDialog = true },
-                            iconSize = DsRoundedIcons.messageSize
-                        )
-                        DsIconButton(
-                            icon = DsRoundedIcons.Delete,
-                            label = stringResource(R.string.context_summary_card_delete_summary),
-                            onClick = onDeleteSummary,
-                            tint = MaterialTheme.colorScheme.error,
-                            iconSize = DsRoundedIcons.messageSize
-                        )
-                    }
-                }
-            )
-
-            DsExpandableContent(expanded = isExpanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
-                ) {
-                    DsHairlineDivider()
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = summaryText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(summaryText, style = MaterialTheme.typography.bodyMedium)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.context_summary_card_edit_summary),
+                onClick = { showEditDialog = true }, iconSize = DsRoundedIcons.messageSize)
+            DsIconButton(icon = DsRoundedIcons.Delete, label = stringResource(R.string.context_summary_card_delete_summary),
+                onClick = onDeleteSummary, tint = MaterialTheme.colorScheme.error, iconSize = DsRoundedIcons.messageSize)
         }
     }
 
@@ -231,15 +199,13 @@ fun LiveSummarizingCard(
     pendingQueuedMessage: String? = null,
     modifier: Modifier = Modifier
 ) {
-    DsGroupedCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm)
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            DsLoadingRow(
-                label = stringResource(R.string.context_summary_card_summarizing_context_with, modelName)
-            )
+    AgentExecutionSurface(active = true, modifier = modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                AgentWorkingGlyph()
+                Text(stringResource(R.string.context_summary_card_summarizing_context_with, modelName),
+                    style = AntiGemDesign.typography.rowSubtitle, color = agentThinkingForeground(true))
+            }
 
             if (!pendingQueuedMessage.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
