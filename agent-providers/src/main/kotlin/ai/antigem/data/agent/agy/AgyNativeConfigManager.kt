@@ -199,8 +199,9 @@ class AgyNativeConfigManager(context: Context) {
     }
 
     /** Edit one member against an already inspected native revision. */
-    suspend fun patch(expected: AgyNativeConfigSnapshot, path: List<String>, value: JsonElement?): AgyNativeConfigSnapshot =
-        save(expected, AgyConfigPatch.change(expected.kind, expected.text, path, value))
+    suspend fun patch(expected: AgyNativeConfigSnapshot, path: List<String>, value: JsonElement?,
+        targetRuntimeId: String? = null): AgyNativeConfigSnapshot =
+        save(expected, AgyConfigPatch.change(expected.kind, expected.text, path, value), targetRuntimeId)
 
     suspend fun inspect(kind: AgyNativeConfigKind): AgyNativeConfigSnapshot = inspect(AgyNativeConfigTarget(kind))
 
@@ -208,15 +209,21 @@ class AgyNativeConfigManager(context: Context) {
         gate.withLock { read(runtime(), target) }
     }
 
-    /** Read-only inspection for a verified session, without changing the settings target.
-     * All mutations retain the selected-runtime compare-and-write contract. */
+    /** Inspect a verified session's environment without changing the global selection. */
     suspend fun inspectForRuntime(kind: AgyNativeConfigKind, runtimeId: String): AgyNativeConfigSnapshot =
+        inspectForRuntime(AgyNativeConfigTarget(kind), runtimeId)
+
+    suspend fun inspectForRuntime(target: AgyNativeConfigTarget, runtimeId: String): AgyNativeConfigSnapshot =
         withContext(Dispatchers.IO) {
             gate.withLock {
-                val runtime = checkNotNull(RuntimeEnvironments.byId(app, runtimeId)) { "原运行环境不可用。" }
-                check(runtime.isInstalled && runtime.supportsStdio) { "原运行环境不可用。" }
-                read(runtime, AgyNativeConfigTarget(kind), requireSelection = false)
+                val runtime = boundRuntime(runtimeId)
+                read(runtime, target, requireSelection = false)
             }
+        }
+
+    private fun boundRuntime(runtimeId: String): RuntimeEnvironment =
+        checkNotNull(RuntimeEnvironments.byId(app, runtimeId)) { "原运行环境不可用。" }.also {
+            check(it.isInstalled && it.supportsStdio) { "原运行环境不可用。" }
         }
 
     /** Discover standard direct child files only. Manifests and inherited paths
@@ -239,16 +246,18 @@ class AgyNativeConfigManager(context: Context) {
         }
     }
 
-    suspend fun save(expected: AgyNativeConfigSnapshot, text: String): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {
+    suspend fun save(expected: AgyNativeConfigSnapshot, text: String,
+        targetRuntimeId: String? = null): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {
         gate.withLock {
-            val runtime = runtime()
+            val runtime = targetRuntimeId?.let(::boundRuntime) ?: runtime()
+            val requireSelection = targetRuntimeId == null
             check(runtime.id == expected.runtimeId && expected.path == targetPath(runtime, expected.target)) {
                 "运行环境已切换，请刷新配置。"
             }
             val bytes = text.toByteArray(Charsets.UTF_8)
             require(bytes.size <= MAX_BYTES) { "配置文件超过 128 KiB，请使用终端。" }
             if (!expected.kind.markdown) validateNativeAgyConfig(expected.kind, text)
-            val before = read(runtime, expected.target)
+            val before = read(runtime, expected.target, requireSelection)
             check(before.path == expected.path && before.fingerprint == expected.fingerprint) {
                 "原生配置路径或内容已变化，请重新读取。"
             }
@@ -273,8 +282,8 @@ class AgyNativeConfigManager(context: Context) {
                 runCatching { process.errorStream.close() }
                 runCatching { process.outputStream.close() }
             }
-            verify(runtime)
-            val after = read(runtime, expected.target)
+            verify(runtime, requireSelection)
+            val after = read(runtime, expected.target, requireSelection)
             check(after.path == expected.path && after.exists && after.fingerprint == fingerprint(bytes)) { "无法确认配置保存结果，请重新读取。" }
             after
         }

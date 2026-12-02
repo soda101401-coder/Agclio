@@ -32,14 +32,16 @@ internal fun usesNativeAgySettings(): Boolean {
 internal fun AgyNativeConfigScreen(
     kind: AgyNativeConfigKind,
     target: AgyNativeConfigTarget = AgyNativeConfigTarget(kind),
-    showAcpControls: Boolean = true
+    showAcpControls: Boolean = true,
+    targetRuntimeId: String? = null
 ) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     val manager = remember(context) { AgyNativeConfigManager(context) }
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))
-    key(runtime.id, target) {
+    val historical = targetRuntimeId != null && targetRuntimeId != runtime.id
+    key(targetRuntimeId ?: runtime.id, target) {
         val scope = rememberCoroutineScope()
         var snapshot by remember { mutableStateOf<AgyNativeConfigSnapshot?>(null) }
         var draft by remember { mutableStateOf("") }
@@ -67,7 +69,9 @@ internal fun AgyNativeConfigScreen(
             saved = false
             scope.launch {
                 try {
-                    val result = if (save) manager.save(checkNotNull(before), text) else manager.inspect(target)
+                    val result = if (save) manager.save(checkNotNull(before), text, targetRuntimeId)
+                        else if (targetRuntimeId != null) manager.inspectForRuntime(target, targetRuntimeId)
+                        else manager.inspect(target)
                     snapshot = result
                     draft = result.text
                     saved = save
@@ -88,7 +92,7 @@ internal fun AgyNativeConfigScreen(
                 kind.markdown -> "原生 Markdown 文件。由 AGY 自行发现和加载，不通过应用扩展提示词。"
                 else -> "官方发现清单，路径解析和优先级由 AGY 处理。"
             })
-            if (kind == AgyNativeConfigKind.SETTINGS && showAcpControls) {
+            if (kind == AgyNativeConfigKind.SETTINGS && showAcpControls && !historical) {
                 DsSettingsGroup(1) {
                     Column(Modifier.padding(12.dp)) {
                         ai.antigem.ui.agents.AgyAcpPermissionControl()
@@ -135,7 +139,7 @@ internal fun AgyNativeConfigScreen(
                                     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                         AgyNativeMcpFieldRows(state, entry.name, !busy && draft == state.text) { selectedField = it }
-                                        AgyNativeMcpCachePanel(state, entry.name, !busy)
+                                        if (!historical) AgyNativeMcpCachePanel(state, entry.name, !busy)
                                     }
                                 }
                             }
@@ -158,7 +162,7 @@ internal fun AgyNativeConfigScreen(
                 }
                 DsGroupedCard {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(state.path, style = MaterialTheme.typography.bodySmall)
+                        Text("${state.runtimeId} · ${state.path}", style = MaterialTheme.typography.bodySmall)
                         Text(if (state.exists) "原生配置已读取" else "尚无文件 · 保存时创建",
                             style = MaterialTheme.typography.bodySmall)
                         DsSettingsRow(title = "编辑原生配置", expanded = showEditor,
@@ -208,7 +212,7 @@ internal fun AgyNativeConfigScreen(
             if (saved) DsHintBanner(text = if (kind.markdown)
                 "文件已保存并核对。Skills 列表可通过官方 /skills reload 刷新；加载结果由 CLI 确认。"
                 else "文件已保存并核对。CLI 是否重新加载，请在原生终端或下次连接时确认。", tone = DsStatusTone.SUCCESS)
-            if (kind == AgyNativeConfigKind.MCP || kind == AgyNativeConfigKind.SETTINGS) DsSettingsGroup(1) {
+            if (!historical && (kind == AgyNativeConfigKind.MCP || kind == AgyNativeConfigKind.SETTINGS)) DsSettingsGroup(1) {
                 DsSettingsRow(title = if (kind == AgyNativeConfigKind.MCP) "在原生终端使用 /mcp" else "在原生终端使用 /permissions",
                     subtitle = "独立 CLI 会话 · 手动输入命令",
                     icon = DsRoundedIcons.Terminal, enabled = !busy, onClick = { openNativeTerminal = true })
@@ -233,7 +237,7 @@ internal fun AgyNativeConfigScreen(
                     busy = true; saved = false; error = null
                     scope.launch {
                         try {
-                            val after = manager.patch(before, field.path, value)
+                            val after = manager.patch(before, field.path, value, targetRuntimeId)
                             snapshot = after; draft = after.text; saved = true
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (failure: Exception) { error = failure.message ?: "无法修改原生字段。" }

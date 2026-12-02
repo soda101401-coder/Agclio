@@ -404,6 +404,8 @@ fun ChatScreen(
 
     var requestedSettingsSection by remember { mutableStateOf<ai.antigem.ui.settings.SettingsSection?>(null) }
     var requestedAgySettingsProtocol by remember { mutableStateOf<Boolean?>(null) }
+    var requestedAgyConfigRuntimeId by remember { mutableStateOf<String?>(null) }
+    var requestedAgyConfigWorkspace by remember { mutableStateOf<String?>(null) }
     var codexMcpThreadId by remember { mutableStateOf<String?>(null) }
 
     // Antigravity cloud agents (Remote Agents): cloud projects, through the hub
@@ -1705,6 +1707,8 @@ fun ChatScreen(
         onOpenTerminal = onNavigateToTerminal,
         onOpenAgyPermissions = { useAcp ->
             requestedAgySettingsProtocol = useAcp
+            requestedAgyConfigRuntimeId = agyAcpSessionRuntimeId.takeIf { useAcp }
+            requestedAgyConfigWorkspace = currentConv?.workspaceUri.takeIf { useAcp }
             requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.COMMANDS
             showSettingsDialog = true
         },
@@ -2005,6 +2009,8 @@ fun ChatScreen(
         claudeSettingsPage = null
         requestedSettingsSection = null
         requestedAgySettingsProtocol = null
+        requestedAgyConfigRuntimeId = null
+        requestedAgyConfigWorkspace = null
         openOpenCodeSettings = false
         openCodeSettingsPage = null
         openCodexSettings = false
@@ -2040,6 +2046,8 @@ fun ChatScreen(
                 requestedSettingsSection == ai.antigem.ui.settings.SettingsSection.COMMANDS ||
                     requestedSettingsSection == ai.antigem.ui.settings.SettingsSection.MCP
             },
+            agyConfigRuntimeId = requestedAgyConfigRuntimeId,
+            agyConfigWorkspace = requestedAgyConfigWorkspace,
             initialClaudePage = claudeSettingsPage,
             initialOpenCodePage = openCodeSettingsPage,
             initialCodexPage = codexSettingsPage,
@@ -2302,6 +2310,8 @@ fun ChatScreen(
             } }
             isAgyChat || (isAgyAcpChat && !AuthPreferences.currentRemoteMode) -> { {
                 requestedAgySettingsProtocol = isAgyAcpChat
+                requestedAgyConfigRuntimeId = agyAcpSessionRuntimeId.takeIf { isAgyAcpChat }
+                requestedAgyConfigWorkspace = currentConv?.workspaceUri.takeIf { isAgyAcpChat }
                 requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.MCP
                 showSettingsDialog = true
             } }

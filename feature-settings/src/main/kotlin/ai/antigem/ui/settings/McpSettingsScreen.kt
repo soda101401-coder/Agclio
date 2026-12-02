@@ -68,11 +68,14 @@ internal fun McpSettingsScreen(
     mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
     cardBg: Color,
     cardBorder: BorderStroke,
-    useNativeSettings: Boolean? = null
+    useNativeSettings: Boolean? = null,
+    targetRuntimeId: String? = null,
+    targetWorkspace: String? = null
 ) {
     if (useNativeSettings ?: usesNativeAgySettings()) {
         val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
-        val projectPath = project?.path?.takeIf { it.isNotBlank() }
+        val projectPath = if (targetRuntimeId != null) targetWorkspace?.takeIf { it.isNotBlank() }
+            else project?.path?.takeIf { it.isNotBlank() }
         var workspace by remember(projectPath) { mutableStateOf(false) }
         Column(Modifier.fillMaxSize()) {
             DsSlidingSelector(options = listOf(DsSegmentOption(false, "全局"),
@@ -82,7 +85,7 @@ internal fun McpSettingsScreen(
             Box(Modifier.weight(1f)) {
                 AgyNativeConfigScreen(ai.antigem.data.agent.agy.AgyNativeConfigKind.MCP,
                     ai.antigem.data.agent.agy.AgyNativeConfigTarget(ai.antigem.data.agent.agy.AgyNativeConfigKind.MCP,
-                        workspace = projectPath.takeIf { workspace }))
+                        workspace = projectPath.takeIf { workspace }), targetRuntimeId = targetRuntimeId)
             }
         }
         return
