@@ -11,7 +11,6 @@ use std::{
 const CLI_HOME: &str = ".local/share/agclio/cli";
 const SOURCE_MARKER: &str = ".agclio-source-sha256";
 
-#[derive(Deserialize)]
 pub(super) struct ImportRequest {
     home: PathBuf,
     target: String,
@@ -19,32 +18,6 @@ pub(super) struct ImportRequest {
     entry: String,
     generation: String,
     pub(super) termux: Option<TermuxLauncher>,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-pub(super) enum ImportCommand {
-    Exact(ImportRequest),
-    Select {
-        home: PathBuf,
-        generation: String,
-        query: super::store::CliReleaseQuery,
-    },
-}
-
-impl ImportCommand {
-    pub(super) fn execute(self, store: &Store, tool: &str) -> io::Result<Option<ImportedCli>> {
-        let request = match self {
-            Self::Exact(request) => request,
-            Self::Select { home, generation, query } => {
-                let Some(release) = store.resolve_cli_release(tool, &query)? else {
-                    return Ok(None);
-                };
-                ImportRequest::from_release(home, generation, release)?
-            }
-        };
-        import_cli(store, tool, request).map(Some)
-    }
 }
 
 impl ImportRequest {
@@ -376,9 +349,9 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
     let versions = request.home.join(CLI_HOME).join(tool).join(version);
     let entry = Path::new(&request.entry);
     if let Some(platform) = &request.termux {
-        require_executable(&platform.shell)?;
+        require_executable(&platform.shell.canonicalize()?)?;
         let elf = super::extract::read_cli_elf(&source.join(entry))?;
-        let loader = super::extract::read_cli_elf(&platform.loader)?;
+        let loader = super::extract::read_cli_elf(&platform.loader.canonicalize()?)?;
         if loader.machine != elf.machine || loader.interpreter.is_some() {
             return Err(invalid("Termux glibc loader ABI is incompatible"));
         }
@@ -570,35 +543,15 @@ mod tests {
     }
 
     #[test]
-    fn select_and_import_are_one_native_operation() -> io::Result<()> {
-        let temp = tempfile::tempdir()?;
-        let store = Store::new(temp.path().join("components"));
-        let home = temp.path().join("home");
-        fs::create_dir(&home)?;
-        let release = store.root.join("opencode/linux-arm64/1.2.3");
-        fs::create_dir_all(&release)?;
-        let mut elf = [0u8; 64];
-        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
-        elf[16..18].copy_from_slice(&3u16.to_le_bytes());
-        elf[18..20].copy_from_slice(&183u16.to_le_bytes());
-        elf[54..56].copy_from_slice(&56u16.to_le_bytes());
-        fs::write(release.join("opencode"), elf)?;
-        fs::set_permissions(release.join("opencode"), fs::Permissions::from_mode(0o700))?;
-        fs::write(release.join(SOURCE_MARKER), format!("{}\n", "a".repeat(64)))?;
-        let select = |version: &str| ImportCommand::Select {
-            home: home.clone(),
-            generation: "selected".into(),
-            query: super::super::store::CliReleaseQuery {
-                abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false,
-                preferred_targets: vec!["linux-arm64".into()], version: Some(version.into()),
-            },
+    fn native_termux_launcher_quotes_paths_and_forwards_arguments() {
+        let platform = TermuxLauncher {
+            shell: "/termux/bin/bash".into(),
+            loader: "/termux/glibc/lib/ld-linux-aarch64.so.1".into(),
+            library_dir: "/termux/glibc/lib".into(),
+            audit: None,
         };
-        assert!(select("missing").execute(&store, "opencode")?.is_none());
-        let selected = select("1.2.3").execute(&store, "opencode")?.unwrap();
-        assert_eq!(selected.version, "1.2.3");
-        assert_eq!(home.join(selected.payload), home.join(".local/bin/opencode").canonicalize()?);
-        assert!(store.active("opencode", "linux-arm64").is_err());
-        Ok(())
+        assert_eq!(platform.script(Path::new("/home/user's package/agy")),
+            "#!/termux/bin/bash\nunset LD_PRELOAD LD_AUDIT; exec '/termux/glibc/lib/ld-linux-aarch64.so.1' '--library-path' '/termux/glibc/lib' '/home/user'\\''s package/agy' \"$@\"\n");
     }
 
     #[test]
