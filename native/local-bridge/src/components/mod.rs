@@ -1080,7 +1080,8 @@ async fn http_job_by_tool(
             if initial.running && query.wait_ms > 0 {
                 let _ = tokio::time::timeout(Duration::from_millis(query.wait_ms.min(25_000)), receiver.changed()).await;
             }
-            Some(receiver.borrow().clone())
+            let snapshot = receiver.borrow().clone();
+            Some(snapshot)
         }
     } else { None };
     Json(serde_json::json!({"success": true, "job": job}))
@@ -1090,6 +1091,42 @@ async fn http_job_by_tool(
 #[cfg(test)]
 mod cli_worker_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn job_watch_returns_native_completion_and_never_follows_replacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = ComponentsState::new(temp.path().to_path_buf(), true);
+        let initial = ComponentJob {
+            id: "original".into(), tool: "codex".into(), action: "install".into(),
+            running: true, exit_code: None, downloaded_bytes: None,
+            version: None, log: String::new(),
+        };
+        let (sender, _) = tokio::sync::watch::channel(initial.clone());
+        state.jobs.lock().unwrap().insert("codex".into(), sender.clone());
+        let follow = http_job_by_tool(State(state.clone()), AxumPath("codex".into()),
+            Query(JobQuery { wait_ms: 1000, id: Some(initial.id.clone()) }));
+        tokio::pin!(follow);
+        tokio::select! {
+            biased;
+            _ = &mut follow => panic!("running job did not wait"),
+            _ = tokio::task::yield_now() => {},
+        }
+        sender.send_modify(|job| {
+            job.running = false;
+            job.exit_code = Some(0);
+            job.version = Some("1.2.3".into());
+        });
+        let mut replacement = initial;
+        replacement.id = "replacement".into();
+        let (next, _) = tokio::sync::watch::channel(replacement);
+        state.jobs.lock().unwrap().insert("codex".into(), next);
+        let completed = follow.await.0;
+        assert_eq!(completed["job"]["id"], "original");
+        assert_eq!(completed["job"]["exitCode"], 0);
+        let missing = http_job_by_tool(State(state), AxumPath("codex".into()),
+            Query(JobQuery { wait_ms: 1000, id: Some("original".into()) })).await.0;
+        assert!(missing["job"].is_null());
+    }
 
     #[tokio::test]
     async fn cli_worker_reuses_release_published_while_waiting() {
