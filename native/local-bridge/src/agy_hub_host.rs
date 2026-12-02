@@ -371,6 +371,10 @@ async fn watch_hub(State(host): State<Host>, Query(query): Query<WatchQuery>, ws
 
 async fn serve_watch(host: Host, generation: u64, socket: WebSocket) {
     let (mut sender, mut receiver) = socket.split();
+    let Some(mut completion) = host.manager.completion(generation).await else {
+        let _ = sender.send(Message::Close(None)).await;
+        return;
+    };
     let scope = host.account_scope.lock().await.as_ref()
         .filter(|(id, _, _)| *id == generation)
         .map(|(_, scope, _)| scope.clone());
@@ -408,6 +412,9 @@ async fn serve_watch(host: Host, generation: u64, socket: WebSocket) {
             if now >= deadline { break; }
             let step = (deadline - now).min(Duration::from_millis(700));
             tokio::select! {
+                // Process completion wakes observers immediately, independent of
+                // the native RPC health interval.
+                _ = completion.wait_for(Option::is_some) => break,
                 _ = tokio::time::sleep(step) => {
                     if let Some(ref scope) = scope {
                         let current_stamp = scope.live_token_stamp();

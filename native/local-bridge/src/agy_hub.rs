@@ -156,6 +156,12 @@ impl HubManager {
         self.active.lock().await.as_ref().map(Instance::status)
     }
 
+    pub(crate) async fn completion(&self, generation: u64) -> Option<watch::Receiver<Option<HubPhase>>> {
+        self.active.lock().await.as_ref()
+            .filter(|instance| instance.generation == generation)
+            .map(|instance| instance.done.clone())
+    }
+
     /// Staged internal entry point. The eventual caller must first complete
     /// security-header preparation and acquire the exclusive Hub owner lease.
     /// Never adopt or kill an already listening external process.
@@ -765,6 +771,9 @@ mod tests {
 
         assert!(manager.stop(1).await.is_err());
         assert!(manager.probe(1).await.is_err());
+        assert!(manager.completion(1).await.is_none());
+        let mut observer = manager.completion(2).await.unwrap();
+        assert!(observer.borrow().is_none());
         assert!(!*stopping.borrow());
         assert_eq!(manager.status().await.unwrap().phase, HubPhase::Starting);
 
@@ -775,6 +784,9 @@ mod tests {
         assert!(!stop_task.is_finished());
         exit_clock.store(123, Ordering::Release);
         done.send_replace(Some(HubPhase::Exited(7)));
+        let observed = timeout(Duration::from_secs(1), observer.wait_for(Option::is_some))
+            .await.unwrap().unwrap().clone();
+        assert_eq!(observed, Some(HubPhase::Exited(7)));
         let terminal = timeout(Duration::from_secs(5), stop_task)
             .await.unwrap().unwrap().unwrap();
         assert_eq!(terminal.phase, HubPhase::Exited(7));
