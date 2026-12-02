@@ -34,7 +34,7 @@ internal object NativeServiceInventoryReader {
         optString(name).takeIf { it.isNotBlank() }
 
     fun codex(value: JSONObject): List<NativeServiceEntry> {
-        val rows = value.optJSONArray("instances") ?: return listOf(codexEntry(value))
+        val rows = value.getJSONArray("instances")
         if (rows.length() == 0) return listOf(NativeServiceEntry(RuntimeExecutionAgent.CODEX, NativeServicePhase.UNBOUND))
         return List(rows.length()) { index -> codexEntry(rows.getJSONObject(index)) }
     }
@@ -160,7 +160,7 @@ internal object NativeServiceInventoryReader {
     fun aggregated(value: JSONObject): List<NativeServiceEntry> {
         val rows = mutableListOf<NativeServiceEntry>()
         rows += query(RuntimeExecutionAgent.CODEX) {
-            codex(value.optJSONObject("codex") ?: JSONObject())
+            codex(value.getJSONObject("codex"))
         }
         value.optJSONObject("claude")?.let { claudeJson ->
             rows += query(RuntimeExecutionAgent.CLAUDE) {
