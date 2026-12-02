@@ -2116,8 +2116,11 @@ $builtInCase            |    *)
             try {
                 Os.symlink(etcResolv.absolutePath, glibcResolv.absolutePath)
             } catch (_: Exception) {
-                val servers = LinuxGuestDns.initialServers(context)
-                if (servers.isNotEmpty()) glibcResolv.writeText(servers.joinToString("") { "nameserver $it\n" })
+                runCatching {
+                    LinuxEnvironmentLease.dnsWriteTermux(context).use {
+                        LinuxGuestDnsFiles.updateTermux(glibcDir, LinuxGuestDns.initialServers(context))
+                    }
+                }.onFailure { Log.w(TAG, "glibc resolver preparation unavailable", it) }
             }
         }
 
@@ -2436,14 +2439,11 @@ fi
         }
 
         // Ensure standard DNS resolution files exist in $PREFIX/etc if missing
-        val etcResolv = File(etcDir, "resolv.conf")
-        if (!etcResolv.exists()) {
-            val servers = LinuxGuestDns.initialServers(context)
-            if (servers.isNotEmpty()) {
-                etcResolv.writeText(servers.joinToString("") { "nameserver $it\n" })
-                try { Os.chmod(etcResolv.absolutePath, 420) } catch (_: Exception) {}
-            } // 0644
-        }
+        runCatching {
+            LinuxEnvironmentLease.dnsWriteTermux(context).use {
+                LinuxGuestDnsFiles.updateTermux(prefixDir, LinuxGuestDns.initialServers(context))
+            }
+        }.onFailure { Log.w(TAG, "Termux resolver preparation unavailable", it) }
         val etcHosts = File(etcDir, "hosts")
         if (!etcHosts.exists()) {
             etcHosts.writeText("127.0.0.1 localhost\n::1 localhost\n")
