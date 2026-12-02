@@ -191,7 +191,8 @@ class ClaudeBridgeClient(
             }
             if (raw.optBoolean("success", true) == false)
                 error(raw.optString("error", "Claude 原生控制失败"))
-            Result.success(ClaudeJson.decodeFromString<ClaudeControlResponseInner>(raw.toString()))
+            val native = raw.getJSONObject("response")
+            Result.success(ClaudeJson.decodeFromString<ClaudeControlResponseInner>(native.toString()))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
