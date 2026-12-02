@@ -78,7 +78,7 @@ jobs:
         id: chat-previews
         if: ${{ !cancelled() && inputs.chat_previews }}
         run: >-
-          ./gradlew :app:updateDebugChatStylesDefaultTestSuite
+          ./gradlew :core-ui-components:updateDebugChatStylesDefaultTestSuite
           -Pandroid.experimental.enableScreenshotTest=true
           -Pandroid.experimental.testSuiteSupport=true
           --parallel --max-workers=4 --console=plain --info
@@ -87,13 +87,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: chat-style-rendering-report
-          path: app/build/reports/tests/updateDebugChatStylesDefaultTestSuite/
+          path: core-ui-components/build/reports/tests/updateDebugChatStylesDefaultTestSuite/
       - name: Upload chat style previews
         if: ${{ !cancelled() && steps.chat-previews.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: chat-style-previews
-          path: app/src/**/reference/*.png
+          path: core-ui-components/src/**/reference/*.png
           if-no-files-found: error
 
   rust-check:

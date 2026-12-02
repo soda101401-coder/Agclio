@@ -16,6 +16,25 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     testOptions {
+        if (providers.gradleProperty("android.experimental.enableScreenshotTest").orNull == "true") {
+            // Layoutlib needs the linked dependency resource classes from the host test.
+            val previewResourceClasses = project.files(
+                providers.provider {
+                    tasks.named("processDebugUnitTestResources").get()
+                        .outputs.files.asFileTree.matching { include("**/R.jar") }
+                }
+            ).builtBy("processDebugUnitTestResources")
+            screenshotTests.create("chatStyles") {
+                engineVersion = "0.0.1-alpha16"
+                targetVariants.add("debug")
+                dependencies {
+                    implementation(project.dependencies.platform(libs.androidx.compose.bom.get()))
+                    implementation(libs.androidx.compose.ui.tooling)
+                    runtimeOnly(previewResourceClasses)
+                    implementation("com.android.tools.screenshot:screenshot-validation-api:0.0.1-alpha16")
+                }
+            }
+        }
         // Compose Preview needs the compiled host-test resource APK.
         unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true

@@ -272,17 +272,6 @@ android {
     }
 
     testOptions {
-        if (providers.gradleProperty("android.experimental.enableScreenshotTest").orNull == "true") {
-            screenshotTests.create("chatStyles") {
-                engineVersion = "0.0.1-alpha16"
-                targetVariants.add("debug")
-                dependencies {
-                    implementation(project.dependencies.platform(libs.androidx.compose.bom.get()))
-                    implementation(libs.androidx.compose.ui.tooling)
-                    implementation("com.android.tools.screenshot:screenshot-validation-api:0.0.1-alpha16")
-                }
-            }
-        }
         // AGP 9.5 Compose Preview requires the unit-test resource APK.
         unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
