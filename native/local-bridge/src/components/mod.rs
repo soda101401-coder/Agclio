@@ -736,6 +736,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComponentJob {
+    pub id: String,
     pub tool: String,
     pub action: String,
     pub running: bool,
@@ -748,7 +749,7 @@ pub struct ComponentJob {
 #[derive(Clone)]
 pub struct ComponentsState {
     pub store: Store,
-    jobs: Arc<Mutex<HashMap<String, ComponentJob>>>,
+    jobs: Arc<Mutex<HashMap<String, tokio::sync::watch::Sender<ComponentJob>>>>,
 }
 
 impl ComponentsState {
@@ -969,9 +970,9 @@ async fn http_install(
         }
     }
 
-    let initial = {
+    let (initial, job_state) = {
         let mut jobs = state.jobs.lock().unwrap_or_else(|e| e.into_inner());
-        if jobs.get(&req.tool).is_some_and(|j| j.running) {
+        if jobs.get(&req.tool).is_some_and(|j| j.borrow().running) {
             return (
                 StatusCode::CONFLICT,
                 Json(serde_json::json!({
@@ -982,6 +983,8 @@ async fn http_install(
                 .into_response();
         }
         let job = ComponentJob {
+            id: format!("{}-{}", std::process::id(), std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()),
             tool: req.tool.clone(),
             action: action.to_owned(),
             running: true,
@@ -990,19 +993,18 @@ async fn http_install(
             version: req.version.clone(),
             log: String::new(),
         };
-        jobs.insert(req.tool.clone(), job.clone());
-        job
+        let (sender, _) = tokio::sync::watch::channel(job.clone());
+        jobs.insert(req.tool.clone(), sender.clone());
+        (job, sender)
     };
 
-    let jobs_ref = state.jobs.clone();
     let store = state.store.clone();
     let tool = req.tool.clone();
     let requested = req.version.unwrap_or_default();
 
     tokio::spawn(async move {
         let result = install_tool_version(&store, &tool, &requested, |line| {
-            let mut jobs = jobs_ref.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(job) = jobs.get_mut(&tool) {
+            job_state.send_modify(|job| {
                 if let Some(bytes_str) = line.strip_prefix("AGCLIO_DOWNLOAD_BYTES ") {
                     if let Ok(b) = bytes_str.trim().parse::<u64>() {
                         job.downloaded_bytes = Some(b);
@@ -1018,12 +1020,11 @@ async fn http_install(
                     while !job.log.is_char_boundary(start) { start += 1; }
                     job.log = job.log[start..].to_owned();
                 }
-            }
+            });
         })
         .await;
 
-        let mut jobs = jobs_ref.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(job) = jobs.get_mut(&tool) {
+        job_state.send_modify(|job| {
             job.running = false;
             match result {
                 Ok(ver) => {
@@ -1038,7 +1039,7 @@ async fn http_install(
                     job.log.push_str(&err);
                 }
             }
-        }
+        });
     });
 
     Json(serde_json::json!({
@@ -1050,22 +1051,39 @@ async fn http_install(
 
 async fn http_jobs(State(state): State<ComponentsState>) -> Json<serde_json::Value> {
     let jobs = state.jobs.lock().unwrap_or_else(|e| e.into_inner());
-    let list: Vec<ComponentJob> = jobs.values().cloned().collect();
+    let list: Vec<ComponentJob> = jobs.values().map(|job| job.borrow().clone()).collect();
     Json(serde_json::json!({
         "success": true,
         "jobs": list,
     }))
 }
 
+#[derive(Deserialize, Default)]
+struct JobQuery {
+    #[serde(default)]
+    wait_ms: u64,
+    id: Option<String>,
+}
+
 async fn http_job_by_tool(
     State(state): State<ComponentsState>,
     AxumPath(tool): AxumPath<String>,
+    Query(query): Query<JobQuery>,
 ) -> Json<serde_json::Value> {
-    let jobs = state.jobs.lock().unwrap_or_else(|e| e.into_inner());
-    Json(serde_json::json!({
-        "success": true,
-        "job": jobs.get(&tool),
-    }))
+    let receiver = state.jobs.lock().unwrap_or_else(|e| e.into_inner())
+        .get(&tool).map(|job| job.subscribe());
+    let job = if let Some(mut receiver) = receiver {
+        let initial = receiver.borrow_and_update().clone();
+        if query.id.as_ref().is_some_and(|id| id != &initial.id) {
+            None
+        } else {
+            if initial.running && query.wait_ms > 0 {
+                let _ = tokio::time::timeout(Duration::from_millis(query.wait_ms.min(25_000)), receiver.changed()).await;
+            }
+            Some(receiver.borrow().clone())
+        }
+    } else { None };
+    Json(serde_json::json!({"success": true, "job": job}))
 }
 
 
