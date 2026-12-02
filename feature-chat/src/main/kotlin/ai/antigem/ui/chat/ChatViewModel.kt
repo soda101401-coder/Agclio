@@ -684,7 +684,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     private fun restoreAttachmentsFor(conversationId: String?) {
-        val restored = conversationId?.takeIf { it.isNotBlank() }?.let { _conversationAttachments[it] }.orEmpty()
+        val restored = conversationId?.takeIf { it.isNotBlank() }?.let { _conversationAttachments.remove(it) }.orEmpty()
         _attachments.value = restored
     }
 
@@ -1025,8 +1025,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return result
         }
         viewModelScope.launch {
-            for (job in pending) job.join()
             _isUploadingAttachment.first { !it }
+            for (job in (pending + uploadJobs.values).distinct()) job.join()
             val now = currentSendOrigin()
             if (nativeTerminalOpen || !origin.snapshot().matchesDestination(now.snapshot())) {
                 ai.antigem.ui.components.AppToastHelper.showToast(
@@ -1542,6 +1542,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private val _attachments = store.attachments
     val attachments: StateFlow<List<ai.antigem.domain.model.ChatAttachment>> = _attachments.asStateFlow()
 
+    private var attachmentPreparations = 0
     private val _isUploadingAttachment = MutableStateFlow(false)
     /** True while picked images are being prepared (shrunk); sending waits for it. */
     val isUploadingAttachment: StateFlow<Boolean> = _isUploadingAttachment.asStateFlow()
@@ -1553,6 +1554,31 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** The copy folder made for each attachment picked here (deleted if the chip is removed before sending). */
     private val uploadFolders = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    private suspend fun prepareAttachments(block: suspend () -> Unit) {
+        attachmentPreparations++
+        _isUploadingAttachment.value = true
+        try {
+            block()
+        } finally {
+            attachmentPreparations--
+            _isUploadingAttachment.value = attachmentPreparations > 0
+        }
+    }
+
+    // Uploads may finish after the user has switched away from the owning conversation.
+    private fun updatePreparedAttachment(id: String, transform: (ChatAttachment) -> ChatAttachment?) {
+        fun update(list: List<ChatAttachment>): List<ChatAttachment> =
+            if (list.any { it.id == id }) list.mapNotNull { if (it.id == id) transform(it) else it } else list
+        _attachments.update(::update)
+        for ((conversationId, list) in _conversationAttachments) {
+            val updated = update(list)
+            if (updated !== list) {
+                if (updated.isEmpty()) _conversationAttachments.remove(conversationId)
+                else _conversationAttachments[conversationId] = updated
+            }
+        }
+    }
+
     /**
      * Android's picker. An image becomes a shrunk copy the model sees directly; any other file is streamed (never read
      * into memory) to the bridge machine and the agent gets its path there.
@@ -1561,13 +1587,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (uris.isEmpty()) return
         val appContext = context.applicationContext
         viewModelScope.launch {
-            _isUploadingAttachment.value = true
-            try {
+            prepareAttachments {
                 for (uri in uris) {
                     addFromUri(uri, appContext)
                 }
-            } finally {
-                _isUploadingAttachment.value = false
             }
         }
     }
@@ -1678,9 +1701,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             if (result.ok && !path.isNullOrBlank()) {
                 ai.antigem.data.files.AttachedFiles.uploadFolderOf(path)?.let { actual -> uploadFolders[id] = actual }
                 val size = sentTotal
-                _attachments.update { list -> list.map { if (it.id == id) it.copy(path = path, size = size) else it } }
+                updatePreparedAttachment(id) { it.copy(path = path, size = size) }
             } else if (isActive) {
-                _attachments.update { list -> list.filter { it.id != id } }
+                updatePreparedAttachment(id) { null }
                 uploadFolders.remove(id)?.let { ai.antigem.data.files.FileExplorerApi.delete(listOf(it)) }
                 ai.antigem.ui.components.AppToastHelper.showToast(
                     context.getString(
@@ -1707,8 +1730,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val files = entries.filter { !it.isDir }
         if (files.isEmpty()) return
         viewModelScope.launch {
-            _isUploadingAttachment.value = true
-            try {
+            prepareAttachments {
                 for (e in files) {
                     if (_attachments.value.any { it.reference && it.path == e.path }) continue
                     val mime = ai.antigem.data.files.AttachedFiles.mimeOf(e.name)
@@ -1735,8 +1757,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     }
                     _attachments.value = _attachments.value + att
                 }
-            } finally {
-                _isUploadingAttachment.value = false
             }
         }
     }
