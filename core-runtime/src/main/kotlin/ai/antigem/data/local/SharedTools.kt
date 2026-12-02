@@ -664,9 +664,12 @@ object SharedTools {
     internal fun readInstalledCliVersion(homeDir: File, toolId: String): String? = runCatching {
         val resolved = SharedCliReuse.resolveInHome(homeDir, ".local/bin/$toolId", guest = false)
             ?.takeIf { it.isFile && it.canExecute() } ?: return@runCatching null
-        managedEntry(homeDir, toolId, resolved)?.let { return@runCatching it.version }
+        managedEntry(homeDir, toolId, resolved)?.version ?: legacyInstalledCliVersion(homeDir, toolId)
+    }.getOrNull()
+
+    private fun legacyInstalledCliVersion(home: File, toolId: String): String? = runCatching {
         // Compatibility for installations predating immutable generation directories.
-        val marker = File(homeDir, ".local/share/agclio/installed/$toolId.version")
+        val marker = File(home, ".local/share/agclio/installed/$toolId.version")
         if (Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) && marker.length() in 1L..129L) {
             marker.readText().trim().takeIf { it.isNotEmpty() }
         } else null
@@ -691,7 +694,7 @@ object SharedTools {
             if (!resolved.isFile || !resolved.canExecute()) continue
             val entry = managedEntry(home, toolId, resolved)
             val binary = entry?.payload ?: resolved
-            val version = entry?.version ?: readInstalledCliVersion(home, toolId).takeIf { rel == ".local/bin/$toolId" }
+            val version = entry?.version ?: if (rel == ".local/bin/$toolId") legacyInstalledCliVersion(home, toolId) else null
             val managed = version != null && rel == ".local/bin/$toolId"
             val path = if (entry != null || (managed && toolId == "codex")) {
                 if (isGuest) "/root/" + home.canonicalFile.toPath().relativize(binary.toPath()).toString()
