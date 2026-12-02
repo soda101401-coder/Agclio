@@ -23,6 +23,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -89,9 +90,16 @@ class AgyPluginsManager(
         loadAllSkills(scope)
     }
 
+    private var skillsJob: Job? = null
+    private var installedPluginsJob: Job? = null
+    private var catalogJob: Job? = null
+
     fun loadAllSkills(scope: String = _skillsFilterScope.value) {
-        backendScope.launch {
-            _isSkillsLoading.value = true
+        val origin = mcpManager.readOrigin()
+        skillsJob?.cancel()
+        _allSkills.value = emptyList()
+        _isSkillsLoading.value = true
+        skillsJob = backendScope.launch {
             try {
                 val workspaceUris: List<String> = when (scope) {
                     "WORKSPACE", "ALL" -> {
@@ -104,7 +112,9 @@ class AgyPluginsManager(
                     }
                     else -> emptyList() // "GLOBAL" default
                 }
-                val res = agyHubClient.getAllSkills(workspaceUris)
+                val res = agyHubClient.getAllSkills(workspaceUris, origin.hub)
+                currentCoroutineContext().ensureActive()
+                if (mcpManager.readOrigin() != origin) return@launch
                 if (res.isSuccess) {
                     var skills = res.getOrDefault(emptyList())
                     if (scope == "GLOBAL") {
@@ -116,46 +126,62 @@ class AgyPluginsManager(
                 } else {
                     _pluginActionErrorMessage.value = "加载技能失败：${res.exceptionOrNull()?.message}"
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                _pluginActionErrorMessage.value = e.message
+                if (mcpManager.readOrigin() == origin) _pluginActionErrorMessage.value = e.message
             } finally {
-                _isSkillsLoading.value = false
+                if (currentCoroutineContext().isActive) _isSkillsLoading.value = false
             }
         }
     }
 
     fun loadAllInstalledPlugins() {
-        backendScope.launch {
-            _isInstalledPluginsLoading.value = true
+        val origin = mcpManager.readOrigin()
+        installedPluginsJob?.cancel()
+        _installedPlugins.value = emptyList()
+        _isInstalledPluginsLoading.value = true
+        installedPluginsJob = backendScope.launch {
             try {
-                val res = agyHubClient.getAllPlugins()
+                val res = agyHubClient.getAllPlugins(origin.hub)
+                currentCoroutineContext().ensureActive()
+                if (mcpManager.readOrigin() != origin) return@launch
                 if (res.isSuccess) {
                     _installedPlugins.value = res.getOrDefault(emptyList())
                 } else {
-                    Log.w("ChatViewModel", "loadAllInstalledPlugins failed: ${res.exceptionOrNull()?.message}")
+                    _pluginActionErrorMessage.value = "加载插件失败：${res.exceptionOrNull()?.message}"
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                Log.e("ChatViewModel", "loadAllInstalledPlugins error: ${e.message}", e)
+                if (mcpManager.readOrigin() == origin) _pluginActionErrorMessage.value = e.message
             } finally {
-                _isInstalledPluginsLoading.value = false
+                if (currentCoroutineContext().isActive) _isInstalledPluginsLoading.value = false
             }
         }
     }
 
     fun loadGooglePluginsCatalog() {
-        backendScope.launch {
-            _isGooglePluginsLoading.value = true
+        val origin = mcpManager.readOrigin()
+        catalogJob?.cancel()
+        _googlePluginsCatalog.value = emptyList()
+        _isGooglePluginsLoading.value = true
+        catalogJob = backendScope.launch {
             try {
-                val res = agyHubClient.getBuildWithGooglePlugins()
+                val res = agyHubClient.getBuildWithGooglePlugins(origin.hub)
+                currentCoroutineContext().ensureActive()
+                if (mcpManager.readOrigin() != origin) return@launch
                 if (res.isSuccess) {
                     _googlePluginsCatalog.value = res.getOrDefault(emptyList())
                 } else {
                     _pluginActionErrorMessage.value = "加载 Google 插件失败：${res.exceptionOrNull()?.message}"
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                _pluginActionErrorMessage.value = e.message
+                if (mcpManager.readOrigin() == origin) _pluginActionErrorMessage.value = e.message
             } finally {
-                _isGooglePluginsLoading.value = false
+                if (currentCoroutineContext().isActive) _isGooglePluginsLoading.value = false
             }
         }
     }
