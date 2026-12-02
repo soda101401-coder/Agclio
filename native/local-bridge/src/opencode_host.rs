@@ -175,13 +175,14 @@ impl Host {
         Ok(json!({"success": true}))
     }
 
-    pub(crate) async fn stop_all(&self) {
+    pub(crate) async fn stop_all(&self) -> io::Result<()> {
         let slots: Vec<_> = self.instances.lock().unwrap().values().cloned().collect();
         futures_util::future::join_all(slots.into_iter().map(|slot| async move {
             if let Some(running) = slot.lock().await.as_mut() {
-                let _ = running.stop().await;
+                running.stop().await?;
             }
-        })).await;
+            Ok(())
+        })).await.into_iter().collect::<io::Result<Vec<_>>>().map(|_| ())
     }
 
     pub(crate) fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {

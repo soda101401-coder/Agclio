@@ -586,20 +586,26 @@ impl Host {
     }
 }
 
-/// Seal the chat owner before draining so a concurrent bind cannot invalidate the receipt.
-async fn quiesce(State(host): State<Host>) -> Response {
-    let result=tokio::spawn(async move {
-        let sessions={
-            let sessions=host.sessions.lock().await;
-            host.sealed.store(true,Ordering::Release);
+impl Host {
+    /// Seal the owner before draining so a concurrent bind cannot invalidate the receipt.
+    pub(crate) async fn stop_all(&self) -> io::Result<()> {
+        let sessions = {
+            let sessions = self.sessions.lock().await;
+            self.sealed.store(true, Ordering::Release);
             sessions.values().cloned().collect::<Vec<_>>()
         };
-        for instance in &sessions {instance.stop.send_replace(true);}
-        let stopped=futures_util::future::join_all(sessions.iter().map(Instance::stop)).await;
-        !host.cleanup_unknown.load(Ordering::Acquire) && stopped.iter().all(Result::is_ok)
-    }).await;
-    match result {
-        Ok(true)=>response(StatusCode::OK,json!({"success":true,"sealed":true,"reaped":true})),
+        for instance in &sessions { instance.stop.send_replace(true); }
+        let stopped = futures_util::future::join_all(sessions.iter().map(Instance::stop)).await;
+        if self.cleanup_unknown.load(Ordering::Acquire) {
+            return Err(invalid("Claude supervisor cleanup not confirmed"));
+        }
+        stopped.into_iter().collect::<io::Result<Vec<_>>>().map(|_| ())
+    }
+}
+
+async fn quiesce(State(host): State<Host>) -> Response {
+    match tokio::spawn(async move { host.stop_all().await }).await {
+        Ok(Ok(()))=>response(StatusCode::OK,json!({"success":true,"sealed":true,"reaped":true})),
         _=>fail(StatusCode::CONFLICT,"Claude supervisor cleanup not confirmed"),
     }
 }
@@ -839,12 +845,6 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     if !core.is_absolute() || !core.is_file() { return Err(invalid("Invalid Runtime Core")); }
     let controls = control::routes(core.clone(),shutdown.clone());
     let host = Host::new(core, shutdown);
-    let owner = host.clone();
-    tokio::spawn(async move {
-        crate::wait_for_shutdown(owner.shutdown.clone()).await;
-        let sessions = owner.sessions.lock().await;
-        for instance in sessions.values() { instance.stop.send_replace(true); }
-    });
     let router = Router::new()
         .route("/api/local/claude/inventory",get(inventory))
         .route("/api/local/claude/quiesce",post(quiesce))

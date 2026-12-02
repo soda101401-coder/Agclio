@@ -115,12 +115,12 @@ impl Host {
         instance.retire(Some(generation)).await
     }
 
-    async fn stop_all(&self) {
+    pub(crate) async fn stop_all(&self) -> io::Result<()> {
         let instances: Vec<_> = self.instances.read().unwrap().values().cloned().collect();
         futures_util::future::join_all(instances.into_iter().map(|instance| async move {
             let _operation = instance.operation.lock().await;
-            let _ = instance.retire(None).await;
-        })).await;
+            instance.retire(None).await
+        })).await.into_iter().collect::<io::Result<Vec<_>>>().map(|_| ())
     }
 }
 
@@ -248,11 +248,6 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     let host = Host {
         core, instances: Arc::new(RwLock::new(BTreeMap::new())), shutdown,
     };
-    let stopping = host.clone();
-    tokio::spawn(async move {
-        crate::wait_for_shutdown(stopping.shutdown.clone()).await;
-        stopping.stop_all().await;
-    });
     let router = codex_stdio::protocol_routes()
         .route_layer(middleware::from_fn_with_state(host.clone(), select))
         .merge(Router::new()

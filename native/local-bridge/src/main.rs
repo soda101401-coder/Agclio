@@ -434,6 +434,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let mut codex_error = None;
     let mut direct_codex_cleanup = None;
+    let mut local_codex_cleanup = None;
+    let mut local_claude_cleanup = None;
     let mut remote_claude_cleanup = None;
     let mut cloud_cleanup = None;
     let mut agy_hub_cleanup = None;
@@ -527,9 +529,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
             acp_cleanup = Some(acp);
             let (codex_routes, codex_host) = codex_host::routes(core.clone(), shutdown_requested.subscribe())?;
             protected = protected.merge(codex_routes);
+            local_codex_cleanup = Some(codex_host.clone());
             let claude_host = if claude_enabled {
                 let (routes, host) = claude_stdio::routes(core.clone(), shutdown_requested.subscribe())?;
                 protected = protected.merge(routes);
+                local_claude_cleanup = Some(host.clone());
                 Some(host)
             } else {
                 None
@@ -597,40 +601,48 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // HTTP stream teardown is independent of an owned Hub tree's cleanup.
     // A fast server exit must not abort the supervisor's stop task.
     shutdown_requested.send_replace(true);
-    if let Some(cloud) = cloud_cleanup {
-        cloud.wait_idle().await;
-    }
-    if let Some(codex) = direct_codex_cleanup {
-        // The fixed-plan Linux service must wait for the Runtime supervisor,
-        // not just the HTTP listener, before reporting process exit.
-        codex.stop().await?;
-    }
-    if let Some(cleanup) = remote_opencode_cleanup {
-        match tokio::time::timeout(Duration::from_secs(12),cleanup).await {
-            Ok(Ok(Ok(()))) => {},
-            _ => return Err("Remote OpenCode cleanup not confirmed".into()),
-        }
-    }
-    if let Some(host) = local_opencode_cleanup {
-        host.stop_all().await;
-    }
-    if let Some(host) = paseo_cleanup {
-        host.stop_all().await;
-    }
-    if let Some(host) = acp_cleanup {
-        host.wait_idle().await;
-    }
-    if let Some(cleanup) = remote_claude_cleanup {
-        match tokio::time::timeout(Duration::from_secs(12), cleanup).await {
-            Ok(Ok(Ok(()))) => {},
-            _ => return Err("Remote Claude cleanup not confirmed".into()),
-        }
-    }
-    if let Some(cleanup) = agy_hub_cleanup {
-        match tokio::time::timeout(Duration::from_secs(6), cleanup).await {
-            Ok(Ok(Ok(()))) => {},
-            _ => return Err("AGY Hub cleanup not confirmed".into()),
-        }
+    // Every native owner finishes its existing cleanup concurrently. Wait for
+    // all results even if one fails; exiting early drops other reapers.
+    let (cloud, direct_codex, codex, claude, open_code, paseo, acp, remote_open_code,
+        remote_claude, hub) = tokio::join!(
+        async { if let Some(cloud) = cloud_cleanup { cloud.wait_idle().await; } },
+        async { if let Some(codex) = direct_codex_cleanup { codex.stop().await?; } Ok::<(), io::Error>(()) },
+        async { if let Some(host) = local_codex_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
+        async { if let Some(host) = local_claude_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
+        async { if let Some(host) = local_opencode_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
+        async { if let Some(host) = paseo_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
+        async { if let Some(host) = acp_cleanup { host.wait_idle().await; } },
+        async {
+            if let Some(cleanup) = remote_opencode_cleanup {
+                match tokio::time::timeout(Duration::from_secs(12), cleanup).await {
+                    Ok(Ok(Ok(()))) => {},
+                    _ => return Err(io::Error::other("Remote OpenCode cleanup not confirmed")),
+                }
+            }
+            Ok(())
+        },
+        async {
+            if let Some(cleanup) = remote_claude_cleanup {
+                match tokio::time::timeout(Duration::from_secs(12), cleanup).await {
+                    Ok(Ok(Ok(()))) => {},
+                    _ => return Err(io::Error::other("Remote Claude cleanup not confirmed")),
+                }
+            }
+            Ok(())
+        },
+        async {
+            if let Some(cleanup) = agy_hub_cleanup {
+                match tokio::time::timeout(Duration::from_secs(6), cleanup).await {
+                    Ok(Ok(Ok(()))) => {},
+                    _ => return Err(io::Error::other("AGY Hub cleanup not confirmed")),
+                }
+            }
+            Ok(())
+        },
+    );
+    let _ = (cloud, acp);
+    for result in [direct_codex, codex, claude, open_code, paseo, remote_open_code, remote_claude, hub] {
+        result?;
     }
     server_result?;
     Ok(())

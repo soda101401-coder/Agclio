@@ -183,13 +183,14 @@ impl Host {
         json!({"success": true, "instances": instances})
     }
 
-    pub(crate) async fn stop_all(&self) {
+    pub(crate) async fn stop_all(&self) -> io::Result<()> {
         let slots: Vec<_> = self.daemons.lock().unwrap().values().cloned().collect();
         futures_util::future::join_all(slots.into_iter().map(|slot| async move {
             if let Some(daemon) = slot.lock().await.as_mut() {
-                let _ = daemon.stop().await;
+                daemon.stop().await?;
             }
-        })).await;
+            Ok(())
+        })).await.into_iter().collect::<io::Result<Vec<_>>>().map(|_| ())
     }
 }
 
