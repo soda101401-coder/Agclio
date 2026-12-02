@@ -22,6 +22,16 @@ pub struct ToolWorkspace {
 
 impl ToolWorkspace {
     pub fn open(store: &Store, name: &str) -> io::Result<Self> {
+        Self::open_inner(store, name, false)
+    }
+
+    /// Standalone component workers wait for the existing repository lock.
+    /// The OS releases the lock when a cancelled worker exits.
+    pub(super) fn open_wait(store: &Store, name: &str) -> io::Result<Self> {
+        Self::open_inner(store, name, true)
+    }
+
+    fn open_inner(store: &Store, name: &str, wait: bool) -> io::Result<Self> {
         if !store.root.is_absolute() || !crate::components::known_tool(name) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -71,13 +81,20 @@ impl ToolWorkspace {
             return Err(io::Error::last_os_error());
         }
         let file = unsafe { File::from_raw_fd(fd) };
-        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-        if rc != 0 {
+        let flags = libc::LOCK_EX | if wait { 0 } else { libc::LOCK_NB };
+        loop {
+            if unsafe { libc::flock(file.as_raw_fd(), flags) } == 0 {
+                break;
+            }
             let err = io::Error::last_os_error();
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                format!("component operation already running: {err}"),
-            ));
+            if err.kind() == io::ErrorKind::Interrupted { continue; }
+            if err.kind() == io::ErrorKind::WouldBlock {
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    format!("component operation already running: {err}"),
+                ));
+            }
+            return Err(err);
         }
 
         let ws = Self {
