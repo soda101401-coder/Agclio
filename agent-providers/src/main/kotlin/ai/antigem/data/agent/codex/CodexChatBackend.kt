@@ -220,7 +220,7 @@ class CodexChatBackend(
     }
 
     private fun permissionScopeError(conv: Conversation, mode: String): String? {
-        if (CodexPreferences.nativeProfileId(mode) == null) return null
+        if (mode == "inherit") return null
         val matches = runCatching { sessionPermissionChoices[conv.id] == ScopedNativePermission(mode, permissionScope(conv)) }.getOrDefault(false)
         return if (matches) null else "原生权限配置需要在当前会话和工作区重新选择。请打开 Codex 权限设置。"
     }
@@ -1144,8 +1144,7 @@ class CodexChatBackend(
             _conversationError.value = "Codex 服务实例已变化，请重新加载会话。"
             return false
         }
-        recordEffectivePermission(id, readResponse, fromSettings = false)
-        if (_effectivePermission.value?.threadId != id) recordEffectivePermission(id, read, fromSettings = false)
+        recordEffectivePermission(id, JsonObject(read.orEmpty() + readResponse.orEmpty()), fromSettings = false)
         if (attachedId != id || wantedId != id) return false
         transcript.model = read.str("model")
         transcript.loadHistory(turns.asReversed(), active)
@@ -1577,6 +1576,7 @@ class CodexChatBackend(
             }
             backendScope.launch(worker) {
                 localConversations.remove(id)
+                sessionPermissionChoices.remove(id)
                 client.forgetDraftRuntime(id)
                 directoryPreferences.edit().remove("cwd:$id").remove("workspace:$id").apply()
                 lastServerList = lastServerList.filter { it.id != id }
