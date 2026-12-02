@@ -16,6 +16,10 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -34,6 +38,9 @@ object RuntimeHostClient {
     private val _dns = MutableStateFlow<Map<LinuxTerminalRuntime, LinuxDnsState>>(emptyMap())
     val dns = _dns.asStateFlow()
     private var connection: Connection? = null
+    private val dnsSubscriptions = mutableSetOf<LinuxTerminalRuntime>()
+    private var observeTermux = false
+    private val reconnectScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private class Connection(val context: Context) : ServiceConnection {
         val ready = CompletableFuture<Messenger>()
@@ -67,7 +74,10 @@ object RuntimeHostClient {
                     remote = endpoint
                     endpoint.send(Message.obtain(null, RuntimeHostProtocol.REGISTER).apply {
                         replyTo = reply
-                        data = RuntimeHostProtocol.envelope()
+                        data = RuntimeHostProtocol.envelope().apply {
+                            putStringArrayList("dnsSubscriptions", ArrayList(dnsSubscriptions.map { it.name }))
+                            putBoolean("observeTermux", observeTermux)
+                        }
                     })
                     _connected.value = true
                     ready.complete(endpoint)
@@ -84,6 +94,7 @@ object RuntimeHostClient {
     private fun disconnected(value: Connection, detail: String) {
         synchronized(lock) {
             if (connection !== value) return
+            val restore = value.remote != null && (dnsSubscriptions.isNotEmpty() || observeTermux)
             connection = null
             _connected.value = false
             value.ready.completeExceptionally(IOException(detail))
@@ -97,6 +108,12 @@ object RuntimeHostClient {
             _dns.value = emptyMap()
             value.remote = null
             runCatching { value.context.unbindService(value) }
+            if (restore) reconnectScope.launch {
+                // Restore subscriptions once after a live service dies. A failed
+                // bind is not recursively retried; the next real use can reconnect.
+                if (synchronized(lock) { dnsSubscriptions.isNotEmpty() || observeTermux })
+                    runCatching { endpoint(value.context) }
+            }
         }
     }
 
@@ -162,7 +179,10 @@ object RuntimeHostClient {
         }).getSerializable("session", RuntimeHostSession::class.java)
 
     internal fun unregisterDns(distro: LinuxTerminalRuntime) {
-        val app = synchronized(lock) { connection?.context } ?: return
+        val app = synchronized(lock) {
+            dnsSubscriptions.remove(distro)
+            connection?.context
+        } ?: return
         dnsCall(app, distro, "unregister")
     }
 
@@ -283,6 +303,8 @@ object RuntimeHostClient {
 
     fun disconnect() {
         synchronized(lock) {
+            dnsSubscriptions.clear()
+            observeTermux = false
             val old = connection ?: return
             runCatching {
                 old.remote?.send(Message.obtain(null, RuntimeHostProtocol.UNREGISTER).apply {
@@ -292,6 +314,13 @@ object RuntimeHostClient {
             }
             disconnected(old, "UI disconnected; service execution status unknown")
         }
+    }
+
+    internal fun observeTermuxNetwork(context: Context) {
+        call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {
+            putString("operation", "observe-termux")
+        })
+        synchronized(lock) { observeTermux = true }
     }
 
     internal fun termuxHttpsProxy(context: Context): String? =
@@ -306,5 +335,7 @@ object RuntimeHostClient {
             putString("operation", operation)
             putStringArrayList("servers", servers?.let { ArrayList(it) })
             putString("policy", policy?.name)
-        }, if (operation == "inspect") 120 else 20)
+        }, if (operation == "inspect") 120 else 20).also {
+            if (operation != "unregister") synchronized(lock) { dnsSubscriptions.add(distro) }
+        }
 }
