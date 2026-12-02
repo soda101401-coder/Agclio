@@ -256,9 +256,32 @@ private fun DiffStatBadge(text: String, color: Color) {
     }
 }
 
+private val DIFF_HUNK = Regex("""^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@.*$""")
+
+/** Only context and added lines exist in the new file. Removed lines remain in the diff. */
+internal fun diffNewLineNumbers(lines: List<String>): List<Int?> {
+    var next: Int? = null
+    return lines.map { line ->
+        val hunk = DIFF_HUNK.matchEntire(line)
+        if (hunk != null) {
+            next = hunk.groupValues[1].toIntOrNull()
+            null
+        } else if (line.startsWith(" ") || line.startsWith("+") && !line.startsWith("+++")) {
+            next?.takeIf { it > 0 }.also { if (next != null) next = next!! + 1 }
+        } else if (line.startsWith("-") && !line.startsWith("---") || line.startsWith("\\")) {
+            null
+        } else {
+            next = null
+            null
+        }
+    }
+}
+
 @Composable
 private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: FileLinkHandler) {
     val quoteHandler = LocalAgentQuoteHandler.current
+    val canOpenDiff = entry.diffPreview.isNotBlank() && links.onOpenAgentDiff != null
+    val canOpenFile = entry.path.isNotBlank() && !entry.changeType.equals("delete", ignoreCase = true)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -270,10 +293,14 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                 fontSize = 11.5.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (canOpenDiff || canOpenFile) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).then(
+                    if (canOpenDiff) Modifier.clickable { links.onOpenAgentDiff?.invoke(eventId, entry) }
+                    else if (canOpenFile) Modifier.clickable { links.onOpenFile(entry.path) }
+                    else Modifier
+                )
             )
             entry.addedLines?.takeIf { it > 0 }?.let { DiffStatBadge("+$it", AppColors.success) }
             entry.removedLines?.takeIf { it > 0 }?.let { DiffStatBadge("-$it", AppColors.danger) }
@@ -305,7 +332,10 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                         .horizontalScroll(rememberScrollState())
                         .padding(8.dp)
                 ) {
-                    entry.diffPreview.lines().take(60).forEach { line ->
+                    val diffLines = remember(entry.diffPreview) { entry.diffPreview.lines().take(60) }
+                    val lineNumbers = remember(diffLines) { diffNewLineNumbers(diffLines) }
+                    diffLines.forEachIndexed { index, line ->
+                        val sourceLine = lineNumbers[index]?.takeIf { canOpenFile }
                         val (bg, fg) = when {
                             line.startsWith("+") && !line.startsWith("+++") ->
                                 AppColors.editorAddedBg to AppColors.editorAddedText
@@ -315,7 +345,15 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                                 AppColors.editorInfoBg to AppColors.editorInfoText
                             else -> Color.Transparent to AppColors.editorText
                         }
-                        Text(
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (sourceLine != null) Text(
+                                text = sourceLine.toString(),
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.widthIn(min = 36.dp).clickable { links.onOpenFile("${entry.path}:$sourceLine") }.padding(end = 6.dp)
+                            ) else Spacer(Modifier.width(36.dp))
+                            Text(
                             text = line.ifEmpty { " " },
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
@@ -325,7 +363,8 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                                 .fillMaxWidth()
                                 .background(bg)
                                 .padding(horizontal = 4.dp)
-                        )
+                            )
+                        }
                     }
                 }
             }
