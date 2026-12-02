@@ -142,9 +142,8 @@ internal object LinuxCompatibility {
         output.lineSequence().any { it == "hardlink=unavailable" } -> HardLinks.UNAVAILABLE
         else -> HardLinks.UNKNOWN
     }
-    private data class NodeResult(val flags: Map<String, String>?)
     private data class NodeKey(val key: Key, val mode: LinuxExecutorMode?)
-    private val nodeModes = ConcurrentHashMap<NodeKey, NodeResult>()
+    private val nodeModes = ConcurrentHashMap<NodeKey, Map<String, String>>()
 
     private fun key(context: Context, vararg files: File) = Key(
         Build.FINGERPRINT, System.getProperty("os.version"), Build.SUPPORTED_ABIS.toList(),
@@ -255,25 +254,8 @@ internal object LinuxCompatibility {
             } ?: error("PRoot rootfs preflight: " + attempts.joinToString("; "))
             val output = checkNotNull(selected).output
             val native = hardLinkResult(output)
-            // The extension is global to a tracer tree. Do not expose shared
-            // project files to simulated links or silently migrate the rootfs.
-            val simulated = if (native == HardLinks.UNAVAILABLE) {
-                try {
-                    val backing = LinuxSystemBindings.hardlinkProbeDirectory(root)
-                    val result = probe(context, plan(compatible, backing, argv), distro, LinuxExecutor.PROOT)
-                    // Only remove an empty directory; never discard residual backing.
-                    if (result.marker("agclio-filesystem=ready")) {
-                        backing.delete()
-                        hardLinkResult(result.output)
-                    } else HardLinks.UNKNOWN
-                } catch (failure: ProbeCleanupUncertain) {
-                    throw failure
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) { HardLinks.UNKNOWN }
-            } else HardLinks.UNKNOWN
             saveHint(context, distro, "proot", key, compatible.toString())
-            ProotCapabilities(compatible, native, simulated, result(output, "identity"),
+            ProotCapabilities(compatible, native, HardLinks.UNKNOWN, result(output, "identity"),
                 result(output, "permissions"), result(output, "flock"), result(output, "package-prerequisites"))
         }.compatibilityMode
     }
@@ -288,7 +270,10 @@ internal object LinuxCompatibility {
                 File(executor.parentFile, "libagclio_proot_shmem.so"), File(executor.parentFile, "libagclio_runtime_core.so"), component)
             else key(context, *rootFiles(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"), component)
         val nodeKey = NodeKey(key, mode)
-        nodeModes[nodeKey]?.flags?.let { return it }
+        nodeModes[nodeKey]?.let { return it }
+        // Ordinary processes do not depend on a successful Node.js probe.
+        // Reuse established environment adaptations; probe only when Node is required.
+        if (!required) return emptyMap()
         val crypto = mapOf("OPENSSL_armcap" to "0")
         val threads = mapOf("UV_THREADPOOL_SIZE" to "1")
         val argv = listOf(guest, "-e", nodeProbe)
@@ -303,13 +288,9 @@ internal object LinuxCompatibility {
             }
         if (flags == null) {
             Log.w("LinuxCompatibility", "Shared Node.js failed all four probes")
-            check(!required) { "Required shared Node.js failed its runtime probe" }
-            // Cache the negative result per (rootfs, executor, component, mode) so subsequent CLI launches
-            // do not re-run 4 failing Node.js probes until the environment or component changes.
-            nodeModes[nodeKey] = NodeResult(emptyMap())
-            return emptyMap()
+            error("Required shared Node.js failed its runtime probe")
         }
-        nodeModes[nodeKey] = NodeResult(flags)
+        nodeModes[nodeKey] = flags
         saveHint(context, distro, "node", sharedKey, candidates.indexOf(flags).toString())
         return flags
     }
