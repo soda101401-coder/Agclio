@@ -2118,7 +2118,9 @@ $builtInCase            |    *)
             } catch (_: Exception) {
                 runCatching {
                     LinuxEnvironmentLease.dnsWriteTermux(context).use {
-                        LinuxGuestDnsFiles.updateTermux(glibcDir, LinuxGuestDns.initialServers(context))
+                        LinuxGuestDns.initialNetwork(context).let { network ->
+                        LinuxGuestDnsFiles.updateTermux(glibcDir, network.directServers(null), network.searchDomains)
+                    }
                     }
                 }.onFailure { Log.w(TAG, "glibc resolver preparation unavailable", it) }
             }
@@ -2441,7 +2443,9 @@ fi
         // Ensure standard DNS resolution files exist in $PREFIX/etc if missing
         runCatching {
             LinuxEnvironmentLease.dnsWriteTermux(context).use {
-                LinuxGuestDnsFiles.updateTermux(prefixDir, LinuxGuestDns.initialServers(context))
+                LinuxGuestDns.initialNetwork(context).let { network ->
+                    LinuxGuestDnsFiles.updateTermux(prefixDir, network.directServers(null), network.searchDomains)
+                }
             }
         }.onFailure { Log.w(TAG, "Termux resolver preparation unavailable", it) }
         val etcHosts = File(etcDir, "hosts")
