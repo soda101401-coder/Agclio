@@ -221,6 +221,8 @@ pub(super) struct CliRelease {
     pub directory: PathBuf,
     pub entry: PathBuf,
     pub version: String,
+    #[serde(skip_serializing)]
+    pub requires_glibc: bool,
 }
 
 // Inventory and selection use the same package inspection. Do not advertise
@@ -282,7 +284,7 @@ impl Store {
                 if !fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) || checked_marker(&directory).is_err() { continue; }
                 let Some((entry, elf)) = inspect_cli_release(&directory, tool, &version) else { continue; };
                 if !elf.compatible(&query.abi, &query.libc, query.allow_glibc_loader) { continue; }
-                return Ok(Some(CliRelease { directory, entry, version }));
+                return Ok(Some(CliRelease { directory, entry, version, requires_glibc: elf.libc() == Some("glibc") }));
             }
         }
         Ok(None)
