@@ -1043,15 +1043,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val connection = launch(runtime, provider, "", applyPermissionMode = false, accountAction = action)
         try {
             var response: JsonObject? = null
-            val reason = connection.receive({ line -> response = Json.parseToJsonElement(line).obj() }, onDiagnostic)
+            val reason = connection.receive({ line -> response = Json.parseToJsonElement(line) as? JsonObject }, onDiagnostic)
             val result = checkNotNull(response) { reason ?: "AGY 未返回原生账户结果" }
             result["nativeError"]?.let { throw AcpRpcException(it) }
             result.str("error")?.let { throw java.io.IOException(it) }
-            val init = checkNotNull(result.o("initialization")) { "AGY 未返回原生初始化结果" }
-            val auth = result.o("authentication")
+            val init = checkNotNull(result.obj("initialization")) { "AGY 未返回原生初始化结果" }
+            val auth = result.obj("authentication")
             val state = auth?.str("state")
-            val offersLogin = init.a("authMethods").orEmpty().any {
-                val method = it.obj()
+            val offersLogin = (init["authMethods"] as? JsonArray).orEmpty().any {
+                val method = it as? JsonObject
                 method != null && method.str("id") == "oauth-personal" &&
                     (method["type"] == null || method.str("type") == "agent")
             }
@@ -1062,8 +1062,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             AgyAcpAccount(runtimeId, state,
                 auth?.takeIf { state != "unauthenticated" }?.let { accountIdentity(it, legacyEmail = true) },
-                offersLogin, init.o("agentCapabilities").o("auth").o("logout") != null,
-                init.o("agentInfo")?.str("version"))
+                offersLogin, init.obj("agentCapabilities")?.obj("auth")?.obj("logout") != null,
+                init.obj("agentInfo")?.str("version"))
         } finally {
             connection.close(force = true)
         }
