@@ -5,6 +5,9 @@ import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -237,6 +240,21 @@ object RustOpenCodeRuntime {
     internal fun recoveryRuntimeIds(host: RustLocalBridge.Session?): Set<String> =
         bindings.values.filter { host == null || it.host === host }
             .mapTo(mutableSetOf()) { it.connection.runtimeId }
+
+    internal suspend fun retireHostBindings(host: RustLocalBridge.Session?): Set<String> =
+        coroutineScope {
+            startups.keys.toList().map { id ->
+                async {
+                    lockFor(id).withLock {
+                        val binding = bindings[id] ?: return@withLock null
+                        if (binding.host !== host && !binding.host.processExited) return@withLock null
+                        bindings.remove(id, binding)
+                        _bindingRevision.update { it + 1 }
+                        id
+                    }
+                }
+            }.awaitAll().filterNotNull().toSet()
+        }
 
     /** Native PTY socket tickets are single-use and scoped to the current process/location.
      * HTTP remains on the authenticated Rust relay; WebSocket uses its exact private loopback

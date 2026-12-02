@@ -7,6 +7,9 @@ import android.content.Context
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,6 +92,22 @@ object RustCodexRuntime {
         instances.values.mapNotNull { it.binding }
             .filter { host == null || it.session === host }
             .mapTo(mutableSetOf()) { it.runtime.id }
+
+    /** Remove projections of a retired owner, retaining only its recovery targets. */
+    internal suspend fun retireHostBindings(host: RustLocalBridge.Session?): Set<String> =
+        coroutineScope {
+            instances.values.toList().map { instance ->
+                async {
+                    instance.lock.withLock {
+                        val binding = instance.binding ?: return@withLock null
+                        if (binding.session !== host && !binding.session.processExited) return@withLock null
+                        instance.binding = null
+                        _bindingRevision.update { it + 1 }
+                        binding.runtime.id
+                    }
+                }
+            }.awaitAll().filterNotNull().toSet()
+        }
 
     fun isActiveBinding(context: Context, binding: Binding): Boolean =
         managesLocal(context) && isAgentEnabled(context) &&

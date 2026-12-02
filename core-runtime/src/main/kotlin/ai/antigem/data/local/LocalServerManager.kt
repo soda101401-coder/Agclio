@@ -566,18 +566,16 @@ object LocalServerManager {
                 try {
                     val previousHost = rustHost
                     val recovering = restart || (previousHost?.isAlive != true && !rustHostPaused)
-                    val codexRuntimes = if (recovering) RustCodexRuntime.recoveryRuntimeIds(previousHost) else emptySet()
-                    val openCodeRuntimes = if (recovering) RustOpenCodeRuntime.recoveryRuntimeIds(previousHost) else emptySet()
-                    val hubRuntimes = if (recovering || rustHost?.let { !it.isAlive && !it.processExited } == true) {
+                    val retired = if (recovering || rustHost?.let { !it.isAlive && !it.processExited } == true) {
                         shutdownSharedHost()
-                    } else emptySet()
+                    } else RetiredLocalServices()
                     rustHostLock.withLock {
                         rustHostPaused = false
                         startRustHostLocked(app)
                     }
                     val selected = RuntimeEnvironments.current(app)
                     startEnabledLocalServices(app, selected)
-                    restoreLocalServices(app, hubRuntimes, codexRuntimes, openCodeRuntimes, selected.id)
+                    restoreLocalServices(app, retired.hubs, retired.codex, retired.openCode, selected.id)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -605,7 +603,13 @@ object LocalServerManager {
         }
     }
 
-    private suspend fun shutdownSharedHost(): Set<String> = withContext(NonCancellable) {
+    private data class RetiredLocalServices(
+        val hubs: Set<String> = emptySet(),
+        val codex: Set<String> = emptySet(),
+        val openCode: Set<String> = emptySet()
+    )
+
+    private suspend fun shutdownSharedHost(): RetiredLocalServices = withContext(NonCancellable) {
         // Block new launches before asking the native owners to stop.
         val stoppedHost = rustHostLock.withLock {
             rustHostPaused = true
@@ -617,7 +621,9 @@ object LocalServerManager {
         // Do not hold the Host lock while acquiring an instance operation lock.
         val clean = _rustHostStatus.value is LocalServerStatus.Stopped
         coroutineScope {
-            hubInstances.values.toList().map { instance ->
+            val codex = async { RustCodexRuntime.retireHostBindings(stoppedHost) }
+            val openCode = async { RustOpenCodeRuntime.retireHostBindings(stoppedHost) }
+            val hubs = hubInstances.values.toList().map { instance ->
                 async {
                     instance.operation.withLock {
                         val binding = instance.binding
@@ -645,6 +651,7 @@ object LocalServerManager {
                     }
                 }
             }.awaitAll().filterNotNull().toSet()
+            RetiredLocalServices(hubs, codex.await(), openCode.await())
         }
     }
 
