@@ -142,7 +142,7 @@ class CodexBridgeClient(
         }
     }
 
-    internal suspend fun captureLocalBinding(threadId: String? = null): RustCodexRuntime.Binding? {
+    suspend fun captureLocalBinding(threadId: String? = null): RustCodexRuntime.Binding? {
         if (!usesRustRuntime()) return null
         val runtimeId = runtimeIdForThread(threadId)
         if (threadId == null) return directOrRequireInstalled()
@@ -248,12 +248,15 @@ class CodexBridgeClient(
         } else {
             // The local bridge accepts up to 600s RPCs. Its own deadline
             // must precede the HTTP read/call deadline, and mutations are not retried.
-            if (route != null && timeoutMs != null) {
+            if (timeoutMs != null) {
                 val transportMs = timeoutMs.coerceIn(1L, 600_000L) + 5_000L
                 val bounded = directClient.newBuilder().retryOnConnectionFailure(false)
                     .readTimeout(transportMs, TimeUnit.MILLISECONDS)
                     .callTimeout(transportMs, TimeUnit.MILLISECONDS).build()
-                execute(request, localHttp = bounded, binding = route)
+                val remote = client.newBuilder().retryOnConnectionFailure(false)
+                    .readTimeout(transportMs, TimeUnit.MILLISECONDS)
+                    .callTimeout(transportMs, TimeUnit.MILLISECONDS).build()
+                execute(request, http = remote, localHttp = bounded, binding = route)
             } else execute(request, binding = route)
         }
         val result = decodeRpcReply(reply)
