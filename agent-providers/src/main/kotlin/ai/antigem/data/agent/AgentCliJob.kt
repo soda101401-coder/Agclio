@@ -64,6 +64,7 @@ private val componentClient by lazy {
         // A job's credentials are captured with its connection, not read
         // again by the global Bridge interceptor after a server switch.
         interceptors().clear()
+        retryOnConnectionFailure(false)
         connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
         readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
         writeTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
@@ -76,7 +77,7 @@ private val componentWatchClient by lazy {
 /** Native remote component service owns jobs; adapt its snapshot to the existing Agent UI. */
 internal suspend fun remoteComponentJob(agent: String, action: String? = null,
     expectedId: String? = null, expectedEndpoint: String? = null,
-    expectedHeader: String? = null): AgentCliJob? =
+    expectedHeader: String? = null, expectedEdge: Pair<String, String>? = null): AgentCliJob? =
     withContext(Dispatchers.IO) {
         require(agent in setOf("codex", "claude", "opencode", "agy"))
         require(action == null || action in setOf("install", "update"))
@@ -100,6 +101,7 @@ internal suspend fun remoteComponentJob(agent: String, action: String? = null,
                 .post(body.toRequestBody("application/json".toMediaType())).build()
         }
         val edge = AuthPreferences.edgeHeader()
+        check(expectedId == null || edge == expectedEdge) { "远程组件任务所属连接已切换" }
         val http = if (expectedId == null) componentClient else componentWatchClient
         val call = http.newCall(request.newBuilder().apply {
             header(header, "true")
@@ -142,9 +144,11 @@ internal class AgentCliJobObserver(
     private val notify: (String) -> Unit,
     private val onFinished: suspend (Boolean) -> Unit,
 ) {
-    private data class Owner(val remote: Boolean, val identity: String?, val header: String?)
+    private data class Owner(val remote: Boolean, val identity: String?, val header: String?,
+        val edge: Pair<String, String>? = null)
     private fun owner(): Owner = if (AuthPreferences.isRemoteEndpoint())
-        Owner(true, AuthPreferences.currentBridgeHttpUrl.trimEnd('/'), AuthPreferences.currentFramedHeader)
+        Owner(true, AuthPreferences.currentBridgeHttpUrl.trimEnd('/'), AuthPreferences.currentFramedHeader,
+            AuthPreferences.edgeHeader())
     else Owner(false, LocalCliJobs.selectedRuntimeId(), null)
 
     private val tool = agent.lowercase(java.util.Locale.ROOT)
@@ -222,7 +226,7 @@ internal class AgentCliJobObserver(
             if (origin != owner()) return
             val result = if (id != null) runCatching {
                 remoteComponentJob(tool, expectedId = id, expectedEndpoint = origin.identity,
-                    expectedHeader = origin.header)
+                    expectedHeader = origin.header, expectedEdge = origin.edge)
             } else poll()
             result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
             if (origin != owner()) return
