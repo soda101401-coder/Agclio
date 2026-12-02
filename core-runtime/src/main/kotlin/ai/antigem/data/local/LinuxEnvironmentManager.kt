@@ -1013,11 +1013,11 @@ object LinuxEnvironmentManager {
         mode: LinuxExecutorMode, tools: SharedTools.Binding,
     ): LocalPtyLaunch {
         // Native Linux networking requires no launch-time Binder or DNS preparation.
-        // Only the explicitly selected compatibility mode requests a live proxy.
+        // Only encrypted/untranslatable DNS or explicit compatibility requests a live proxy.
         val systemProxy = LinuxHttpsProxy.systemEnvironment(context, request.environment)
         val httpsProxy = if (LinuxHttpsProxy.hasExplicitProxy(request.environment) ||
             systemProxy.isNotEmpty() ||
-            !LinuxGuestDnsFiles.androidTransportRequested(rootfs(context, distro))) null else try {
+            !LinuxGuestDns.requiresAndroidHttps(context, distro)) null else try {
             if (RuntimeHostService.isRuntimeProcess(context))
                 LinuxGuestDns.prepareLaunchProxy(context, distro)
             else RuntimeHostClient.dnsCall(context, distro, "prepare-launch").getString("https_proxy")
