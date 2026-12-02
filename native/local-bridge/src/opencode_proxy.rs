@@ -453,6 +453,24 @@ async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Res
     if request.method() == axum::http::Method::POST && oauth_start_path(&target) {
         return start_oauth(upstream, endpoint, target, request).await;
     }
+    if request.method() == axum::http::Method::DELETE && oauth_status_path(&target) {
+        let cancelled = oauth_attempt_key(&endpoint, &target);
+        let response = relay(&upstream.client, request, target, |outbound| {
+            outbound.basic_auth("opencode", Some(&endpoint.password))
+        }).await.unwrap_or_else(|_| failure(StatusCode::BAD_GATEWAY, "OpenCode did not answer"));
+        if response.status().is_success() {
+            if let Some((key, attempt_id)) = cancelled {
+                let slot = upstream.oauth.lock().unwrap().get(&key).cloned();
+                if let Some(slot) = slot {
+                    let mut attempt = slot.lock().await;
+                    if attempt.as_ref().is_some_and(|previous| previous.attempt_id == attempt_id) {
+                        *attempt = None;
+                    }
+                }
+            }
+        }
+        return response;
+    }
     // Keep the native OAuth status response unchanged. The bridge waits on
     // the already-selected OpenCode instance instead of waking Android every 3s.
     if request.method() == axum::http::Method::GET
@@ -552,8 +570,15 @@ fn oauth_status_path(target: &Url) -> bool {
     matches!(parts.as_slice(), ["api", "integration", _, "connect", "oauth", _])
 }
 
+fn oauth_attempt_key(endpoint: &Endpoint, target: &Url) -> Option<(OAuthKey, String)> {
+    let mut base = target.clone();
+    let id = base.path_segments()?.last()?.to_owned();
+    base.path_segments_mut().ok()?.pop();
+    Some(((endpoint.generation.clone(), base.to_string()), id))
+}
+
 fn oauth_pending(value: &serde_json::Value) -> bool {
-    value.get("data").unwrap_or(value)["status"] == "pending"
+    oauth_data(value)["status"] == "pending"
 }
 
 async fn wait_oauth_status(client: &Client, endpoint: &Endpoint, target: Url) -> Response {
@@ -591,6 +616,12 @@ mod tests {
         assert!(oauth_status_path(&url("/api/integration/github/connect/oauth/attempt?location%5Bdirectory%5D=%2Froot")));
         assert!(!oauth_status_path(&url("/api/integration/github/connect/oauth")));
         assert!(!oauth_status_path(&url("/api/integration/github/connect/oauth/attempt/complete")));
+        let endpoint = Endpoint { port: 1234, password: "test".into(), generation: Some("instance-a".into()) };
+        let start = url("/api/integration/github/connect/oauth?location%5Bdirectory%5D=%2Froot");
+        let status = url("/api/integration/github/connect/oauth/attempt?location%5Bdirectory%5D=%2Froot");
+        let (key, id) = oauth_attempt_key(&endpoint, &status).unwrap();
+        assert_eq!(key, (Some("instance-a".into()), start.to_string()));
+        assert_eq!(id, "attempt");
         assert!(oauth_pending(&json!({"data": {"status": "pending"}})));
         assert!(oauth_pending(&json!({"status": "pending"})));
         for status in ["complete", "failed", "expired", "unknown"] {
