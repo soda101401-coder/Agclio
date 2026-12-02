@@ -958,20 +958,12 @@ object LinuxEnvironmentManager {
         requirements: LinuxExecutorRequirements = LinuxExecutorRequirements(),
         pinnedMode: LinuxExecutorMode? = null,
     ): LocalPtyLaunch = LinuxPreparationGate.withLock(context, distro) {
-        require(installed(context, distro) && RustProcessRuntime.packaged(context)) {
-            "Linux environment or host supervisor unavailable"
-        }
         val root = rootfs(context, distro)
-        val metadata = LinuxSystemBindings.hardlinkMetadata(root)
-        require(metadata == LinuxSystemBindings.HardlinkMetadata.CLEAR) { "Rootfs hardlink metadata is not accepted: " + metadata }
-        require(tools.compatibleWith(policy, distro.libc)) { "Shared component binding does not match selected executor/libc" }
-        require(canExecute(context, policy)) { "Selected Linux executor unavailable" }
         val mode = pinnedMode ?: run {
             val preflight = selectExecutor(context, distro, LinuxExecutorSelector.preference(policy),
                 requirements)
             checkNotNull(preflight.selected?.mode) { preflight.reason }
         }
-        tools.requireComponents(requirements)
         val workspace = request.workspace?.canonicalFile?.also {
             require(it.parentFile != null && it.isDirectory && it.canExecute() &&
                 ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
@@ -1014,23 +1006,11 @@ object LinuxEnvironmentManager {
         }
         // Use the same guest identity for both executors. IndependentLinux exposes
         // /root as its HOME; explicit per-launch overrides still take precedence.
-        val identity = LinuxSystemBindings.guestIdentity(root, guestEnv)
         val finalIdentity = LinuxSystemBindings.guestIdentity(root, guestEnv + request.environment)
         val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) finalIdentity.getValue("HOME") else "/workspace"
-        val command = guestArgv(request.argv)
         if (policy == LinuxExecPolicy.KERNEL_EXEC) {
-            require(tools.mounts.isEmpty() && tools.sdk == null) { "PRoot does not provide read-only shared mounts" }
-            val executor = checkNotNull(prootExecutable(context)) { "The packaged PRoot executor is unavailable" }
-            val compatibility = mode == LinuxExecutorMode.PROOT_COMPATIBLE
-            val nodeBinary = tools.nativeTools[SharedTool.NODE] ?: tools.privateTools[SharedTool.NODE]?.let { "$it/bin/node" }
-            val nodeEnvironment = nodeBinary?.let { binary ->
-                LinuxCompatibility.nodeEnvironment(context, root, executor, File(root, binary.removePrefix("/")), binary,
-                    mode, SharedTool.NODE in requirements.sharedTools, distro = distro) { probe, flags ->
-                    prootPlan(context, root, probe, "", projects, identity.getValue("HOME"), identity + flags, compatibility, distro.libc)
-                }
-            }.orEmpty()
             return@withLock prootPlan(context, root, request.argv, workspace, projects, guestCwd,
-                finalIdentity + nodeEnvironment + request.environment, compatibility, distro.libc)
+                finalIdentity, mode == LinuxExecutorMode.PROOT_COMPATIBLE, distro.libc)
         }
         val crest = distro.crestExecutable(context)
         fun crestPlan(argv: List<String>, environment: Map<String, String>, cwd: String, mappedWorkspace: String): LocalPtyLaunch {
@@ -1050,16 +1030,6 @@ object LinuxEnvironmentManager {
             return LocalPtyLaunch(crest.absolutePath, context.filesDir.absolutePath, args.toTypedArray(),
                 hostEnvironment.map { "${it.key}=${it.value}" }.toTypedArray())
         }
-        val node = tools.mounts.firstOrNull { it.guest == tools.guestRoot(SharedTool.NODE) }
-        val nativeNode = tools.nativeTools[SharedTool.NODE]
-        val nodeSource = nativeNode?.let { File(root, it.removePrefix("/")) } ?: node?.let { File(it.source, "bin/node") }
-        val nodePath = nativeNode ?: node?.let { "${it.guest}/bin/node" }
-        val nodeEnvironment = if (nodeSource != null && nodePath != null) {
-            LinuxCompatibility.nodeEnvironment(context, root, crest, nodeSource, nodePath,
-                mode, SharedTool.NODE in requirements.sharedTools, distro = distro) { probe, flags ->
-                crestPlan(probe, identity + flags, identity.getValue("HOME"), "")
-            }
-        } else emptyMap()
-        crestPlan(command, finalIdentity + nodeEnvironment + request.environment, guestCwd, workspace)
+        crestPlan(guestArgv(request.argv), finalIdentity, guestCwd, workspace)
     }
 }
