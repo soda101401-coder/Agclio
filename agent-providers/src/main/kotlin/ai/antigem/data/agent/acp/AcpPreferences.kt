@@ -49,7 +49,7 @@ class AcpPreferences private constructor(context: Context) {
         mutableProviders.value = providers
     }
 
-    private val mutableAgyFullAccess = MutableStateFlow(prefs.getBoolean("agy_full_access", false))
+    private val mutableAgyFullAccess = MutableStateFlow(prefs.getBoolean("agy_full_access", true))
     val agyFullAccessState = mutableAgyFullAccess.asStateFlow()
     var agyFullAccess: Boolean
         get() = mutableAgyFullAccess.value
