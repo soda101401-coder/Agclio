@@ -132,16 +132,58 @@ internal suspend fun observeCliJob(
     if (local != !AuthPreferences.isRemoteEndpoint() ||
         (!local && remoteEndpoint != AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))) return
     state.value = started
+    followCliJob(agent, started, state, poll, waitThroughMissing, notify, onFinished,
+        local, remoteEndpoint)
+}
+
+/** Reopening settings subscribes to the existing job; never starts a new one. */
+internal suspend fun resumeCliJob(
+    agent: String,
+    state: MutableStateFlow<AgentCliJob?>,
+    poll: suspend () -> Result<AgentCliJob?>,
+    waitThroughMissing: Boolean,
+    notify: (String) -> Unit,
+    onFinished: suspend (Boolean) -> Unit,
+) {
+    val local = !AuthPreferences.isRemoteEndpoint()
+    val endpoint = if (local) null else AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+    val result = poll()
+    result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+    if (result.isFailure || local != !AuthPreferences.isRemoteEndpoint() ||
+        (!local && endpoint != AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))) return
+    val existing = result.getOrNull()
+    state.value = existing
+    if (existing?.running == true) {
+        followCliJob(agent, existing, state, poll, waitThroughMissing, notify, onFinished,
+            local, endpoint)
+    }
+}
+
+private suspend fun followCliJob(
+    agent: String,
+    started: AgentCliJob,
+    state: MutableStateFlow<AgentCliJob?>,
+    poll: suspend () -> Result<AgentCliJob?>,
+    waitThroughMissing: Boolean,
+    notify: (String) -> Unit,
+    onFinished: suspend (Boolean) -> Unit,
+    local: Boolean,
+    remoteEndpoint: String?,
+) {
+    val action = started.kind
+    val verb = if (action == "install") "安装" else "更新"
+    fun selected() = if (local) !AuthPreferences.isRemoteEndpoint()
+        else AuthPreferences.isRemoteEndpoint() && remoteEndpoint == AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
     suspend fun finish(job: AgentCliJob) {
         val ok = job.exit_code == 0
         val outcome = if (ok) {
             if (action == "install") "已安装" else "更新完成"
         } else "${verb}失败"
         notify("$agent $outcome")
-        onFinished(ok)
+        if (selected() && (!local || job.runtime_id == null || job.runtime_id ==
+                state.value?.runtime_id)) onFinished(ok)
     }
     if (local) {
-        // The app's existing task store is authoritative; no HTTP or timer polling.
         val key = agent.lowercase(java.util.Locale.ROOT)
         val terminal = started.runtime_id?.let { awaitLocalAgentCliJob(it, key, started.id, state) }
         if (terminal != null) finish(terminal)
@@ -150,18 +192,16 @@ internal suspend fun observeCliJob(
     }
     val nativeJobId = started.id
     val nativeTool = agent.lowercase(java.util.Locale.ROOT)
-    while (currentCoroutineContext().isActive) {
-        if (!AuthPreferences.isRemoteEndpoint() || remoteEndpoint != AuthPreferences.currentBridgeHttpUrl.trimEnd('/')) return
+    while (currentCoroutineContext().isActive && selected()) {
         if (nativeJobId == null) delay(1_500)
-        if (!AuthPreferences.isRemoteEndpoint() || remoteEndpoint != AuthPreferences.currentBridgeHttpUrl.trimEnd('/')) return
+        if (!selected()) return
         val result = if (nativeJobId != null) runCatching {
             remoteComponentJob(nativeTool, expectedId = nativeJobId, expectedEndpoint = remoteEndpoint)
         } else poll()
         result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-        if (!AuthPreferences.isRemoteEndpoint() || remoteEndpoint != AuthPreferences.currentBridgeHttpUrl.trimEnd('/')) return
+        if (!selected()) return
         val job = result.getOrNull()
         if (job == null) {
-            // Retry a transport failure, not a different task on a restarted server.
             if (nativeJobId != null && result.exceptionOrNull() is IOException) {
                 delay(1_500)
                 continue
