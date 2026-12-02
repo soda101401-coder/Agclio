@@ -583,6 +583,7 @@ object SharedTools {
         val missingInStore: Boolean = false,
         val message: String = "",
         val executablePath: String? = null,
+        val activated: Boolean = false,
     )
 
     fun installedEnvironment(context: Context, runtimeId: String): EnvironmentTarget? {
@@ -982,7 +983,7 @@ object SharedTools {
         val message = if (imported.getBoolean("reused")) "已复用 ${env.title} 中完整且未修改的 $toolId $version"
             else "已导入 $toolId $version 到 ${env.title}"
         return ImportOutcome(toolId, env.id, env.title, true, version = version,
-            message = message, executablePath = path)
+            message = message, executablePath = path, activated = imported.getBoolean("activated"))
     }
 
     /** Offline import preserves an existing compatible user installation unless requested otherwise. */
