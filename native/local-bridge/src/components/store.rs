@@ -225,6 +225,56 @@ pub(super) struct CliRelease {
     pub requires_glibc: bool,
 }
 
+// Publisher versions have numeric precedence; local captures have no
+// publisher release order and remain selectable by their exact identity.
+fn cli_version_order(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    fn parse(value: &str) -> Option<([u64; 3], Option<&str>)> {
+        let value = value.strip_prefix("v").unwrap_or(value);
+        let value = value.split('+').next()?;
+        let (core, pre) = value.split_once('-').map_or((value, None), |(core, pre)| (core, Some(pre)));
+        let mut pieces = core.split('.');
+        let numbers = [pieces.next()?.parse().ok()?, pieces.next()?.parse().ok()?, pieces.next()?.parse().ok()?];
+        if pieces.next().is_some() { return None; }
+        Some((numbers, pre))
+    }
+    match (parse(a), parse(b)) {
+        (Some((av, ap)), Some((bv, bp))) => {
+            let core = av.cmp(&bv);
+            if core != Ordering::Equal { return core; }
+            match (ap, bp) {
+                (None, Some(_)) => Ordering::Greater,
+                (Some(_), None) => Ordering::Less,
+                (Some(ap), Some(bp)) => {
+                    let mut left = ap.split('.');
+                    let mut right = bp.split('.');
+                    loop {
+                        match (left.next(), right.next()) {
+                            (None, None) => break,
+                            (None, Some(_)) => return Ordering::Less,
+                            (Some(_), None) => return Ordering::Greater,
+                            (Some(x), Some(y)) => {
+                                let order = match (x.parse::<u64>(), y.parse::<u64>()) {
+                                    (Ok(x), Ok(y)) => x.cmp(&y),
+                                    (Ok(_), Err(_)) => Ordering::Less,
+                                    (Err(_), Ok(_)) => Ordering::Greater,
+                                    (Err(_), Err(_)) => x.cmp(y),
+                                };
+                                if order != Ordering::Equal { return order; }
+                            }
+                        }
+                    }
+                    a.cmp(b)
+                }
+                (None, None) => a.cmp(b),
+            }
+        }
+        (Some(_), None) => Ordering::Greater,
+        (None, Some(_)) => Ordering::Less,
+        (None, None) => a.cmp(b),
+    }
+}
+
 // Inventory and selection use the same package inspection. Do not advertise
 // incomplete standalone Codex bundles or omit the supported legacy static release.
 fn inspect_cli_release(directory: &Path, tool: &str, version: &str) -> Option<(PathBuf, super::extract::CliElf)> {
@@ -265,26 +315,30 @@ impl Store {
         });
         for target in targets {
             let target_dir = component.join(target);
-            let versions = if let Some(version) = &query.version {
-                vec![version.clone()]
-            } else {
-                let active = read_small(&target_dir.join("active"), 129).ok()
-                    .map(|v| v.trim().to_owned()).filter(|v| is_valid_segment(v));
-                let mut versions: Vec<_> = fs::read_dir(&target_dir)?.filter_map(Result::ok).filter_map(|entry| {
-                    let name = entry.file_name().into_string().ok()?;
-                    (is_valid_segment(&name) && entry.file_type().ok()?.is_dir() && Some(&name) != active.as_ref()).then_some(name)
-                }).collect();
-                versions.sort_by(|a, b| b.cmp(a));
-                if let Some(active) = active { versions.insert(0, active); }
-                versions
+            let inspect = |version: &str| -> Option<CliRelease> {
+                if !is_valid_segment(version) { return None; }
+                let directory = target_dir.join(version);
+                if !fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) || checked_marker(&directory).is_err() { return None; }
+                let (entry, elf) = inspect_cli_release(&directory, tool, version)?;
+                if !elf.compatible(&query.abi, &query.libc, query.allow_glibc_loader) { return None; }
+                Some(CliRelease { directory, entry, version: version.to_owned(), requires_glibc: elf.libc() == Some("glibc") })
             };
-            for version in versions {
-                if !is_valid_segment(&version) { continue; }
-                let directory = target_dir.join(&version);
-                if !fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) || checked_marker(&directory).is_err() { continue; }
-                let Some((entry, elf)) = inspect_cli_release(&directory, tool, &version) else { continue; };
-                if !elf.compatible(&query.abi, &query.libc, query.allow_glibc_loader) { continue; }
-                return Ok(Some(CliRelease { directory, entry, version, requires_glibc: elf.libc() == Some("glibc") }));
+            if let Some(version) = &query.version {
+                if let Some(release) = inspect(version) { return Ok(Some(release)); }
+                continue;
+            }
+            let active = read_small(&target_dir.join("active"), 129).ok()
+                .map(|v| v.trim().to_owned()).filter(|v| is_valid_segment(v));
+            if let Some(release) = active.as_deref().and_then(&inspect) {
+                return Ok(Some(release));
+            }
+            let mut versions: Vec<_> = fs::read_dir(&target_dir)?.filter_map(Result::ok).filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                (is_valid_segment(&name) && entry.file_type().ok()?.is_dir() && Some(&name) != active.as_ref()).then_some(name)
+            }).collect();
+            versions.sort_by(|a, b| cli_version_order(b, a));
+            if let Some(release) = versions.iter().find_map(|version| inspect(version)) {
+                return Ok(Some(release));
             }
         }
         Ok(None)
@@ -484,7 +538,11 @@ impl Store {
                 }
             }
         }
-        releases.sort_by(|a, b| b.version.cmp(&a.version));
+        if is_cli_tool(tool) {
+            releases.sort_by(|a, b| cli_version_order(&b.version, &a.version));
+        } else {
+            releases.sort_by(|a, b| b.version.cmp(&a.version));
+        }
         // The same inventory pass has already inspected every listed release.
         let active = active.filter(|version| releases.iter().any(|release| &release.version == version));
         let bytes = releases.iter().map(|r| r.bytes).sum();
@@ -627,6 +685,13 @@ pub fn logical_dir_bytes(dir: &Path) -> u64 {
 #[cfg(test)]
 mod cli_inventory_tests {
     use super::*;
+
+    #[test]
+    fn cli_versions_use_numeric_release_precedence() {
+        let mut versions = ["1.9.9", "local-a1", "1.10.0-rc.2", "1.10.0", "1.10.0-rc.10"];
+        versions.sort_by(|a, b| cli_version_order(b, a));
+        assert_eq!(versions, ["1.10.0", "1.10.0-rc.10", "1.10.0-rc.2", "1.9.9", "local-a1"]);
+    }
 
     #[test]
     fn inventory_and_resolution_agree_on_legacy_and_incomplete_codex() {
