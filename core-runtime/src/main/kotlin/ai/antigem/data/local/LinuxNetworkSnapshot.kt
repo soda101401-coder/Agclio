@@ -43,5 +43,5 @@ data class LinuxNetworkSnapshot(
             interfaceName = interfaceName, nat64Prefix = nat64Prefix, ipv4 = ipv4, ipv6 = ipv6,
             excludedServers = excluded)
     fun blocked(id: Long, blocked: Boolean) = if (network != id) this else copy(blocked = blocked)
-    fun directServers(manual: List<String>?) = if (directAllowed) manual ?: servers else emptyList()
+    fun directServers(manual: List<String>?) = manual ?: if (directAllowed) servers else emptyList()
 }
