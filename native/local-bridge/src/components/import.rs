@@ -21,8 +21,14 @@ pub(super) struct ImportRequest {
 }
 
 impl ImportRequest {
-    pub(super) fn from_release(home: PathBuf, generation: String,
+    pub(super) fn from_release(home: PathBuf,
         release: super::store::CliRelease) -> io::Result<Self> {
+        let mut bytes = [0u8; 16];
+        File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        let id = hex::encode(bytes);
+        let generation = format!("{}-{}-{}-{}-{}", &id[..8], &id[8..12], &id[12..16], &id[16..20], &id[20..]);
         Ok(Self {
             home,
             target: release.directory.parent().and_then(Path::file_name)
