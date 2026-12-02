@@ -123,6 +123,7 @@ fun IdeScreen(
     val openTabs by IdeDaemonManager.openTabs.collectAsState()
     val activeTabPath by IdeDaemonManager.activeTabPath.collectAsState()
     val sourceLocation by IdeDaemonManager.sourceLocation.collectAsState()
+    val commitReference by IdeDaemonManager.commitReference.collectAsState()
 
     var isWordWrap by remember { mutableStateOf(false) }
     var showFileManager by remember { mutableStateOf(false) }
@@ -345,6 +346,10 @@ fun IdeScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     LaunchedEffect(isVisible) {
         if (!isVisible) drawerState.snapTo(DrawerValue.Closed)
+    }
+
+    if (isVisible) commitReference?.let { reference ->
+        CommitReferenceDialog(reference) { IdeDaemonManager.dismissCommitReference(reference) }
     }
 
     ModalNavigationDrawer(
