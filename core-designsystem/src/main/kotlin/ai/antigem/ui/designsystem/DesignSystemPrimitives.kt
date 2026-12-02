@@ -110,6 +110,7 @@ fun DsCard(
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
     cornerRadius: Dp = AntiGemDesign.radii.cardGroup,
     contentPadding: PaddingValues = PaddingValues(AntiGemDesign.spacing.cardPadding),
+    flat: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val materialColor = dsMaterialCardColor(containerColor)
@@ -120,7 +121,7 @@ fun DsCard(
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
         border = BorderStroke(AntiGemDesign.borders.hairline, borderColor),
         tonalElevation = AntiGemDesign.elevation.flat,
-        shadowElevation = if (isAppInDarkTheme() || materialColor.alpha < 1f) 0.dp else 1.dp
+        shadowElevation = if (flat || isAppInDarkTheme() || materialColor.alpha < 1f) 0.dp else 1.dp
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),

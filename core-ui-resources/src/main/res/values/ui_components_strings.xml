@@ -335,6 +335,7 @@
     <string name="shared_chat_viewer_modal_title">Shared chat</string>
     <string name="shared_chat_viewer_modal_read_only">Read-only</string>
     <string name="file_details_dialog_path_copied">Path copied</string>
+    <string name="queued_messages_card_send_early">Send early</string>
     <string name="queued_messages_card_pending">Pending</string>
     <string name="agclio_reader_formatted">Formatted</string>
     <string name="agclio_reader_read">Read</string>

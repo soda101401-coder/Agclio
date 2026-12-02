@@ -221,9 +221,9 @@
     <string name="project_picker_bottom_sheet_selected">"已选择"</string>
     <string name="project_picker_bottom_sheet_use_git_repository">"使用 Git 仓库…"</string>
     <string name="project_picker_bottom_sheet_browse_or_open_other_folder">"浏览或打开其他文件夹…"</string>
-    <string name="queued_messages_card_1_queued_message">"1 条排队消息"</string>
-    <string name="queued_messages_card_queued_messages">"%1$s 排队消息"</string>
-    <string name="queued_messages_card_sends_when_the_agent_is_done">"智能体完成时发送"</string>
+    <string name="queued_messages_card_1_queued_message">"1 条待发送"</string>
+    <string name="queued_messages_card_queued_messages">"%1$s 条待发送"</string>
+    <string name="queued_messages_card_sends_when_the_agent_is_done">"任务结束后发送"</string>
     <string name="queued_messages_card_send_now">"立即发送：%1$s"</string>
     <string name="queued_messages_card_delete">"删除：%1$s"</string>
     <string name="raw_payload_dialog_raw_request_payload">"原始请求负载"</string>
@@ -335,6 +335,7 @@
     <string name="shared_chat_viewer_modal_title">分享的对话</string>
     <string name="shared_chat_viewer_modal_read_only">只读</string>
     <string name="file_details_dialog_path_copied">路径已复制</string>
+    <string name="queued_messages_card_send_early">提前发送</string>
     <string name="queued_messages_card_pending">待确认</string>
     <string name="agclio_reader_formatted">格式化</string>
     <string name="agclio_reader_read">阅读</string>
