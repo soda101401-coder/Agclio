@@ -11,6 +11,16 @@ pub(crate) enum Diagnostic {
     Panic,
     Fatal,
     Signal,
+    Loader,
+    ExecutableFormat,
+    PermissionDenied,
+    PortOccupied,
+    Dns,
+    Tls,
+    NetworkUnreachable,
+    MissingFile,
+    StorageFull,
+    ReadOnly,
 }
 
 #[derive(Default)]
@@ -28,6 +38,32 @@ impl Feedback {
         self.output_lines = self.output_lines.saturating_add(1);
         let Ok(text) = std::str::from_utf8(line) else { return };
         let text = text.trim();
+        let lower = text.to_ascii_lowercase();
+        let detail = if lower.contains("address already in use") || lower.contains("eaddrinuse") {
+            Some(Diagnostic::PortOccupied)
+        } else if lower.contains("cannot open shared object file") || lower.contains("error while loading shared libraries") ||
+            lower.contains("cannot link executable") || (lower.contains("ld-linux") && lower.contains("not found")) {
+            Some(Diagnostic::Loader)
+        } else if lower.contains("exec format error") {
+            Some(Diagnostic::ExecutableFormat)
+        } else if lower.contains("permission denied") {
+            Some(Diagnostic::PermissionDenied)
+        } else if lower.contains("no space left on device") {
+            Some(Diagnostic::StorageFull)
+        } else if lower.contains("read-only file system") {
+            Some(Diagnostic::ReadOnly)
+        } else if lower.contains("certificate signed by unknown authority") || lower.contains("certificate verify failed") ||
+            lower.contains("x509:") {
+            Some(Diagnostic::Tls)
+        } else if lower.contains("no such host") || lower.contains("temporary failure in name resolution") ||
+            lower.contains("eai_again") {
+            Some(Diagnostic::Dns)
+        } else if lower.contains("network is unreachable") {
+            Some(Diagnostic::NetworkUnreachable)
+        } else if lower.contains("no such file or directory") {
+            Some(Diagnostic::MissingFile)
+        } else { None };
+        if let Some(detail) = detail { self.diagnostic = Some(detail); }
         if text.starts_with("panic:") {
             self.diagnostic = Some(Diagnostic::Panic);
         } else if text.starts_with("fatal error:") {
@@ -68,7 +104,9 @@ impl Feedback {
 
 fn login_url(line: &str) -> Option<String> {
     // Same source pattern as Go, additionally verify the parsed origin.
-    let re = regex::Regex::new(r#"https://accounts\.google\.com/[^\s"'<>]+"#).ok()?;
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(||
+        regex::Regex::new(r#"https://accounts\.google\.com/[^\s"'<>]+"#).expect("constant login URL regex"));
+    let re = &*RE;
     let login = re.find_iter(line).find_map(|m| {
         let value = m.as_str();
         if value.len() > MAX_URL { return None; }
