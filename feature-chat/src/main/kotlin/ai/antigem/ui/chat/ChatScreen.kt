@@ -87,12 +87,16 @@ fun ChatScreen(
     viewModel: ChatViewModel = viewModel(),
     onNavigateToIde: () -> Unit = {},
     onNavigateToTerminal: () -> Unit = {},
-    onNavigateToFiles: (() -> Unit)? = null
+    onNavigateToFiles: (() -> Unit)? = null,
+    isVisible: Boolean = true
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    LaunchedEffect(isVisible) {
+        if (!isVisible) drawerState.snapTo(DrawerValue.Closed)
+    }
     // The history surface tracks the screen width, so turning the phone (e.g. a landscape full-screen video)
     // changes its width; the drawer then moves to whichever position is nearest and can open by itself.
     // Remember where it was before the width changed and put it back once the new layout is in.
@@ -1305,11 +1309,11 @@ fun ChatScreen(
         }
     }
 
-    BackHandler(enabled = showArtifactsDrawer) {
+    BackHandler(enabled = isVisible && showArtifactsDrawer) {
         showArtifactsDrawer = false
     }
 
-    BackHandler(enabled = conversationBackStack.isNotEmpty() && !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open && !showArtifactsDrawer) {
+    BackHandler(enabled = isVisible && conversationBackStack.isNotEmpty() && !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open && !showArtifactsDrawer) {
         navigateBackConversation()
     }
 
@@ -1415,9 +1419,6 @@ fun ChatScreen(
         }
     }
 
-    BackHandler(enabled = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open) {
-        scope.launch { drawerState.close() }
-    }
 
     val paseoDraft = currentConv?.id?.startsWith("paseo-draft:") == true
     val boundPaseoWorkspace = paseoWorkspaces.firstOrNull { it.id == currentConv?.paseoWorkspaceId }
@@ -1643,6 +1644,7 @@ fun ChatScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             ModalNavigationDrawer(
                 drawerState = drawerState,
+                gesturesEnabled = isVisible,
         drawerContent = {
             ChatHistoryDrawerHost(
                 viewModel = viewModel,
@@ -1898,6 +1900,7 @@ fun ChatScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         SettingsDialog(
+            isActive = isVisible && showSettingsDialog,
             authPreferences = viewModel.authPreferences,
             agyBackend = viewModel.agyBackend,
             mcpManager = viewModel.mcpManager,

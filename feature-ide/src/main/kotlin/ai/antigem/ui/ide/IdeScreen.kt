@@ -342,6 +342,9 @@ fun IdeScreen(
     var binaryWarningDialog by remember { mutableStateOf<BinaryWarningTab?>(null) }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    LaunchedEffect(isVisible) {
+        if (!isVisible) drawerState.snapTo(DrawerValue.Closed)
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -349,6 +352,7 @@ fun IdeScreen(
         drawerContent = {
             ai.antigem.theme.DarkWorkspaceTheme {
             ModalDrawerSheet(
+                drawerState = drawerState,
                 drawerContainerColor = ai.antigem.theme.AppColors.editorPanel,
                 drawerContentColor = ai.antigem.theme.AppColors.editorText,
                 modifier = Modifier.width(300.dp)

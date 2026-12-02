@@ -264,6 +264,7 @@ internal fun ChatHistoryDrawerHost(
     val paseoError by viewModel.paseoBackend.error.collectAsState()
     val acpForkSessions by viewModel.acpBackend.sessions.collectAsState()
             ChatHistoryDrawer(
+                drawerState = drawerState,
                 conversations = conversations,
                 onImportOpenCode = if (!nativeImportBusy && nativeImportReview == null &&
                     ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) {

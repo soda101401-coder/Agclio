@@ -174,6 +174,7 @@ internal fun historyPreviewChats(chats: List<Conversation>, selectedRootId: Stri
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatHistoryDrawer(
+    drawerState: DrawerState,
     conversations: List<Conversation>,
     currentConversationId: String?,
     runStates: Map<String, AgentRunSnapshot> = emptyMap(),
@@ -473,6 +474,7 @@ fun ChatHistoryDrawer(
     val canvas = dsGroupedCanvasColor()
     val card = dsGroupedCardColor()
     ModalDrawerSheet(
+        drawerState = drawerState,
         modifier = modifier.fillMaxWidth(),
         drawerShape = RectangleShape,
         drawerContainerColor = canvas,
