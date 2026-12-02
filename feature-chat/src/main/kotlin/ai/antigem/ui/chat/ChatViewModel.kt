@@ -114,6 +114,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         id?.let(sessions::get)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    // Account display follows the selected session rather than the entire ACP catalog.
+    val focusedAgyAcpAccount = activeAcp.map { session ->
+        session?.takeIf { it.transcript.provider.id == "agy" }?.let {
+            Triple(
+                it.transcript.conversation.id,
+                it.transcript.runtimeId ?: RuntimeEnvironments.appRuntime(application).id,
+                acpBackend.sessionAgyAccount(it)
+            )
+        }
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     // Subscribe when the ACP session actually exists, not just when its conversation id changes.
     val activeChatQuota = activeAcp.map { it?.transcript?.conversation?.id }.distinctUntilChanged().flatMapLatest { id ->
@@ -313,7 +324,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             conversation?.agent == AgentKind.AGY) pending else emptyList()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val isStreaming = routed(agyBackend.isStreaming, claudeBackend.isStreaming, openCodeBackend.isStreaming, codexBackend.isStreaming, paseoBackend.isStreaming, siwc = siwcProvider.streaming, acpFallback = false, acp = { it.generating })
-    private val focusedPaseoUsage = combine(
+    val focusedPaseoUsage = combine(
         store.currentConversation.map { it?.takeIf { conversation -> conversation.paseo }?.id }.distinctUntilChanged(),
         paseoBackend.usage
     ) { id, usage ->
@@ -512,50 +523,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         active || paseo.any { it.isRunning } || acp.any { it.isRunning } || siwc.any { it.isRunning }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    /**
-     * Why the screen is kept on, one line per cause (same conditions as [isAnyGenerationOrTaskActive]); shown when
-     * the screen-on icon in the chat bar is tapped.
-     */
-    val screenAwakeReasons: StateFlow<List<String>> = combine(
-        combine(agyBackend.conversations, agyBackend.activeInstances, ::Pair),
-        combine(claudeBackend.isCurrentChatActivelyRunning, claudeBackend.currentConversation, ::Pair),
-        claudeBackend.conversations,
-        combine(openCodeBackend.isCurrentChatActivelyRunning, openCodeBackend.conversations, ::Pair),
-        combine(codexBackend.isCurrentChatActivelyRunning, codexBackend.conversations, ::Pair),
-    ) { (agyChats, instances), (claudeTurn, current), claudeChats, (openCodeTurn, openCodeSessions), (codexTurn, codexSessions) ->
-        fun names(titles: List<String>): String {
-            val shown = titles.take(2).joinToString(", ") { "“${it.ifBlank { getApplication<Application>().getString(R.string.main_ui_untitled_chat) }.take(40)}”" }
-            return if (titles.size > 2) getApplication<Application>().getString(R.string.main_ui_and_more, shown, titles.size - 2) else shown
-        }
-        buildList {
-            val agyWorking = agyChats.filter { it.isRunning }
-            val agyBackground = agyChats.filter { !it.isRunning && (it.notFullyIdle || it.hasActivity) }
-            if (agyWorking.isNotEmpty()) add(getApplication<Application>().getString(R.string.main_ui_antigravity_is_working_in, names(agyWorking.map { it.title })))
-            if (agyBackground.isNotEmpty()) add(getApplication<Application>().getString(R.string.main_ui_antigravity_has_background_work_in, names(agyBackground.map { it.title })))
-            val listed = (agyWorking + agyBackground).map { it.id }.toSet()
-            val otherInstances = instances.count { it.conversationId !in listed }
-            if (otherInstances > 0) add(if (otherInstances == 1) getApplication<Application>().getString(R.string.main_ui_an_antigravity_instance_is_running) else getApplication<Application>().getString(R.string.main_ui_antigravity_instances_are_running, otherInstances))
-            val claudeOpen = current?.takeIf { claudeTurn && it.agent == AgentKind.CLAUDE }
-            if (claudeOpen != null) add(getApplication<Application>().getString(R.string.main_ui_claude_is_replying_in, names(listOf(claudeOpen.title))))
-            val claudeOthers = claudeChats.filter { it.isRunning && it.id != claudeOpen?.id }
-            if (claudeOthers.isNotEmpty()) add(getApplication<Application>().getString(R.string.main_ui_claude_is_working_in, names(claudeOthers.map { it.title })))
-            if (claudeTurn && claudeOpen == null && claudeOthers.isEmpty()) add(getApplication<Application>().getString(R.string.main_ui_claude_is_replying))
-            val openCodeChats = openCodeSessions.filter { it.isRunning }
-            if (openCodeChats.isNotEmpty()) add(getApplication<Application>().getString(R.string.main_ui_opencode_is_working_in, names(openCodeChats.map { it.title })))
-            else if (openCodeTurn) add(getApplication<Application>().getString(R.string.main_ui_opencode_is_replying))
-            val codexChats = codexSessions.filter { it.isRunning }
-            if (codexChats.isNotEmpty()) add(getApplication<Application>().getString(R.string.main_ui_codex_is_working_in, names(codexChats.map { it.title })))
-            else if (codexTurn) add(getApplication<Application>().getString(R.string.main_ui_codex_is_replying))
-        }
-    }.combine(paseoBackend.conversations) { reasons, paseo ->
-            val active = paseo.filter { it.isRunning }
-            if (active.isEmpty()) reasons else reasons + "Paseo Agent 正在运行：${active.take(3).joinToString { it.title }}"
-        }
-        .combine(acpConversationSummaries) { reasons, sessions ->
-            val active = sessions.filter { it.isRunning }
-            if (active.isEmpty()) reasons else reasons + "ACP Agent 正在运行：${active.take(3).joinToString { it.title }}"
-        }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val isCurrentChatActivelyRunning = routed(agyBackend.isCurrentChatActivelyRunning, claudeBackend.isCurrentChatActivelyRunning, openCodeBackend.isCurrentChatActivelyRunning, codexBackend.isCurrentChatActivelyRunning, paseoBackend.isStreaming, siwc = siwcProvider.streaming, acpFallback = false, acp = { it.busy && !it.connecting })
     val isCurrentChatBackgroundActive = routed(agyBackend.isCurrentChatBackgroundActive, alwaysFalse, alwaysFalse, alwaysFalse, acpFallback = false, acp = { false })
     fun terminateInstance(conversationId: String) {

@@ -504,14 +504,12 @@ fun ChatScreen(
         else -> serverRestarting
     }
     val observedAgyAcpAccount by viewModel.acpBackend.agyAcpAccount.collectAsStateWithLifecycle()
-    val acpSessionsForAccount by viewModel.acpBackend.sessions.collectAsStateWithLifecycle()
+    val focusedAgyAcpAccount by viewModel.focusedAgyAcpAccount.collectAsStateWithLifecycle()
     val isAgyAcpChat = currentConv?.acpProvider == "agy"
-    val agyAcpSession = currentConv?.id?.takeIf { isAgyAcpChat }?.let(acpSessionsForAccount::get)
-    val agyAcpSessionRuntimeId = agyAcpSession?.let {
-        it.transcript.runtimeId ?: ai.antigem.data.local.RuntimeEnvironments.appRuntime(context).id
-    }
+    val agyAcpSessionAccount = focusedAgyAcpAccount?.takeIf { isAgyAcpChat && it.first == currentConv?.id }
+    val agyAcpSessionRuntimeId = agyAcpSessionAccount?.second
     val agyAcpAccount = if (isAgyAcpChat) {
-        agyAcpSession?.let(viewModel.acpBackend::sessionAgyAccount)
+        agyAcpSessionAccount?.third
             ?: observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpSessionRuntimeId }
     } else observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpRuntime.id }
     LaunchedEffect(currentConv?.id, agyAcpSessionRuntimeId, agyAcpAccount?.email) {
@@ -1310,8 +1308,8 @@ fun ChatScreen(
         } else rawCurrentModel
     } else rawCurrentModel
     val paseoChatUsage = if (isPaseoChat) {
-        val usage by viewModel.paseoBackend.usage.collectAsStateWithLifecycle()
-        usage[currentConv?.id]
+        val focusedUsage by viewModel.focusedPaseoUsage.collectAsStateWithLifecycle()
+        focusedUsage?.takeIf { it.first == currentConv?.id }?.second
     } else null
     val paseoQuotaAgent = currentConv?.id?.takeIf { isPaseoChat && !it.startsWith("paseo-draft:") }
     var paseoQuota by remember(paseoQuotaAgent, paseoConnected, selectedModelId) {
