@@ -1172,11 +1172,11 @@ object SharedTools {
         envIds: List<String>,
         versionOverrides: Map<String, String> = emptyMap(),
     ): List<ImportOutcome> = withContext(Dispatchers.IO) {
-        val envs = installedEnvironments(context).associateBy { it.id }
         val results = mutableListOf<ImportOutcome>()
         for (envId in envIds.distinct()) {
-            val env = envs[envId]
             for (toolId in toolIds.distinct()) {
+                // A preceding import may have installed the Termux loader.
+                val env = installedEnvironment(context, envId)
                 results += if (env != null) importCliToEnvironment(context, toolId, env, versionOverrides[toolId])
                     else ImportOutcome(toolId, envId, envId, false, message = "目标环境不存在或不支持导入")
             }
@@ -1192,22 +1192,28 @@ object SharedTools {
         env: EnvironmentTarget,
     ): ImportOutcome = withContext(Dispatchers.IO) {
         val app = context.applicationContext
-        val home = hostHomeDir(app, env)
+        val runtime = RuntimeEnvironments.byId(app, env.id)
+            ?.takeIf { it.isInstalled }
             ?: return@withContext ImportOutcome(toolId, env.id, env.title, false, message = "来源环境不可用")
-        val isGuest = env.distro != null
-        val sourceFile = envCliCandidates(toolId)
-            .mapNotNull { SharedCliReuse.resolveInHome(home, it, guest = isGuest) }
-            .map { managedEntry(home, toolId, it)?.payload ?: it }
-            .firstOrNull { it.isFile && it.canExecute() }
-            ?: return@withContext ImportOutcome(toolId, env.id, env.title, false, message = "${env.title} 中未找到已安装的 $toolId")
         try {
-            val request = JSONObject().put("source", sourceFile.canonicalPath)
-            val result = ComponentTasks.execute(app, listOf(toolId, "--capture-json=$request"),
-                3600, trimOutput = true)
-            check(result.exitCode == 0) { result.output.ifBlank { "CLI 采集失败" } }
-            val version = JSONObject(result.output).getString("version")
-            ImportOutcome(toolId, env.id, env.title, true, version = version,
-                message = "已从 ${env.title} 采集 $toolId ($version) 到软件仓库")
+            RuntimeEnvironments.withUse(runtime) {
+                val home = hostHomeDir(app, env)
+                    ?: return@withUse ImportOutcome(toolId, env.id, env.title, false, message = "来源环境不可用")
+                val isGuest = env.distro != null
+                val sourceFile = envCliCandidates(toolId)
+                    .asSequence()
+                    .mapNotNull { SharedCliReuse.resolveInHome(home, it, guest = isGuest) }
+                    .map { managedEntry(home, toolId, it)?.payload ?: it }
+                    .firstOrNull { it.isFile && it.canExecute() }
+                    ?: return@withUse ImportOutcome(toolId, env.id, env.title, false, message = "${env.title} 中未找到已安装的 $toolId")
+                val request = JSONObject().put("source", sourceFile.canonicalPath)
+                val result = ComponentTasks.execute(app, listOf(toolId, "--capture-json=$request"),
+                    3600, trimOutput = true)
+                check(result.exitCode == 0) { result.output.ifBlank { "CLI 采集失败" } }
+                val version = JSONObject(result.output).getString("version")
+                ImportOutcome(toolId, env.id, env.title, true, version = version,
+                    message = "已从 ${env.title} 采集 $toolId ($version) 到软件仓库")
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
