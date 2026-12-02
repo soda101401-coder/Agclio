@@ -1384,18 +1384,42 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     private data class CheckpointLookup(val workspaceUri: String?, val keys: Set<String>, val changes: Int, val storage: String)
 
+    private data class CheckpointTargets(
+        val workspaceUri: String?,
+        val keysByMessageId: Map<String, String>,
+        val changes: Int,
+        val storage: String
+    )
+
+    // Both the visible checkpoint indicators and history lookup consume the same
+    // conversation-scoped user-message keys and storage selection.
+    private val checkpointTargets = combine(
+        store.currentConversation,
+        messages,
+        ai.antigem.data.checkpoint.ProjectCheckpoints.settings,
+        ai.antigem.data.checkpoint.ProjectCheckpoints.changes,
+        ai.antigem.data.checkpoint.ProjectCheckpoints.byKey
+    ) { conv, msgs, _, changes, _ ->
+        val storage = conv?.let(::checkpointStorage)
+        if (conv == null || storage == null) null
+        else CheckpointTargets(conv.workspaceUri, buildMap {
+            for (message in msgs) {
+                if (message.role != MessageRole.USER) continue
+                checkpointKey(conv, message)?.let { put(message.id, it) }
+            }
+        }, changes, storage)
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     /** Project checkpoints of the open chat's messages, by message id (empty while checkpoints are off). */
     val messageCheckpoints: StateFlow<Map<String, ai.antigem.data.checkpoint.CheckpointSummary>> =
-        combine(store.currentConversation, messages, ai.antigem.data.checkpoint.ProjectCheckpoints.byKey, ai.antigem.data.checkpoint.ProjectCheckpoints.settings) { conv, msgs, byKey, _ ->
-            val storage = conv?.let(::checkpointStorage)
-            if (conv == null || storage == null || byKey.isEmpty()) emptyMap()
-            else {
-                buildMap {
-                    for (m in msgs) {
-                        if (m.role != MessageRole.USER) continue
-                        val cp = checkpointKey(conv, m)?.let { byKey[ai.antigem.data.checkpoint.ProjectCheckpoints.cacheKey(storage, it)] }?.takeIf { it.storageScope == storage } ?: continue
-                        put(m.id, cp)
-                    }
+        combine(checkpointTargets, ai.antigem.data.checkpoint.ProjectCheckpoints.byKey) { targets, byKey ->
+            if (targets == null || byKey.isEmpty()) emptyMap()
+            else buildMap {
+                for ((messageId, key) in targets.keysByMessageId) {
+                    val cp = byKey[ai.antigem.data.checkpoint.ProjectCheckpoints.cacheKey(targets.storage, key)]
+                        ?.takeIf { it.storageScope == targets.storage } ?: continue
+                    put(messageId, cp)
                 }
             }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
@@ -1434,15 +1458,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
         // The open chat is looked up whenever its messages or snapshots change.
         viewModelScope.launch(Dispatchers.Default) {
-            combine(
-                store.currentConversation, messages,
-                ai.antigem.data.checkpoint.ProjectCheckpoints.settings,
-                ai.antigem.data.checkpoint.ProjectCheckpoints.changes
-            ) { conv, msgs, _, changes ->
-                val storage = conv?.let(::checkpointStorage)
-                if (conv == null || storage == null) null
-                else {
-                    CheckpointLookup(conv.workspaceUri, msgs.mapNotNullTo(LinkedHashSet()) { m -> m.takeIf { it.role == MessageRole.USER }?.let { checkpointKey(conv, it) } }, changes, storage)
+            checkpointTargets.map { targets ->
+                targets?.let {
+                    CheckpointLookup(it.workspaceUri, it.keysByMessageId.values.toSet(), it.changes, it.storage)
                 }
             }.distinctUntilChanged().collectLatest { req ->
                 if (req == null) return@collectLatest
