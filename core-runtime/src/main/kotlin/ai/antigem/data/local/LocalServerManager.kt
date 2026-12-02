@@ -1018,7 +1018,21 @@ object LocalServerManager {
                     rpcFailure = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
                     null
                 } else null
-                val observedError = rpcFailure ?: probeFailure
+                val cliFailure = if (terminal != null) when (status?.optString("diagnostic")) {
+                    "Loader" -> "动态加载器或共享库不可用"
+                    "ExecutableFormat" -> "可执行文件格式或 ABI 不兼容"
+                    "PermissionDenied" -> "文件或进程访问被拒绝"
+                    "PortOccupied" -> "监听端口已被占用"
+                    "Dns" -> "DNS 域名解析失败"
+                    "Tls" -> "TLS 证书验证失败"
+                    "NetworkUnreachable" -> "网络不可达"
+                    "MissingFile" -> "运行所需文件不存在"
+                    "StorageFull" -> "存储空间不足"
+                    "ReadOnly" -> "文件系统只读"
+                    "Panic", "Fatal", "Signal" -> "CLI 发生致命错误"
+                    else -> null
+                } else null
+                val observedError = cliFailure ?: rpcFailure ?: probeFailure
                 agyHubLock.withLock {
                     if (agyHubPreviewBinding !== initial) return@launch
                     if (terminal != null) {
