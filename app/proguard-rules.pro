@@ -56,10 +56,8 @@
 -keep class org.apache.commons.compress.** { *; }
 -keep class org.tukaani.xz.** { *; }
 
-# Markwon & JLaTeXMath
--dontwarn io.noties.markwon.**
+# JLaTeXMath
 -dontwarn ru.noties.jlatexmath.**
--keep class io.noties.markwon.** { *; }
 -keep class ru.noties.jlatexmath.** { *; }
 
 # JLaTeXMath core engine (org.scilab.forge.jlatexmath) —

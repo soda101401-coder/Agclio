@@ -194,10 +194,8 @@ def main():
     repo_root = os.path.abspath(os.path.join(script_dir, ".."))
 
     search_paths = [
-        os.path.join(repo_root, "app", "src"),
-        os.path.join(repo_root, "proto_generator"),
-        os.path.join(repo_root, "antiGem", "app", "src"),
-        os.path.join(repo_root, "antiGem", "proto_generator")
+        os.path.join(repo_root, "protocol-agy-proto", "src", "main", "proto"),
+        os.path.join(repo_root, "proto_generator")
     ]
 
     result, similar = get_all_types_for_api(api_query, search_paths)

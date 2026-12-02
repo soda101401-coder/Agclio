@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-import os
 import sys
 import re
-import shutil
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 PROTOS_DIR = BASE_DIR / "protos"
 FILTERS_DIR = BASE_DIR / "proto_filters"
-APP_PROTO_DIR = BASE_DIR.parent / "app" / "src" / "main" / "proto"
+APP_PROTO_DIR = BASE_DIR.parent / "protocol-agy-proto" / "src" / "main" / "proto"
 
 PRIMITIVE_TYPES = {
     "double", "float", "int32", "int64", "uint32", "uint64", "sint32", "sint64",
@@ -278,7 +276,7 @@ def main():
         should_copy = auto_copy
         if not should_copy:
             try:
-                ans = input(f"\n❓ Do you want to copy '{proto_name}' to app/src/main/proto/? (y/N): ").strip().lower()
+                ans = input(f"\n❓ Do you want to copy '{proto_name}' to protocol-agy-proto/src/main/proto/? (y/N): ").strip().lower()
                 should_copy = (ans == 'y' or ans == 'yes')
             except EOFError:
                 should_copy = False
