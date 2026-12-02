@@ -46,6 +46,33 @@ class SharedToolBindingTest {
         assertTrue(imported.isDirectory)
     }
 
+    @Test fun exportedPortablePackageRetainsResourcesAndLocalSelection() {
+        val sourceStore = File(temp.root, "original-store")
+        val source = release(sourceStore, "v1.0.0")
+        val resource = File(source, "lib/node_modules/fixture").apply {
+            parentFile!!.mkdirs()
+            writeText("resource")
+        }
+        Files.createSymbolicLink(File(source, "bin/npm").toPath(), java.nio.file.Paths.get("../lib/node_modules/fixture"))
+        val ubuntu = temp.newFolder("source-env")
+        val local = File(ubuntu, "opt/agclio/kernel-tools/node/v1.0.0")
+        ManagedCliProjection.materializeRelease(ubuntu, source, local, SharedTool.NODE.entryPath)
+        File(local.parentFile, "selected").writeText("v1.0.0")
+        val destination = File(temp.root, "export-store")
+        val version = SharedTools.capturePortableRelease(destination, SharedTool.NODE,
+            checkNotNull(SharedTools.localPortableRelease(ubuntu, SharedTool.NODE)))
+        val exported = File(destination, "node/linux-arm64/$version")
+        assertEquals(resource.readText(), File(exported, "lib/node_modules/fixture").readText())
+        assertTrue(Files.isSymbolicLink(File(exported, "bin/npm").toPath()))
+        assertEquals(version, SharedTools.capturePortableRelease(destination, SharedTool.NODE, local))
+        assertNull(SharedTools.activeRelease(destination, SharedTool.NODE))
+        assertEquals(local, SharedTools.localPortableRelease(ubuntu, SharedTool.NODE))
+        val debian = temp.newFolder("target-env")
+        val imported = File(debian, "opt/agclio/kernel-tools/node/$version")
+        ManagedCliProjection.materializeRelease(debian, exported, imported, SharedTool.NODE.entryPath)
+        assertEquals("resource", File(imported, "bin/npm").readText())
+    }
+
     @Test fun nativeToolDoesNotRequireRepositoryMount() {
         val store = File(temp.root, "components")
         release(store, "v1.0.0")
