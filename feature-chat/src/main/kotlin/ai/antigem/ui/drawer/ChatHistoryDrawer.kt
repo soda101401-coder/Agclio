@@ -140,6 +140,7 @@ internal fun historyWorkspaceLabel(key: String, conv: Conversation): String {
     val path = conv.workspaceUri.removePrefix("file://").trimEnd('/')
     return when (key) {
         PINNED_GROUP, NO_WORKSPACE_GROUP -> key
+        "path:/" -> "/"
         else -> path.substringAfterLast('/').ifBlank { key.substringAfter(':') }
     }
 }
@@ -318,8 +319,8 @@ fun ChatHistoryDrawer(
     var expandedParentIds by remember { mutableStateOf(setOf<String>()) }
 
     // Selection reveals ancestors, but opening a parent never expands its own children.
-    val selectedAncestors = remember(conversations, currentConversationId) {
-        historyAncestorIds(conversations, currentConversationId)
+    val selectedAncestors = remember(filtered, currentConversationId) {
+        historyAncestorIds(filtered, currentConversationId)
     }
     val selectedRootId = selectedAncestors.lastOrNull() ?: currentConversationId
 
@@ -829,16 +830,16 @@ fun ChatHistoryDrawer(
                             val showAll = searching || groupName in expandedGroups
                             val displayChats = historyPreviewChats(chats, selectedRootId, showAll)
                             val label = groupLabels.getValue(groupName)
-                            val name = when (groupName) {
-                                PINNED_GROUP -> stringResource(R.string.upgrade_201_chat_pinned)
-                                NO_WORKSPACE_GROUP -> stringResource(R.string.chat_history_drawer_no_workspace)
-                                else -> label
-                            }
                             val disambiguation = if (label in duplicateLabels) {
                                 historyWorkspaceDescription(groupName, chats.first())
                             } else null
 
                             item(key = "hdr_$groupName") {
+                                val name = when (groupName) {
+                                    PINNED_GROUP -> stringResource(R.string.upgrade_201_chat_pinned)
+                                    NO_WORKSPACE_GROUP -> stringResource(R.string.chat_history_drawer_no_workspace)
+                                    else -> label
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth()
                                         .padding(top = 5.dp)
