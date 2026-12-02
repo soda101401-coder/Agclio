@@ -684,11 +684,13 @@ internal fun ChatTimeline(
                         else -> currentConv?.agent
                     }
                     val slashLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales.toLanguageTags()
-                    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale) {
+                    val canOpenSlashPage = slash?.nothingBefore == true && attachments.isEmpty()
+                    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale, canOpenSlashPage) {
                         if (!isSlashActive) emptyList()
                         else {
                             (ai.antigem.data.remote.PromptExpansion.baseSlashItems() + effectiveSlashCommands).filter { item ->
-                                slashCommandPresentation(context, slashAgent, item).matches(item, slashQuery)
+                                (item.type != "app" || canOpenSlashPage) &&
+                                    slashCommandPresentation(context, slashAgent, item).matches(item, slashQuery)
                             }
                         }
                     }
@@ -711,8 +713,8 @@ internal fun ChatTimeline(
                             runsOnTap = slashRunsOnTap,
                             onPick = { item ->
                                 val before = inputState.text.substring(0, slashIndex)
-                                val appCmd = if (isClaudeChat && item.type == "app") claudeBackend.appCommand(item.command) else null
-                                val codexCmd = if (isCodexChat && item.type == "app") codexBackend.appCommand(item.command) else null
+                                val appCmd = if (canOpenSlashPage && isClaudeChat && item.type == "app") claudeBackend.appCommand(item.command) else null
+                                val codexCmd = if (canOpenSlashPage && isCodexChat && item.type == "app") codexBackend.appCommand(item.command) else null
                                 when {
                                     codexCmd != null -> {
                                         inputState.setTextAndPlaceCursorAtEnd(before)
