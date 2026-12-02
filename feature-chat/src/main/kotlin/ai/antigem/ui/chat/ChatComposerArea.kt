@@ -684,7 +684,7 @@ internal fun ChatComposerArea(
                         }
                     } else null,
                     textFieldState = inputState,
-                    onOpenModelSelector = { callbacks.onSetModelPopoverOpen(!state.isModelPopoverOpen) },
+                    onOpenModelSelector = { callbacks.onSetModelPopoverOpen(true) },
                     isStreaming = isActivelyRunning,
                     isBackgroundActive = isBackgroundActive,
                     onSendMessage = { text ->

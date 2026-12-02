@@ -153,6 +153,8 @@ fun <T> DsSlidingSelector(
     textStyle: TextStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
     onSelectionSettled: ((T) -> Unit)? = null,
     onPreviewChange: ((T?) -> Unit)? = null,
+    // Pending backend confirmation may temporarily lock gestures without dimming the control.
+    interactionEnabled: Boolean = enabled,
     itemContent: (@Composable (option: DsSegmentOption<T>, isHighlighted: Boolean, contentColor: Color) -> Unit)? = null
 ) {
     val optionKeys = remember(options) { options.map { it.value } }
@@ -244,8 +246,8 @@ fun <T> DsSlidingSelector(
             .background(containerColor)
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
             .selectableGroup()
-            .pointerInput(enabled, optionKeys, startInset) {
-                if (!enabled || optionKeys.isEmpty()) return@pointerInput
+            .pointerInput(enabled, interactionEnabled, optionKeys, startInset) {
+                if (!enabled || !interactionEnabled || optionKeys.isEmpty()) return@pointerInput
                 val startInsetPx = startInset.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -394,7 +396,7 @@ fun <T> DsSlidingSelector(
                             this.selected = isSelected
                             this.role = Role.Tab
                             option.contentDescription?.let { this.contentDescription = it }
-                            if (!itemEnabled) {
+                            if (!itemEnabled || !interactionEnabled) {
                                 disabled()
                             } else {
                                 onClick(label = option.label) {

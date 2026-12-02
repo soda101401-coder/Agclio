@@ -439,7 +439,7 @@ private fun ControlSelector(
                     }
                 }
             },
-            enabled = pendingId == null,
+            interactionEnabled = pendingId == null,
             modifier = (if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth())
                 .semantics { if (pendingId != null) stateDescription = "正在确认设置" },
             style = DsSlidingSelectorStyle.HighContrast,
