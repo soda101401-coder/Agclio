@@ -56,4 +56,7 @@
     <string name="review_ui_stem_matter_summary">```matter blocks: interactive 2D rigid-body simulation</string>
     <string name="review_ui_stem_tikz_summary">```tikz blocks: TikZ, circuitikz, pgfplots, chemfig, tikz-cd (TeX compiled and cached)</string>
     <string name="review_ui_stem_mermaid_summary">Mermaid diagrams use a bundled copy; no network access</string>
+    <string name="chat_history_drawer_collapse_all">Collapse all conversations</string>
+    <string name="chat_history_drawer_collapse_group">Collapse workspace</string>
+    <string name="chat_history_drawer_expand_group">Expand workspace</string>
 </resources>

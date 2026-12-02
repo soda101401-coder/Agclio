@@ -56,4 +56,7 @@
     <string name="review_ui_stem_matter_summary">```matter 块：可交互的二维刚体模拟</string>
     <string name="review_ui_stem_tikz_summary">```tikz 块：TikZ、circuitikz、pgfplots、chemfig、tikz-cd（TeX 编译，缓存一次）</string>
     <string name="review_ui_stem_mermaid_summary">Mermaid 图表使用内置副本，不再联网加载</string>
+    <string name="chat_history_drawer_collapse_all">全部折叠</string>
+    <string name="chat_history_drawer_collapse_group">收起工作区</string>
+    <string name="chat_history_drawer_expand_group">展开工作区</string>
 </resources>
