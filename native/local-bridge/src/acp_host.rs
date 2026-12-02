@@ -281,10 +281,47 @@ where W: tokio::io::AsyncWrite + Unpin, R: tokio::io::AsyncBufRead + Unpin {
         match timeout(Duration::from_secs(5), account_rpc(input, &mut output, status_id, "auth/status", json!({}))).await {
             Ok(Ok(reply)) if reply.get("error").is_none() => reply["result"].clone(),
             Ok(Ok(reply)) if reply["error"]["code"] == -32601 => Value::Null,
-            Ok(Ok(reply)) => return Ok(json!({"initialization": initialization, "nativeError": reply["error"]})),
-            Ok(Err(error)) => return Err(error),
-            Err(error) => return Err(error.into()),
+            Ok(Ok(reply)) => return Ok(json!({"initialization": initialization, "statusError": reply["error"]})),
+            Ok(Err(error)) => return Ok(json!({"initialization": initialization, "statusError": error.to_string()})),
+            Err(error) => return Ok(json!({"initialization": initialization, "statusError": error.to_string()})),
         }
     } else { Value::Null };
     Ok(json!({"initialization": initialization, "authentication": status}))
+}
+
+
+#[cfg(test)]
+mod account_tests {
+    use super::*;
+
+    fn replies(values: &[Value]) -> Vec<u8> {
+        values.iter().map(|v| format!("{v}\n")).collect::<String>().into_bytes()
+    }
+
+    #[tokio::test]
+    async fn native_login_reads_account_without_creating_session() {
+        let init = json!({"protocolVersion":1,"authMethods":[{"id":"oauth-personal"}],
+            "agentCapabilities":{"auth":{"status":{},"logout":{}}}});
+        let auth = json!({"state":"authenticated","accounts":[{"email":"native@example.com","active":true}]});
+        let output = replies(&[json!({"id":1,"result":init}),json!({"method":"auth/progress","params":{}}),
+            json!({"id":2,"result":{}}),json!({"id":3,"result":auth})]);
+        let mut input = Vec::new();
+        let result = native_account(AccountAction::Login, &mut input, BufReader::new(output.as_slice())).await.unwrap();
+        assert_eq!(result["authentication"], auth);
+        let methods: Vec<_> = String::from_utf8(input).unwrap().lines().map(|line| {
+            serde_json::from_str::<Value>(line).unwrap()["method"].as_str().unwrap().to_owned()
+        }).collect();
+        assert_eq!(methods, ["initialize", "authenticate", "auth/status"]);
+    }
+
+    #[tokio::test]
+    async fn native_login_success_does_not_invent_account_state_when_status_fails() {
+        let output = replies(&[json!({"id":1,"result":{"protocolVersion":1,
+            "authMethods":[{"id":"oauth-personal"}],"agentCapabilities":{"auth":{"status":{}}}}}),
+            json!({"id":2,"result":{}}),json!({"id":3,"error":{"code":-32000,"message":"unavailable"}})]);
+        let result = native_account(AccountAction::Login, &mut Vec::new(), BufReader::new(output.as_slice())).await.unwrap();
+        assert!(result["authentication"].is_null());
+        assert_eq!(result["statusError"]["message"], "unavailable");
+        assert!(result["nativeError"].is_null());
+    }
 }
