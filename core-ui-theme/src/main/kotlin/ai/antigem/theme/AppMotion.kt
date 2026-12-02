@@ -93,6 +93,9 @@ object AppMotion {
     fun popoverReveal(open: Boolean, reducedMotion: Boolean = false): TweenSpec<Float> =
         standardTween(if (open) Durations.FAST else Durations.MICRO, reducedMotion)
 
+    // Shared by NavDisplay and retained full-screen surfaces driven by system Back progress.
+    const val PredictiveBackTargetScale = 0.92f
+
     object Transitions {
         fun notificationEnter(reducedMotion: Boolean): EnterTransition =
             if (reducedMotion) EnterTransition.None
@@ -156,7 +159,7 @@ object AppMotion {
         fun predictivePop(reducedMotion: Boolean = false): ContentTransform {
             if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
             return EnterTransition.None togetherWith (
-                scaleOut(targetScale = 0.92f, animationSpec = tween(Durations.EMPHASIZED, easing = LinearEasing)) +
+                scaleOut(targetScale = PredictiveBackTargetScale, animationSpec = tween(Durations.EMPHASIZED, easing = LinearEasing)) +
                     fadeOut(animationSpec = tween(Durations.EMPHASIZED, easing = LinearEasing))
                 )
         }
