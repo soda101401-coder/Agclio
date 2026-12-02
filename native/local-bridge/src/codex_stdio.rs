@@ -416,6 +416,16 @@ impl Codex {
             if !session.running || *self.stop_requested.borrow() {
                 return failed("Codex app-server is unavailable");
             }
+            if method == "account/login/start" {
+                // Reopening settings or a lost HTTP response must not create
+                // a second native login attempt on this instance.
+                if let Some(result) = &session.login_start {
+                    return json!({"success": true, "result": result, "event_next_seq": session.next_seq});
+                }
+                if session.calls.values().any(|(method, _, _)| method == "account/login/start") {
+                    return not_dispatched("Codex login is already starting");
+                }
+            }
             if session.calls.len() >= 64 || Instant::now() >= deadline {
                 return not_dispatched("Codex app-server is busy or deadline expired");
             }
@@ -984,6 +994,11 @@ mod subscription_tests {
         let _ = rx.await.unwrap();
         assert_eq!(first.inner.lock().await.login_start.as_ref(), Some(&start));
         assert!(second.inner.lock().await.login_start.is_none());
+        // A repeated start returns the native result without dispatching again.
+        first.inner.lock().await.running = true;
+        let duplicate = first.call("account/login/start", json!({"type":"chatgpt"}), Duration::from_secs(1)).await;
+        assert_eq!(duplicate["result"], start);
+        assert!(first.inner.lock().await.calls.is_empty());
         // A stale cancellation must not clear the current attempt.
         let (tx, rx) = oneshot::channel();
         first.inner.lock().await.calls.insert(2, ("account/login/cancel".into(), Some("old".into()), tx));
