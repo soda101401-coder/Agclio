@@ -1,5 +1,5 @@
 //! Standalone Codex transport. The runtime core owns the CLI process tree.
-use crate::codex_turn_meta::RolloutPaths;
+use crate::{codex_turn_meta::RolloutPaths, runtime_stdio::{launch_runtime_inherited_stderr, terminate}};
 use axum::{
     body::Bytes,
     extract::{
@@ -15,13 +15,12 @@ use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     io,
-    process::Stdio,
     sync::{Arc, atomic::{AtomicU64, Ordering}},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    process::{ChildStdin, Command},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt},
+    process::ChildStdin,
     sync::{broadcast, oneshot, watch, Mutex, Semaphore},
     time::{timeout, timeout_at, Instant},
 };
@@ -283,31 +282,9 @@ impl Codex {
                 "runtime core and Codex paths must be absolute",
             ));
         }
-        // The startup pipe is private, and only the child can answer this handshake.
-        let parent = std::process::id();
-        let nonce = format!("{parent:032x}");
         let record = plan.execution_record()?;
         if plan.shared_server_url.as_deref().is_some_and(|url| url.contains(SHARED_SOCKET_ID)) && record.is_none() {
             return Err(io::Error::other("Shared Codex socket requires an execution record"));
-        }
-        let mut command = Command::new(core);
-        command.args(["stdio-v1", &nonce, &parent.to_string()]);
-        if let Some(record) = record.as_ref() { command.arg(record); }
-        let mut child = command
-            .current_dir(&plan.cwd)
-            .env_clear()
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .kill_on_drop(true)
-            .spawn().map_err(|error| io::Error::other(format!("Codex process supervisor could not start: {error}")))?;
-        let mut writer = child.stdin.take().expect("piped runtime input");
-        let mut reader = BufReader::new(child.stdout.take().expect("piped runtime output"));
-        let expected = format!("AGCLIO/1 {nonce} {parent}\n");
-        let mut handshake = vec![0; expected.len()];
-        timeout(Duration::from_secs(3), reader.read_exact(&mut handshake)).await??;
-        if handshake != expected.as_bytes() {
-            return Err(io::Error::other("invalid runtime core handshake"));
         }
         let launch = serde_json::to_vec(&json!({
             "argv": plan.launch_argv(), "env": plan.env, "owned_tree": true,
@@ -315,10 +292,9 @@ impl Codex {
         if launch.len() > 256 * 1024 {
             return Err(io::Error::other("Codex launch request is too large"));
         }
-        writer
-            .write_all(&(launch.len() as u32).to_be_bytes())
-            .await?;
-        writer.write_all(&launch).await?;
+        let (mut child, writer, mut reader) = launch_runtime_inherited_stderr(
+            std::path::Path::new(core), std::path::Path::new(&plan.cwd), &launch, record.as_deref()
+        ).await?;
 
         let (events, _) = broadcast::channel(64);
         let (reaped_tx, reaped) = watch::channel(false);
@@ -374,14 +350,10 @@ impl Codex {
                 let frame = receiver.state_frame(&session, "exited", reason);
                 let _ = receiver.events.send(frame);
             }
-            // Keep the supervisor alive to reap the owned process tree.
-            if let Some(pid) = child.id() {
-                unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
-            }
             drop(reader);
             // The Android owner can now detect that this sidecar generation is gone.
             shutdown.send_replace(true);
-            if child.wait().await.is_ok_and(|status| status.code().is_some_and(|code| code != 125)) {
+            if terminate(&mut child).await.is_ok_and(|status| status.code().is_some_and(|code| code != 125)) {
                 reaped_tx.send_replace(true);
             }
         });
