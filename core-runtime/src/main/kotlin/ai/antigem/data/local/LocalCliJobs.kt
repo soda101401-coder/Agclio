@@ -36,7 +36,8 @@ object LocalCliJobs {
         val importedVersion: String? = null,
         val executionVerified: Boolean = false,
         val runtimeId: String? = null,
-        val inventoryRevision: Long = 0L
+        val inventoryRevision: Long = 0L,
+        val id: String = java.util.UUID.randomUUID().toString()
     )
 
     data class AgyStatus(val installed: Boolean, val path: String, val version: String,

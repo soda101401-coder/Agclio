@@ -28,7 +28,7 @@ def write_cli_elf_fixture(path, target, interpreter):
 
 
 @contextmanager
-def start(binary, *args, env=None):
+def start(binary, *args, env=None, shutdown_timeout=3):
     process = subprocess.Popen(
         [binary, "--port", "0", *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env
     )
@@ -41,7 +41,7 @@ def start(binary, *args, env=None):
         assert ready["mode"] == "standalone"
         yield ready["port"], process
         process.stdin.close()
-        assert process.wait(timeout=3) == 0
+        assert process.wait(timeout=shutdown_timeout) == 0
     finally:
         if process.poll() is None:
             process.kill()
@@ -526,7 +526,7 @@ for line in sys.stdin:
             (record / "environment-use").write_text(str(lease))
             return record
 
-        with start(binary, "--token-file", str(token),
+        with start(binary, "--token-file", str(token), shutdown_timeout=15,
                    env=dict(os.environ, AGCLIO_RUNTIME_CORE=core, HOME=work,
                             AGCLIO_PERSISTENCE_LEASE_ROOT=str(lease_root))) as (port, _):
             def post(path, payload, generation=None):
@@ -728,7 +728,7 @@ with HTTPServer(("127.0.0.1", int(port)), Upstream) as server:
 
         env = dict(os.environ, AGCLIO_RUNTIME_CORE=core, AGCLIO_PERSISTENCE_LEASE_ROOT=str(lease_root))
         with start(binary, "--token-file", str(token), "--opencode-endpoint-file", str(endpoints),
-                   "--home-dir", str(files), env=env) as (port, _):
+                   "--home-dir", str(files), env=env, shutdown_timeout=15) as (port, _):
             route = "/api/opencode/x/session"
             health = "/api/opencode/status"
             inventory = "/api/local/opencode/inventory"

@@ -10,11 +10,13 @@ import okhttp3.Request
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.serialization.Serializable
 
@@ -33,7 +35,7 @@ data class AgentCliJob(
 data class AgentCliJobResponse(val success: Boolean = false, val job: AgentCliJob? = null, val error: String? = null)
 
 private fun LocalCliJobs.JobState.toAgentJob() =
-    AgentCliJob(kind = kind, running = running, exit_code = exitCode, log = log, runtime_id = runtimeId)
+    AgentCliJob(kind = kind, running = running, exit_code = exitCode, log = log, runtime_id = runtimeId, id = id)
 
 internal fun startLocalAgentCliJob(context: Context?, agent: String, action: String): AgentCliJob {
     require(action in setOf("install", "update"))
@@ -92,11 +94,15 @@ internal suspend fun remoteComponentJob(agent: String, action: String? = null,
     }
 
 /** Follow the authoritative local job until it ends or disappears. */
-internal suspend fun awaitLocalAgentCliJob(runtimeId: String, agent: String, state: MutableStateFlow<AgentCliJob?>): AgentCliJob? =
-    LocalCliJobs.observeJob(runtimeId, agent).first { job ->
-        state.value = job?.toAgentJob()
-        job?.running != true
-    }?.toAgentJob()
+internal suspend fun awaitLocalAgentCliJob(runtimeId: String, agent: String, expectedId: String?,
+    state: MutableStateFlow<AgentCliJob?>): AgentCliJob? =
+    LocalCliJobs.observeJob(runtimeId, agent)
+        .map { job -> job?.takeIf { it.id == expectedId } }
+        .first { job ->
+            // A newer job may already be displayed by another observer.
+            if (state.value?.id == expectedId) state.value = job?.toAgentJob()
+            job?.running != true
+        }?.toAgentJob()
 
 /** Observe a native or remote task without taking ownership of its execution. */
 internal suspend fun observeCliJob(
@@ -128,7 +134,8 @@ internal suspend fun observeCliJob(
     if (local) {
         // The app's existing task store is authoritative; no HTTP or timer polling.
         val key = agent.lowercase(java.util.Locale.ROOT)
-        val terminal = state.value?.runtime_id?.let { awaitLocalAgentCliJob(it, key, state) }
+        val started = state.value
+        val terminal = started?.runtime_id?.let { awaitLocalAgentCliJob(it, key, started.id, state) }
         if (terminal != null) finish(terminal)
         else notify("CLI 任务已不可用，请刷新状态。")
         return
@@ -146,7 +153,7 @@ internal suspend fun observeCliJob(
         val job = result.getOrNull()
         if (job == null) {
             // Retry a transport failure, not a different task on a restarted server.
-            if (nativeJobId != null && result.isFailure) {
+            if (nativeJobId != null && result.exceptionOrNull() is IOException) {
                 delay(1_500)
                 continue
             }
