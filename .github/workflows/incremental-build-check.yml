@@ -60,22 +60,29 @@ jobs:
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
       - name: Compile Kotlin (parallel)
+        id: compile
         run: ./gradlew :app:compileDebugKotlin --parallel --max-workers=4 --console=plain
 
-      - name: Run Markdown and chat display regression tests
+      - name: Run Markdown regression tests
+        if: ${{ !cancelled() }}
         run: >-
-          ./gradlew :core-ui-components:testDebugUnitTest :feature-chat:testDebugUnitTest
+          ./gradlew :core-ui-components:testDebugUnitTest
           --parallel --max-workers=4 --console=plain
-
+      - name: Run chat display regression tests
+        if: steps.compile.outcome == 'success'
+        run: >-
+          ./gradlew :feature-chat:testDebugUnitTest
+          --parallel --max-workers=4 --console=plain
       - name: Render chat style previews
-        if: inputs.chat_previews
+        id: chat-previews
+        if: ${{ !cancelled() && inputs.chat_previews }}
         run: >-
           ./gradlew :core-ui-components:updateChatStylesDefaultDebugTestSuite
           -Pandroid.experimental.enableScreenshotTest=true
           -Pandroid.experimental.testSuiteSupport=true
           --console=plain
       - name: Upload chat style previews
-        if: inputs.chat_previews
+        if: ${{ !cancelled() && steps.chat-previews.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: chat-style-previews

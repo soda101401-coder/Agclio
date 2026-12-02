@@ -2821,11 +2821,20 @@ private fun parseErrorPayloadToBlock(raw: String): MarkdownBlock.AgentError {
 
 private val MARKDOWN_FENCE = Regex("^ {0,3}(`{3,}|~{3,})")
 
-private fun closesMarkdownFence(line: String, marker: String): Boolean {
-    val fence = MARKDOWN_FENCE.find(line) ?: return false
+private val NATIVE_FENCE_LANGUAGES = setOf(
+    "math", "latex", "katex", MemoryBlocks.LANG, "mermaid",
+    "interactive_ui", "interactive_app", "html_app", "canvas_app", "widget", "ui", "mini_app"
+)
+
+private fun isNativeFenceLanguage(language: String): Boolean =
+    language.lowercase() in NATIVE_FENCE_LANGUAGES || StemKind.fromLang(language) != null
+
+private fun closesMarkdownFence(line: String, marker: String, native: Boolean): Boolean {
+    val candidateLine = if (native) line.trimStart() else line
+    val fence = MARKDOWN_FENCE.find(candidateLine) ?: return false
     val candidate = fence.groupValues[1]
     return candidate.first() == marker.first() && candidate.length >= marker.length &&
-        line.substring(fence.range.last + 1).isBlank()
+        candidateLine.substring(fence.range.last + 1).isBlank()
 }
 
 fun parseMarkdownBlocks(
@@ -3077,13 +3086,18 @@ fun parseMarkdownBlocks(
         }
 
         // 3. Fenced Code block starts: ``` (checks if language is math/latex/katex)
-        val fence = MARKDOWN_FENCE.find(line)
-        if (fence != null && (fence.groupValues[1].first() == '~' || '`' !in line.substring(fence.range.last + 1))) {
+        val trimmedLine = line.trimStart()
+        val fenceLine = if (MARKDOWN_FENCE.containsMatchIn(line)) line else trimmedLine
+        val fence = MARKDOWN_FENCE.find(fenceLine)
+        val lang = fence?.let { fenceLine.substring(it.range.last + 1).trim() }.orEmpty()
+        val nativeFence = isNativeFenceLanguage(lang)
+        if (fence != null && (fenceLine == line || nativeFence) &&
+            (fence.groupValues[1].first() == '~' || '`' !in lang)
+        ) {
             val marker = fence.groupValues[1]
-            val lang = line.substring(fence.range.last + 1).trim()
             val codeLines = mutableListOf<String>()
             i++
-            while (i < lines.size && !closesMarkdownFence(lines[i], marker)) {
+            while (i < lines.size && !closesMarkdownFence(lines[i], marker, nativeFence)) {
                 codeLines.add(lines[i])
                 i++
             }

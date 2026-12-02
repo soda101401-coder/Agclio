@@ -63,7 +63,14 @@ private class MarkdownProseAdapter(
 
     fun append(node: Node, depth: Int = 0) {
         when (node) {
-            is Heading -> result += MarkdownBlock.Header(node.level, inline(node))
+            is Heading -> {
+                val text = inline(node)
+                if (alertMarker.containsMatchIn(text)) {
+                    appendText(text, quoted = false)
+                } else {
+                    result += MarkdownBlock.Header(node.level, text)
+                }
+            }
             is Paragraph -> appendText(inline(node), quoted = false)
             is BlockQuote -> appendText(
                 source(node).lineSequence().joinToString("\n") { it.trimStart().removePrefix(">").trimStart() },

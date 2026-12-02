@@ -52,6 +52,17 @@ class MarkdownBlocksRegressionTest {
     }
 
     @Test
+    fun retainsIndentedNativeFencesAndStandaloneAlerts() {
+        assertEquals(
+            listOf(
+                MarkdownBlock.Mermaid("graph TD"),
+                MarkdownBlock.Alert(AlertType.NOTE, text = "Follow these steps")
+            ),
+            parseMarkdownBlocks("    ```mermaid\n    graph TD\n    ```\n\n[!NOTE] Follow these steps\n---")
+        )
+    }
+
+    @Test
     fun retainsNativeMathAndOnlyUsesReportedToolStatus() {
         val marker = "<execute_command>example</execute_command>"
         val tool = ToolCall(id = "test-tool", command = "example", status = "SUCCESS", exitCode = 0)
