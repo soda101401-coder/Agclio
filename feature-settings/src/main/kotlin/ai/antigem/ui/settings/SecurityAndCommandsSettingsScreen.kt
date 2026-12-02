@@ -157,12 +157,12 @@ internal fun CommandsSettingsScreen(
         cardBg = cardBg,
         cardBorder = cardBorder,
         onSetGlobalArtifactReviewMode = { securityManager.updateGlobalArtifactReviewMode(it) },
-        onSetGlobalSecurityPreset = { autoExec, fileAccess -> securityManager.updateGlobalSecurityPreset(autoExec, fileAccess) },
+        onSetGlobalSecurityPreset = { presetId -> securityManager.applySecurityPreset(null, presetId) },
         onSetGlobalCustomTerminalPolicy = { securityManager.updateGlobalCustomTerminalPolicy(it) },
         onSetGlobalCustomFileAccessPolicy = { securityManager.updateGlobalCustomFileAccessPolicy(it) },
         onSetGlobalTerminalSandbox = { securityManager.updateGlobalTerminalSandbox(it) },
         onSetProjectInheritGlobal = { securityManager.setProjectInheritGlobal(it) },
-        onSetProjectPreset = { proj, autoExec, fileAccess -> securityManager.updateProjectPreset(proj, autoExec, fileAccess) },
+        onSetProjectPreset = { proj, presetId -> securityManager.applySecurityPreset(proj, presetId) },
         onRefreshSecurityAndProjects = { securityManager.loadSecurityAndProjectSettings() },
         onSetCommandAutoExecutionPolicy = { securityManager.setCommandAutoExecutionPolicy(it) },
         onSetCommandSandboxEnabled = { securityManager.setCommandSandboxEnabled(it) },
@@ -337,12 +337,12 @@ private fun CommandsSubScreen(
     cardBg: Color,
     cardBorder: BorderStroke,
     onSetGlobalArtifactReviewMode: (String) -> Unit,
-    onSetGlobalSecurityPreset: (autoExec: String, fileAccess: String) -> Unit,
+    onSetGlobalSecurityPreset: (presetId: String) -> Unit,
     onSetGlobalCustomTerminalPolicy: (String) -> Unit,
     onSetGlobalCustomFileAccessPolicy: (String) -> Unit,
     onSetGlobalTerminalSandbox: (Boolean) -> Unit,
     onSetProjectInheritGlobal: (ai.antigem.data.remote.AgyHubClient.ProjectItem) -> Unit,
-    onSetProjectPreset: (ai.antigem.data.remote.AgyHubClient.ProjectItem, autoExec: String, fileAccess: String) -> Unit,
+    onSetProjectPreset: (ai.antigem.data.remote.AgyHubClient.ProjectItem, presetId: String) -> Unit,
     onRefreshSecurityAndProjects: () -> Unit,
     onSetCommandAutoExecutionPolicy: (String) -> Unit,
     onSetCommandSandboxEnabled: (Boolean) -> Unit,
@@ -572,15 +572,15 @@ private fun CommandsSubScreen(
                         when (presetKey) {
                             "DEFAULT" -> {
                                 customExpanded = false
-                                onSetGlobalSecurityPreset("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "AGENT_SETTING_POLICY_ASK")
+                                onSetGlobalSecurityPreset("manual")
                             }
                             "FULL_MACHINE" -> {
                                 customExpanded = false
-                                onSetGlobalSecurityPreset("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "AGENT_SETTING_POLICY_ALLOW")
+                                onSetGlobalSecurityPreset("wide")
                             }
                             "TURBO" -> {
                                 customExpanded = false
-                                onSetGlobalSecurityPreset("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", "AGENT_SETTING_POLICY_ALLOW")
+                                onSetGlobalSecurityPreset("auto")
                             }
                             "CUSTOM" -> {
                                 customExpanded = true
@@ -602,15 +602,15 @@ private fun CommandsSubScreen(
                                 when (presetKey) {
                                     "DEFAULT" -> {
                                         customExpanded = false
-                                        onSetGlobalSecurityPreset("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "AGENT_SETTING_POLICY_ASK")
+                                        onSetGlobalSecurityPreset("manual")
                                     }
                                     "FULL_MACHINE" -> {
                                         customExpanded = false
-                                        onSetGlobalSecurityPreset("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "AGENT_SETTING_POLICY_ALLOW")
+                                        onSetGlobalSecurityPreset("wide")
                                     }
                                     "TURBO" -> {
                                         customExpanded = false
-                                        onSetGlobalSecurityPreset("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", "AGENT_SETTING_POLICY_ALLOW")
+                                        onSetGlobalSecurityPreset("auto")
                                     }
                                     "CUSTOM" -> {
                                         customExpanded = true
@@ -1091,7 +1091,7 @@ private fun CommandsSubScreen(
                                     DsButton(
                                         text = stringResource(R.string.settings_dialog_default),
                                         onClick = {
-                                            onSetProjectPreset(project, "CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "AGENT_SETTING_POLICY_ASK")
+                                            onSetProjectPreset(project, "manual")
                                             projectExpanded = false
                                         },
                                         modifier = Modifier.weight(1f),
@@ -1101,7 +1101,7 @@ private fun CommandsSubScreen(
                                     DsButton(
                                         text = stringResource(R.string.settings_dialog_machine),
                                         onClick = {
-                                            onSetProjectPreset(project, "CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "AGENT_SETTING_POLICY_ALLOW")
+                                            onSetProjectPreset(project, "wide")
                                             projectExpanded = false
                                         },
                                         modifier = Modifier.weight(1f),
@@ -1111,7 +1111,7 @@ private fun CommandsSubScreen(
                                     DsButton(
                                         text = stringResource(R.string.settings_dialog_turbo),
                                         onClick = {
-                                            onSetProjectPreset(project, "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", "AGENT_SETTING_POLICY_ALLOW")
+                                            onSetProjectPreset(project, "auto")
                                             projectExpanded = false
                                         },
                                         modifier = Modifier.weight(1f),

@@ -301,17 +301,17 @@ object RustPermissionManager {
         )
     }
 
-    /** Resolve ACP launch permission flags/env and session restore mode synchronously on the active Rust host. */
-    fun acpLaunchPermissionsSync(
+    /** Resolve ACP launch permission flags/env and session restore mode in Rust. */
+    suspend fun acpLaunchPermissions(
+        context: Context,
         providerId: String,
         applyPermissionMode: Boolean,
         agyFullAccess: Boolean = false,
         openCodeMode: String? = null,
         codexMode: String? = null,
-    ): Result<AcpLaunchPermissionResult> = runCatching {
-        val host = LocalServerManager.activeRustHost()
-            ?: error("Rust 宿主服务未运行，无法解析 ACP 权限参数")
-        val body = JSONObject()
+    ): Result<AcpLaunchPermissionResult> = callParams(
+        context,
+        JSONObject()
             .put("agent", "acp-launch")
             .put("providerId", providerId)
             .put("applyPermissionMode", applyPermissionMode)
@@ -319,12 +319,22 @@ object RustPermissionManager {
             .apply {
                 openCodeMode?.let { put("opencodeMode", it) }
                 codexMode?.let { put("codexMode", it) }
-            }
-        val response = host.call("/api/local/permissions/params", body, timeoutSeconds = 3)
-        check(response.optBoolean("success", false)) {
-            response.optString("error").ifBlank { "ACP 权限参数解析失败" }
-        }
-        val data = response.optJSONObject("data") ?: error("Rust 未返回 ACP 权限参数")
+            },
+    ).map { data -> parseAcpLaunchResult(data) }
+
+    /** Blocking bridge for synchronous IO-thread ACP launch paths; ensures the Rust host is running. */
+    fun acpLaunchPermissionsBlocking(
+        context: Context,
+        providerId: String,
+        applyPermissionMode: Boolean,
+        agyFullAccess: Boolean = false,
+        openCodeMode: String? = null,
+        codexMode: String? = null,
+    ): Result<AcpLaunchPermissionResult> = kotlinx.coroutines.runBlocking {
+        acpLaunchPermissions(context, providerId, applyPermissionMode, agyFullAccess, openCodeMode, codexMode)
+    }
+
+    private fun parseAcpLaunchResult(data: JSONObject): AcpLaunchPermissionResult {
         val envObj = data.optJSONObject("extraEnv")
         val envMap = buildMap {
             if (envObj != null) {
@@ -335,7 +345,7 @@ object RustPermissionManager {
                 }
             }
         }
-        AcpLaunchPermissionResult(
+        return AcpLaunchPermissionResult(
             extraArgs = data.optJSONArray("extraArgs").toStringList(),
             extraEnv = envMap,
             restoreModeId = data.optNullableString("restoreModeId"),

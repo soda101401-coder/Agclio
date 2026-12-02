@@ -763,7 +763,12 @@ internal fun ChatComposerArea(
                     val permissionOptions: List<ComposerPermissionOption>
                     var permissionTitle: String? = null
                     var permissionSource: String? = null
+                    var permissionPreResolved = false
                     var additionalOptions: List<ComposerOptionGroup> = emptyList()
+                    val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsState()
+                    val rustHostGeneration = remember(rustHostStatus) {
+                        ai.antigem.data.local.LocalServerManager.rustHostConnection().generation
+                    }
 
                     when {
                         !modelControlsReady && !(isAgyAcp && activeControls?.connection == ai.antigem.data.agent.AgentConnection.READY) -> {
@@ -916,14 +921,25 @@ internal fun ChatComposerArea(
                                     claudeBackend.setEffort(level)
                                 }
                             } else emptyList()
-                            permissionSource = "claude"
-                            permissionOptions = ai.antigem.data.agent.claude.ClaudeChatBackend.PERMISSION_MODES
-                                .filter { (value, _) -> value != "auto" || (!custom && info?.supportsAutoMode == true) }
-                                .map { (value, _) ->
-                                    ComposerPermissionOption(value, ai.antigem.ui.claude.permissionModeLabel(context, value), value == mode) {
-                                        claudeBackend.setPermissionMode(value)
-                                    }
+                            var claudeCatalog by remember(currentConv?.id, custom, info?.supportsAutoMode, mode) {
+                                mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
+                            }
+                            LaunchedEffect(currentConv?.id, rustHostGeneration, custom, info?.supportsAutoMode, mode) {
+                                claudeCatalog = ai.antigem.data.local.RustPermissionManager.catalog(
+                                    source = "claude",
+                                    claudeContext = org.json.JSONObject()
+                                        .put("currentMode", mode)
+                                        .put("customProvider", custom)
+                                        .put("supportsAutoMode", info?.supportsAutoMode == true)
+                                )
+                            }
+                            permissionPreResolved = true
+                            permissionOptions = claudeCatalog?.shortcuts.orEmpty().mapNotNull { opt ->
+                                val label = quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
+                                ComposerPermissionOption(opt.id, label, opt.selected) {
+                                    claudeBackend.setPermissionMode(opt.id)
                                 }
+                            }
                             if (levels.isEmpty() && (!custom || customThinking > 0)) {
                                 additionalOptions = listOf(ComposerOptionGroup(
                                     title = stringResource(R.string.claude_chat_controls_thinking),
@@ -1016,7 +1032,7 @@ internal fun ChatComposerArea(
                             var codexCatalog by remember(currentConv?.id, currentConv?.workingDirectory) {
                                 mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
                             }
-                            LaunchedEffect(currentConv?.id, currentConv?.workingDirectory, codexState, mode, nativeNeedsReview) {
+                            LaunchedEffect(currentConv?.id, currentConv?.workingDirectory, rustHostGeneration, codexState, mode, nativeNeedsReview) {
                                 val policy = codexBackend.nativePolicy().getOrNull()
                                 if (policy == null) {
                                     codexCatalog = null
@@ -1055,14 +1071,15 @@ internal fun ChatComposerArea(
                                 }
                             }
                             val resolvedCodex = codexCatalog
-                            permissionSource = resolvedCodex?.source
-                            permissionOptions = resolvedCodex?.shortcuts.orEmpty().map { opt ->
+                            permissionPreResolved = true
+                            permissionOptions = resolvedCodex?.shortcuts.orEmpty().mapNotNull { opt ->
+                                val label = quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
                                 ComposerPermissionOption(
                                     id = opt.id,
-                                    label = opt.id,
+                                    label = label,
                                     selected = opt.selected,
                                     onSelect = {
-                                        if (resolvedCodex?.source == "codex-native") {
+                                        if (resolvedCodex.source == "codex-native") {
                                             policyScope.launch {
                                                 codexBackend.setNativePermissionProfile(opt.id).onFailure {
                                                     showToast(it.message ?: "权限切换失败", ChatToastType.ERROR)
@@ -1200,7 +1217,7 @@ internal fun ChatComposerArea(
                             var agyCatalog by remember(currentConv?.id, global, project, command, fileAccess, inherited) {
                                 mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
                             }
-                            LaunchedEffect(currentConv?.id, global, project, command, fileAccess, inherited) {
+                            LaunchedEffect(currentConv?.id, rustHostGeneration, global, project, command, fileAccess, inherited) {
                                 agyCatalog = if (global == null) null else {
                                     ai.antigem.data.local.RustPermissionManager.catalog(
                                         source = "agy-hub",
@@ -1215,15 +1232,16 @@ internal fun ChatComposerArea(
                                     )
                                 }
                             }
-                            permissionSource = "agy-hub"
+                            permissionPreResolved = true
                             val customPreset = agyCatalog?.customPreset == true
                             permissionTitle = if (project != null) {
                                 if (customPreset) "权限 · 自定义" else "权限"
                             } else {
                                 if (customPreset) "权限 · 全局自定义" else "权限 · 全局"
                             }
-                            permissionOptions = agyCatalog?.shortcuts.orEmpty().map { opt ->
-                                ComposerPermissionOption(opt.id, opt.id, opt.selected) {
+                            permissionOptions = agyCatalog?.shortcuts.orEmpty().mapNotNull { opt ->
+                                val label = quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
+                                ComposerPermissionOption(opt.id, label, opt.selected) {
                                     manager.applySecurityPreset(project, opt.id)
                                 }
                             }
@@ -1291,11 +1309,15 @@ internal fun ChatComposerArea(
                         })
                     }
 
-                    val shortcutOptions = rememberRustPermissionShortcuts(
-                        source = permissionSource,
-                        conversationId = currentConv?.id,
-                        nativeOptions = permissionOptions,
-                    )
+                    val shortcutOptions = if (permissionPreResolved) {
+                        permissionOptions
+                    } else {
+                        rememberRustPermissionShortcuts(
+                            source = permissionSource,
+                            conversationId = currentConv?.id,
+                            nativeOptions = permissionOptions,
+                        )
+                    }
                     ComposerModelCardPopover(
                         currentModel = currentModel,
                         composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },

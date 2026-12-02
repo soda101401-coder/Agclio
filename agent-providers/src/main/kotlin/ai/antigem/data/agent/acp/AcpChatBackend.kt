@@ -474,12 +474,17 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             first.substringAfterLast('/') == if (provider.id == "codex") "codex-acp" else "agy") {
             listOf(first.substringAfterLast('/')) + configured.drop(1)
         } else configured
-        val rustPerms = RustPermissionManager.acpLaunchPermissionsSync(
-            providerId = provider.id,
-            applyPermissionMode = applyPermissionMode,
-            agyFullAccess = if (provider.id == "agy") AcpPreferences.get(app).agyFullAccess else false,
-            openCodeMode = if (provider.id == "opencode") OpenCodePreferences(app).permissionMode.value else null
-        ).getOrNull()
+        val rustPerms = if (applyPermissionMode) {
+            RustPermissionManager.acpLaunchPermissionsBlocking(
+                context = app,
+                providerId = provider.id,
+                applyPermissionMode = true,
+                agyFullAccess = if (provider.id == "agy") AcpPreferences.get(app).agyFullAccess else false,
+                openCodeMode = if (provider.id == "opencode") OpenCodePreferences(app).permissionMode.value else null
+            ).getOrElse { err ->
+                throw java.io.IOException("无法通过 Rust 解析 ACP 权限参数：${err.message}", err)
+            }
+        } else null
         val command = when {
             provider.id == "opencode" -> (managed ?: find("opencode") ?: find("$home/.opencode/bin/opencode"))?.let { listOf(it, "acp") } ?: provider.command
             !rustPerms?.extraArgs.isNullOrEmpty() -> commandForRuntime + rustPerms!!.extraArgs
@@ -2102,7 +2107,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     private suspend fun restoreMode(client: AcpClient, record: Transcript, sessionId: String, setup: JsonObject): JsonObject {
-        val preferred = record.selectedMode ?: RustPermissionManager.acpLaunchPermissionsSync(
+        val preferred = record.selectedMode ?: RustPermissionManager.acpLaunchPermissions(
+            context = app,
             providerId = record.provider.id,
             applyPermissionMode = true,
             codexMode = if (record.provider.id == "codex") CodexPreferences(app).permissionMode.value else null
