@@ -670,7 +670,17 @@ internal fun ChatTimeline(
                     }
 
                     val customCommands = ai.antigem.data.remote.CustomSlashCommands.commands.toList()
-                    val slashAgent = currentConv?.agent
+                    val slashAgent = when {
+                        currentConv?.paseo == true -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
+                        currentConv?.acpProvider != null -> when (currentConv?.acpProvider?.lowercase()) {
+                            "agy" -> ai.antigem.domain.model.AgentKind.AGY
+                            "codex" -> ai.antigem.domain.model.AgentKind.CODEX
+                            "claude" -> ai.antigem.domain.model.AgentKind.CLAUDE
+                            "opencode" -> ai.antigem.domain.model.AgentKind.OPENCODE
+                            else -> null
+                        }
+                        else -> currentConv?.agent
+                    }
                     val slashLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales.toLanguageTags()
                     val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale) {
                         if (!isSlashActive) emptyList()
