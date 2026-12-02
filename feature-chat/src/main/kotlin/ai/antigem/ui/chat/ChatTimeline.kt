@@ -276,13 +276,18 @@ internal fun ChatTimeline(
         buildSet {
             feedItems.forEachIndexed { index, item ->
                 if (item is ChatFeedItem.CompletedTools && item.expanded) {
-                    feedItems.drop(index + 1).take(item.count).forEach { add(it.key) }
+                    for (childIndex in index + 1 until minOf(feedItems.size, index + 1 + item.count)) {
+                        add(feedItems[childIndex].key)
+                    }
                 }
             }
         }
     }
     // Do not add another running row when the active execution group's star is already visible.
-    val hasActiveExecutionGroup = feedItems.any { it is ChatFeedItem.CompletedTools && it.isRunning }
+    val hasActiveExecutionGroup = remember(feedItems) {
+        feedItems.asReversed().asSequence().takeWhile { it !is ChatFeedItem.User }
+            .any { it is ChatFeedItem.CompletedTools && it.isRunning }
+    }
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
     val scrollDirection = state.scrollDirection
 

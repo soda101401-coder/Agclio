@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -36,6 +37,8 @@ internal fun AgentWorkingGlyph(modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer(cacheSize = 16)
     val style = remember(color) { TextStyle(color = color, fontSize = 14.sp, fontFamily = FontFamily.Monospace) }
     val layouts = remember(measurer, style) { GLYPHS.map { measurer.measure(it, style) } }
+    val density = LocalDensity.current
+    val glyphSize = with(density) { layouts.maxOf { maxOf(it.size.width, it.size.height) }.toDp() }.coerceAtLeast(16.dp)
     val step = remember { mutableIntStateOf(0) }
     LaunchedEffect(reducedMotion) {
         if (!reducedMotion) {
@@ -45,7 +48,7 @@ internal fun AgentWorkingGlyph(modifier: Modifier = Modifier) {
             }
         }
     }
-    Canvas(modifier.size(16.dp).graphicsLayer()) {
+    Canvas(modifier.size(glyphSize).graphicsLayer()) {
         val glyph = layouts[if (reducedMotion) GLYPHS.indexOf("✻") else step.intValue]
         drawText(glyph, topLeft = Offset((size.width - glyph.size.width) / 2f, (size.height - glyph.size.height) / 2f))
     }

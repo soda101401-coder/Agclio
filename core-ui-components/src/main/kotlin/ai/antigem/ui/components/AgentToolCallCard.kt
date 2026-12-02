@@ -148,7 +148,8 @@ fun AgentToolCallCard(
         isRunning && isGenImg -> "正在生成图片…"
         isRunning && isMcp -> "正在执行 MCP 工具…"
         isRunning && isSystemNotice -> "系统事件…"
-        isRunning -> "执行命令"
+        isRunning && isBash -> "执行命令"
+        isRunning -> "执行工具"
 
         isSuccess && isSystemNotice -> "通知"
         isSuccess && isSearch -> "网页搜索"
@@ -160,7 +161,8 @@ fun AgentToolCallCard(
         isSuccess && (isFind || isGrep) -> "已搜索代码"
         isSuccess && isGenImg -> "已生成图片"
         isSuccess && isMcp -> "MCP 工具"
-        isSuccess -> "已执行命令"
+        isSuccess && isBash -> "已执行命令"
+        isSuccess -> "已执行工具"
 
         isTerminated -> "已停止："
         isRejected -> "已拒绝："
