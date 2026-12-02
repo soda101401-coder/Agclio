@@ -815,15 +815,17 @@ object LinuxEnvironmentManager {
         val lease = if (availability.rootfsInstalled) LinuxEnvironmentLease.use(context, distro) else null
         return try {
             LinuxPreparationGate.withLock(context, distro) {
-            val nativeTools = NativeToolPackages.verifiedGuestTools(root, distro)
-            val mappedRequirements = requirements.copy(sharedTools = requirements.sharedTools - nativeTools.keys)
+            val mappedRequirements = if (requirements.sharedTools.isEmpty()) requirements else
+                requirements.copy(sharedTools = requirements.sharedTools - NativeToolPackages.verifiedGuestTools(root, distro).keys)
             LinuxExecutorSelector.select(availability, preference, mappedRequirements) { executor ->
             var hostReady: Boolean? = null
             try {
                 if (LinuxSystemBindings.hardlinkMetadata(root) != LinuxSystemBindings.HardlinkMetadata.CLEAR)
                     return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.HARDLINK_METADATA)
-                SharedTools.missingRequirements(context, distro, LinuxExecutorSelector.policy(executor), requirements)?.let {
-                    return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.COMPONENT_MAPPING, detail = it)
+                if (requirements.sharedTools.isNotEmpty() || requirements.sharedSdk) {
+                    SharedTools.missingRequirements(context, distro, LinuxExecutorSelector.policy(executor), requirements)?.let {
+                        return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.COMPONENT_MAPPING, detail = it)
+                    }
                 }
                 val binaries = executorFiles(context, executor)
                 for (artifact in binaries) {
@@ -1070,7 +1072,7 @@ object LinuxEnvironmentManager {
                     prootPlan(context, root, probe, "", projects, identity.getValue("HOME"), identity + flags, compatibility, distro.libc)
                 }
             }.orEmpty()
-            return@withLock prootPlan(context, root, command, workspace, projects, guestCwd,
+            return@withLock prootPlan(context, root, request.argv, workspace, projects, guestCwd,
                 finalIdentity + nodeEnvironment + request.environment, compatibility, distro.libc)
         }
         val crest = distro.crestExecutable(context)
