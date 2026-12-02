@@ -21,6 +21,13 @@ on:
       - 'gradle/libs.versions.toml'
       - 'scripts/build-rust-android.sh'
       - 'scripts/build_all_apks.sh'
+      - 'core-runtime/src/**'
+      - 'core-terminal-view/src/**'
+      - 'core-bridge/src/**'
+      - 'core-prefs/src/**'
+      - 'agent-providers/src/**'
+      - 'agent-paseo/src/**'
+      - 'native/**'
       - 'core-ui-components/src/**'
       - 'feature-chat/src/**'
       - 'feature-settings/src/**'
@@ -71,9 +78,14 @@ jobs:
       - name: Compile runtime consumers and test runtime
         if: ${{ inputs.runtime_only }}
         run: >-
-          ./gradlew :core-terminal-view:compileDebugKotlin :feature-settings:compileDebugKotlin :core-runtime:testDebugUnitTest
+          ./gradlew :core-terminal-view:compileDebugKotlin :feature-settings:compileDebugKotlin :core-runtime:testDebugUnitTest :agent-paseo:testDebugUnitTest
           --parallel --max-workers=4 --console=plain
 
+      - name: Run runtime and Paseo regression tests
+        if: steps.compile.outcome == 'success'
+        run: >-
+          ./gradlew :core-runtime:testDebugUnitTest :agent-paseo:testDebugUnitTest
+          --parallel --max-workers=4 --console=plain
       - name: Run Markdown regression tests
         if: ${{ !cancelled() && !inputs.chat_previews && !inputs.runtime_only }}
         run: >-
