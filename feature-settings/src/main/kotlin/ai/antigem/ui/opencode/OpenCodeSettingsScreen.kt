@@ -301,6 +301,7 @@ fun OpenCodeSettingsScreen(
         }
 
         if (page == OpenCodeSettingsPage.SERVER) {
+            OpenCodeDefaultShellPanel(backend.client)
             OpenCodeNativePtyPanel(backend.client)
         }
 
@@ -706,4 +707,116 @@ private fun CapabilityChip(label: String, icon: ImageVector, on: Boolean, onTogg
         onClick = { onToggle(!on) },
         leadingIcon = icon
     )
+}
+
+
+/** OpenCode owns shell selection. Read and mutate only the current authenticated server. */
+private data class OpenCodeShellChoice(val path: String, val name: String, val acceptable: Boolean)
+private data class OpenCodeShellSettings(val selected: String?, val options: List<OpenCodeShellChoice>)
+
+private suspend fun readOpenCodeShellSettings(
+    client: ai.antigem.data.agent.opencode.OpenCodeBridgeClient,
+    location: ai.antigem.data.agent.opencode.OpenCodeBridgeClient.McpLocation
+): OpenCodeShellSettings {
+    fun rows(response: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonArray {
+        val payload = (response as? kotlinx.serialization.json.JsonObject)?.get("data") ?: response
+        return payload as? kotlinx.serialization.json.JsonArray ?: error("OpenCode 未返回有效的 Shell 配置。")
+    }
+    val options = rows(client.get("/config/shell", location).getOrThrow()).map { row ->
+        val option = row as? kotlinx.serialization.json.JsonObject ?: error("无效的 Shell 条目。")
+        val path = (option["path"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+            ?.takeIf { it.isNotBlank() } ?: error("Shell 路径缺失。")
+        val name = (option["name"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content ?: path
+        val acceptable = (option["acceptable"] as? kotlinx.serialization.json.JsonPrimitive)
+            ?.takeUnless { it.isString }?.content == "true"
+        OpenCodeShellChoice(path, name, acceptable)
+    }.distinctBy { it.path }
+    val layers = rows(client.get("/config", location).getOrThrow())
+    // OpenCode 2 returns config layers from lowest to highest priority.
+    val selected = layers.mapNotNull { row ->
+        val info = (row as? kotlinx.serialization.json.JsonObject)?.get("info") as? kotlinx.serialization.json.JsonObject
+        (info?.get("shell") as? kotlinx.serialization.json.JsonPrimitive)
+            ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+    }.lastOrNull()
+    return OpenCodeShellSettings(selected, options)
+}
+
+@Composable
+private fun OpenCodeDefaultShellPanel(client: ai.antigem.data.agent.opencode.OpenCodeBridgeClient) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val scope = rememberCoroutineScope()
+    var location by remember(client, runtime.id) {
+        mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeBridgeClient.McpLocation?>(null)
+    }
+    var settings by remember(client, runtime.id) { mutableStateOf<OpenCodeShellSettings?>(null) }
+    var busy by remember(client, runtime.id) { mutableStateOf(false) }
+    var failure by remember(client, runtime.id) { mutableStateOf<String?>(null) }
+
+    fun runSelection(value: String?, change: Boolean) {
+        if (busy) return
+        val previous = location
+        val previousSettings = settings
+        busy = true
+        failure = null
+        scope.launch {
+            try {
+                val target = client.mcpLocation(null)
+                if (target.isNative && !target.isNativeConnected) error("请先启动当前环境的 OpenCode 服务。")
+                if (change) {
+                    check(previous == target && previousSettings != null) { "OpenCode 连接已变化，请刷新后重试。" }
+                    check(value == null || previousSettings.options.any { it.path == value && it.acceptable }) {
+                        "当前 Shell 不可用，请刷新后重试。"
+                    }
+                    client.api("PATCH", "/experimental/config", buildJsonObject {
+                        put("shell", value?.let { kotlinx.serialization.json.JsonPrimitive(it) }
+                            ?: kotlinx.serialization.json.JsonNull)
+                    }, target).getOrThrow()
+                }
+                val confirmed = readOpenCodeShellSettings(client, target)
+                check(client.mcpLocation(null) == target) { "OpenCode 连接已变化，请刷新。" }
+                location = target
+                settings = confirmed
+                if (change && confirmed.selected != value) {
+                    failure = "Shell 配置已提交，但生效值与选择不同，请检查 OpenCode 配置优先级。"
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                location = null
+                settings = null
+                failure = if (change) "无法确认 Shell 修改结果，请刷新：${error.message.orEmpty()}"
+                    else error.message ?: "当前 OpenCode 版本未提供可读取的 Shell 设置。"
+            } finally { busy = false }
+        }
+    }
+
+    SettingsContentCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("默认 Shell", style = AntiGemDesign.typography.rowTitle)
+                Text("OpenCode 命令使用的 Shell · 由当前服务管理", style = AntiGemDesign.typography.rowSubtitle)
+            }
+            DsIconButton(icon = DsRoundedIcons.Refresh, label = "读取 Shell",
+                enabled = !busy, loading = busy, onClick = { runSelection(null, false) })
+        }
+        failure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+        settings?.let { current ->
+            Text("当前：${current.selected ?: "自动"}", style = AntiGemDesign.typography.rowSubtitle)
+            DsButton(text = "自动选择", kind = DsButtonKind.OUTLINE,
+                modifier = Modifier.fillMaxWidth(), enabled = !busy && current.selected != null,
+                onClick = { runSelection(null, true) })
+            current.options.forEach { option ->
+                DsButton(text = "${option.name} · ${option.path}",
+                    kind = DsButtonKind.OUTLINE, modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy && option.acceptable && current.selected != option.path,
+                    onClick = { runSelection(option.path, true) })
+            }
+        }
+        if (settings == null && failure == null && !busy) {
+            Text("读取当前服务实际支持的 Shell，不改变 Agclio 终端或其他 Agent 的配置。",
+                style = AntiGemDesign.typography.rowSubtitle)
+        }
+    }
 }
