@@ -234,7 +234,7 @@ class ClaudeChatBackend(
     /** Loads the session list and model info and keeps the list fresh (Claude Code is enabled). */
     fun start() {
         if (loopJob?.isActive == true) return
-        prefs.cachedInfo()?.let { applyInfo(it) }
+        prefs.cachedInfo()?.let { applyInfo(it.copy(commands = emptyList())) }
         loopJob = backendScope.launch {
             refreshInfo(force = false)
             refreshProviders()
@@ -1043,6 +1043,7 @@ class ClaudeChatBackend(
 
     fun refreshInfo(force: Boolean = true) {
         val scope = currentInfoScope()
+        if (scope != infoScope) _slashCommands.value = emptyList()
         val request = infoRequests.incrementAndGet()
         backendScope.launch {
             _isRefreshingModels.value = true
@@ -1062,12 +1063,17 @@ class ClaudeChatBackend(
                             if (!processLive && !modeTouched) _permissionMode.value = mode
                         }
                     } else {
+                        _slashCommands.value = emptyList()
+                        infoScope = null
                         _modelsError.value = resp.error ?: "Claude Code 没有返回模型列表"
                     }
                 }
                 .onFailure {
-                    if (request == infoRequests.get() && currentInfoScope() == scope)
+                    if (request == infoRequests.get() && currentInfoScope() == scope) {
+                        _slashCommands.value = emptyList()
+                        infoScope = null
                         _modelsError.value = it.message ?: "无法连接本地服务"
+                    }
                 }
             if (request == infoRequests.get()) _isRefreshingModels.value = false
         }
@@ -1234,8 +1240,9 @@ class ClaudeChatBackend(
     fun appCommand(text: String): ClaudeAppCommand? {
         val trimmed = text.trim()
         if (!trimmed.startsWith("/")) return null
-        val name = trimmed.removePrefix("/").substringBefore(' ').lowercase()
-        val arg = trimmed.substringAfter(' ', "").trim()
+        val command = Regex("""^/([A-Za-z0-9_.:-]+)(?:\s+([\s\S]*))?$""").matchEntire(trimmed) ?: return null
+        val name = command.groupValues[1].lowercase()
+        val arg = command.groupValues[2].trim()
         return when (name) {
             "usage", "cost" -> ClaudeAppCommand.Usage
             "context" -> ClaudeAppCommand.Context
@@ -1244,22 +1251,31 @@ class ClaudeChatBackend(
             "clear", "new" -> ClaudeAppCommand.NewChat
             "model" -> if (arg.isBlank()) ClaudeAppCommand.ModelPicker else {
                 selectModel(arg)
-                ClaudeAppCommand.Done("模型已设为 $arg")
+                ClaudeAppCommand.Done("已请求切换模型：$arg，以 CLI 确认为准")
             }
             "effort" -> when {
                 arg.isBlank() -> ClaudeAppCommand.ModelPicker
                 arg.equals("auto", true) || arg.equals("default", true) -> {
                     setEffort(null)
-                    ClaudeAppCommand.Done("推理强度已设为模型默认")
+                    ClaudeAppCommand.Done("已请求恢复模型默认推理强度")
                 }
-                else -> {
+                arg.equals("status", true) -> ClaudeAppCommand.Done(
+                    "当前推理强度："+(_appliedEffort.value ?: _effort.value ?: "模型默认")
+                )
+                arg.lowercase() in setOf("low", "medium", "high", "xhigh", "max") -> {
                     setEffort(arg.lowercase())
-                    ClaudeAppCommand.Done("推理强度已设为 ${effortName(arg)}")
+                    ClaudeAppCommand.Done("已请求设置推理强度：${effortName(arg)}")
                 }
+                else -> null // e.g. /effort ultracode: the native CLI owns the subcommand
+
             }
+            "plan" -> if (arg.isBlank()) {
+                setPermissionMode("plan")
+                ClaudeAppCommand.Done("已请求进入计划模式")
+            } else null
             "rename" -> if (arg.isBlank()) null else {
                 store.currentConversation.value?.id?.let { renameConversation(it, arg) }
-                ClaudeAppCommand.Done("聊天已重命名")
+                ClaudeAppCommand.Done("已请求重命名聊天")
             }
             else -> null
         }
