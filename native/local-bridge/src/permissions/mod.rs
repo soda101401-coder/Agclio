@@ -71,6 +71,10 @@ pub(crate) enum ParamsRequest {
         effort: Option<String>,
         #[serde(default, rename = "planMode")]
         plan_mode: bool,
+        #[serde(default, rename = "serviceTierForTurn")]
+        service_tier_for_turn: Option<String>,
+        #[serde(default, rename = "availableServiceTiers")]
+        available_service_tiers: Vec<String>,
     },
     CodexEffective {
         #[serde(rename = "threadId")]
@@ -215,7 +219,17 @@ pub(crate) fn resolve_params(request: &ParamsRequest) -> Result<Value, String> {
             model,
             effort,
             plan_mode,
-        } => codex::build_params(mode, *for_turn, model.as_deref(), effort.as_deref(), *plan_mode),
+            service_tier_for_turn,
+            available_service_tiers,
+        } => codex::build_params(
+            mode,
+            *for_turn,
+            model.as_deref(),
+            effort.as_deref(),
+            *plan_mode,
+            service_tier_for_turn.as_deref(),
+            available_service_tiers,
+        ),
         ParamsRequest::CodexEffective {
             thread_id,
             raw,
@@ -304,24 +318,35 @@ mod tests {
 
     #[test]
     fn codex_params_and_effective_parsing_match_protocol() {
-        let native_turn = codex::build_params("native::workspace", true, Some("o3"), Some("high"), true).unwrap();
+        let native_turn = codex::build_params(
+            "native::workspace",
+            true,
+            Some("o3"),
+            Some("high"),
+            true,
+            Some("fast"),
+            &ids(&["fast", "flex"]),
+        )
+        .unwrap();
         assert_eq!(native_turn["params"]["permissions"], ":workspace");
         assert_eq!(native_turn["params"]["approvalPolicy"], "on-request");
         assert!(native_turn["params"].get("sandboxPolicy").is_none());
         assert_eq!(native_turn["collaborationMode"]["mode"], "plan");
         assert_eq!(native_turn["collaborationMode"]["settings"]["model"], "o3");
         assert_eq!(native_turn["collaborationMode"]["settings"]["reasoning_effort"], "high");
+        assert_eq!(native_turn["serviceTierForTurn"], "fast");
 
-        let legacy_thread = codex::build_params("read-only", false, None, None, false).unwrap();
+        let legacy_thread = codex::build_params("read-only", false, None, None, false, None, &[]).unwrap();
         assert_eq!(legacy_thread["params"]["approvalPolicy"], "on-request");
         assert_eq!(legacy_thread["params"]["sandbox"], "read-only");
         assert!(legacy_thread["collaborationMode"].is_null());
 
-        let legacy_turn = codex::build_params("full", true, None, None, false).unwrap();
+        let legacy_turn = codex::build_params("full", true, None, None, false, Some("unknown"), &ids(&["fast"])).unwrap();
         assert_eq!(legacy_turn["params"]["approvalPolicy"], "never");
         assert_eq!(legacy_turn["params"]["sandboxPolicy"]["type"], "dangerFullAccess");
+        assert!(legacy_turn["serviceTierForTurn"].is_null());
 
-        assert!(codex::build_params("bogus", false, None, None, false).is_err());
+        assert!(codex::build_params("bogus", false, None, None, false, None, &[]).is_err());
 
         let raw = json!({
             "activePermissionProfile": { "id": ":workspace", "extends": null },

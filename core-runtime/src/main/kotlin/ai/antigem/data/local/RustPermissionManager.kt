@@ -102,9 +102,23 @@ object RustPermissionManager {
     data class CodexTurnControlsResult(
         val params: JSONObject,
         val collaborationMode: JSONObject?,
+        val serviceTierForTurn: String?,
     )
 
-    /** Build Codex `thread/start` (`forTurn = false`) or `turn/start` (`forTurn = true`) permission & collaborationMode JSON params. */
+    data class ClaudeEffortControlResult(
+        val effort: String?,
+        val spawnEffort: String,
+    )
+
+    data class ClaudeThinkingControlResult(
+        val enabled: Boolean,
+        val sendLive: Boolean,
+        val maxThinkingTokens: Int,
+        val thinkingDisplay: String?,
+        val spawnThinking: String,
+    )
+
+    /** Build Codex `thread/start` (`forTurn = false`) or `turn/start` (`forTurn = true`) permission, collaborationMode & serviceTier JSON params. */
     suspend fun codexPermissionParams(
         context: Context,
         mode: String,
@@ -112,6 +126,8 @@ object RustPermissionManager {
         model: String? = null,
         effort: String? = null,
         planMode: Boolean = false,
+        serviceTierForTurn: String? = null,
+        availableServiceTiers: List<String> = emptyList(),
     ): Result<CodexTurnControlsResult> =
         callParams(
             context,
@@ -123,12 +139,72 @@ object RustPermissionManager {
                 .apply {
                     model?.takeIf { it.isNotBlank() }?.let { put("model", it) }
                     effort?.takeIf { it.isNotBlank() }?.let { put("effort", it) }
+                    serviceTierForTurn?.takeIf { it.isNotBlank() }?.let { put("serviceTierForTurn", it) }
+                    if (availableServiceTiers.isNotEmpty()) put("availableServiceTiers", JSONArray(availableServiceTiers))
                 },
         ).mapCatching { data ->
             val params = data.optJSONObject("params") ?: error("Rust 未返回 Codex 权限参数")
             CodexTurnControlsResult(
                 params = params,
                 collaborationMode = data.optJSONObject("collaborationMode"),
+                serviceTierForTurn = data.optNullableString("serviceTierForTurn"),
+            )
+        }
+
+    /** Validate Claude permission mode against negotiated capability flags in Rust. */
+    suspend fun claudePermissionParams(
+        context: Context,
+        mode: String,
+        customProvider: Boolean,
+        supportsAutoMode: Boolean,
+    ): Result<String> = callParams(
+        context,
+        JSONObject()
+            .put("agent", "claude")
+            .put("mode", mode)
+            .put("customProvider", customProvider)
+            .put("supportsAutoMode", supportsAutoMode),
+    ).map { data ->
+        data.optString("mode", mode)
+    }
+
+    /** Validate & resolve Claude effort control payload in Rust. */
+    suspend fun claudeEffortControl(context: Context, level: String?): Result<ClaudeEffortControlResult> =
+        callEndpoint(
+            context,
+            "/api/local/cli/controls/claude",
+            JSONObject()
+                .put("kind", "effort")
+                .apply { if (level != null) put("level", level) },
+        ).map { data ->
+            ClaudeEffortControlResult(
+                effort = data.optNullableString("effort"),
+                spawnEffort = data.optString("spawnEffort", "default"),
+            )
+        }
+
+    /** Resolve Claude thinking budget and live/spawn control payload in Rust. */
+    suspend fun claudeThinkingControl(
+        context: Context,
+        enabled: Boolean,
+        customProvider: Boolean,
+        customThinkingBudget: Int,
+    ): Result<ClaudeThinkingControlResult> =
+        callEndpoint(
+            context,
+            "/api/local/cli/controls/claude",
+            JSONObject()
+                .put("kind", "thinking")
+                .put("enabled", enabled)
+                .put("customProvider", customProvider)
+                .put("customThinkingBudget", customThinkingBudget.coerceAtLeast(0)),
+        ).map { data ->
+            ClaudeThinkingControlResult(
+                enabled = data.optBoolean("enabled", enabled),
+                sendLive = data.optBoolean("sendLive", true),
+                maxThinkingTokens = data.optInt("maxThinkingTokens", 0),
+                thinkingDisplay = data.optNullableString("thinkingDisplay"),
+                spawnThinking = data.optString("spawnThinking", if (enabled) "on" else "off"),
             )
         }
 
@@ -284,15 +360,18 @@ object RustPermissionManager {
     }
 
     private suspend fun callParams(context: Context, body: JSONObject): Result<JSONObject> =
+        callEndpoint(context, "/api/local/permissions/params", body)
+
+    private suspend fun callEndpoint(context: Context, path: String, body: JSONObject): Result<JSONObject> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val host = LocalServerManager.activeRustHost()
                     ?: LocalServerManager.ensureRustHost(context)
-                val response = host.call("/api/local/permissions/params", body, timeoutSeconds = 5)
+                val response = host.call(path, body, timeoutSeconds = 5)
                 check(response.optBoolean("success", false)) {
-                    response.optString("error").ifBlank { "Rust 权限参数解析失败" }
+                    response.optString("error").ifBlank { "Rust CLI 参数解析失败" }
                 }
-                response.optJSONObject("data") ?: error("Rust 未返回权限参数数据")
+                response.optJSONObject("data") ?: error("Rust 未返回 CLI 参数数据")
             }
         }
 

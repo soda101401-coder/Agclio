@@ -108,8 +108,21 @@ pub(crate) fn build_collaboration_mode(
     })
 }
 
+/// Validate optional per-turn service tier override against server-advertised tiers for the model.
+pub(crate) fn resolve_service_tier(
+    requested: Option<&str>,
+    available: &[String],
+) -> Option<String> {
+    let tier = requested.map(str::trim).filter(|value| !value.is_empty())?;
+    if tier == "default" || available.iter().any(|candidate| candidate == tier) {
+        Some(tier.to_owned())
+    } else {
+        None
+    }
+}
+
 /// Build the exact Codex `thread/start` (`for_turn = false`) or `turn/start` (`for_turn = true`)
-/// permission parameters (plus `collaborationMode` when `for_turn = true`).
+/// permission parameters (plus `collaborationMode` and validated `serviceTierForTurn` when `for_turn = true`).
 /// Named profiles and legacy sandbox overrides are mutually exclusive in the official protocol.
 pub(crate) fn build_params(
     mode: &str,
@@ -117,6 +130,8 @@ pub(crate) fn build_params(
     model: Option<&str>,
     effort: Option<&str>,
     plan_mode: bool,
+    service_tier: Option<&str>,
+    available_service_tiers: &[String],
 ) -> Result<Value, String> {
     if !is_valid_mode(mode) {
         return Err(format!("Unknown Codex permission mode: {mode}"));
@@ -126,6 +141,11 @@ pub(crate) fn build_params(
     } else {
         Value::Null
     };
+    let resolved_tier = if for_turn {
+        resolve_service_tier(service_tier, available_service_tiers)
+    } else {
+        None
+    };
     if let Some(profile) = native_profile_id(mode) {
         return Ok(json!({
             "params": {
@@ -134,6 +154,7 @@ pub(crate) fn build_params(
                 "approvalPolicy": "on-request"
             },
             "collaborationMode": collaboration_mode,
+            "serviceTierForTurn": resolved_tier,
             "profileId": profile,
             "approvalPolicy": "on-request",
             "sandboxMode": Value::Null,
@@ -152,6 +173,7 @@ pub(crate) fn build_params(
     Ok(json!({
         "params": params,
         "collaborationMode": collaboration_mode,
+        "serviceTierForTurn": resolved_tier,
         "profileId": Value::Null,
         "approvalPolicy": approval,
         "sandboxMode": sandbox,

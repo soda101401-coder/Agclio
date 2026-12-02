@@ -5,6 +5,7 @@ import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.mergeAgentConversations
+import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
@@ -721,51 +722,79 @@ class ClaudeChatBackend(
 
     /** level: low | medium | high | xhigh | max, or null for the model default. */
     fun setEffort(level: String?) {
-        val previous = _effort.value
-        controlsTouched = true
-        _effort.value = level
-        applyControl(
-            live = ClaudeControlRequestBody(
-                subtype = "apply_flag_settings",
-                settings = buildJsonObject { put("effortLevel", level?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull) }
-            ),
-            spawn = BridgeConfigFrame(effort = level ?: "default"),
-            what = "推理强度",
-            revert = { _effort.value = previous }
-        )
+        backendScope.launch(worker) {
+            val resolved = RustPermissionManager.claudeEffortControl(application, level).getOrElse { err ->
+                _controlMessages.tryEmit(err.message ?: "无效的推理强度")
+                return@launch
+            }
+            val previous = _effort.value
+            controlsTouched = true
+            _effort.value = resolved.effort
+            applyControl(
+                live = ClaudeControlRequestBody(
+                    subtype = "apply_flag_settings",
+                    settings = buildJsonObject {
+                        put("effortLevel", resolved.effort?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+                    }
+                ),
+                spawn = BridgeConfigFrame(effort = resolved.spawnEffort),
+                what = "推理强度",
+                revert = { _effort.value = previous }
+            )
+        }
     }
 
     fun setThinking(enabled: Boolean) {
-        val previous = _thinkingEnabled.value
-        controlsTouched = true
-        _thinkingEnabled.value = enabled
-        // a custom provider gets a thinking budget only when its page sets one (many providers reject the parameter)
-        val budget = providerOf(_selectedModelId.value).let { id ->
-            if (id.isEmpty()) 31999 else _providers.value.find { it.id == id }?.limitsOf(rawModel(_selectedModelId.value))?.thinkingBudget ?: 0
+        backendScope.launch(worker) {
+            val providerId = providerOf(_selectedModelId.value)
+            val customProvider = providerId.isNotEmpty()
+            val customBudget = if (customProvider) {
+                _providers.value.find { it.id == providerId }?.limitsOf(rawModel(_selectedModelId.value))?.thinkingBudget ?: 0
+            } else 0
+            val resolved = RustPermissionManager.claudeThinkingControl(
+                application, enabled, customProvider, customBudget
+            ).getOrElse { err ->
+                _controlMessages.tryEmit(err.message ?: "无法设置思考模式")
+                return@launch
+            }
+            val previous = _thinkingEnabled.value
+            controlsTouched = true
+            _thinkingEnabled.value = resolved.enabled
+            applyControl(
+                live = if (!resolved.sendLive) null else ClaudeControlRequestBody(
+                    subtype = "set_max_thinking_tokens",
+                    max_thinking_tokens = resolved.maxThinkingTokens,
+                    thinking_display = resolved.thinkingDisplay
+                ),
+                spawn = BridgeConfigFrame(thinking = resolved.spawnThinking),
+                what = "思考",
+                revert = { _thinkingEnabled.value = previous }
+            )
         }
-        applyControl(
-            live = if (enabled && budget == 0) null else ClaudeControlRequestBody(
-                subtype = "set_max_thinking_tokens",
-                max_thinking_tokens = if (enabled) budget else 0,
-                thinking_display = if (enabled) "summarized" else null
-            ),
-            spawn = BridgeConfigFrame(thinking = if (enabled) "on" else "off"),
-            what = "思考",
-            revert = { _thinkingEnabled.value = previous }
-        )
     }
 
     /** default (Manual) | acceptEdits | plan | auto | dontAsk */
     fun setPermissionMode(mode: String) {
-        val previous = _permissionMode.value
-        modeTouched = true
-        _permissionMode.value = mode
-        applyControl(
-            live = ClaudeControlRequestBody(subtype = "set_permission_mode", mode = mode),
-            spawn = BridgeConfigFrame(permission_mode = mode),
-            what = "模式",
-            revert = { _permissionMode.value = previous }
-        )
+        backendScope.launch(worker) {
+            val selected = _selectedModelId.value
+            val customProvider = providerOf(selected).isNotEmpty()
+            val supportsAuto = !customProvider && _modelInfos.value.firstOrNull { it.value == selected }?.supportsAutoMode == true
+            val validatedMode = RustPermissionManager.claudePermissionParams(
+                application, mode, customProvider, supportsAuto
+            ).getOrElse { err ->
+                _controlMessages.tryEmit(err.message ?: "当前模型不支持该权限模式")
+                return@launch
+            }
+            val previous = _permissionMode.value
+            modeTouched = true
+            _permissionMode.value = validatedMode
+            applyControl(
+                live = ClaudeControlRequestBody(subtype = "set_permission_mode", mode = validatedMode),
+                spawn = BridgeConfigFrame(permission_mode = validatedMode),
+                what = "模式",
+                revert = { _permissionMode.value = previous }
+            )
+        }
     }
 
     /**
@@ -791,7 +820,11 @@ class ClaudeChatBackend(
             val reply = request(live, timeoutMs = 15_000)
             if (attachedId != id) return@launch
             when {
-                reply == null -> _controlMessages.tryEmit("Claude Code 未确认${what}变更")
+                reply == null -> {
+                    revert()
+                    _controlMessages.tryEmit("Claude Code 未确认${what}变更，已保持原状态")
+                    syncApplied()
+                }
                 reply.subtype == "error" -> {
                     revert()
                     _controlMessages.tryEmit("Claude Code 拒绝了${what}变更：${reply.error ?: "未知错误"}")

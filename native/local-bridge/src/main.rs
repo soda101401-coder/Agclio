@@ -18,6 +18,7 @@ mod loopback_proxy;
 mod opencode_proxy;
 mod opencode_config;
 mod opencode_models;
+mod cli_controls;
 mod permissions;
 mod server_info;
 mod services;
@@ -437,6 +438,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let mut protected = Router::new()
             .route("/api/shutdown", any(request_shutdown))
             .merge(permissions::routes())
+            .merge(cli_controls::routes())
             .merge(components::ComponentsState::new(components_dir, server_managed).routes());
         if let Some(upstream) = opencode {
             protected = protected.merge(opencode_proxy::routes(upstream));

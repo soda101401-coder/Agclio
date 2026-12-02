@@ -62,12 +62,16 @@ class AgySecuritySettingsManager(
     private val _isProjectsLoading = MutableStateFlow(false)
     val isProjectsLoading: StateFlow<Boolean> = _isProjectsLoading.asStateFlow()
 
-    fun loadSecurityAndProjectSettings() {
+    fun loadSecurityAndProjectSettings(targetHubUrl: String = AuthPreferences.currentHubUrl) {
         backendScope.launch {
+            val hubUrl = targetHubUrl.trim()
+            if (hubUrl.isBlank()) {
+                _globalSettingsError.value = "未指定目标 AGY Hub 环境"
+                return@launch
+            }
             _isGlobalSettingsLoading.value = true
             _isProjectsLoading.value = true
             _globalSettingsError.value = null
-            val hubUrl = AuthPreferences.currentHubUrl
             if (settingsHub != hubUrl) {
                 _globalSecuritySettings.value = null
                 _projectsList.value = emptyList()
@@ -105,10 +109,15 @@ class AgySecuritySettingsManager(
         pattern: String? = null,
         rawRule: String? = null,
         decision: String? = null,
-        errorPrefix: String
+        errorPrefix: String,
+        targetHubUrl: String = settingsHub ?: AuthPreferences.currentHubUrl
     ) {
         backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
+            val hubUrl = targetHubUrl.trim()
+            if (hubUrl.isBlank() || (settingsHub != null && settingsHub != hubUrl)) {
+                _conversationError.value = "$errorPrefix：目标运行环境未就绪或已切换"
+                return@launch
+            }
             val cur = _globalSecuritySettings.value
                 ?: if (op == "add") AgyHubClient.GlobalUserSettings() else return@launch
             val curGrants = cur.globalPermissionGrants
@@ -197,10 +206,15 @@ class AgySecuritySettingsManager(
     // Both settings and composer use the same server-confirmed values.
     private fun updateGlobal(
         autoExec: String? = null, fileAccess: String? = null,
-        review: String? = null, sandbox: Boolean? = null
+        review: String? = null, sandbox: Boolean? = null,
+        targetHubUrl: String = settingsHub ?: AuthPreferences.currentHubUrl
     ) {
         backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
+            val hubUrl = targetHubUrl.trim()
+            if (hubUrl.isBlank() || (settingsHub != null && settingsHub != hubUrl)) {
+                _conversationError.value = "AGY Hub 目标运行环境未就绪或已切换"
+                return@launch
+            }
             val result = agyHubClient.writeGlobalUserSettings(
                 autoExecutionPolicy = autoExec, nonWorkspaceFileAccessPolicy = fileAccess,
                 artifactReviewMode = review, enableTerminalSandbox = sandbox, hubUrl = hubUrl

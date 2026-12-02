@@ -1262,12 +1262,16 @@ class CodexChatBackend(
             val checkpoint = ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CODEX, threadId, updated.workspaceUri, clientId, text,
                 storage = ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(binding?.runtime?.id))
             val mode = requestedMode
-            val (turnPermParams, rustCollabMode) = resolveRustPermissionParams(
+            val requestedTierForModel = requestedTier?.takeIf { it.modelId == _selectedModelId.value }?.tierId
+            val availableTiers = _nativeServiceTiers.value[_selectedModelId.value]?.map { it.id }.orEmpty()
+            val turnControls = resolveRustTurnControls(
                 mode = mode,
                 forTurn = true,
                 model = _selectedModelId.value,
                 effort = _effort.value,
-                planMode = _planMode.value
+                planMode = _planMode.value,
+                serviceTierForTurn = requestedTierForModel,
+                availableServiceTiers = availableTiers
             ).getOrElse { err ->
                 fail(clientId, "无法解析 Codex 权限参数", err)
                 return@launch
@@ -1287,14 +1291,9 @@ class CodexChatBackend(
                 _effort.value.takeIf { it.isNotBlank() }?.let { put("effort", it) }
                 // the model's thinking comes as a summary only when asked for: the chat shows it as the thinking block
                 put("summary", "detailed")
-                requestedTier?.takeIf { choice ->
-                    choice.modelId == _selectedModelId.value &&
-                        _nativeServiceTiers.value[choice.modelId]?.let { tiers ->
-                            choice.tierId == "default" || tiers.any { it.id == choice.tierId }
-                        } == true
-                }?.let { put("serviceTierForTurn", it.tierId) }
-                turnPermParams.forEach { (k, v) -> put(k, v) }
-                rustCollabMode?.let { put("collaborationMode", it) }
+                turnControls.serviceTierForTurn?.let { put("serviceTierForTurn", it) }
+                turnControls.params.forEach { (k, v) -> put(k, v) }
+                turnControls.collaborationMode?.let { put("collaborationMode", it) }
             }, binding = binding)
             if (r.isSuccess && sameService()) onAccepted(threadId)
             if (r.isSuccess && requestedTier != null)
@@ -1656,18 +1655,33 @@ class CodexChatBackend(
         _planMode.value = on
     }
 
-    private suspend fun resolveRustPermissionParams(
+    private data class ResolvedCodexTurnControls(
+        val params: JsonObject,
+        val collaborationMode: JsonObject?,
+        val serviceTierForTurn: String?
+    )
+
+    private suspend fun resolveRustTurnControls(
         mode: String,
         forTurn: Boolean,
         model: String? = null,
         effort: String? = null,
-        planMode: Boolean = false
-    ): Result<Pair<JsonObject, JsonObject?>> =
-        RustPermissionManager.codexPermissionParams(application, mode, forTurn, model, effort, planMode).mapCatching { result ->
-            val params = Json.parseToJsonElement(result.params.toString()).jsonObject
-            val collab = result.collaborationMode?.let { Json.parseToJsonElement(it.toString()).jsonObject }
-            params to collab
+        planMode: Boolean = false,
+        serviceTierForTurn: String? = null,
+        availableServiceTiers: List<String> = emptyList()
+    ): Result<ResolvedCodexTurnControls> =
+        RustPermissionManager.codexPermissionParams(
+            application, mode, forTurn, model, effort, planMode, serviceTierForTurn, availableServiceTiers
+        ).mapCatching { result ->
+            ResolvedCodexTurnControls(
+                params = Json.parseToJsonElement(result.params.toString()).jsonObject,
+                collaborationMode = result.collaborationMode?.let { Json.parseToJsonElement(it.toString()).jsonObject },
+                serviceTierForTurn = result.serviceTierForTurn
+            )
         }
+
+    private suspend fun resolveRustPermissionParams(mode: String, forTurn: Boolean): Result<Pair<JsonObject, JsonObject?>> =
+        resolveRustTurnControls(mode, forTurn).map { it.params to it.collaborationMode }
 
     /** Applies to the chat's next message (every turn carries the mode) and to new chats. */
     fun setPermissionMode(mode: String) {
