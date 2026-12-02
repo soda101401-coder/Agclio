@@ -685,7 +685,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private suspend fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String,
         applyPermissionMode: Boolean = true,
-        feedbackEnvironment: Map<String, String> = emptyMap()): AcpConnection.Transport {
+        feedbackEnvironment: Map<String, String> = emptyMap(),
+        accountAction: String? = null): AcpConnection.Transport {
         require(provider.id == "agy" || !provider.usesManagedAgyAccount) {
             "AGY 账号仅使用官方内置 ACP Provider。"
         }
@@ -718,7 +719,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             if (opener != null) config.environment + ("BROWSER" to opener) else config.environment
         } else config.environment
         val socket = RustAcpSocket.open(app, selected, RuntimeLaunchRequest(command, directory,
-            environment + if (provider.id == "agy") feedbackEnvironment else emptyMap()))
+            environment + if (provider.id == "agy") feedbackEnvironment else emptyMap()), accountAction)
         return object : AcpConnection.Transport {
             override val isOpen: Boolean get() = socket.isOpen
             override fun send(message: String) = socket.send(message)
@@ -794,9 +795,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     private suspend fun <T> withAgyAuthClient(
-        onDiagnostic: (String) -> Unit = {},
         targetRuntimeId: String? = null,
-        reuseTransport: Boolean = true,
         block: suspend (AcpClient, String, String) -> T,
     ): T = withContext(Dispatchers.IO) {
         val runtime = if (targetRuntimeId == null)
@@ -818,7 +817,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             return result
         }
-        val existing = if (reuseTransport) withContext(Dispatchers.Main.immediate) {
+        val existing = withContext(Dispatchers.Main.immediate) {
             val key = agyTransportKey(runtime, "")
             val pending = agyTransports[key]
             if (pending != null && !agyAuthBusy(runtime.id)) {
@@ -828,12 +827,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             } else agyTransports.values.firstNotNullOfOrNull {
                 it.client?.takeIf { client -> it.key.runtimeId == runtime.id && client.isOpen }
             }
-        } else null
+        }
         if (existing != null) return@withContext useClient(existing)
         val process = launch(runtime, provider, "", applyPermissionMode = false)
         AcpConnection(
             process, onNotification = {}, onPermission = { permissionResult(null) },
-            onDiagnostic = onDiagnostic,
+            onDiagnostic = {},
         ).use { connection ->
             val client = AcpClient.initialize(connection)
             useClient(client)
@@ -1035,13 +1034,46 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             mutableAgyLoginUrl.value = null
     }
 
+    /** Account-only operations run in the existing Rust ACP host. */
+    private suspend fun nativeAgyAccount(runtimeId: String, action: String,
+        onDiagnostic: (String) -> Unit = {}): AgyAcpAccount = withContext(Dispatchers.IO) {
+        val runtime = checkNotNull(RuntimeEnvironments.byId(app, runtimeId)) { "原运行环境不可用。" }
+        executionUnavailable(runtime)?.let { error(it) }
+        val provider = checkNotNull(AcpPreferences.builtIn(AgentKind.AGY))
+        val connection = launch(runtime, provider, "", applyPermissionMode = false, accountAction = action)
+        try {
+            var response: JsonObject? = null
+            val reason = connection.receive({ line -> response = Json.parseToJsonElement(line).obj() }, onDiagnostic)
+            val result = checkNotNull(response) { reason ?: "AGY 未返回原生账户结果" }
+            result["nativeError"]?.let { throw AcpRpcException(it) }
+            result.str("error")?.let { throw java.io.IOException(it) }
+            val init = checkNotNull(result.o("initialization")) { "AGY 未返回原生初始化结果" }
+            val auth = result.o("authentication")
+            val state = auth?.str("state")
+            val offersLogin = init.a("authMethods").orEmpty().any {
+                val method = it.obj()
+                method != null && method.str("id") == "oauth-personal" &&
+                    (method["type"] == null || method.str("type") == "agent")
+            }
+            val current = RuntimeEnvironments.byId(app, runtimeId)
+            check(current != null && current.identity == runtime.identity && current.isInstalled &&
+                !AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint()) {
+                "原运行环境不可用"
+            }
+            AgyAcpAccount(runtimeId, state,
+                auth?.takeIf { state != "unauthenticated" }?.let { accountIdentity(it, legacyEmail = true) },
+                offersLogin, init.o("agentCapabilities").o("auth").o("logout") != null,
+                init.o("agentInfo")?.str("version"))
+        } finally {
+            connection.close(force = true)
+        }
+    }
+
     suspend fun signInAgy(): AgyAcpAccount = withContext(Dispatchers.Main.immediate) {
         val runtimeId = RuntimeEnvironments.current(app).id
         val operation = beginAgyAuthentication()
         try {
-            val account = withAgyAuthClient(targetRuntimeId = runtimeId, reuseTransport = false, onDiagnostic = { line ->
-                // Browser launch is owned by AGY; expose its Google URL only if it prints one.
-                // Never log or persist the OAuth URL or the callback.
+            nativeAgyAccount(runtimeId, "login") { line ->
                 googleSignInUrl(line)?.let { url ->
                     scope.launch {
                         if (agyAuthOperations[runtimeId] == operation && RuntimeEnvironments.current(app).id == runtimeId) {
@@ -1049,22 +1081,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                         }
                     }
                 }
-            }) { client, _, owner ->
-                client.authenticate("oauth-personal")
-                // Successful authenticate is a native RPC result. Read the
-                // account from this same process, without creating a chat.
-                val auth = try {
-                    readAgyAuthStatus(client)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
-                }
-                accountSnapshot(client, owner, auth, auth?.str("state"))
-            }
-            account.also(::publishAgyAccount)
-        } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
-            throw java.io.IOException("AGY 授权等待超时，请重新登录或使用终端验证码登录。", timeout)
+            }.also(::publishAgyAccount)
         } finally {
             finishAgyTerminalLogin(operation)
         }
@@ -1074,13 +1091,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtimeId = RuntimeEnvironments.current(app).id
         val operation = beginAgyAuthentication()
         try {
-            val account = withAgyAuthClient(targetRuntimeId = runtimeId, reuseTransport = false) { client, _, owner ->
-                client.logout()
-                val auth = readAgyAuthStatus(client)
-                accountSnapshot(client, owner, auth, auth?.str("state"))
-            }
-            check(RuntimeEnvironments.current(app).id == runtimeId && !AuthPreferences.currentRemoteMode)
-            account.also(::publishAgyAccount)
+            nativeAgyAccount(runtimeId, "logout").also(::publishAgyAccount)
         } finally {
             finishAgyTerminalLogin(operation)
         }
