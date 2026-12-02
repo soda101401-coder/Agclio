@@ -123,4 +123,31 @@ class ChatDisplayPolicyTest {
         assertEquals(listOf("before", "after"), normalFeed.filterIsInstance<ChatFeedItem.AssistantFooter>().map { it.message.id })
     }
 
+    @Test
+    fun sessionParserMatchesFullFeedAcrossStreamingAndHistoryChanges() {
+        val first = ChatMessage(id = "p1", conversationId = "c", role = MessageRole.USER,
+            content = "First", createdAt = 1000L)
+        val reply = ChatMessage(id = "a1", conversationId = "c", role = MessageRole.ASSISTANT,
+            content = "Answer", createdAt = 2000L, modelId = "m1")
+        val second = first.copy(id = "p2", content = "Second", createdAt = 86400000L)
+        val live = reply.copy(id = "a2", content = "Working", createdAt = 86401000L,
+            modelId = "m2", isStreaming = true)
+        val parser = ChatFeedCache.SessionParser()
+        val name: (String) -> String = { it }
+        val snapshots = listOf(
+            listOf(first, reply, second, live),
+            listOf(first, reply, second, live.copy(content = "Working now")),
+            listOf(first, reply, second, live.copy(content = "Done", isStreaming = false)),
+            listOf(first, reply, second.copy(isSupplement = true), live),
+            listOf(first, reply.copy(content = "Edited history"), second, live),
+            listOf(first, reply),
+            emptyList()
+        )
+        snapshots.forEach { messages ->
+            assertEquals(ChatFeedCache.buildFeedItems(messages, "m2", true, name),
+                ChatFeedCache.buildFeedItems(messages, "m2", true, name, parser))
+        }
+    }
+
+
 }

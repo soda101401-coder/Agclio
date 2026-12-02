@@ -916,6 +916,19 @@ class CodexChatBackend(
             ?.takeIf { it.isNotBlank() && it != "null" && it != t.str("id") }
     }
 
+    // The thread detail has the same native summary fields as thread/list.
+    // Retain the existing archive classification; thread/read need not include it.
+    private fun updateThreadSummary(id: String, thread: JsonObject?, binding: RustCodexRuntime.Binding?): Boolean {
+        if (thread.str("id") != id || !threadOnBinding(id, binding)) return false
+        if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) return false
+        val previous = lastServerList.firstOrNull { it.id == id }
+        val summary = conversationOf(thread, previous?.archived ?: false) ?: return false
+        created.add(id)
+        localConversations.remove(id)
+        publishConversations(lastServerList.filterNot { it.id == id } + summary)
+        return true
+    }
+
     private fun conversationOf(t: JsonObject?, archived: Boolean): Conversation? {
         val id = t.str("id") ?: return null
         val cwd = t.str("cwd").orEmpty()
@@ -1090,7 +1103,7 @@ class CodexChatBackend(
     }
 
     /** Loads the chat's turns (without loading the thread in Codex: reading needs no subscription). On [worker]. */
-    private suspend fun reload(id: String, restoreChoices: Boolean = false) {
+    private suspend fun reload(id: String, restoreChoices: Boolean = false): Boolean {
         val effortRevisionAtStart = effortSelectionRevision.get()
         val reloadStartedAt = System.nanoTime()
         val binding = try {
@@ -1099,11 +1112,11 @@ class CodexChatBackend(
             throw cancelled
         } catch (failure: Exception) {
             if (attachedId == id) _conversationError.value = "无法连接此会话的 Codex 实例：${failure.message}"
-            return
+            return false
         }
         val readResponse = client.rpc("thread/read", buildJsonObject { put("threadId", id) }, binding = binding).getOrElse { e ->
             if (attachedId == id) _conversationError.value = "无法加载此聊天：${e.message}"
-            return
+            return false
         }.obj()
         val read = readResponse.o("thread")
         val turns = mutableListOf<JsonObject>()
@@ -1115,25 +1128,25 @@ class CodexChatBackend(
                 cursor?.let { put("cursor", it) }
             }, binding = binding).getOrElse { e ->
                 if (attachedId == id) _conversationError.value = "无法加载此聊天：${e.message}"
-                return
+                return false
             }.obj()
             turns.addAll(page.a("data").orEmpty().mapNotNull { it.obj() })
             cursor = page.str("nextCursor")
         } while (cursor != null && ++pages < 4)
-        if (attachedId != id) return
+        if (attachedId != id) return false
         val active = read.o("status").str("type") == "active"
         // a turn started while this was loading: the snapshot is older than what is on screen, its end reloads again
-        if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return
+        if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return false
         // each turn's model and token use: Codex's record on disk (history has neither)
         val meta = client.turnsMeta(id, binding).getOrNull()
-        if (attachedId != id || wantedId != id) return
+        if (attachedId != id || wantedId != id) return false
         if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) {
             _conversationError.value = "Codex 服务实例已变化，请重新加载会话。"
-            return
+            return false
         }
         recordEffectivePermission(id, readResponse, fromSettings = false)
         if (_effectivePermission.value?.threadId != id) recordEffectivePermission(id, read, fromSettings = false)
-        if (attachedId != id || wantedId != id) return
+        if (attachedId != id || wantedId != id) return false
         transcript.model = read.str("model")
         transcript.loadHistory(turns.asReversed(), active)
         meta?.let { transcript.applyMeta(it) }
@@ -1149,13 +1162,15 @@ class CodexChatBackend(
             syncEfforts()
         }
         if (active) running.add(id) else running.remove(id)
-        publishConversations()
+        val catalogUpdated = updateThreadSummary(id, read, binding)
+        if (!catalogUpdated) publishConversations()
         refreshQueue(id)
         emitNow()
         // Optional feature discovery must not block chat history or mark it as failed.
         backendScope.launch(worker) {
             if (attachedId == id && wantedId == id && !_goalBusy.value) readGoal(id)
         }
+        return catalogUpdated
     }
 
     override fun sendMessage(content: String) = sendMessageWithReceipt(content) {}
@@ -3374,8 +3389,8 @@ class CodexChatBackend(
             val id = tid
             backendScope.launch(worker) {
                 delay(500)
-                if (attachedId == id && !transcript.isTurnActive) reload(id)
-                scheduleHistoryRefresh(binding)
+                if (attachedId != id || transcript.isTurnActive || !reload(id))
+                    scheduleHistoryRefresh(binding)
             }
             return
         }

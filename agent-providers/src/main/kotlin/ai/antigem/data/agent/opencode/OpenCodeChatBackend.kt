@@ -1186,6 +1186,18 @@ class OpenCodeChatBackend(
         )
     }
 
+    // Reuse the detail and active-status response already read by reload.
+    private fun updateSessionSummary(id: String, session: JsonObject?, active: JsonObject,
+        scope: OpenCodeBridgeClient.McpLocation): Boolean {
+        if (session == null || session.str("id") != id ||
+            (scope.native && client.sessionRuntimeId(id) != scope.runtimeId)) return false
+        val summary = conversationOf(session, active) ?: return false
+        created.add(id)
+        localConversations.remove(id)
+        publishConversations(lastServerList.filterNot { it.id == id } + summary)
+        return true
+    }
+
     private fun conversationOf(s: JsonObject, active: JsonObject?): Conversation? {
         val id = s.str("id") ?: return null
         val dir = s.o("location").str("directory").orEmpty()
@@ -1280,7 +1292,7 @@ class OpenCodeChatBackend(
     }
 
     /** Loads the chat's messages, pending approvals and questions from OpenCode (on [worker]). */
-    private suspend fun reload(id: String, capturedScope: OpenCodeBridgeClient.McpLocation? = null) {
+    private suspend fun reload(id: String, capturedScope: OpenCodeBridgeClient.McpLocation? = null): Boolean {
         val reloadStartedAt = System.nanoTime()
         val scope = capturedScope ?: try {
             client.mcpLocation(null, id)
@@ -1288,32 +1300,32 @@ class OpenCodeChatBackend(
             throw cancelled
         } catch (error: Exception) {
             if (attachedId == id) _conversationError.value = "无法连接此会话的 OpenCode 实例：${error.message}"
-            return
+            return false
         }
         val history = client.readCursorPages("/session/$id/message?limit=200&order=desc", scope, 10)
             .getOrElse { e ->
                 if (attachedId == id) _conversationError.value = "无法加载此聊天：${e.message}"
-                return
+                return false
             }
         val items = history.items
         val activeStatus = client.get("/session/active", scope).getOrNull().obj().o("data")
         if (activeStatus == null) {
             if (attachedId == id) _notice.value = "暂无法确认 CLI 任务状态，等待重新同步。"
-            return
+            return false
         }
         val active = activeStatus.containsKey(id)
         val sessionInfo = client.get("/session/$id", scope).getOrNull().obj().o("data")
         val perms = client.get("/session/$id/permission", scope).getOrNull().obj().a("data")?.mapNotNull { it.obj() }
         val forms = client.get("/session/$id/form", scope).getOrNull().obj().a("data")?.mapNotNull { it.obj() }
-        try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return }
-        if (attachedId != id) return
+        try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return false }
+        if (attachedId != id) return false
         if (!history.complete) _conversationError.value = "历史尚未全部读取，当前仅显示最近一部分消息。"
         refreshNativeInbox(id, scope)
-        if (attachedId != id) return
-        try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return }
+        if (attachedId != id) return false
+        try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return false }
         // a turn started while this was loading (a message sent right after the last reply): the snapshot is older than
         // what is on screen, and the turn's end loads it again
-        if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return
+        if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return false
         transcript.loadHistory(items, active)
         permissionScope = scope.takeIf { perms != null }
         formScope = scope.takeIf { forms != null }
@@ -1346,7 +1358,10 @@ class OpenCodeChatBackend(
             lastActivityAt = System.currentTimeMillis()
             startWatchdog()
         } else running.remove(id)
+        val catalogUpdated = updateSessionSummary(id, sessionInfo, activeStatus, scope)
+        if (!catalogUpdated) publishConversations()
         emitNow()
+        return catalogUpdated
     }
 
     private fun permissionOf(p: JsonObject): OpenCodeTranscript.Permission? {
@@ -2376,8 +2391,8 @@ class OpenCodeChatBackend(
                 val id = sid
                 backendScope.launch(worker) {
                     delay(400)
-                    if (attachedId == id && !transcript.isTurnActive) reload(id)
-                    scheduleHistoryRefresh(scope)
+                    if (attachedId != id || transcript.isTurnActive || !reload(id, scope))
+                        scheduleHistoryRefresh(scope)
                 }
                 return
             }

@@ -295,6 +295,18 @@ object ChatFeedCache {
      */
     class SessionParser {
         private val items = HashMap<MessageKey, CachedMessage>()
+        internal data class Prefix(
+            val messages: List<ChatMessage>,
+            val feed: List<ChatFeedItem>,
+            val day: String?,
+            val promptAt: Long,
+            val model: String?,
+            val selectedModelId: String,
+            val dividers: Boolean,
+            val formatDay: (Long) -> String,
+            val modelName: (String) -> String,
+        )
+        internal var prefix: Prefix? = null
 
         internal fun retain(messages: List<ChatMessage>) {
             val keys = messages.asSequence().filterNot { it.isStreaming }.map(::keyOf).toHashSet()
@@ -586,8 +598,24 @@ object ChatFeedCache {
         parser: SessionParser?
     ): List<ChatFeedItem> {
         parser?.retain(messages)
+        if (messages.isEmpty()) parser?.prefix = null
         val result = ArrayList<ChatFeedItem>(messages.size * 3)
         val seenKeys = HashSet<String>()
+        val boundary = messages.indexOfLast { it.role == MessageRole.USER && !it.isSupplement }
+        val prefix = parser?.prefix?.takeIf { saved ->
+            saved.selectedModelId == selectedModelId && saved.dividers == dividers &&
+                saved.formatDay == formatDay && saved.modelName === modelName &&
+                saved.messages.size <= boundary &&
+                messages.getOrNull(saved.messages.size)?.let { it.role == MessageRole.USER && !it.isSupplement } == true &&
+                saved.messages.indices.all { i ->
+                    saved.messages[i] === messages[i] || saved.messages[i] == messages[i]
+                }
+        }
+        if (prefix == null) parser?.prefix = null
+        if (prefix != null) {
+            result.addAll(prefix.feed)
+            prefix.feed.forEach { seenKeys.add(it.key) }
+        }
 
         fun addItem(item: ChatFeedItem) {
             if (seenKeys.add(item.key)) {
@@ -595,12 +623,17 @@ object ChatFeedCache {
             }
         }
 
-        var lastDay: String? = null
-        var lastPromptAt = 0L
-        var lastModel: String? = null
-        // where the latest prompt's items start: a model divider goes right before that prompt
+        var lastDay = prefix?.day
+        var lastPromptAt = prefix?.promptAt ?: 0L
+        var lastModel = prefix?.model
+        // The boundary is an ordinary prompt, which resets insertion position.
         var promptStart = -1
-        for ((index, msg) in messages.withIndex()) {
+        for (index in (prefix?.messages?.size ?: 0) until messages.size) {
+            val msg = messages[index]
+            if (parser != null && index == boundary && index > 0 && prefix?.messages?.size != boundary) {
+                parser.prefix = SessionParser.Prefix(messages.subList(0, index).toList(), result.toList(),
+                    lastDay, lastPromptAt, lastModel, selectedModelId, dividers, formatDay, modelName)
+            }
             if (dividers && msg.role == MessageRole.USER && !msg.isSupplement) {
                 val day = dayKey(msg.createdAt)
                 if (day != lastDay) {
