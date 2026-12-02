@@ -1079,6 +1079,7 @@ class AgyChatBackend(
                     val hubUrl = AuthPreferences.currentHubUrl
                     val origin = queueOrigin()
                     val runtime = hubRuntimeId()
+                    var lastProjectPaths: Set<String>? = null
                     agyHubClient.subscribeToSummaries(hubUrl).collect { update ->
                         if (queueOrigin() != origin) return@collect
                         val activeId = _currentConversation.value?.id
@@ -1113,7 +1114,13 @@ class AgyChatBackend(
                             currentMap to sortedConvs
                         }
                         // cloud chats run in Google's VM: their folders are not projects on this machine
-                        ai.antigem.data.daemon.IdeDaemonManager.loadProjects(sortedConvs.filterNot { it.isCloud })
+                        val projectConversations = sortedConvs.filterNot { it.isCloud }
+                            .distinctBy { it.workspaceUri }.filter { it.workspaceUri.isNotBlank() }
+                        val projectPaths = projectConversations.mapTo(HashSet()) { it.workspaceUri }
+                        if (lastProjectPaths != projectPaths) {
+                            ai.antigem.data.daemon.IdeDaemonManager.loadProjects(projectConversations)
+                            lastProjectPaths = projectPaths
+                        }
 
                         // Automatically synchronize active conversation title and metadata from daemon
                         if (activeId != null) {

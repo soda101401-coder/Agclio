@@ -21,6 +21,7 @@ class CodeEditorView(
     private var currentFile: String? = null
     private var searchKey: Pair<String, Boolean>? = null
     private var isSettingContentProgrammatically = false
+    private var knownContent: String? = null
 
     val editor = CodeEditor(context).apply {
         typefaceText = Typeface.MONOSPACE
@@ -137,7 +138,9 @@ class CodeEditorView(
 
         editor.subscribeEvent(ContentChangeEvent::class.java) { _, _ ->
             if (isSettingContentProgrammatically) return@subscribeEvent
-            onContentChangeListener?.invoke(editor.text.toString())
+            val content = editor.text.toString()
+            knownContent = content
+            onContentChangeListener?.invoke(content)
             onUndoRedoStateListener?.invoke(editor.canUndo(), editor.canRedo())
         }
 
@@ -237,11 +240,12 @@ class CodeEditorView(
     }
 
     fun updateContentIfDifferent(content: String) {
-        if (editor.text.toString() != content) {
+        if (knownContent != content) {
             val targetBottomLine = editor.lastVisibleLine
             isSettingContentProgrammatically = true
             try {
                 editor.setText(content)
+                knownContent = content
                 if (targetBottomLine > 0) {
                     editor.post {
                         try {
@@ -270,6 +274,7 @@ class CodeEditorView(
             isSettingContentProgrammatically = true
             try {
                 editor.setText(content)
+                knownContent = content
             } finally {
                 isSettingContentProgrammatically = false
             }

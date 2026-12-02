@@ -53,6 +53,7 @@ import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.DsModalDialog
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
@@ -65,12 +66,13 @@ import java.io.File
 fun GitSourceControlView(
     activeProject: ProjectItem?,
     onOpenFileDiff: (filePath: String, isStaged: Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isVisible: Boolean = true
 ) {
     // Reset pending confirmations, commit details and async work on a project
     // change instead of applying an old repository's paths to the new one.
     key(activeProject?.path, ai.antigem.data.local.RustPublicServices.gitConnectionScope()) {
-        GitSourceControlContent(activeProject, onOpenFileDiff, modifier)
+        GitSourceControlContent(activeProject, onOpenFileDiff, modifier, isVisible)
     }
 }
 
@@ -78,7 +80,8 @@ fun GitSourceControlView(
 private fun GitSourceControlContent(
     activeProject: ProjectItem?,
     onOpenFileDiff: (filePath: String, isStaged: Boolean) -> Unit,
-    modifier: Modifier
+    modifier: Modifier,
+    isVisible: Boolean
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -133,9 +136,13 @@ private fun GitSourceControlContent(
     var remoteLog by remember { mutableStateOf("") }
     var remoteTitle by remember { mutableStateOf("") }
 
+    var refreshJob by remember { mutableStateOf<Job?>(null) }
     fun refreshGitData() {
         val projPath = activeProject?.path ?: return
-        scope.launch {
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
+            isLoading = true
+            try {
             val s = GitApiClient.getStatus(projPath)
             status = s
             if (!s?.error.isNullOrBlank()) {
@@ -154,6 +161,9 @@ private fun GitSourceControlContent(
                 lastStatusError = null
                 branches = emptyList()
                 commitLogs = emptyList()
+            }
+            } finally {
+                if (refreshJob === currentCoroutineContext()[Job]) isLoading = false
             }
         }
     }
@@ -198,22 +208,24 @@ private fun GitSourceControlContent(
     }
 
     // Initial load & Project switch
-    LaunchedEffect(activeProject?.path) {
-        if (activeProject != null) {
-            isLoading = true
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(activeProject?.path, isVisible, lifecycleOwner) {
+        if (!isVisible || activeProject == null) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
             refreshGitData()
-            isLoading = false
-        }
-    }
-
-    // Auto-detection: smart debounced background observer while Git tab is open (every 3 seconds)
-    LaunchedEffect(activeProject?.path) {
-        while (true) {
-            delay(3000)
-            val projPath = activeProject?.path ?: continue
-            val freshStatus = GitApiClient.getStatus(projPath)
-            if (freshStatus != null && freshStatus != status) {
-                status = freshStatus
+            try {
+                while (true) {
+                    delay(3000)
+                    if (refreshJob?.isActive == true || isOperating) continue
+                    val projPath = activeProject.path
+                    val freshStatus = GitApiClient.getStatus(projPath)
+                    if (refreshJob?.isActive != true && !isOperating && freshStatus != null && freshStatus != status) {
+                        status = freshStatus
+                    }
+                }
+            } finally {
+                refreshJob?.cancel()
+                isLoading = false
             }
         }
     }

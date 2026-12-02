@@ -85,6 +85,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.domain.model.Conversation
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -293,19 +294,23 @@ fun IdeScreen(
         }
     }
 
-    // Detect external edits only; the shared file explorer owns directory listings.
-    LaunchedEffect(isVisible, activeProject?.path, activeTabPath) {
-        if (isVisible) {
+    // Detect external edits only while the editor is actually visible.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(isVisible, activeProject?.path, activeTabPath, lifecycleOwner) {
+        if (!isVisible) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
-                if (activeTabPath != null) {
-                    val currentTab = IdeDaemonManager.openTabs.value.find { it.path == activeTabPath }
-                    if (currentTab != null && !currentTab.isDiff) {
-                        val diskContent = IdeApiClient.readFile(currentTab.path)
-                        if (diskContent != null) {
-                            val res = IdeDaemonManager.updateTabFromDisk(currentTab.path, diskContent)
-                            if (res == TabDiskUpdateResult.AUTO_UPDATED) {
-                                autoUpdateNotification = "${currentTab.name} reloaded from disk"
-                            }
+                val currentTab = IdeDaemonManager.openTabs.value.find { it.path == activeTabPath }
+                if (currentTab != null && !currentTab.isDiff && !currentTab.isExternal &&
+                    currentTab.editorScope != null) {
+                    val disk = IdeApiClient.readFileDetailed(currentTab.path)
+                    val latest = IdeDaemonManager.openTabs.value.find { it.path == currentTab.path }
+                    if (disk != null && disk.category == "text" && latest != null &&
+                        latest.editorScope == currentTab.editorScope && latest.homeMarker == currentTab.homeMarker &&
+                        (disk.hash.isBlank() || disk.hash != latest.originalHash)) {
+                        val res = IdeDaemonManager.updateTabFromDisk(currentTab.path, disk.content, disk.hash)
+                        if (res == TabDiskUpdateResult.AUTO_UPDATED) {
+                            autoUpdateNotification = "${currentTab.name} reloaded from disk"
                         }
                     }
                 }
@@ -322,11 +327,10 @@ fun IdeScreen(
         }
     }
 
-    // Recheck the project registry when app is brought to foreground
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    // Recheck the project registry when the visible editor resumes.
+    DisposableEffect(lifecycleOwner, isVisible) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
+            if (isVisible && event == Lifecycle.Event.ON_RESUME) {
                 refreshProjects()
             }
         }
@@ -403,6 +407,7 @@ fun IdeScreen(
                         if (showGit) {
                             GitSourceControlView(
                                 activeProject = activeProject,
+                                isVisible = isVisible,
                                 onOpenFileDiff = { filePath, isStaged ->
                                     coroutineScope.launch {
                                         val projectPath = activeProject?.path ?: return@launch

@@ -28,9 +28,9 @@ fun mergeProjects(
     val seenPaths = mutableSetOf<String>()
 
     // 1. Add conversations workspace paths (from AGY)
-    conversations.forEach { conv ->
-        if (conv.workspaceUri.isNotBlank()) {
-            val path = normalizePath(conv.workspaceUri.removePrefix("file://").trimEnd('/'))
+    conversations.asSequence().map { it.workspaceUri }.filter { it.isNotBlank() }.distinct().forEach { uri ->
+        run {
+            val path = normalizePath(uri.removePrefix("file://").trimEnd('/'))
             if (path.isNotBlank() && seenPaths.add(path)) {
                 val name = java.io.File(path).name.ifBlank { "Workspace" }
                 list.add(ProjectItem(name = name, path = path, isCustom = false))
