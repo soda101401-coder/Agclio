@@ -95,7 +95,9 @@ fun ToolType.toSemanticCategory(toolName: String = "", command: String = ""): To
 data class PlanStepItem(
     val text: String,
     val status: String = "pending" // pending, in_progress, completed, failed
-)
+) {
+    val executionState: ExecutionState get() = ExecutionState.fromLegacyStatus(status)
+}
 
 @Serializable
 data class FileDiffEntry(
@@ -181,7 +183,7 @@ sealed interface StructuredBlock {
         val steps: List<PlanStepItem> = emptyList(),
         val markdownSummary: String = ""
     ) : StructuredBlock {
-        val completedCount: Int get() = steps.count { it.status.equals("completed", ignoreCase = true) }
+        val completedCount: Int get() = steps.count { it.executionState == ExecutionState.SUCCESS }
     }
 
     @Serializable

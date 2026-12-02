@@ -183,7 +183,8 @@ internal data class ChatTimelineUiState(
     val isAtTop: Boolean,
     val showScrollButton: Boolean,
     val showWorkingRow: Boolean,
-    val scrollDirection: ScrollDirection
+    val scrollDirection: ScrollDirection,
+    val backgroundTaskCount: Int? = null
 )
 
 @Stable
@@ -200,7 +201,8 @@ internal class ChatTimelineCallbacks(
     val onHideScrollButton: () -> Unit,
     val onPauseFollowTail: () -> Unit,
     val onQuote: (String) -> Unit,
-    val onOpenAgyNativeChild: (String) -> Unit = {}
+    val onOpenAgyNativeChild: (String) -> Unit = {},
+    val onOpenBackgroundTasks: (() -> Unit)? = null
 )
 
 /**
@@ -654,6 +656,22 @@ internal fun ChatTimeline(
                                                 compacting = isClaudeChat && claudeCompacting,
                                                 // leaves in the frame the reply's footer arrives, which fades in in its place
                                                 modifier = Modifier.animateItem(fadeInSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion), placementSpec = null, fadeOutSpec = null)
+                                            )
+                                        }
+                                    }
+
+                                    val backgroundCount = state.backgroundTaskCount
+                                    if (backgroundCount != null && backgroundCount > 0) {
+                                        item(key = "background_task_status", contentType = "background_task_status") {
+                                            ai.antigem.ui.designsystem.DsCompactRow(
+                                                title = "后台任务 · $backgroundCount",
+                                                subtitle = if (callbacks.onOpenBackgroundTasks != null) "查看运行记录" else null,
+                                                onClick = callbacks.onOpenBackgroundTasks,
+                                                leading = { Icon(DsRoundedIcons.Clock, null, modifier = Modifier.size(DsRoundedIcons.messageSize)) },
+                                                trailing = if (callbacks.onOpenBackgroundTasks != null) {
+                                                    { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
+                                                } else null,
+                                                modifier = Modifier.padding(horizontal = 16.dp)
                                             )
                                         }
                                     }

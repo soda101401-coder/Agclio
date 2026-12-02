@@ -1527,7 +1527,8 @@ fun ChatScreen(
         isAtTop = isAtTop,
         showScrollButton = showScrollButton,
         showWorkingRow = showWorkingRow,
-        scrollDirection = scrollDirection
+        scrollDirection = scrollDirection,
+        backgroundTaskCount = activeRunState.takeIf { it.conversationId == currentConv?.id }?.backgroundTaskCount
     )
     val timelineCallbacks = ChatTimelineCallbacks(
         handleClaudeCommand = handleClaudeCommand,
@@ -1541,6 +1542,12 @@ fun ChatScreen(
         onUserSentMessage = { userSentMessageTrigger++ },
         onHideScrollButton = { showScrollButton = false },
         onPauseFollowTail = { shouldAutoScroll = false; showScrollButton = false },
+        onOpenBackgroundTasks = when {
+            reviewConversationId != null -> { { nativeTerminalsOpen = true } }
+            !isReadOnlyChat && isCodexChat && currentConv?.sessionId?.isNotBlank() == true && currentConv?.isCloud != true ->
+                { { showCodexBackgroundTerminals = true } }
+            else -> null
+        },
         onOpenAgyNativeChild = { childId ->
             if (isAgyAcpChat && !isReadOnlyChat) {
                 nativeLiveChildId = childId

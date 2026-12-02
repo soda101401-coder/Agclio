@@ -176,11 +176,12 @@ fun PlanProgressCard(
 
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     block.steps.forEach { step ->
-                        val normalized = step.status.lowercase(Locale.US)
-                        val (glyph, glyphColor, isCompleted) = when (normalized) {
-                            "completed", "done", "success" -> Triple("☑", AppColors.success, true)
-                            "in_progress", "running" -> Triple("◐", MaterialTheme.colorScheme.onSurfaceVariant, false)
-                            "failed", "error" -> Triple("✕", AppColors.danger, false)
+                        val (glyph, glyphColor, isCompleted) = when (step.executionState) {
+                            ExecutionState.SUCCESS -> Triple("☑", AppColors.success, true)
+                            ExecutionState.RUNNING -> Triple("◐", MaterialTheme.colorScheme.onSurfaceVariant, false)
+                            ExecutionState.FAILED, ExecutionState.REJECTED -> Triple("✕", AppColors.danger, false)
+                            ExecutionState.CANCELED, ExecutionState.TERMINATED -> Triple("–", MaterialTheme.colorScheme.onSurfaceVariant, false)
+                            ExecutionState.WAITING_APPROVAL, ExecutionState.WAITING_INPUT -> Triple("◐", AppColors.warning, false)
                             else -> Triple("☐", MaterialTheme.colorScheme.onSurfaceVariant, false)
                         }
                         Row(
@@ -230,6 +231,7 @@ fun SubagentActivityCard(
 ) {
     val title = block.role.ifBlank { block.agentType.ifBlank { "子智能体任务" } }
     val subtitleType = block.agentType.takeIf { it.isNotBlank() && it != title }
+    var expanded by remember(block.id) { mutableStateOf(false) }
 
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -284,7 +286,7 @@ fun SubagentActivityCard(
                     text = block.taskPrompt,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
+                    maxLines = if (expanded) Int.MAX_VALUE else 3,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -301,10 +303,15 @@ fun SubagentActivityCard(
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(8.dp),
-                        maxLines = 4,
+                        maxLines = if (expanded) Int.MAX_VALUE else 4,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+
+            if (block.taskPrompt.isNotBlank() || block.resultSummary.isNotBlank()) {
+                DsButton(text = if (expanded) "收起详情" else "展开详情",
+                    onClick = { expanded = !expanded }, kind = DsButtonKind.TEXT)
             }
 
             val childId = block.childConversationId?.takeIf { it.isNotBlank() }
@@ -530,9 +537,18 @@ fun CompactionEventBanner(
 ) {
     val before = block.beforeTokens
     val after = block.afterTokens
-    val delta = if (before != null && after != null) {
-        " · ${formatTelemetryTokens(before)} → ${formatTelemetryTokens(after)}"
-    } else ""
+    val delta = when {
+        before != null && after != null -> " · ${formatTelemetryTokens(before)} → ${formatTelemetryTokens(after)}"
+        before != null -> " · 压缩前 ${formatTelemetryTokens(before)}"
+        after != null -> " · 压缩后 ${formatTelemetryTokens(after)}"
+        else -> ""
+    }
+    val label = when (block.status) {
+        ExecutionState.RUNNING, ExecutionState.QUEUED -> "正在压缩上下文"
+        ExecutionState.FAILED -> "上下文压缩失败"
+        ExecutionState.CANCELED, ExecutionState.TERMINATED -> "上下文压缩已中断"
+        else -> block.summary.ifBlank { "上下文压缩" }
+    }
 
     Row(
         modifier = modifier
@@ -543,8 +559,8 @@ fun CompactionEventBanner(
     ) {
         DsHairlineDivider(modifier = Modifier.weight(1f))
         DsStatusPill(
-            label = "${block.summary.ifBlank { "上下文已压缩" }}$delta",
-            tone = DsStatusTone.NEUTRAL,
+            label = "$label$delta",
+            tone = if (block.status == ExecutionState.FAILED) DsStatusTone.DANGER else DsStatusTone.NEUTRAL,
             icon = DsRoundedIcons.Context
         )
         DsHairlineDivider(modifier = Modifier.weight(1f))
