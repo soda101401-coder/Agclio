@@ -69,7 +69,6 @@ pub(super) struct ImportedCli {
 #[derive(Deserialize)]
 pub(super) struct CaptureRequest {
     source: PathBuf,
-    target: String,
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -233,15 +232,23 @@ fn codex_metadata_target(target: &str) -> &'static str {
 /// Capture executable content only. The repository lock and immutable release
 /// layout are shared with normal downloads; capture never changes selection.
 pub(super) fn capture_cli(store: &Store, tool: &str, request: CaptureRequest) -> io::Result<String> {
-    let source = request.source.canonicalize()?;
+    let executable = request.source.canonicalize()?;
+    let elf = super::extract::read_cli_elf(&executable)?;
+    let target = elf.repository_target();
+    let source = if tool == "codex" {
+        executable.parent().filter(|dir| dir.file_name().is_some_and(|name| name == "bin"))
+            .and_then(Path::parent).ok_or_else(|| invalid("Expected standalone Codex package"))?.to_path_buf()
+    } else {
+        executable
+    };
     let work = ToolWorkspace::open_wait(store, tool)?;
     let stage = work.create_stage_dir()?;
     let package = stage.join("package");
     let result = (|| {
         let digest = if tool == "codex" {
-            super::sources::require_codex_package(&source, None, codex_metadata_target(&request.target))?;
+            super::sources::require_codex_package(&source, None, elf.codex_target())?;
             copy_package(&source, &package, &source)?;
-            super::sources::require_codex_package(&package, None, codex_metadata_target(&request.target))?;
+            super::sources::require_codex_package(&package, None, elf.codex_target())?;
             package_digest(&package)?
         } else {
             require_executable(&source)?;
@@ -255,7 +262,7 @@ pub(super) fn capture_cli(store: &Store, tool: &str, request: CaptureRequest) ->
         };
         let version = if tool == "codex" { format!("local-{digest}") }
             else { format!("local-{}", &digest[..10]) };
-        let key = Key { name: tool.into(), target: request.target, version: version.clone() };
+        let key = Key { name: tool.into(), target: target.into(), version: version.clone() };
         let dest = store.release_dir(&key)?;
         if dest.symlink_metadata().is_ok() {
             let marker = fs::read_to_string(dest.join(SOURCE_MARKER))?;
@@ -443,18 +450,30 @@ mod tests {
         Ok(())
     }
 
+    fn static_arm64() -> [u8; 120] {
+        let mut elf = [0u8; 120];
+        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        elf[16..18].copy_from_slice(&3u16.to_le_bytes());
+        elf[18..20].copy_from_slice(&183u16.to_le_bytes());
+        elf[32..40].copy_from_slice(&64u64.to_le_bytes());
+        elf[54..56].copy_from_slice(&56u16.to_le_bytes());
+        elf[56..58].copy_from_slice(&1u16.to_le_bytes());
+        elf[64..68].copy_from_slice(&1u32.to_le_bytes());
+        elf
+    }
+
     #[test]
     fn captured_release_is_reused_without_changing_selection() -> io::Result<()> {
         let temp = tempfile::tempdir()?;
         let store = Store::new(temp.path().join("components"));
         let source = temp.path().join("opencode");
-        fs::write(&source, b"native-cli")?;
+        fs::write(&source, static_arm64())?;
         fs::set_permissions(&source, fs::Permissions::from_mode(0o700))?;
-        let capture = || CaptureRequest { source: source.clone(), target: "linux-arm64".into() };
+        let capture = || CaptureRequest { source: source.clone() };
         let version = capture_cli(&store, "opencode", capture())?;
         assert_eq!(capture_cli(&store, "opencode", capture())?, version);
         assert!(store.active("opencode", "linux-arm64").is_err());
-        assert_eq!(fs::read(store.root.join("opencode/linux-arm64").join(&version).join("opencode"))?, b"native-cli");
+        assert_eq!(fs::read(store.root.join("opencode/linux-arm64").join(&version).join("opencode"))?, static_arm64());
         Ok(())
     }
 
@@ -466,12 +485,12 @@ mod tests {
         for entry in ["bin/codex", "codex-path/rg", "codex-resources/bwrap"] {
             let file = source.join(entry);
             fs::create_dir_all(file.parent().unwrap())?;
-            fs::write(&file, entry)?;
+            fs::write(&file, if entry == "bin/codex" { static_arm64().to_vec() } else { entry.as_bytes().to_vec() })?;
             fs::set_permissions(&file, fs::Permissions::from_mode(0o700))?;
         }
         fs::write(source.join("codex-package.json"),
             br#"{"version":"1.2.3","target":"aarch64-unknown-linux-musl","entrypoint":"bin/codex"}"#)?;
-        let capture = || CaptureRequest { source: source.clone(), target: "linux-arm64".into() };
+        let capture = || CaptureRequest { source: source.join("bin/codex") };
         let version = capture_cli(&store, "codex", capture())?;
         fs::write(source.join(SOURCE_MARKER), "old-marker")?;
         assert_eq!(capture_cli(&store, "codex", capture())?, version);
