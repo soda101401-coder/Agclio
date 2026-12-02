@@ -22,6 +22,7 @@ use tokio::sync::watch;
 
 type Health = Arc<tokio::sync::Mutex<(tokio::time::Instant, Option<String>)>>;
 const HEALTH_TTL: Duration = Duration::from_secs(3);
+const HEALTH_TIMEOUT: Duration = Duration::from_millis(850);
 
 const PREFIX: &str = "/api/opencode/x";
 const GENERATION_HEADER: &str = "x-agclio-opencode-generation";
@@ -198,15 +199,25 @@ impl OpenCodeProxy {
         let health = endpoint.generation.as_ref()
             .and_then(|generation| self.health.lock().unwrap().get(generation).cloned());
         let Some(health) = health else {
-            return probe_version(&self.client, endpoint).await;
+            // Managed generations are admitted by publish and retired by unpublish.
+            // A stale endpoint read must not recreate a health observation.
+            if self.manages_instances() { return None; }
+            return tokio::time::timeout(HEALTH_TIMEOUT, probe_version(&self.client, endpoint))
+                .await.ok().flatten();
         };
         let mut observation = health.lock().await;
         if observation.0.elapsed() >= HEALTH_TTL {
-            let version = tokio::time::timeout(Duration::from_millis(1500), probe_version(&self.client, endpoint))
+            let version = tokio::time::timeout(HEALTH_TIMEOUT, probe_version(&self.client, endpoint))
                 .await.ok().flatten();
             *observation = (tokio::time::Instant::now(), version);
         }
-        observation.1.clone()
+        // The process may have exited during the request.
+        if endpoint.generation.as_ref().is_some_and(|generation|
+            self.health.lock().unwrap().get(generation).is_some_and(|current| Arc::ptr_eq(current, &health))) {
+            observation.1.clone()
+        } else {
+            None
+        }
     }
 
     pub(crate) async fn reload(&self, headers: &HeaderMap) -> Result<(), StatusCode> {
@@ -363,8 +374,7 @@ impl OpenCodeProxy {
         }).take(32).collect();
         let instances = futures_util::future::join_all(endpoints.into_iter().map(|endpoint| {
             async move {
-                let version = tokio::time::timeout(Duration::from_millis(850), self.observed_version(&endpoint))
-                    .await.ok().flatten();
+                let version = self.observed_version(&endpoint).await;
                 json!({"generation": endpoint.generation, "running": version.is_some(), "version": version})
             }
         })).await;
@@ -537,6 +547,7 @@ mod tests {
         proxy.unpublish(generation, &path);
         assert!(proxy.endpoint(Some(generation)).is_none());
         assert!(!proxy.health.lock().unwrap().contains_key(generation));
+        assert_eq!(proxy.observed_version(&endpoint).await, None);
     }
 
     #[test]
