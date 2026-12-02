@@ -4,7 +4,6 @@ import android.app.Application
 import android.net.Uri
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.local.RuntimeEnvironments
-import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.data.local.ComponentTasks
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.domain.model.AgentKind
@@ -524,18 +523,9 @@ class PaseoChatBackend(
         val availableModes = if (draft) provider.modes.map { it.id }
             else _sessionControls.value[conv.id]?.availableModes.orEmpty().toList()
         if (modeId == null || modeId !in availableModes) return
-        scope.launch {
-            val normalized = RustPermissionManager.paseoValidateMode(
-                context = app, providerId = provider.id, modeId = modeId, availableModes = availableModes
-            ).getOrElse {
-                _error.value = it.message ?: "Paseo 权限模式不可用"
-                return@launch
-            }
-            if (draft) {
-                if (store.currentConversation.value?.id == conv.id)
-                    persistSelection(selection.copy(modeId = normalized, profileId = null))
-            } else applySessionControls(conv, PaseoAgentSettings(provider.id, modeId = normalized))
-        }
+        if (draft) {
+            persistSelection(selection.copy(modeId = modeId, profileId = null))
+        } else applySessionControls(conv, PaseoAgentSettings(provider.id, modeId = modeId))
     }
 
     fun selectPaseoThinking(thinkingOptionId: String?) {
