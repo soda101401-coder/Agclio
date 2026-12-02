@@ -295,6 +295,15 @@ fun SettingsDialog(
                     val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
                         (section == SettingsSection.GITHUB && !chrootRunsPhone())
                     if (!hasOwnHeader) {
+                        val brandAgent = when (section) {
+                            SettingsSection.ANTIGRAVITY, SettingsSection.AGY_CLI, SettingsSection.AGY_CLOUD,
+                            SettingsSection.COMMANDS, SettingsSection.MCP, SettingsSection.SKILLS_PLUGINS ->
+                                ai.antigem.domain.model.AgentKind.AGY
+                            SettingsSection.CODEX, SettingsSection.CODEX_PAGE -> ai.antigem.domain.model.AgentKind.CODEX
+                            SettingsSection.OPENCODE, SettingsSection.OPENCODE_PAGE -> ai.antigem.domain.model.AgentKind.OPENCODE
+                            SettingsSection.CLAUDE, SettingsSection.CLAUDE_PAGE -> ai.antigem.domain.model.AgentKind.CLAUDE
+                            else -> null
+                        }
                         SettingsTopBar(
                             title = headerTitle,
                             onBack = {
@@ -302,7 +311,12 @@ fun SettingsDialog(
                                 else if (section == SettingsSection.SERVERS) runtimeBackRequest++
                                 else currentSection = section.parent
                             },
-                            close = isRoot
+                            close = isRoot,
+                            titleLeading = brandAgent?.let { agent ->
+                                @Composable {
+                                    ai.antigem.ui.components.AgentBrandLogo(agent, size = 24.dp)
+                                }
+                            }
                         )
                     }
     

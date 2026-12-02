@@ -433,9 +433,10 @@ fun DsTopBar(
     onNavigateBack: () -> Unit,
     scrolled: Boolean,
     modifier: Modifier = Modifier,
+    titleLeading: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    DsTopBarLayout(title, navigationIcon, navigationDescription, onNavigateBack, modifier, scrolled, actions)
+    DsTopBarLayout(title, navigationIcon, navigationDescription, onNavigateBack, modifier, scrolled, actions, titleLeading)
 }
 
 @Composable
@@ -446,7 +447,8 @@ private fun DsTopBarLayout(
     onNavigateBack: () -> Unit,
     modifier: Modifier,
     scrolled: Boolean,
-    actions: @Composable RowScope.() -> Unit
+    actions: @Composable RowScope.() -> Unit,
+    titleLeading: (@Composable () -> Unit)? = null
 ) {
     val reduced = AntiGemDesign.reducedMotion
     val background = animateColorAsState(
@@ -471,6 +473,10 @@ private fun DsTopBarLayout(
                 modifier = Modifier.size(AntiGemDesign.iconSizes.lg))
         }
         Spacer(Modifier.width(AntiGemDesign.spacing.xs))
+        if (titleLeading != null) {
+            titleLeading()
+            Spacer(Modifier.width(AntiGemDesign.spacing.sm))
+        }
         AnimatedContent(
             targetState = title,
             modifier = Modifier.weight(1f).semantics { heading() },

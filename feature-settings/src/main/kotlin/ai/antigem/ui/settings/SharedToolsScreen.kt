@@ -49,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import android.text.format.Formatter
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -406,9 +407,15 @@ private fun CliRepositoryImportSection(
             hasUpdate -> "更新"
             else -> "检查更新"
         }
+        val mark = ai.antigem.ui.components.BrandMarks.forProvider(tool.id, tool.title)
         DsSettingsRow(
             title = tool.title,
             subtitle = subtitle,
+            leading = {
+                if (mark != null) ai.antigem.ui.components.BrandLogo(mark, size = 24.dp)
+                else androidx.compose.material3.Icon(DsRoundedIcons.Terminal, contentDescription = null,
+                    modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            },
             trailing = {
                 DsButton(
                     text = actionLabel,

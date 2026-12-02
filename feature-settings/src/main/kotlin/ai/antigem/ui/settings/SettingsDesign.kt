@@ -130,6 +130,7 @@ internal fun SettingsTopBar(
     onBack: () -> Unit,
     close: Boolean = false,
     scrolled: Boolean = false,
+    titleLeading: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     DsTopBar(
@@ -138,6 +139,7 @@ internal fun SettingsTopBar(
         navigationDescription = stringResource(if (close) R.string.browser_screen_dismiss else R.string.agent_approval_panel_back),
         onNavigateBack = onBack,
         scrolled = scrolled,
+        titleLeading = titleLeading,
         actions = actions
     )
 }
