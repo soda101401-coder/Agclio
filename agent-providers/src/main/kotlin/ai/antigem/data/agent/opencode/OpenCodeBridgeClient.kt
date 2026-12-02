@@ -666,24 +666,18 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             put("label", kotlinx.serialization.json.JsonPrimitive(label))
         }, location).map { }
 
-    /** The saved accounts (the bridge leaves their secrets out). */
+    /** Rust returns the native account metadata without exposing credential values. */
     suspend fun credentials(location: McpLocation? = null): Result<List<OpenCodeAuth.Credential>> = runCatching {
-        if (location != null) checkLocation(location, requireRunning = true)
-        if (location?.native ?: usesRustRuntime()) {
-            // Match the legacy response's allowlist. Never expose credential values.
-            val data = get("/credential", location).getOrThrow().obj().a("data")
-                ?: error("OpenCode 未返回账户列表")
-            val safe = data.mapNotNull { it.obj() }.map { item ->
-                JsonObject(item.filterKeys { it in setOf("id", "integrationID", "label", "active") } +
-                    listOfNotNull(item.o("value")?.get("type")?.let { "type" to it }).toMap())
-            }
-            return@runCatching OpenCodeAuth.credentials(kotlinx.serialization.json.JsonArray(safe))
-        }
-        val endpoint = location?.base?.let { "$it/api/opencode/credentials" } ?: url("/credentials")
-        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(endpoint).get().build(), scopedNative = location?.native)).obj()
-        if (location != null) checkLocation(location, requireRunning = true)
-        if (o.bool("success") == false) error(o.str("error") ?: "Could not list the accounts")
-        OpenCodeAuth.credentials(o.a("credentials"))
+        val target = location ?: mcpLocation(null)
+        checkLocation(target, requireRunning = true)
+        val endpoint = "${target.base}/api/opencode/credentials"
+        val o = OpenCodeJson.parseToJsonElement(execute(
+            Request.Builder().url(endpoint).get().build(), binding = target.connection,
+            scopedNative = target.native
+        )).obj()
+        checkLocation(target, requireRunning = true)
+        if (o.bool("success") != true) error(o.str("error") ?: "无法读取 OpenCode 账户列表")
+        OpenCodeAuth.credentials(o.a("credentials") ?: error("OpenCode 未返回账户列表"))
     }
 
     suspend fun activateCredential(id: String, location: McpLocation? = null): Result<Unit> =
