@@ -209,8 +209,8 @@ class AgySecuritySettingsManager(
                 onComplete?.invoke(false)
                 return@launch
             }
-            if (project != null) patchProject(project, autoExec, fileAccess, onComplete = onComplete)
-            else updateGlobal(autoExec = autoExec, fileAccess = fileAccess, targetHubUrl = targetHub, onComplete = onComplete)
+            if (project != null) patchProject(project, autoExec, fileAccess, review = resolved.artifactReviewMode, onComplete = onComplete)
+            else updateGlobal(autoExec = autoExec, fileAccess = fileAccess, review = resolved.artifactReviewMode, targetHubUrl = targetHub, onComplete = onComplete)
         }
     }
 
@@ -286,6 +286,16 @@ class AgySecuritySettingsManager(
         if (project == null && (conversation?.workspaceUri?.isNotBlank() == true || conversation?.cloudProjectId != null))
             return unspecified
         return project?.autoExecutionPolicy ?: _globalSecuritySettings.value?.autoExecutionPolicy ?: unspecified
+    }
+
+    fun automaticToolApproval(conversation: Conversation, hubUrl: String): Boolean {
+        if (settingsHub != hubUrl || AuthPreferences.currentHubUrl != hubUrl) return false
+        val global = _globalSecuritySettings.value ?: return false
+        val project = projectFor(conversation)
+        if (project == null && (conversation.workspaceUri?.isNotBlank() == true || conversation.cloudProjectId != null)) return false
+        val command = project?.autoExecutionPolicy ?: global.autoExecutionPolicy
+        val files = project?.fileAccessPolicy ?: global.nonWorkspaceFileAccessPolicy
+        return command == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" && files == "AGENT_SETTING_POLICY_ALLOW"
     }
 
     fun updateProjectReview(project: AgyHubClient.ProjectItem, review: String, onComplete: ((Boolean) -> Unit)? = null) =
