@@ -126,6 +126,15 @@ impl Host {
         instance.retire(Some(generation)).await
     }
 
+    async fn stop_runtime(&self, id: &str) -> io::Result<()> {
+        let instance = self.instances.read().unwrap().get(id).cloned();
+        if let Some(instance) = instance {
+            let _operation = instance.operation.lock().await;
+            instance.retire(None).await?;
+        }
+        Ok(())
+    }
+
     pub(crate) async fn stop_all(&self) -> io::Result<()> {
         let instances: Vec<_> = self.instances.read().unwrap().values().cloned().collect();
         futures_util::future::join_all(instances.into_iter().map(|instance| async move {
@@ -192,7 +201,8 @@ async fn binding(State(host): State<Host>, Json(request): Json<BindingRequest>) 
 
 #[derive(Deserialize)]
 struct StopRequest {
-    generation: u64,
+    generation: Option<u64>,
+    instance_id: Option<String>,
 }
 
 async fn stop_all(State(host): State<Host>) -> (StatusCode, Json<Value>) {
@@ -201,8 +211,13 @@ async fn stop_all(State(host): State<Host>) -> (StatusCode, Json<Value>) {
 }
 
 async fn stop(State(host): State<Host>, Json(request): Json<StopRequest>) -> (StatusCode, Json<Value>) {
-    let result = tokio::spawn(async move { host.stop(request.generation).await }).await
-        .unwrap_or_else(|_| Err(io::Error::other("Codex stop task stopped")));
+    let result = tokio::spawn(async move {
+        match (request.generation, request.instance_id) {
+            (Some(generation), None) => host.stop(generation).await,
+            (None, Some(id)) => host.stop_runtime(&id).await,
+            _ => Err(io::Error::new(io::ErrorKind::InvalidInput, "Missing Codex stop target")),
+        }
+    }).await.unwrap_or_else(|_| Err(io::Error::other("Codex stop task stopped")));
     if let Err(error) = &result {
         if error.kind() == io::ErrorKind::InvalidInput {
             return (StatusCode::CONFLICT, Json(json!({"success": false, "error": error.to_string()})));

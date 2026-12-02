@@ -505,6 +505,9 @@ object LocalServerManager {
 
     internal fun activeRustHost(): RustLocalBridge.Session? = rustHost?.takeIf(::isCurrentRustHost)
 
+    // Explicit local retirement also works after the UI selects remote mode.
+    internal fun localHostForCleanup(): RustLocalBridge.Session? = rustHost?.takeIf { it.isAlive }
+
     internal fun isActiveRustHost(session: RustLocalBridge.Session): Boolean = isCurrentRustHost(session)
 
     /** Query only the existing authenticated host. Do not invoke ensureRustHost,

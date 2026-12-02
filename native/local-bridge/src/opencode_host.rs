@@ -112,7 +112,7 @@ struct BindingRequest {
 #[derive(Deserialize)]
 struct Stop {
     runtime_id: String,
-    generation: String,
+    generation: Option<String>,
 }
 
 impl Host {
@@ -258,7 +258,7 @@ impl Host {
         let slot = self.instances.lock().unwrap().get(&request.runtime_id).cloned();
         if let Some(slot) = slot {
             let mut current = slot.lock().await;
-            if let Some(running) = current.as_mut().filter(|running| running.generation == request.generation) {
+            if let Some(running) = current.as_mut().filter(|running| request.generation.as_ref().is_none_or(|generation| &running.generation == generation)) {
                 running.stop().await?;
                 *current = None;
             }
@@ -450,18 +450,37 @@ mod lifecycle_tests {
     }
 
     #[tokio::test]
+    async fn runtime_stop_without_projection_only_retires_the_requested_environment() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = test_host(temp.path());
+        let (mut stop, done) = insert_running(&host, "app:termux", "original");
+        let (other_stop, _other_done) = insert_running(&host, "app:linux:ubuntu", "other");
+        let owner = host.clone();
+        let operation = tokio::spawn(async move {
+            owner.stop(Stop { runtime_id: "app:termux".into(), generation: None }).await
+        });
+        tokio::time::timeout(Duration::from_secs(5), stop.wait_for(|stopping| *stopping))
+            .await.unwrap().unwrap();
+        assert!(!*other_stop.borrow());
+        done.send_replace(Some(Ok(())));
+        operation.await.unwrap().unwrap();
+        assert_eq!(host.binding("app:termux").await["bound"], false);
+        assert_eq!(host.binding("app:linux:ubuntu").await["generation"], "other");
+    }
+
+    #[tokio::test]
     async fn stale_stop_does_not_stop_replacement_or_another_environment() {
         let temp = tempfile::tempdir().unwrap();
         let host = test_host(temp.path());
         let (mut current_stop, current_done) = insert_running(&host, "app:termux", "new");
         let (other_stop, _other_done) = insert_running(&host, "app:linux:ubuntu", "other");
-        host.stop(Stop { runtime_id: "app:termux".into(), generation: "old".into() }).await.unwrap();
+        host.stop(Stop { runtime_id: "app:termux".into(), generation: Some("old".into()) }).await.unwrap();
         assert!(!*current_stop.borrow());
         assert!(!*other_stop.borrow());
 
         let stop_host = host.clone();
         let stop_task = tokio::spawn(async move {
-            stop_host.stop(Stop { runtime_id: "app:termux".into(), generation: "new".into() }).await
+            stop_host.stop(Stop { runtime_id: "app:termux".into(), generation: Some("new".into()) }).await
         });
         tokio::time::timeout(Duration::from_secs(5), current_stop.wait_for(|stopping| *stopping))
             .await.unwrap().unwrap();
@@ -527,7 +546,7 @@ mod lifecycle_tests {
         let (_stop, done) = insert_running(&host, "app:termux", "current");
         done.send_replace(Some(Err("cleanup not confirmed".into())));
         let error = tokio::time::timeout(Duration::from_secs(5),
-            host.stop(Stop { runtime_id: "app:termux".into(), generation: "current".into() }))
+            host.stop(Stop { runtime_id: "app:termux".into(), generation: Some("current".into()) }))
             .await.unwrap().unwrap_err();
         assert_eq!(error.to_string(), "cleanup not confirmed");
         let slot = host.instances.lock().unwrap()["app:termux"].clone();
@@ -541,7 +560,7 @@ mod lifecycle_tests {
         let (_stop, done) = insert_running(&host, "app:termux", "current");
         drop(done);
         let error = tokio::time::timeout(Duration::from_secs(5),
-            host.stop(Stop { runtime_id: "app:termux".into(), generation: "current".into() }))
+            host.stop(Stop { runtime_id: "app:termux".into(), generation: Some("current".into()) }))
             .await.unwrap().unwrap_err();
         assert_eq!(error.to_string(), "OpenCode cleanup task ended");
     }

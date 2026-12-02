@@ -150,27 +150,22 @@ object RustCodexRuntime {
         return "/" + root.toPath().relativize(host.toPath()).toString()
     }
 
-    private fun stopLocked(instance: Instance) {
-        val binding = instance.binding
-        if (binding?.session?.isAlive == true) binding.session.stopCodex(binding.generation)
-        instance.binding = null
-        if (binding != null) _bindingRevision.update { it + 1 }
-    }
-
     suspend fun stop() = withContext(Dispatchers.IO) {
-        instances.values.forEach { instance -> instance.lock.withLock { stopLocked(instance) } }
+        stopNativeInstances { true }
     }
 
     fun isAgentEnabled(context: Context): Boolean =
         !AgentPreferences.hasChosenSync(context) || AgentKind.CODEX in AgentPreferences.enabledSync(context)
 
     suspend fun stopIfDisabled(context: Context) = withContext(Dispatchers.IO) {
-        if (isAgentEnabled(context)) return@withContext
-        // Drain admitted startup requests, then let the native owner stop every
-        // instance, including a launch whose HTTP response was never delivered.
+        stopNativeInstances { !isAgentEnabled(context) }
+    }
+
+    private suspend fun stopNativeInstances(shouldStop: () -> Boolean) {
+        if (!shouldStop()) return
         instances.values.toList().forEach { it.lock.withLock {} }
-        if (isAgentEnabled(context)) return@withContext
-        val host = LocalServerManager.activeRustHost() ?: return@withContext
+        if (!shouldStop()) return
+        val host = LocalServerManager.localHostForCleanup() ?: return
         val previous = instances.values.mapNotNull { instance ->
             instance.binding?.takeIf { it.session === host }?.let { instance to it }
         }
@@ -188,10 +183,18 @@ object RustCodexRuntime {
     /** Independent, non-blocking cleanup scoped strictly to the previous runtime. */
     internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) = withContext(Dispatchers.IO) {
         runCatching {
-            val candidates = if (previousRuntime == null) instances.values else listOfNotNull(instances[previousRuntime.id])
-            candidates.forEach { instance ->
+            if (previousRuntime == null) {
+                stopNativeInstances { AuthPreferences.currentRemoteMode }
+            } else {
+                val instance = instances.computeIfAbsent(previousRuntime.id) { Instance() }
                 instance.lock.withLock {
-                    if (AuthPreferences.currentRemoteMode) stopLocked(instance)
+                    if (!AuthPreferences.currentRemoteMode) return@withLock
+                    val host = LocalServerManager.localHostForCleanup() ?: return@withLock
+                    host.call("/api/local/codex/stop", org.json.JSONObject().put("instance_id", previousRuntime.id), timeoutSeconds = 65)
+                    if (instance.binding?.session === host) {
+                        instance.binding = null
+                        _bindingRevision.update { it + 1 }
+                    }
                 }
             }
         }.onFailure {

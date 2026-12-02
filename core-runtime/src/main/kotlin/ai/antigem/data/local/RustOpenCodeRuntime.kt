@@ -275,21 +275,15 @@ object RustOpenCodeRuntime {
         }
     }
 
-    private fun stopLocked(runtimeId: String) {
-        val binding = bindings[runtimeId] ?: return
-        if (binding.host.isAlive) {
-            binding.host.call("/api/local/opencode/stop", JSONObject()
-                .put("runtime_id", runtimeId).put("generation", binding.connection.generation))
-        }
-        bindings.remove(runtimeId, binding)
-        _bindingRevision.update { it + 1 }
+    suspend fun stopIfDisabled(context: Context) = withContext(Dispatchers.IO) {
+        stopNativeInstances { !isAgentEnabled(context) }
     }
 
-    suspend fun stopIfDisabled(context: Context) = withContext(Dispatchers.IO) {
-        if (isAgentEnabled(context)) return@withContext
+    private suspend fun stopNativeInstances(shouldStop: () -> Boolean) {
+        if (!shouldStop()) return
         startups.values.toList().forEach { it.lock.withLock {} }
-        if (isAgentEnabled(context)) return@withContext
-        val host = LocalServerManager.activeRustHost() ?: return@withContext
+        if (!shouldStop()) return
+        val host = LocalServerManager.localHostForCleanup() ?: return
         val previous = bindings.toMap()
         host.call("/api/local/opencode/stop-all", JSONObject(), timeoutSeconds = 65)
         previous.forEach { (id, binding) ->
@@ -304,10 +298,17 @@ object RustOpenCodeRuntime {
     /** Independent, non-blocking cleanup scoped strictly to the previous runtime. */
     internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) = withContext(Dispatchers.IO) {
         runCatching {
-            val ids = previousRuntime?.id?.let(::listOf) ?: bindings.keys.toList()
-            ids.forEach { id ->
+            if (previousRuntime == null) {
+                stopNativeInstances { ai.antigem.data.preferences.AuthPreferences.currentRemoteMode }
+            } else {
+                val id = previousRuntime.id
                 lockFor(id).withLock {
-                    if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) stopLocked(id)
+                    if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return@withLock
+                    val host = LocalServerManager.localHostForCleanup() ?: return@withLock
+                    host.call("/api/local/opencode/stop", JSONObject().put("runtime_id", id), timeoutSeconds = 65)
+                    bindings[id]?.takeIf { it.host === host }?.let {
+                        if (bindings.remove(id, it)) _bindingRevision.update { revision -> revision + 1 }
+                    }
                 }
             }
         }.onFailure {
