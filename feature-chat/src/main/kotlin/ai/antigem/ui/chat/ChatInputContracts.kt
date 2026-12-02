@@ -100,6 +100,19 @@ internal class ChatDraftStore {
         }
     }
 
+    /** Completes a submitted message without discarding edits made during asynchronous sending. */
+    fun finishSubmission(conversationId: String, submittedText: String, liveDraft: TextFieldValue?): Boolean {
+        val counter = versionCounter(conversationId)
+        synchronized(counter) {
+            val current = liveDraft ?: get(conversationId)
+            val clearEditor = liveDraft != null && current.text == submittedText
+            counter.incrementAndGet()
+            if (current.text == submittedText) drafts.remove(conversationId)
+            else save(conversationId, current)
+            return clearEditor
+        }
+    }
+
     /**
      * Moves a draft from a temporary [fromId] to a promoted [toId] (e.g. Paseo draft promotion).
      */
