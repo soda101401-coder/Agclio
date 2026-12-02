@@ -261,6 +261,7 @@ private fun activeProjectPath(): String? =
 
 @Composable
 private fun AccountPage(deps: ClaudeSettingsDeps) {
+    val context = LocalContext.current
     val status by deps.account.status.collectAsState()
     val statusError by deps.account.statusError.collectAsState()
     val usage by deps.account.usage.collectAsState()
@@ -296,7 +297,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        val managed = ai.antigem.data.local.LocalCliJobs.available(LocalContext.current)
+        val managed = ai.antigem.data.local.LocalCliJobs.available(context)
         val nativeJobs by remember(context) { ai.antigem.data.local.LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
         val nativeJob = nativeJobs["claude"].takeIf { managed }
         val running = nativeJob?.running ?: (job?.running == true)
