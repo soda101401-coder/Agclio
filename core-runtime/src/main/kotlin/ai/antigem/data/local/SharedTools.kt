@@ -1073,72 +1073,72 @@ object SharedTools {
                 executablePath = existing.path,
             )
         }
+        // Direct guest imports resolve a retained version in the same Rust worker.
+        // Only Termux needs the selected ELF beforehand to prepare its Android loader.
         var resolved = preparedRelease?.takeIf {
             it.first.name == requestedVersion && (env.id != "app:termux" || env.supportsGlibcLoader)
-        } ?: resolveCompatibleStoreRelease(app, toolId, env, requestedVersion)
-        if (resolved == null && env.id == "app:termux" && !env.supportsGlibcLoader) {
-            // An explicit import into Termux must prepare its own loader even if
-            // another runtime is currently selected.
-            val ready = LinuxEnvironmentLease.useTermux(app).use {
-                LocalEnvironmentManager.ensureTermuxGlibcEnvironment(app)
-            }
-            if (ready) resolved = resolveCompatibleStoreRelease(app, toolId,
-                env.copy(supportsGlibcLoader = true), requestedVersion)
         }
-        val selectedRelease = resolved ?: return@withContext ImportOutcome(
-                toolId = toolId,
-                environmentId = env.id,
-                environmentTitle = env.title,
-                success = false,
-                missingInStore = true,
-                message = "软件仓库缺少兼容 ${env.title} (${env.libc.name.lowercase()}) 的 $toolId 安装包，请先下载。",
-            )
-        val (releaseDir, relativeEntry) = selectedRelease
-        val version = releaseDir.name
+        fun missing() = ImportOutcome(toolId, env.id, env.title, false, missingInStore = true,
+            message = "软件仓库缺少兼容 ${env.title} (${env.libc.name.lowercase()}) 的 $toolId 安装包，请先下载。")
+        if (env.distro == null) {
+            if (resolved == null) resolved = resolveCompatibleStoreRelease(app, toolId, env, requestedVersion)
+            if (resolved == null && env.id == "app:termux" && !env.supportsGlibcLoader) {
+                val ready = LinuxEnvironmentLease.useTermux(app).use {
+                    LocalEnvironmentManager.ensureTermuxGlibcEnvironment(app)
+                }
+                if (ready) resolved = resolveCompatibleStoreRelease(app, toolId,
+                    env.copy(supportsGlibcLoader = true), requestedVersion)
+            }
+            if (resolved == null) return@withContext missing()
+        }
         val home = hostHomeDir(app, env)
             ?: return@withContext ImportOutcome(toolId, env.id, env.title, false, message = "目标环境目录不可用：${env.title}")
 
         suspend fun performInstall(): ImportOutcome {
             val canonicalHome = home.canonicalFile
-            val versions = File(canonicalHome, ".local/share/agclio/cli/$toolId/$version")
             val generation = java.util.UUID.randomUUID().toString()
-            val packageDir = File(versions, "$generation/package")
-            val sourceEntry = File(releaseDir, relativeEntry)
-            val sourceElf = if (env.id == "app:termux") checkNotNull(RuntimeElf.read(sourceEntry)) else null
-            fun launcher(entry: File): String? {
-                val elf = sourceElf ?: return null
-                val executable = if (elf.libc == RuntimeLibc.GLIBC) entry else sourceEntry
-                val loader = TermuxProcessEnvironment.glibcStdioPlan(app, executable, emptyList(), preReadElf = elf)
-                    ?: return null
-                val shell = File(LocalEnvironmentManager.getBinDir(app), "bash")
-                check(shell.canExecute()) { "Termux shell unavailable" }
-                return "#!${shell.absolutePath}\n" + loader.shellExec(forwardArguments = true) + "\n"
-            }
-
-            val requestedLauncher = launcher(File(packageDir, relativeEntry))
-            // Rust resolves direct CLI aliases; Android only supplies a hint for its glibc launcher.
-            val reusable = if (requestedLauncher != null) runCatching {
-                val activeEntry = SharedCliReuse.resolveInHome(canonicalHome, ".local/bin/$toolId", guest = false)
-                    ?: return@runCatching null
-                val active = managedEntry(canonicalHome, toolId, activeEntry)
-                    ?.takeIf { it.version == version } ?: return@runCatching null
-                val activePackage = File(active.payload.path.removeSuffix("/$relativeEntry"))
-                val script = File(activePackage.parentFile, "launcher")
-                val expected = launcher(active.payload)
-                activePackage.takeIf {
-                    expected != null && activeEntry == script && script.canExecute() &&
-                        script.readText() == expected && it.name == "package" &&
-                        File(it, relativeEntry) == active.payload
+            val request = JSONObject().put("home", canonicalHome.absolutePath).put("generation", generation)
+            val selected = resolved
+            if (selected == null) {
+                request.put("query", cliReleaseQuery(env, requestedVersion))
+            } else {
+                val (releaseDir, relativeEntry) = selected
+                val version = releaseDir.name
+                request.put("target", releaseDir.parentFile!!.name).put("version", version).put("entry", relativeEntry)
+                if (env.id == "app:termux") {
+                    val packageDir = File(canonicalHome, ".local/share/agclio/cli/$toolId/$version/$generation/package")
+                    val sourceEntry = File(releaseDir, relativeEntry)
+                    val elf = checkNotNull(RuntimeElf.read(sourceEntry))
+                    fun launcher(entry: File): String? {
+                        val executable = if (elf.libc == RuntimeLibc.GLIBC) entry else sourceEntry
+                        val loader = TermuxProcessEnvironment.glibcStdioPlan(app, executable, emptyList(), preReadElf = elf)
+                            ?: return null
+                        val shell = File(LocalEnvironmentManager.getBinDir(app), "bash")
+                        check(shell.canExecute()) { "Termux shell unavailable" }
+                        return "#!${shell.absolutePath}\n" + loader.shellExec(forwardArguments = true) + "\n"
+                    }
+                    val requestedLauncher = launcher(File(packageDir, relativeEntry))
+                    val reusable = if (requestedLauncher != null) runCatching {
+                        val activeEntry = SharedCliReuse.resolveInHome(canonicalHome, ".local/bin/$toolId", guest = false)
+                            ?: return@runCatching null
+                        val active = managedEntry(canonicalHome, toolId, activeEntry)
+                            ?.takeIf { it.version == version } ?: return@runCatching null
+                        val activePackage = File(active.payload.path.removeSuffix("/$relativeEntry"))
+                        val script = File(activePackage.parentFile, "launcher")
+                        val expected = launcher(active.payload)
+                        activePackage.takeIf {
+                            expected != null && activeEntry == script && script.canExecute() &&
+                                script.readText() == expected && it.name == "package" &&
+                                File(it, relativeEntry) == active.payload
+                        }
+                    }.getOrNull() else null
+                    request.put("launcher", requestedLauncher).put("active_package", reusable?.absolutePath)
                 }
-            }.getOrNull() else null
-            val request = JSONObject().put("home", canonicalHome.absolutePath)
-                .put("target", releaseDir.parentFile!!.name).put("version", version)
-                .put("entry", relativeEntry).put("generation", generation)
-                .put("launcher", requestedLauncher)
-                .put("active_package", reusable?.absolutePath)
+            }
             val result = ComponentTasks.execute(app, listOf(toolId, "--import-json=$request"), 3600, trimOutput = true)
             check(result.exitCode == 0) { result.output.ifBlank { "CLI 导入失败" } }
             val imported = JSONObject(result.output)
+            if (imported.optBoolean("missing")) return missing()
             val importedVersion = imported.getString("version")
             val payload = imported.getString("payload")
             val executablePath = if (env.distro != null) "/root/$payload" else File(canonicalHome, payload).absolutePath
