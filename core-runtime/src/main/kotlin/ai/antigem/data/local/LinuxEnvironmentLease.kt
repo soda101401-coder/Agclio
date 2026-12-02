@@ -298,8 +298,13 @@ internal object LinuxEnvironmentLease {
 
     /** Separate short writer gate: resolver writes may coexist with executing guests,
      * but not with maintenance, even when the runtime service lives in another process. */
-    fun dnsWrite(context: Context, distro: LinuxTerminalRuntime): Closeable = synchronized(lock) {
-        val dir = directory(context, distro)
+    fun dnsWrite(context: Context, distro: LinuxTerminalRuntime): Closeable =
+        dnsWriteDirectory(directory(context, distro))
+
+    internal fun dnsWriteTermux(context: Context): Closeable =
+        dnsWriteDirectory(prepareTermuxPersistenceLease(context))
+
+    private fun dnsWriteDirectory(dir: File): Closeable = synchronized(lock) {
         check(dir !in dnsHolders) { "Environment DNS writer or maintenance is active" }
         val held = acquire(File(dir, "dns.lock"), false)
         dnsHolders.add(dir)
