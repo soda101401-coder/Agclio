@@ -204,7 +204,8 @@ fun SettingsDialog(
     onPredictiveDismiss: (() -> Unit)? = null,
     codexMcpThreadId: String? = null,
     agyConfigRuntimeId: String? = null,
-    agyConfigWorkspace: String? = null
+    agyConfigWorkspace: String? = null,
+    claudeMcpConversation: ai.antigem.domain.model.Conversation? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val entrySection = when {
@@ -577,7 +578,7 @@ fun SettingsDialog(
                         }
 
                         SettingsSection.CLAUDE_PAGE -> if (claude != null) {
-                            ai.antigem.ui.claude.ClaudeSettingsScreen(claude, claudePage) { currentSection = SettingsSection.CLAUDE }
+                            ai.antigem.ui.claude.ClaudeSettingsScreen(claude, claudePage, mcpConversation = claudeMcpConversation) { currentSection = SettingsSection.CLAUDE }
                         }
 
                         SettingsSection.GITHUB -> GitHubScreen(

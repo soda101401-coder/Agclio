@@ -497,14 +497,14 @@ class ClaudeBridgeClient(
         return call(Request.Builder().url(url(q)).delete().build())
     }
 
-    suspend fun mcpServers(cwd: String? = null): Result<ClaudeMcpResponse> =
-        rustRead<ClaudeMcpResponse>("mcp", cwd) ?: get("/mcp" + (cwd?.let { "?cwd=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""))
+    suspend fun mcpServers(cwd: String? = null, targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudeMcpResponse> =
+        rustRead<ClaudeMcpResponse>("mcp", cwd, targetRuntimeId = targetRuntimeId) ?: get("/mcp" + (cwd?.let { "?cwd=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""))
 
-    suspend fun addMcpServer(req: ClaudeMcpAddRequest): Result<ClaudeCommandOutput> =
-        nativeManage<ClaudeCommandOutput>("mcp-add", req.cwd, org.json.JSONObject(ClaudeJson.encodeToString(req))) ?: post("/mcp", ClaudeJson.encodeToString(req))
+    suspend fun addMcpServer(req: ClaudeMcpAddRequest, targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudeCommandOutput> =
+        nativeManage<ClaudeCommandOutput>("mcp-add", req.cwd, org.json.JSONObject(ClaudeJson.encodeToString(req)), targetRuntimeId) ?: post("/mcp", ClaudeJson.encodeToString(req))
 
-    suspend fun removeMcpServer(name: String, scope: String?, cwd: String?): Result<ClaudeCommandOutput> {
-        nativeManage<ClaudeCommandOutput>("mcp-remove", cwd, org.json.JSONObject().put("name", name).put("scope", scope.orEmpty()))?.let { return it }
+    suspend fun removeMcpServer(name: String, scope: String?, cwd: String?, targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudeCommandOutput> {
+        nativeManage<ClaudeCommandOutput>("mcp-remove", cwd, org.json.JSONObject().put("name", name).put("scope", scope.orEmpty()), targetRuntimeId)?.let { return it }
         val q = buildString {
             append("/mcp?name=").append(java.net.URLEncoder.encode(name, "UTF-8"))
             scope?.let { append("&scope=").append(it) }

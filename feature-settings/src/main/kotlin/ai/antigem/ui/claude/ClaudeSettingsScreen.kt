@@ -213,6 +213,7 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, onOpen: (Claude
 fun ClaudeSettingsScreen(
     deps: ClaudeSettingsDeps,
     page: ClaudeSettingsPage,
+    mcpConversation: ai.antigem.domain.model.Conversation? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -243,7 +244,7 @@ fun ClaudeSettingsScreen(
             ClaudeSettingsPage.DEFAULTS -> DefaultsPage(deps)
             ClaudeSettingsPage.PROVIDERS -> ProvidersPage(deps)
             ClaudeSettingsPage.PERMISSIONS -> PermissionsPage(deps)
-            ClaudeSettingsPage.MCP -> McpPage(deps)
+            ClaudeSettingsPage.MCP -> McpPage(deps, mcpConversation)
             ClaudeSettingsPage.PLUGINS -> Unit
             ClaudeSettingsPage.SKILLS -> ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.CLAUDE, AppColors.primary)
             ClaudeSettingsPage.MEMORY -> MemoryPage(deps)
@@ -632,21 +633,30 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun McpPage(deps: ClaudeSettingsDeps) {
+private fun McpPage(deps: ClaudeSettingsDeps, conversation: ai.antigem.domain.model.Conversation?) {
     val servers by deps.config.mcpServers.collectAsState()
     val loading by deps.config.mcpLoading.collectAsState()
     val ops by deps.config.mcpOps.collectAsState()
     val addError by deps.config.mcpAddError.collectAsState()
-    val cwd = activeProjectPath()
+    val context = LocalContext.current
+    val remote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+    val runtimeId = conversation?.id?.let(deps.backend::nativeRuntimeId)
+    if (!remote && conversation?.id?.let(deps.backend::requiresNativeAccount) == true && runtimeId == null) {
+        Hint("Claude 会话所属运行环境尚未读取。")
+        return
+    }
+    val targetRuntimeId = if (remote) null else runtimeId ?: ai.antigem.data.local.RuntimeEnvironments.current(context).id
+    val cwd = if (conversation == null) activeProjectPath() else conversation.workingDirectory?.takeIf { it.isNotBlank() }
+        ?: conversation.workspaceUri?.removePrefix("file://")?.takeIf { it.isNotBlank() }
     var addDraft by remember { mutableStateOf<ClaudeMcpAddRequest?>(null) }
     var toDelete by remember { mutableStateOf<ai.antigem.data.agent.claude.ClaudeMcpServer?>(null) }
     var expandedTools by remember { mutableStateOf(setOf<String>()) }
     var expandedErrors by remember { mutableStateOf(setOf<String>()) }
-    LaunchedEffect(Unit) { deps.config.loadMcp(cwd) }
+    LaunchedEffect(cwd, targetRuntimeId) { deps.config.loadMcp(cwd, targetRuntimeId) }
 
-    AgentMcpHeader(servers.size, loading, { deps.config.loadMcp(cwd) }, { addDraft = ClaudeMcpAddRequest(name = "") })
+    Hint(listOfNotNull(targetRuntimeId ?: "远程 CLI", cwd ?: "默认工作区").joinToString(" · "))
+    AgentMcpHeader(servers.size, loading, { deps.config.loadMcp(cwd, targetRuntimeId) }, { addDraft = ClaudeMcpAddRequest(name = "") })
     // quick presets, like the Antigravity MCP screen
-    val context = LocalContext.current
     val deviceId = remember(context) {
         runCatching { android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) }.getOrNull().orEmpty()
     }
@@ -771,7 +781,7 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
             error = addError?.takeIf { it.first == draft.name }?.second,
             onDismiss = { addDraft = null }
         ) { req ->
-            deps.config.addMcp(req, cwd)
+            deps.config.addMcp(req, cwd, targetRuntimeId)
             addDraft = null
         }
     }
@@ -783,7 +793,7 @@ private fun McpPage(deps: ClaudeSettingsDeps) {
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onConfirm = {
-                deps.config.removeMcp(srv.name, srv.scope, cwd)
+                deps.config.removeMcp(srv.name, srv.scope, cwd, targetRuntimeId)
                 toDelete = null
             },
             onDismiss = { toDelete = null }

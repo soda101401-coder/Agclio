@@ -407,6 +407,7 @@ fun ChatScreen(
     var requestedAgyConfigRuntimeId by remember { mutableStateOf<String?>(null) }
     var requestedAgyConfigWorkspace by remember { mutableStateOf<String?>(null) }
     var codexMcpThreadId by remember { mutableStateOf<String?>(null) }
+    var claudeMcpConversation by remember { mutableStateOf<ai.antigem.domain.model.Conversation?>(null) }
 
     // Antigravity cloud agents (Remote Agents): cloud projects, through the hub
     LaunchedEffect(Unit) { ai.antigem.data.agent.agy.AgyCloud.init(context) }
@@ -674,6 +675,7 @@ fun ChatScreen(
             ai.antigem.data.agent.claude.ClaudeAppCommand.Context -> showSessionStats = true
             ai.antigem.data.agent.claude.ClaudeAppCommand.ModelPicker -> showModelSelector = true
             ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp -> {
+                claudeMcpConversation = currentConv?.takeIf { isClaudeChat }
                 claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.MCP
                 showSettingsDialog = true
             }
@@ -2020,6 +2022,7 @@ fun ChatScreen(
         openCodexSettings = false
         codexSettingsPage = null
         codexMcpThreadId = null
+        claudeMcpConversation = null
     }
     AnimatedVisibility(
         visible = showSettingsDialog,
@@ -2056,6 +2059,7 @@ fun ChatScreen(
             initialOpenCodePage = openCodeSettingsPage,
             initialCodexPage = codexSettingsPage,
             codexMcpThreadId = codexMcpThreadId,
+            claudeMcpConversation = claudeMcpConversation,
             onInstallLocalTools = { showLocalToolsInstallDialog = true },
             onOpenLocalTerminal = onNavigateToTerminal,
             onOpenProject = { project ->

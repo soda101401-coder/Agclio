@@ -321,15 +321,17 @@ class ClaudeConfigManager(
         check(client.removeMcpServer(name, "user", null).getOrThrow().success) { "Claude MCP remove failed" }
     }
 
-    fun loadMcp(cwd: String?) {
-        scope.launch { loadMcpNow(cwd) }
+    fun loadMcp(cwd: String?, targetRuntimeId: String? = client.settingsRuntimeId()) {
+        _mcpServers.value = emptyList()
+        _mcpAddError.value = null
+        scope.launch { loadMcpNow(cwd, targetRuntimeId) }
     }
 
-    fun addMcp(req: ClaudeMcpAddRequest, cwd: String?) {
+    fun addMcp(req: ClaudeMcpAddRequest, cwd: String?, targetRuntimeId: String? = client.settingsRuntimeId()) {
         scope.launch {
             _mcpAddError.value = null
             setMcpOp(req.name, "正在添加…")
-            val error = client.addMcpServer(req).fold(
+            val error = client.addMcpServer(req, targetRuntimeId).fold(
                 { if (it.success) null else it.error?.lines()?.lastOrNull { l -> l.isNotBlank() } ?: "添加失败" },
                 { it.message ?: "添加失败" }
             )
@@ -341,7 +343,7 @@ class ClaudeConfigManager(
             }
             // added: the status check connects to it (can take a few seconds)
             setMcpOp(req.name, "正在连接…")
-            loadMcpNow(cwd)
+            loadMcpNow(cwd, targetRuntimeId)
             setMcpOp(req.name, null)
             val added = _mcpServers.value.find { it.name == req.name }
             _messages.tryEmit(
@@ -354,10 +356,10 @@ class ClaudeConfigManager(
         }
     }
 
-    fun removeMcp(name: String, scopeName: String?, cwd: String?) {
+    fun removeMcp(name: String, scopeName: String?, cwd: String?, targetRuntimeId: String? = client.settingsRuntimeId()) {
         scope.launch {
             setMcpOp(name, "正在移除…")
-            client.removeMcpServer(name, scopeName, cwd)
+            client.removeMcpServer(name, scopeName, cwd, targetRuntimeId)
                 .onSuccess {
                     if (it.success) {
                         _messages.tryEmit("已移除「$name」")
@@ -366,15 +368,24 @@ class ClaudeConfigManager(
                 }
                 .onFailure { _messages.tryEmit("移除失败：${it.message}") }
             setMcpOp(name, null)
-            loadMcpNow(cwd)
+            loadMcpNow(cwd, targetRuntimeId)
         }
     }
 
-    private suspend fun loadMcpNow(cwd: String?) {
+    private suspend fun loadMcpNow(cwd: String?, targetRuntimeId: String?) {
         _mcpLoading.value = true
-        client.mcpServers(cwd)
-            .onSuccess { if (it.success) _mcpServers.value = it.servers else _messages.tryEmit("MCP 状态查询失败：${it.error}") }
-            .onFailure { _messages.tryEmit("MCP 状态查询失败：${it.message}") }
+        client.mcpServers(cwd, targetRuntimeId)
+            .onSuccess {
+                if (it.success) _mcpServers.value = it.servers
+                else {
+                    _mcpServers.value = emptyList()
+                    _messages.tryEmit("MCP 状态查询失败：${it.error}")
+                }
+            }
+            .onFailure {
+                _mcpServers.value = emptyList()
+                _messages.tryEmit("MCP 状态查询失败：${it.message}")
+            }
         _mcpLoading.value = false
     }
 
