@@ -730,38 +730,6 @@ object LinuxEnvironmentManager {
         return expected.absolutePath
     }
 
-    /**
-     * Shared host CLI credential directories mounted into every independent Linux guest so switching
-     * between Termux, PRoot, and Crest preserves login state for AGY, Claude, Codex, and OpenCode.
-     */
-    private fun sharedAuthBinds(context: Context, root: File): List<String> {
-        val hostHome = File(context.filesDir.canonicalFile, "home")
-        if (!hostHome.isDirectory) hostHome.mkdirs()
-        val dirs = listOf(
-            ".gemini" to "/root/.gemini",
-            ".claude" to "/root/.claude",
-            ".codex" to "/root/.codex",
-            ".local/share/opencode" to "/root/.local/share/opencode",
-        )
-        return buildList {
-            for ((rel, guest) in dirs) {
-                val hostDir = File(hostHome, rel)
-                if (!hostDir.exists()) hostDir.mkdirs()
-                if (!hostDir.isDirectory || ':' in hostDir.path || '\n' in hostDir.path) continue
-                val guestDir = File(root, guest.removePrefix("/"))
-                if (!Files.exists(guestDir.toPath(), NOFOLLOW_LINKS)) guestDir.mkdirs()
-                add("${hostDir.absolutePath}:$guest")
-            }
-            val claudeJson = File(hostHome, ".claude.json")
-            if (claudeJson.isFile && ':' !in claudeJson.path && '\n' !in claudeJson.path) {
-                val guestFile = File(root, "root/.claude.json")
-                guestFile.parentFile?.let { if (!Files.exists(it.toPath(), NOFOLLOW_LINKS)) it.mkdirs() }
-                if (!Files.exists(guestFile.toPath(), NOFOLLOW_LINKS)) runCatching { guestFile.createNewFile() }
-                add("${claudeJson.absolutePath}:/root/.claude.json")
-            }
-        }
-    }
-
     internal val GUEST_PATH = SharedTools.cliHomePath("/root") + ":/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
     internal fun guestArgv(argv: List<String>): List<String> =
@@ -902,9 +870,9 @@ object LinuxEnvironmentManager {
                     val loader = binaries[1]
                     LinuxSystemBindings.prepareGuestDevices(root)
                     val identity = LinuxSystemBindings.guestIdentity(root, mapOf("PATH" to GUEST_PATH, "TERM" to "xterm-256color"))
-                    val compatible = LinuxCompatibility.prootMode(context, root, binary, loader, distro = distro) { mode, backing, probe ->
+                    val compatible = LinuxCompatibility.prootMode(context, root, binary, loader, distro = distro) { mode, _, probe ->
                         prootPlan(context, root, probe, "", "", "/", identity, mode, distro.libc,
-                            isolatedProbe = true, hardlinkBacking = backing)
+                            isolatedProbe = true)
                     }
                     val observed = LinuxCompatibility.prootCapabilities(context, root, binary, loader)
                     val hardlinks = LinuxCompatibility.hardlinkState(LinuxSystemBindings.hardlinkMetadata(root), observed)
@@ -979,7 +947,7 @@ object LinuxEnvironmentManager {
     private fun prootPlan(
         context: Context, root: File, argv: List<String>, workspace: String, projects: String,
         guestCwd: String, guestEnv: Map<String, String>, compatibility: Boolean, libc: RuntimeLibc,
-        isolatedProbe: Boolean = false, hardlinkBacking: File? = null
+        isolatedProbe: Boolean = false
     ): LocalPtyLaunch {
         val native = File(context.applicationInfo.nativeLibraryDir)
         val executable = checkNotNull(prootExecutable(context)) { "This command requires the packaged kernel-exec backend" }
@@ -996,15 +964,6 @@ object LinuxEnvironmentManager {
             // Fake UID/GID is guest-only; Android still runs as the app UID.
             addAll(listOf("proot", "-0", "-r", root.absolutePath))
             add("--sysvipc")
-            if (hardlinkBacking != null) {
-                require(isolatedProbe)
-                add("--link2symlink")
-                val backing = hardlinkBacking.canonicalPath
-                addAll(listOf("-b", "$backing:$backing"))
-                // Keep the probe's source files and backing on the same private
-                // filesystem, without using an existing guest /tmp or workspace.
-                addAll(listOf("-b", "$backing:/tmp"))
-            }
             LinuxSystemBindings.deviceBinds(File("/dev")).forEach { addAll(listOf("-b", it)) }
             // Preserve live process directories; overlay only unreadable global entries.
             addAll(listOf("-b", "/proc"))
@@ -1012,7 +971,6 @@ object LinuxEnvironmentManager {
             if (!isolatedProbe) {
                 addAll(listOf("-b", "$projects:$GUEST_PROJECTS"))
                 if (workspace.isNotEmpty()) addAll(listOf("-b", "$workspace:/workspace"))
-                sharedAuthBinds(context, root).forEach { addAll(listOf("-b", it)) }
             }
             addAll(listOf("-w", guestCwd, "/usr/bin/env", "-i"))
             addAll(effectiveGuestEnv.map { (key, value) -> "$key=$value" })
@@ -1023,8 +981,7 @@ object LinuxEnvironmentManager {
             "PROOT_LOADER" to loader.absolutePath,
             "PROOT_TMP_DIR" to scratch.absolutePath,
             "LD_LIBRARY_PATH" to native.absolutePath
-        ) + (if (compatibility) mapOf("PROOT_NO_SECCOMP" to "1") else emptyMap()) +
-            (hardlinkBacking?.let { mapOf("PROOT_L2S_DIR" to it.canonicalPath) } ?: emptyMap())
+        ) + (if (compatibility) mapOf("PROOT_NO_SECCOMP" to "1") else emptyMap())
         return LocalPtyLaunch(executable.absolutePath, context.filesDir.absolutePath,
             args.toTypedArray(), environment.map { "${it.key}=${it.value}" }.toTypedArray())
     }
@@ -1125,7 +1082,6 @@ object LinuxEnvironmentManager {
                 environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
                 addAll(listOf("--bind", "$projects:$GUEST_PROJECTS"))
                 if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
-                sharedAuthBinds(context, root).forEach { addAll(listOf("--bind", it)) }
                 (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
                 add(root.absolutePath)
                 addAll(argv)
