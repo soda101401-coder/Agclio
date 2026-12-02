@@ -560,12 +560,9 @@ object LocalServerManager {
                     val recovering = restart || (previousHost?.isAlive != true && !rustHostPaused)
                     val codexRuntimes = if (recovering) RustCodexRuntime.recoveryRuntimeIds(previousHost) else emptySet()
                     val openCodeRuntimes = if (recovering) RustOpenCodeRuntime.recoveryRuntimeIds(previousHost) else emptySet()
-                    val hubRuntimes = if (recovering) {
-                        hubInstances.values.filter { it.port != null }.map { it.runtimeId }.toSet()
-                    } else emptySet()
-                    if (recovering || rustHost?.let { !it.isAlive && !it.processExited } == true) {
+                    val hubRuntimes = if (recovering || rustHost?.let { !it.isAlive && !it.processExited } == true) {
                         shutdownSharedHost()
-                    }
+                    } else emptySet()
                     rustHostLock.withLock {
                         rustHostPaused = false
                         startRustHostLocked(app)
@@ -610,7 +607,7 @@ object LocalServerManager {
         }
     }
 
-    private suspend fun shutdownSharedHost() {
+    private suspend fun shutdownSharedHost(): Set<String> {
         // Block new launches before asking the native owners to stop.
         val stoppedHost = rustHostLock.withLock {
             rustHostPaused = true
@@ -620,21 +617,31 @@ object LocalServerManager {
         }
         // These are Android projections, not additional native stop requests.
         // Do not hold the Host lock while acquiring an instance operation lock.
-        coroutineScope {
+        val clean = _rustHostStatus.value is LocalServerStatus.Stopped
+        return coroutineScope {
             hubInstances.values.toList().map { instance ->
                 async {
                     instance.operation.withLock {
                         val binding = instance.binding
-                        if (binding != null && binding.session !== stoppedHost && binding.session.isAlive) return@withLock
+                        if (binding != null && binding.session !== stoppedHost && binding.session.isAlive) return@withLock null
+                        val wasBound = instance.port != null || binding != null
                         instance.observer?.cancel()
                         instance.observer = null
-                        binding?.plan?.abandon()
+                        binding?.let {
+                            runCatching { it.plan.finishFromRecord() }
+                                .onFailure { error -> Log.w(TAG, "Hub execution receipt unavailable", error) }
+                        }
                         instance.binding = null
                         instance.port = null
-                        publishAgyHubPreview(AgyHubPreviewPhase.STOPPED, instance = instance)
+                        publishAgyHubPreview(
+                            if (clean || !wasBound) AgyHubPreviewPhase.STOPPED else AgyHubPreviewPhase.FAILED,
+                            error = if (!clean && wasBound) "Rust Host 退出时未确认清理结果" else null,
+                            instance = instance
+                        )
+                        instance.runtimeId.takeIf { wasBound }
                     }
                 }
-            }.awaitAll()
+            }.awaitAll().filterNotNull().toSet()
         }
     }
 

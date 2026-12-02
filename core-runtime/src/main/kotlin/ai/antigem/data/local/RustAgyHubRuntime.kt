@@ -39,6 +39,8 @@ internal object RustAgyHubRuntime {
 
         fun abandon() = ticket.close()
 
+        fun finishFromRecord() = ticket.finishFromRecord()
+
         fun observe(status: JSONObject) {
             when (status.optString("phase")) {
                 "failed" -> ticket.close()

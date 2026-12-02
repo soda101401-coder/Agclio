@@ -581,6 +581,15 @@ object RuntimeEnvironments {
             check(confirmed) { "Runtime cleanup not confirmed" }
         }
 
+        /** The native owner has exited; consume the durable receipt even
+         * when its transport closed before delivering the terminal event. */
+        internal fun finishFromRecord() {
+            if (released) return
+            try {
+                if (armed) lease.finishFromRecord(context, executionId, true)
+            } finally { close() }
+        }
+
         fun watchUntilReaped(
             host: RustLocalBridge.Session,
             threadName: String,
