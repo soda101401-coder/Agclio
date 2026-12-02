@@ -77,7 +77,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
             net.privateDns.name, s.servers.joinToString(", ").ifBlank { "—" }),
             style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!s.listening) DsHintBanner(text = stringResource(R.string.linux_dns_listener), tone = DsStatusTone.WARNING)
-        if (!net.directAllowed && net.present == true && s.mode != LinuxDnsMode.ANDROID) DsHintBanner(
+        if (!net.directAllowed && net.present == true && s.mode != LinuxDnsMode.ANDROID && !s.automaticHttps) DsHintBanner(
             text = stringResource(R.string.linux_dns_policy), tone = DsStatusTone.WARNING)
         s.diagnostic?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val policies = LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }
