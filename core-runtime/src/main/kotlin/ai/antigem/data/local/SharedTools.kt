@@ -1200,21 +1200,8 @@ object SharedTools {
             .map { managedEntry(home, toolId, it)?.payload ?: it }
             .firstOrNull { it.isFile && it.canExecute() }
             ?: return@withContext ImportOutcome(toolId, env.id, env.title, false, message = "${env.title} 中未找到已安装的 $toolId")
-        val elf = runCatching { RuntimeElf.read(sourceFile) }.getOrNull()
-            ?: return@withContext ImportOutcome(toolId, env.id, env.title, false, message = "$toolId 不是可直接复用的 ELF 二进制")
-        val targetName = when {
-            elf.abi == "x86_64" -> "linux-x64"
-            elf.libc == RuntimeLibc.MUSL -> "linux-arm64-musl"
-            elf.libc == RuntimeLibc.BIONIC -> "android-arm64"
-            else -> TARGET
-        }
-        val source = if (toolId == "codex") {
-            sourceFile.parentFile?.takeIf { it.name == "bin" }?.parentFile
-                ?: return@withContext ImportOutcome(toolId, env.id, env.title, false,
-                    message = "请使用包含元数据及辅助资源的 Codex 独立发行包")
-        } else sourceFile
         try {
-            val request = JSONObject().put("source", source.canonicalPath).put("target", targetName)
+            val request = JSONObject().put("source", sourceFile.canonicalPath)
             val result = ComponentTasks.execute(app, listOf(toolId, "--capture-json=$request"),
                 3600, trimOutput = true)
             check(result.exitCode == 0) { result.output.ifBlank { "CLI 采集失败" } }
