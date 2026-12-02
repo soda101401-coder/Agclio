@@ -56,8 +56,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import android.net.Uri
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -127,8 +125,6 @@ fun ChatInputBar(
     workspaceStatus: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
     val isDark = isAppInDarkTheme()
 
     // derived, so the bar redraws only when the box turns empty / non-empty, not on every key press
@@ -443,11 +439,7 @@ fun ChatInputBar(
 
                     val modelPicker: @Composable () -> Unit = {
                         Surface(
-                            onClick = {
-                                focusManager.clearFocus(force = true)
-                                keyboardController?.hide()
-                                onOpenModelSelector()
-                            },
+                            onClick = onOpenModelSelector,
                             shape = RoundedCornerShape(AntiGemDesign.radii.pill),
                             color = composerControlFill,
                             modifier = Modifier.dsReportButtonAnchor(onModelAnchorChanged),

@@ -117,6 +117,7 @@ fun DsButtonAnchoredPopup(
     anchor: IntRect,
     onDismissRequest: () -> Unit,
     horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
+    focusable: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
@@ -146,7 +147,7 @@ fun DsButtonAnchoredPopup(
     Popup(
         popupPositionProvider = provider,
         onDismissRequest = onDismissRequest,
-        properties = PopupProperties(focusable = true)
+        properties = PopupProperties(focusable = focusable)
     ) {
         Box(Modifier.heightIn(max = available).padding(inset)) { content() }
     }

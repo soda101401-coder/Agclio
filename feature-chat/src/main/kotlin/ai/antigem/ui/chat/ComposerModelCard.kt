@@ -6,6 +6,16 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.Animatable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.graphicsLayer
@@ -71,14 +81,16 @@ internal data class ComposerTierOption(
     val id: String,
     val label: String,
     val selected: Boolean,
-    val onSelect: () -> Unit,
+    val onSelectWithResult: (((Boolean) -> Unit) -> Unit)? = null,
+    val onSelect: () -> Unit = {},
 )
 
 internal data class ComposerPermissionOption(
     val id: String,
     val label: String,
     val selected: Boolean,
-    val onSelect: () -> Unit,
+    val onSelectWithResult: (((Boolean) -> Unit) -> Unit)? = null,
+    val onSelect: () -> Unit = {},
 )
 
 internal data class ComposerOptionGroup(val title: String, val options: List<ComposerTierOption>)
@@ -108,6 +120,29 @@ internal fun ComposerModelCardPopover(
     val visibility = remember { Animatable(if (reducedMotion) 1f else 0f) }
     val dismiss by rememberUpdatedState(onDismiss)
     val openFullPicker by rememberUpdatedState(onOpenFullPicker)
+    val density = LocalDensity.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val imeBottom = WindowInsets.ime.getBottom(density)
+    val topSafe = WindowInsets.statusBars.getTop(density)
+    val scroll = rememberScrollState()
+    var viewportHeight by remember { mutableIntStateOf(0) }
+    var requestedImeHide by remember { mutableStateOf(false) }
+    val availableHeight = (anchor.top - topSafe - with(density) { 8.dp.roundToPx() }).coerceAtLeast(0)
+    val maxCardHeight = with(density) { 520.dp.roundToPx() }
+
+    // Measure the real scroll content, not a guessed height based on the number of controls.
+    // The existing live capsule anchor follows the system IME animation after a hide request.
+    LaunchedEffect(imeBottom, viewportHeight, scroll.maxValue, availableHeight, maxCardHeight, exit) {
+        val overflow = scroll.maxValue
+        if (exit == null && !requestedImeHide && imeBottom > 0 && viewportHeight > 0 &&
+            overflow in 1 until Int.MAX_VALUE &&
+            minOf(viewportHeight.toLong() + overflow, maxCardHeight.toLong()) > availableHeight
+        ) {
+            requestedImeHide = true
+            keyboard?.hide()
+        }
+    }
+    BackHandler(enabled = exit == null) { exit = PopoverExit.DISMISS }
 
     LaunchedEffect(exit, reducedMotion) {
         val action = exit
@@ -124,6 +159,7 @@ internal fun ComposerModelCardPopover(
     }
     DsButtonAnchoredPopup(
         anchor = anchor,
+        focusable = false,
         onDismissRequest = {
             if (exit == null) {
                 exit = PopoverExit.DISMISS
@@ -147,7 +183,9 @@ internal fun ComposerModelCardPopover(
                 backdrop = true
             ) {
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp)
+                    Modifier.fillMaxWidth().heightIn(max = 520.dp)
+                        .onSizeChanged { viewportHeight = it.height }
+                        .verticalScroll(scroll).padding(horizontal = 8.dp, vertical = 8.dp)
                 ) {
                     val sections = quotaSections.ifEmpty {
                         if (quotaWindows.isEmpty()) emptyList() else listOf("" to quotaWindows)
@@ -227,7 +265,7 @@ internal fun ComposerModelCardPopover(
                             title = permissionTitle?.takeIf { it.isNotBlank() }
                                 ?: stringResource(R.string.chat_controls_permission),
                             options = permissionOptions.map { option ->
-                                ComposerTierOption(option.id, option.label, option.selected, option.onSelect)
+                                ComposerTierOption(option.id, option.label, option.selected, option.onSelectWithResult, option.onSelect)
                             },
                             track = true,
                             compactPermissionLabels = true
@@ -303,6 +341,22 @@ private fun ControlSelector(
 ) {
     if (options.isEmpty()) return
     val selectedId = options.firstOrNull { it.selected }?.id
+    val optionIds = options.map { it.id }
+    var pendingId by remember(optionIds) { mutableStateOf<String?>(null) }
+    var writeConfirmed by remember(optionIds) { mutableStateOf(false) }
+    val visualId = pendingId ?: selectedId
+    LaunchedEffect(selectedId, pendingId, writeConfirmed) {
+        if (pendingId != null && selectedId == pendingId) {
+            pendingId = null
+            writeConfirmed = false
+        } else if (pendingId != null && writeConfirmed) {
+            // A confirmed write may still be waiting for the Rust catalog projection.
+            // Never leave a speculative indicator in place if that projection fails.
+            delay(1000)
+            pendingId = null
+            writeConfirmed = false
+        }
+    }
     val shortLabels = options.map { option ->
         if (compactPermissionLabels) compactPermissionLabel(option.label) else option.label
     }
@@ -347,8 +401,8 @@ private fun ControlSelector(
         val widthsById = options.mapIndexed { index, option -> option.id to widths[index] }.toMap()
         val scrollState = rememberScrollState()
         val viewport = constraints.maxWidth
-        LaunchedEffect(scroll, selectedId, widths, viewport) {
-            val index = options.indexOfFirst { it.id == selectedId }
+        LaunchedEffect(scroll, visualId, widths, viewport) {
+            val index = options.indexOfFirst { it.id == visualId }
             if (scroll && index >= 0) {
                 val gap = with(density) { spacing.roundToPx() }
                 val left = with(density) { inset.roundToPx() } + widths.take(index).sum() + index * gap
@@ -358,18 +412,36 @@ private fun ControlSelector(
                     right > scrollState.value + viewport -> right - viewport
                     else -> scrollState.value
                 }
-                scrollState.scrollTo(target.coerceIn(0, scrollState.maxValue))
+                scrollState.animateScrollTo(target.coerceIn(0, scrollState.maxValue))
             }
         }
         DsSlidingSelector(
             options = segmentOptions,
-            selected = selectedId.orEmpty(),
+            selected = visualId.orEmpty(),
             onSelect = { id ->
                 options.firstOrNull { it.id == id }?.let { option ->
-                    if (!option.selected) option.onSelect()
+                    if (!option.selected && pendingId == null) {
+                        val submit = option.onSelectWithResult
+                        if (submit == null) option.onSelect()
+                        else {
+                            pendingId = id
+                            writeConfirmed = false
+                            submit { success ->
+                                if (pendingId == id) {
+                                    if (success) writeConfirmed = true
+                                    else {
+                                        pendingId = null
+                                        writeConfirmed = false
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             },
-            modifier = if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth(),
+            enabled = pendingId == null,
+            modifier = (if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth())
+                .semantics { if (pendingId != null) stateDescription = "正在确认设置" },
             style = DsSlidingSelectorStyle.HighContrast,
             containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
             equalWidth = false,

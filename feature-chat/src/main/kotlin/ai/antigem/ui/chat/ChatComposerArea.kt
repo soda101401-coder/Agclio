@@ -684,11 +684,7 @@ internal fun ChatComposerArea(
                         }
                     } else null,
                     textFieldState = inputState,
-                    onOpenModelSelector = {
-                        focusManager.clearFocus(force = true)
-                        keyboardController?.hide()
-                        callbacks.onSetModelPopoverOpen(true)
-                    },
+                    onOpenModelSelector = { callbacks.onSetModelPopoverOpen(!state.isModelPopoverOpen) },
                     isStreaming = isActivelyRunning,
                     isBackgroundActive = isBackgroundActive,
                     onSendMessage = { text ->
@@ -1214,10 +1210,13 @@ internal fun ChatComposerArea(
                             val fileAccess = project?.fileAccessPolicy ?: global?.nonWorkspaceFileAccessPolicy
                             val review = project?.artifactReviewMode ?: global?.artifactReviewMode
                             val inherited = project?.isInheritingGlobal == true
-                            var agyCatalog by remember(currentConv?.id, global, project, command, fileAccess, inherited) {
+                            val securityHub = ai.antigem.data.preferences.AuthPreferences.currentHubUrl
+                            var agyCatalog by remember(currentConv?.id, securityHub, project?.id) {
                                 mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
                             }
-                            LaunchedEffect(currentConv?.id, rustHostGeneration, global, project, command, fileAccess, inherited) {
+                            // A review-only change must not rebuild the permission selector.
+                            LaunchedEffect(currentConv?.id, securityHub, project?.id, rustHostGeneration,
+                                global != null, command, fileAccess, inherited) {
                                 agyCatalog = if (global == null) null else {
                                     ai.antigem.data.local.RustPermissionManager.catalog(
                                         source = "agy-hub",
@@ -1241,9 +1240,9 @@ internal fun ChatComposerArea(
                             }
                             permissionOptions = agyCatalog?.shortcuts.orEmpty().mapNotNull { opt ->
                                 val label = quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
-                                ComposerPermissionOption(opt.id, label, opt.selected) {
-                                    manager.applySecurityPreset(project, opt.id)
-                                }
+                                ComposerPermissionOption(opt.id, label, opt.selected,
+                                    onSelectWithResult = { done -> manager.applySecurityPreset(project, opt.id, done) }
+                                )
                             }
                             if (global != null && review != null) {
                                 additionalOptions = listOf(ComposerOptionGroup("审阅", listOf(
@@ -1251,10 +1250,12 @@ internal fun ChatComposerArea(
                                     "ARTIFACT_REVIEW_MODE_AUTO" to "智能",
                                     "ARTIFACT_REVIEW_MODE_TURBO" to "自动"
                                 ).map { (id, label) ->
-                                    ComposerTierOption(id, label, review == id) {
-                                        if (project != null) manager.updateProjectReview(project, id)
-                                        else manager.updateGlobalArtifactReviewMode(id)
-                                    }
+                                    ComposerTierOption(id, label, review == id,
+                                        onSelectWithResult = { done ->
+                                            if (project != null) manager.updateProjectReview(project, id, done)
+                                            else manager.updateGlobalArtifactReviewMode(id, done)
+                                        }
+                                    )
                                 }))
                             }
                             LaunchedEffect(Unit) { viewModel.refreshQuotas(force = true, showToastFeedback = false) }
