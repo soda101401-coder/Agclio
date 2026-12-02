@@ -33,16 +33,22 @@ class ThemeModuleTest {
     }
 
     @Test
-    fun predictiveBackSeekFade_preservesPreviewAndFinishesSmoothly() {
-        val fade = AppMotion.Easings.PredictiveBackSeekFade
-        assertEquals(0f, fade.transform(0f), 0.0001f)
-        assertEquals(0f, fade.transform(0.65f), 0.0001f)
-        assertEquals(1f, fade.transform(1f), 0.0001f)
-        var previous = 0f
-        for (sample in 0..100) {
-            val current = fade.transform(sample / 100f)
-            assertTrue(current >= previous && current <= 1f)
-            previous = current
+    fun predictiveBackFadeThrough_preservesEarlyPreviewAndIsReversible() {
+        val exit = AppMotion.Easings.PredictiveBackExitFade
+        val enter = AppMotion.Easings.PredictiveBackEnterFade
+        val threshold = AppMotion.PredictiveBackFadeThreshold
+        assertEquals(0f, exit.transform(0.12f), 0.0001f)
+        assertTrue(exit.transform(0.35f) < 0.6f)
+        assertEquals(1f, exit.transform(threshold), 0.0001f)
+        assertEquals(0f, enter.transform(threshold), 0.0001f)
+        assertEquals(1f, enter.transform(1f), 0.0001f)
+        for (easing in listOf(exit, enter, AppMotion.Easings.PredictiveBackScale, AppMotion.Easings.PredictiveBackOverlayFade)) {
+            var previous = 0f
+            for (sample in 0..100) {
+                val current = easing.transform(sample / 100f)
+                assertTrue(current + 0.0001f >= previous && current in 0f..1f)
+                previous = current
+            }
         }
     }
 

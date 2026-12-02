@@ -89,14 +89,23 @@ object AppMotion {
         val Standard: Easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
         val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
         val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
-        // System-style surface preview: the page follows the edge gesture.
-        val PredictiveBackScale: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
-        // NavDisplay exposes one seekable transition, not an independent commit phase.
-        // Keep the destination visible and reveal it smoothly as the foreground exits.
-        val PredictiveBackSeekFade: Easing = Easing { fraction ->
-            val t = ((fraction - 0.65f) / 0.35f).coerceIn(0f, 1f)
-            t * t * (3f - 2f * t)
+        // Gesture progress is already shaped by Android. Avoid a second aggressive ease-out.
+        val PredictiveBackScale: Easing = CubicBezierEasing(0.30f, 0.15f, 0.35f, 1f)
+
+        private fun smoothRange(fraction: Float, start: Float, end: Float): Float {
+            val t = ((fraction - start) / (end - start)).coerceIn(0f, 1f)
+            return t * t * (3f - 2f * t)
         }
+
+        // Restore the centered, two-page fade-through. This threshold is visual only;
+        // Android remains the sole authority for committing or cancelling a Back gesture.
+        val PredictiveBackExitFade: Easing = Easing { fraction ->
+            smoothRange(fraction, 0.12f, PredictiveBackFadeThreshold)
+        }
+        val PredictiveBackEnterFade: Easing = Easing { fraction ->
+            smoothRange(fraction, PredictiveBackFadeThreshold, 1f)
+        }
+        val PredictiveBackOverlayFade: Easing = Easing { fraction -> fraction * fraction }
     }
 
     object Springs {
@@ -110,7 +119,7 @@ object AppMotion {
 
         /** Predictive Back settles without overshoot. */
         fun <T> predictiveBackSettle(): SpringSpec<T> =
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 350f)
 
         /** Preserve the existing critically damped edge-return physics. */
         fun <T> overscrollReturn(): SpringSpec<T> =
@@ -152,7 +161,9 @@ object AppMotion {
 
     // Shared by NavDisplay and retained full-screen surfaces driven by system Back progress.
     const val PredictiveBackTargetScale = 0.90f
-    const val PredictiveBackEdgeMarginDp = 8
+    const val PredictiveBackEnterScale = 1.10f
+    const val PredictiveBackFadeThreshold = 0.58f
+    const val PredictiveBackMaxVelocity = 1.6f
 
     object Transitions {
         fun notificationEnter(reducedMotion: Boolean): EnterTransition =
@@ -219,15 +230,15 @@ object AppMotion {
         }
 
         /** A gesture-seekable page retreat. Navigation owns progress, commit and cancellation. */
-        fun predictivePop(reducedMotion: Boolean = false, direction: Int = 0, edgeMarginPx: Float = 0f): ContentTransform {
+        fun predictivePop(reducedMotion: Boolean = false): ContentTransform {
             if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
-            val motion = tween<Float>(Durations.EMPHASIZED, easing = Easings.PredictiveBackScale)
-            return EnterTransition.None togetherWith (
+            val motion = tween<Float>(Durations.SLOW, easing = Easings.PredictiveBackScale)
+            return (
+                scaleIn(initialScale = PredictiveBackEnterScale, animationSpec = motion) +
+                    fadeIn(animationSpec = tween(Durations.SLOW, easing = Easings.PredictiveBackEnterFade))
+                ) togetherWith (
                 scaleOut(targetScale = PredictiveBackTargetScale, animationSpec = motion) +
-                    slideOutHorizontally(tween(Durations.EMPHASIZED, easing = Easings.PredictiveBackScale)) { width ->
-                        ((width * (1f - PredictiveBackTargetScale) / 2f - edgeMarginPx).coerceAtLeast(0f) * direction).toInt()
-                    } +
-                    fadeOut(animationSpec = tween(Durations.EMPHASIZED, easing = Easings.PredictiveBackSeekFade))
+                    fadeOut(animationSpec = tween(Durations.SLOW, easing = Easings.PredictiveBackExitFade))
                 )
         }
 
