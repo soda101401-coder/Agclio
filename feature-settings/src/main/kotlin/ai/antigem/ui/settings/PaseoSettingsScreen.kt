@@ -82,7 +82,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     var showVersions by remember { mutableStateOf(false) }
     if (showVersions) {
         var attempts by remember { mutableStateOf(0) }
-        val installed by produceState(emptyList<String>(), backend) {
+        val installed by produceState(emptyList<String>(), backend, localService.runtimeId, localService.version) {
             value = backend.installedLocalServiceVersions()
         }
         val choices by produceState<Result<List<String>>?>(null, backend, attempts) {
@@ -119,7 +119,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
             }
         }
     }
-    LaunchedEffect(backend) { backend.refreshLocalService() }
+    LaunchedEffect(backend, localService.runtimeId) { backend.refreshLocalService() }
     val diagnostic by backend.diagnostic.collectAsState()
     val connectionTest by backend.connectionTest.collectAsState()
     val connected by backend.connected.collectAsState()

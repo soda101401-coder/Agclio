@@ -25,7 +25,8 @@ data class PaseoLocalServiceStatus(
     val prerequisitesReady: Boolean = false,
     val installing: Boolean = false,
     val progress: String = "",
-    val error: String? = null
+    val error: String? = null,
+    val runtimeId: String? = null
 ) {
     val compatibleVersion: String get() = PaseoManagedInstallation.COMPATIBLE_VERSION
 }
@@ -34,7 +35,7 @@ internal object PaseoManagedInstallation {
     // Installation target; actual activation is gated on runtime probes.
     const val COMPATIBLE_VERSION = "0.18.2"
     // App-owned component tasks outlive an individual chat/settings backend.
-    val status = MutableStateFlow(PaseoLocalServiceStatus())
+    val status = MutableStateFlow<Map<String, PaseoLocalServiceStatus>>(emptyMap())
     data class Release(val version: String, val cli: File)
     private val stableVersion = Regex("[0-9]+\\.[0-9]+\\.[0-9]+")
     private val releaseHttp = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
@@ -93,13 +94,8 @@ internal object PaseoManagedInstallation {
     ) = RuntimeEnvironments.withUse(runtime) {
         require(stableVersion.matches(requestedVersion)) { "Invalid Paseo release version" }
         val owned = runtime
-        check(prerequisitesReady(owned)) { "Paseo requires working Node.js, npm, bash and Rust runtime." }
+        check(owned.isInstalled && owned.supportsStdio) { "目标运行环境不可用。" }
         require(listOf(runtimeRoot, runtimeHome, runtimeScriptDirectory).all { it.startsWith("/") })
-        for (tool in listOf("node", "npm", "bash")) {
-            val executable = owned.resolveExecutable(tool, owned.homePath)
-            val probe = owned.executeArgv(listOf(executable, "--version"), timeoutSeconds = 30)
-            check(probe.exitCode == 0) { "$tool is unavailable: " + probe.output.takeLast(600) }
-        }
         // The environment cannot be replaced while creating and executing
         // this installer. Preserve the ABI-specific version directory.
         for (directory in listOf(root, scriptDirectory)) {

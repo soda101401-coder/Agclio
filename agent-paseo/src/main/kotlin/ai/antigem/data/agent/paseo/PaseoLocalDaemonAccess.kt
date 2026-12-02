@@ -55,7 +55,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     ): Connection {
         if (config.mode == PaseoConnectionMode.MANUAL) return manualConnection(config)
         val target = RuntimeEnvironments.current(context)
-        return startupMutex.withLock {
+        return startupMutex(target.id).withLock {
             val existing = discoverRunningDaemon(target)
             val daemon = existing ?: if (!startIfMissing) {
                 error("当前运行环境未发现 Paseo Daemon。")
@@ -69,16 +69,15 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         }
     }
 
-    suspend fun installationStatus(): PaseoLocalServiceStatus = withContext(Dispatchers.IO) {
-        val target = RuntimeEnvironments.current(context)
+    suspend fun installationStatus(target: RuntimeEnvironment = RuntimeEnvironments.current(context)): PaseoLocalServiceStatus = withContext(Dispatchers.IO) {
         if (target.id != "app:termux") {
             val guest = guestService.locationFor(target)
             return@withContext PaseoLocalServiceStatus(version = guest?.let { guestService.release(it)?.version },
-                prerequisitesReady = guest?.let(guestService::prerequisitesReady) == true)
+                prerequisitesReady = guest?.let(guestService::prerequisitesReady) == true, runtimeId = target.id)
         }
         val version = PaseoManagedInstallation.resolve(managedRoot)?.version
         PaseoLocalServiceStatus(version = version, legacyInstalled = version == null && findPaseoCli() != null,
-            prerequisitesReady = PaseoManagedInstallation.prerequisitesReady(runtime))
+            prerequisitesReady = PaseoManagedInstallation.prerequisitesReady(target), runtimeId = target.id)
     }
 
     fun installedVersions(): List<String> {
@@ -88,7 +87,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
     }
 
     suspend fun installManaged(origin: ai.antigem.data.local.RuntimeEnvironmentIdentity, requestedVersion: String, onOutput: (String) -> Unit) = withContext(Dispatchers.IO) {
-        startupMutex.withLock {
+        startupMutex(origin.id).withLock {
             val target = RuntimeEnvironments.byId(context, origin.id)
             check(target != null && target.identity == origin && target.isInstalled) { "目标运行环境不可用。" }
             check(discoverRunningDaemon(target) == null) { "请先停止目标环境的 Paseo Daemon。" }
@@ -446,7 +445,8 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         left.optInt("pid") == right.optInt("pid") && left.optString("startedAt") == right.optString("startedAt")
 
     private companion object {
-        val startupMutex = Mutex()
+        private val startupLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+        fun startupMutex(runtimeId: String): Mutex = startupLocks.getOrPut(runtimeId) { Mutex() }
         val outputScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 
