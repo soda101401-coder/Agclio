@@ -25,7 +25,8 @@ data class LinuxDnsState(
     val configuration: LinuxDnsConfiguration = LinuxDnsConfiguration.UNKNOWN,
     val resolver: LinuxResolverStatus = LinuxResolverStatus.UNKNOWN,
     val originalSaved: Boolean = false,
-    val requestedServers: List<String> = emptyList()
+    val requestedServers: List<String> = emptyList(),
+    val automaticHttps: Boolean = false
 ) : java.io.Serializable
 
 /** App-context observer. Session/service ownership can later be moved without
@@ -219,13 +220,31 @@ internal object LinuxGuestDns {
         refresh(app, distro)
     }
 
-    /** Explicit compatibility mode, independent of guest resolver ownership. */
-    fun systemHttpsEnabled(state: LinuxDnsState): Boolean = state.mode == LinuxDnsMode.ANDROID
+    /** Read the existing environment policy and the published app network.
+     * A cold launch may sample link configuration once, without a network test. */
+    fun requiresAndroidHttps(context: Context, distro: LinuxTerminalRuntime): Boolean {
+        val policy = runCatching { setting(context, distro) }.getOrElse { return false }
+        if (policy == "android") return true
+        if (policy != null) return false
+        val observed = if (RuntimeHostService.isRuntimeProcess(context)) states.value[distro]
+            else RuntimeHostClient.dns.value[distro]
+        observed?.network?.takeIf { it.linkKnown || it.present == false }?.let { return it.requiresAndroidHttps }
+        return runCatching {
+            val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
+            val active = cm.activeNetwork ?: return false
+            val properties = cm.getLinkProperties(active) ?: return false
+            cm.activeNetwork == active && (properties.isPrivateDnsActive ||
+                properties.privateDnsServerName != null ||
+                LinuxGuestDnsFiles.normalizeServers(properties.dnsServers.mapNotNull { it.hostAddress }).isEmpty())
+        }.getOrDefault(false)
+    }
+
+    fun systemHttpsEnabled(state: LinuxDnsState): Boolean =
+        state.mode == LinuxDnsMode.ANDROID || state.automaticHttps
 
     fun prepareLaunchProxy(context: Context, distro: LinuxTerminalRuntime): String? = synchronized(lock) {
         check(RuntimeHostService.isRuntimeProcess(context))
-        if (!LinuxGuestDnsFiles.androidTransportRequested(LinuxEnvironmentManager.rootfs(context, distro)))
-            return@synchronized null
+        if (!requiresAndroidHttps(context, distro)) return@synchronized null
         sharedLaunchProxyLocked()
     }
 
@@ -347,6 +366,8 @@ internal object LinuxGuestDns {
                 LinuxGuestDnsFiles.configuredServers(root) else emptyList()
             val diagnostic = when {
                 androidTransport -> "Android HTTPS compatibility enabled; native DNS remains guest-managed"
+                stored == null && snapshot.requiresAndroidHttps ->
+                    "Android system DNS used for HTTPS compatibility; raw Linux DNS remains separate"
                 outcome == LinuxGuestDnsFiles.Result.UNSAFE_PATH -> "Guest resolver directory is missing or unsafe"
                 resolver == LinuxResolverStatus.BROKEN_LINK -> "Broken guest resolver symbolic link; explicit repair available"
                 outcome == LinuxGuestDnsFiles.Result.GUEST_OWNED && !snapshot.directAllowed ->
@@ -371,7 +392,8 @@ internal object LinuxGuestDns {
                     LinuxGuestDnsFiles.Result.MANAGED -> if (configured.isNotEmpty()) LinuxDnsConfiguration.WRITTEN else LinuxDnsConfiguration.UNAVAILABLE
                     LinuxGuestDnsFiles.Result.GUEST_OWNED -> LinuxDnsConfiguration.GUEST
                     LinuxGuestDnsFiles.Result.UNSAFE_PATH -> LinuxDnsConfiguration.UNAVAILABLE
-                }, resolver, LinuxGuestDnsFiles.hasBackup(root), manual.orEmpty())
+                }, resolver, LinuxGuestDnsFiles.hasBackup(root), manual.orEmpty(),
+                automaticHttps = stored == null && snapshot.requiresAndroidHttps)
             }
         } catch (error: Exception) {
             Log.w("LinuxGuestDns", "Guest DNS update failed", error)
