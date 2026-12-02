@@ -24,25 +24,19 @@ import kotlinx.coroutines.withContext
 private enum class DnsAction { AUTO, MANUAL, TAKEOVER, RESTORE }
 
 @Composable
-internal fun IndependentLinuxNetworkSettings(cardBg: Color, installed: List<LinuxTerminalRuntime>) {
-    if (installed.isEmpty()) return
+internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTerminalRuntime) {
     val context = LocalContext.current.applicationContext
     val states by LinuxEnvironmentManager.dnsStates.collectAsState()
     val scope = rememberCoroutineScope()
-    var selected by remember(installed) { mutableStateOf(installed.first()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var action by remember { mutableStateOf<DnsAction?>(null) }
     var manual by remember { mutableStateOf("") }
     var report by remember { mutableStateOf<Pair<String, LinuxNetworkReport>?>(null) }
-    LaunchedEffect(installed) {
-        withContext(Dispatchers.IO) {
-            for (distro in installed) {
-                try { LinuxEnvironmentManager.refreshDns(context, distro) }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { /* environment may have disappeared */ }
-            }
-        }
+    LaunchedEffect(selected) {
+        try { withContext(Dispatchers.IO) { LinuxEnvironmentManager.refreshDns(context, selected) } }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { error = failure.message.orEmpty() }
     }
     fun apply(block: suspend () -> Unit) {
         if (busy) return
@@ -58,21 +52,6 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, installed: List<Linu
         }
     }
     val state = states[selected]
-    Text(stringResource(R.string.linux_dns_title), style = AntiGemDesign.typography.rowSubtitle,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
-    DsSettingsGroup(installed.size, containerColor = cardBg) { index ->
-        val distro = installed[index]
-        val current = states[distro]
-        DsSettingsRow(title = distro.title, subtitle = current?.mode?.let { mode ->
-            stringResource(when (mode) {
-                LinuxDnsMode.AUTO -> R.string.linux_dns_auto
-                LinuxDnsMode.MANUAL -> R.string.linux_dns_manual
-                LinuxDnsMode.GUEST -> R.string.linux_dns_guest
-                LinuxDnsMode.UNAVAILABLE -> R.string.linux_dns_unknown
-            })
-        } ?: stringResource(R.string.linux_dns_unknown), icon = DsRoundedIcons.Terminal,
-            enabled = !busy, showChevron = true, onClick = { selected = distro; report = null; error = null })
-    }
     if (state == null) {
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(title = stringResource(R.string.runtime_host_refresh), icon = DsRoundedIcons.Terminal,

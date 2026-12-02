@@ -106,7 +106,6 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
     val restoreAllowed = idle && LinuxEnvironmentManager.canInstall() &&
         (report?.identity != null || report?.state == "NOT_INSTALLED")
 
-    Text(stringResource(R.string.linux_backup_title), style = AntiGemDesign.typography.rowTitle)
     Text(stringResource(R.string.linux_backup_scope), style = AntiGemDesign.typography.rowSubtitle)
     DsHintBanner(text = stringResource(R.string.linux_backup_warning), tone = DsStatusTone.WARNING)
 
@@ -116,7 +115,7 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
         DsSettingsRow(
             title = DateFormat.getDateTimeInstance().format(Date(item.createdAt)),
             subtitle = Formatter.formatFileSize(context, item.archiveBytes) + if (selected?.id == item.id) " · ✓" else "",
-            icon = DsRoundedIcons.Download, enabled = !busy, showChevron = false,
+            icon = DsRoundedIcons.Archive, enabled = !busy, showChevron = false,
             onClick = { selectedId = item.id })
     }
     selected?.let { item ->
@@ -145,7 +144,17 @@ internal fun LinuxEnvironmentBackupSettings(cardBg: Color, distro: LinuxTerminal
     }
     if (actions.isNotEmpty()) DsSettingsGroup(actions.size, containerColor = cardBg) { index ->
         val action = actions[index]
-        DsSettingsRow(title = action.first, icon = DsRoundedIcons.Download, showChevron = false, onClick = action.second)
+        val deleteLabel = stringResource(R.string.linux_backup_delete)
+        val icon = when (action.first) {
+            deleteLabel -> DsRoundedIcons.Delete
+            stringResource(R.string.linux_backup_create) -> DsRoundedIcons.Add
+            stringResource(R.string.linux_backup_export) -> DsRoundedIcons.Upload
+            stringResource(R.string.linux_backup_restore) -> DsRoundedIcons.History
+            stringResource(R.string.linux_maintenance_cancel) -> DsRoundedIcons.Stop
+            else -> DsRoundedIcons.Download
+        }
+        DsSettingsRow(title = action.first, icon = icon, destructive = action.first == deleteLabel,
+            showChevron = false, onClick = action.second)
     }
     if (busy) {
         val phase = stringResource(when (progress.phase) {

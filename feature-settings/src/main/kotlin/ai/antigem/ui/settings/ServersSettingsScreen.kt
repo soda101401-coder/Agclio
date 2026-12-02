@@ -628,6 +628,7 @@ internal fun ServersSubScreen(
             if (!remote) add(RuntimePage.LINUX)
             if (!remote && phoneChroot) add(RuntimePage.UBUNTU)
             add(RuntimePage.CONNECTION)
+            if (!remote) add(RuntimePage.HOST_TASKS)
             add(RuntimePage.PATHS)
             if (remote) add(RuntimePage.SSH)
             if (remote && !tunnel) add(RuntimePage.PROXY)
@@ -645,7 +646,11 @@ internal fun ServersSubScreen(
                     RuntimePage.UBUNTU -> ubuntuInstalls.size.toString()
                     else -> null
                 }
-                DsSettingsRow(title = if (page == RuntimePage.LINUX) stringResource(R.string.linux_independent_title) else page.title, icon = page.icon, enabled = !applying, showChevron = true,
+                DsSettingsRow(title = when (page) {
+                    RuntimePage.LINUX -> stringResource(R.string.linux_independent_title)
+                    RuntimePage.HOST_TASKS -> stringResource(R.string.runtime_host_title)
+                    else -> page.title
+                }, icon = page.icon, enabled = !applying, showChevron = true,
                     trailing = { if (value != null) Text(value, style = AntiGemDesign.typography.rowSubtitle,
                         color = if (page == RuntimePage.CONNECTION && liveHub && liveBridge) QuotaGreen else subtle) },
                     onClick = { runtimePage = page })
@@ -798,9 +803,13 @@ internal fun ServersSubScreen(
             SettingsSubPage(title = stringResource(R.string.linux_independent_title), onBack = { runtimePage = null }) {
                 IndependentLinuxSettings(cardBg, onOpenLocalTerminal)
             }
+        } else if (page == RuntimePage.HOST_TASKS) {
+            SettingsSubPage(title = stringResource(R.string.runtime_host_title), onBack = { runtimePage = null }) {
+                RuntimeHostSettings(cardBg)
+            }
         } else SettingsEditor(title = page.title, onBack = { runtimePage = null }, onSave = { runtimePage = null }) {
             when (page) {
-                RuntimePage.LINUX -> Unit // Separate page handled above.
+                RuntimePage.LINUX, RuntimePage.HOST_TASKS -> Unit // Separate pages handled above.
                 RuntimePage.CONNECTION -> {
             if (!remote) {
                 RustHostControls()
@@ -1322,6 +1331,7 @@ private fun RuntimeFormCard(content: @Composable () -> Unit) {
 
 private enum class RuntimePage(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     CONNECTION("服务连接", DsRoundedIcons.Runtime),
+    HOST_TASKS("后台任务与服务", DsRoundedIcons.Server),
     PATHS("智能体路径", DsRoundedIcons.Terminal),
     SSH("SSH 配置", DsRoundedIcons.Lock),
     PROXY("代理访问头", DsRoundedIcons.Security),

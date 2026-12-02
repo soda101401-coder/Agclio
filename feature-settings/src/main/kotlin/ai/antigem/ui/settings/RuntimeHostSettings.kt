@@ -4,6 +4,9 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -113,7 +116,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             }
         }
     }
-    DsSettingsGroup(2 + targets.size, containerColor = cardBg) { index ->
+    DsSettingsGroup(3, containerColor = cardBg) { index ->
         when (index) {
             0 -> DsSettingsRow(title = stringResource(R.string.runtime_host_refresh), icon = DsRoundedIcons.Terminal,
                 enabled = !busy, showChevron = false, onClick = { control { RuntimeHostClient.connect(app) } })
@@ -121,13 +124,13 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 enabled = connected && !busy && status?.sessions?.any { it.phase.active && it.packageAction == null && it.generation == status?.generation } == true, showChevron = false,
                 onClick = { stoppingAll = status?.generation })
             else -> {
-                val choice = targets[index - 2]
-                DsSettingsRow(title = choice.title, subtitle = stringResource(R.string.runtime_host_start),
-                    icon = DsRoundedIcons.Terminal, enabled = connected && !busy && requested == null &&
-                        (status?.activeCount ?: 0) < 4, showChevron = true, onClick = { command = ""; target = choice })
+                DsSettingsRow(title = stringResource(R.string.runtime_host_start),
+                    icon = DsRoundedIcons.Play, enabled = targets.isNotEmpty() && connected && !busy && requested == null &&
+                        (status?.activeCount ?: 0) < 4, showChevron = true, onClick = { command = ""; target = targets.firstOrNull() })
             }
         }
     }
+    if (!status?.sessions.isNullOrEmpty()) DsSectionHeader(stringResource(R.string.linux_settings_background_tasks))
     status?.sessions?.forEach { session ->
         key(session.requestId) {
             val label = stringResource(when (session.phase) {
@@ -160,7 +163,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             if (session.outputTail.isNotEmpty()) Text(session.outputTail, style = AntiGemDesign.typography.rowSubtitle)
         }
     }
-    Text(stringResource(R.string.runtime_local_executions_title), style = AntiGemDesign.typography.rowSubtitle)
+    DsSectionHeader(stringResource(R.string.runtime_local_executions_title))
     Text(stringResource(R.string.runtime_local_executions_boundary), style = AntiGemDesign.typography.rowSubtitle)
     val activeLocal = localExecutions.filter { it.phase in setOf(RuntimeExecutionPhase.LAUNCHING,
         RuntimeExecutionPhase.RUNNING, RuntimeExecutionPhase.STOPPING) }
@@ -204,9 +207,9 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         DsSettingsRow(title = listOfNotNull(agent?.takeUnless { item.owner.role == RuntimeExecutionRole.OPENCODE_SERVER }, role).joinToString(" · "),
             subtitle = listOfNotNull(environment, phase, identity, item.id.toString().take(8),
                 item.exitCode?.let { "exit=$it" }).joinToString(" · "),
-            icon = DsRoundedIcons.Terminal, showChevron = false, enabled = false, onClick = {})
+            icon = DsRoundedIcons.Terminal, showChevron = false)
     }
-    Text(stringResource(R.string.runtime_native_inventory_title), style = AntiGemDesign.typography.rowSubtitle)
+    DsSectionHeader(stringResource(R.string.runtime_native_inventory_title))
     Text(stringResource(R.string.runtime_native_inventory_boundary), style = AntiGemDesign.typography.rowSubtitle)
     val nativeRows = nativeInventory?.entries
     if (hostGeneration == null) Text(stringResource(R.string.runtime_native_host_unavailable),
@@ -248,13 +251,13 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 row.pendingTurns?.let { stringResource(R.string.runtime_native_pending_turns, it) },
                 row.exitCode?.let { "exit=$it" }
             ).joinToString(" · "),
-            icon = DsRoundedIcons.Terminal, showChevron = false, enabled = false, onClick = {})
+            icon = DsRoundedIcons.Terminal, showChevron = false)
     }
     target?.let { choice ->
-        DsConfirmDialog(title = choice.title, confirmLabel = stringResource(R.string.runtime_host_start),
+        DsConfirmDialog(title = stringResource(R.string.runtime_host_start), confirmLabel = stringResource(R.string.runtime_host_start),
             dismissLabel = stringResource(R.string.linux_dns_cancel),
             message = stringResource(R.string.runtime_host_command_hint),
-            confirmEnabled = connected && command.isNotBlank() && command.toByteArray().size <= 8192,
+            confirmEnabled = connected && choice in targets && command.isNotBlank() && command.toByteArray().size <= 8192,
             onDismiss = { target = null },
             onConfirm = {
                 target = null
@@ -264,6 +267,9 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                     requested = RuntimeHostClient.start(context, command, choice.distro, choice.policy)
                 } catch (failure: Exception) { error = failure.message.orEmpty() }
             }, content = {
+                DsAnchoredChoiceRow(title = stringResource(R.string.linux_settings_distribution),
+                    options = targets.map { DsSegmentOption(it, it.title) },
+                    selected = choice, onSelect = { target = it })
                 DsTextField(value = command, onValueChange = { command = it },
                     label = stringResource(R.string.runtime_host_command), singleLine = false, minLines = 2, maxLines = 6)
             })

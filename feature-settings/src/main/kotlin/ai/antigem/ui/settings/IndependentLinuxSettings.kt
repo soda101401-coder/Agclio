@@ -24,6 +24,10 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsEmptyState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -36,10 +40,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+
+private enum class LinuxDetailPage { BACKUP, NETWORK, MAINTENANCE, DIAGNOSTICS }
 
 @Composable
 internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit) {
@@ -50,7 +55,11 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
     val supported = openPolicy != null
     val canInstall = LinuxEnvironmentManager.canInstall()
     val scope = rememberCoroutineScope()
-    var selected by remember { mutableStateOf(LinuxTerminalRuntime.UBUNTU) }
+    var selected by remember {
+        mutableStateOf(RuntimeEnvironments.independentDistro(RuntimeEnvironments.current(context).id)
+            ?: LinuxTerminalRuntime.UBUNTU)
+    }
+    var page by remember { mutableStateOf<LinuxDetailPage?>(null) }
     var report by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxEnvironmentManager.EnvironmentReport>?>(null) }
     var diagnosticError by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
@@ -68,39 +77,34 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
     }
     var running by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxExecPolicy>?>(null) }
     var last by remember { mutableStateOf<Pair<Pair<LinuxTerminalRuntime, LinuxExecPolicy>, RuntimeToolReport>?>(null) }
-    val targets = LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) &&
-        states[it]?.phase?.busy != true }.flatMap { distro ->
-        LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }.map { distro to it }
-    }
+    val targets = if (LinuxEnvironmentManager.installed(context, selected) &&
+        selectedStatus?.phase?.busy != true)
+        LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }.map { selected to it }
+        else emptyList()
     Column(verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         Text(stringResource(R.string.linux_independent_detail),
             style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!supported) DsHintBanner(text = stringResource(R.string.linux_independent_unavailable), tone = DsStatusTone.WARNING)
-        DsSettingsGroup(LinuxTerminalRuntime.entries.size, containerColor = cardBg) { index ->
-            val distro = LinuxTerminalRuntime.entries[index]
-            val state = states[distro]
-            val installed = LinuxEnvironmentManager.installed(context, distro)
-            val busy = state?.phase?.busy == true
-            val subtitle = when {
-                state?.phase == LinuxInstallPhase.DOWNLOADING -> stringResource(R.string.linux_independent_downloading, state.percent)
-                state?.phase == LinuxInstallPhase.EXTRACTING -> stringResource(R.string.linux_independent_extracting)
-                state?.phase == LinuxInstallPhase.VERIFYING -> stringResource(R.string.linux_maintenance_verifying)
-                state?.phase == LinuxInstallPhase.MAINTAINING -> stringResource(R.string.linux_maintenance_working)
-                state?.phase == LinuxInstallPhase.FAILED -> stringResource(R.string.linux_independent_failed, state.error.orEmpty())
-                state?.phase == LinuxInstallPhase.CANCELLED -> stringResource(R.string.linux_independent_cancelled)
-                installed -> stringResource(if (supported) R.string.linux_independent_open else R.string.linux_independent_unavailable)
-                else -> stringResource(R.string.linux_maintenance_inspect)
-            }
-            DsSettingsRow(title = distro.title, subtitle = subtitle,
-                icon = when { installed -> DsRoundedIcons.Terminal; busy -> DsRoundedIcons.Stop; else -> DsRoundedIcons.Download },
-                enabled = !backupBusy, showChevron = true,
-                onClick = { selected = distro; refresh++ })
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsAnchoredChoiceRow(
+                title = stringResource(R.string.linux_settings_distribution),
+                selected = selected,
+                options = LinuxTerminalRuntime.entries.map { distro ->
+                    val state = states[distro]
+                    val label = when {
+                        state?.phase?.busy == true -> stringResource(R.string.linux_maintenance_working)
+                        LinuxEnvironmentManager.installed(context, distro) -> stringResource(R.string.linux_maintenance_installed)
+                        else -> stringResource(R.string.linux_maintenance_absent)
+                    }
+                    DsSegmentOption(distro, "${distro.title} · $label", enabled = !backupBusy)
+                },
+                onSelect = { selected = it; last = null; refresh++ }
+            )
         }
-        DsSectionHeader(selected.title)
         val inspected = report?.takeIf { it.first == selected }?.second
         diagnosticError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
-        inspected?.let { info ->
-            val status = when (info.state) {
+        val status = inspected?.let { info ->
+            when (info.state) {
                 "NOT_INSTALLED" -> stringResource(R.string.linux_maintenance_absent)
                 "INSTALLED" -> stringResource(R.string.linux_maintenance_installed)
                 "OLD_IMAGE" -> stringResource(R.string.linux_maintenance_old)
@@ -113,44 +117,94 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                 "INTERRUPTED" -> stringResource(R.string.linux_maintenance_interrupted)
                 else -> info.state
             }
-            Text(status, style = AntiGemDesign.typography.rowSubtitle)
-            Text(stringResource(R.string.linux_maintenance_image, info.installedImage ?: "—", info.catalogImage),
-                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            info.detail?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
-            info.tickets.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+        } ?: stringResource(R.string.linux_settings_reading)
+        val statusLabel = when (selectedStatus?.phase) {
+            LinuxInstallPhase.DOWNLOADING -> stringResource(R.string.linux_independent_downloading, selectedStatus.percent)
+            LinuxInstallPhase.EXTRACTING -> stringResource(R.string.linux_independent_extracting)
+            LinuxInstallPhase.VERIFYING -> stringResource(R.string.linux_maintenance_verifying)
+            LinuxInstallPhase.MAINTAINING -> stringResource(R.string.linux_maintenance_working)
+            LinuxInstallPhase.FAILED -> stringResource(R.string.linux_independent_failed, selectedStatus.error.orEmpty())
+            LinuxInstallPhase.CANCELLED -> stringResource(R.string.linux_maintenance_cancelled)
+            else -> status
         }
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(title = selected.title, subtitle = statusLabel, icon = DsRoundedIcons.Runtime,
+                trailing = { DsIconButton(icon = DsRoundedIcons.Refresh,
+                    label = stringResource(R.string.runtime_host_refresh), onClick = { refresh++ }) })
+        }
+        inspected?.detail?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val busy = selectedStatus?.phase?.busy == true || backupBusy
         val idle = inspected?.admission == "IDLE" && !busy
         val installed = inspected?.installedImage != null
         val interrupted = inspected?.state == "INTERRUPTED"
-        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        val actions = mutableListOf<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>()
+        val maintenance = mutableListOf<Pair<String, LinuxMaintenanceOperation>>()
         run {
-            actions.add(stringResource(R.string.runtime_host_refresh) to { refresh++ })
             if (busy) {
                 if (selectedStatus?.phase?.cancellable == true)
-                    actions.add(stringResource(R.string.linux_maintenance_cancel) to { LinuxEnvironmentManager.cancel(selected) })
+                    actions.add(Triple(stringResource(R.string.linux_maintenance_cancel), DsRoundedIcons.Stop) { LinuxEnvironmentManager.cancel(selected) })
             } else if (idle && interrupted || !busy && inspected?.admission == "UNCONFIRMED") {
-                actions.add(stringResource(R.string.linux_maintenance_recover) to { confirmation = Triple(selected, LinuxMaintenanceOperation.RECOVER, null) })
+                actions.add(Triple(stringResource(R.string.linux_maintenance_recover), DsRoundedIcons.Refresh) { confirmation = Triple(selected, LinuxMaintenanceOperation.RECOVER, null) })
             } else if (idle && inspected?.state == "NOT_INSTALLED" && canInstall) {
-                actions.add(stringResource(R.string.linux_independent_install) to { LinuxEnvironmentManager.start(context, selected) })
+                actions.add(Triple(stringResource(R.string.linux_independent_install), DsRoundedIcons.Download) { LinuxEnvironmentManager.start(context, selected) })
             } else if (inspected != null && !interrupted) {
                 if (installed && supported && inspected.tickets.isEmpty() &&
                     inspected.state in setOf("INSTALLED", "OLD_IMAGE", "IN_USE")) {
-                    actions.add(stringResource(R.string.linux_independent_open) to {
+                    actions.add(Triple(stringResource(R.string.linux_independent_open), DsRoundedIcons.Terminal) {
                         LocalTerminalManager.openStandaloneLinuxTerminal(context, selected, checkNotNull(openPolicy))
                         onOpenTerminal()
                     })
                 }
                 if (idle && inspected.state != "NOT_INSTALLED" && inspected.identity != null) {
-                    actions.add(stringResource(R.string.linux_maintenance_repair) to { confirmation = Triple(selected, LinuxMaintenanceOperation.REPAIR, inspected?.identity) })
-                    if (canInstall) actions.add(stringResource(R.string.linux_maintenance_reset) to { confirmation = Triple(selected, LinuxMaintenanceOperation.RESET, inspected?.identity) })
-                    actions.add(stringResource(R.string.linux_maintenance_delete) to { confirmation = Triple(selected, LinuxMaintenanceOperation.DELETE, inspected?.identity) })
+                    maintenance.add(stringResource(R.string.linux_maintenance_repair) to LinuxMaintenanceOperation.REPAIR)
+                    if (canInstall) maintenance.add(stringResource(R.string.linux_maintenance_reset) to LinuxMaintenanceOperation.RESET)
+                    maintenance.add(stringResource(R.string.linux_maintenance_delete) to LinuxMaintenanceOperation.DELETE)
                 }
             }
         }
-        DsSettingsGroup(actions.size, containerColor = cardBg) { index ->
+        if (actions.isNotEmpty()) DsSettingsGroup(actions.size, containerColor = cardBg) { index ->
             val action = actions[index]
-            DsSettingsRow(title = action.first, icon = DsRoundedIcons.Terminal, showChevron = false, onClick = action.second)
+            DsSettingsRow(title = action.first, icon = action.second, onClick = action.third)
+        }
+        DsSectionHeader(stringResource(R.string.linux_settings_system))
+        LinuxSystemManagementSettings(cardBg, selected, openPolicy,
+            enabled = installed && !busy && !interrupted, onOpenTerminal = onOpenTerminal,
+            onOpenNetwork = { page = LinuxDetailPage.NETWORK })
+        DsSectionHeader(stringResource(R.string.linux_settings_maintenance))
+        DsSettingsGroup(3, containerColor = cardBg) { index ->
+            when (index) {
+                0 -> DsSettingsRow(title = stringResource(R.string.linux_backup_title), icon = DsRoundedIcons.Archive,
+                    enabled = !busy, showChevron = true, onClick = { page = LinuxDetailPage.BACKUP })
+                1 -> DsSettingsRow(title = stringResource(R.string.linux_settings_repair_reset), icon = DsRoundedIcons.Settings,
+                    enabled = maintenance.isNotEmpty(), showChevron = true, onClick = { page = LinuxDetailPage.MAINTENANCE })
+                else -> DsSettingsRow(title = stringResource(R.string.linux_settings_diagnostics), icon = DsRoundedIcons.About,
+                    showChevron = true, onClick = { page = LinuxDetailPage.DIAGNOSTICS })
+            }
+        }
+        if (page == LinuxDetailPage.BACKUP) SettingsSubPage(
+            title = selected.title + " · " + stringResource(R.string.linux_backup_title),
+            onBack = { if (!backupBusy) page = null }
+        ) {
+            LinuxEnvironmentBackupSettings(cardBg, selected, inspected,
+                maintenanceBusy = selectedStatus?.phase?.busy == true,
+                onBusyChanged = { active -> backupBusy = active; if (!active) refresh++ })
+        }
+        if (page == LinuxDetailPage.NETWORK) SettingsSubPage(
+            title = selected.title + " · " + stringResource(R.string.linux_dns_title),
+            onBack = { page = null }
+        ) { IndependentLinuxNetworkSettings(cardBg, selected) }
+        if (page == LinuxDetailPage.MAINTENANCE) SettingsSubPage(
+            title = selected.title + " · " + stringResource(R.string.linux_settings_repair_reset),
+            onBack = { page = null }
+        ) {
+            if (maintenance.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Settings, title = statusLabel)
+            else DsSettingsGroup(maintenance.size, containerColor = cardBg) { index ->
+                val (label, operation) = maintenance[index]
+                DsSettingsRow(title = label,
+                    icon = if (operation == LinuxMaintenanceOperation.DELETE) DsRoundedIcons.Delete else DsRoundedIcons.Refresh,
+                    destructive = operation == LinuxMaintenanceOperation.RESET || operation == LinuxMaintenanceOperation.DELETE,
+                    onClick = { confirmation = Triple(selected, operation, inspected?.identity) })
+            }
         }
         confirmation?.let { (distro, operation, identity) ->
             val title = when (operation) {
@@ -171,18 +225,15 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                     LinuxEnvironmentManager.maintain(context, distro, operation, expectedIdentity = identity)
                 }, onDismiss = { confirmation = null })
         }
-        LinuxSystemManagementSettings(cardBg, selected, openPolicy,
-            enabled = installed && !busy && !interrupted, onOpenTerminal = onOpenTerminal)
-        LinuxEnvironmentBackupSettings(cardBg, selected, inspected,
-            maintenanceBusy = selectedStatus?.phase?.busy == true,
-            onBusyChanged = { active ->
-                backupBusy = active
-                if (!active) refresh++
-            })
-        IndependentLinuxNetworkSettings(cardBg, LinuxTerminalRuntime.entries.filter {
-            LinuxEnvironmentManager.installed(context, it)
-        })
-        RuntimeHostSettings(cardBg)
+        if (page == LinuxDetailPage.DIAGNOSTICS) SettingsSubPage(
+            title = selected.title + " · " + stringResource(R.string.linux_settings_diagnostics),
+            onBack = { page = null }
+        ) {
+            inspected?.let { info ->
+                Text(stringResource(R.string.linux_maintenance_image, info.installedImage ?: "—", info.catalogImage),
+                    style = AntiGemDesign.typography.rowSubtitle)
+                info.tickets.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+            }
         if (targets.isNotEmpty()) {
             Text(stringResource(R.string.linux_tool_probe_title),
                 style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -226,6 +277,7 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                 }
                 DsHintBanner(text = stringResource(R.string.linux_tool_probe_boundary), tone = DsStatusTone.WARNING)
             }
+        }
         }
     }
 }

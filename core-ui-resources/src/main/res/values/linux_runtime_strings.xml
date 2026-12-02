@@ -74,4 +74,12 @@
     <string name="linux_backup_failed">Backup operation failed: %1$s</string>
     <string name="linux_backup_select">Select backup</string>
     <string name="linux_backup_unknown">Backup source unverified</string>
+    <string name="linux_settings_distribution">Environment</string>
+    <string name="linux_settings_reading">Reading status…</string>
+    <string name="linux_settings_system">System management</string>
+    <string name="linux_settings_maintenance">Maintenance</string>
+    <string name="linux_settings_repair_reset">Repair, reset &amp; remove</string>
+    <string name="linux_settings_diagnostics">Advanced diagnostics</string>
+    <string name="linux_settings_background_tasks">Background tasks</string>
+    <string name="linux_settings_open_files">Open in files</string>
 </resources>

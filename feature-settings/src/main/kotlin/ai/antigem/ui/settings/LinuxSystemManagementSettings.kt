@@ -10,18 +10,11 @@ import ai.antigem.navigation.LocalAppNavigator
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.*
 import android.text.format.Formatter
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import java.text.DateFormat
 import java.util.Date
@@ -35,23 +28,32 @@ private typealias PackageConfirmation = LinuxSystemManagement.PackagePlan
 
 @Composable
 internal fun LinuxSystemManagementSettings(cardBg: Color, distro: LinuxTerminalRuntime,
-    policy: LinuxExecPolicy?, enabled: Boolean, onOpenTerminal: () -> Unit) {
+    policy: LinuxExecPolicy?, enabled: Boolean, onOpenTerminal: () -> Unit,
+    onOpenNetwork: () -> Unit) {
     var section by remember(distro) { mutableStateOf<SystemSection?>(null) }
-    DsSettingsGroup(SystemSection.entries.size, containerColor = cardBg) { index ->
-        val item = SystemSection.entries[index]
-        DsSettingsRow(title = stringResource(item.label), icon = DsRoundedIcons.Terminal,
-            enabled = enabled && policy != null, showChevron = true, onClick = { section = item })
+    DsSettingsGroup(SystemSection.entries.size + 1, containerColor = cardBg) { index ->
+        if (index == SystemSection.entries.size) {
+            DsSettingsRow(title = stringResource(R.string.linux_dns_title), icon = DsRoundedIcons.Ethernet,
+                enabled = enabled, showChevron = true, onClick = onOpenNetwork)
+        } else {
+            val item = SystemSection.entries[index]
+            val icon = when (item) {
+                SystemSection.OVERVIEW -> DsRoundedIcons.About
+                SystemSection.PACKAGES -> DsRoundedIcons.Extensions
+                SystemSection.PROCESSES -> DsRoundedIcons.Usage
+                SystemSection.STORAGE -> DsRoundedIcons.Archive
+                SystemSection.PATHS -> DsRoundedIcons.Folder
+            }
+            DsSettingsRow(title = stringResource(item.label), icon = icon,
+                enabled = enabled && policy != null, showChevron = true, onClick = { section = item })
+        }
     }
     val item = section
     if (item != null && policy != null) {
-        DsBottomSheet(onDismiss = { section = null }, skipPartiallyExpanded = true) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
-                Text(distro.title + " · " + stringResource(item.label), style = AntiGemDesign.typography.rowTitle)
-                LinuxSystemSection(cardBg, distro, policy, item) {
-                    section = null
-                    onOpenTerminal()
-                }
+        SettingsSubPage(title = distro.title + " · " + stringResource(item.label), onBack = { section = null }) {
+            LinuxSystemSection(cardBg, distro, policy, item) {
+                section = null
+                onOpenTerminal()
             }
         }
     }
@@ -72,6 +74,7 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
     var overview by remember { mutableStateOf<LinuxSystemManagement.Overview?>(null) }
     var storage by remember { mutableStateOf<LinuxSystemStorage.Report?>(null) }
     var term by remember { mutableStateOf("") }
+    var selectedPath by remember { mutableStateOf<String?>(null) }
     var confirmation by remember { mutableStateOf<PackageConfirmation?>(null) }
     var requested by remember { mutableStateOf<String?>(null) }
     val snapshot by RuntimeHostClient.snapshot.collectAsState()
@@ -174,13 +177,13 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 val needsTerm = q in setOf(LinuxSystemManagement.Query.SEARCH, LinuxSystemManagement.Query.DETAIL)
                 action(queryLabel(q), !busy && (!needsTerm || term.isNotBlank())) { query(q, if (needsTerm) term.trim() else "") }
             }
-            if (apt) LinuxSystemManagement.Action.entries.forEach { a ->
+            if (apt) LinuxSystemManagement.Action.entries.filterNot { it == LinuxSystemManagement.Action.CLEAN_CACHE }.forEach { a ->
                 val needsTerm = a in setOf(LinuxSystemManagement.Action.INSTALL, LinuxSystemManagement.Action.REMOVE, LinuxSystemManagement.Action.UPGRADE_ONE)
                 action(actionLabel(a), !busy && !activePackage && requested == null && (!needsTerm || term.isNotBlank())) {
                     plan(a, if (needsTerm) term.trim() else "")
                 }
             } else Text(stringResource(R.string.linux_system_package_terminal_only), style = AntiGemDesign.typography.rowSubtitle)
-            action(stringResource(R.string.linux_independent_open)) {
+            if (!apt) action(stringResource(R.string.linux_independent_open)) {
                 LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, policy); onOpenTerminal()
             }
             requested?.let { Text(stringResource(R.string.runtime_host_pending, it), style = AntiGemDesign.typography.rowSubtitle) }
@@ -224,9 +227,6 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 val exited by tab.isExited.collectAsState()
                 Text("PTY · " + tab.id + " · " + if (exited) "EXITED" else "ACTIVE TAB", style = AntiGemDesign.typography.rowSubtitle)
             }
-            action(stringResource(R.string.linux_independent_open)) {
-                LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, policy); onOpenTerminal()
-            }
         }
         SystemSection.STORAGE -> {
             action(stringResource(R.string.runtime_host_refresh)) { perform { storage = LinuxSystemStorage.scan(context, distro) } }
@@ -249,15 +249,32 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
         }
         SystemSection.PATHS -> {
             DsHintBanner(text = stringResource(R.string.linux_system_paths_boundary), tone = DsStatusTone.WARNING)
-            LinuxSystemManagement.systemPaths(distro).forEach { path ->
-                action("Files · " + path) { perform {
-                    val scoped = withContext(Dispatchers.IO) { RustPublicServices.systemExplorerPath(context, distro, path) }
-                    ExplorerNav.open("screen", scoped)
-                    navigator.navigateTo(AppRoute.Files)
-                } }
-                action("Terminal · " + path) {
-                    LocalTerminalManager.openLinuxSystemDirectory(context, distro, policy, path)
-                    onOpenTerminal()
+            val paths = LinuxSystemManagement.systemPaths(distro)
+            if (paths.isNotEmpty()) DsSettingsGroup(paths.size, containerColor = cardBg) { index ->
+                val path = paths[index]
+                DsSettingsRow(title = path, icon = DsRoundedIcons.Folder,
+                    enabled = !busy, showChevron = true, onClick = { selectedPath = path })
+            }
+            selectedPath?.let { path ->
+                DsBottomSheet(onDismiss = { selectedPath = null }, skipPartiallyExpanded = true) {
+                    DsSectionHeader(path)
+                    DsSettingsGroup(2, containerColor = cardBg) { index ->
+                        if (index == 0) DsSettingsRow(title = stringResource(R.string.linux_settings_open_files),
+                            icon = DsRoundedIcons.Folder, onClick = {
+                                selectedPath = null
+                                perform {
+                                    val scoped = withContext(Dispatchers.IO) { RustPublicServices.systemExplorerPath(context, distro, path) }
+                                    ExplorerNav.open("screen", scoped)
+                                    navigator.navigateTo(AppRoute.Files)
+                                }
+                            })
+                        else DsSettingsRow(title = stringResource(R.string.linux_independent_open),
+                            icon = DsRoundedIcons.Terminal, onClick = {
+                                selectedPath = null
+                                LocalTerminalManager.openLinuxSystemDirectory(context, distro, policy, path)
+                                onOpenTerminal()
+                            })
+                    }
                 }
             }
         }
