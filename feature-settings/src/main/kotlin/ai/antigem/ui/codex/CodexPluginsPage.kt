@@ -134,7 +134,8 @@ private fun parsePluginList(result: JsonElement): CxPluginData {
 /** Fall back only when the CLI explicitly does not implement the requested method. */
 private fun missingMethod(e: Throwable): Boolean =
     e is CodexRpcException && (e.code == -32601 ||
-        (e.code == -32600 && e.message.orEmpty().contains("unknown variant", ignoreCase = true)))
+        e.message.orEmpty().contains("method not found", ignoreCase = true) ||
+        e.message.orEmpty().contains("unknown variant", ignoreCase = true))
 
 private fun friendly(e: Throwable, oldCodexMessage: String): String =
     if (missingMethod(e)) oldCodexMessage else e.message ?: "Codex 没有响应"
@@ -160,6 +161,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
     val error = errorsByTab[tab]
     val loading = loadingByTab[tab] == true
     var onlineRequested by remember { mutableStateOf(false) }
+    var inventoryRevision by remember { mutableIntStateOf(0) }
     val targetLock = remember { Mutex() }
     var targetReady by remember { mutableStateOf(false) }
     var targetBinding by remember { mutableStateOf<RustCodexRuntime.Binding?>(null) }
@@ -200,19 +202,26 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
         loadingByTab[index] = true
         errorsByTab.remove(index)
         try {
-            val response = when (index) {
-                0 -> {
-                    val installed = pluginRpc("plugin/installed", buildJsonObject { }, 90_000)
-                    if (installed.exceptionOrNull()?.let(::missingMethod) == true)
-                        pluginRpc("plugin/list", localCatalogParams(), 90_000)
-                    else installed
+            do {
+                val revision = inventoryRevision
+                val response = when (index) {
+                    0 -> {
+                        val installed = pluginRpc("plugin/installed", buildJsonObject { }, 90_000)
+                        if (installed.exceptionOrNull()?.let(::missingMethod) == true)
+                            pluginRpc("plugin/list", localCatalogParams(), 90_000)
+                        else installed
+                    }
+                    1 -> pluginRpc("plugin/list", if (online) buildJsonObject { } else localCatalogParams(), 90_000)
+                    else -> pluginRpc("plugin/list", localCatalogParams(), 90_000)
                 }
-                1 -> pluginRpc("plugin/list", if (online) buildJsonObject { } else localCatalogParams(), 90_000)
-                else -> pluginRpc("plugin/list", localCatalogParams(), 90_000)
-            }
-            val parsed = response.mapCatching(::parsePluginList)
-            parsed.onSuccess { dataByTab[index] = it }
-                .onFailure { errorsByTab[index] = friendly(it, oldCodexMessage) }
+                // Do not let a read started before installation overwrite the new inventory.
+                if (revision == inventoryRevision) {
+                    response.mapCatching(::parsePluginList)
+                        .onSuccess { dataByTab[index] = it }
+                        .onFailure { errorsByTab[index] = friendly(it, oldCodexMessage) }
+                    break
+                }
+            } while (index == tab)
         } finally {
             loadingByTab.remove(index)
         }
@@ -226,6 +235,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
 
     suspend fun refreshAfterMutation() {
         // Other tabs reload when opened; the current tab retains its last result if refresh fails.
+        inventoryRevision++
         val index = tab
         dataByTab.keys.toList().filter { it != index }.forEach { dataByTab.remove(it) }
         reload(index)
@@ -241,7 +251,10 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                     // a plugin brings skills: the "/" menu reads them again
                     backend.refreshSkills()
                 }
-                .onFailure { toast(friendly(it, oldCodexMessage), ok = false) }
+                .onFailure {
+                    toast(friendly(it, oldCodexMessage), ok = false)
+                    if (it is CodexRpcException && it.outcomeUnknown) refreshAfterMutation()
+                }
             ops.remove(key)
         }
     }
@@ -289,6 +302,17 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                         kind = DsButtonKind.OUTLINE,
                         enabled = !loading
                     )
+                    if (tab == 1 && !onlineRequested) {
+                        DsButton(
+                            text = "加载在线目录",
+                            onClick = {
+                                onlineRequested = true
+                                scope.launch { reload(1, online = true) }
+                            },
+                            kind = DsButtonKind.OUTLINE,
+                            enabled = !loading
+                        )
+                    }
                 } else {
                     DsLoadingRow(stringResource(R.string.codex_plugins_page_loading_plugins))
                 }
@@ -419,7 +443,11 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                                 .onFailure {
                                                     toast(friendly(it, oldCodexMessage), ok = false)
                                                     // A timed-out mutation may already have succeeded. Do not suggest repeating it.
-                                                    if (it !is CodexRpcException || !it.outcomeUnknown) {
+                                                    if (it is CodexRpcException && it.outcomeUnknown) {
+                                                        aiSetup = null
+                                                        lastFailed = null
+                                                        refreshAfterMutation()
+                                                    } else if (it is CodexRpcException) {
                                                         aiSetup = marketSource to friendly(it, oldCodexMessage)
                                                         lastFailed = aiSetup
                                                     }
