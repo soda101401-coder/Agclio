@@ -1355,15 +1355,25 @@ fun ChatScreen(
         }
     )
 
-    val fileLinkHandler = remember(scope, conversations, currentConv?.id, currentConv?.workspaceUri, listState, feedItems.size, isAtBottom) {
+    val linkWorkspace = currentConv?.workingDirectory?.takeIf { it.isNotBlank() } ?: currentConv?.workspaceUri
+    val commitWorkspace = currentConv?.takeUnless { it.isCloud || it.siwcAccountId != null }?.workspaceUri
+        ?.removePrefix("file://")?.takeIf { it.startsWith("/") }
+    val gitLinkScope = ai.antigem.data.local.RustPublicServices.gitConnectionScope()
+    val fileLinkHandler = remember(scope, conversations, currentConv?.id, linkWorkspace, commitWorkspace, gitLinkScope, listState, feedItems.size, isAtBottom) {
         FileLinkHandler(
+            onOpenCommit = commitWorkspace?.let { project -> { hash: String ->
+                if (gitLinkScope == ai.antigem.data.local.RustPublicServices.gitConnectionScope()) {
+                    IdeDaemonManager.requestCommitReference(project, hash)
+                    onNavigateToIde()
+                } else AppToastHelper.showToast("Git 连接或运行环境已变化，请重新打开引用。", ChatToastType.ERROR)
+            } },
             onOpenFile = { rawUrl ->
                 try {
                     if (rawUrl.startsWith("https://", true) || rawUrl.startsWith("http://", true) || rawUrl.startsWith("content://", true)) {
                         currentUriHandler.openUri(rawUrl)
                     } else {
                         val reference = parseChatSourceReference(rawUrl)
-                        val cleanPath = resolveChatFileLink(reference.path, currentConv?.workingDirectory?.takeIf { it.isNotBlank() } ?: currentConv?.workspaceUri)
+                        val cleanPath = resolveChatFileLink(reference.path, linkWorkspace)
                         if (cleanPath.isNotBlank()) fileLinkOpener.open(cleanPath, reference.line, reference.column)
                     }
                 } catch (e: Exception) {
@@ -1371,16 +1381,15 @@ fun ChatScreen(
                 }
             },
             onOpenWith = { rawUrl ->
-                val path = resolveChatFileLink(parseChatSourceReference(rawUrl).path, currentConv?.workspaceUri)
+                val path = resolveChatFileLink(parseChatSourceReference(rawUrl).path, linkWorkspace)
                 if (path.isNotBlank()) fileLinkOpener.openWith(path)
             },
             onShowDetails = { rawUrl ->
-                val cleanPath = resolveChatFileLink(parseChatSourceReference(rawUrl).path, currentConv?.workspaceUri)
+                val cleanPath = resolveChatFileLink(parseChatSourceReference(rawUrl).path, linkWorkspace)
                 activeFileDetailsPath = cleanPath
             },
             onOpenAgentDiff = { eventId, entry ->
-                val workspace = currentConv?.workspaceUri
-                val path = resolveChatFileLink(entry.path.removePrefix("file://"), workspace)
+                val path = resolveChatFileLink(entry.path.removePrefix("file://"), linkWorkspace)
                 if (entry.diffPreview.isNotBlank() && path.isNotBlank()) {
                     IdeDaemonManager.openDiffTab(path, entry.diffPreview, isStaged = false,
                         agentEventId = "${currentConv?.id.orEmpty()}:$eventId")
