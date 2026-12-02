@@ -76,6 +76,7 @@ import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
@@ -243,15 +244,24 @@ fun ChatScreen(
     }
     val canonicalMessages by viewModel.messages.collectAsStateWithLifecycle()
     val paseoSubmissions = if (isPaseoChat) {
-        val submissions by viewModel.paseoBackend.submissions.collectAsStateWithLifecycle()
-        val id = currentConv?.id
-        remember(submissions, id) { submissions.values.filter { it.conversationId == id }.associateBy { it.id } }
+        key(currentConv?.id) {
+            val id = currentConv?.id
+            val focused = remember(viewModel, id) {
+                viewModel.paseoBackend.submissions.map { submissions ->
+                    submissions.values.filter { it.conversationId == id }.associateBy { it.id }
+                }.distinctUntilChanged()
+            }
+            focused.collectAsStateWithLifecycle(initialValue = emptyMap()).value
+        }
     } else emptyMap()
     val messages = remember(canonicalMessages, paseoSubmissions) {
-        if (paseoSubmissions.isEmpty()) canonicalMessages else canonicalMessages + paseoSubmissions.values
-            .filter { pending -> canonicalMessages.none {
-                it.id == pending.id || (pending.initial && it.role == ai.antigem.domain.model.MessageRole.USER && it.content == pending.text)
-            } }
+        if (paseoSubmissions.isEmpty()) canonicalMessages else {
+            val nativeIds = canonicalMessages.mapTo(HashSet()) { it.id }
+            val userTexts = if (paseoSubmissions.values.any { it.initial })
+                canonicalMessages.filter { it.role == MessageRole.USER }.mapTo(HashSet()) { it.content }
+            else emptySet()
+            canonicalMessages + paseoSubmissions.values
+            .filter { it.id !in nativeIds && (!it.initial || it.text !in userTexts) }
             .map { pending ->
                 ai.antigem.domain.model.ChatMessage(
                     id = pending.id, conversationId = pending.conversationId,
@@ -259,6 +269,7 @@ fun ChatScreen(
                     createdAt = pending.createdAt, attachments = pending.attachments
                 )
             }
+        }
     }
     val artifacts by viewModel.artifacts.collectAsStateWithLifecycle()
     val providerSelectedModelId by viewModel.selectedModelId.collectAsStateWithLifecycle()
@@ -324,8 +335,17 @@ fun ChatScreen(
     var showLocalTerminalDialog by rememberSaveable { mutableStateOf(false) }
     var showPaseoWorkspaceDialog by rememberSaveable { mutableStateOf(false) }
     var paseoDelegateParent by remember { mutableStateOf<String?>(null) }
-    val paseoPermissions by viewModel.paseoBackend.permissions.collectAsStateWithLifecycle()
-    val paseoPermission = paseoPermissions.values.firstOrNull { it.agentId == currentConv?.id }
+    val paseoPermission = if (isPaseoChat) {
+        key(currentConv?.id) {
+            val id = currentConv?.id
+            val focused = remember(viewModel, id) {
+                viewModel.paseoBackend.permissions.map { permissions ->
+                    permissions.values.firstOrNull { it.agentId == id }
+                }.distinctUntilChanged()
+            }
+            focused.collectAsStateWithLifecycle(initialValue = null).value
+        }
+    } else null
     val paseoWorkspaces by viewModel.paseoBackend.workspaces.collectAsStateWithLifecycle()
     val paseoProviders by viewModel.paseoBackend.providers.collectAsStateWithLifecycle()
     val paseoConfig by viewModel.paseoBackend.connectionConfig.collectAsStateWithLifecycle()
@@ -1980,7 +2000,7 @@ fun ChatScreen(
             selectedModelId = selectedModelId,
             enabledModels = enabledModels,
             quotas = quotas,
-            quotaSummary = quotaSummary.takeUnless { isAcpChat },
+            quotaSummary = quotaSummary.takeIf { isAgyChat },
             isRefreshingModels = isRefreshingModels,
             showModelSelector = showModelSelector,
             onRefreshQuotas = { viewModel.refreshQuotas(force = true, showToastFeedback = true) },
