@@ -1974,17 +1974,15 @@ class OpenCodeChatBackend(
             }
             login = login.copy(attempt = attempt, starting = false)
             putProviderLogin(login)
-            val deadline = attempt.expiresAt ?: (System.currentTimeMillis() + 15 * 60_000L)
             while (providerSignIn(location, integrationId) === login) {
-                delay(3_000)
+                // The native Rust proxy waits for a result; legacy remote bridges
+                // may still return a pending response immediately.
+                if (!location.native) delay(3_000)
                 if (providerSignIn(location, integrationId) !== login) return@launch
                 val result = client.oauthStatus(integrationId, attempt.id, location)
                 if (providerSignIn(location, integrationId) !== login) return@launch
                 when (val status = result.getOrNull()) {
-                    OpenCodeAuth.AttemptStatus.Pending -> if (System.currentTimeMillis() >= deadline) {
-                        putProviderLogin(login.copy(error = "登录已过期，请重新开始。"))
-                        return@launch
-                    } else Unit
+                    OpenCodeAuth.AttemptStatus.Pending -> Unit
                     OpenCodeAuth.AttemptStatus.Complete -> {
                         putProviderLogin(login.copy(completed = true))
                         if (location.native && location.runtimeId == ai.antigem.data.local.RuntimeEnvironments.current(application).id ||
@@ -1997,13 +1995,14 @@ class OpenCodeChatBackend(
                         return@launch
                     }
                     null -> {
-                        // A transport failure is not an OAuth rejection. The native
-                        // attempt remains authoritative until its own deadline.
+                        // Transport failure is not an authentication failure.
+                        // Retry observation without changing the CLI's login state.
                         val failure = result.exceptionOrNull()
-                        if (failure is OpenCodeLocationChangedException || System.currentTimeMillis() >= deadline) {
-                            putProviderLogin(login.copy(error = failure?.message ?: "尚未获得原生登录结果，请刷新账号。"))
+                        if (failure is OpenCodeLocationChangedException) {
+                            putProviderLogin(login.copy(error = failure.message))
                             return@launch
                         }
+                        if (location.native) delay(3_000)
                     }
                 }
             }
