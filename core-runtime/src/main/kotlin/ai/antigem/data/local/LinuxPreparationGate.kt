@@ -23,15 +23,19 @@ internal object LinuxPreparationGate {
     private const val WAIT_MS = 90_000L
     private val gates = ConcurrentHashMap<File, ReentrantLock>()
 
-    fun <T> withLock(context: Context, distro: LinuxTerminalRuntime, block: () -> T): T {
+    internal fun lockFile(context: Context, distro: LinuxTerminalRuntime): File {
         val base = File(context.noBackupFilesDir.canonicalFile, "linux-preparation-locks-v1")
         if (!base.mkdir() && !Files.isDirectory(base.toPath(), NOFOLLOW_LINKS))
             throw IOException("Unsafe Linux preparation lock directory")
         require(base.canonicalFile == base.absoluteFile)
+        return File(base, distro.container + ".lock")
+    }
+
+    fun <T> withLock(context: Context, distro: LinuxTerminalRuntime, block: () -> T): T {
         // Existing synchronous renderer construction must never wait on a
         // foreign process on the UI thread. Worker callers wait boundedly.
         val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
-        return withFile(File(base, distro.container + ".lock"), if (onMain) 0L else WAIT_MS, block)
+        return withFile(lockFile(context, distro), if (onMain) 0L else WAIT_MS, block)
     }
 
     internal fun <T> withFile(file: File, waitMillis: Long = WAIT_MS, block: () -> T): T {
