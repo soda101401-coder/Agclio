@@ -143,12 +143,6 @@ internal object LinuxGuestDnsFiles {
         writeMetadata(policyPath(root), checkedPolicy(value) ?: "auto")
     }
 
-    /** Normal launch only reads the explicit opt-in, never resolves or repairs DNS. */
-    fun androidTransportRequested(root: File): Boolean = runCatching {
-        val policy = root.parentFile!!.toPath().resolve("android-resolver-policy")
-        metadata(policy, 512) == "android"
-    }.getOrDefault(false)
-
     /** Snapshot metadata without modifying the live resolver. A pending
      * DNS transaction requires resolution before the environment is backed up. */
     fun backupMetadata(root: File, legacy: () -> String?): org.json.JSONObject {
