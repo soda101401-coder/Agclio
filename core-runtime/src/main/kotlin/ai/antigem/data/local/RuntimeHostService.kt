@@ -59,6 +59,23 @@ class RuntimeHostService : Service() {
                         addClient(reply)
                         sendSnapshot(reply)
                         lastDns.forEach { (distro, state) -> sendDns(reply, distro, state) }
+                        val restored = data.getStringArrayList("dnsSubscriptions").orEmpty()
+                            .mapNotNull { name -> LinuxTerminalRuntime.entries.firstOrNull { it.name == name } }
+                            .toSet()
+                        clientEnvironments[reply.binder]?.addAll(restored)
+                        val restoreTermux = data.getBoolean("observeTermux")
+                        if (restored.isNotEmpty() || restoreTermux) {
+                            reconcileDns()
+                            scope.launch(dnsDispatcher) {
+                                if (restoreTermux) LinuxGuestDns.observeTermux(this@RuntimeHostService)
+                                for (distro in restored) {
+                                    if (distro in desiredDns.get() && LinuxEnvironmentManager.installed(this@RuntimeHostService, distro))
+                                        runCatching { LinuxGuestDns.prepare(this@RuntimeHostService, distro) }
+                                            .onFailure { android.util.Log.w("RuntimeHostService", "DNS subscription restoration unavailable", it) }
+                                }
+                                main.post { reconcileDns() }
+                            }
+                        }
                     }
                     RuntimeHostProtocol.UNREGISTER -> removeClient(reply.binder)
                     RuntimeHostProtocol.QUERY -> respond(reply, data) {
@@ -572,6 +589,19 @@ class RuntimeHostService : Service() {
 
     private fun dnsRequest(reply: Messenger, data: Bundle) {
         val operation = data.getString("operation")
+        if (operation == "observe-termux") {
+            val binder = reply.binder
+            require(binder in clients) { "Runtime client is not registered" }
+            scope.launch(dnsDispatcher) {
+                val result = runCatching { LinuxGuestDns.observeTermux(this@RuntimeHostService) }
+                main.post {
+                    if (!destroyed && binder in clients) respond(reply, data) {
+                        result.exceptionOrNull()?.let { putString("error", it.message.orEmpty().take(512)) }
+                    }
+                }
+            }
+            return
+        }
         if (operation == "prepare-termux-launch") {
             val binder = reply.binder
             require(binder in clients) { "Runtime client is not registered" }
