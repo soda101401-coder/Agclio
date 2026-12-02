@@ -37,7 +37,7 @@ concurrency:
 jobs:
   kotlin-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,32 +65,43 @@ jobs:
           set -euo pipefail
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
-      - name: Compile Kotlin (parallel)
+      # The compiler runs inside Gradle. Finish the heavy dependencies in a
+      # separate JVM so the chat compiler does not inherit their live heap.
+      - name: Compile chat dependencies
+        if: ${{ !inputs.chat_previews && !inputs.runtime_only }}
+        run: >-
+          ./gradlew :feature-settings:compileDebugKotlin :agent-providers:compileDebugKotlin
+          --no-daemon --no-parallel --max-workers=2 --console=plain
+      - name: Compile Kotlin (isolated chat heap)
         id: compile
         if: ${{ !inputs.chat_previews && !inputs.runtime_only }}
-        run: ./gradlew :app:compileDebugKotlin --parallel --max-workers=4 --console=plain
+        run: |
+          set -euo pipefail
+          free -m
+          ./gradlew :feature-chat:compileDebugKotlin --no-daemon --no-parallel --max-workers=1 --console=plain
+          ./gradlew :app:compileDebugKotlin --no-daemon --no-parallel --max-workers=2 --console=plain
 
       - name: Compile runtime consumers and test runtime
         if: ${{ inputs.runtime_only }}
         run: >-
           ./gradlew :core-terminal-view:compileDebugKotlin :feature-settings:compileDebugKotlin :core-runtime:testDebugUnitTest :agent-paseo:testDebugUnitTest
-          --parallel --max-workers=4 --console=plain
+          --no-parallel --max-workers=2 --console=plain
 
       - name: Run runtime and Paseo regression tests
         if: steps.compile.outcome == 'success'
         run: >-
           ./gradlew :core-runtime:testDebugUnitTest :agent-paseo:testDebugUnitTest
-          --parallel --max-workers=4 --console=plain
+          --no-parallel --max-workers=2 --console=plain
       - name: Run shared UI and terminal regression tests
         if: ${{ !cancelled() && !inputs.chat_previews && !inputs.runtime_only }}
         run: >-
           ./gradlew :core-ui-components:testDebugUnitTest :core-ui-theme:testDebugUnitTest :core-terminal-view:testDebugUnitTest :core-designsystem:testDebugUnitTest :core-navigation:testDebugUnitTest
-          --parallel --max-workers=4 --console=plain
+          --no-parallel --max-workers=2 --console=plain
       - name: Run Agent provider and chat display regression tests
         if: steps.compile.outcome == 'success'
         run: >-
           ./gradlew :agent-providers:testDebugUnitTest :feature-chat:testDebugUnitTest
-          --parallel --max-workers=4 --console=plain
+          --no-parallel --max-workers=2 --console=plain
       - name: Render chat style previews
         id: chat-previews
         if: ${{ !cancelled() && inputs.chat_previews && !inputs.runtime_only }}
@@ -98,7 +109,7 @@ jobs:
           ./gradlew :core-ui-components:updateDebugChatStylesDefaultTestSuite
           -Pandroid.experimental.enableScreenshotTest=true
           -Pandroid.experimental.testSuiteSupport=true
-          --parallel --max-workers=4 --console=plain --info
+          --no-parallel --max-workers=2 --console=plain --info
       - name: Upload preview rendering report
         if: ${{ !cancelled() && steps.chat-previews.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
