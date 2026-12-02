@@ -783,17 +783,12 @@ class PaseoChatBackend(
 
     /** Refreshes native slash commands & skills for the active Paseo session via `list_commands_request`. */
     fun refreshSlashCommands() {
-        val conv = store.currentConversation.value?.takeIf { it.paseo } ?: run {
-            _slashCommands.value = emptyList()
-            return
-        }
-        if (!client.connected) {
-            _slashCommands.value = emptyList()
-            return
-        }
+        slashCommandsJob?.cancel()
+        _slashCommands.value = emptyList()
+        val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
+        if (!client.connected) return
         val expectedId = conv.id
         val expectedServer = client.serverId
-        slashCommandsJob?.cancel()
         slashCommandsJob = scope.launch(Dispatchers.IO) {
             try {
                 val draftConfig = if (conv.id.startsWith("paseo-draft:")) {
@@ -835,7 +830,7 @@ class PaseoChatBackend(
                 throw cancelled
             } catch (_: Throwable) {
                 // Gracefully degrade when connected Daemon or Provider does not expose list_commands_request.
-                if (store.currentConversation.value?.id == expectedId) _slashCommands.value = emptyList()
+                if (store.currentConversation.value?.id == expectedId && client.serverId == expectedServer) _slashCommands.value = emptyList()
             }
         }
     }
