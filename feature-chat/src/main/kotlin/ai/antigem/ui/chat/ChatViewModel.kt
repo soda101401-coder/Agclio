@@ -2113,6 +2113,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         draftStore.clear(conversationId)
     }
 
+    fun finishSubmittedDraft(conversationId: String, submittedText: String, liveDraft: androidx.compose.ui.text.input.TextFieldValue?): Boolean =
+        draftStore.finishSubmission(conversationId, submittedText, liveDraft)
+
     fun searchConversations(query: String) {
         _searchQuery.value = query
     }
