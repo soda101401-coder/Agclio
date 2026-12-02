@@ -165,6 +165,8 @@ impl Discovery {
         let Ok(meta) = fs::symlink_metadata(&self.path) else { return false; };
         let Ok(modified) = meta.modified() else { return false; };
         meta.is_file()
+            && meta.uid() == unsafe { libc::geteuid() }
+            && meta.mode() & 0o077 == 0
             && meta.dev() == self.device
             && meta.ino() == self.inode
             && modified == self.modified

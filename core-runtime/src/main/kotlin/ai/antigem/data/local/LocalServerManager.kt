@@ -1073,88 +1073,98 @@ object LocalServerManager {
             }
             val watcher = runCatching { HubAccountWatch(home, wake) }.getOrNull()
             try {
-            while (isActive && instance.binding === initial) {
-                watcher?.attach()
-                var probeFailure: String? = null
-                val status = try {
-                    initial.probe()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (e: Exception) {
-                    probeFailure = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-                    null
-                }
-                if (probeFailure == null && status != null) {
-                    probeFailure = status.optString("probeError").takeIf { !status.isNull("probeError") && it.isNotBlank() }
-                        ?: status.optString("error").takeIf { !status.isNull("error") && it.isNotBlank() }
-                }
-                val terminal = when {
-                    !initial.session.isAlive || status?.optString("phase") == "failed" -> AgyHubPreviewPhase.FAILED
-                    status?.optString("phase") in setOf("stopped", "exited") -> AgyHubPreviewPhase.EXITED
-                    else -> null
-                }
-                val wasReady = ready
-                var rpcFailure: String? = null
-                val rpc = if (terminal == null && status != null) try {
-                    initial.verifyRpc(includeAccountIdentity = wasReady, observation = status)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (e: Exception) {
-                    rpcFailure = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-                    null
-                } else null
-                val cliFailure = if (terminal != null) when (status?.optString("diagnostic")) {
-                    "Loader" -> "动态加载器或共享库不可用"
-                    "ExecutableFormat" -> "可执行文件格式或 ABI 不兼容"
-                    "PermissionDenied" -> "文件或进程访问被拒绝"
-                    "PortOccupied" -> "监听端口已被占用"
-                    "Dns" -> "DNS 域名解析失败"
-                    "Tls" -> "TLS 证书验证失败"
-                    "NetworkUnreachable" -> "网络不可达"
-                    "MissingFile" -> "运行所需文件不存在"
-                    "StorageFull" -> "存储空间不足"
-                    "ReadOnly" -> "文件系统只读"
-                    "Panic", "Fatal", "Signal" -> "CLI 发生致命错误"
-                    else -> null
-                } else null
-                val observedError = cliFailure ?: rpcFailure ?: probeFailure
-                agyHubLock.withLock {
-                    if (instance.binding !== initial) return@launch
-                    if (terminal != null) {
-                        if (terminal == AgyHubPreviewPhase.FAILED) initial.plan.abandon()
-                        publishAgyHubPreview(terminal, initial, error = observedError, instance = instance)
-                    } else if (rpc != null) {
-                        failedProbes = 0
-                        if (!ready) {
-                            val totalMs = (android.os.SystemClock.elapsedRealtime() - instance.launchElapsedMs).coerceAtLeast(0L)
-                            instance.startupMetrics = instance.startupMetrics?.let { m ->
-                                m.copy(readyMs = (totalMs - m.cliResolveMs - m.digestMs - m.bindTotalMs).coerceAtLeast(0L), totalMs = totalMs)
-                            }
-                            ready = true
-                        }
-                        publishAgyHubPreview(AgyHubPreviewPhase.READY, initial, rpc, instance = instance)
-                    } else {
-                        failedProbes++
-                        // Keep a verified binding through transient RPC failures only
-                        // while native ownership and the discovery token still match.
-                        val previous = instance.rpc
-                        val sameNative = previous != null && status?.optString("csrfCandidate") == previous.csrf
-                        if (!ready || !sameNative || failedProbes >= 3) {
-                            val phase = if (ready || android.os.SystemClock.elapsedRealtime() >= deadline)
-                                AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
-                            publishAgyHubPreview(phase, initial, error = observedError, instance = instance)
+                while (isActive && instance.binding === initial) {
+                    runCatching { watcher?.attach() }
+                    var probeFailure: String? = null
+                    val status = try {
+                        initial.probe()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        probeFailure = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                        null
+                    }
+                    if (probeFailure == null && status != null) {
+                        probeFailure = status.optString("probeError").takeIf { !status.isNull("probeError") && it.isNotBlank() }
+                            ?: status.optString("error").takeIf { !status.isNull("error") && it.isNotBlank() }
+                    }
+                    val terminal = when {
+                        !initial.session.isAlive || status?.optString("phase") == "failed" -> AgyHubPreviewPhase.FAILED
+                        status?.optString("phase") in setOf("stopped", "exited") -> AgyHubPreviewPhase.EXITED
+                        else -> null
+                    }
+                    val wasReady = ready
+                    var rpcFailure: String? = null
+                    val rpc = if (terminal == null && status != null) try {
+                        initial.verifyRpc(includeAccountIdentity = wasReady, observation = status)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        rpcFailure = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                        null
+                    } else null
+                    val cliFailure = if (terminal != null) when (status?.optString("diagnostic")) {
+                        "Loader" -> "动态加载器或共享库不可用"
+                        "ExecutableFormat" -> "可执行文件格式或 ABI 不兼容"
+                        "PermissionDenied" -> "文件或进程访问被拒绝"
+                        "PortOccupied" -> "监听端口已被占用"
+                        "Dns" -> "DNS 域名解析失败"
+                        "Tls" -> "TLS 证书验证失败"
+                        "NetworkUnreachable" -> "网络不可达"
+                        "MissingFile" -> "运行所需文件不存在"
+                        "StorageFull" -> "存储空间不足"
+                        "ReadOnly" -> "文件系统只读"
+                        "Panic", "Fatal", "Signal" -> "CLI 发生致命错误"
+                        else -> null
+                    } else null
+                    val observedError = (cliFailure ?: rpcFailure ?: probeFailure)?.let { reason ->
+                        if (terminal == null || status == null) reason else {
+                            val recent = status.optJSONArray("recentDiagnostics")
+                            val codes = if (recent == null) emptyList() else
+                                (0 until recent.length()).map { recent.optString(it) }.filter { it.isNotBlank() }
+                            if (codes.isEmpty()) reason else
+                                "$reason · CLI 诊断：${codes.joinToString(" → ")}（输出 ${status.optLong("outputLines")} 行）"
                         }
                     }
+                    agyHubLock.withLock {
+                        if (instance.binding !== initial) return@launch
+                        if (terminal != null) {
+                            if (terminal == AgyHubPreviewPhase.FAILED) initial.plan.abandon()
+                            publishAgyHubPreview(terminal, initial, error = observedError, instance = instance)
+                        } else if (rpc != null) {
+                            failedProbes = 0
+                            if (!ready) {
+                                val totalMs = (android.os.SystemClock.elapsedRealtime() - instance.launchElapsedMs).coerceAtLeast(0L)
+                                instance.startupMetrics = instance.startupMetrics?.let { m ->
+                                    m.copy(readyMs = (totalMs - m.cliResolveMs - m.digestMs - m.bindTotalMs).coerceAtLeast(0L), totalMs = totalMs)
+                                }
+                                ready = true
+                            }
+                            publishAgyHubPreview(AgyHubPreviewPhase.READY, initial, rpc, instance = instance)
+                        } else {
+                            failedProbes++
+                            // Keep a verified binding through transient RPC failures only
+                            // while native ownership and the discovery token still match.
+                            val previous = instance.rpc
+                            val sameNative = previous != null &&
+                                status?.optString("csrfCandidate") == previous.csrf &&
+                                initial.selectionMatches(checkNotNull(agyHubContext))
+                            if (!ready || !sameNative || failedProbes >= 3) {
+                                val phase = if (ready || android.os.SystemClock.elapsedRealtime() >= deadline)
+                                    AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
+                                publishAgyHubPreview(phase, initial, error = observedError, instance = instance)
+                            }
+                        }
+                    }
+                    if (terminal != null) break
+                    if (!wasReady && ready && rpc?.loggedIn == true) continue
+                    val interval = if (!ready) 250L else if (failedProbes > 0) 1_000L else 30_000L
+                    if (withTimeoutOrNull(interval) { wake.receive(); true } == true) {
+                        // Coalesce atomic file replacement and chmod/close bursts.
+                        delay(700L)
+                        while (wake.tryReceive().isSuccess) { }
+                    }
                 }
-                if (terminal != null) break
-                if (!wasReady && ready && rpc?.loggedIn == true) continue
-                val interval = if (!ready) 250L else if (failedProbes > 0) 1_000L else 30_000L
-                if (withTimeoutOrNull(interval) { wake.receive(); true } == true) {
-                    // Coalesce atomic file replacement and chmod/close bursts.
-                    delay(700L)
-                    while (wake.tryReceive().isSuccess) { }
-                }
-            }
             } finally {
                 watcher?.close()
                 wake.close()

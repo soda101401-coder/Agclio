@@ -189,6 +189,19 @@ mod tests {
             vec![Diagnostic::Dns, Diagnostic::Loader, Diagnostic::PortOccupied]);
     }
 
+    #[tokio::test]
+    async fn native_login_output_wakes_waiter_without_polling() {
+        let mut feedback = Feedback::default();
+        let attempt = feedback.begin_login();
+        let event = feedback.login_event.clone();
+        event.notified().await; // consume the attempt-change notification
+        feedback.line(b"ordinary startup output");
+        assert!(feedback.login_url(attempt).is_none());
+        feedback.line(b"https://accounts.google.com/o/oauth2/auth?state=fixture");
+        tokio::time::timeout(Duration::from_millis(100), event.notified()).await.unwrap();
+        assert!(feedback.login_url(attempt).is_some());
+    }
+
     #[test]
     fn login_url_survives_retrieval_and_is_scoped_to_attempt() {
         let mut feedback = Feedback::default();
