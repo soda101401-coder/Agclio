@@ -226,7 +226,7 @@
 
 ### 页面级预测返回
 
-`core-navigation` 的 `AppPageNavDisplay` 使用 Navigation 3 的 `predictivePopTransitionSpec`，由系统手势驱动上一级页面预览、确认和取消。`AppMotion.Transitions.predictivePop` 定义前景页面由 100% 缩小至 92%，缩放采用标准减速曲线 (0,0,0,1)，淡出采用二次曲线延后，上一级页面在下方显现。常驻页面复用相同曲线，手势期间直接映射系统进度，确认从当前进度连续退出，取消以无过冲弹簧恢复。页面裁剪统一使用 core-ui-theme 的 rememberDevicePageShape，读取当前窗口 WindowInsets 的四个物理圆角（像素），保持左右实际位置并随页面缩放；窗口布局或配置变化时更新，系统明确无圆角时保留直角，仅未取得 Insets 时使用公共 sheet 圆角。Navigation 3 在每个目的页面缩放前裁剪，常驻页面仅在预测手势中裁剪。设置分区首先接入，标题与正文同层过渡，继续沿用原有 `SettingsSection.parent` 返回语义；减少动态效果时禁用缩放及淡出。主工作区和设置根页使用 core-navigation 的 `rememberAppPredictiveBackProgress` 与同一 M11 缩放令牌；主工作区仅预览上一常驻页面，确认后才提交返回，设置根页确认后不重复播放覆盖层退出动画。聊天与 IDE 的 Material 3 侧栏使用同一个 `drawerState` 接入原生预测返回。Manifest 显式启用系统预测返回，不改变 targetSdk。会话历史、独立全屏窗口及其他浮层的手势优先级与预览仍需逐项验证。
+`core-navigation` 的 `AppPageNavDisplay` 使用 Navigation 3 的 `predictivePopTransitionSpec`，由系统手势驱动上一级页面预览、确认和取消。`AppMotion.Transitions.predictivePop` 定义前景页面由 100% 缩小至 92%，缩放采用标准减速曲线 (0,0,0,1)，淡出采用二次曲线延后，上一级页面在下方显现。常驻页面复用相同曲线，手势期间直接映射系统进度，确认从当前进度连续退出，取消以无过冲弹簧恢复。页面裁剪统一使用 core-ui-theme 的 rememberDevicePageShape，读取当前窗口 WindowInsets 的四个物理圆角（像素），保持左右实际位置并随页面缩放；窗口布局或配置变化时更新（相同 Insets 不重建形状），系统明确无圆角时保留直角，仅未取得 Insets 时使用公共 sheet 圆角。Navigation 3 在每个目的页面缩放前裁剪，常驻页面仅在预测手势中裁剪。手势进度直接写入 Float 状态，由前景 graphicsLayer 读取；主工作区仅订阅是否正在预览的派生布尔值，不逐帧重组页面；仅确认与取消使用动画驱动。设置分区首先接入，标题与正文同层过渡，继续沿用原有 `SettingsSection.parent` 返回语义；减少动态效果时禁用缩放及淡出。主工作区和设置根页使用 core-navigation 的 `rememberAppPredictiveBackProgress` 与同一 M11 缩放令牌；主工作区仅预览上一常驻页面，确认后才提交返回，设置根页确认后不重复播放覆盖层退出动画。聊天与 IDE 的 Material 3 侧栏使用同一个 `drawerState` 接入原生预测返回。Manifest 显式启用系统预测返回，不改变 targetSdk。会话历史、独立全屏窗口及其他浮层的手势优先级与预览仍需逐项验证。
 
 真机检查：左右边缘拖动、停留与反向撤销、快速确认、连续返回、页面标题同步、父级滚动状态、系统返回键、减少动效、弹窗优先级。
 

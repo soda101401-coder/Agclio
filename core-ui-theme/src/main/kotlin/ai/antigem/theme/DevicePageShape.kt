@@ -2,6 +2,7 @@ package ai.antigem.theme
 
 import android.view.RoundedCorner
 import android.view.ViewTreeObserver
+import android.view.WindowInsets
 import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Composable
@@ -25,8 +26,7 @@ fun rememberDevicePageShape(): Shape {
     val fallbackRadius = AntiGemDesign.radii.sheet
     val fallback = remember(fallbackRadius) { AbsoluteRoundedCornerShape(fallbackRadius) }
 
-    fun readShape(): Shape? {
-        val insets = view.rootWindowInsets ?: return null
+    fun readShape(insets: WindowInsets): Shape {
         fun radius(position: Int) = CornerSize(
             (insets.getRoundedCorner(position)?.radius ?: 0).toFloat()
         )
@@ -39,17 +39,23 @@ fun rememberDevicePageShape(): Shape {
     }
 
     var shape by remember(view, configuration, fallback) {
-        mutableStateOf(readShape() ?: fallback)
+        mutableStateOf(view.rootWindowInsets?.let(::readShape) ?: fallback)
     }
     // Observe layout changes without replacing the host's existing insets listener.
     // The resulting shape is cached; gesture frames only use the cached outline.
     DisposableEffect(view, configuration, fallback) {
-        val listener = ViewTreeObserver.OnGlobalLayoutListener {
-            readShape()?.let { if (shape != it) shape = it }
+        var previousInsets = view.rootWindowInsets
+        fun refreshShape() {
+            val insets = view.rootWindowInsets ?: return
+            if (insets == previousInsets) return
+            previousInsets = insets
+            val next = readShape(insets)
+            if (shape != next) shape = next
         }
+        val listener = ViewTreeObserver.OnGlobalLayoutListener { refreshShape() }
         val observer = view.viewTreeObserver
         observer.addOnGlobalLayoutListener(listener)
-        readShape()?.let { shape = it }
+        previousInsets?.let { shape = readShape(it) }
         onDispose {
             if (observer.isAlive) observer.removeOnGlobalLayoutListener(listener)
             else view.viewTreeObserver.removeOnGlobalLayoutListener(listener)

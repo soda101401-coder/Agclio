@@ -252,12 +252,15 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     } else {
-                        val backProgress by rememberAppPredictiveBackProgress(
+                        val backProgress = rememberAppPredictiveBackProgress(
                             enabled = currentViewMode != AppViewMode.CHAT && !settingsOpen
                         ) { goBack() }
-                        val previewMode = previousViewMode.takeIf {
-                            backProgress > 0f && it != currentViewMode
-                        } ?: AppViewMode.CHAT.takeIf { backProgress > 0f }
+                        val isBackPreview by remember(backProgress) {
+                            derivedStateOf { backProgress.value > 0f }
+                        }
+                        val previewMode = if (isBackPreview) {
+                            previousViewMode.takeIf { it != currentViewMode } ?: AppViewMode.CHAT
+                        } else null
 
                         val terminalSessions by ai.antigem.data.local.LocalTerminalManager.sessions.collectAsState()
                         var hasEverOpenedTerminal by remember { mutableStateOf(false) }

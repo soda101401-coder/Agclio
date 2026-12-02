@@ -38,7 +38,7 @@ fun <T : Any> AppPageNavDisplay(
         entryProvider = { route ->
             NavEntry(route) {
                 // Clip each destination before NavDisplay applies its scale transition.
-                Box(Modifier.fillMaxSize().clip(pageShape)) { latestContent(route) }
+                Box(Modifier.fillMaxSize().clip(pageShape), propagateMinConstraints = true) { latestContent(route) }
             }
         }
     )

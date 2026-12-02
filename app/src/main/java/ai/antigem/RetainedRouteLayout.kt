@@ -1,6 +1,7 @@
 package ai.antigem
 
 import ai.antigem.navigation.appPredictiveBackForeground
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.zIndex
@@ -11,7 +12,7 @@ import androidx.compose.ui.zIndex
 internal fun Modifier.placeRouteContent(
     visible: Boolean,
     preview: Boolean = false,
-    backProgress: Float = 0f
+    backProgress: State<Float>
 ): Modifier = this
     .zIndex(if (preview && !visible) -1f else 0f)
     .then(if (visible) Modifier.appPredictiveBackForeground(backProgress) else Modifier)

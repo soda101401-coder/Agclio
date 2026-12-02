@@ -246,7 +246,7 @@ fun SettingsDialog(
             section.parent.takeUnless { section == SettingsSection.MAIN }
         }.toList().asReversed()
     }
-    val rootBackProgress by rememberAppPredictiveBackProgress(
+    val rootBackProgress = rememberAppPredictiveBackProgress(
         enabled = isActive && currentSection == SettingsSection.MAIN
     ) { previewed ->
         if (previewed && onPredictiveDismiss != null) onPredictiveDismiss()
