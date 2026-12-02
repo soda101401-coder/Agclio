@@ -432,14 +432,10 @@ object RustOpenCodeRuntime {
                 val generation = java.util.UUID.randomUUID().toString()
                 try {
                     handle.process.outputStream.close()
-                    // CLI output can contain the listener password or provider data.
-                    // Drain it without persisting or displaying unredacted text.
-                    Thread({
-                        runCatching { handle.process.inputStream.use { input ->
-                            val buffer = ByteArray(4096)
-                            while (input.read(buffer) >= 0) Unit
-                        } }
-                    }, "opencode-stdio-drain").apply { isDaemon = true }.start()
+                    val feedback = CliStartupFeedback()
+                    val outputReader = Thread({
+                        runCatching { handle.process.inputStream.use(feedback::drain) }
+                    }, "opencode-stdio-drain").apply { isDaemon = true; start() }
                     val deadline = SystemClock.elapsedRealtime() + 45_000
                     var serverVersion: String? = null
                     var readinessFailure = "尚未收到原生服务响应"
@@ -457,7 +453,9 @@ object RustOpenCodeRuntime {
                             !isAgentEnabled(app) -> "OpenCode 已停用"
                             else -> "等待原生服务超时"
                         }
-                        "OpenCode 启动失败：$reason；$readinessFailure。"
+                        if (!handle.process.isAlive) outputReader.join(100)
+                        val detail = feedback.summary()?.let { "；CLI：$it" }.orEmpty()
+                        "OpenCode 启动失败：$reason；$readinessFailure$detail。"
                     }
                     val connection = Connection(host, generation, runtime.id)
                     host.publishOpenCodeEndpoint(port, password, connection.generation)
