@@ -46,4 +46,18 @@
     <string name="runtime_native_live">Transport live</string>
     <string name="runtime_native_reaped">Process reaped</string>
     <string name="runtime_native_pending_turns">Pending turns: %1$d</string>
+    <string name="workspace_runtime_tab">Runtime</string>
+    <string name="workspace_runtime_terminal_service">Terminal service</string>
+    <string name="workspace_runtime_connected">Connected</string>
+    <string name="workspace_runtime_not_connected">Not connected</string>
+    <string name="workspace_runtime_reconnect">Reconnect</string>
+    <string name="workspace_runtime_connecting">Connecting…</string>
+    <string name="workspace_runtime_sessions">Terminal sessions</string>
+    <string name="workspace_runtime_no_sessions">No terminal sessions in this runtime</string>
+    <string name="workspace_runtime_session_alive">Not exited</string>
+    <string name="workspace_runtime_owner_unknown">Session runtime not yet confirmed</string>
+    <string name="workspace_runtime_shared">Shared local infrastructure</string>
+    <string name="workspace_runtime_open_terminal">Open terminal</string>
+    <string name="workspace_runtime_exit_code">Exit code: %1$d</string>
+    <string name="workspace_runtime_connection_unconfirmed">Connection not confirmed</string>
 </resources>
