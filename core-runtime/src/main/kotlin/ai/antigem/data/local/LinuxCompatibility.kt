@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 internal object LinuxCompatibility {
     private data class Key(
         val device: String, val kernel: String?, val abi: List<String>, val pageSize: Long?,
-        val packageName: String, val targetSdk: Int, val apk: List<Stamp>,
+        val packageName: String, val targetSdk: Int, val uid: Int, val securityContext: String?, val apk: List<Stamp>,
         val files: List<Stamp>
     )
     internal data class Stamp(val path: String, val canonical: String?, val length: Long, val modified: Long,
@@ -21,7 +21,8 @@ internal object LinuxCompatibility {
             file.length(), file.lastModified(), stat?.st_dev, stat?.st_ino, stat?.st_ctime)
     }
     private fun rootFiles(root: File) = LinuxRootfsIdentity.keyFiles(root).toTypedArray()
-    private fun prootKey(context: Context, root: File, executor: File, loader: File) = key(context, *rootFiles(root), executor, loader,
+    private fun prootKey(context: Context, root: File, executor: File, loader: File) = key(context, *rootFiles(root),
+        *listOf("/usr/bin/flock", "/usr/bin/dpkg", "/usr/bin/apt-get").mapNotNull { LinuxRootfsIdentity.resolve(root, it) }.toTypedArray(), executor, loader,
         File(executor.parentFile, "libagclio_proot_talloc.so"), File(executor.parentFile, "libagclio_proot_shmem.so"), File(executor.parentFile, "libagclio_runtime_core.so"))
     private val crestModes = ConcurrentHashMap<Key, LinuxExecutorMode>()
     internal class ProbeCleanupUncertain(message: String) : java.io.IOException(message)
@@ -91,11 +92,13 @@ internal object LinuxCompatibility {
     fun hostCheck(context: Context, executor: LinuxExecutor, files: List<File>, plan: LocalPtyLaunch) {
         val key = key(context, *(files + File(files.first().parentFile, "libagclio_runtime_core.so")).toTypedArray())
         hostChecks.computeIfAbsent(key) {
+            val kind = "host-" + executor.id
+            readResult(context, null, kind, key)?.let { return@computeIfAbsent it }
             val result = probe(context, plan)
             val ok = if (executor == LinuxExecutor.CREST)
                 result.marker("  filter RET_ERRNO    WORKS") else result.passed
             if (!ok) throw HostProbeFailed("Host " + executor.id + " preflight: " + result.detail())
-            result.output.take(4096)
+            result.output.take(4096).also { saveResult(context, null, kind, key, it) }
         }
     }
 
@@ -148,89 +151,100 @@ internal object LinuxCompatibility {
     private fun key(context: Context, vararg files: File) = Key(
         Build.FINGERPRINT, System.getProperty("os.version"), Build.SUPPORTED_ABIS.toList(),
         runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) }.getOrNull(),
-        context.packageName, context.applicationInfo.targetSdkVersion,
+        context.packageName, context.applicationInfo.targetSdkVersion, android.os.Process.myUid(),
+        runCatching { File("/proc/self/attr/current").readText().trim() }.getOrNull(),
         (listOf(context.applicationInfo.sourceDir) + context.applicationInfo.splitSourceDirs.orEmpty()).map { stamp(File(it)) },
         files.map(::stamp)
     )
 
-    // The shared cache is a short-lived selection hint, never a substitute
-    // for a successful probe in the current process. Host security context,
-    // guest package state, and transient resources may have changed.
-    private const val HINT_TTL_MS = 5 * 60 * 1000L
-
+    // Successful compatibility observations are reusable across app-process
+    // restarts. The key covers the APK, kernel, security context, executor and
+    // guest entrypoints; an environment change invalidates the result. Actual
+    // launches still use the normal supervisor and report their real failures.
+    // Never persist a failed or incompletely reaped probe.
     internal fun <T> preferredFirst(candidates: List<T>, hint: T?): List<T> =
         if (hint != null && hint in candidates) listOf(hint) + candidates.filterNot { it == hint }
         else candidates
 
-    private fun hintFile(context: Context, distro: LinuxTerminalRuntime?, kind: String): File? {
-        if (distro == null) return null
-        require(kind in setOf("crest", "proot", "node"))
+    private fun resultFile(context: Context, distro: LinuxTerminalRuntime?, kind: String): File? {
+        require(kind in setOf("host-crest", "host-proot", "crest", "proot", "node"))
+        if (distro == null && !kind.startsWith("host-")) return null
         val root = File(context.cacheDir.canonicalFile, "linux-probe-hints-v1")
         val nofollow = java.nio.file.LinkOption.NOFOLLOW_LINKS
         if (!root.mkdir() && !java.nio.file.Files.isDirectory(root.toPath(), nofollow)) return null
         if (root.canonicalFile != root.absoluteFile) return null
-        return File(root, "${distro.container}-$kind")
+        return File(root, "${distro?.container ?: "host"}-$kind")
     }
 
-    private fun hintKey(key: Any): String = java.security.MessageDigest.getInstance("SHA-256")
-        .digest(key.toString().toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+    private fun resultKey(key: Any): String = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(("result-v2:" + key).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
 
-    private fun readHint(context: Context, distro: LinuxTerminalRuntime?, kind: String, key: Any): String? =
+    private fun readResult(context: Context, distro: LinuxTerminalRuntime?, kind: String, key: Any): String? =
         runCatching {
-            val file = hintFile(context, distro, kind) ?: return@runCatching null
+            val file = resultFile(context, distro, kind) ?: return@runCatching null
             val path = file.toPath()
             val nofollow = java.nio.file.LinkOption.NOFOLLOW_LINKS
             if (!java.nio.file.Files.isRegularFile(path, nofollow) ||
-                java.nio.file.Files.size(path) !in 1..256) return@runCatching null
-            val lines = java.nio.file.Files.newInputStream(path, nofollow).use {
-                // Avoid the newer InputStream.readNBytes API on older Android.
-                val buffer = ByteArray(257)
+                java.nio.file.Files.size(path) !in 1L..32768L) return@runCatching null
+            val raw = java.nio.file.Files.newInputStream(path, nofollow).use {
+                val buffer = ByteArray(32769)
                 var count = 0
                 while (count < buffer.size) {
                     val n = it.read(buffer, count, buffer.size - count)
                     if (n <= 0) break
                     count += n
                 }
-                if (count > 256) return@runCatching null
-                buffer.decodeToString(endIndex = count).lines()
+                if (count > 32768) return@runCatching null
+                buffer.decodeToString(endIndex = count)
             }
-            if (lines.size != 3 || lines[0] != hintKey(key)) return@runCatching null
-            val saved = lines[1].toLongOrNull() ?: return@runCatching null
-            if (System.currentTimeMillis() - saved !in 0..HINT_TTL_MS) return@runCatching null
-            lines[2]
+            val parts = raw.split('\n', limit = 2)
+            if (parts.size != 2 || parts[0] != resultKey(key)) return@runCatching null
+            parts[1]
         }.getOrNull()
 
-    private fun saveHint(context: Context, distro: LinuxTerminalRuntime?, kind: String, key: Any, value: String) {
-        // Existing preparation gate serializes the callers. The cache is
-        // optional and atomic, so failure cannot invalidate a successful probe.
+    private fun saveResult(context: Context, distro: LinuxTerminalRuntime?, kind: String, key: Any, value: String) {
         runCatching {
-            val file = hintFile(context, distro, kind) ?: return@runCatching
+            val file = resultFile(context, distro, kind) ?: return@runCatching
             val parent = checkNotNull(file.parentFile).toPath()
             val stage = java.nio.file.Files.createTempFile(parent, ".hint-", ".tmp")
             try {
-                java.nio.file.Files.write(stage,
-                    ("${hintKey(key)}\n${System.currentTimeMillis()}\n$value").toByteArray(Charsets.UTF_8))
+                java.nio.file.Files.write(stage, ("${resultKey(key)}\n$value").toByteArray(Charsets.UTF_8))
                 java.nio.file.Files.move(stage, file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             } finally { java.nio.file.Files.deleteIfExists(stage) }
         }
     }
 
+    internal fun encodeProotResult(value: ProotCapabilities): String = listOf(
+        value.compatibilityMode, value.hardLinks, value.simulatedHardLinks, value.identity,
+        value.permissions, value.fileLocks, value.packagePrerequisites
+    ).joinToString(",")
+
+    internal fun decodeProotResult(value: String): ProotCapabilities? = runCatching {
+        val fields = value.split(',')
+        require(fields.size == 7)
+        ProotCapabilities(fields[0].toBooleanStrict(), HardLinks.valueOf(fields[1]),
+            HardLinks.valueOf(fields[2]), Capability.valueOf(fields[3]), Capability.valueOf(fields[4]),
+            Capability.valueOf(fields[5]), Capability.valueOf(fields[6]))
+    }.getOrNull()
+
     fun crestMode(context: Context, root: File, executor: File,
         distro: LinuxTerminalRuntime? = null,
         plan: (Boolean) -> LocalPtyLaunch): LinuxExecutorMode {
         val key = key(context, *rootFiles(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"))
         return crestModes.computeIfAbsent(key) {
-            val hint = readHint(context, distro, "crest", key)?.toBooleanStrictOrNull()
+            readResult(context, distro, "crest", key)?.toBooleanStrictOrNull()?.let {
+                return@computeIfAbsent if (it) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.CREST_NORMAL
+            }
             val attempts = mutableListOf<String>()
             // Each candidate is freshly supervised. An uncertain cleanup
             // throws before another candidate can be attempted.
-            val selected = preferredFirst(listOf(true, false), hint).firstOrNull { backed ->
+            val selected = listOf(true, false).firstOrNull { backed ->
                 val observation = probe(context, plan(backed), distro, LinuxExecutor.CREST)
                 attempts += (if (backed) "file-backed " else "normal ") + observation.detail()
                 observation.marker("agclio-crest=ready")
             } ?: error("Crest rootfs preflight: " + attempts.joinToString("; "))
-            saveHint(context, distro, "crest", key, selected.toString())
+            saveResult(context, distro, "crest", key, selected.toString())
             if (selected) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.CREST_NORMAL
         }
     }
@@ -240,11 +254,13 @@ internal object LinuxCompatibility {
         plan: (Boolean, File?, List<String>) -> LocalPtyLaunch): Boolean {
         val key = prootKey(context, root, executor, loader)
         return environmentModes.computeIfAbsent(key) {
+            readResult(context, distro, "proot", key)?.let(::decodeProotResult)?.let {
+                return@computeIfAbsent it
+            }
             val argv = listOf("/bin/sh", "-ec", filesystemProbe)
-            val hint = readHint(context, distro, "proot", key)?.toBooleanStrictOrNull()
             val attempts = mutableListOf<String>()
             var selected: ProbeObservation? = null
-            val compatible = preferredFirst(listOf(false, true), hint).firstOrNull { mode ->
+            val compatible = listOf(false, true).firstOrNull { mode ->
                 val observation = probe(context, plan(mode, null, argv), distro, LinuxExecutor.PROOT)
                 attempts += (if (mode) "compatible " else "normal ") + observation.detail()
                 if (observation.marker("agclio-filesystem=ready")) {
@@ -254,9 +270,9 @@ internal object LinuxCompatibility {
             } ?: error("PRoot rootfs preflight: " + attempts.joinToString("; "))
             val output = checkNotNull(selected).output
             val native = hardLinkResult(output)
-            saveHint(context, distro, "proot", key, compatible.toString())
             ProotCapabilities(compatible, native, HardLinks.UNKNOWN, result(output, "identity"),
                 result(output, "permissions"), result(output, "flock"), result(output, "package-prerequisites"))
+                .also { saveResult(context, distro, "proot", key, encodeProotResult(it)) }
         }.compatibilityMode
     }
 
@@ -271,17 +287,18 @@ internal object LinuxCompatibility {
             else key(context, *rootFiles(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"), component)
         val nodeKey = NodeKey(key, mode)
         nodeModes[nodeKey]?.let { return it }
-        // Ordinary processes do not depend on a successful Node.js probe.
-        // Reuse established environment adaptations; probe only when Node is required.
-        if (!required) return emptyMap()
         val crypto = mapOf("OPENSSL_armcap" to "0")
         val threads = mapOf("UV_THREADPOOL_SIZE" to "1")
-        val argv = listOf(guest, "-e", nodeProbe)
         val candidates = listOf(emptyMap<String, String>(), crypto, threads, crypto + threads)
         val sharedKey = nodeKey to guest
-        val hint = readHint(context, distro, "node", sharedKey)?.toIntOrNull()?.let(candidates::getOrNull)
-        val flags = preferredFirst(candidates, hint)
-            .firstOrNull {
+        readResult(context, distro, "node", sharedKey)?.toIntOrNull()?.let(candidates::getOrNull)?.let {
+            nodeModes[nodeKey] = it
+            return it
+        }
+        // An ordinary process never starts a separate Node.js test process.
+        if (!required) return emptyMap()
+        val argv = listOf(guest, "-e", nodeProbe)
+        val flags = candidates.firstOrNull {
                 probe(context, plan(argv, it), distro,
                     if (executor.name == "libagclio_proot.so") LinuxExecutor.PROOT else LinuxExecutor.CREST)
                     .marker("agclio-node=ready")
@@ -291,7 +308,7 @@ internal object LinuxCompatibility {
             error("Required shared Node.js failed its runtime probe")
         }
         nodeModes[nodeKey] = flags
-        saveHint(context, distro, "node", sharedKey, candidates.indexOf(flags).toString())
+        saveResult(context, distro, "node", sharedKey, candidates.indexOf(flags).toString())
         return flags
     }
 
