@@ -142,7 +142,19 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
     require_executable(&source.join(&request.entry))?;
 
     let versions = request.home.join(CLI_HOME).join(tool).join(version);
-    if let Some(active) = request.active_package {
+    // Direct CLI entries can be resolved from the actual environment alias.
+    // Only Android-generated launchers need the caller's package hint.
+    let active_package = if request.launcher.is_some() {
+        request.active_package
+    } else {
+        let entry = Path::new(&request.entry);
+        request.home.join(".local/bin").join(tool).canonicalize().ok()
+            .and_then(|resolved| {
+                let package = resolved.ancestors().nth(entry.components().count())?;
+                (package.join(entry) == resolved).then(|| package.to_path_buf())
+            })
+    };
+    if let Some(active) = active_package {
         if active.file_name().and_then(|v| v.to_str()) == Some("package")
             && active.parent().and_then(Path::parent) == Some(versions.as_path())
             && canonical_directory(&active).is_ok()
@@ -221,7 +233,8 @@ mod tests {
         assert!(!import_cli(&store, "opencode", request("first", None))?);
         let first = versions.join("first/package");
         assert_eq!(alias.canonicalize()?, first.join("opencode"));
-        assert!(import_cli(&store, "opencode", request("second", Some(first.clone())))?);
+        // Rust discovers the active package without an Android-side lookup.
+        assert!(import_cli(&store, "opencode", request("second", None))?);
         assert!(!versions.join("second").exists());
 
         fs::write(first.join("opencode"), b"edited!")?;
