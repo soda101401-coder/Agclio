@@ -398,11 +398,7 @@ fun DsDisclosureHeader(
 ) {
     val colors = MaterialTheme.colorScheme
     val secondaryColor = contentColor ?: colors.onSurfaceVariant
-    val rotation by animateFloatAsState(
-        targetValue = if (expanded) 90f else 0f,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
-        label = "ds_disclosure"
-    )
+    val rotation by AppMotion.disclosureRotation(expanded)
     Row(
         modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm))
             .clickable(onClick = onToggle)

@@ -144,7 +144,7 @@
 | --- | --- | --- |
 | M01 | 按压 | pressScaleFeedback；默认 0.97 缩放，Springs.pressFeedback 恢复；普通点击也可使用公共背景反馈 |
 | M02 | 选中与取消 | selectionEnter/Exit（FAST/MICRO）；公共选中色与勾选组件 |
-| M03 | 展开与折叠 | DsExpandableContent / expand、collapse；展开 NORMAL、收起 FAST、透明度 FAST/MICRO；箭头 FAST |
+| M03 | 展开与折叠 | DsExpandableContent / expand、collapse；展开 NORMAL、收起 FAST、透明度 FAST/MICRO；公共设置行与折叠标题的箭头统一使用 AppMotion.disclosureRotation（0→90°、FAST） |
 | M04 | 胶囊内容切换 | capsuleContent；淡入 FAST、0.96 起始缩放、snappy、淡出 MICRO |
 | M05 | 锚点菜单 | DsAnchoredPopup / popoverEnter、popoverExit；以真实锚点为中心从 0.82 缩放，淡入 FAST、淡出 MICRO；阴影与位移同步 |
 | M06 | 紧凑浮层 | DsFloatingPopover 等现有公共宿主 / popoverReveal；8dp 位移，入 FAST、出 MICRO |
@@ -211,9 +211,17 @@
 
 以上为设计定稿。顶部通知的公共退出已接入；Tooltip、小型浮窗系统手势和图片归位需要接入实际宿主及来源坐标，未完成编译和真机验证。会话历史、独立设置子窗口等沿用已有 M11。
 
-### 6. 验收
+### 6. 管理与变更
 
-按公共组件、真实调用方、真机三个层级验收。检查深浅主题、标准/玻璃材质、横竖屏、大字体、TalkBack、减少动效、后台切换；快速重复触发、手势取消/反向、IME、系统返回、遮罩与退出、回调唯一性、循环停止。静态脚本的动效命中为审查候选，依据公共引用和专用/原生职责判断，不机械禁止原生动画。完成状态须区分规范确认、公共实现、业务迁移、构建、真机验收。此文档整理不代表代码已经修正或实机验收完成。
+M01–M20、S01–S07 是动效职责索引。调整全局节奏修改 AppMotion；调整某类组件行为修改其公共组件或导航宿主；业务调用方仅提供内容、目标状态和手势输入。公共组件引用同一语义行为时自动继承改动，不在各页面复制时间、缓动、状态机或绘制逻辑。特殊原生或专用渲染契约沿用现有 ui-native 注释说明。
+
+现有 UI CI 的 --catalog 同时生成公共组件调用方和 AppMotion 直接引用索引（词法扫描，间接调用需沿公共组件查找）；--review 与 --base 报告新增动画原语候选。新增直接数字 tween 时长、局部 CubicBezierEasing 及直接数字 spring 物理参数由差异门禁拦截；AppMotion 标准定义与有明确原生契约的调用除外。既有命中按语义逐步迁移，不视作已验收。脚本不替代 Kotlin 编译与真机验证，也不是运行时注册表。
+
+公共动效预览沿用 core-designsystem/src/debug 的 FeedbackControlsPreview、InteractionPreview、DsSlidingSelectorPreview 等 Compose Preview；新增预览直接调用生产公共组件，修改标准后重新渲染，禁止复制预览专用动画。预测返回、IME 和窗口生命周期须在真实设备及宿主回归。
+
+### 7. 验收
+
+按公共组件、真实调用方、真机三个层级验收。检查深浅主题、标准/玻璃材质、横竖屏、大字体、TalkBack、减少动效、后台切换；快速重复触发、手势取消/反向、IME、系统返回、遮罩与退出、回调唯一性、循环停止。静态脚本将直接新增的局部数字时长、缓动与物理参数作为差异门禁，其他动效命中为审查候选，依据公共引用和专用/原生职责判断，不机械禁止原生动画。完成状态须区分规范确认、公共实现、业务迁移、构建、真机验收。此文档整理不代表代码已经修正或实机验收完成。
 
 ---
 

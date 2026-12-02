@@ -291,11 +291,7 @@ fun DsSettingsRow(
             trailing()
         }
         if (showChevron || expanded != null) {
-            val rotation by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (expanded == true) 90f else 0f,
-                animationSpec = ai.antigem.theme.AppMotion.standardTween(ai.antigem.theme.AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
-                label = "settings_disclosure"
-            )
+            val rotation by AppMotion.disclosureRotation(expanded == true)
             Spacer(Modifier.width(4.dp))
             Icon(
                 imageVector = DsRoundedIcons.Right,

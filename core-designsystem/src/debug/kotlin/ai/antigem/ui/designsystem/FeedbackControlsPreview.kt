@@ -68,6 +68,7 @@ private fun FeedbackControlsPreview() {
                     }
                 }
                 DsGroupedCard {
+                    DsSettingsRow(title = "设置展开", expanded = expanded, onClick = { expanded = !expanded })
                     DsDisclosureHeader("加载占位", expanded, { expanded = !expanded })
                     DsExpandableContent(expanded) {
                         Column(Modifier.padding(AntiGemDesign.spacing.lg),

@@ -131,6 +131,15 @@ object AppMotion {
     fun <T> standardTween(durationMs: Int = Durations.NORMAL, reducedMotion: Boolean = false): TweenSpec<T> =
         tween(durationMillis = Durations.resolve(durationMs, reducedMotion), easing = Easings.Standard)
 
+    /** M03: right-facing disclosure chevrons share rotation and timing. */
+    @Composable
+    fun disclosureRotation(expanded: Boolean): androidx.compose.runtime.State<Float> =
+        animateFloatAsState(
+            targetValue = if (expanded) 90f else 0f,
+            animationSpec = standardTween(Durations.FAST, LocalReducedMotion.current),
+            label = "disclosure_rotation"
+        )
+
     /** Status dots share a single breathing rhythm; semantic opacity remains caller-owned. */
     @Composable
     fun statusPulseAlpha(active: Boolean, minimumAlpha: Float = 0.4f): Float {

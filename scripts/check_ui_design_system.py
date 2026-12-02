@@ -66,6 +66,17 @@ MOTION_REVIEW_PATTERN = re.compile(
     r"rememberInfiniteTransition|tween|spring|keyframes|CircularProgressIndicator|LinearProgressIndicator)\s*\("
 )
 
+# Narrow guard for duplicate local motion parameters. Native/custom renderers
+# may document exceptions; other primitives remain review candidates.
+LOCAL_MOTION_SPEC = re.compile(
+    r"\b(?:tween\s*\(\s*(?:durationMillis\s*=\s*)?\d[\d_]*\b|"
+    r"CubicBezierEasing\s*\(\s*[-.\d]|"
+    r"spring\s*\(\s*(?:dampingRatio|stiffness)\s*=\s*[-.\d])"
+)
+MOTION_REFERENCE = re.compile(r"\bAppMotion\.((?:Durations|Easings|Springs|Transitions)\.\w+|\w+)\b")
+MOTION_OWNER = "core-ui-theme/src/main/kotlin/ai/antigem/theme/AppMotion.kt"
+
+
 def scan_motion_review() -> None:
     print("\n=== Motion review candidates ===")
     for mod in RETAINED_MODULES:
@@ -179,6 +190,12 @@ def findings(path: str, source: str) -> list[tuple[str, str, int]]:
                 if pathlib.PurePosixPath(path).name not in CANONICAL_STATUS_FILES:
                     if SEMANTIC_REVIEW_PATTERN.search(code) or COLOR_REVIEW_PATTERN.search(code):
                         result.append(("review:semantic-color", stripped, number))
+        if (kind == "ui" or path.split("/", 1)[0] in PUBLIC_UI_MODULES) and path != MOTION_OWNER and not native:
+            motion_code = re.sub(r'"(?:\\.|[^"\\])*"', '""', line).split("//", 1)[0]
+            if LOCAL_MOTION_SPEC.search(motion_code):
+                result.append(("motion:local-spec", stripped, number))
+            elif MOTION_REVIEW_PATTERN.search(motion_code):
+                result.append(("review:motion", stripped, number))
         # Backend strings may be protocol data, raw logs or generated messages;
         # report separately rather than treating them as known UI violations.
         if EMOJI_PATTERN.search(line) and not LOG_PATTERN.search(line) and not native:
@@ -331,6 +348,17 @@ def component_catalog() -> None:
             print(f"  {mod}: {count}")
         for path, count in sorted(refs.items()):
             print(f"    {path}: {count}")
+    print("\n=== Motion standard references (source-derived; lexical, direct references only) ===")
+    motion_refs = defaultdict(Counter)
+    for path, source in sources.items():
+        if path == MOTION_OWNER:
+            continue
+        for match in MOTION_REFERENCE.finditer(kotlin_code(source)):
+            motion_refs[match.group(1)][path] += 1
+    for symbol, refs in sorted(motion_refs.items()):
+        print(f"AppMotion.{symbol} | {sum(refs.values())} references in {len(refs)} files")
+        for path, count in sorted(refs.items()):
+            print(f"    {path}: {count}")
     print("\n=== Existing Compose previews (open in Android Studio; no production entry) ===")
     for path, count in sorted(previews):
         print(f"  {path}: {count} @Preview annotations")
@@ -359,6 +387,15 @@ def self_test() -> None:
     assert component_declarations(sample) == [("DsExample", 2)]
     assert component_references(sample, {"DsExample"}) == Counter({"DsExample": 2})
     assert len(PREVIEW_ANNOTATION.findall(kotlin_code('@Preview(name = "Dark")\n@Composable\nfun Sample() {}'))) == 1
+    assert findings(path, "val spec = tween(220)")[0][0] == "motion:local-spec"
+    assert findings(path, "val spec = tween(durationMillis = 160)")[0][0] == "motion:local-spec"
+    assert findings(path, "val spec = CubicBezierEasing(0.2f, 0f, 0f, 1f)")[0][0] == "motion:local-spec"
+    assert findings(path, "val spec = spring(dampingRatio = 0.8f)")[0][0] == "motion:local-spec"
+    assert findings(path, "val spec = tween(AppMotion.Durations.FAST)")[0][0] == "review:motion"
+    assert not findings(path, "// ui-native: preserve platform gesture\nval spec = tween(220)")
+    assert not findings(MOTION_OWNER, "val spec = tween(220)")
+    assert not new_findings(path, "val spec = tween(220)", "\nval spec = tween(220)")
+    assert MOTION_REFERENCE.findall(kotlin_code('AppMotion.Transitions.expand(false)\nAppMotion.disclosureRotation(true)\n// AppMotion.Durations.FAST')) == ["Transitions.expand", "disclosureRotation"]
     print("UI check self-tests passed")
 
 
