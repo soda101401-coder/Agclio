@@ -80,7 +80,7 @@ object AppMotion {
         const val RUN_COMPLETION_MORPH = 520.0
         const val RUN_COMPLETION_POP_LEAD = 110.0
         const val RUN_COMPLETION_POP = 230.0
-        const val PREDICTIVE_BACK_CANCEL = FAST
+        const val PREDICTIVE_BACK_COMMIT = MICRO
 
         fun resolve(durationMs: Int, reducedMotion: Boolean): Int =
             if (reducedMotion) INSTANT else durationMs
@@ -90,6 +90,9 @@ object AppMotion {
         val Standard: Easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
         val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
         val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
+        // Android predictive Back: immediate response, progressively gentler retreat.
+        val PredictiveBackScale: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
+        val PredictiveBackFade: Easing = Easing { fraction -> fraction * fraction }
     }
 
     object Springs {
@@ -100,6 +103,10 @@ object AppMotion {
         fun <T> gentle(reducedMotion: Boolean = false): SpringSpec<T> =
             if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
             else spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+
+        /** Predictive Back cancellation settles without overshoot. */
+        fun <T> predictiveBackCancel(): SpringSpec<T> =
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
 
         /** Preserve the existing critically damped edge-return physics. */
         fun <T> overscrollReturn(): SpringSpec<T> =
@@ -210,8 +217,8 @@ object AppMotion {
         fun predictivePop(reducedMotion: Boolean = false): ContentTransform {
             if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
             return EnterTransition.None togetherWith (
-                scaleOut(targetScale = PredictiveBackTargetScale, animationSpec = tween(Durations.EMPHASIZED, easing = LinearEasing)) +
-                    fadeOut(animationSpec = tween(Durations.EMPHASIZED, easing = LinearEasing))
+                scaleOut(targetScale = PredictiveBackTargetScale, animationSpec = tween(Durations.EMPHASIZED, easing = Easings.PredictiveBackScale)) +
+                    fadeOut(animationSpec = tween(Durations.EMPHASIZED, easing = Easings.PredictiveBackFade))
                 )
         }
 

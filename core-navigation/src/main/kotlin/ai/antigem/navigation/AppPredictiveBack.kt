@@ -37,12 +37,15 @@ fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Uni
                 progress.snapTo(if (reducedMotion) 0f else event.progress.coerceIn(0f, 1f))
             }
             val previewed = progress.value > 0f
-            progress.snapTo(0f)
+            if (previewed && !reducedMotion) {
+                progress.animateTo(1f, AppMotion.standardTween(AppMotion.Durations.PREDICTIVE_BACK_COMMIT))
+            }
             latestBack(previewed)
+            progress.snapTo(0f)
         } catch (cancelled: CancellationException) {
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 if (reducedMotion) progress.snapTo(0f)
-                else progress.animateTo(0f, AppMotion.standardTween(AppMotion.Durations.PREDICTIVE_BACK_CANCEL))
+                else progress.animateTo(0f, AppMotion.Springs.predictiveBackCancel())
             }
             throw cancelled
         }
@@ -52,8 +55,8 @@ fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Uni
 
 fun Modifier.appPredictiveBackForeground(progress: Float): Modifier = graphicsLayer {
     val fraction = progress.coerceIn(0f, 1f)
-    val scale = 1f + (AppMotion.PredictiveBackTargetScale - 1f) * fraction
+    val scale = 1f + (AppMotion.PredictiveBackTargetScale - 1f) * AppMotion.Easings.PredictiveBackScale.transform(fraction)
     scaleX = scale
     scaleY = scale
-    alpha = 1f - fraction
+    alpha = 1f - AppMotion.Easings.PredictiveBackFade.transform(fraction)
 }

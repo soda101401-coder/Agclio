@@ -124,7 +124,7 @@
 
 缓动由 AppMotion.Easings 提供：Standard（0.2,0,0,1）、EmphasizedDecelerate（0.05,0.7,0.1,1）、EmphasizedAccelerate（0.3,0,0.8,0.15）。弹簧由 Springs.snappy、gentle、pressFeedback 提供；手势进度、物理回弹和连续循环按各自契约，不能套用固定时间替代跟手行为。循环加载的目标周期由[反馈与执行规范](#反馈加载折叠与-agent-执行-v1)定义，现有代码偏差见第 5 节。
 
-循环节奏继续按用途保留，统一由 AppMotion.Durations 提供：刷新图标 800ms/圈，状态圆点 850ms/单程（完整呼吸 1700ms），版本标记 1600ms/圈，输入框流光 3200ms/圈、呼吸 2200ms/单程，运行胶囊弧线旋转 1000ms、呼吸 1600ms、完成变形 640ms（520−110+230ms）。状态圆点及刷新图标分别使用 AppMotion.statusPulseAlpha / refreshRotation，减少动效时静态显示。滚动边缘回弹复用 Springs.overscrollReturn，保留原物理参数。自定义预测返回取消使用 FAST（160ms），系统原生手势与 Navigation 3 的收尾仍由宿主管理。M07 原生与 Compose 窗口同步使用 Standard 淡入及退出曲线、EmphasizedDecelerate 进入缩放曲线。
+循环节奏继续按用途保留，统一由 AppMotion.Durations 提供：刷新图标 800ms/圈，状态圆点 850ms/单程（完整呼吸 1700ms），版本标记 1600ms/圈，输入框流光 3200ms/圈、呼吸 2200ms/单程，运行胶囊弧线旋转 1000ms、呼吸 1600ms、完成变形 640ms（520−110+230ms）。状态圆点及刷新图标分别使用 AppMotion.statusPulseAlpha / refreshRotation，减少动效时静态显示。滚动边缘回弹复用 Springs.overscrollReturn，保留原物理参数。自定义预测返回取消使用无过冲弹簧，确认从当前进度连续补齐（最长 110ms）；系统原生手势与 Navigation 3 的收尾仍由宿主管理。M07 原生与 Compose 窗口同步使用 Standard 淡入及退出曲线、EmphasizedDecelerate 进入缩放曲线。
 
 ### 2. 基础交互动效（14 类）
 
@@ -142,7 +142,7 @@
 | M08 | 顶部通知 | DsToastNotice / notificationEnter、notificationExit；从上方进入（高度 1/4），位移 NORMAL、淡入 FAST；向上退出同等位移并淡出 FAST（160ms） |
 | M09 | 页面切换 | pageSwitch；淡入 FAST、0.985 起始缩放 NORMAL、淡出 MICRO |
 | M10 | 页面推进与翻页 | horizontalPush；方向随前进/后退，入 NORMAL、出 FAST，配合透明度 |
-| M11 | 预测返回 | AppPageNavDisplay / predictivePop；系统手势驱动前景 1→0.92 并淡出，取消可逆 |
+| M11 | 预测返回 | AppPageNavDisplay / predictivePop；系统手势驱动前景 1→0.92，标准减速缩放、二次曲线延后淡出，取消可逆 |
 | M12 | 侧栏进出 | sidePanelEnter/Exit；整幅横向覆盖层入 EMPHASIZED、出 NORMAL；拖动侧栏由既有手势进度驱动 |
 | M13 | 侧栏及浮层遮罩 | sidePanelScrimEnter/Exit；与所属侧栏进入退出同步，宿主保留至退出完成 |
 | M14 | 多选操作栏 | DsSelectionToolbar / selectionBarEnter/Exit；半高度位移，入 NORMAL、出 FAST，配合透明度 |
@@ -226,7 +226,7 @@
 
 ### 页面级预测返回
 
-`core-navigation` 的 `AppPageNavDisplay` 使用 Navigation 3 的 `predictivePopTransitionSpec`，由系统手势驱动上一级页面预览、确认和取消。`AppMotion.Transitions.predictivePop` 定义前景页面由 100% 缩小至 92% 并淡出，上一级页面在下方显现。设置分区首先接入，标题与正文同层过渡，继续沿用原有 `SettingsSection.parent` 返回语义；减少动态效果时禁用缩放及淡出。主工作区和设置根页使用 core-navigation 的 `rememberAppPredictiveBackProgress` 与同一 M11 缩放令牌；主工作区仅预览上一常驻页面，确认后才提交返回，设置根页确认后不重复播放覆盖层退出动画。聊天与 IDE 的 Material 3 侧栏使用同一个 `drawerState` 接入原生预测返回。Manifest 显式启用系统预测返回，不改变 targetSdk。会话历史、独立全屏窗口及其他浮层的手势优先级与预览仍需逐项验证。
+`core-navigation` 的 `AppPageNavDisplay` 使用 Navigation 3 的 `predictivePopTransitionSpec`，由系统手势驱动上一级页面预览、确认和取消。`AppMotion.Transitions.predictivePop` 定义前景页面由 100% 缩小至 92%，缩放采用标准减速曲线 (0,0,0,1)，淡出采用二次曲线延后，上一级页面在下方显现。常驻页面复用相同曲线，手势期间直接映射系统进度，确认从当前进度连续退出，取消以无过冲弹簧恢复。设置分区首先接入，标题与正文同层过渡，继续沿用原有 `SettingsSection.parent` 返回语义；减少动态效果时禁用缩放及淡出。主工作区和设置根页使用 core-navigation 的 `rememberAppPredictiveBackProgress` 与同一 M11 缩放令牌；主工作区仅预览上一常驻页面，确认后才提交返回，设置根页确认后不重复播放覆盖层退出动画。聊天与 IDE 的 Material 3 侧栏使用同一个 `drawerState` 接入原生预测返回。Manifest 显式启用系统预测返回，不改变 targetSdk。会话历史、独立全屏窗口及其他浮层的手势优先级与预览仍需逐项验证。
 
 真机检查：左右边缘拖动、停留与反向撤销、快速确认、连续返回、页面标题同步、父级滚动状态、系统返回键、减少动效、弹窗优先级。
 
