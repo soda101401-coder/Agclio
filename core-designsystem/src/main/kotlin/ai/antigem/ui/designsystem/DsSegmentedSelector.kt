@@ -12,6 +12,11 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -431,6 +436,55 @@ fun <T> DsSlidingSelector(
         }
     }
 }
+
+/** Fit the same text, padding and spacing that the selector actually renders.
+ * Long labels retain their natural width and scroll instead of being truncated.
+ */
+@Composable
+fun <T> DsAdaptiveSlidingSelector(
+    options: List<DsSegmentOption<T>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    style: DsSlidingSelectorStyle = DsSlidingSelectorStyle.HighContrast,
+    size: DsSlidingSelectorSize = DsSlidingSelectorSize.Standard,
+    enabled: Boolean = true,
+    textStyle: TextStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val spacing = AntiGemDesign.spacing
+    val equalPadding = spacing.sm
+    val naturalPadding = spacing.md
+    val longest = options.maxOfOrNull { option ->
+        measurer.measure(option.label, style = textStyle, maxLines = 1, softWrap = false).size.width
+    } ?: 0
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val equalWidth = dsEqualSegmentsWidth(
+            count = options.size,
+            longestLabel = with(density) { longest.toDp() },
+            horizontalPadding = equalPadding,
+            inset = size.inset,
+            itemSpacing = spacing.xxs
+        ) <= maxWidth
+        DsSlidingSelector(
+            options = options,
+            selected = selected,
+            onSelect = onSelect,
+            modifier = if (equalWidth) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
+            style = style,
+            enabled = enabled,
+            equalWidth = equalWidth,
+            size = size,
+            itemSpacing = spacing.xxs,
+            itemContentPadding = PaddingValues(horizontal = if (equalWidth) equalPadding else naturalPadding, vertical = size.verticalPadding),
+            textStyle = textStyle
+        )
+    }
+}
+
+internal fun dsEqualSegmentsWidth(count: Int, longestLabel: Dp, horizontalPadding: Dp, inset: Dp, itemSpacing: Dp): Dp =
+    (longestLabel + horizontalPadding * 2) * count + inset * 2 + itemSpacing * (count - 1).coerceAtLeast(0)
 
 /** Geometry for the solid moving indicator. */
 private fun slidingIndicatorRect(

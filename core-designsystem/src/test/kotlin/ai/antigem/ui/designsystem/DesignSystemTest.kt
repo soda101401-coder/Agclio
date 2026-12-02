@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -75,6 +76,14 @@ class DesignSystemTest {
         assertEquals(28.125f, dsActivityArc(0.875f).second, 0.001f)
         assertEquals(start.second, end.second, 0.001f)
         assertEquals(0f, (end.first - start.first) % 360f, 0.001f)
+    }
+
+    @Test
+    fun adaptiveSegmentsUseSharedPaddingAndSpacing() {
+        assertEquals(178.dp, dsEqualSegmentsWidth(3, 40.dp, 8.dp, 3.dp, 2.dp))
+        assertEquals(230.dp, dsEqualSegmentsWidth(4, 40.dp, 8.dp, 0.dp, 2.dp))
+        assertEquals(62.dp, dsEqualSegmentsWidth(1, 40.dp, 8.dp, 3.dp, 2.dp))
+        assertEquals(6.dp, dsEqualSegmentsWidth(0, 0.dp, 8.dp, 3.dp, 2.dp))
     }
 
     @Test

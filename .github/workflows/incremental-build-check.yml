@@ -29,6 +29,9 @@ on:
       - 'agent-paseo/src/**'
       - 'native/**'
       - 'core-ui-components/src/**'
+      - 'core-designsystem/src/**'
+      - 'core-ui-theme/src/**'
+      - 'core-navigation/src/**'
       - 'feature-chat/src/**'
       - 'feature-settings/src/**'
 
@@ -89,7 +92,7 @@ jobs:
       - name: Run shared UI and terminal regression tests
         if: ${{ !cancelled() && !inputs.chat_previews && !inputs.runtime_only }}
         run: >-
-          ./gradlew :core-ui-components:testDebugUnitTest :core-ui-theme:testDebugUnitTest :core-terminal-view:testDebugUnitTest
+          ./gradlew :core-ui-components:testDebugUnitTest :core-ui-theme:testDebugUnitTest :core-terminal-view:testDebugUnitTest :core-designsystem:testDebugUnitTest :core-navigation:testDebugUnitTest
           --parallel --max-workers=4 --console=plain
       - name: Run Agent provider and chat display regression tests
         if: steps.compile.outcome == 'success'

@@ -125,6 +125,19 @@ private fun DsSlidingSelectorCatalogPreview() {
                     }
                 }
 
+                var adaptiveSelected by rememberSaveable { mutableStateOf("auto") }
+                PreviewBlock("自适应 · 长标签自动横向滚动") {
+                    DsAdaptiveSlidingSelector(
+                        options = listOf(
+                            DsSegmentOption("manual", "手动确认所有操作"),
+                            DsSegmentOption("auto", "自动批准常规操作"),
+                            DsSegmentOption("read", "仅允许读取与搜索")
+                        ),
+                        selected = adaptiveSelected,
+                        onSelect = { adaptiveSelected = it }
+                    )
+                }
+
                 // 4. Disabled option & whole-component disabled
                 var disabledOptionSelected by rememberSaveable { mutableStateOf("a") }
                 PreviewBlock("部分禁用与整体禁用") {

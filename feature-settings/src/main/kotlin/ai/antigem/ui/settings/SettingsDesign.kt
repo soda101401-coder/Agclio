@@ -1,7 +1,6 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.DsTextLogPanel
-import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsActivityIndicator
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -13,10 +12,6 @@ import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsIndeterminateProgress
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
 
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Extension
@@ -50,8 +45,7 @@ import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
-import ai.antigem.ui.designsystem.DsSlidingSelector
-import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTopBar
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
@@ -59,12 +53,10 @@ import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsGroupedRowShape
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -99,7 +91,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -245,27 +236,11 @@ internal fun <T> SettingsSegments(
     val selectedIndex = remember(options, selected) {
         options.indexOfFirst { it.first == selected }
     }
-    val textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val longest = segmentOptions.maxOfOrNull { option ->
-            measurer.measure(AnnotatedString(option.label), style = textStyle, maxLines = 1, softWrap = false).size.width
-        } ?: 0
-        val minCell = with(density) { longest.toDp() } + 16.dp
-        val equalWidth = minCell * options.size + DsSlidingSelectorSize.Standard.inset * 2 + 2.dp * (options.size - 1).coerceAtLeast(0) <= maxWidth
-        DsSlidingSelector(
-            options = segmentOptions,
-            selected = selectedIndex,
-            onSelect = { idx -> options.getOrNull(idx)?.let { onSelect(it.first) } },
-            modifier = if (equalWidth) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
-            style = DsSlidingSelectorStyle.HighContrast,
-            equalWidth = equalWidth,
-            size = DsSlidingSelectorSize.Standard,
-            itemContentPadding = PaddingValues(horizontal = if (equalWidth) 8.dp else 12.dp, vertical = DsSlidingSelectorSize.Standard.verticalPadding),
-            textStyle = textStyle
-        )
-    }
+    DsAdaptiveSlidingSelector(
+        options = segmentOptions,
+        selected = selectedIndex,
+        onSelect = { idx -> options.getOrNull(idx)?.let { onSelect(it.first) } }
+    )
 }
 
 @Composable
