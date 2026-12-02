@@ -3,7 +3,6 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -66,11 +65,7 @@ fun DsActionItem(
 ) {
     val baseColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     val contentColor = if (enabled) baseColor else baseColor.copy(alpha = AntiGemDesign.alpha.disabled)
-    val rowFill by animateColorAsState(
-        targetValue = if (selected == true) dsSoftSelectedFill() else Color.Transparent,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
-        label = "action_selection"
-    )
+    val rowFill by dsAnimatedSelectionFill(selected == true)
     val interactive = enabled && LocalActionSurfaceInteractive.current
     val action = if (selected == null) Modifier.clickable(enabled = interactive, role = Role.Button, onClick = onClick)
         else Modifier.selectable(selected = selected, enabled = interactive, role = Role.RadioButton, onClick = onClick)

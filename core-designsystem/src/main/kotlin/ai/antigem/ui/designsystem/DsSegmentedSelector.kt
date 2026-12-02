@@ -327,8 +327,11 @@ fun <T> DsSlidingSelector(
                 }
             }
             .drawBehind {
-                val orderedBounds = currentOptions.mapNotNull { bounds[it.value] }
-                val position = if (dragX.isNaN()) indicator.value else segmentIndicatorAt(dragX, orderedBounds)
+                // Spring settling already holds the measured position. Only a live drag
+                // needs neighboring bounds for continuous width interpolation.
+                val x = dragX
+                val position = if (x.isNaN()) indicator.value
+                    else segmentIndicatorAt(x, currentOptions.mapNotNull { bounds[it.value] })
                 val rect = slidingIndicatorRect(
                     this@drawBehind.size.width, this@drawBehind.size.height, position, startInset.toPx(), endInset.toPx(),
                     topInset.toPx(), bottomInset.toPx(), 2.dp.toPx() * morphProgress,

@@ -3,7 +3,6 @@ package ai.antigem.ui.designsystem
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -80,11 +79,7 @@ private fun DsListRowLayout(
 ) {
     val design = AntiGemDesign.spacing
     val colors = MaterialTheme.colorScheme
-    val rowColor = animateColorAsState(
-        targetValue = if (selected) dsSoftSelectedFill() else Color.Transparent,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
-        label = "object_selection"
-    ).value
+    val rowColor = dsAnimatedSelectionFill(selected).value
     val interaction = if (selectionMode) {
         Modifier.toggleable(
             value = selected, enabled = enabled && onSelectedChange != null,

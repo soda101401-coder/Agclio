@@ -92,6 +92,17 @@ fun dsOnHighContrastFill(): Color = MaterialTheme.colorScheme.onPrimary
 @Composable
 fun dsSoftSelectedFill(): Color = if (LocalDarkWorkspaceUi.current) MaterialTheme.colorScheme.surfaceContainerHighest else AppColors.selectedSurface
 
+/** M02: shared selected-surface transition; caller owns its unselected surface. */
+@Composable
+internal fun dsAnimatedSelectionFill(
+    selected: Boolean,
+    unselectedColor: Color = Color.Transparent
+): androidx.compose.runtime.State<Color> = animateColorAsState(
+    targetValue = if (selected) dsSoftSelectedFill() else unselectedColor,
+    animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
+    label = "selection_fill"
+)
+
 fun dsGroupedRowShape(
     index: Int,
     count: Int,
@@ -547,11 +558,7 @@ fun DsChoiceRow(
     enabled: Boolean = true,
     titleFontWeight: FontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
 ) {
-    val bg by animateColorAsState(
-        targetValue = if (selected) dsSoftSelectedFill() else Color.Transparent,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
-        label = "choice_selection"
-    )
+    val bg by dsAnimatedSelectionFill(selected)
     val scheme = MaterialTheme.colorScheme
     val minimum = if (enabled) 4.5f else 3f
     val titleColor = dsReadableForeground(bg, if (enabled) scheme.onSurface
@@ -633,11 +640,7 @@ fun DsPresetChip(
     leadingIcon: ImageVector? = null
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val fill by animateColorAsState(
-        targetValue = if (selected) dsSoftSelectedFill() else dsGroupedCardColor(),
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
-        label = "preset_selection"
-    )
+    val fill by dsAnimatedSelectionFill(selected, unselectedColor = dsGroupedCardColor())
     val content = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurface)
     val iconTint = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurfaceVariant, 3f)
     Surface(

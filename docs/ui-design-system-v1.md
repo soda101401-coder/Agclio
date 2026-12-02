@@ -143,7 +143,7 @@
 | 编号 | 用途 | 公共入口与现有动效 |
 | --- | --- | --- |
 | M01 | 按压 | pressScaleFeedback；默认 0.97 缩放，Springs.pressFeedback 恢复；普通点击也可使用公共背景反馈 |
-| M02 | 选中与取消 | selectionEnter/Exit（FAST/MICRO）；公共选中色与勾选组件 |
+| M02 | 选中与取消 | selectionEnter/Exit（FAST/MICRO）；公共选中色与勾选组件；dsAnimatedSelectionFill 统一选中背景过渡（FAST），菜单、对象列表、选择行与预设卡共享 |
 | M03 | 展开与折叠 | DsExpandableContent / expand、collapse；展开 NORMAL、收起 FAST、透明度 FAST/MICRO；公共设置行、折叠标题与 Agent 工具调用卡的箭头统一使用 AppMotion.disclosureRotation（0→90°、FAST） |
 | M04 | 胶囊内容切换 | capsuleContent；淡入 FAST、0.96 起始缩放、snappy、淡出 MICRO |
 | M05 | 锚点菜单 | DsAnchoredPopup / DsAnchoredPopupMotion / popoverEnter、popoverExit；历史菜单与工作区浮层共享过渡组件，保留各自定位及退出宿主；以真实锚点为中心从 0.82 缩放，淡入 FAST、淡出 MICRO；阴影与位移同步 |
