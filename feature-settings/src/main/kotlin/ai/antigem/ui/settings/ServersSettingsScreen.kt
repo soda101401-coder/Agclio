@@ -618,12 +618,8 @@ internal fun ServersSubScreen(
             }
         }
         DsSectionHeader(stringResource(R.string.linux_settings_local_management))
-        val needsInstall = !builtinInstalled
-        DsSettingsGroup(if (needsInstall) 3 else 2, containerColor = cardBg) { index ->
-            if (needsInstall && index == 0) {
-                DsSettingsRow(title = stringResource(R.string.linux_settings_install_builtin),
-                    icon = DsRoundedIcons.Download, enabled = !applying, showChevron = true, onClick = onInstallTermux)
-            } else when (index - if (needsInstall) 1 else 0) {
+        DsSettingsGroup(2, containerColor = cardBg) { index ->
+            when (index) {
                 0 -> DsSettingsRow(title = stringResource(R.string.linux_independent_title),
                     icon = DsRoundedIcons.Runtime, enabled = !applying, showChevron = true,
                     onClick = { runtimePage = RuntimePage.LINUX })
@@ -816,7 +812,7 @@ internal fun ServersSubScreen(
     runtimePage?.let { page ->
         if (page == RuntimePage.LINUX) {
             SettingsSubPage(title = stringResource(R.string.linux_independent_title), onBack = { runtimePage = null }) {
-                IndependentLinuxSettings(cardBg, onOpenLocalTerminal)
+                IndependentLinuxSettings(cardBg, onOpenLocalTerminal, onInstallTermux)
             }
         } else if (page == RuntimePage.HOST_TASKS) {
             SettingsSubPage(title = stringResource(R.string.linux_settings_host_tasks), onBack = { runtimePage = null }) {
