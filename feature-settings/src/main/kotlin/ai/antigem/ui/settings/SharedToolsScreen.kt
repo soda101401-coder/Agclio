@@ -166,7 +166,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                 Formatter.formatFileSize(context, cacheBytes)),
                 style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        CliRepositoryImportSection(cardBg = cardBg)
+        CliRepositoryImportSection(cardBg = cardBg, runtime = runtime, refreshRevision = inventoryRetry)
         val groups = listOf(
             R.string.shared_tools_languages to listOf(SharedTool.NODE, SharedTool.PYTHON, SharedTool.BUN, SharedTool.GO, SharedTool.RUST, SharedTool.JAVA, SharedTool.UV),
             R.string.shared_tools_commands to listOf(SharedTool.GIT, SharedTool.RIPGREP, SharedTool.JQ, SharedTool.FD, SharedTool.CODEX_ACP),
@@ -296,28 +296,40 @@ internal fun SharedToolsScreen(cardBg: Color) {
 }
 
 @Composable
-private fun CliRepositoryImportSection(cardBg: Color) {
+private fun CliRepositoryImportSection(
+    cardBg: Color,
+    runtime: ai.antigem.data.local.RuntimeEnvironment,
+    refreshRevision: Int,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val cliJobs by LocalCliJobs.states.collectAsState()
     var refreshTick by remember { mutableStateOf(0) }
-    val environments by produceState<List<SharedTools.EnvironmentTarget>>(emptyList(), refreshTick) {
+    val revisions = cliJobs.mapValues { it.value.inventoryRevision }
+    val environments by produceState<List<SharedTools.EnvironmentTarget>>(emptyList(), refreshTick, refreshRevision, runtime) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             SharedTools.installedEnvironments(context)
         }
     }
-    val envStatuses by produceState<Map<String, List<SharedTools.EnvToolStatus>>>(emptyMap(), refreshTick) {
+    val envStatuses by produceState<Map<String, List<SharedTools.EnvToolStatus>>?>(null, environments, refreshTick, refreshRevision, revisions) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            SharedTools.inspectAllEnvironments(context)
+            environments.associate { env -> env.id to SharedTools.cliTools.map { tool ->
+                SharedTools.inspectEnvironmentCli(context, env, tool.id)
+            } }
         }
     }
-    val cliInventories by produceState<Map<String, SharedToolInventory>>(emptyMap(), refreshTick, cliJobs) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            SharedTools.cliTools.mapNotNull { tool ->
-                runCatching { tool.id to LocalCliJobs.installedReleases(context, tool.id) }.getOrNull()
-            }.toMap()
+    val cliInventoryResult by produceState<Result<Map<String, SharedToolInventory>>?>(null, refreshTick, refreshRevision, revisions) {
+        value = null
+        try {
+            value = Result.success(SharedTools.cliInventories(context))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            value = Result.failure(failure)
         }
     }
+    val cliInventories = cliInventoryResult?.getOrNull().orEmpty()
+    val currentStatuses = envStatuses?.get(runtime.id).orEmpty().associateBy { it.toolId }
     var showImportSheet by remember { mutableStateOf(false) }
     var showCaptureSheet by remember { mutableStateOf(false) }
     var selectedTools by remember { mutableStateOf(setOf("agy", "codex")) }
@@ -325,7 +337,11 @@ private fun CliRepositoryImportSection(cardBg: Color) {
     var importBusy by remember { mutableStateOf(false) }
     var importFeedback by remember { mutableStateOf<List<SharedTools.ImportOutcome>>(emptyList()) }
 
-    DsSectionHeader("Agent CLI 软件仓库 · 独立环境导入")
+    DsSectionHeader("Agent CLI · ${environments.firstOrNull { it.id == runtime.id }?.title ?: runtime.id}")
+    cliInventoryResult?.exceptionOrNull()?.let {
+        DsHintBanner(text = it.message ?: "CLI 仓库读取失败", tone = DsStatusTone.DANGER)
+        DsSettingsRow(title = "重新读取版本", onClick = { refreshTick++ })
+    }
     Text(
         "APP 软件仓库仅负责下载与缓存完整发行包，各运行环境独立安装与运行；导入仅复制二进制组件，不复制账户、认证或 HOME 配置。",
         style = AntiGemDesign.typography.rowSubtitle,
@@ -339,20 +355,29 @@ private fun CliRepositoryImportSection(cardBg: Color) {
         val running = job?.running == true
         val cachedVersions = inv?.releases?.map { it.version }.orEmpty()
         val downloaded = job?.downloadedBytes
+        val installed = currentStatuses[tool.id]
+        val installedLabel = when {
+            installed?.installed == true -> installed.version ?: "版本未知"
+            envStatuses == null -> "读取中"
+            installed == null -> "环境未就绪"
+            else -> "未安装"
+        }
         val subtitle = when {
             running && downloaded != null ->
                 "正在下载：${Formatter.formatFileSize(context, downloaded)}"
             running -> "正在处理…"
-            cachedVersions.isNotEmpty() -> "仓库已缓存：${cachedVersions.take(3).joinToString(", ")}"
-            else -> "仓库未缓存（可在线下载或从已有环境采集）"
+            installed?.installed == true && !installed.compatible -> "当前环境：不兼容 · $installedLabel"
+            cliInventoryResult == null -> "当前环境：$installedLabel · 正在读取仓库"
+            cliInventoryResult?.isFailure == true -> "当前环境：$installedLabel · 仓库读取失败"
+            cachedVersions.isNotEmpty() -> "仓库：${inv?.active ?: cachedVersions.first()}"
+            else -> "仓库未缓存"
         }
         DsSettingsRow(
             title = tool.title,
             subtitle = subtitle,
             trailingText = when {
                 running -> "进行中"
-                cachedVersions.isNotEmpty() -> cachedVersions.first()
-                else -> "下载"
+                else -> installedLabel
             },
             enabled = !running && LocalCliJobs.available(context),
             onClick = {
@@ -365,12 +390,12 @@ private fun CliRepositoryImportSection(cardBg: Color) {
         DsSectionHeader("各环境实际安装状态")
         DsSettingsGroup(environments.size, containerColor = cardBg) { index ->
             val env = environments[index]
-            val items = envStatuses[env.id].orEmpty()
+            val items = envStatuses?.get(env.id).orEmpty()
             val summary = items.joinToString(" · ") { item ->
-                val ver = item.version?.let { "($it)" }.orEmpty()
+                val ver = item.version ?: "版本未知"
                 when {
-                    item.installed && item.compatible -> "${item.toolId}✓$ver"
-                    item.installed -> "${item.toolId}⚠不兼容"
+                    item.installed && item.compatible -> "${item.toolId} $ver"
+                    item.installed -> "${item.toolId} $ver（不兼容）"
                     else -> "${item.toolId}未装"
                 }
             }.ifBlank { "正在检测…" }
@@ -485,7 +510,7 @@ private fun CliRepositoryImportSection(cardBg: Color) {
             DsSectionHeader("从已有环境采集可复用 CLI 到软件仓库")
             var anyCandidate = false
             environments.forEach { env ->
-                val installed = envStatuses[env.id].orEmpty().filter { it.installed && it.compatible }
+                val installed = envStatuses?.get(env.id).orEmpty().filter { it.installed && it.compatible }
                 installed.forEach { item ->
                     anyCandidate = true
                     DsActionItem(

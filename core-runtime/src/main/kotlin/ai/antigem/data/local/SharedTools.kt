@@ -325,6 +325,10 @@ object SharedTools {
     internal suspend fun cliInventory(context: Context, agent: String): SharedToolInventory =
         checkNotNull(componentInventory(context)[agent]) { "Missing CLI inventory: $agent" }
 
+    /** One inventory read for the CLI management page, not one worker per CLI. */
+    suspend fun cliInventories(context: Context): Map<String, SharedToolInventory> =
+        componentInventory(context).filterKeys { id -> cliTools.any { it.id == id } }
+
     internal suspend fun selectPortableCli(context: Context, agent: String, version: String) {
         require(agent in setOf("agy", "codex", "claude", "opencode") && segment.matches(version))
         componentCommand(context, agent, "--select=$version")

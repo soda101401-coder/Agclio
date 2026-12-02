@@ -37,7 +37,8 @@ object LocalCliJobs {
         val repositoryVersion: String? = null,
         val importedVersion: String? = null,
         val executionVerified: Boolean = false,
-        val runtimeId: String? = null
+        val runtimeId: String? = null,
+        val inventoryRevision: Long = 0L
     ) {
         fun json() = JSONObject().put("kind", kind).put("running", running)
             .put("exit_code", exitCode ?: JSONObject.NULL).put("log", log)
@@ -78,9 +79,14 @@ object LocalCliJobs {
         val done = CompletableDeferred<Unit>()
         var operationFailure: Exception? = null
         check(ComponentTasks.start(
-            id = agent, exclusiveGroup = "agent-cli", onStart = {},
+            id = agent, exclusiveGroup = "agent-cli",
+            onStart = {
+                _states.value = jobs + (agent to JobState("select", runtimeId = origin.id,
+                    inventoryRevision = jobs[agent]?.inventoryRevision ?: 0L))
+            },
             onComplete = { failure ->
                 val error = failure ?: operationFailure
+                finish(agent, if (error == null) 0 else if (error is CancellationException) 130 else 1)
                 if (error == null) done.complete(Unit) else done.completeExceptionally(error)
             }
         ) {
@@ -107,7 +113,7 @@ object LocalCliJobs {
         val initial = JobState(action, runtimeId = origin.id)
         val started = ComponentTasks.start(
             id = agent, exclusiveGroup = "agent-cli",
-            onStart = { _states.value = jobs + (agent to initial) },
+            onStart = { _states.value = jobs + (agent to initial.copy(inventoryRevision = jobs[agent]?.inventoryRevision ?: 0L)) },
             onComplete = { failure ->
                 if (jobs[agent]?.running == true) {
                     append(agent, if (failure is CancellationException) "Cancelled" else "CLI operation ended unexpectedly")
@@ -203,8 +209,9 @@ object LocalCliJobs {
     }
 
     private fun finish(agent: String, code: Int, activationPending: Boolean = false) = synchronized(lock) {
-        _states.value = jobs + (agent to jobs.getValue(agent).copy(running = false, exitCode = code,
-            activationPending = activationPending))
+        val job = jobs.getValue(agent)
+        _states.value = jobs + (agent to job.copy(running = false, exitCode = code,
+            activationPending = activationPending, inventoryRevision = job.inventoryRevision + 1))
     }
 
     fun markAgyActivationApplied() = synchronized(lock) {
