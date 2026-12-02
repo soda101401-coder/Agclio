@@ -7,9 +7,7 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -54,9 +52,9 @@ fun ChoiceQuestionnaireCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs), verticalAlignment = Alignment.Top) {
                         Text(stringResource(R.string.choice_questionnaire_card_a), style = AntiGemDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        androidx.compose.foundation.text.selection.SelectionContainer {
+                        androidx.compose.foundation.text.selection.SelectionContainer(modifier = Modifier.weight(1f)) {
                             Text(item.answer, style = AntiGemDesign.typography.rowSubtitle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
