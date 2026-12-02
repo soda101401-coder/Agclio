@@ -264,6 +264,34 @@ where L: FnMut(&str),
         .ok_or_else(|| "Downloaded CLI is incompatible with the requesting environment".to_owned())
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeployCli {
+    query: store::CliReleaseQuery,
+    home: PathBuf,
+    generation: String,
+    preparation_lock: PathBuf,
+    reuse_installed: bool,
+}
+
+async fn deploy_cli<L>(store: &Store, tool: &str, request: DeployCli, mut log: L)
+    -> Result<import::ImportedCli, String>
+where L: FnMut(&str) {
+    let release = if request.query.version.is_some() {
+        store.resolve_cli_release(tool, &request.query).map_err(|e| e.to_string())?
+            .ok_or_else(|| "Requested CLI release is not installed or incompatible".to_owned())?
+    } else {
+        prepare_cli_release(store, tool, request.query, request.reuse_installed, &mut log).await?
+    };
+    log(&format!("AGCLIO_CLI_VERSION {}", release.version));
+    let import = import::ImportRequest::from_release(request.home, request.generation, release)
+        .map_err(|e| e.to_string())?;
+    // Cooperate with the existing Android FileChannel preparation lock only
+    // for the import. Downloading never blocks other environment operations.
+    let _gate = import::preparation_lock(&request.preparation_lock).map_err(|e| e.to_string())?;
+    import::import_cli(store, tool, import).map_err(|e| e.to_string())
+}
+
 async fn install_with_workspace<L>(
     store: &Store,
     name: &str,
@@ -494,7 +522,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
     }
     if args.len() < 2 || args.len() > 3 || !known_tool(&args[1]) || !Path::new(&args[0]).is_absolute() {
         eprintln!(
-            "usage: component-tool [--server-managed] <absolute-store> <tool> [--inventory|--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate|--target=linux-arm64-musl|--prepare-cli-json=JSON|--resolve-cli-json=JSON|--capture-json=JSON|--import-json=JSON] or component-tool [--server-managed] <absolute-store> --inventory|--inventory-cli|--inventory-shared"
+            "usage: component-tool [--server-managed] <absolute-store> <tool> [--inventory|--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate|--target=linux-arm64-musl|--deploy-cli-json=JSON|--prepare-cli-json=JSON|--resolve-cli-json=JSON|--capture-json=JSON|--import-json=JSON] or component-tool [--server-managed] <absolute-store> --inventory|--inventory-cli|--inventory-shared"
         );
         return 2;
     }
@@ -513,6 +541,23 @@ pub async fn tool_main(args: &[String]) -> i32 {
                 println!("{}", serde_json::json!({"release": release}));
                 0
             }
+            Err(error) => { eprintln!("{error}"); 1 }
+        };
+    }
+    if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--deploy-cli-json=")) {
+        if server_managed || !is_cli_tool(tool) { return 2; }
+        let request: DeployCli = match serde_json::from_str(body) {
+            Ok(request) => request,
+            Err(error) => { eprintln!("{error}"); return 2; }
+        };
+        let store = if request.query.abi == "arm64-v8a" && request.query.libc == "musl" {
+            Store::for_arm64_musl(args[0].as_str())
+        } else { make_store(&args[0]) };
+        return match deploy_cli(&store, tool, request, |line| {
+            println!("{line}");
+            let _ = io::stdout().flush();
+        }).await {
+            Ok(imported) => { println!("AGCLIO_CLI_IMPORTED {}", serde_json::json!(imported)); 0 }
             Err(error) => { eprintln!("{error}"); 1 }
         };
     }
