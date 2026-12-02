@@ -72,8 +72,6 @@ class AuthPreferences(context: Context) {
         val TERMINAL_CURSOR_STYLE = stringPreferencesKey("terminal_cursor_style")
         val TERMINAL_BUFFER_SIZE = androidx.datastore.preferences.core.intPreferencesKey("terminal_buffer_size")
         val TERMINAL_THEME = stringPreferencesKey("terminal_theme")
-        val COMMAND_AUTO_EXECUTION_POLICY = stringPreferencesKey("command_auto_execution_policy")
-        val COMMAND_SANDBOX_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("command_sandbox_enabled")
         val DEFAULT_APPROVAL_SCOPE = stringPreferencesKey("default_approval_scope")
         private val COMPLETED_TOOL_FOLD_MIN = androidx.datastore.preferences.core.intPreferencesKey("completed_tool_fold_min")
         val GROUP_CHATS_BY_WORKSPACE = androidx.datastore.preferences.core.booleanPreferencesKey("group_chats_by_workspace")
@@ -485,12 +483,6 @@ class AuthPreferences(context: Context) {
     val contextWindowLimit: Flow<Int> = context.dataStore.data.map { it[CONTEXT_WINDOW_LIMIT] ?: 10 }
     val summaryModelId: Flow<String> = context.dataStore.data.map { it[SUMMARY_MODEL_ID] ?: "always_ask" }
 
-    val commandAutoExecutionPolicy: Flow<String> = context.dataStore.data.map {
-        it[COMMAND_AUTO_EXECUTION_POLICY] ?: "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
-    }
-    val commandSandboxEnabled: Flow<Boolean> = context.dataStore.data.map {
-        it[COMMAND_SANDBOX_ENABLED] ?: false
-    }
     val defaultApprovalScope: Flow<String> = context.dataStore.data.map {
         it[DEFAULT_APPROVAL_SCOPE] ?: "PERMISSION_SCOPE_ONCE"
     }
@@ -960,18 +952,6 @@ class AuthPreferences(context: Context) {
             if (displayName.isNotBlank()) {
                 prefs[PREFERRED_MODEL_NAME] = displayName
             }
-        }
-    }
-
-    suspend fun setCommandAutoExecutionPolicy(policy: String) {
-        context.dataStore.edit { prefs ->
-            prefs[COMMAND_AUTO_EXECUTION_POLICY] = policy
-        }
-    }
-
-    suspend fun setCommandSandboxEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[COMMAND_SANDBOX_ENABLED] = enabled
         }
     }
 
