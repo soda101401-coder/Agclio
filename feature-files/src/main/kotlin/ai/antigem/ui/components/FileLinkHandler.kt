@@ -4,14 +4,10 @@ import ai.antigem.ui.files.fileKindIcon
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsPageFrame
 import ai.antigem.theme.AntiGemDesign
 import androidx.compose.foundation.rememberScrollState
@@ -31,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -39,11 +34,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.ui.designsystem.DsModalDialog
