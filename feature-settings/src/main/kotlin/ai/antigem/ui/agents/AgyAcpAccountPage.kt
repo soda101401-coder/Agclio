@@ -38,7 +38,7 @@ internal fun AgyAcpAccountEntry() {
 }
 
 @Composable
-private fun AgyAcpAccountPage(onBack: () -> Unit) {
+internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {}) {
     val context = LocalContext.current
     val backend = remember(context) { AcpChatBackend.get(context.applicationContext as Application) }
     val scope = rememberCoroutineScope()
@@ -142,7 +142,7 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
         }
     }
 
-    SettingsSubPage(title = "AGY 账号", onBack = onBack) {
+    val accountContent: @Composable ColumnScope.() -> Unit = {
         DsSettingsGroup(2) { index ->
             if (index == 0) DsSettingsRow(title = "登录状态", trailingText = when {
                 account?.verifiedSession == true -> "已验证连接"
@@ -327,6 +327,11 @@ private fun AgyAcpAccountPage(onBack: () -> Unit) {
             }
         }
         DsHintBanner(text = "使用官方 AGY CLI 认证，凭据由 AGY 管理。连接验证仅建立空会话，不发送模型请求。")
+    }
+    if (embedded) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp), content = accountContent)
+    } else {
+        SettingsSubPage(title = "AGY 账号", onBack = onBack, content = accountContent)
     }
     if (showQuotaTerminal) ai.antigem.ui.components.NativeCliTerminalDialog(
         agent = ai.antigem.domain.model.AgentKind.AGY, conversationId = null, workingDir = null,

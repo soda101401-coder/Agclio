@@ -47,4 +47,6 @@
     <string name="bridge_ui_check_for_updates">"检查更新"</string>
     <string name="bridge_ui_updated_to_agy_the_server_restarted_to">"更新为 agy %1$s。服务器重新启动即可使用。"</string>
     <string name="agent_approval_panel_deny">"拒绝"</string>
+    <string name="accounts_ui_manage">管理</string>
+    <string name="accounts_ui_no_agents">暂无已启用的 Agent</string>
 </resources>

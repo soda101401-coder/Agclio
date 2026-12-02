@@ -440,9 +440,10 @@ fun ChatScreen(
         requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.AGY_CLI
         showSettingsDialog = true
     }
+    val selectedAgyAcpMode = !AuthPreferences.currentRemoteMode &&
+        ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp"
     val agyAcpMode = !AuthPreferences.currentRemoteMode &&
-        (currentConv?.acpProvider == "agy" ||
-            ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp")
+        (currentConv?.acpProvider == "agy" || selectedAgyAcpMode)
     val agyAcpRuntime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsState()
@@ -477,22 +478,8 @@ fun ChatScreen(
             currentConv?.id?.let(viewModel.acpBackend::ensureConnected)
         }
     }
-    val agyEntry = if (isAgyChat || ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
-        if (agyAcpMode && !(isAgyChat && currentConv?.sessionId?.isNotBlank() == true)) {
-            val ready = agyAcpAccount?.verifiedSession == true || agyAcpAccount?.state == "authenticated"
-            val signedOut = agyAcpAccount?.state == "unauthenticated"
-            ai.antigem.ui.agents.AgentStatusEntry(
-                agent = ai.antigem.domain.model.AgentKind.AGY,
-                label = if (ready) "ACP 已登录" else if (signedOut) "需要登录" else "ACP 待验证",
-                color = if (ready) ai.antigem.theme.AppColors.success else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                detail = agyAcpAccount?.email ?: "官方 AGY ACP",
-                action = ai.antigem.ui.agents.AgentStatusAction("AGY 账号") {
-                    requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.AGY_CLI
-                    showSettingsDialog = true
-                },
-                isReady = ready, isSignedOut = signedOut,
-            )
-        } else ai.antigem.ui.agents.agyStatusEntry(
+    val agyHubEntry = if (isAgyChat || ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
+        ai.antigem.ui.agents.agyStatusEntry(
             state = systemConnectionState,
             authInfo = agyAuthInfo,
             isAuthBusy = isAuthBusy,
@@ -508,6 +495,23 @@ fun ChatScreen(
             notInstalled = agyNotInstalled,
             onInstall = installAgy
         )
+    } else null
+    val agyEntry = if (isAgyChat || ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
+        if (agyAcpMode && !(isAgyChat && currentConv?.sessionId?.isNotBlank() == true)) {
+            val ready = agyAcpAccount?.verifiedSession == true || agyAcpAccount?.state == "authenticated"
+            val signedOut = agyAcpAccount?.state == "unauthenticated"
+            ai.antigem.ui.agents.AgentStatusEntry(
+                agent = ai.antigem.domain.model.AgentKind.AGY,
+                label = if (ready) "ACP 已登录" else if (signedOut) "需要登录" else "ACP 待验证",
+                color = if (ready) ai.antigem.theme.AppColors.success else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                detail = agyAcpAccount?.email ?: "官方 AGY ACP",
+                action = ai.antigem.ui.agents.AgentStatusAction("AGY 账号") {
+                    requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.AGY_CLI
+                    showSettingsDialog = true
+                },
+                isReady = ready, isSignedOut = signedOut,
+            )
+        } else agyHubEntry
     } else null
     val claudeEntry = if (isClaudeChat || ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) {
         ai.antigem.ui.agents.claudeStatusEntry(
@@ -1886,7 +1890,7 @@ fun ChatScreen(
             openCode = viewModel.openCodeBackend,
             codex = viewModel.codexBackend,
             paseo = viewModel.paseoBackend,
-            agyStatus = agyEntry?.takeIf { it.agent in enabledAgents },
+            agyStatus = agyHubEntry?.takeIf { it.agent in enabledAgents },
             enabledAgents = enabledAgents,
             isApplyingAgents = isApplyingAgents,
             onApplyAgents = { viewModel.applyAgents(it) },
@@ -1946,55 +1950,72 @@ fun ChatScreen(
     // Claude usage & context dialogs are hosted by ChatClaudeDialogsHost above.
 
     if (showAccountsDialog) {
+        // This is a global account overview; use the selected environment, not the open chat's owner.
+        val acpAccount = observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpRuntime.id }
+        val overviewAgy = if (selectedAgyAcpMode) {
+            val ready = acpAccount?.state == "authenticated" || acpAccount?.verifiedSession == true
+            val signedOut = acpAccount?.state == "unauthenticated"
+            ai.antigem.ui.agents.AgentStatusEntry(
+                agent = ai.antigem.domain.model.AgentKind.AGY,
+                label = when {
+                    ready -> "ACP · 已登录"
+                    signedOut -> "ACP · 未登录"
+                    else -> "ACP · 待验证"
+                },
+                color = if (ready) ai.antigem.theme.AppColors.success
+                    else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                isReady = ready, isSignedOut = signedOut
+            )
+        } else agyHubEntry
+        val overviewProviders by openCodeBackend.connectedProviders.collectAsState()
+        val overviewOpenCode = ai.antigem.ui.agents.openCodeStatusEntry(
+            state = openCodeState, status = openCodeStatus,
+            serverRestarting = if (nativeOpenCode) rustRestarting else serverRestarting,
+            onSetup = {}, onRestartServer = {}, onRetry = {}
+        )
         ai.antigem.ui.agents.AccountsDialog(
-            agy = agyEntry?.takeIf { it.agent in enabledAgents },
-            claude = claudeEntry?.takeIf { it.agent in enabledAgents },
-            agyAuth = agyAuthInfo,
-            agyAcpMode = agyAcpMode && !(isAgyChat && currentConv?.sessionId?.isNotBlank() == true),
-            claudeStatus = claudeStatus,
-            onAgySignOut = { viewModel.logoutFromAgyHub() },
-            onAgyCancelSignIn = { viewModel.cancelAgyLogin() },
+            agy = overviewAgy?.takeIf { it.agent in enabledAgents },
+            agyIdentity = if (selectedAgyAcpMode) acpAccount?.email else if (agyAuthInfo.isLoggedIn)
+                listOf(agyAuthInfo.email, agyAuthInfo.userTier.ifBlank { agyAuthInfo.planName })
+                    .filter { it.isNotBlank() }.joinToString(" · ") else null,
             onAgySettings = {
                 scope.launch { drawerState.close() }
-                requestedSettingsSection = if (agyAcpMode) ai.antigem.ui.settings.SettingsSection.AGY_CLI
-                    else ai.antigem.ui.settings.SettingsSection.ANTIGRAVITY
+                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.AGY_CLI
                 showSettingsDialog = true
             },
-            onClaudeSignOut = { viewModel.claudeAccount.logout() },
+            claude = claudeEntry?.takeIf { it.agent in enabledAgents },
+            claudeIdentity = claudeStatus?.auth?.takeIf { it.loggedIn }?.email,
             onClaudeSettings = {
                 scope.launch { drawerState.close() }
-                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.CLAUDE
-                showSettingsDialog = true
-            },
-            onDismiss = { showAccountsDialog = false },
-            openCode = openCodeEntry?.takeIf { it.agent in enabledAgents },
-            openCodeFacts = listOfNotNull(
-                openCodeStatus?.version?.let { "OpenCode $it" },
-                openCodeConnected.takeIf { it.isNotEmpty() }?.let { if (it.size <= 2) it.joinToString(", ") else stringResource(R.string.main_ui_providers, it.size) },
-                openCodeModelCount.takeIf { it > 0 }?.let { stringResource(R.string.main_ui_models, it) }
-            ),
-            onOpenCodeSettings = {
-                scope.launch { drawerState.close() }
-                openOpenCodeSettings = true
+                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.CLAUDE_PAGE
+                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT
                 showSettingsDialog = true
             },
             codex = codexEntry?.takeIf { it.agent in enabledAgents },
-            codexEmail = codexAccount?.email,
-            codexFacts = listOfNotNull(
-                codexAccount?.plan?.replaceFirstChar { it.uppercase() }?.let { stringResource(R.string.main_ui_plan, it) },
-                codexStatus?.version?.let { "Codex $it" },
-                codexLimits?.primary?.let { stringResource(R.string.main_ui_of_limit_used, it.usedPercent.toInt()) }
-            ),
-            onCodexSignOut = { viewModel.codexBackend.logout() },
+            codexIdentity = codexAccount?.let { account ->
+                listOfNotNull(account.email, account.plan?.replaceFirstChar { it.uppercase() })
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+            },
             onCodexSettings = {
                 scope.launch { drawerState.close() }
-                openCodexSettings = true
+                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE
+                codexSettingsPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
                 showSettingsDialog = true
-            }
+            },
+            openCode = overviewOpenCode.takeIf { it.agent in enabledAgents },
+            openCodeIdentity = overviewProviders.takeIf { it.isNotEmpty() }?.let {
+                if (it.size <= 2) it.joinToString(", ") else stringResource(R.string.main_ui_providers, it.size)
+            },
+            onOpenCodeSettings = {
+                scope.launch { drawerState.close() }
+                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.OPENCODE_PAGE
+                openCodeSettingsPage = if (overviewOpenCode.isReady) ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS
+                    else ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER
+                showSettingsDialog = true
+            },
+            onDismiss = { showAccountsDialog = false }
         )
     }
-
-
 
     // Project checkpoints: go back to before a message (files, chat, or both), with a preview
     restoreSheetFor?.let { (msg, cp) ->

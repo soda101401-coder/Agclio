@@ -198,7 +198,7 @@ internal fun AgyCliSettingsRoute(
     ) {
         if (!acpMode) ai.antigem.ui.agents.AgyCliCard()
         if (acpMode) {
-            ai.antigem.ui.agents.AgyAcpAccountEntry()
+            ai.antigem.ui.agents.AgyAcpAccountPage(embedded = true)
         } else {
             ai.antigem.ui.agents.AgyAccountCard(
                 agyStatus,
