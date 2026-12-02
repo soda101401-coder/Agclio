@@ -1059,8 +1059,8 @@ object SharedTools {
         preparedRelease: Pair<File, String>? = null,
     ): ImportOutcome = withContext(Dispatchers.IO) {
         val app = context.applicationContext
-        val existing = inspectEnvironmentCli(app, env, toolId)
-        if (!force && existing.installed && existing.compatible &&
+        val existing = if (force) null else inspectEnvironmentCli(app, env, toolId)
+        if (existing != null && existing.installed && existing.compatible &&
             (requestedVersion == null || existing.version == requestedVersion)) {
             val label = existing.version ?: existing.path.orEmpty()
             return@withContext ImportOutcome(
