@@ -244,15 +244,14 @@ where
     L: FnMut(&str),
 {
     let work = ToolWorkspace::open(store, name).map_err(|e| e.to_string())?;
-    install_with_workspace(store, name, requested, work, log).await
+    install_with_workspace(store, name, requested, &work, log).await
 }
 
 async fn prepare_cli_release<L>(
-    store: &Store, tool: &str, mut query: store::CliReleaseQuery, reuse: bool, mut log: L,
+    store: &Store, tool: &str, work: &ToolWorkspace, mut query: store::CliReleaseQuery, reuse: bool, mut log: L,
 ) -> Result<store::CliRelease, String>
 where L: FnMut(&str),
 {
-    let work = ToolWorkspace::open_wait(store, tool).map_err(|e| e.to_string())?;
     if reuse {
         if let Some(release) = store.resolve_cli_release(tool, &query).map_err(|e| e.to_string())? {
             log(&format!("Reusing {tool} {}", release.version));
@@ -299,6 +298,8 @@ enum Deployment {
 async fn deploy_cli<L>(store: &Store, tool: &str, request: DeployCli, mut log: L)
     -> Result<Deployment, String>
 where L: FnMut(&str) {
+    // Keep the existing per-tool workspace through selection and publication.
+    let work = ToolWorkspace::open_wait(store, tool).map_err(|e| e.to_string())?;
     let release = if request.query.version.is_some()
         || matches!(request.action, DeployAction::Select | DeployAction::Import) {
         let Some(release) = store.resolve_cli_release(tool, &request.query).map_err(|e| e.to_string())? else {
@@ -306,7 +307,7 @@ where L: FnMut(&str) {
         };
         release
     } else {
-        prepare_cli_release(store, tool, request.query,
+        prepare_cli_release(store, tool, &work, request.query,
             matches!(request.action, DeployAction::Install), &mut log).await?
     };
     log(&format!("AGCLIO_CLI_VERSION {}", release.version));
@@ -328,7 +329,7 @@ async fn install_with_workspace<L>(
     store: &Store,
     name: &str,
     requested: &str,
-    work: ToolWorkspace,
+    work: &ToolWorkspace,
     mut log: L,
 ) -> Result<String, String>
 where
@@ -736,7 +737,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
     };
     let result = if !server_managed && is_cli_tool(tool) {
         match ToolWorkspace::open_wait(&store, tool) {
-            Ok(work) => install_with_workspace(&store, tool, "", work, log).await,
+            Ok(work) => install_with_workspace(&store, tool, "", &work, log).await,
             Err(error) => Err(error.to_string()),
         }
     } else {
@@ -1234,7 +1235,8 @@ mod cli_worker_tests {
             abi: "arm64-v8a".into(), libc: "musl".into(), allow_glibc_loader: false,
             version: None,
         };
-        let release = prepare_cli_release(&store, "opencode", query, true, |line| log.push(line.to_owned()))
+        let work = ToolWorkspace::open_wait(&store, "opencode").unwrap();
+        let release = prepare_cli_release(&store, "opencode", &work, query, true, |line| log.push(line.to_owned()))
             .await.unwrap();
         publisher.join().unwrap();
 
