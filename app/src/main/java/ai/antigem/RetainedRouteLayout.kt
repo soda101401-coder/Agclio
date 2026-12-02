@@ -17,8 +17,14 @@ internal fun Modifier.placeRouteContent(
     .zIndex(if (preview && !visible) -1f else 0f)
     .then(if (visible) Modifier.appPredictiveBackForeground(backProgress) else Modifier)
     .layout { measurable, constraints ->
-        val content = measurable.measure(constraints)
-        layout(content.width, content.height) {
-            if (visible || preview) content.place(0, 0)
+        // The route host is full-screen. Keep hidden content composed but do not
+        // measure its subtree when the outer size is already known.
+        if (!visible && !preview && constraints.hasFixedWidth && constraints.hasFixedHeight) {
+            layout(constraints.minWidth, constraints.minHeight) {}
+        } else {
+            val content = measurable.measure(constraints)
+            layout(content.width, content.height) {
+                if (visible || preview) content.place(0, 0)
+            }
         }
     }

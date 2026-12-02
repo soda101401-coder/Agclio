@@ -190,7 +190,8 @@ fun ChatScreen(
     var scopedOpenCodeState by remember(currentConv?.id) {
         mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeState?>(null)
     }
-    LaunchedEffect(currentConv?.id, isCodexChat, isOpenCodeChat) {
+    LaunchedEffect(isVisible, currentConv?.id, isCodexChat, isOpenCodeChat) {
+        if (!isVisible) return@LaunchedEffect
         val id = currentConv?.id ?: return@LaunchedEffect
         if (!isCodexChat && !isOpenCodeChat) return@LaunchedEffect
         while (true) {

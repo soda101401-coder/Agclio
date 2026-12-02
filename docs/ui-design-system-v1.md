@@ -142,7 +142,7 @@
 | M08 | 顶部通知 | DsToastNotice / notificationEnter、notificationExit；从上方进入（高度 1/4），位移 NORMAL、淡入 FAST；向上退出同等位移并淡出 FAST（160ms） |
 | M09 | 页面切换 | pageSwitch；淡入 FAST、0.985 起始缩放 NORMAL、淡出 MICRO |
 | M10 | 页面推进与翻页 | horizontalPush；方向随前进/后退，入 NORMAL、出 FAST，配合透明度 |
-| M11 | 预测返回 | AppPageNavDisplay / predictivePop；系统手势驱动前景 1→0.92，标准减速缩放、设备四角裁剪、二次曲线延后淡出，取消可逆 |
+| M11 | 预测返回 | AppPageNavDisplay / predictivePop；系统手势驱动前景 1→0.92，标准减速缩放、设备四角裁剪、末段 15% 平滑淡出，取消可逆 |
 | M12 | 侧栏进出 | sidePanelEnter/Exit；整幅横向覆盖层入 EMPHASIZED、出 NORMAL；拖动侧栏由既有手势进度驱动 |
 | M13 | 侧栏及浮层遮罩 | sidePanelScrimEnter/Exit；与所属侧栏进入退出同步，宿主保留至退出完成 |
 | M14 | 多选操作栏 | DsSelectionToolbar / selectionBarEnter/Exit；半高度位移，入 NORMAL、出 FAST，配合透明度 |
@@ -226,7 +226,7 @@
 
 ### 页面级预测返回
 
-`core-navigation` 的 `AppPageNavDisplay` 使用 Navigation 3 的 `predictivePopTransitionSpec`，由系统手势驱动上一级页面预览、确认和取消。`AppMotion.Transitions.predictivePop` 定义前景页面由 100% 缩小至 92%，缩放采用标准减速曲线 (0,0,0,1)，淡出采用二次曲线延后，上一级页面在下方显现。常驻页面复用相同曲线，手势期间直接映射系统进度，确认从当前进度连续退出，取消以无过冲弹簧恢复。页面裁剪统一使用 core-ui-theme 的 rememberDevicePageShape，读取当前窗口 WindowInsets 的四个物理圆角（像素），保持左右实际位置并随页面缩放；窗口布局或配置变化时更新（相同 Insets 不重建形状），系统明确无圆角时保留直角，仅未取得 Insets 时使用公共 sheet 圆角。Navigation 3 在每个目的页面缩放前裁剪，常驻页面仅在预测手势中裁剪。手势进度直接写入 Float 状态，由前景 graphicsLayer 读取；主工作区仅订阅是否正在预览的派生布尔值，不逐帧重组页面；仅确认与取消使用动画驱动。设置分区首先接入，标题与正文同层过渡，继续沿用原有 `SettingsSection.parent` 返回语义；减少动态效果时禁用缩放及淡出。主工作区和设置根页使用 core-navigation 的 `rememberAppPredictiveBackProgress` 与同一 M11 缩放令牌；主工作区仅预览上一常驻页面，确认后才提交返回，设置根页确认后不重复播放覆盖层退出动画。聊天与 IDE 的 Material 3 侧栏使用同一个 `drawerState` 接入原生预测返回。Manifest 显式启用系统预测返回，不改变 targetSdk。会话历史、独立全屏窗口及其他浮层的手势优先级与预览仍需逐项验证。
+`core-navigation` 的 `AppPageNavDisplay` 使用 Navigation 3 的 `predictivePopTransitionSpec`，由系统手势驱动上一级页面预览、确认和取消。`AppMotion.Transitions.predictivePop` 定义前景页面由 100% 缩小至 92%，缩放采用标准减速曲线 (0,0,0,1)，前 85% 保持不透明，末段 15% 采用平滑淡出，上一级页面在下方显现。常驻页面复用相同曲线，手势期间直接映射系统进度，确认从当前进度连续退出，取消以无过冲弹簧恢复。页面裁剪统一使用 core-ui-theme 的 rememberDevicePageShape，读取当前窗口 WindowInsets 的四个物理圆角（像素），保持左右实际位置并随页面缩放；窗口布局或配置变化时更新（相同 Insets 不重建形状），系统明确无圆角时保留直角，仅未取得 Insets 时使用公共 sheet 圆角。Navigation 3 在每个目的页面缩放前裁剪，常驻页面仅在预测手势中裁剪。手势进度直接写入 Float 状态，由前景 graphicsLayer 读取；主工作区仅订阅是否正在预览的派生布尔值，不逐帧重组页面；仅确认与取消使用动画驱动。常驻宿主在固定尺寸下跳过不可见且非预览页面的子树测量，聊天会话显示状态轮询与运行详情计时仅在前台页面可见时执行；后台任务、会话数据和通知不受影响。设置分区首先接入，标题与正文同层过渡，继续沿用原有 `SettingsSection.parent` 返回语义；减少动态效果时禁用缩放及淡出。主工作区和设置根页使用 core-navigation 的 `rememberAppPredictiveBackProgress` 与同一 M11 缩放令牌；主工作区仅预览上一常驻页面，确认后才提交返回，设置根页确认后不重复播放覆盖层退出动画。聊天与 IDE 的 Material 3 侧栏使用同一个 `drawerState` 接入原生预测返回。Manifest 显式启用系统预测返回，不改变 targetSdk。会话历史、独立全屏窗口及其他浮层的手势优先级与预览仍需逐项验证。
 
 真机检查：左右边缘拖动、停留与反向撤销、快速确认、连续返回、页面标题同步、父级滚动状态、系统返回键、减少动效、弹窗优先级。
 

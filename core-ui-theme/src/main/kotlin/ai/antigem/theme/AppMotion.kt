@@ -92,7 +92,12 @@ object AppMotion {
         val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
         // Android predictive Back: immediate response, progressively gentler retreat.
         val PredictiveBackScale: Easing = CubicBezierEasing(0f, 0f, 0f, 1f)
-        val PredictiveBackFade: Easing = Easing { fraction -> fraction * fraction }
+        // Keep the full page opaque during most of the gesture to avoid offscreen
+        // compositing and overlapping page text. Ease out only in the final 15%.
+        val PredictiveBackFade: Easing = Easing { fraction ->
+            val t = ((fraction - 0.85f) / (1f - 0.85f)).coerceIn(0f, 1f)
+            t * t * (3f - 2f * t)
+        }
     }
 
     object Springs {

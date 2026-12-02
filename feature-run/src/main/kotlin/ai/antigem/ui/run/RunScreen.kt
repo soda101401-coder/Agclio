@@ -117,7 +117,7 @@ fun RunScreen(isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit)
     BackHandler(enabled = isVisible) { onClose() }
     // results that finish while the screen is in front are seen already (no bubble for them later)
     LaunchedEffect(isVisible, runs) { if (isVisible) RunPanel.markSeen() }
-    RunScreenContent(runs = runs, onClose = onClose, onSendToChat = onSendToChat)
+    RunScreenContent(runs = runs, isVisible = isVisible, onClose = onClose, onSendToChat = onSendToChat)
 }
 
 /**
@@ -140,7 +140,7 @@ fun RunBubbleHost(isRunScreen: Boolean) {
 }
 
 @Composable
-private fun RunScreenContent(runs: List<RunEntry>, onClose: () -> Unit, onSendToChat: () -> Unit) {
+private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { RunPanelPrefs(context) }
@@ -252,6 +252,7 @@ private fun RunScreenContent(runs: List<RunEntry>, onClose: () -> Unit, onSendTo
                 if (showRuns) {
                     RunsView(
                         runs = runs,
+                        isVisible = isVisible,
                         selected = selectedRun ?: runs.lastOrNull(),
                         onSelect = { RunPanel.selectedRunId.value = it },
                         onSendToChat = { run ->
@@ -820,6 +821,7 @@ private fun CommandEditorDialog(
 @Composable
 private fun RunsView(
     runs: List<RunEntry>,
+    isVisible: Boolean,
     selected: RunEntry?,
     onSelect: (String) -> Unit,
     onSendToChat: (RunEntry) -> Unit,
@@ -888,7 +890,7 @@ private fun RunsView(
                 Text(selected.command.lineSequence().lastOrNull { it.isNotBlank() && !it.startsWith("export ") } ?: selected.command,
                     fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 DsStatusPill(
-                    label = statusLine(selected),
+                    label = statusLine(selected, isVisible),
                     dotColor = statusColor(selected.status)
                 )
             }
@@ -969,9 +971,9 @@ private fun StatusDot(status: RunStatus, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun statusLine(run: RunEntry): String {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    if (run.status == RunStatus.RUNNING) {
+private fun statusLine(run: RunEntry, isVisible: Boolean): String {
+    var now by remember(run.id, run.startedAt) { mutableLongStateOf(System.currentTimeMillis()) }
+    if (isVisible && run.status == RunStatus.RUNNING) {
         LaunchedEffect(run.id, run.startedAt) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
     }
     val took = duration(((run.finishedAt ?: now) - run.startedAt).coerceAtLeast(0))
