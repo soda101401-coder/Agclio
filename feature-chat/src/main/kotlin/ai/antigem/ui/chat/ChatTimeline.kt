@@ -184,7 +184,8 @@ internal data class ChatTimelineUiState(
     val showScrollButton: Boolean,
     val showWorkingRow: Boolean,
     val scrollDirection: ScrollDirection,
-    val backgroundTaskCount: Int? = null
+    val backgroundTaskCount: Int? = null,
+    val visibleRunSnapshot: ai.antigem.domain.model.AgentRunSnapshot? = null
 )
 
 @Stable
@@ -207,8 +208,7 @@ internal class ChatTimelineCallbacks(
 
 /**
  * Chat message timeline, empty/welcome state, connection/agent banners, and scroll-to-bottom control.
- * Subscribes directly to timeline-only flows ([ChatViewModel.claudeBackend].isCompacting,
- * [ChatViewModel.bridgeStatusMessage], [ChatViewModel.isReconnecting],
+ * Subscribes directly to timeline-only flows ([ChatViewModel.bridgeStatusMessage], [ChatViewModel.isReconnecting],
  * [ChatViewModel.summarizingModelName], [ChatViewModel.pendingQueuedUserMessage],
  * [ChatViewModel.chatFontScale]) so [ChatScreen] does not capture them.
  */
@@ -234,7 +234,6 @@ internal fun ChatTimeline(
     val codexBackend = viewModel.codexBackend
     val nativeAcp by viewModel.activeAcp.collectAsState()
 
-    val claudeCompacting by claudeBackend.isCompacting.collectAsState()
     val bridgeStatusMessage by viewModel.bridgeStatusMessage.collectAsState()
     val isReconnecting by viewModel.isReconnecting.collectAsState()
     val summarizingModelName by viewModel.summarizingModelName.collectAsState()
@@ -286,9 +285,9 @@ internal fun ChatTimeline(
         }
     }
     // Do not add another running row when the active execution group's star is already visible.
-    val hasActiveExecutionGroup = remember(feedItems) {
+    val activeExecutionGroupKey = remember(feedItems) {
         feedItems.asReversed().asSequence().takeWhile { it !is ChatFeedItem.User }
-            .any { it is ChatFeedItem.CompletedTools && it.isRunning }
+            .filterIsInstance<ChatFeedItem.CompletedTools>().firstOrNull { it.isRunning }?.key
     }
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
     val scrollDirection = state.scrollDirection
@@ -488,6 +487,7 @@ internal fun ChatTimeline(
                                                     noticeCount = feedItem.noticeCount,
                                                     expanded = feedItem.expanded,
                                                     isRunning = feedItem.isRunning,
+                                                    activePhase = state.visibleRunSnapshot?.phase?.takeIf { feedItem.key == activeExecutionGroupKey },
                                                     onToggle = {
                                                         callbacks.onSetExpandedToolRuns(
                                                             if (feedItem.expanded) expandedToolRuns - feedItem.firstBlockKey
@@ -636,10 +636,10 @@ internal fun ChatTimeline(
                                         }
                                     }
 
-                                    if (showWorkingRow && !hasActiveExecutionGroup) {
+                                    if (showWorkingRow && activeExecutionGroupKey == null) {
                                         item(key = "working_spinner", contentType = "working_spinner") {
                                             ai.antigem.ui.components.AgentWorkingSpinner(
-                                                compacting = isClaudeChat && claudeCompacting,
+                                                snapshot = state.visibleRunSnapshot,
                                                 // leaves in the frame the reply's footer arrives, which fades in in its place
                                                 modifier = Modifier.animateItem(fadeInSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion), placementSpec = null, fadeOutSpec = null)
                                             )

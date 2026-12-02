@@ -156,7 +156,7 @@ internal fun ChatComposerArea(
     composerWidthPx: Int,
     onComposerWidthChanged: (Int) -> Unit,
     onAttachmentAnchorChanged: (IntRect) -> Unit,
-    onTurnStatusChanged: (AgentRunSnapshot?) -> Unit,
+    onTurnStatusChanged: (AgentRunSnapshot?, Boolean) -> Unit,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
@@ -474,7 +474,7 @@ internal fun ChatComposerArea(
                         it.isActive || (it.phase.isTerminal && (sawActive || showTerminal))
                     }
                 } else null
-                SideEffect { onTurnStatusChanged(visibleRunSnapshot.takeUnless { separateWorkspace }) }
+                SideEffect { onTurnStatusChanged(visibleRunSnapshot, separateWorkspace) }
 
                 val workspaceLabel = stringResource(R.string.project_sidebar_select_project)
                 val cloudLabel = stringResource(R.string.main_ui_cloud)

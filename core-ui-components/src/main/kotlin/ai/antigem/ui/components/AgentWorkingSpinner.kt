@@ -1,6 +1,7 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
+import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.theme.LocalReducedMotion
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -10,6 +11,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
@@ -31,7 +34,7 @@ import kotlin.math.cos
  */
 @Composable
 internal fun AgentWorkingGlyph(modifier: Modifier = Modifier, active: Boolean = true) {
-    val color = agentThinkingForeground()
+    val color = agentThinkingForeground(active)
     val animate = active && !LocalReducedMotion.current
     val progress = if (animate) {
         rememberInfiniteTransition(label = "agent_star").animateFloat(
@@ -48,9 +51,9 @@ internal fun AgentWorkingGlyph(modifier: Modifier = Modifier, active: Boolean = 
         val unit = size.minDimension / 24f
         val x = center.x
         val y = center.y
-        val horizontal = 11f * unit
-        val vertical = (11f - 3f * stretch) * unit
-        val waist = (0.8f + 0.7f * stretch) * unit
+        val horizontal = (11f - 4f * stretch) * unit
+        val vertical = (7f + 4f * stretch) * unit
+        val waist = (1.15f + 0.65f * stretch) * unit
         path.reset()
         path.moveTo(x, y - vertical)
         path.quadraticBezierTo(x + waist, y - waist, x + horizontal, y)
@@ -66,16 +69,18 @@ internal fun AgentWorkingGlyph(modifier: Modifier = Modifier, active: Boolean = 
 
 /** Fallback for a working turn that has no visible active execution group yet. */
 @Composable
-fun AgentWorkingSpinner(modifier: Modifier = Modifier, compacting: Boolean = false) {
-    Row(
-        modifier = modifier.padding(horizontal = 24.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AgentWorkingGlyph()
-        Text(
-            stringResource(if (compacting) R.string.agent_working_spinner_compacting else R.string.agent_working_spinner_running),
-            color = agentThinkingForeground(), fontSize = 12.sp, fontWeight = FontWeight.Medium
-        )
+fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapshot? = null) {
+    val active = snapshot?.isActive ?: true
+    val label = snapshot?.phase?.compactLabel()
+        ?: stringResource(R.string.agent_working_spinner_running)
+    AgentExecutionSurface(active = active, modifier = modifier.padding(horizontal = 16.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 30.dp).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AgentWorkingGlyph(active = active)
+            Text(label, color = agentThinkingForeground(active), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
     }
 }

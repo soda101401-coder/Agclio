@@ -287,7 +287,7 @@ fun TurnStatusPill(
             isFailed -> AppColors.danger
             isAttention -> AppColors.warning
             isDone -> MaterialTheme.colorScheme.onSurface
-            else -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> MaterialTheme.colorScheme.onSurface
         },
         animationSpec = AppMotion.standardTween(reducedMotion = reducedMotion),
         label = "snapshot_pill_text"
@@ -318,7 +318,7 @@ fun TurnStatusPill(
         }
     }
 
-    val spinnerColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val spinnerColor = MaterialTheme.colorScheme.onSurface
     val checkColor = AppColors.success
     val mutedText = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
     // Counts are already in the timeline disclosure; retain only exceptional live status here.
@@ -458,8 +458,8 @@ fun TurnStatusPill(
     val base = dsGroupedCardColor()
     val glass = floatingBackdrop && dsMaterialHasBackdrop()
     val surface = when {
-        glass -> Modifier.dsMaterialBackdrop(shape, base.copy(alpha = 0.72f))
-        floatingBackdrop -> Modifier.background(base.copy(alpha = 0.88f), shape)
+        glass -> Modifier.dsMaterialBackdrop(shape, base.copy(alpha = 0.84f))
+        floatingBackdrop -> Modifier.background(base.copy(alpha = 0.94f), shape)
         else -> Modifier
     }
     Box(

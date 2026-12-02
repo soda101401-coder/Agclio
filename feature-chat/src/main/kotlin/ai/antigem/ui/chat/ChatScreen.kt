@@ -812,7 +812,8 @@ fun ChatScreen(
             } else null
         }
     }
-    var floatingTurnStatus by remember(currentConv?.id) { mutableStateOf<ai.antigem.domain.model.AgentRunSnapshot?>(null) }
+    var visibleRunSnapshot by remember(currentConv?.id) { mutableStateOf<ai.antigem.domain.model.AgentRunSnapshot?>(null) }
+    var statusInWorkspace by remember(currentConv?.id) { mutableStateOf(false) }
     var floatingStatusHeight by remember { mutableIntStateOf(0) }
     var pendingMessageAction by remember { mutableStateOf<PendingMessageAction?>(null) }
     // Project checkpoints: the open chat's restore points, the "go back" sheet, and the one-time "track this project?"
@@ -1528,6 +1529,7 @@ fun ChatScreen(
         showScrollButton = showScrollButton,
         showWorkingRow = showWorkingRow,
         scrollDirection = scrollDirection,
+        visibleRunSnapshot = visibleRunSnapshot,
         backgroundTaskCount = activeRunState.takeIf { it.conversationId == currentConv?.id }?.backgroundTaskCount
     )
     val timelineCallbacks = ChatTimelineCallbacks(
@@ -1792,8 +1794,8 @@ fun ChatScreen(
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
-                val overlayStatus = floatingTurnStatus?.takeIf {
-                    !isReadOnlyChat && slashTrigger == null && mentionTrigger == null
+                val overlayStatus = visibleRunSnapshot?.takeIf {
+                    !statusInWorkspace && !isReadOnlyChat && slashTrigger == null && mentionTrigger == null
                 }
                 val overlayPadding = if (overlayStatus != null) {
                     with(density) { floatingStatusHeight.toDp() }
@@ -1833,7 +1835,10 @@ fun ChatScreen(
                     composerWidthPx = composerWidthPx,
                     onComposerWidthChanged = { composerWidthPx = it },
                     onAttachmentAnchorChanged = { attachmentAnchor = it },
-                    onTurnStatusChanged = { floatingTurnStatus = it },
+                    onTurnStatusChanged = { snapshot, inWorkspace ->
+                        visibleRunSnapshot = snapshot
+                        statusInWorkspace = inWorkspace
+                    },
                     workspacePicker = { close ->
                         ChatWorkspacePicker(
                             viewModel, currentConv, conversations, isAgyChat, isPaseoChat, cloudEnabled,

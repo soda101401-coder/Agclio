@@ -4,6 +4,7 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -11,8 +12,25 @@ import androidx.compose.ui.unit.dp
 
 /** Neutral foreground for thinking and the animated working row, independent of accent color. */
 @Composable
-internal fun agentThinkingForeground(): Color =
-    if (isAppInDarkTheme()) Color(0xFFA6A6A6) else Color(0xFF696969)
+internal fun agentThinkingForeground(active: Boolean = false): Color =
+    if (active) MaterialTheme.colorScheme.onSurface
+    else if (isAppInDarkTheme()) Color(0xFFA6A6A6) else Color(0xFF696969)
+
+/** Shared compact execution surface; active work has a stronger neutral surface. */
+@Composable
+internal fun AgentExecutionSurface(
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    DsCard(
+        modifier = modifier,
+        containerColor = if (active) MaterialTheme.colorScheme.surfaceContainerHigh else dsGroupedCardColor(),
+        contentPadding = PaddingValues(0.dp),
+        flat = true,
+        content = content
+    )
+}
 
 /**
  * One contiguous group of execution records. The timeline owns ordering and grouping;
@@ -29,9 +47,10 @@ fun AgentExecutionGroup(
     leading: @Composable () -> Unit = { DsIcon(DsIconKind.Terminal) },
     compact: Boolean = false,
     headerContentColor: Color? = null,
+    active: Boolean = false,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
-    Column(modifier.fillMaxWidth()) {
+    AgentExecutionSurface(active = active, modifier = modifier) {
         DsDisclosureHeader(
             title = title, expanded = expanded, onToggle = onToggle, summary = summary,
             modifier = Modifier,
@@ -61,7 +80,7 @@ fun AgentThinkingDisclosure(
     isStreaming: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val foreground = agentThinkingForeground()
+    val foreground = agentThinkingForeground(isStreaming)
     AgentExecutionGroup(
         title = title,
         expanded = expanded,
@@ -69,7 +88,8 @@ fun AgentThinkingDisclosure(
         modifier = modifier,
         leading = { AgentWorkingGlyph(active = isStreaming) },
         compact = true,
-        headerContentColor = foreground
+        headerContentColor = foreground,
+        active = isStreaming
     ) {
         content()
     }

@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.FileDiffEntry
 import ai.antigem.domain.model.OperationSummaryCount
@@ -694,7 +695,8 @@ fun TurnExecutionSummaryCard(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     thinkingCount: Int = 0,
-    noticeCount: Int = 0
+    noticeCount: Int = 0,
+    activePhase: AgentRunPhase? = null
 ) {
     val countsLabel = remember(categoryCounts, thinkingCount, noticeCount) {
         listOfNotNull(
@@ -714,6 +716,9 @@ fun TurnExecutionSummaryCard(
     AgentExecutionGroup(
         title = headline, expanded = expanded, onToggle = onToggle,
         modifier = modifier, compact = true,
+        active = isRunning,
+        headerContentColor = agentThinkingForeground(isRunning),
+        summary = activePhase?.takeIf { isRunning && it.isActive }?.compactLabel(),
         leading = {
             if (isRunning) {
                 AgentWorkingGlyph()
