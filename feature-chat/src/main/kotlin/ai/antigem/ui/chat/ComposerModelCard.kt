@@ -5,7 +5,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.core.Animatable
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -17,8 +16,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.graphics.graphicsLayer
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntRect
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
+import ai.antigem.ui.designsystem.DsCompactPopoverMotion
 import ai.antigem.domain.model.QuotaWindowUi
 import ai.antigem.domain.model.AiModel
 import ai.antigem.ui.components.BrandLogoTone
@@ -67,7 +65,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -116,10 +113,6 @@ internal fun ComposerModelCardPopover(
     onDismiss: () -> Unit,
 ) {
     var exit by remember { mutableStateOf<PopoverExit?>(null) }
-    val reducedMotion = AntiGemDesign.reducedMotion
-    val visibility = remember { Animatable(if (reducedMotion) 1f else 0f) }
-    val dismiss by rememberUpdatedState(onDismiss)
-    val openFullPicker by rememberUpdatedState(onOpenFullPicker)
     val density = LocalDensity.current
     val keyboard = LocalSoftwareKeyboardController.current
     val imeBottom = WindowInsets.ime.getBottom(density)
@@ -144,19 +137,6 @@ internal fun ComposerModelCardPopover(
     }
     BackHandler(enabled = exit == null) { exit = PopoverExit.DISMISS }
 
-    LaunchedEffect(exit, reducedMotion) {
-        val action = exit
-        if (action == null) {
-            if (reducedMotion) visibility.snapTo(1f)
-            else visibility.animateTo(1f, AppMotion.popoverReveal(open = true))
-        } else {
-            if (!reducedMotion) {
-                visibility.animateTo(0f, AppMotion.popoverReveal(open = false))
-            }
-            dismiss()
-            if (action == PopoverExit.OPEN_PICKER) openFullPicker()
-        }
-    }
     DsButtonAnchoredPopup(
         anchor = anchor,
         focusable = false,
@@ -167,13 +147,14 @@ internal fun ComposerModelCardPopover(
         }
     ) {
         // The measured composer surface is the source of truth for the card width.
-        Box(
-            modifier = Modifier.width(composerWidth)
-                .graphicsLayer {
-                    val progress = visibility.value
-                    alpha = progress
-                    translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
-                },
+        DsCompactPopoverMotion(
+            closing = exit != null,
+            onClosed = {
+                val action = exit
+                onDismiss()
+                if (action == PopoverExit.OPEN_PICKER) onOpenFullPicker()
+            },
+            modifier = Modifier.width(composerWidth),
             contentAlignment = Alignment.Center
         ) {
             DsFloatingPopover(

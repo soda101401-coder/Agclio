@@ -147,7 +147,7 @@
 | M03 | 展开与折叠 | DsExpandableContent / expand、collapse；展开 NORMAL、收起 FAST、透明度 FAST/MICRO；公共设置行、折叠标题与 Agent 工具调用卡的箭头统一使用 AppMotion.disclosureRotation（0→90°、FAST） |
 | M04 | 胶囊内容切换 | capsuleContent；淡入 FAST、0.96 起始缩放、snappy、淡出 MICRO |
 | M05 | 锚点菜单 | DsAnchoredPopup / DsAnchoredPopupMotion / popoverEnter、popoverExit；历史菜单与工作区浮层共享过渡组件，保留各自定位及退出宿主；以真实锚点为中心从 0.82 缩放，淡入 FAST、淡出 MICRO；阴影与位移同步 |
-| M06 | 紧凑浮层 | DsFloatingPopover 等现有公共宿主 / popoverReveal；8dp 位移，入 FAST、出 MICRO |
+| M06 | 紧凑浮层 | DsCompactPopoverMotion / DsFloatingPopover / popoverReveal；附件菜单、模型快捷卡共享 8dp 显隐过渡与单次关闭回调，入 FAST、出 MICRO；保留各自锚点及 IME 策略 |
 | M07 | 模态确认与内容弹窗 | DsConfirmDialog / DsContentDialog；目标轻微缩放及淡入淡出，modalEnter/Exit 定义公共参数；原生窗口由 DsModalDialog、DsConfirmDialog 与 DsContentDialog 复用对应 M07 窗口资源，保留原生 Dialog 生命周期 |
 | M08 | 顶部通知 | DsToastNotice / notificationEnter、notificationExit；从上方进入（高度 1/4），位移 NORMAL、淡入 FAST；向上退出同等位移并淡出 FAST（160ms） |
 | M09 | 页面切换 | pageSwitch；淡入 FAST、0.985 起始缩放 NORMAL、淡出 MICRO |

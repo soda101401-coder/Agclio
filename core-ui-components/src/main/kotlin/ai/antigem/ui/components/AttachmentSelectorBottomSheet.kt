@@ -3,11 +3,11 @@ package ai.antigem.ui.components
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import android.view.Gravity
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import ai.antigem.ui.designsystem.ApplyPlainPopoverWindow
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
+import ai.antigem.ui.designsystem.DsCompactPopoverMotion
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -15,18 +15,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -62,40 +58,20 @@ fun AttachmentSelectorBottomSheet(
     onOpenCodexBackgroundTerminals: (() -> Unit)? = null,
     anchor: IntRect? = null
 ) {
-    val reducedMotion = AntiGemDesign.reducedMotion
     val menuPadding = AntiGemDesign.spacing.sm
     val maxWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - menuPadding * 2).coerceAtLeast(1.dp).coerceAtMost(220.dp)
-    val visibility = remember { Animatable(if (reducedMotion) 1f else 0f) }
     var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var closeDelivered by remember { mutableStateOf(false) }
-    val dismiss by rememberUpdatedState(onDismiss)
     fun close(action: () -> Unit = {}) {
-        if (afterClose == null && !closeDelivered) afterClose = action
-    }
-
-    LaunchedEffect(afterClose, reducedMotion) {
-        val action = afterClose
-        if (action == null) {
-            if (reducedMotion) visibility.snapTo(1f)
-            else visibility.animateTo(1f, AppMotion.popoverReveal(open = true))
-        } else {
-            if (!reducedMotion) {
-                visibility.animateTo(0f, AppMotion.popoverReveal(open = false))
-            }
-            if (!closeDelivered) {
-                closeDelivered = true
-                dismiss()
-                action()
-            }
-        }
+        if (afterClose == null) afterClose = action
     }
 
     val menu: @Composable () -> Unit = {
-        Box(
-            Modifier.graphicsLayer {
-                val progress = visibility.value
-                alpha = progress
-                translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
+        DsCompactPopoverMotion(
+            closing = afterClose != null,
+            onClosed = {
+                val action = afterClose
+                onDismiss()
+                action?.invoke()
             }
         ) {
             DsFloatingPopover(

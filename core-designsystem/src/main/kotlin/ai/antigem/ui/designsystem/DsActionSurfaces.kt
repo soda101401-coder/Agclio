@@ -5,6 +5,7 @@ import ai.antigem.theme.AppMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import kotlin.math.roundToInt
@@ -150,6 +152,43 @@ fun DsButtonAnchoredPopup(
         properties = PopupProperties(focusable = focusable)
     ) {
         Box(Modifier.heightIn(max = available).padding(inset)) { content() }
+    }
+}
+
+/** M06: compact popover reveal. The host owns placement and the requested close action. */
+@Composable
+fun DsCompactPopoverMotion(
+    closing: Boolean,
+    onClosed: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.TopStart,
+    content: @Composable () -> Unit
+) {
+    val reducedMotion = AntiGemDesign.reducedMotion
+    val visibility = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val latestOnClosed by rememberUpdatedState(onClosed)
+    var closeDelivered by remember { mutableStateOf(false) }
+    LaunchedEffect(closing, reducedMotion) {
+        if (!closing) {
+            closeDelivered = false
+            if (reducedMotion) visibility.snapTo(1f)
+            else visibility.animateTo(1f, AppMotion.popoverReveal(open = true))
+        } else if (!closeDelivered) {
+            if (reducedMotion) visibility.snapTo(0f)
+            else visibility.animateTo(0f, AppMotion.popoverReveal(open = false))
+            closeDelivered = true
+            latestOnClosed()
+        }
+    }
+    Box(
+        modifier.graphicsLayer {
+            val progress = visibility.value
+            alpha = progress
+            translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
+        },
+        contentAlignment = contentAlignment
+    ) {
+        CompositionLocalProvider(LocalActionSurfaceInteractive provides !closing) { content() }
     }
 }
 
