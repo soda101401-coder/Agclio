@@ -5,6 +5,7 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.AgyNativeFeedbackLease
 import ai.antigem.data.local.LocalSkillsService
+import ai.antigem.data.local.RustPermissionManager
 import java.nio.file.Files
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +50,16 @@ class AgyNativePluginManager(context: Context) {
     }
     private suspend fun list(expectedRuntime: String? = null): AgyNativePluginSnapshot {
         val (id, output) = run(listOf("plugin", "list", "--json"), expectedRuntime)
-        return AgyNativePluginSnapshot(id, parseNativePlugins(output))
+        val plugins = RustPermissionManager.parseAgyNativePlugins(app, output).getOrThrow().map { row ->
+            AgyNativePlugin(
+                name = row.name,
+                version = row.version,
+                enabled = row.enabled,
+                source = row.source,
+                components = row.components
+            )
+        }
+        return AgyNativePluginSnapshot(id, plugins)
     }
     suspend fun inspect(): AgyNativePluginSnapshot = withContext(Dispatchers.IO) {
         gate.withLock { list() }
