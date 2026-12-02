@@ -50,9 +50,10 @@ fun AgentExecutionGroup(
     compact: Boolean = false,
     headerContentColor: Color? = null,
     active: Boolean = false,
+    inlineRow: Boolean = false,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
-    AgentExecutionSurface(active = active, modifier = modifier) {
+    val body: @Composable ColumnScope.() -> Unit = {
         DsDisclosureHeader(
             title = title, expanded = expanded, onToggle = onToggle, summary = summary,
             modifier = Modifier,
@@ -70,6 +71,8 @@ fun AgentExecutionGroup(
             )
         }
     }
+    if (inlineRow) Column(modifier = modifier, content = body)
+    else AgentExecutionSurface(active = active, modifier = modifier, content = body)
 }
 
 /** A compact execution card; the host decides expansion and preserves user overrides. */
@@ -91,7 +94,8 @@ fun AgentThinkingDisclosure(
         leading = { AgentWorkingGlyph(active = isStreaming) },
         compact = true,
         headerContentColor = foreground,
-        active = isStreaming
+        active = isStreaming,
+        inlineRow = true
     ) {
         content()
     }
