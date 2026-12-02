@@ -24,7 +24,7 @@ internal object LinuxGuestCertificates {
         "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "GIT_SSL_CAINFO")
 
     internal fun environment(root: File, explicit: Map<String, String>,
-        systemBundle: () -> ByteArray = ::androidSystemBundle): Map<String, String> {
+        systemBundle: (() -> ByteArray)? = ::androidSystemBundle): Map<String, String> {
         // Explicit trust configuration is authoritative for the launch.
         if (explicit.keys.any { it in overrides }) return emptyMap()
         nativeBundles.firstOrNull { path ->
@@ -36,9 +36,17 @@ internal object LinuxGuestCertificates {
         return fallbackEnvironment(etc, fallback, systemBundle)
     }
 
+    internal fun launchEnvironment(root: File, explicit: Map<String, String>): Map<String, String> {
+        if (explicit.keys.any { it in overrides }) return emptyMap()
+        val prepared = File(root, fallback.removePrefix("/"))
+        if (!Files.isRegularFile(prepared.toPath(), NOFOLLOW_LINKS) || prepared.length() == 0L)
+            return emptyMap()
+        return environment(root, explicit, systemBundle = null)
+    }
+
     /** Termux has no conventional /etc trust store. Prefer its package-managed CA. */
     internal fun termuxEnvironment(prefix: File, explicit: Map<String, String>,
-        systemBundle: () -> ByteArray = ::androidSystemBundle): Map<String, String> {
+        systemBundle: (() -> ByteArray)? = ::androidSystemBundle): Map<String, String> {
         if (explicit.keys.any { it in overrides }) return emptyMap()
         val etc = File(prefix, "etc")
         val root = prefix.canonicalFile.toPath()
@@ -53,10 +61,12 @@ internal object LinuxGuestCertificates {
     }
 
     private fun fallbackEnvironment(etc: File, launchPath: String,
-        systemBundle: () -> ByteArray): Map<String, String> {
+        systemBundle: (() -> ByteArray)?): Map<String, String> {
         val target = File(etc, fallback.substringAfterLast('/')).toPath()
         if (Files.exists(target, NOFOLLOW_LINKS) && !Files.isRegularFile(target, NOFOLLOW_LINKS))
             return emptyMap()
+        if (systemBundle == null) return if (Files.isRegularFile(target, NOFOLLOW_LINKS) && Files.size(target) > 0)
+            bundleEnvironment(launchPath) else emptyMap()
         val bundle = systemBundle()
         if (bundle.isEmpty()) return emptyMap()
         if (!Files.isRegularFile(target, NOFOLLOW_LINKS) ||
