@@ -1832,33 +1832,53 @@ class OpenCodeChatBackend(
     // ------------------------------------------------------------------ chat controls
 
     override fun selectModel(modelId: String) {
-        _selectedModelId.value = modelId
-        _variant.value = rememberedVariant(modelId)
-        prefs.setModel(modelId)
+        val variant = rememberedVariant(modelId)
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE } ?: return
-        store.currentConversation.value = conv.copy(modelId = modelId)
-        if (conv.id !in created) return
-        val ref = modelRefJson(modelId, _variant.value) ?: return
-        backendScope.launch {
-            client.post("/session/${conv.id}/model", buildJsonObject { put("model", ref) })
-                .onFailure { _toasts.tryEmit("无法切换模型：${it.message}") }
+        if (conv.id !in created) {
+            _selectedModelId.value = modelId
+            _variant.value = variant
+            prefs.setModel(modelId)
+            store.currentConversation.value = conv.copy(modelId = modelId)
+            return
         }
+        updateSessionModel(conv, modelId, variant)
     }
 
-    /**
-     * Sets how much the chat's model thinks: one of its variants ([modelVariants]), "none" for no thinking where the model
-     * has it, null for its default. Remembered per model for new chats; applies to the next message of this chat.
-     */
+    /** A variant is part of the native session's selected model. */
     fun setVariant(variant: String?) {
         val modelId = _selectedModelId.value
-        _variant.value = variant
-        prefs.setVariant(modelId, variant)
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE } ?: return
-        if (conv.id !in created) return
+        if (conv.id !in created) {
+            _variant.value = variant
+            prefs.setVariant(modelId, variant)
+            return
+        }
+        updateSessionModel(conv, modelId, variant)
+    }
+
+    private fun updateSessionModel(conv: Conversation, modelId: String, variant: String?) {
         val ref = modelRefJson(modelId, variant) ?: return
-        backendScope.launch {
-            client.post("/session/${conv.id}/model", buildJsonObject { put("model", ref) })
-                .onFailure { _toasts.tryEmit("无法切换推理档位：${it.message}") }
+        backendScope.launch(worker) {
+            val location = runCatching { client.mcpLocation(null, conv.id) }.getOrElse {
+                _toasts.tryEmit("无法连接此会话的 OpenCode 实例：${it.message}")
+                return@launch
+            }
+            val result = client.post("/session/${conv.id}/model", buildJsonObject { put("model", ref) }, location)
+            if (result.isFailure) {
+                _toasts.tryEmit("无法切换模型或推理档位：${result.exceptionOrNull()?.message}")
+                return@launch
+            }
+            val session = client.get("/session/${conv.id}", location).getOrNull().obj().o("data")
+            val actual = session?.o("model")
+            val confirmedModel = OpenCodeTranscript.modelRef(actual) ?: return@launch
+            val confirmedVariant = actual?.str("variant")
+            prefs.setModel(confirmedModel)
+            prefs.setVariant(confirmedModel, confirmedVariant)
+            store.currentConversation.value?.takeIf { it.id == conv.id }?.let {
+                _selectedModelId.value = confirmedModel
+                _variant.value = confirmedVariant
+                store.currentConversation.value = it.copy(modelId = confirmedModel)
+            }
         }
     }
 
