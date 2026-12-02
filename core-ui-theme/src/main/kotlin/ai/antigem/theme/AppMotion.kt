@@ -102,6 +102,11 @@ object AppMotion {
             else fadeIn(standardTween(Durations.FAST)) +
                 slideInVertically(standardTween(Durations.NORMAL)) { -it / 4 }
 
+        fun notificationExit(reducedMotion: Boolean): ExitTransition =
+            if (reducedMotion) ExitTransition.None
+            else slideOutVertically(standardTween(Durations.FAST)) { -it / 4 } +
+                fadeOut(standardTween(Durations.FAST))
+
         fun capsuleContent(reducedMotion: Boolean): ContentTransform =
             if (reducedMotion) EnterTransition.None togetherWith ExitTransition.None
             else (fadeIn(standardTween(Durations.FAST)) +
