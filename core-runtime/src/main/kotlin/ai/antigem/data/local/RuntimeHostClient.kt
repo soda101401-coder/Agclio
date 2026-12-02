@@ -38,6 +38,8 @@ object RuntimeHostClient {
     private val _dns = MutableStateFlow<Map<LinuxTerminalRuntime, LinuxDnsState>>(emptyMap())
     val dns = _dns.asStateFlow()
     private var connection: Connection? = null
+    // Only an active Binder generation may publish a proxy endpoint.
+    @Volatile private var launchProxy: String? = null
     private val dnsSubscriptions = mutableSetOf<LinuxTerminalRuntime>()
     private var observeTermux = false
     private val reconnectScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -106,6 +108,7 @@ object RuntimeHostClient {
                         detail = detail) else it })
             }
             _dns.value = emptyMap()
+            launchProxy = null
             value.remote = null
             runCatching { value.context.unbindService(value) }
             if (restore) reconnectScope.launch {
@@ -321,12 +324,20 @@ object RuntimeHostClient {
             putString("operation", "observe-termux")
         })
         synchronized(lock) { observeTermux = true }
+        // The installed environment's observer runs off the launch path.
+        runCatching { termuxHttpsProxy(context) }
     }
 
-    internal fun termuxHttpsProxy(context: Context): String? =
-        call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {
+    internal fun termuxHttpsProxy(context: Context): String? {
+        launchProxy?.let { return it }
+        val owner = endpoint(context)
+        val value = call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {
             putString("operation", "prepare-termux-launch")
-        }).getString("https_proxy")
+        }, seconds = 2).getString("https_proxy")
+        return synchronized(lock) {
+            if (connection !== owner) null else value.also { launchProxy = it }
+        }
+    }
 
     internal fun dnsCall(context: Context, distro: LinuxTerminalRuntime, operation: String,
         servers: List<String>? = null, policy: LinuxExecPolicy? = null): Bundle =
