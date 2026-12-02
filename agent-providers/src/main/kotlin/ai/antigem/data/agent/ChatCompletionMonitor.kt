@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -94,10 +94,10 @@ object ChatCompletionMonitor {
         // reacts the moment the running state or activeRunStates changes, instead of polling
         combine(
             source.allConversations,
-            source.systemConnectionState,
+            source.systemConnectionState.map { it.isHubOnline }.distinctUntilChanged(),
             source.activeRunStates
-        ) { convs, conn, runStates ->
-            Triple(convs, conn.isHubOnline, runStates)
+        ) { convs, hubOnline, runStates ->
+            Triple(convs, hubOnline, runStates)
         }.collect { (convs, hubOnline, runStates) ->
             val seen = HashSet<String>()
             val mergedStates = LinkedHashMap<String, AgentRunSnapshot>()
