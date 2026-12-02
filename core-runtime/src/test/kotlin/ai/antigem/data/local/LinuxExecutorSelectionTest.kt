@@ -29,7 +29,7 @@ class LinuxExecutorSelectionTest {
         for (crest in listOf(false, true)) for (proot in listOf(false, true)) {
             val result = LinuxExecutorSelector.select(availability(crest, proot),
                 LinuxExecutorPreference.AUTO, LinuxExecutorRequirements(), ::success)
-            assertEquals(if (crest) LinuxExecutor.CREST else if (proot) LinuxExecutor.PROOT else null, result.executor)
+            assertEquals(if (proot) LinuxExecutor.PROOT else if (crest) LinuxExecutor.CREST else null, result.executor)
             assertTrue(result.availability.rootfsInstalled)
         }
     }
@@ -39,11 +39,11 @@ class LinuxExecutorSelectionTest {
         val result = LinuxExecutorSelector.select(availability(), LinuxExecutorPreference.AUTO,
             LinuxExecutorRequirements()) {
             seen += it
-            if (it == LinuxExecutor.CREST) LinuxExecutorAttempt(it, failure = LinuxExecutorFailure.PROBE_FAILED)
+            if (it == LinuxExecutor.PROOT) LinuxExecutorAttempt(it, failure = LinuxExecutorFailure.PROBE_FAILED)
             else success(it)
         }
-        assertEquals(listOf(LinuxExecutor.CREST, LinuxExecutor.PROOT), seen)
-        assertEquals(LinuxExecutor.PROOT, result.executor)
+        assertEquals(listOf(LinuxExecutor.PROOT, LinuxExecutor.CREST), seen)
+        assertEquals(LinuxExecutor.CREST, result.executor)
         // Selection has no user argv or execution callback; launch the chosen plan once.
         var launches = 0
         val userExit = result.executor?.let { launches++; 17 }
