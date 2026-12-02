@@ -1132,8 +1132,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (firstUser.id == targetId) ai.antigem.data.context.GlobalContext.forget(currentConversation.value?.id)
     }
 
-    val isTranscribingAudio = agyBackend.isTranscribingAudio
-    fun transcribeAudioFile(file: java.io.File, onDone: (String) -> Unit, onError: (String) -> Unit) = agyBackend.transcribeAudioFile(file, onDone, onError)
     fun retryMessage(messageId: String) = when {
         isSiwcActive -> agentUiHooks.onErrorMessage("ChatGPT: retry is not supported; send a new message.")
         isAcpActive -> agentUiHooks.onErrorMessage("ACP 会话暂不支持重新生成。")

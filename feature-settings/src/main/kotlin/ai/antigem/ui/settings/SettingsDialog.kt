@@ -107,7 +107,6 @@ enum class SettingsSection(
     CODEX_PAGE("Codex", "Account & CLI, usage limits, permissions, MCP", R.string.settings_section_codex_title, R.string.settings_section_codex_subtitle),
     PASEO("Paseo", "Daemon connection, workspaces, providers, models and execution", R.string.settings_section_paseo_title, R.string.settings_section_paseo_subtitle),
     AGENTS("Agents", "Run Antigravity, Claude Code, OpenCode, Codex or several", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
-    AGENTS_ENABLE("启用与停用", "", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
     AGENTS_ACP("ACP 管理", "", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
     CONTEXT_MEMORY("Context & memory", "Shared instructions, memory and history", R.string.settings_section_context_memory_title, R.string.settings_section_context_memory_subtitle),
     GLOBAL_CONTEXT("Global context", "What every chat is told about this app, and your own instructions", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
@@ -129,7 +128,7 @@ enum class SettingsSection(
         SLASH_COMMANDS -> EXTENSIONS
         GLOBAL_CONTEXT, AGENT_MEMORY -> CONTEXT_MEMORY
         AGENT_HISTORY -> AGENT_MEMORY
-        ANTIGRAVITY, CLAUDE, OPENCODE, CODEX, PASEO, AGENTS_ENABLE, AGENTS_ACP -> AGENTS
+        ANTIGRAVITY, CLAUDE, OPENCODE, CODEX, PASEO, AGENTS_ACP -> AGENTS
         AGY_CLI, AGY_CLOUD, COMMANDS -> ANTIGRAVITY
         MCP, SKILLS_PLUGINS -> ANTIGRAVITY
         CLAUDE_PAGE -> CLAUDE
@@ -288,7 +287,6 @@ fun SettingsDialog(
                         isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
                         isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
                         isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
-                        section == SettingsSection.AGENTS_ENABLE -> stringResource(SettingsSection.AGENTS.titleRes)
                         section == SettingsSection.AGENTS_ACP -> "ACP 管理"
                         else -> stringResource(section.titleRes)
                     }
@@ -460,7 +458,7 @@ fun SettingsDialog(
                             cardBorder = cardBorder
                         )
 
-                        SettingsSection.AGENTS, SettingsSection.AGENTS_ENABLE -> ai.antigem.ui.agents.AgentsSettingsPage(
+                        SettingsSection.AGENTS -> ai.antigem.ui.agents.AgentsSettingsPage(
                             enabled = enabledAgents,
                             selected = selectedAgents,
                             onSelectionChange = { selectedAgents = it },

@@ -141,9 +141,9 @@ internal class ChatComposerCallbacks(
 
 /**
  * Chat composer area: agent approval & question panels, agent-specific control strips,
- * voice call pill, turn status pill, and [ChatInputBar].
- * Subscribes directly to composer-only flows ([ChatViewModel.isTranscribingAudio],
- * [ChatViewModel.isUploadingAttachment], [ChatViewModel.attachmentProgress]).
+ * turn status pill, and [ChatInputBar].
+ * Subscribes directly to composer-only flows
+ * ([ChatViewModel.isUploadingAttachment], [ChatViewModel.attachmentProgress]).
  */
 @Composable
 internal fun ChatComposerArea(
@@ -176,7 +176,6 @@ internal fun ChatComposerArea(
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
 
-    val isTranscribingAudio by viewModel.isTranscribingAudio.collectAsState()
     val isUploadingAttachment by viewModel.isUploadingAttachment.collectAsState()
     val attachmentProgress by viewModel.attachmentProgress.collectAsState()
 
@@ -677,10 +676,6 @@ internal fun ChatComposerArea(
                     attachmentProgress = attachmentProgress,
                     onRemoveAttachment = { viewModel.removeAttachment(it) },
                     onAttachClick = { callbacks.onOpenAttachmentSelector() },
-                    onTranscribeAudioFile = { file, onDone, onError ->
-                        viewModel.transcribeAudioFile(file, onDone, onError)
-                    },
-                    isTranscribingAudio = isTranscribingAudio,
                     focusRequester = chatInputFocusRequester,
                     queuedMessages = queuedMessages,
                     onSendQueuedNow = { viewModel.sendQueuedNow(it) },

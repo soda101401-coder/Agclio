@@ -1961,44 +1961,6 @@ class AgyChatBackend(
         return Triple(modelEnum, if (supportsThinking) 8192 else 0, policy)
     }
 
-    val isTranscribingAudio = MutableStateFlow(false)
-
-    fun transcribeAudioFile(
-        file: java.io.File,
-        onDone: (String) -> Unit,
-        onError: (String) -> Unit
-    ) {
-        if (!file.exists() || file.length() == 0L) {
-            onError("Audio file empty or not found")
-            return
-        }
-        backendScope.launch {
-            isTranscribingAudio.value = true
-            try {
-                val bytes = file.readBytes()
-                val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-                val hub = AuthPreferences.currentHubUrl
-                val res = agyHubClient.getTranscription(audioBase64 = b64, hubUrl = hub)
-                if (res.isSuccess) {
-                    val text = res.getOrThrow().trim()
-                    if (text.isNotBlank()) {
-                        onDone(text)
-                    } else {
-                        onError("No speech recognized in recording")
-                    }
-                } else {
-                    val msg = res.exceptionOrNull()?.message ?: "Transcription failed"
-                    onError(msg)
-                }
-            } catch (e: Exception) {
-                Log.e("ChatViewModel", "transcribeAudioFile error: ${e.message}", e)
-                onError(e.message ?: "Transcription error")
-            } finally {
-                isTranscribingAudio.value = false
-            }
-        }
-    }
-
     fun retryMessage(messageId: String) {
         if (_isStreaming.value) return
         val conv = _currentConversation.value ?: return

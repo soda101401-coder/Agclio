@@ -80,7 +80,7 @@ val LocalChatComposerWidth = compositionLocalOf<Dp?> { null }
 
 /**
  * Claude Android style unified input bar:
- * - Single rounded container enclosing the text field, attachments, [+] button, model selector, audio call, and send/stop button.
+ * - Single rounded container enclosing the text field, attachments, [+] button, model selector, and send/stop button.
  */
 @Composable
 fun ChatInputBar(
@@ -99,8 +99,6 @@ fun ChatInputBar(
     attachmentProgress: Map<String, Float> = emptyMap(),
     onRemoveAttachment: (String) -> Unit = {},
     onAttachClick: () -> Unit = {},
-    onTranscribeAudioFile: ((File, onDone: (String) -> Unit, onError: (String) -> Unit) -> Unit)? = null,
-    isTranscribingAudio: Boolean = false,
     isOnline: Boolean = true,
     isAuth: Boolean = true,
     /** Shown when sending is blocked because [isOnline] is false. */
@@ -224,12 +222,6 @@ fun ChatInputBar(
                                 bottom = 2.dp
                             )
                     ) {
-                        if (isTranscribingAudio) {
-                            DsLoadingRow(
-                                label = stringResource(R.string.chat_input_bar_transcribing_audio_via_agy_hub),
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.sm)
-                            )
-                        }
                         // 1. Text Field Area on Top (Foundation BasicTextField avoids M3's forced 56dp minHeight
                         //    while preserving TextFieldState, IME composition, cursor & natural multi-line growth)
                         val placeholderText = stringResource(

@@ -40,7 +40,6 @@
     <string name="chat_input_bar_dictation_paused_tap_resume_to_speak">"听写暂停（点击继续说话）"</string>
     <string name="chat_input_bar_listening_speak_now">"正在听……现在说话"</string>
     <string name="chat_input_bar_stop">"停止"</string>
-    <string name="chat_input_bar_transcribing_audio_via_agy_hub">"正在通过 AGY Hub 转录音频…"</string>
     <string name="chat_input_bar_reply_to">"回复 %1$s …"</string>
     <string name="chat_input_bar_preparing_attachment">"正在准备附件…"</string>
     <string name="chat_input_bar_copying">"复制 %1$s%%"</string>
@@ -244,14 +243,8 @@
     <string name="shared_chat_viewer_modal_opening_shared_chat">"打开共享聊天"</string>
     <string name="shared_chat_viewer_modal_reading_trajectory_steps_and_conversation_messages">"读取轨迹步骤和对话消息…"</string>
     <string name="shared_chat_viewer_modal_don_t_open">"不要打开"</string>
-    <string name="speech_to_text_mode_dialog_speech_to_text">"语音转文字"</string>
-    <string name="speech_to_text_mode_dialog_select_speech_recognition_method">"选择语音识别方式"</string>
     <string name="stem_blocks_couldn_t_compile_this_tikz_picture">"无法编译这张 TikZ 图片"</string>
     <string name="stem_blocks_the_picture_is_still_compiling">"图片仍在编译中。"</string>
-    <string name="summary_model_picker_dialog_summarize_conversation">"总结对话"</string>
-    <string name="summary_model_picker_dialog_select_model_for_summarization">"选择模型进行汇总："</string>
-    <string name="summary_model_picker_dialog_failed">"失败：%1$s"</string>
-    <string name="summary_model_picker_dialog_start_summarize">"开始总结"</string>
     <string name="thinking_accordion_thinking">"思考中…"</string>
     <string name="thinking_accordion_thought_for">"思考 %1$s"</string>
     <string name="token_usage_details_sheet_reply_details">"回复详情"</string>
@@ -334,10 +327,6 @@
     <string name="attachment_selector_document_subtitle">"从手机复制到 Agent 所在环境。大文件不建议走此方式（耗时且占空间），请改用“从文件选择”。"</string>
     <string name="attachment_selector_from_files_title">"从文件选择"</string>
     <string name="attachment_selector_from_files_subtitle">"可附加任意大小的文件且不产生副本。Agent 会直接打开原文件（已被告知不要修改，通常不会改动）。"</string>
-    <string name="speech_mode_auto_transcribe_title">"自动转写"</string>
-    <string name="speech_mode_auto_transcribe_subtitle">"录制语音并通过 AGY 转写服务转为文字"</string>
-    <string name="speech_mode_live_dictation_title">"实时听写"</string>
-    <string name="speech_mode_live_dictation_subtitle">"边说边实时将语音流式输入到聊天框中"</string>
     <string name="message_bubble_copied_prompt">"已复制提示词"</string>
     <string name="message_bubble_copied_response">"已复制回复"</string>
     <string name="message_bubble_image_preview">"图片预览"</string>
