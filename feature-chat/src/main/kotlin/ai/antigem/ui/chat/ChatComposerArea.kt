@@ -970,6 +970,24 @@ internal fun ChatComposerArea(
                                     viewModel.paseoBackend.selectPaseoMode(option.id)
                                 }
                             }
+                            if (!draft && currentConv != null) {
+                                val agentId = currentConv.id
+                                additionalOptions = native?.options.orEmpty().mapNotNull { control ->
+                                    val choices: List<Pair<Any, String>> = when (control.type) {
+                                        "toggle" -> listOf(
+                                            true to context.getString(R.string.agclio_composer_on),
+                                            false to context.getString(R.string.agclio_ui_off)
+                                        )
+                                        "select" -> control.choices.map { it.value to it.label }
+                                        else -> emptyList()
+                                    }
+                                    if (choices.isEmpty()) null else ComposerOptionGroup(control.label, choices.map { (value, label) ->
+                                        ComposerTierOption(value.toString(), label, value == control.value) {
+                                            viewModel.paseoBackend.selectSessionProviderOption(agentId, control.key, value)
+                                        }
+                                    })
+                                }
+                            }
                         }
                         isCodexChat -> {
                             val codexModels by codexBackend.availableModels.collectAsState()

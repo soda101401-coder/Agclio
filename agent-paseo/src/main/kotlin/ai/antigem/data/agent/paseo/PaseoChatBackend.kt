@@ -218,6 +218,7 @@ class PaseoChatBackend(
         val modeId: String?,
         val thinkingOptionId: String?,
         val availableModes: Set<String>,
+        val options: List<PaseoOptionControl> = emptyList(),
     )
     private val _sessionControls = MutableStateFlow<Map<String, SessionControls>>(emptyMap())
     val sessionControls = _sessionControls.asStateFlow()
@@ -566,8 +567,14 @@ class PaseoChatBackend(
         }
     }
 
+    fun selectSessionProviderOption(agentId: String, key: String, value: Any) {
+        val conv = store.currentConversation.value?.takeIf { it.paseo && it.id == agentId && !it.id.startsWith("paseo-draft:") } ?: return
+        val provider = conv.paseoProvider ?: return
+        applySessionControls(conv, PaseoAgentSettings(provider, features = mapOf(key to value)))
+    }
+
     /** Native daemon resolves the available controls and effective options for new agents. */
-    suspend fun readDefaultProviderControls(provider: String, model: String?, cwd: String): JSONObject {
+    suspend fun readDefaultProviderControls(provider: String, model: String?, cwd: String): List<PaseoOptionControl> {
         val serverId = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
         val settings = selectedSettings(provider, model)
         val response = client.request(PaseoProtocol.providerControls(settings, cwd))
@@ -575,7 +582,7 @@ class PaseoChatBackend(
         val payload = response.optJSONObject("payload") ?: response
         if (!payload.isNull("error")) error(payload.optString("error"))
         check(payload.optString("provider") == provider) { "Provider 已切换。" }
-        return payload
+        return paseoOptionControls(payload)
     }
 
     fun setDefaultProviderOption(provider: String, model: String?, key: String, value: Any) {
@@ -1906,6 +1913,7 @@ class PaseoChatBackend(
             availableModes = (0 until (available?.length() ?: 0)).mapNotNull {
                 available?.optJSONObject(it).nativeString("id")
             }.toSet(),
+            options = paseoOptionControls(agent),
         )
         _sessionControls.update { it + (id to controls) }
     }
@@ -2091,6 +2099,37 @@ data class PaseoHost(
             targetDescription = json.optString("targetDescription"),
             error = json.optJSONObject("error")?.optString("message")?.takeIf(String::isNotBlank)
         )
+    }
+}
+
+/** Native daemon option controls, shared by draft settings and running-agent controls. */
+data class PaseoOptionChoice(val value: String, val label: String)
+
+data class PaseoOptionControl(
+    val key: String,
+    val label: String,
+    val description: String?,
+    val type: String,
+    val value: Any?,
+    val choices: List<PaseoOptionChoice>
+)
+
+private fun paseoOptionControls(payload: JSONObject): List<PaseoOptionControl> {
+    val controls = payload.optJSONArray("controls") ?: return emptyList()
+    val options = payload.optJSONObject("options")
+    return (0 until controls.length()).mapNotNull { index ->
+        val control = controls.optJSONObject(index) ?: return@mapNotNull null
+        val key = control.optString("key").takeIf(String::isNotBlank) ?: return@mapNotNull null
+        val type = control.optString("type")
+        if (type != "toggle" && type != "select") return@mapNotNull null
+        val choices = control.optJSONArray("choices")
+        val effective = (options?.opt(key) ?: control.opt("defaultValue")).takeUnless { it == JSONObject.NULL }
+        PaseoOptionControl(key, control.optString("label", key),
+            control.optString("description").takeIf(String::isNotBlank), type, effective,
+            (0 until (choices?.length() ?: 0)).mapNotNull { n ->
+                val choice = choices?.optJSONObject(n) ?: return@mapNotNull null
+                PaseoOptionChoice(choice.getString("value"), choice.getString("label"))
+            })
     }
 }
 

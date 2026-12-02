@@ -641,7 +641,7 @@ private fun PaseoNativeProviderOptions(
     selection: ai.antigem.data.agent.paseo.PaseoSelectionState,
     endpoint: String?
 ) {
-    val result by produceState<Result<org.json.JSONObject>?>(null, backend, provider, model, cwd, selection, endpoint) {
+    val result by produceState<Result<List<ai.antigem.data.agent.paseo.PaseoOptionControl>>?>(null, backend, provider, model, cwd, selection, endpoint) {
         value = null
         value = try {
             Result.success(backend.readDefaultProviderControls(provider, model, cwd))
@@ -660,19 +660,16 @@ private fun PaseoNativeProviderOptions(
     result?.exceptionOrNull()?.let {
         DsHintBanner(text = it.message ?: "无法读取 Provider 原生选项。", tone = DsStatusTone.WARNING)
     }
-    val controls = response?.optJSONArray("controls")
-    val options = response?.optJSONObject("options")
-    if (response != null && (controls == null || controls.length() == 0)) {
+    if (response != null && response.isEmpty()) {
         Text("当前 Provider 未返回额外选项。", style = AntiGemDesign.typography.rowSubtitle)
     }
-    if (controls != null && controls.length() > 0) DsGroupedCard {
-        for (index in 0 until controls.length()) {
-            val control = controls.optJSONObject(index) ?: continue
-            val key = control.optString("key")
-            val title = control.optString("label", key)
-            val description = control.optString("description").takeIf(String::isNotBlank)
-            val effective = options?.opt(key) ?: control.opt("defaultValue")
-            when (control.optString("type")) {
+    if (!response.isNullOrEmpty()) DsGroupedCard {
+        response.forEachIndexed { index, control ->
+            val key = control.key
+            val title = control.label
+            val description = control.description
+            val effective = control.value
+            when (control.type) {
                 "toggle" -> {
                     if (index > 0) DsHairlineDivider()
                     DsSettingsRow(title = title, subtitle = description, trailing = {
@@ -681,11 +678,8 @@ private fun PaseoNativeProviderOptions(
                     })
                 }
                 "select" -> {
-                    val choices = control.optJSONArray("choices") ?: continue
-                    val rows = (0 until choices.length()).mapNotNull { n ->
-                        choices.optJSONObject(n)?.let { choice ->
-                            DsSegmentOption(value = choice.getString("value"), label = choice.getString("label"))
-                        }
+                    val rows = control.choices.map { choice ->
+                        DsSegmentOption(value = choice.value, label = choice.label)
                     }
                     if (index > 0) DsHairlineDivider()
                     DsAnchoredChoiceRow(title = title, options = rows, selected = effective as? String ?: "",
