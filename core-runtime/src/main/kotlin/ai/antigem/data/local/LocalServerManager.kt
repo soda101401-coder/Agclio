@@ -806,15 +806,10 @@ object LocalServerManager {
                 }
             }
             try {
-                // Normal public-host startup never waits on the Agent startup mutex.
-                // Only an explicit restart or an existing disabled Hub needs it.
-                if (forceRestart || (!localAgyEnabled(context) && hubInstances.values.any { it.port != null })) {
+                // Only disabling AGY releases all of its environment instances.
+                if (!localAgyEnabled(context) && hubInstances.values.any { it.port != null }) {
                     agyHubLock.withLock {
-                        if (!localAgyEnabled(context)) {
-                            stopAllAgyHubsLocked()
-                        } else if (forceRestart && supportsAgyHub(context, runtime)) {
-                            restartStandaloneHubLocked(context, runtime)
-                        }
+                        if (!localAgyEnabled(context)) stopAllAgyHubsLocked()
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -822,7 +817,7 @@ object LocalServerManager {
             } catch (hubFailure: Exception) {
                 Log.w(TAG, "[ServerManager] AGY Hub operation failed (Rust host remains online)", hubFailure)
             }
-            startEnabledLocalServices(context.applicationContext, runtime)
+            startEnabledLocalServices(context.applicationContext, runtime, forceRestart)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {
@@ -834,16 +829,16 @@ object LocalServerManager {
     /** Warm the selected environment's persistent services independently. Each
      * native runtime keeps its existing per-environment startup gate and binding.
      * Session-scoped CLIs (e.g. Claude) remain on demand. No downloads here. */
-    private fun startEnabledLocalServices(app: Context, runtime: RuntimeEnvironment) {
+    private fun startEnabledLocalServices(app: Context, runtime: RuntimeEnvironment, restart: Boolean = false) {
         if (!runtime.isInstalled || AuthPreferences.isRemoteEndpoint() ||
             !ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)) return
-        if (supportsAgyHub(app, runtime)) ensureAgyHubStarted(app, runtime.id)
+        if (supportsAgyHub(app, runtime)) ensureAgyHubStarted(app, runtime.id, restart)
         if (!runtime.supportsStdio) return
         if (RustCodexRuntime.managesLocal(app) && RustCodexRuntime.isAgentEnabled(app)) {
             managerScope.launch {
                 try {
                     if (RuntimeEnvironments.current(app).id == runtime.id && rustHost?.let(::isCurrentRustHost) == true)
-                        RustCodexRuntime.bindForRuntime(app, runtime.id)
+                        RustCodexRuntime.bindForRuntime(app, runtime.id, restart)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (missing: RustCodexRuntime.CliNotInstalled) {
@@ -858,7 +853,7 @@ object LocalServerManager {
             managerScope.launch {
                 try {
                     if (RuntimeEnvironments.current(app).id == runtime.id && rustHost?.let(::isCurrentRustHost) == true)
-                        RustOpenCodeRuntime.bindForRuntime(app, runtime.id)
+                        RustOpenCodeRuntime.bindForRuntime(app, runtime.id, restart)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -869,7 +864,8 @@ object LocalServerManager {
     }
 
     /** Reuse a prewarmed Hub or start it on demand when needed. */
-    fun ensureAgyHubStarted(context: Context, runtimeId: String = RuntimeEnvironments.current(context).id): Job? {
+    fun ensureAgyHubStarted(context: Context, runtimeId: String = RuntimeEnvironments.current(context).id,
+        restart: Boolean = false): Job? {
         if (!localAgyEnabled(context) || !rustHostAvailable(context)) return null
         val app = context.applicationContext
         return managerScope.launch {
@@ -879,7 +875,7 @@ object LocalServerManager {
                     val runtime = RuntimeEnvironments.byId(app, runtimeId) ?: return@withLock
                     val instance = selectHubLocked(runtimeId)
                     val current = instance.binding
-                    if (current?.session?.isAlive == true &&
+                    if (!restart && current?.session?.isAlive == true &&
                         instance.status.phase in setOf(AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING)) return@withLock
                     if (supportsAgyHub(app, runtime)) restartStandaloneHubLocked(app, runtime)
                 }
@@ -1312,14 +1308,6 @@ object LocalServerManager {
             }
         }
 
-    private suspend fun restartLocalLocked(context: Context) {
-        _status.value = LocalServerStatus.Starting
-        runCatching { stopServerInternal() }
-            .onFailure { Log.w(TAG, "Previous Hub stop before restart failed", it) }
-        delay(200)
-        startServerSafely(context, forceRestart = true)
-    }
-
     /**
      * Stops the server and ends its terminal session for good (the app restarts next, e.g. after the agent
      * selection changed): nothing of the old server may keep running.
@@ -1345,7 +1333,7 @@ object LocalServerManager {
         }
         hasInitialAutoStarted = true
         scheduleLocalOperation {
-            restartLocalLocked(context)
+            startServerSafely(context, forceRestart = true)
         }
     }
 }

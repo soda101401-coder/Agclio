@@ -181,8 +181,8 @@ object RustCodexRuntime {
     suspend fun bindForNewSession(context: Context): Binding? =
         bind(context, restart = false, runtimeId = null)
 
-    suspend fun bindForRuntime(context: Context, runtimeId: String): Binding? =
-        bind(context, restart = false, runtimeId = runtimeId)
+    suspend fun bindForRuntime(context: Context, runtimeId: String, restart: Boolean = false): Binding? =
+        bind(context, restart = restart, runtimeId = runtimeId)
 
     private suspend fun bind(context: Context, restart: Boolean, runtimeId: String?): Binding? =
         withContext(Dispatchers.IO) {

@@ -301,8 +301,8 @@ object RustOpenCodeRuntime {
     suspend fun bindForNewSession(context: Context): Connection =
         bind(context, restart = false, runtimeId = null)
 
-    suspend fun bindForRuntime(context: Context, runtimeId: String): Connection =
-        bind(context, restart = false, runtimeId = runtimeId)
+    suspend fun bindForRuntime(context: Context, runtimeId: String, restart: Boolean = false): Connection =
+        bind(context, restart = restart, runtimeId = runtimeId)
 
     private suspend fun bind(context: Context, restart: Boolean, runtimeId: String?): Connection = withContext(Dispatchers.IO) {
         val id = runtimeId ?: RuntimeEnvironments.current(context).id
