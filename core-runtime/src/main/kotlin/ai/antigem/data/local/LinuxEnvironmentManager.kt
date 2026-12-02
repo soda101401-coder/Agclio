@@ -377,14 +377,14 @@ object LinuxEnvironmentManager {
             LinuxGuestDnsFiles.writePolicy(guest, null)
             val servers = LinuxGuestDns.initialServers(context)
             if (servers.isNotEmpty()) {
-                // Fresh official image only: replace a missing/nonfunctional stub,
-                // not a user-edited installed environment's resolver.
+                // A freshly extracted official image has no user DNS choice.
+                // Adopt its resolver once, saving the original entry for restore.
                 when (LinuxGuestDnsFiles.resolver(guest)) {
                     LinuxGuestDnsFiles.Resolver.MISSING -> LinuxGuestDnsFiles.update(guest, servers)
+                    LinuxGuestDnsFiles.Resolver.FILE, LinuxGuestDnsFiles.Resolver.LINK,
                     LinuxGuestDnsFiles.Resolver.BROKEN_LINK, LinuxGuestDnsFiles.Resolver.SYSTEMD_STUB ->
                         LinuxGuestDnsFiles.takeover(guest, servers)
-                    LinuxGuestDnsFiles.Resolver.FILE -> if (LinuxGuestDnsFiles.configuredServers(guest).isEmpty())
-                        LinuxGuestDnsFiles.takeover(guest, servers) else Unit
+                    LinuxGuestDnsFiles.Resolver.UNSAFE -> Unit
                     else -> Unit
                 }
             }
