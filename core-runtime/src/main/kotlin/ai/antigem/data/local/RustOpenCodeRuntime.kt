@@ -118,9 +118,7 @@ object RustOpenCodeRuntime {
         return runtime
     }
 
-    private fun environment(runtime: RuntimeEnvironment): Map<String, String> =
-        mapOf("PATH" to (runtime.processEnvironmentDefaults()["PATH"].orEmpty() +
-            ":${runtime.homePath}/.opencode/bin:${runtime.homePath}/.local/bin:${runtime.homePath}/.bun/bin:${runtime.homePath}/.npm-global/bin"))
+    private fun environment(runtime: RuntimeEnvironment): Map<String, String> = runtime.processEnvironmentDefaults()
 
     private fun componentVersion(context: Context, runtime: RuntimeEnvironment): String? = when (runtime) {
         is RuntimeEnvironment.Termux -> SharedTools.readInstalledCliVersion(java.io.File(runtime.homePath), "opencode")
@@ -131,7 +129,7 @@ object RustOpenCodeRuntime {
     }
 
     /** Resolve the OpenCode CLI actually installed in Termux without runtime store overrides. */
-    private fun resolveTermux(runtime: RuntimeEnvironment.Termux, @Suppress("UNUSED_PARAMETER") managedVersion: String?): String? {
+    private fun resolveTermux(runtime: RuntimeEnvironment.Termux): String? {
         val prefs = ai.antigem.data.preferences.AuthPreferences.getInstance(runtime.context)
         val custom = prefs.getOpenCodeBinaryPathSync().trim()
         val explicit = custom.isNotEmpty() && custom != prefs.getDefaultOpenCodeBinaryPath()
@@ -142,8 +140,8 @@ object RustOpenCodeRuntime {
         } catch (_: RuntimeExecutableNotFound) { null }
     }
 
-    private fun resolve(runtime: RuntimeEnvironment, managedVersion: String?): String? {
-        if (runtime is RuntimeEnvironment.Termux) return resolveTermux(runtime, managedVersion)
+    private fun resolve(runtime: RuntimeEnvironment): String? {
+        if (runtime is RuntimeEnvironment.Termux) return resolveTermux(runtime)
         check(runtime is RuntimeEnvironment.IndependentLinux)
         return try {
             RuntimeEnvironments.resolveManagedCli(runtime, "opencode") ?:
@@ -325,7 +323,7 @@ object RustOpenCodeRuntime {
             }
             val runtime = binding?.terminal?.runtime ?: selected(context)
             val version = if (binding != null) binding.componentVersion else componentVersion(context, runtime)
-            val binary = binding?.executable ?: resolve(runtime, version)
+            val binary = binding?.executable ?: resolve(runtime)
             val running = binding != null
             val reported = if (binding != null) probeVersion(binding.terminal.serverUrl,
                 checkNotNull(binding.terminal.environment["OPENCODE_PASSWORD"])) else null
@@ -382,9 +380,7 @@ object RustOpenCodeRuntime {
             }
             val runtime = selected(app, id)
             RuntimeEnvironments.withUse(runtime) {
-                val selectedVersion = componentVersion(app, runtime)
-                val executable = resolve(runtime, selectedVersion) ?: error(if (selectedVersion != null)
-                    "已选 OpenCode 版本与当前运行环境不兼容；请检查组件和运行环境。" else "请先安装 OpenCode CLI。")
+                val executable = resolve(runtime) ?: error("当前运行环境未找到 OpenCode CLI。")
                 val version = SharedTools.versionForResolvedCli(runtime, "opencode", executable)
                 stopLocked(id)
                 val host = LocalServerManager.ensureRustHost(app)
