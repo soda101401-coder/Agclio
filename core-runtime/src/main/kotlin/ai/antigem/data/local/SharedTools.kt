@@ -9,8 +9,6 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 enum class SharedTool(val id: String, val title: String, val source: String, val executable: String = id,
@@ -227,12 +225,10 @@ object SharedTools {
         File(it.source, relative)
     }
 
-    private val cliDownloadLocks = listOf("agy", "claude", "codex", "opencode").associateWith { Mutex() }
-
     internal suspend fun installPortableCli(
         context: Context, agent: String, env: EnvironmentTarget,
         reuseInstalled: Boolean, onOutput: (String) -> Unit
-    ): String = cliDownloadLocks.getValue(agent).withLock {
+    ): String {
         // Import can prepare the supported Termux glibc loader on demand.
         val compatibleEnvironment = if (env.id == "app:termux") {
             env.copy(supportsGlibcLoader = true)
@@ -240,11 +236,17 @@ object SharedTools {
         val storeRoot = root(context)
         if (reuseInstalled) resolveCompatibleStoreRelease(storeRoot, agent, compatibleEnvironment)?.let { (release, _) ->
             onOutput("Reusing the app's existing CLI release compatible with ${env.title}.")
-            return@withLock release.name
+            return release.name
         }
-        val download = if (env.abi == "arm64-v8a" && env.libc == RuntimeLibc.MUSL) {
-            listOf(agent, "--target=linux-arm64-musl")
-        } else listOf(agent)
+        // The component worker serializes repository writes and rechecks cached
+        // releases after acquiring its existing native workspace lock.
+        val musl = env.abi == "arm64-v8a" && env.libc == RuntimeLibc.MUSL
+        val download = when {
+            reuseInstalled && musl -> listOf(agent, "--ensure-cli-musl")
+            reuseInstalled -> listOf(agent, "--ensure-cli")
+            musl -> listOf(agent, "--target=linux-arm64-musl")
+            else -> listOf(agent)
+        }
         val result = ComponentTasks.execute(context, download, 3600, onOutput = { onOutput(it) })
         check(result.exitCode == 0) {
             result.output.takeLast(2048).ifBlank { "CLI installation failed" }
@@ -257,7 +259,7 @@ object SharedTools {
         val (release, _) = checkNotNull(resolveCompatibleStoreRelease(
             storeRoot, agent, compatibleEnvironment, requestedVersion = downloadedVersion
         )) { "CLI $downloadedVersion is incompatible with ${env.title}." }
-        release.name
+        return release.name
     }
 
     fun version(context: Context, tool: SharedTool): String? = activeRelease(root(context), tool)?.name
