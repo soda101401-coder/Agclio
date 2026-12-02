@@ -1167,9 +1167,6 @@ object SharedTools {
                         File(it, relativeEntry) == active.payload
                 }
             }.getOrNull() else null
-            if (toolId == "codex" && relativeEntry == "bin/codex" && version.startsWith("local-")) {
-                check(version == "local-" + packageDigest(releaseDir)) { "本地 Codex 整包校验失败" }
-            }
             val request = JSONObject().put("home", canonicalHome.absolutePath)
                 .put("target", releaseDir.parentFile!!.name).put("version", version)
                 .put("entry", relativeEntry).put("generation", generation)
@@ -1243,44 +1240,21 @@ object SharedTools {
             elf.libc == RuntimeLibc.BIONIC -> "android-arm64"
             else -> TARGET
         }
-        if (toolId == "codex") {
-            val bundle = sourceFile.parentFile?.takeIf { it.name == "bin" }?.parentFile
-            if (bundle == null || !completeCodexPackage(bundle)) {
-                return@withContext ImportOutcome(toolId, env.id, env.title, false,
-                    message = "无法确认 Codex 完整发行包；请使用包含元数据及辅助资源的独立发行包")
-            }
-            return@withContext captureCodexPackage(app, env, bundle, targetName)
-        }
-        val sha256 = java.security.MessageDigest.getInstance("SHA-256").let { md ->
-            sourceFile.inputStream().use { input ->
-                val buf = ByteArray(128 * 1024)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    md.update(buf, 0, n)
-                }
-            }
-            md.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        }
-        val version = "local-${sha256.take(10)}"
-        val targetDir = File(root(app), "$toolId/$targetName")
-        val destDir = File(targetDir, version)
-        if (verifiedRelease(targetDir, version, toolId) != null) {
-            return@withContext ImportOutcome(toolId, env.id, env.title, true, version = version, message = "仓库已包含相同校验的 $toolId ($version)")
-        }
+        val source = if (toolId == "codex") {
+            sourceFile.parentFile?.takeIf { it.name == "bin" }?.parentFile
+                ?: return@withContext ImportOutcome(toolId, env.id, env.title, false,
+                    message = "请使用包含元数据及辅助资源的 Codex 独立发行包")
+        } else sourceFile
         try {
-            Files.createDirectories(targetDir.toPath())
-            val stage = Files.createTempDirectory(root(app).toPath(), ".stage-capture-").toFile()
-            try {
-                val destBin = File(stage, toolId)
-                Files.copy(sourceFile.toPath(), destBin.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-                check(destBin.setExecutable(true, true))
-                File(stage, ".agclio-source-sha256").writeText("$sha256\n")
-                Files.move(stage.toPath(), destDir.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-            } finally {
-                if (stage.exists()) stage.deleteRecursively()
-            }
-            ImportOutcome(toolId, env.id, env.title, true, version = version, message = "已从 ${env.title} 采集 $toolId ($version) 到软件仓库")
+            val request = JSONObject().put("source", source.canonicalPath).put("target", targetName)
+            val result = ComponentTasks.execute(app, listOf(toolId, "--capture-json=$request"),
+                3600, trimOutput = true)
+            check(result.exitCode == 0) { result.output.ifBlank { "CLI 采集失败" } }
+            val version = JSONObject(result.output).getString("version")
+            ImportOutcome(toolId, env.id, env.title, true, version = version,
+                message = "已从 ${env.title} 采集 $toolId ($version) 到软件仓库")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
             ImportOutcome(toolId, env.id, env.title, false, message = failure.message ?: failure.javaClass.simpleName)
         }
@@ -1322,37 +1296,6 @@ object SharedTools {
             }
         }
         return md.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
-    }
-
-    private fun captureCodexPackage(context: Context, env: EnvironmentTarget, bundle: File, targetName: String): ImportOutcome {
-        val toolId = "codex"
-        return try {
-            val targetDir = File(root(context), "$toolId/$targetName")
-            Files.createDirectories(targetDir.toPath())
-            val stage = Files.createTempDirectory(targetDir.toPath(), ".capture-").toFile()
-            try {
-                val copied = File(stage, "package")
-                copyDirectoryClean(bundle, copied)
-                check(completeCodexPackage(copied)) { "Codex 发行包不完整" }
-                val digest = packageDigest(copied)
-                val version = "local-$digest"
-                val dest = File(targetDir, version)
-                val existing = verifiedRelease(targetDir, version, "bin/codex")
-                if (existing != null) {
-                    check(packageDigest(existing) == digest) { "现有 Codex 发行包资源校验失败" }
-                } else {
-                    File(copied, ".agclio-source-sha256").writeText("$digest\n")
-                    check(Files.notExists(dest.toPath(), NOFOLLOW_LINKS)) { "已存在不完整的 Codex 发行包" }
-                    Files.move(copied.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-                }
-                ImportOutcome(toolId, env.id, env.title, true, version = version,
-                    message = "已采集完整 Codex 发行包 ($version)")
-            } finally {
-                stage.deleteRecursively()
-            }
-        } catch (failure: Exception) {
-            ImportOutcome(toolId, env.id, env.title, false, message = failure.message ?: failure.javaClass.simpleName)
-        }
     }
 
 }
