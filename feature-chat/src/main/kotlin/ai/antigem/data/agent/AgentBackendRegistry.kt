@@ -52,6 +52,16 @@ class AgentBackendRegistry(
         return null
     }
 
+    /** Message-card actions operate on the message of the currently attached native chat. */
+    fun nativeAgentForMessage(conversation: Conversation?, messageId: String): AgentKind? {
+        if (conversation == null || ownerOf(conversation) != Owner.NATIVE) return null
+        return conversation.agent.takeIf {
+            backendOf(it).messages.value.any { message ->
+                message.id == messageId && message.conversationId == conversation.id
+            }
+        }
+    }
+
     fun nativeIndex(agent: AgentKind?): Int = legacyBackends.indexOf(backendOf(agent))
     fun selectModel(conversation: Conversation?, modelId: String) {
         when (ownerOf(conversation)) {

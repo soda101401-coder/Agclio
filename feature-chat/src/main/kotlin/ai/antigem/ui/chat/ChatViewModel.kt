@@ -1252,23 +1252,85 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             agyBackend.refreshQuotas(force, showToastFeedback)
         }
     }
-    fun approveAndExecuteTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, scope: String? = null) = if (isSiwcActive || isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.approveTool(toolCall) else if (isOpenCodeActive) openCodeBackend.approveTool(toolCall) else if (isClaudeActive) claudeBackend.approveTool(toolCall) else agyBackend.approveAndExecuteTerminalTool(toolCall, messageId, scope)
-    fun rejectTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String? = null) = if (isSiwcActive || isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.rejectTool(toolCall, reason) else if (isOpenCodeActive) openCodeBackend.rejectTool(toolCall, reason) else if (isClaudeActive) claudeBackend.rejectTool(toolCall, reason) else agyBackend.rejectTerminalTool(toolCall, messageId, reason)
-    fun approveAllPendingTools(list: List<PendingToolApproval>) = if (isSiwcActive || isAcpActive || isPaseoActive) Unit else if (isCodexActive) list.forEach { codexBackend.approveTool(it.toolCall) } else if (isOpenCodeActive) list.forEach { openCodeBackend.approveTool(it.toolCall) } else if (isClaudeActive) list.forEach { claudeBackend.approveTool(it.toolCall) } else agyBackend.approveAllPendingTools(list)
-    fun rejectAllPendingTools(list: List<PendingToolApproval>, reason: String? = null) = if (isSiwcActive || isAcpActive || isPaseoActive) Unit else if (isCodexActive) list.forEach { codexBackend.rejectTool(it.toolCall, reason) } else if (isOpenCodeActive) list.forEach { openCodeBackend.rejectTool(it.toolCall, reason) } else if (isClaudeActive) list.forEach { claudeBackend.rejectTool(it.toolCall, reason) } else agyBackend.rejectAllPendingTools(list, reason)
-    fun terminateRunningTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) =
-        if (isSiwcActive || isAcpActive || isPaseoActive || isCodexActive || isOpenCodeActive || isClaudeActive) stopStreaming()
-        else agyBackend.terminateRunningTerminalTool(toolCall, messageId)
-    fun proceedAfterTermination(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, userInstructions: String?) {
-        if (isSiwcActive || isAcpActive || isPaseoActive || isClaudeActive || isOpenCodeActive || isCodexActive) {
-            store.terminatedToolDialog.value = null
-            return
+    private fun nativeAgentForMessage(messageId: String): AgentKind? =
+        backendRegistry.nativeAgentForMessage(store.currentConversation.value, messageId)
+
+    fun approveAndExecuteTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, scope: String? = null) {
+        when (nativeAgentForMessage(messageId)) {
+            AgentKind.CODEX -> codexBackend.approveTool(toolCall)
+            AgentKind.OPENCODE -> openCodeBackend.approveTool(toolCall)
+            AgentKind.CLAUDE -> claudeBackend.approveTool(toolCall)
+            AgentKind.AGY -> agyBackend.approveAndExecuteTerminalTool(toolCall, messageId, scope)
+            null -> Unit
         }
-        agyBackend.proceedAfterTermination(toolCall, messageId, userInstructions)
     }
-    fun submitUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, summaryDisplay: String) = if (isSiwcActive || isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.submitChoices(toolCall, responses) else if (isOpenCodeActive) openCodeBackend.submitChoices(toolCall, responses) else if (isClaudeActive) claudeBackend.submitChoices(toolCall, responses, summaryDisplay) else agyBackend.submitUserChoices(toolCall, messageId, responses, summaryDisplay)
-    fun skipUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto> = emptyList()) = if (isSiwcActive || isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.cancelChoices(toolCall) else if (isOpenCodeActive) openCodeBackend.cancelChoices(toolCall) else if (isClaudeActive) claudeBackend.skipChoices(toolCall) else agyBackend.skipUserChoices(toolCall, messageId, responses)
-    fun cancelUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) = if (isSiwcActive || isAcpActive || isPaseoActive) Unit else if (isCodexActive) codexBackend.cancelChoices(toolCall) else if (isOpenCodeActive) openCodeBackend.cancelChoices(toolCall) else if (isClaudeActive) claudeBackend.cancelChoices(toolCall) else agyBackend.cancelUserChoices(toolCall, messageId)
+
+    fun rejectTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String? = null) {
+        when (nativeAgentForMessage(messageId)) {
+            AgentKind.CODEX -> codexBackend.rejectTool(toolCall, reason)
+            AgentKind.OPENCODE -> openCodeBackend.rejectTool(toolCall, reason)
+            AgentKind.CLAUDE -> claudeBackend.rejectTool(toolCall, reason)
+            AgentKind.AGY -> agyBackend.rejectTerminalTool(toolCall, messageId, reason)
+            null -> Unit
+        }
+    }
+
+    fun approveAllPendingTools(list: List<PendingToolApproval>) {
+        list.forEach { approveAndExecuteTerminalTool(it.toolCall, it.messageId) }
+    }
+
+    fun rejectAllPendingTools(list: List<PendingToolApproval>, reason: String? = null) {
+        list.forEach { rejectTerminalTool(it.toolCall, it.messageId, reason) }
+    }
+
+    fun terminateRunningTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) {
+        val conversation = store.currentConversation.value ?: return
+        if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.NATIVE) {
+            when (nativeAgentForMessage(messageId)) {
+                AgentKind.AGY -> agyBackend.terminateRunningTerminalTool(toolCall, messageId)
+                AgentKind.CODEX, AgentKind.OPENCODE, AgentKind.CLAUDE -> backendRegistry.stopStreaming(conversation)
+                null -> Unit
+            }
+        } else if (messages.value.any { it.id == messageId && it.conversationId == conversation.id }) {
+            backendRegistry.stopStreaming(conversation)
+        }
+    }
+
+    fun proceedAfterTermination(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, userInstructions: String?) {
+        if (nativeAgentForMessage(messageId) == AgentKind.AGY) {
+            agyBackend.proceedAfterTermination(toolCall, messageId, userInstructions)
+        } else store.terminatedToolDialog.value = null
+    }
+
+    fun submitUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, summaryDisplay: String) {
+        when (nativeAgentForMessage(messageId)) {
+            AgentKind.CODEX -> codexBackend.submitChoices(toolCall, responses)
+            AgentKind.OPENCODE -> openCodeBackend.submitChoices(toolCall, responses)
+            AgentKind.CLAUDE -> claudeBackend.submitChoices(toolCall, responses, summaryDisplay)
+            AgentKind.AGY -> agyBackend.submitUserChoices(toolCall, messageId, responses, summaryDisplay)
+            null -> Unit
+        }
+    }
+
+    fun skipUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto> = emptyList()) {
+        when (nativeAgentForMessage(messageId)) {
+            AgentKind.CODEX -> codexBackend.cancelChoices(toolCall)
+            AgentKind.OPENCODE -> openCodeBackend.cancelChoices(toolCall)
+            AgentKind.CLAUDE -> claudeBackend.skipChoices(toolCall)
+            AgentKind.AGY -> agyBackend.skipUserChoices(toolCall, messageId, responses)
+            null -> Unit
+        }
+    }
+
+    fun cancelUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) {
+        when (nativeAgentForMessage(messageId)) {
+            AgentKind.CODEX -> codexBackend.cancelChoices(toolCall)
+            AgentKind.OPENCODE -> openCodeBackend.cancelChoices(toolCall)
+            AgentKind.CLAUDE -> claudeBackend.cancelChoices(toolCall)
+            AgentKind.AGY -> agyBackend.cancelUserChoices(toolCall, messageId)
+            null -> Unit
+        }
+    }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
