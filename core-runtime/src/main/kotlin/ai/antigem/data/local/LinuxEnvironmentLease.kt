@@ -92,31 +92,9 @@ internal object LinuxEnvironmentLease {
 
     internal fun useTermux(context: Context): Use = synchronized(lock) {
         val dir = directory(context, "termux")
-        // Opportunistically reap confirmed idle tickets without blocking normal
-        // execution on unconfirmed historical records. Destructive maintenance
-        // still enforces strict ticket clearance under exclusive locks.
-        if (dir !in holders && unconfirmed(dir).isNotEmpty()) {
-            tryRecoverConfirmedTickets(context, dir)
-        }
+        // Historical receipts are maintenance work, not launch admission.
+        // The shared owner/use locks protect active execution independently.
         useDirectory(dir)
-    }
-
-    private fun tryRecoverConfirmedTickets(context: Context, dir: File) {
-        runCatching {
-            acquireMaintenanceDirectory(dir, allowTickets = true).use {
-                val tickets = outstanding(dir).sorted().take(64)
-                for (name in tickets) {
-                    val path = File(dir, name).toPath()
-                    runCatching {
-                        val ticket = readTicket(path)
-                        val record = inspectTicket(context, ticket)
-                        val confirmed = canRecover(ticket, record) ||
-                            (record == null && RustTerminalRuntime.sealUnstarted(context, ticket.id, ticket.transport == "stdio"))
-                        if (confirmed && readTicket(path) == ticket) Files.delete(path)
-                    }
-                }
-            }
-        }
     }
 
     /** Optional preflight for an explicit shared-worktree restore. This only
@@ -262,7 +240,6 @@ internal object LinuxEnvironmentLease {
 
     fun use(context: Context, distro: LinuxTerminalRuntime): Use = synchronized(lock) {
         val dir = directory(context, distro)
-        if (dir !in holders && unconfirmed(dir).isNotEmpty()) tryRecoverConfirmedTickets(context, dir)
         val lease = useDirectory(dir)
         try {
             check(!LinuxMaintenanceTransaction.pending(context, distro)) { "Interrupted maintenance; recover first" }
