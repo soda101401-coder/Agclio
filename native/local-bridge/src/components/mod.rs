@@ -460,10 +460,8 @@ fn select_release(
     }
 }
 
-fn inventory_payload(store: &Store) -> serde_json::Value {
-    let components: Vec<_> = ALL_SHARED_TOOLS.iter().chain(ALL_CLI_TOOLS.iter())
-        .map(|&tool| store.inventory_tool(tool))
-        .collect();
+fn inventory_payload<'a>(store: &Store, tools: impl IntoIterator<Item = &'a str>) -> serde_json::Value {
+    let components: Vec<_> = tools.into_iter().map(|tool| store.inventory_tool(tool)).collect();
     serde_json::json!({
         "success": true,
         "storeRoot": store.root.to_string_lossy(),
@@ -481,17 +479,30 @@ pub async fn tool_main(args: &[String]) -> i32 {
     let make_store = |root: &str| {
         if server_managed { Store::for_server(root) } else { Store::new(root) }
     };
-    if args.len() == 2 && args[1] == "--inventory" && Path::new(&args[0]).is_absolute() {
-        println!("{}", inventory_payload(&make_store(&args[0])));
-        return 0;
+    if args.len() == 2 && Path::new(&args[0]).is_absolute() {
+        let store = make_store(&args[0]);
+        let inventory = match args[1].as_str() {
+            "--inventory" => Some(inventory_payload(&store, ALL_SHARED_TOOLS.iter().chain(ALL_CLI_TOOLS.iter()).copied())),
+            "--inventory-cli" => Some(inventory_payload(&store, ALL_CLI_TOOLS.iter().copied())),
+            "--inventory-shared" => Some(inventory_payload(&store, ALL_SHARED_TOOLS.iter().copied())),
+            _ => None,
+        };
+        if let Some(payload) = inventory {
+            println!("{payload}");
+            return 0;
+        }
     }
     if args.len() < 2 || args.len() > 3 || !known_tool(&args[1]) || !Path::new(&args[0]).is_absolute() {
         eprintln!(
-            "usage: component-tool [--server-managed] <absolute-store> <tool> [--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate|--target=linux-arm64-musl|--prepare-cli-json=JSON|--resolve-cli-json=JSON|--capture-json=JSON|--import-json=JSON] or component-tool [--server-managed] <absolute-store> --inventory"
+            "usage: component-tool [--server-managed] <absolute-store> <tool> [--inventory|--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate|--target=linux-arm64-musl|--prepare-cli-json=JSON|--resolve-cli-json=JSON|--capture-json=JSON|--import-json=JSON] or component-tool [--server-managed] <absolute-store> --inventory|--inventory-cli|--inventory-shared"
         );
         return 2;
     }
     let tool = &args[1];
+    if args.get(2).is_some_and(|flag| flag == "--inventory") {
+        println!("{}", inventory_payload(&make_store(&args[0]), [tool.as_str()]));
+        return 0;
+    }
     if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--resolve-cli-json=")) {
         if server_managed || !is_cli_tool(tool) { return 2; }
         return match serde_json::from_str::<store::CliReleaseQuery>(body)
@@ -778,7 +789,7 @@ impl ComponentsState {
 
 async fn http_inventory(State(state): State<ComponentsState>) -> Json<serde_json::Value> {
     let store = state.store.clone();
-    match tokio::task::spawn_blocking(move || inventory_payload(&store)).await {
+    match tokio::task::spawn_blocking(move || inventory_payload(&store, ALL_SHARED_TOOLS.iter().chain(ALL_CLI_TOOLS.iter()).copied())).await {
         Ok(payload) => Json(payload),
         Err(error) => Json(serde_json::json!({
             "success": false,
@@ -1091,6 +1102,20 @@ async fn http_job_by_tool(
 #[cfg(test)]
 mod cli_worker_tests {
     use super::*;
+
+    #[test]
+    fn inventory_only_reads_requested_components() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::new(temp.path());
+        let payload = inventory_payload(&store, ["opencode"]);
+        let components = payload["components"].as_array().unwrap();
+        assert_eq!(components.len(), 1);
+        assert_eq!(components[0]["tool"], "opencode");
+        let cli = inventory_payload(&store, ALL_CLI_TOOLS.iter().copied());
+        assert_eq!(cli["components"].as_array().unwrap().len(), ALL_CLI_TOOLS.len());
+        assert!(cli["components"].as_array().unwrap().iter().all(|item|
+            item["tool"].as_str().is_some_and(is_cli_tool)));
+    }
 
     #[tokio::test]
     async fn job_watch_returns_native_completion_and_never_follows_replacement() {
