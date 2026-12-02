@@ -9,7 +9,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ai.antigem.data.local.RuntimeEnvironments
-import ai.antigem.data.local.LinuxExecPolicy
 import ai.antigem.data.preferences.AuthPreferences
 import java.io.File
 import java.util.UUID
@@ -214,9 +213,7 @@ object NativeCliTuiLauncher {
                     val distro = RuntimeEnvironments.independentDistro(selected)
                     val workspace = if (distro != null && requested != null && translated == requested)
                         File(requested).takeIf { it.isAbsolute && it.isDirectory && it.canExecute() } else null
-                    val runtime = if (distro != null && workspace != null)
-                        RuntimeEnvironments.independentLinux(context, distro, LinuxExecPolicy.DEFAULT, workspace)
-                    else selected
+                    val runtime = RuntimeEnvironments.withWorkspace(selected, workspace)
                     check(runtime.isInstalled && runtime.supportsStdio) { "AGY runtime is unavailable." }
                     val cwd = if (workspace != null) runtime.projectsPath else translated
                     val executable = runtime.resolveExecutable(
