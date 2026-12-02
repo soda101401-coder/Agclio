@@ -417,7 +417,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     /** One request to OpenCode's `/api{path}`; the JSON answer (JsonNull for an empty one). */
     suspend fun api(method: String, path: String, body: JsonElement? = null,
-        location: McpLocation? = null): Result<JsonElement> = runCatching {
+        location: McpLocation? = null, waitForOAuth: Boolean = false): Result<JsonElement> = runCatching {
         if (location != null) checkLocation(location, requireRunning = true)
         val rb = when {
             body != null -> OpenCodeJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)
@@ -448,8 +448,10 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
             runtimeId != null -> RustOpenCodeRuntime.bindForRuntime(nativeContext(), runtimeId)
             else -> nativeSession()
         }
-        val text = execute(Request.Builder().url(target).method(method, rb).build(), binding,
-            scopedNative = native)
+        val request = Request.Builder().url(target).method(method, rb).apply {
+            if (waitForOAuth && (native || managedRemote())) header("X-Agclio-OpenCode-Wait", "1")
+        }.build()
+        val text = execute(request, binding, scopedNative = native)
         if (location != null) checkLocation(location, requireRunning = true)
         val result = if (text.isBlank()) JsonNull else OpenCodeJson.parseToJsonElement(text)
         if (binding != null && (path == "/session" && method == "POST" ||
@@ -639,7 +641,8 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }, location).mapCatching { OpenCodeAuth.attempt(it.obj()) ?: error("OpenCode 没有开始登录") }
 
     suspend fun oauthStatus(integrationId: String, attemptId: String, location: McpLocation? = null): Result<OpenCodeAuth.AttemptStatus> =
-        get("/integration/${segment(integrationId)}/connect/oauth/${segment(attemptId)}", location).mapCatching { OpenCodeAuth.status(it.obj()) }
+        api("GET", "/integration/${segment(integrationId)}/connect/oauth/${segment(attemptId)}",
+            location = location, waitForOAuth = true).mapCatching { OpenCodeAuth.status(it.obj()) }
 
     /** Finishes a sign-in that gave a code to paste. */
     suspend fun completeOAuth(integrationId: String, attemptId: String, code: String, location: McpLocation? = null): Result<Unit> =
