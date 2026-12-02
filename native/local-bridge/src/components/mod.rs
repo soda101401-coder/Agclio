@@ -270,26 +270,48 @@ struct DeployCli {
     query: store::CliReleaseQuery,
     home: PathBuf,
     generation: String,
-    preparation_lock: PathBuf,
+    preparation_lock: Option<PathBuf>,
+    termux: Option<import::TermuxLauncher>,
     reuse_installed: bool,
+    download: bool,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Deployment {
+    Imported(import::ImportedCli),
+    Missing { missing: bool },
+    LoaderRequired {
+        #[serde(rename = "needsLoader")]
+        needs_loader: bool,
+        version: String,
+    },
 }
 
 async fn deploy_cli<L>(store: &Store, tool: &str, request: DeployCli, mut log: L)
-    -> Result<import::ImportedCli, String>
+    -> Result<Deployment, String>
 where L: FnMut(&str) {
-    let release = if request.query.version.is_some() {
-        store.resolve_cli_release(tool, &request.query).map_err(|e| e.to_string())?
-            .ok_or_else(|| "Requested CLI release is not installed or incompatible".to_owned())?
+    let release = if request.query.version.is_some() || !request.download {
+        let Some(release) = store.resolve_cli_release(tool, &request.query).map_err(|e| e.to_string())? else {
+            return Ok(Deployment::Missing { missing: true });
+        };
+        release
     } else {
         prepare_cli_release(store, tool, request.query, request.reuse_installed, &mut log).await?
     };
     log(&format!("AGCLIO_CLI_VERSION {}", release.version));
-    let import = import::ImportRequest::from_release(request.home, request.generation, release)
+    let platform = request.termux.filter(|_| release.requires_glibc);
+    if platform.as_ref().is_some_and(|p| !p.available()) {
+        return Ok(Deployment::LoaderRequired { needs_loader: true, version: release.version });
+    }
+    let mut import = import::ImportRequest::from_release(request.home, request.generation, release)
         .map_err(|e| e.to_string())?;
+    import.termux = platform;
     // Cooperate with the existing Android FileChannel preparation lock only
     // for the import. Downloading never blocks other environment operations.
-    let _gate = import::preparation_lock(&request.preparation_lock).map_err(|e| e.to_string())?;
-    import::import_cli(store, tool, import).map_err(|e| e.to_string())
+    let _gate = request.preparation_lock.as_deref().map(import::preparation_lock)
+        .transpose().map_err(|e| e.to_string())?;
+    import::import_cli(store, tool, import).map(Deployment::Imported).map_err(|e| e.to_string())
 }
 
 async fn install_with_workspace<L>(
@@ -557,7 +579,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
             println!("{line}");
             let _ = io::stdout().flush();
         }).await {
-            Ok(imported) => { println!("AGCLIO_CLI_IMPORTED {}", serde_json::json!(imported)); 0 }
+            Ok(imported) => { println!("AGCLIO_CLI_DEPLOYMENT {}", serde_json::json!(imported)); 0 }
             Err(error) => { eprintln!("{error}"); 1 }
         };
     }
