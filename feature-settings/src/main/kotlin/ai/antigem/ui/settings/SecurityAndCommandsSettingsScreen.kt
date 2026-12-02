@@ -564,30 +564,20 @@ private fun CommandsSubScreen(
                 "CUSTOM" -> catalog?.customPreset == true
                 else -> false
             }
+            val selectPreset: () -> Unit = {
+                when (presetKey) {
+                    "DEFAULT" -> { customExpanded = false; onSetGlobalSecurityPreset("manual") }
+                    "FULL_MACHINE" -> { customExpanded = false; onSetGlobalSecurityPreset("wide") }
+                    "TURBO" -> { customExpanded = false; onSetGlobalSecurityPreset("auto") }
+                    "CUSTOM" -> { customExpanded = !customExpanded }
+                }
+            }
 
             DsCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
-                    .clickable {
-                        when (presetKey) {
-                            "DEFAULT" -> {
-                                customExpanded = false
-                                onSetGlobalSecurityPreset("manual")
-                            }
-                            "FULL_MACHINE" -> {
-                                customExpanded = false
-                                onSetGlobalSecurityPreset("wide")
-                            }
-                            "TURBO" -> {
-                                customExpanded = false
-                                onSetGlobalSecurityPreset("auto")
-                            }
-                            "CUSTOM" -> {
-                                customExpanded = true
-                            }
-                        }
-                    },
+                    .clickable(onClick = selectPreset),
                 containerColor = if (isSelected) dsSoftSelectedFill() else cardBg,
                 borderColor = if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f) else MaterialTheme.colorScheme.outlineVariant,
                 contentPadding = PaddingValues(0.dp)
@@ -599,25 +589,7 @@ private fun CommandsSubScreen(
                     ) {
                         DsRadioButton(
                             selected = isSelected,
-                            onClick = {
-                                when (presetKey) {
-                                    "DEFAULT" -> {
-                                        customExpanded = false
-                                        onSetGlobalSecurityPreset("manual")
-                                    }
-                                    "FULL_MACHINE" -> {
-                                        customExpanded = false
-                                        onSetGlobalSecurityPreset("wide")
-                                    }
-                                    "TURBO" -> {
-                                        customExpanded = false
-                                        onSetGlobalSecurityPreset("auto")
-                                    }
-                                    "CUSTOM" -> {
-                                        customExpanded = true
-                                    }
-                                }
-                            },
+                            onClick = selectPreset,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
