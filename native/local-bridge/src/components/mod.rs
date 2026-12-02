@@ -268,7 +268,6 @@ where L: FnMut(&str),
 struct DeployCli {
     query: store::CliReleaseQuery,
     home: PathBuf,
-    generation: String,
     preparation_lock: Option<PathBuf>,
     termux: Option<import::TermuxLauncher>,
     action: DeployAction,
@@ -315,7 +314,7 @@ where L: FnMut(&str) {
     if platform.as_ref().is_some_and(|p| !p.available()) {
         return Ok(Deployment::LoaderRequired { needs_loader: true, version: release.version });
     }
-    let mut import = import::ImportRequest::from_release(request.home, request.generation, release)
+    let mut import = import::ImportRequest::from_release(request.home, release)
         .map_err(|e| e.to_string())?;
     import.termux = platform;
     // Cooperate with the existing Android FileChannel preparation lock only
@@ -1135,7 +1134,7 @@ mod cli_worker_tests {
         fs::set_permissions(directory.join("opencode"), fs::Permissions::from_mode(0o700)).unwrap();
         fs::write(directory.join(".agclio-source-sha256"), format!("{}\n", "a".repeat(64))).unwrap();
         let request = |version: &str| DeployCli {
-            home: home.clone(), generation: "selected".into(),
+            home: home.clone(),
             preparation_lock: Some(temp.path().join("preparation.lock")), termux: None,
             action: DeployAction::Select,
             query: store::CliReleaseQuery {
