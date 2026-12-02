@@ -41,6 +41,7 @@
 
     <application
         android:name=".AntiGemApplication"
+        android:enableOnBackInvokedCallback="true"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:largeHeap="true"
