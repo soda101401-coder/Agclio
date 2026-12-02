@@ -1353,7 +1353,7 @@ private fun PermissionRefreshAction(loading: Boolean, onRefresh: () -> Unit) {
         label = stringResource(R.string.agent_sheet_ui_refresh),
         onClick = onRefresh,
         modifier = Modifier.size(36.dp),
-        tint = AppColors.primary,
+        tint = MaterialTheme.colorScheme.onSurface,
         iconSize = 20.dp,
         loading = loading,
         loadingIndicatorSize = 18.dp

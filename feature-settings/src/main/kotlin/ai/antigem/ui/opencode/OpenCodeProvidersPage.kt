@@ -520,7 +520,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(integ.name, style = AntiGemDesign.typography.rowTitle)
-                    Text(if (integ.connected) stringResource(R.string.open_code_providers_page_add_another_account) else stringResource(R.string.open_code_providers_page_connect_your_account), style = AntiGemDesign.typography.rowSubtitle, color = AppColors.primary)
+                    Text(if (integ.connected) stringResource(R.string.open_code_providers_page_add_another_account) else stringResource(R.string.open_code_providers_page_connect_your_account), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -558,7 +558,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                                 DsIconButton(
                                     icon = DsRoundedIcons.Copy,
                                     label = stringResource(R.string.code_block_copy_code),
-                                    tint = AppColors.primary,
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                     onClick = {
                                         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", code))
                                         toast("代码已复制")
@@ -654,7 +654,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                 // ---- the chosen method: its form, then the action
                 else -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(methodIcon(m), null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
+                        Icon(methodIcon(m), null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(OpenCodeAuth.methodTitle(m), style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                         if (methods.size > 1) DsButton(text = stringResource(R.string.open_code_providers_page_other_ways), kind = DsButtonKind.TEXT, onClick = { method = null; failed = null })

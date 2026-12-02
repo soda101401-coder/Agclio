@@ -64,7 +64,7 @@ fun ThinkingSelectorBottomSheet(
                 Icon(
                     imageVector = DsRoundedIcons.Reasoning,
                     contentDescription = null,
-                    tint = AppColors.primary,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))

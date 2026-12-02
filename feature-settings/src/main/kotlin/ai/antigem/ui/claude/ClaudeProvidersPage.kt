@@ -731,7 +731,7 @@ private fun ProviderEditor(
                             DsIconButton(
                                 icon = DsRoundedIcons.Add,
                                 label = stringResource(R.string.claude_providers_page_add_model),
-                                tint = AppColors.primary,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 enabled = newModel.isNotBlank() && newModel.none { it.isWhitespace() } && models.none { it.id == newModel.trim() },
                                 onClick = {
                                     models = models + ClaudeProviderModel(newModel.trim())

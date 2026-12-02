@@ -323,8 +323,8 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         val auth = status?.auth
         if (auth?.loggedIn == true) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(AppColors.primary.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                    Text((auth.email?.firstOrNull()?.uppercaseChar() ?: '✻').toString(), color = AppColors.primary, fontWeight = FontWeight.Bold)
+                Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                    Text((auth.email?.firstOrNull()?.uppercaseChar() ?: 'C').toString(), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {

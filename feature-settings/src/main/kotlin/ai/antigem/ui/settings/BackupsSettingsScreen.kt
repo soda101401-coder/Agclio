@@ -1129,7 +1129,7 @@ private fun ProjectsBackupRestorePage(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             modifier = Modifier.padding(vertical = 2.dp)
                                         ) {
-                                            Icon(DsRoundedIcons.Folder, contentDescription = null, tint = AppColors.primary, modifier = Modifier.size(16.dp))
+                                            Icon(DsRoundedIcons.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
                                             Column {
                                                 Text(item.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                 if (item.originalPath.isNotBlank()) {

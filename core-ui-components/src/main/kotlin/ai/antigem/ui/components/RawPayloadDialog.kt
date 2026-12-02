@@ -83,7 +83,7 @@ fun RawPayloadDialog(
                         Icon(
                             imageVector = DsRoundedIcons.Code,
                             contentDescription = null,
-                            tint = AppColors.primary,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(DsRoundedIcons.popoverSize)
                         )
                         Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))

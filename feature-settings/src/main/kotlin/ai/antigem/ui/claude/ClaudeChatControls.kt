@@ -402,7 +402,7 @@ fun ReadOnlySubagentNote(agentType: String?, modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(DsRoundedIcons.Branch, null, tint = AppColors.primary, modifier = Modifier.size(16.dp))
+            Icon(DsRoundedIcons.Branch, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(
                 text = (agentType?.takeIf { it.isNotBlank() }?.let { "$it 子智能体" } ?: "子智能体") +
@@ -484,7 +484,7 @@ private fun SubagentsMenuHeader(total: Int, running: Int) {
     val activeColor = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(DsRoundedIcons.Branch, null, tint = AppColors.primary, modifier = Modifier.size(16.dp))
+        Icon(DsRoundedIcons.Branch, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
         Text(stringResource(R.string.claude_chat_controls_subagents), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.width(6.dp))
@@ -562,7 +562,7 @@ private fun SubagentTreeRow(row: SubagentTreeItem, onClick: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 a.subagentTypeName?.takeIf { it.isNotBlank() }?.let { type ->
                     Text(
-                        type, fontSize = 10.5.sp, color = AppColors.primary, maxLines = 1,
+                        type, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 120.dp).clip(RoundedCornerShape(6.dp))
                             .background(AppColors.primary.copy(alpha = 0.12f)).padding(horizontal = 6.dp, vertical = 1.dp)

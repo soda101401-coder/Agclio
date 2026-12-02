@@ -136,14 +136,14 @@ fun FileDetailsDialog(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = AppColors.primary.copy(alpha = 0.15f),
+                color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.size(36.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = fileKindIcon(kind, details.name),
                         contentDescription = null,
-                        tint = AppColors.primary,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(20.dp)
                     )
                 }

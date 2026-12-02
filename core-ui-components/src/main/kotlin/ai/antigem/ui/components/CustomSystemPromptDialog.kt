@@ -179,7 +179,7 @@ Available slash commands: /goal, /schedule, /browser, /plan, /grill-me, /teamwor
                         Icon(
                             imageVector = DsRoundedIcons.Agent,
                             contentDescription = null,
-                            tint = AppColors.primary,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(DsRoundedIcons.popoverSize)
                         )
                         Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))

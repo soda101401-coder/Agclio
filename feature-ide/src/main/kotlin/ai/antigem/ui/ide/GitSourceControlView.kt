@@ -1488,7 +1488,7 @@ private fun CommitLogRow(
 
                     if (isLoadingDetails) {
                         Box(modifier = Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                            DsActivityIndicator(modifier = Modifier.size(16.dp), color = AppColors.primary, strokeWidth = 2.dp)
+                            DsActivityIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         }
                     } else if (details != null) {
                         if (details.body.isNotBlank()) {

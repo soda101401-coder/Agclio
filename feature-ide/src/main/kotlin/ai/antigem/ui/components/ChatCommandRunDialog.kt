@@ -104,7 +104,7 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
                     Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(AppColors.primary.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(DsRoundedIcons.Terminal, null, tint = AppColors.primary, modifier = Modifier.size(19.dp))
+                    Icon(DsRoundedIcons.Terminal, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
@@ -120,7 +120,7 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    Text("$ ", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppColors.primary)
+                    Text("$ ", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppColors.terminalFg)
                     androidx.compose.foundation.text.BasicTextField(
                         value = value,
                         onValueChange = { value = it },

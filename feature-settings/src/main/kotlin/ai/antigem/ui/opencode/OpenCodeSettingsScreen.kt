@@ -366,7 +366,7 @@ fun OpenCodeSettingsScreen(
             customs.forEach { p ->
                 DsHairlineDivider(Modifier.padding(vertical = 8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(DsRoundedIcons.Cloud, null, tint = AppColors.primary, modifier = Modifier.size(18.dp))
+                    Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(p.name, style = AntiGemDesign.typography.rowTitle)
