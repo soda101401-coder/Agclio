@@ -71,10 +71,6 @@
     <string name="settings_section_adb_connect_subtitle">"Connect the terminal's adb to this phone over Wireless debugging"</string>
     <string name="settings_section_android_automation_title">"Android Automation"</string>
     <string name="settings_section_android_automation_subtitle">"Let AI agents see and control this phone"</string>
-    <string name="settings_section_rea_title">"REA · Reverse Engineering"</string>
-    <string name="settings_section_rea_subtitle">"Let agents analyze APKs, Flutter, React Native and native code"</string>
-    <string name="settings_section_rea_groups_title">"REA Tool Groups"</string>
-    <string name="settings_section_rea_groups_subtitle">"Which REA tools each REA MCP server shows"</string>
     <string name="settings_section_android_dev_title">"Android Development"</string>
     <string name="settings_section_android_dev_subtitle">"Build Kotlin / Compose, Flutter and React Native apps on this phone"</string>
     <string name="settings_section_termux_api_title">"Termux:API"</string>

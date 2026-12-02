@@ -71,10 +71,6 @@
     <string name="settings_section_adb_connect_subtitle">"通过无线调试将终端中的 adb 连接到本手机"</string>
     <string name="settings_section_android_automation_title">"Android 自动化"</string>
     <string name="settings_section_android_automation_subtitle">"让 AI 智能体查看和操作本手机"</string>
-    <string name="settings_section_rea_title">"REA · 逆向工程"</string>
-    <string name="settings_section_rea_subtitle">"让智能体分析 APK、Flutter、React Native 及原生代码"</string>
-    <string name="settings_section_rea_groups_title">"REA 工具组"</string>
-    <string name="settings_section_rea_groups_subtitle">"选择各 REA MCP 服务器显示的 REA 工具"</string>
     <string name="settings_section_android_dev_title">"Android 开发"</string>
     <string name="settings_section_android_dev_subtitle">"在本手机上构建 Kotlin / Compose、Flutter 和 React Native 应用"</string>
     <string name="settings_section_termux_api_title">"Termux:API"</string>
