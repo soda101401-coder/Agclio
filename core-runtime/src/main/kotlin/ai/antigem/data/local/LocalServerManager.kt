@@ -789,7 +789,9 @@ object LocalServerManager {
             rustHostLock.withLock {
                 rustHostPaused = false
                 startRustHostLocked(context.applicationContext)
+                _status.value = _rustHostStatus.value
             }
+            LocalAuthSummary.refreshAsync(context)
             val runtime = RuntimeEnvironments.current(context)
             // One-shot async cleanup of retired legacy Go binaries so startup never blocks.
             if (legacyCleanupDispatched.compareAndSet(false, true)) {
@@ -810,28 +812,23 @@ object LocalServerManager {
                     }
                 }
             }
-            // AGY Hub is lazy-started on demand (when entering AGY or explicitly restarting),
-            // keeping cold app startup fast when using Terminal, Codex, Claude, or OpenCode.
-            agyHubLock.withLock {
-                if (localAgyEnabled(context)) {
-                    if (forceRestart) {
-                        if (supportsAgyHub(context, runtime)) {
-                            try {
-                                restartStandaloneHubLocked(context, runtime)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (hubFailure: Exception) {
-                                Log.w(TAG, "[ServerManager] AGY Hub startup failed (Rust host remains online)", hubFailure)
-                            }
+            try {
+                // Normal public-host startup never waits on the Agent startup mutex.
+                // Only an explicit restart or an existing disabled Hub needs it.
+                if (forceRestart || (!localAgyEnabled(context) && agyHubPreviewPort != null)) {
+                    agyHubLock.withLock {
+                        if (!localAgyEnabled(context)) {
+                            if (agyHubPreviewPort != null) stopLocalAgyHubLocked()
+                        } else if (forceRestart && supportsAgyHub(context, runtime)) {
+                            restartStandaloneHubLocked(context, runtime)
                         }
                     }
-                } else if (agyHubPreviewPort != null) {
-                    runCatching { stopLocalAgyHubLocked() }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (hubFailure: Exception) {
+                Log.w(TAG, "[ServerManager] AGY Hub operation failed (Rust host remains online)", hubFailure)
             }
-            // Keep legacy status aligned with Rust host so status badges never report Stopped while online.
-            _status.value = _rustHostStatus.value
-            LocalAuthSummary.refreshAsync(context)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {
