@@ -235,10 +235,6 @@ fn upload_parent(root: &Path, target: &Path) -> io::Result<(File, PathBuf, CStri
 }
 
 pub async fn upload(State(state): State<FsState>, Query(mut q): Query<UploadQuery>, headers: HeaderMap, body: Body) -> Response {
-    let _admission = match super::mcp_memory::persistence_scope::acquire_shared_project_use() {
-        Ok(guard) => guard,
-        Err(error) => return super::fs_actions::result_response(Err(error)),
-    };
     // The old remote Android picker sends this exact HOME-relative form.
     // Map only its reserved upload namespace into the existing shared root,
     // not arbitrary HOME paths. Return the actual native absolute path.

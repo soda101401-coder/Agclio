@@ -187,10 +187,6 @@ pub async fn add_project(
     State(state): State<ProjectsState>,
     Json(req): Json<ProjectPathReq>,
 ) -> impl IntoResponse {
-    let _admission = match super::mcp_memory::persistence_scope::acquire_shared_project_use() {
-        Ok(guard) => guard,
-        Err(error) => return (StatusCode::CONFLICT, Json(json!({"success":false,"error":error.to_string()}))),
-    };
     let trimmed = req.path.trim();
     let _guard = PROJECT_WRITES.lock().unwrap_or_else(|e| e.into_inner());
     if !shared_project_directory(&state.projects_dir, Path::new(trimmed)).map(|p| p.is_dir() && p != state.projects_dir.canonicalize().unwrap_or_default()).unwrap_or(false) {
@@ -216,10 +212,6 @@ pub async fn remove_project(
     State(state): State<ProjectsState>,
     Json(req): Json<ProjectPathReq>,
 ) -> impl IntoResponse {
-    let _admission = match super::mcp_memory::persistence_scope::acquire_shared_project_use() {
-        Ok(guard) => guard,
-        Err(error) => return (StatusCode::CONFLICT, Json(json!({"success":false,"error":error.to_string()}))),
-    };
     let trimmed = req.path.trim();
     let _guard = PROJECT_WRITES.lock().unwrap_or_else(|e| e.into_inner());
     let mut custom = match state.load_for_write() { Ok(v) => v, Err(e) => return registry_error(e) };
@@ -249,10 +241,6 @@ pub async fn create_project(
     State(state): State<ProjectsState>,
     Json(req): Json<CreateProjectReq>,
 ) -> impl IntoResponse {
-    let _admission = match super::mcp_memory::persistence_scope::acquire_shared_project_use() {
-        Ok(guard) => guard,
-        Err(error) => return (StatusCode::CONFLICT, Json(json!({"success":false,"error":error.to_string()}))),
-    };
     let name = req.name.trim();
     if name.is_empty()
         || name == "."

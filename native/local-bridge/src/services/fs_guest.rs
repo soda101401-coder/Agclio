@@ -424,7 +424,6 @@ async fn upload_home(state:FsState,mut q:super::fs_stream::UploadQuery,headers:H
     let runtime=tokio::runtime::Handle::current();
     let (cancel,mut cancelled)=tokio::sync::oneshot::channel::<()>();
     let result=tokio::task::spawn_blocking(move||{
-        let _admission = super::mcp_memory::persistence_scope::acquire_shared_project_use()?;
         if system_scope(&headers)?.is_some(){return Err(bad("system directories are read-only"));}
         read_scope(&state,&headers,termux,|root,prefix|{
             q.path=writable_path(root,prefix,&q.path,false)?.to_str().ok_or_else(||bad("invalid upload path"))?.to_owned();
@@ -466,7 +465,6 @@ pub async fn write_termux(State(state):State<FsState>,Route(op):Route<String>,he
 async fn write_home(state:FsState,op:String,headers:HeaderMap,body:Value,termux:bool)->Response{
     if matches!(op.as_str(),"ide-save"|"ide-patch"|"ide-create"|"ide-delete"|"ide-rename"|"ide-copy") {
         let result=tokio::task::spawn_blocking(move||{
-            let _admission = super::mcp_memory::persistence_scope::acquire_shared_project_use()?;
             if system_scope(&headers)?.is_some(){return Err(bad("system directories are read-only"));}
             read_scope(&state,&headers,termux,|root,prefix|{
                 if op=="ide-patch" {
@@ -513,7 +511,6 @@ async fn write_home(state:FsState,op:String,headers:HeaderMap,body:Value,termux:
         return fs_actions::progress_job(headers,move|sender|mutate_home(&state,&scope_headers,termux,&op,body,sender)).await;
     }
     let result=tokio::task::spawn_blocking(move||{
-        let _admission = super::mcp_memory::persistence_scope::acquire_shared_project_use()?;
         mutate_home(&state,&headers,termux,&op,body,None)
     }).await;
     result_response(result.map_err(|e|io::Error::other(e.to_string())).and_then(|r|r))
