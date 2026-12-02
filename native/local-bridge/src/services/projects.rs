@@ -1,8 +1,8 @@
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use super::{fs::atomic_save, fs_actions::{open_directory, rename_entry, Stage}, fs_stream::{c_name, open_at}};
-use std::{ffi::OsStr, io::{self, Write}, path::Component};
+use super::{fs::atomic_save, fs_actions::{open_directory, rename_entry, Stage}, fs_stream::{c_name, open_at, parent_and_name}};
+use std::{ffi::OsStr, io::{self, Write}};
 
 static PROJECT_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 use std::{
@@ -14,14 +14,7 @@ use std::{
 // Return the canonical display path only after opening the directory through
 // the shared descriptor traversal. Filesystem mutations must open it again.
 fn shared_project_directory(root: &Path, input: &Path) -> io::Result<PathBuf> {
-    let canonical = root.canonicalize()?;
-    let relative = input.strip_prefix(root).or_else(|_| input.strip_prefix(&canonical))
-        .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "project outside shared root"))?;
-    if relative.components().any(|part| !matches!(part, Component::Normal(_))) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid project path"));
-    }
-    let path = canonical.join(relative);
-    open_directory(&canonical, &path)?;
+    let (_, path, _) = parent_and_name(root, &input.join(".agclio-dir-probe"))?;
     Ok(path)
 }
 
@@ -185,16 +178,21 @@ pub async fn add_project(
     State(state): State<ProjectsState>,
     Json(req): Json<ProjectPathReq>,
 ) -> impl IntoResponse {
+    match tokio::task::spawn_blocking(move || add_project_sync(state, req)).await {
+        Ok(response) => response,
+        Err(error) => registry_error(io::Error::other(error.to_string())),
+    }
+}
+
+fn add_project_sync(state: ProjectsState, req: ProjectPathReq) -> (StatusCode, Json<serde_json::Value>) {
     let trimmed = req.path.trim();
     let _guard = PROJECT_WRITES.lock().unwrap_or_else(|e| e.into_inner());
-    if !shared_project_directory(&state.projects_dir, Path::new(trimmed)).map(|p| p.is_dir() && p != state.projects_dir.canonicalize().unwrap_or_default()).unwrap_or(false) {
-        return (
+    let canonical = match shared_project_directory(&state.projects_dir, Path::new(trimmed)) {
+        Ok(path) if path != state.projects_dir.canonicalize().unwrap_or_default() => path,
+        _ => return (
             StatusCode::BAD_REQUEST,
             Json(json!({"success": false, "error": "directory does not exist"})),
-        );
-    }
-    let canonical = match shared_project_directory(&state.projects_dir, Path::new(trimmed)) {
-        Ok(p) => p, Err(e) => return registry_error(e),
+        ),
     };
     let path = canonical.to_string_lossy().into_owned();
     let name = if req.name.trim().is_empty() { canonical.file_name().unwrap_or_default().to_string_lossy().into_owned() }
@@ -210,6 +208,13 @@ pub async fn remove_project(
     State(state): State<ProjectsState>,
     Json(req): Json<ProjectPathReq>,
 ) -> impl IntoResponse {
+    match tokio::task::spawn_blocking(move || remove_project_sync(state, req)).await {
+        Ok(response) => response,
+        Err(error) => registry_error(io::Error::other(error.to_string())),
+    }
+}
+
+fn remove_project_sync(state: ProjectsState, req: ProjectPathReq) -> (StatusCode, Json<serde_json::Value>) {
     let trimmed = req.path.trim();
     let _guard = PROJECT_WRITES.lock().unwrap_or_else(|e| e.into_inner());
     let mut custom = match state.load_custom() { Ok(v) => v, Err(e) => return registry_error(e) };
@@ -239,6 +244,13 @@ pub async fn create_project(
     State(state): State<ProjectsState>,
     Json(req): Json<CreateProjectReq>,
 ) -> impl IntoResponse {
+    match tokio::task::spawn_blocking(move || create_project_sync(state, req)).await {
+        Ok(response) => response,
+        Err(error) => registry_error(io::Error::other(error.to_string())),
+    }
+}
+
+fn create_project_sync(state: ProjectsState, req: CreateProjectReq) -> (StatusCode, Json<serde_json::Value>) {
     let name = req.name.trim();
     if name.is_empty()
         || name == "."
@@ -310,4 +322,34 @@ pub async fn create_project(
             is_custom: parent != state.projects_dir.canonicalize().unwrap_or_default(),
         }})),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn add_project_resolves_once_and_preserves_custom_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let projects = root.join("projects");
+        let project = projects.join("sample");
+        fs::create_dir_all(&project).unwrap();
+        let state = ProjectsState { home_dir: root, projects_dir: projects.clone() };
+        let response = add_project(State(state.clone()), Json(ProjectPathReq {
+            path: project.to_string_lossy().into_owned(), name: "Custom name".into(),
+        })).await.into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(state.list().unwrap()[0].name, "Custom name");
+        let root_response = add_project(State(state.clone()), Json(ProjectPathReq {
+            path: projects.to_string_lossy().into_owned(), name: String::new(),
+        })).await.into_response();
+        assert_eq!(root_response.status(), StatusCode::BAD_REQUEST);
+        let link = projects.join("alias");
+        std::os::unix::fs::symlink(&project, &link).unwrap();
+        let link_response = add_project(State(state), Json(ProjectPathReq {
+            path: link.to_string_lossy().into_owned(), name: String::new(),
+        })).await.into_response();
+        assert_eq!(link_response.status(), StatusCode::BAD_REQUEST);
+    }
 }
