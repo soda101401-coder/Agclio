@@ -18,21 +18,16 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
-// The CPU the APK is built for. The normal build is arm64 (phones); `-Pabi=x86_64` makes the x86_64 one (emulators,
-// Intel/AMD Chromebooks). The local environment has to match it: the Rust runtime, the bundled glibc
-// (src/abi/<abi>/assets) and the native libraries packaged.
+// The Android app ships only ARM64; Linux server artifacts have their own ABI build.
 val targetAbi = (findProperty("abi") as String?)?.trim()?.ifEmpty { null } ?: "arm64"
-require(targetAbi == "arm64" || targetAbi == "x86_64") { "-Pabi must be arm64 or x86_64, not $targetAbi" }
-val isX86 = targetAbi == "x86_64"
+require(targetAbi == "arm64") { "Only ARM64 APKs are supported" }
 val isolatedRuntimePreview = findProperty("isolatedRuntimePreview") == "true"
-// The formal ARM64 package uses the locked enhanced source bundle. Legacy
-// deb input remains an explicit historical debug option, never a fallback.
-val prootProfile = providers.gradleProperty("prootProfile").orElse(if (isX86) "stable" else "enhanced").get()
-require(prootProfile in setOf("stable", "upstream", "enhanced")) { "Unknown PRoot profile: $prootProfile" }
+val prootProfile = providers.gradleProperty("prootProfile").orElse("enhanced").get()
+require(prootProfile in setOf("upstream", "enhanced")) { "Unknown PRoot source profile: $prootProfile" }
 val prootCandidatePath = providers.gradleProperty("prootCandidateDir").orNull
 val prootCandidateDigest = providers.gradleProperty("prootProvenanceSha256").orNull
 val prootCandidateDir = prootCandidatePath?.let { path ->
-    require(!isX86 && prootProfile != "stable" && File(path).isAbsolute &&
+    require(File(path).isAbsolute &&
         prootCandidateDigest?.matches(Regex("[0-9a-f]{64}")) == true) {
         "Specify an absolute source bundle and its recorded provenance SHA-256"
     }
@@ -43,31 +38,18 @@ val prootCandidateDir = prootCandidatePath?.let { path ->
     }
 }
 require((prootCandidatePath == null) == (prootCandidateDigest == null)) { "PRoot bundle and provenance must be supplied together" }
-val prootInputDir = prootCandidateDir ?: layout.buildDirectory.get().asFile.resolve(
-    if (prootProfile == "stable") "proot" else "proot-source-not-staged")
-val verifyProotCandidate = if (!isX86 && prootProfile != "stable") {
-    tasks.register<Exec>("verifyProotCandidate") {
-        val sourceBundleStaged = prootCandidateDir != null
-        doFirst {
-            require(sourceBundleStaged) { "Build and stage the locked PRoot source bundle; no deb fallback" }
-        }
-        commandLine("python3", rootProject.file("scripts/verify-proot-bundle.py").absolutePath,
-            prootInputDir.absolutePath, "--profile", prootProfile, "--provenance-sha256", prootCandidateDigest.orEmpty())
+val prootInputDir = prootCandidateDir ?: layout.buildDirectory.get().asFile.resolve("proot-source-not-staged")
+val verifyProotCandidate = tasks.register<Exec>("verifyProotCandidate") {
+    val sourceBundleStaged = prootCandidateDir != null
+    doFirst {
+        require(sourceBundleStaged) { "Build and stage the locked PRoot source bundle; no deb fallback" }
     }
-} else null
-if (!isX86) {
-    tasks.configureEach {
-        // Only consumers of the native/asset bundle need its full verification.
-        // Pure Kotlin compilation and unrelated resource tasks do not package PRoot.
-        if (name in setOf("mergeDebugJniLibFolders", "mergeDebugNativeLibs", "mergeDebugAssets", "packageDebug",
-                "mergeReleaseJniLibFolders", "mergeReleaseNativeLibs", "mergeReleaseAssets", "packageRelease")) {
-            verifyProotCandidate?.let { dependsOn(it) }
-        }
-    }
+    commandLine("python3", rootProject.file("scripts/verify-proot-bundle.py").absolutePath,
+        prootInputDir.absolutePath, "--profile", prootProfile, "--provenance-sha256", prootCandidateDigest.orEmpty())
 }
 val rustRuntimeJniDir = providers.gradleProperty("rustRuntimeJniDir").orNull?.let { path ->
     rootProject.file(path).also { directory ->
-        require(!isX86 && directory.resolve("arm64-v8a/libagclio_runtime_core.so").isFile) {
+        require(directory.resolve("arm64-v8a/libagclio_runtime_core.so").isFile) {
             "-PrustRuntimeJniDir requires a built ARM64 runtime core"
         }
     }
@@ -87,12 +69,10 @@ val rustCodexPackaged = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_local_br
 val runtimeCoreInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_runtime_core.so")
 val localBridgeInput = rustRuntimeJniDir?.resolve("arm64-v8a/libagclio_local_bridge.so")
 val crestLauncherInput = layout.buildDirectory.file("crest/jniLibs/arm64-v8a/libcrest_chroot.so").get().asFile
-val arm64Packaging = !isX86
 val enhancedSourceStaged = prootProfile == "enhanced" && prootCandidateDir != null
 // Task actions read managed inputs, not the enclosing Gradle script.
 abstract class VerifyNativeInputsTask : DefaultTask() {
     @get:Input abstract val formalRelease: Property<Boolean>
-    @get:Input abstract val arm64: Property<Boolean>
     @get:Input abstract val enhancedStaged: Property<Boolean>
     @get:Input abstract val runtimePath: Property<String>
     @get:Input abstract val bridgePath: Property<String>
@@ -102,7 +82,7 @@ abstract class VerifyNativeInputsTask : DefaultTask() {
 
     @TaskAction
     fun verify() {
-        require(arm64.get() && exists(runtimePath.get()) && exists(bridgePath.get())) {
+        require(exists(runtimePath.get()) && exists(bridgePath.get())) {
             "Go-free APK builds require the ARM64 Rust Runtime and Local Bridge"
         }
         if (formalRelease.get()) {
@@ -117,7 +97,6 @@ abstract class VerifyNativeInputsTask : DefaultTask() {
 }
 val verifyDebugNativeInputs = tasks.register<VerifyNativeInputsTask>("verifyDebugNativeInputs") {
     formalRelease.set(false)
-    arm64.set(arm64Packaging)
     enhancedStaged.set(enhancedSourceStaged)
     runtimePath.set(runtimeCoreInput?.absolutePath.orEmpty())
     bridgePath.set(localBridgeInput?.absolutePath.orEmpty())
@@ -125,7 +104,6 @@ val verifyDebugNativeInputs = tasks.register<VerifyNativeInputsTask>("verifyDebu
 }
 val verifyReleaseNativeInputs = tasks.register<VerifyNativeInputsTask>("verifyReleaseNativeInputs") {
     formalRelease.set(true)
-    arm64.set(arm64Packaging)
     enhancedStaged.set(enhancedSourceStaged)
     runtimePath.set(runtimeCoreInput?.absolutePath.orEmpty())
     bridgePath.set(localBridgeInput?.absolutePath.orEmpty())
@@ -134,9 +112,9 @@ val verifyReleaseNativeInputs = tasks.register<VerifyNativeInputsTask>("verifyRe
 tasks.configureEach {
     when (name) {
         "mergeDebugJniLibFolders", "mergeDebugNativeLibs", "mergeDebugAssets", "packageDebug" ->
-            dependsOn(verifyDebugNativeInputs)
+            dependsOn(verifyDebugNativeInputs, verifyProotCandidate)
         "mergeReleaseJniLibFolders", "mergeReleaseNativeLibs", "mergeReleaseAssets", "packageRelease" ->
-            dependsOn(verifyReleaseNativeInputs)
+            dependsOn(verifyReleaseNativeInputs, verifyProotCandidate)
         else -> Unit
     }
 }
@@ -146,11 +124,7 @@ val releaseKeystorePath = System.getenv("ANTIGEM_KEYSTORE")?.trim()?.takeIf { it
 val chrootProp = (findProperty("chroot") as String?)?.trim()?.lowercase()?.ifEmpty { null }
 require(chrootProp == null || chrootProp == "true" || chrootProp == "false") { "-Pchroot must be true or false, not $chrootProp" }
 // the APK's name suffix in a release: the in-app updater downloads the file of its own kind
-val apkSuffix = when {
-    isX86 -> "-x86_64"
-    chrootProp == "true" -> "-chroot"
-    else -> ""
-}
+val apkSuffix = if (chrootProp == "true") "-chroot" else ""
 android {
     namespace = "ai.antigem"
     compileSdk = 37
@@ -162,27 +136,24 @@ android {
         targetSdk = 28
         versionCode = appVersionCode
         versionName = appVersionName
-        // Package only the 64-bit ABI matching this APK and its local runtime.
+        // The APK and its local runtime share the ARM64 ABI.
         ndk {
-            abiFilters += if (isX86) listOf("x86_64") else listOf("arm64-v8a")
+            abiFilters += "arm64-v8a"
         }
         buildConfigField("String", "TARGET_ABI", "\"$targetAbi\"")
-        // "", "-chroot" or "-x86_64": the release file the in-app updater downloads (AntiGem-v<version><suffix>.apk)
+        // Preserve the legacy ARM64 update suffix for existing installations.
         buildConfigField("String", "APK_SUFFIX", "\"$apkSuffix\"")
     }
 
-    // the glibc runtime of this build's CPU (assets/glibc-min-<abi>.tar.xz)
-    sourceSets.getByName("main").assets.srcDir("src/abi/$targetAbi/assets")
-    if (!isX86) {
-        sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("crest/jniLibs"))
-        sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.get().asFile.resolve("crest/assets"))
-        sourceSets.getByName("main").jniLibs.srcDir(prootInputDir.resolve("jniLibs"))
-        sourceSets.getByName("main").assets.srcDir(prootInputDir.resolve("assets"))
-        sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("termux-jni/jniLibs"))
+    sourceSets.getByName("main").apply {
+        assets.srcDir("src/abi/arm64/assets")
+        jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("crest/jniLibs"))
+        assets.srcDir(layout.buildDirectory.get().asFile.resolve("crest/assets"))
+        jniLibs.srcDir(prootInputDir.resolve("jniLibs"))
+        assets.srcDir(prootInputDir.resolve("assets"))
+        jniLibs.srcDir(layout.buildDirectory.get().asFile.resolve("termux-jni/jniLibs"))
+        rustRuntimeJniDir?.let { jniLibs.srcDir(it) }
     }
-
-
-    rustRuntimeJniDir?.let { sourceSets.getByName("main").jniLibs.srcDir(it) }
 
     signingConfigs {
         create("release") {
@@ -223,7 +194,7 @@ android {
     }
 
     base {
-        // antiGem, antiGem-chroot or antiGem-x86_64
+        // Preserve historical ARM64 artifact names.
         archivesName.set("antiGem$apkSuffix")
     }
 
@@ -252,7 +223,7 @@ android {
       jniLibs {
         excludes += "**/libagclio_codex_cloud.so"
         pickFirsts += "lib/arm64-v8a/libtermux.so"
-        if (!isX86 || rustRuntimeJniDir != null) useLegacyPackaging = true
+        useLegacyPackaging = true
         keepDebugSymbols += setOf("**/libcrest_chroot.so", "**/libagclio_proot*.so", "**/libtermux.so")
         if (rustRuntimeJniDir != null) keepDebugSymbols += setOf("**/libagclio_runtime_core.so", "**/libagclio_local_bridge.so")
       }
@@ -576,11 +547,8 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(packagedAssets, PackagedAssetsTask::assetDirectory)
 
 
-        // Debug builds are their own app, ai.antidev ("AntiGem Dev"), so they install next to the release one. It must
-        // have the length of com.termux (10): the Termux packages are rewritten for it byte for byte.
-        // TEMPORARY: x86_64 debug builds stay ai.antigcn while the x86_64 rootfs is made on the emulator (its backup
-        // must have ai.antigcn paths). Remove `&& !isX86` once that rootfs is hosted.
-        if (variant.buildType == "debug" && !isX86) {
+        // Debug/preview builds install alongside the signed release.
+        if (variant.buildType == "debug") {
             variant.applicationId.set(if (isolatedRuntimePreview) "ai.antexec" else "ai.antidev")
         }
 

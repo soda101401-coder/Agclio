@@ -253,7 +253,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: apk-verification-failure
-          path: output/
+          path: |
+            output/
+            app/build/outputs/apk/release/antiGem-release.apk
           if-no-files-found: ignore
 
       - name: Retain exact PRoot corresponding source and provenance
