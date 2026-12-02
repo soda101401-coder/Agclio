@@ -114,7 +114,9 @@ internal data class ChatComposerUiState(
     val isModelPopoverOpen: Boolean = false,
     val showModelQuota: Boolean = true,
     val showContextUsage: Boolean = true,
-    val contextAtComposerTop: Boolean = false
+    val contextAtComposerTop: Boolean = false,
+    val draftAgent: AgentKind? = null,
+    val routedControls: ai.antigem.data.agent.AgentChatControls? = null
 )
 
 @Stable
