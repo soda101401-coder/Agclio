@@ -268,6 +268,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private class AgyTransport(val key: AgyTransportKey) {
         var client: AcpClient? = null
         var feedback: AgyNativeFeedbackLease? = null
+        var authentication: JsonObject? = null
         val members = linkedMapOf<String, Pair<Executor, Long>>()
         var setupId: String? = null
     }
@@ -302,7 +303,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private suspend fun routeAgyInteraction(transport: AgyTransport, request: JsonObject,
         registered: () -> Unit = {}): JsonObject {
-        val owner = withContext(Dispatchers.Main.immediate) { transportOwner(transport, request) }
+        val owner = withContext(Dispatchers.Main.immediate) {
+            if (agyTransports[transport.key] === transport) transportOwner(transport, request) else null
+        }
         val elicitation = request.str("method") == "elicitation/create"
         if (owner == null) {
             registered()
@@ -337,6 +340,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {
                         if (agyTransports[key] !== transport) return@withContext
                         if (envelope.str("method") == "auth/status_update") {
+                            transport.authentication = envelope.obj("params")
                             transportMembers(transport).forEach { (id, member) -> update(id, member.first, envelope) }
                         } else {
                             val owner = transportOwner(transport, envelope)
@@ -376,7 +380,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 )
             }
             currentCoroutineContext().ensureActive()
-            val client = AcpClient.initialize(connection, supportsSubagents = true)
+            val client = AcpClient.initialize(checkNotNull(connection), supportsSubagents = true)
             check(agyTransports[key] === transport && client.isOpen && !agyAuthBusy(runtime.id) &&
                 !AuthPreferences.currentRemoteMode) { "AGY ACP 连接已失效" }
             transport.client = client
@@ -389,13 +393,27 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
     }
 
+    fun prepareAgyConnection() {
+        val runtime = RuntimeEnvironments.current(app)
+        if (executionUnavailable(runtime) == null) warmAgyTransport(runtime, "")
+    }
+
     private fun warmAgyTransport(runtime: RuntimeEnvironment, selection: String) {
         val key = agyTransportKey(runtime, selection)
         if (agyTransports[key]?.client?.isOpen == true || agyAuthBusy(runtime.id)) return
         scope.launch {
             val lock = agyTransportLocks.getOrPut(key) { Mutex() }
             try {
-                lock.withLock { getAgyTransport(runtime, key) }
+                lock.withLock {
+                    val transport = getAgyTransport(runtime, key)
+                    val client = checkNotNull(transport.client)
+                    if (transport.authentication == null) transport.authentication = readAgyAuthStatus(client)
+                    val auth = transport.authentication
+                    val verified = transportMembers(transport).keys.any { id ->
+                        stateOrNull(id)?.let(::sessionAgyAccount)?.verifiedSession == true
+                    }
+                    publishAgyAccount(accountSnapshot(client, runtime.id, auth, auth?.str("state"), verified))
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -771,6 +789,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private suspend fun <T> withAgyAuthClient(
         onDiagnostic: (String) -> Unit = {},
         targetRuntimeId: String? = null,
+        reuseTransport: Boolean = true,
         block: suspend (AcpClient, String, String) -> T,
     ): T = withContext(Dispatchers.IO) {
         val runtime = if (targetRuntimeId == null)
@@ -782,12 +801,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         // Account operations are runtime-scoped, not project-scoped. An empty
         // selection resolves to this runtime's HOME without binding a host workspace.
         val directory = resolveDirectory("", runtime)
-        val process = launch(runtime, provider, "", applyPermissionMode = false)
-        AcpConnection(
-            process.process, onNotification = {}, onPermission = { permissionResult(null) },
-            onDiagnostic = onDiagnostic, terminateTree = process::terminateTree,
-        ).use { connection ->
-            val client = AcpClient.initialize(connection)
+        suspend fun useClient(client: AcpClient): T {
             val result = block(client, directory, runtime.id)
             val current = if (targetRuntimeId == null) RuntimeEnvironments.current(app)
                 else RuntimeEnvironments.byId(app, targetRuntimeId)
@@ -795,7 +809,27 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 !AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint()) {
                 "运行环境已切换，请重新检查 AGY 账号"
             }
-            result
+            return result
+        }
+        val existing = if (reuseTransport) withContext(Dispatchers.Main.immediate) {
+            val key = agyTransportKey(runtime, "")
+            val pending = agyTransports[key]
+            if (pending != null && !agyAuthBusy(runtime.id)) {
+                agyTransportLocks.getOrPut(key) { Mutex() }.withLock {
+                    agyTransports[key]?.client?.takeIf { it.isOpen }
+                }
+            } else agyTransports.values.firstNotNullOfOrNull {
+                it.client?.takeIf { client -> it.key.runtimeId == runtime.id && client.isOpen }
+            }
+        } else null
+        if (existing != null) return@withContext useClient(existing)
+        val process = launch(runtime, provider, "", applyPermissionMode = false)
+        AcpConnection(
+            process.process, onNotification = {}, onPermission = { permissionResult(null) },
+            onDiagnostic = onDiagnostic, terminateTree = process::terminateTree,
+        ).use { connection ->
+            val client = AcpClient.initialize(connection)
+            useClient(client)
         }
     }
 
@@ -992,7 +1026,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtimeId = RuntimeEnvironments.current(app).id
         val operation = beginAgyAuthentication()
         try {
-            val account = withAgyAuthClient(targetRuntimeId = runtimeId, onDiagnostic = { line ->
+            val account = withAgyAuthClient(targetRuntimeId = runtimeId, reuseTransport = false, onDiagnostic = { line ->
                 // Browser launch is owned by AGY; expose its Google URL only if it prints one.
                 // Never log or persist the OAuth URL or the callback.
                 googleSignInUrl(line)?.let { url ->
@@ -1027,7 +1061,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtimeId = RuntimeEnvironments.current(app).id
         val operation = beginAgyAuthentication()
         try {
-            withAgyAuthClient(targetRuntimeId = runtimeId) { client, _, _ -> client.logout() }
+            withAgyAuthClient(targetRuntimeId = runtimeId, reuseTransport = false) { client, _, _ -> client.logout() }
             check(RuntimeEnvironments.current(app).id == runtimeId && !AuthPreferences.currentRemoteMode)
             probeAgyAccount(targetRuntimeId = runtimeId)
         } finally {
@@ -1902,6 +1936,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             .map { it.transcript.conversation.id }
         disconnectProvider("agy")
         connected.forEach(::ensureConnected)
+        if (AcpPreferences.get(app).selection(AgentKind.AGY) == "acp" && connected.isEmpty()) prepareAgyConnection()
         return true
     }
 
@@ -1977,7 +2012,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" })
                 val existing = executor.client?.takeIf { it.isOpen }
                 val client = existing ?: connect(id, executor)
-                if (existing != null && (state(id).transcript.provider.id == "agy" || !state(id).transcript.provider.usesManagedAgyAccount)) refreshAgentAccount(id, executor, client)
+                if (existing != null && executor.sharedAgy == null && !state(id).transcript.provider.usesManagedAgyAccount) refreshAgentAccount(id, executor, client)
                 checkAccount(id)
                 executionUnavailable(id)?.let { error(it) }
                 block(executor, client)
@@ -2054,6 +2089,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 connectSession(id, executor, transport)
             } finally {
                 transport.setupId = null
+                if (executor.client == null && executor.sharedAgy === transport) {
+                    transport.members.remove(id)
+                    executor.sharedAgy = null
+                    executor.feedbackLease = null
+                }
             }
         }
     }
@@ -2135,7 +2175,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
         }
         try {
-            if (record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) refreshAgentAccount(id, executor, client)
+            if (shared != null) {
+                val auth = shared.authentication ?: readAgyAuthStatus(client).also { shared.authentication = it }
+                if (auth != null) updateAuth(id, auth)
+            } else if (!record.provider.usesManagedAgyAccount) refreshAgentAccount(id, executor, client)
             if ((record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) && record.accountIdentity != null &&
                 state(id).transcript.authentication?.let { accountIdentity(it, record.provider.id == "agy") } == null
             ) {
