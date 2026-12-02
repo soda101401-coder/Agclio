@@ -3,7 +3,7 @@ use super::{fs::{FsState, FsItemNode, node_from_path, guess_mime},
     fs_actions::{self, open_directory, result_response, ProgressSender},
     fs_archive,
     fs_stream::{open_regular, stream_file, parent_and_name},
-    mcp_memory::{SharedStoreState, persistence_scope::with_memory_scope}};
+    mcp_memory::{SharedStoreState, persistence_scope::with_scope}};
 use axum::{body::Body, extract::{Query, State, Path as Route}, http::HeaderMap, response::Response, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -76,7 +76,7 @@ fn relative(path: &Path, prefix: &Path) -> io::Result<PathBuf> {
 fn scoped<T>(state: &FsState, headers: &HeaderMap, action: impl FnOnce(&Path, &Path) -> io::Result<T>) -> io::Result<T> {
     if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none() { return Err(bad("guest explorer requires Android runtime")); }
     let prefix = namespace(headers)?;
-    with_memory_scope(&SharedStoreState { home_dir: state.home_dir.clone() }, headers, |scope| {
+    with_scope(&SharedStoreState { home_dir: state.home_dir.clone() }, headers, |scope| {
         if let Some((_, directory, identity)) = system_scope(headers)? {
             let root = system_directory(&scope.home_dir, directory, identity)?;
             action(&root, &prefix)

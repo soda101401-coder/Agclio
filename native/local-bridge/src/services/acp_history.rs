@@ -36,7 +36,7 @@ async fn history(State(state): State<SharedStoreState>, headers: HeaderMap, Json
         return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "无效的 AGY 会话或运行环境。"}))).into_response();
     }
     match tokio::task::spawn_blocking(move || {
-        with_scope(&state, &headers, false, |scoped| read(&scoped.home_dir, &request))
+        with_scope(&state, &headers, |scoped| read(&scoped.home_dir, &request))
     }).await {
         Ok(Ok(body)) => Json(body).into_response(),
         Ok(Err(error)) => (StatusCode::UNPROCESSABLE_ENTITY,

@@ -140,7 +140,7 @@ pub async fn mcp_config(
     };
     let result = if scoped_request {
         tokio::task::spawn_blocking(move || {
-            persistence_scope::with_scope(&state, &headers, false, |scoped| {
+            persistence_scope::with_scope(&state, &headers, |scoped| {
                 run(scoped).map_err(|(_, msg)| io::Error::other(msg))
             })
         })
@@ -344,7 +344,7 @@ pub(super) async fn archive_restore(
             "Local Termux restore scope required")));
     }
     persistence_reply(tokio::task::spawn_blocking(move || {
-        persistence_scope::with_scope(&state, &headers, true, |scoped| {
+        persistence_scope::with_scope(&state, &headers, |scoped| {
             let kind = request.get("kind").and_then(Value::as_str)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing restore kind"))?;
             let args: Vec<String> = serde_json::from_value(request.get("args").cloned().unwrap_or(Value::Null))
@@ -379,7 +379,7 @@ pub async fn memory_dispatch(
     if matches!((method.as_str(),route.as_str()),("POST","context"|"sync")) {
         return pending("memory",&route);
     }
-    persistence_reply(tokio::task::spawn_blocking(move || persistence_scope::with_memory_scope(&state, &headers, |state| legacy_persistence::locked(state, || {
+    persistence_reply(tokio::task::spawn_blocking(move || persistence_scope::with_scope(&state, &headers, |state| legacy_persistence::locked(state, || {
         match (method.as_str(),route.as_str()) {
             ("GET","list") => Ok(json!({"success":true,"memories":collect_memories(&state.memory_root())?,"root":state.memory_root()})),
             ("GET","history/export") => legacy_persistence::history_export(state,&query),
@@ -408,7 +408,7 @@ pub(super) fn checkpoint_maintenance(state:&SharedStoreState,binding:Option<std:
     }else if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some(){
         return Ok(());
     }
-    persistence_scope::with_scope(state,&headers,false,|state|{
+    persistence_scope::with_scope(state,&headers,|state|{
         let env=headers.get("x-agclio-persistence-environment").and_then(|h|h.to_str().ok());
         let identity=headers.get("x-agclio-persistence-home-identity").and_then(|h|h.to_str().ok());
         // A never-used HOME has nothing to maintain.
@@ -439,8 +439,7 @@ pub async fn checkpoints_dispatch(
 ) -> Response {
     let route = route.trim_matches('/').to_owned();
     let binding=super::git_runtime::captured();
-    let restore=method==Method::POST && route=="restore";
-    persistence_reply(tokio::task::spawn_blocking(move || persistence_scope::with_scope(&state,&headers,restore,|state| {
+    persistence_reply(tokio::task::spawn_blocking(move || persistence_scope::with_scope(&state,&headers,|state| {
         let env=headers.get("x-agclio-persistence-environment").and_then(|h|h.to_str().ok());
         let identity=headers.get("x-agclio-persistence-home-identity").and_then(|h|h.to_str().ok());
         legacy_persistence::checkpoint_scope(state,binding,env,identity,||legacy_persistence::locked(state, || {

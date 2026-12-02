@@ -44,15 +44,15 @@ async fn handle_socket(hub: WsHub, socket: WebSocket) {
     .to_string();
     let _ = sender.send(Message::Text(hello.into())).await;
 
-    let mut send_task = tokio::spawn(async move {
+    let send = async move {
         while let Ok(msg) = rx.recv().await {
             if sender.send(Message::Text(msg)).await.is_err() {
                 break;
             }
         }
-    });
+    };
 
-    let mut recv_task = tokio::spawn(async move {
+    let receive = async move {
         while let Some(Ok(msg)) = receiver.next().await {
             match msg {
                 Message::Text(text) => {
@@ -69,10 +69,11 @@ async fn handle_socket(hub: WsHub, socket: WebSocket) {
                 _ => {}
             }
         }
-    });
+    };
 
+    // Both halves belong to this connection; dropping the losing future closes it.
     tokio::select! {
-        _ = &mut send_task => recv_task.abort(),
-        _ = &mut recv_task => send_task.abort(),
+        _ = send => {},
+        _ = receive => {},
     }
 }

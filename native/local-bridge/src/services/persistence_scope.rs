@@ -41,18 +41,9 @@ fn resolve_home(base: &Path, id: &str) -> io::Result<PathBuf> {
     }
 }
 
-pub(in crate::services) fn with_memory_scope<T>(
-    state: &SharedStoreState,
-    headers: &HeaderMap,
-    action: impl FnOnce(&SharedStoreState) -> io::Result<T>,
-) -> io::Result<T> {
-    with_scope(state, headers, false, action)
-}
-
 pub(in crate::services) fn with_scope<T>(
     state: &SharedStoreState,
     headers: &HeaderMap,
-    _restore: bool,
     action: impl FnOnce(&SharedStoreState) -> io::Result<T>,
 ) -> io::Result<T> {
     let Some(id) = headers.get(HEADER).and_then(|v| v.to_str().ok()) else {
