@@ -961,13 +961,9 @@ object LinuxEnvironmentManager {
     internal fun launchPlan(
         context: Context, distro: LinuxTerminalRuntime, request: RuntimeLaunchRequest,
         mode: LinuxExecutorMode, tools: SharedTools.Binding,
-    ): LocalPtyLaunch = LinuxPreparationGate.withLock(context, distro) {
-        val root = rootfs(context, distro)
-        val workspace = request.workspace?.canonicalFile?.also {
-            require(it.parentFile != null && it.isDirectory && it.canExecute() &&
-                ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
-        }?.path.orEmpty()
-        val projects = sharedProjects(context)
+    ): LocalPtyLaunch {
+        // DNS owns its separate writer lease. Never hold the cross-process
+        // launch-file preparation gate while waiting for Android Binder.
         // Network integration is optional for process creation. A resolver or
         // proxy failure must not prevent even an offline CLI from starting.
         val httpsProxy = if (LinuxHttpsProxy.hasExplicitProxy(request.environment)) null else try {
@@ -980,55 +976,63 @@ object LinuxEnvironmentManager {
             android.util.Log.w("LinuxEnvironmentManager", "Guest network integration unavailable: " + failure.javaClass.simpleName)
             null
         }
-        val guestEnv = buildMap {
-            putAll(LinuxHttpsProxy.environment(httpsProxy, request.environment))
-            try {
-                putAll(LinuxGuestCertificates.environment(root, request.environment))
-            } catch (failure: Exception) {
-                android.util.Log.w("LinuxEnvironmentManager", "Guest CA fallback unavailable: " + failure.javaClass.simpleName)
+        return LinuxPreparationGate.withLock(context, distro) {
+            val root = rootfs(context, distro)
+            val workspace = request.workspace?.canonicalFile?.also {
+                require(it.parentFile != null && it.isDirectory && it.canExecute() &&
+                    ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
+            }?.path.orEmpty()
+            val projects = sharedProjects(context)
+            val guestEnv = buildMap {
+                putAll(LinuxHttpsProxy.environment(httpsProxy, request.environment))
+                try {
+                    putAll(LinuxGuestCertificates.environment(root, request.environment))
+                } catch (failure: Exception) {
+                    android.util.Log.w("LinuxEnvironmentManager", "Guest CA fallback unavailable: " + failure.javaClass.simpleName)
+                }
+                put("HOME", "/root")
+                put("PATH", tools.path(GUEST_PATH))
+                put("TERM", "xterm-256color")
+                put("TMPDIR", "/tmp")
+                tools.guestRoot(SharedTool.JAVA).takeIf(String::isNotEmpty)?.let { put("JAVA_HOME", it) }
+                tools.guestRoot(SharedTool.GIT).takeIf(String::isNotEmpty)?.let {
+                    put("GIT_EXEC_PATH", "$it/libexec/git-core")
+                    put("GIT_TEMPLATE_DIR", "$it/share/git-core/templates")
+                    put("GIT_SSL_CAINFO", "$it/ssl/cacert.pem")
+                }
+                tools.sdk?.let { sdk ->
+                    put("ANDROID_HOME", sdk.guestRoot)
+                    put("ANDROID_SDK_ROOT", sdk.guestRoot)
+                    sdk.guestNdkBuild?.let { put("ANDROID_NDK_HOME", it) }
+                }
             }
-            put("HOME", "/root")
-            put("PATH", tools.path(GUEST_PATH))
-            put("TERM", "xterm-256color")
-            put("TMPDIR", "/tmp")
-            tools.guestRoot(SharedTool.JAVA).takeIf(String::isNotEmpty)?.let { put("JAVA_HOME", it) }
-            tools.guestRoot(SharedTool.GIT).takeIf(String::isNotEmpty)?.let {
-                put("GIT_EXEC_PATH", "$it/libexec/git-core")
-                put("GIT_TEMPLATE_DIR", "$it/share/git-core/templates")
-                put("GIT_SSL_CAINFO", "$it/ssl/cacert.pem")
+            // Use the same guest identity for both executors. IndependentLinux exposes
+            // /root as its HOME; explicit per-launch overrides still take precedence.
+            val finalIdentity = LinuxSystemBindings.guestIdentity(root, guestEnv + request.environment)
+            val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) finalIdentity.getValue("HOME") else "/workspace"
+            if (mode == LinuxExecutorMode.PROOT_NORMAL || mode == LinuxExecutorMode.PROOT_COMPATIBLE) {
+                return@withLock prootPlan(context, root, request.argv, workspace, projects, guestCwd,
+                    finalIdentity, mode == LinuxExecutorMode.PROOT_COMPATIBLE, distro.libc)
             }
-            tools.sdk?.let { sdk ->
-                put("ANDROID_HOME", sdk.guestRoot)
-                put("ANDROID_SDK_ROOT", sdk.guestRoot)
-                sdk.guestNdkBuild?.let { put("ANDROID_NDK_HOME", it) }
+            val crest = distro.crestExecutable(context)
+            fun crestPlan(argv: List<String>, environment: Map<String, String>, cwd: String, mappedWorkspace: String): LocalPtyLaunch {
+                val args = buildList {
+                    add(crest.absolutePath)
+                    if (mode == LinuxExecutorMode.CREST_FILE_BACKED) add("--file-backed")
+                    addAll(listOf("--work-dir", cwd))
+                    environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
+                    addAll(listOf("--bind", "$projects:$GUEST_PROJECTS"))
+                    if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
+                    (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
+                    add(root.absolutePath)
+                    addAll(argv)
+                }
+                val hostEnvironment = AndroidHostRuntime.environment(context) +
+                    ("TMPDIR" to LinuxSystemBindings.executorScratch(context.cacheDir, distro.container).absolutePath)
+                return LocalPtyLaunch(crest.absolutePath, context.filesDir.absolutePath, args.toTypedArray(),
+                    hostEnvironment.map { "${it.key}=${it.value}" }.toTypedArray())
             }
+            crestPlan(guestArgv(request.argv), finalIdentity, guestCwd, workspace)
         }
-        // Use the same guest identity for both executors. IndependentLinux exposes
-        // /root as its HOME; explicit per-launch overrides still take precedence.
-        val finalIdentity = LinuxSystemBindings.guestIdentity(root, guestEnv + request.environment)
-        val guestCwd = request.workingDirectory ?: if (workspace.isEmpty()) finalIdentity.getValue("HOME") else "/workspace"
-        if (mode == LinuxExecutorMode.PROOT_NORMAL || mode == LinuxExecutorMode.PROOT_COMPATIBLE) {
-            return@withLock prootPlan(context, root, request.argv, workspace, projects, guestCwd,
-                finalIdentity, mode == LinuxExecutorMode.PROOT_COMPATIBLE, distro.libc)
-        }
-        val crest = distro.crestExecutable(context)
-        fun crestPlan(argv: List<String>, environment: Map<String, String>, cwd: String, mappedWorkspace: String): LocalPtyLaunch {
-            val args = buildList {
-                add(crest.absolutePath)
-                if (mode == LinuxExecutorMode.CREST_FILE_BACKED) add("--file-backed")
-                addAll(listOf("--work-dir", cwd))
-                environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
-                addAll(listOf("--bind", "$projects:$GUEST_PROJECTS"))
-                if (mappedWorkspace.isNotEmpty()) addAll(listOf("--bind", "$mappedWorkspace:/workspace"))
-                (tools.mounts + tools.sdk?.mounts.orEmpty()).forEach { addAll(listOf("--bind", "${it.source}:${it.guest}:ro")) }
-                add(root.absolutePath)
-                addAll(argv)
-            }
-            val hostEnvironment = AndroidHostRuntime.environment(context) +
-                ("TMPDIR" to LinuxSystemBindings.executorScratch(context.cacheDir, distro.container).absolutePath)
-            return LocalPtyLaunch(crest.absolutePath, context.filesDir.absolutePath, args.toTypedArray(),
-                hostEnvironment.map { "${it.key}=${it.value}" }.toTypedArray())
-        }
-        crestPlan(guestArgv(request.argv), finalIdentity, guestCwd, workspace)
     }
 }
