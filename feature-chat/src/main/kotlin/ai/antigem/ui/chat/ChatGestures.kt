@@ -5,10 +5,15 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.*
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -96,19 +101,22 @@ internal fun MessageAnchorScrubber(
     var dragging by remember(listState) { mutableStateOf(false) }
     var picked by remember(listState) { mutableIntStateOf(0) }
     var dragAnchors by remember(listState) { mutableStateOf(emptyList<MessageAnchor>()) }
+    var panelOpen by remember(listState) { mutableStateOf(false) }
+    var panelIndex by remember(listState) { mutableIntStateOf(0) }
+    var interaction by remember(listState) { mutableIntStateOf(0) }
     val latestAnchors by rememberUpdatedState(anchors)
+    val latestJump by rememberUpdatedState(onJump)
     val displayedAnchors = dragAnchors.takeIf { dragging && it.isNotEmpty() } ?: anchors
     val current by remember(anchors, listState) {
         derivedStateOf { anchors.indexOfLast { it.index <= listState.firstVisibleItemIndex }.coerceAtLeast(0) }
     }
-    LaunchedEffect(listState.isScrollInProgress, dragging) {
-        if (listState.isScrollInProgress || dragging) visible = true
+    LaunchedEffect(listState.isScrollInProgress, dragging, panelOpen, interaction) {
+        if (listState.isScrollInProgress || dragging || panelOpen) visible = true
         else {
             delay(2300)
             visible = false
         }
     }
-    val latestJump by rememberUpdatedState(onJump)
     val haptic = LocalHapticFeedback.current
     val description = stringResource(R.string.agclio_gesture_timeline)
     val next = stringResource(R.string.agclio_gesture_next_prompt)
@@ -117,36 +125,92 @@ internal fun MessageAnchorScrubber(
     val safeEnd = WindowInsets.systemGestures.asPaddingValues().calculateEndPadding(direction)
     val selected = if (dragging) picked.coerceIn(displayedAnchors.indices) else current
     val color = MaterialTheme.colorScheme.onSurface
-    AnimatedVisibility(visible || dragging, modifier = modifier.padding(end = maxOf(10.dp, safeEnd)),
-        enter = AppMotion.Transitions.selectionEnter(AntiGemDesign.reducedMotion),
-        exit = AppMotion.Transitions.selectionExit(AntiGemDesign.reducedMotion)) {
-        Box(Modifier.fillMaxHeight().padding(vertical = 65.dp), contentAlignment = Alignment.CenterEnd) {
-            if (dragging) {
-                DsFloatingPopover(modifier = Modifier.padding(end = 38.dp).widthIn(max = 216.dp), contentPadding = PaddingValues(12.dp)) {
-                    Text(stringResource(R.string.agclio_gesture_prompt_number, selected + 1, displayedAnchors.size),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(displayedAnchors[selected].text.ifBlank { description }, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall)
-                }
+    val reduced = AntiGemDesign.reducedMotion
+    val railActive = visible || dragging || panelOpen
+    val tickAlpha by animateFloatAsState(
+        if (railActive) 1f else 0f,
+        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
+        label = "message_anchor_ticks"
+    )
+    val openPanel: (Int) -> Unit = { index ->
+        panelIndex = index.coerceIn(latestAnchors.indices)
+        panelOpen = true
+        visible = true
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+    val latestOpenPanel by rememberUpdatedState(openPanel)
+    val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+    BoxWithConstraints(
+        modifier = modifier.padding(end = maxOf(6.dp, safeEnd)).fillMaxHeight(),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        val railHeight = (maxHeight - 64.dp).coerceAtLeast(1.dp)
+        val travel = (railHeight - 40.dp).coerceAtLeast(1.dp)
+        val thumbY = 20.dp + travel * (selected.toFloat() / displayedAnchors.lastIndex.coerceAtLeast(1))
+        val panelWidth = (screenWidth * .64f).coerceAtMost(280.dp)
+        val panelHeight = (maxHeight * .60f).coerceAtLeast(64.dp)
+        val panelSelection = panelIndex.coerceIn(anchors.indices)
+        val panelListHeight = (panelHeight - 48.dp).coerceAtLeast(48.dp)
+        val panelY = (20.dp + travel * (panelSelection.toFloat() / anchors.lastIndex.coerceAtLeast(1)) -
+            panelHeight / 2).coerceIn(0.dp, (railHeight - panelHeight).coerceAtLeast(0.dp))
+        Box(Modifier.height(railHeight).width(32.dp)) {
+            val accessible = Modifier.semantics {
+                contentDescription = description
+                customActions = listOf(
+                    CustomAccessibilityAction(description) { latestOpenPanel(current); true },
+                    CustomAccessibilityAction(previous) {
+                        if (current > 0) { latestJump(anchors[current - 1].key); true } else false
+                    },
+                    CustomAccessibilityAction(next) {
+                        if (current < anchors.lastIndex) { latestJump(anchors[current + 1].key); true } else false
+                    }
+                )
             }
-            Canvas(
-                Modifier.width(28.dp).fillMaxHeight()
-                    .semantics {
-                        contentDescription = description
-                        customActions = listOf(
-                            CustomAccessibilityAction(previous) {
-                                if (current > 0) { latestJump(anchors[current - 1].key); true } else false
-                            },
-                            CustomAccessibilityAction(next) {
-                                if (current < anchors.lastIndex) { latestJump(anchors[current + 1].key); true } else false
-                            }
+            Canvas(Modifier.fillMaxSize()) {
+                val x = size.width - 4.dp.toPx()
+                val sign = if (direction == androidx.compose.ui.unit.LayoutDirection.Ltr) 1f else -1f
+                val edge = if (sign > 0) x else size.width - x
+                val inset = 20.dp.toPx()
+                val span = (size.height - 2 * inset).coerceAtLeast(1f)
+                fun yAt(index: Int) = inset + span * index / displayedAnchors.lastIndex.coerceAtLeast(1)
+                fun tick(index: Int, width: Float, height: Float, alpha: Float) {
+                    val left = if (sign > 0) edge - width else edge
+                    drawRoundRect(color.copy(alpha = alpha), Offset(left, yAt(index) - height / 2),
+                        Size(width, height), CornerRadius(height / 2))
+                }
+                if (tickAlpha > 0f) {
+                    val capacity = (span / 14.dp.toPx()).toInt().coerceAtLeast(1)
+                    val stride = ((displayedAnchors.lastIndex + capacity - 1) / capacity).coerceAtLeast(1)
+                    for (i in displayedAnchors.indices step stride) {
+                        if (i != selected) tick(i, 8.dp.toPx(), 2.dp.toPx(), .28f * tickAlpha)
+                    }
+                    if (displayedAnchors.lastIndex % stride != 0 && displayedAnchors.lastIndex != selected)
+                        tick(displayedAnchors.lastIndex, 8.dp.toPx(), 2.dp.toPx(), .28f * tickAlpha)
+                }
+                val w = (3.dp.toPx() + 13.dp.toPx() * tickAlpha)
+                val ht = (24.dp.toPx() - 20.dp.toPx() * tickAlpha)
+                tick(selected, w, ht, .48f + .32f * tickAlpha)
+            }
+            if (railActive) {
+                Box(Modifier.fillMaxSize().then(accessible)
+                    .pointerInput(listState) {
+                        fun indexAt(y: Float): Int {
+                            val inset = 20.dp.toPx()
+                            val span = (size.height - 2 * inset).coerceAtLeast(1f)
+                            return (((y - inset) / span).coerceIn(0f, 1f) *
+                                latestAnchors.lastIndex.coerceAtLeast(0)).roundToInt()
+                        }
+                        detectTapGestures(
+                            onTap = { latestAnchors.getOrNull(indexAt(it.y))?.let { anchor -> latestJump(anchor.key) }; interaction++ },
+                            onLongPress = { latestOpenPanel(indexAt(it.y)) }
                         )
                     }
                     .pointerInput(listState) {
                         fun indexAt(y: Float): Int {
-                            val inset = 12.dp.toPx()
-                            val travel = (size.height - 2 * inset).coerceAtLeast(1f)
-                            return (((y - inset) / travel).coerceIn(0f, 1f) * dragAnchors.lastIndex.coerceAtLeast(0)).roundToInt()
+                            val inset = 20.dp.toPx()
+                            val span = (size.height - 2 * inset).coerceAtLeast(1f)
+                            return (((y - inset) / span).coerceIn(0f, 1f) *
+                                dragAnchors.lastIndex.coerceAtLeast(0)).roundToInt()
                         }
                         detectVerticalDragGestures(
                             onDragStart = { offset ->
@@ -157,34 +221,87 @@ internal fun MessageAnchorScrubber(
                             },
                             onVerticalDrag = { change, _ ->
                                 change.consume()
-                                val index = indexAt(change.position.y)
-                                if (index != picked) picked = index
+                                picked = indexAt(change.position.y)
                             },
                             onDragEnd = {
                                 if (dragging) dragAnchors.getOrNull(picked)?.let { latestJump(it.key) }
                                 dragging = false
                                 dragAnchors = emptyList()
+                                interaction++
                             },
                             onDragCancel = { dragging = false; dragAnchors = emptyList() }
                         )
+                    })
+            } else {
+                Box(Modifier.offset(y = (thumbY - 22.dp).coerceIn(0.dp, (railHeight - 44.dp).coerceAtLeast(0.dp)))
+                    .fillMaxWidth().height(44.dp).then(accessible)
+                    .pointerInput(listState) {
+                        detectTapGestures(
+                            onTap = { visible = true; interaction++ },
+                            onLongPress = { latestOpenPanel(listState.firstVisibleItemIndex.let { first ->
+                                latestAnchors.indexOfLast { it.index <= first }.coerceAtLeast(0)
+                            }) }
+                        )
+                    })
+            }
+            // Anchor the shared popover beside the selected tick, inside the timeline bounds.
+            Box(Modifier.align(Alignment.TopStart).offset(y = panelY).size(1.dp)) {
+                DsAnchoredPopup(
+                    expanded = panelOpen,
+                    onDismissRequest = { panelOpen = false },
+                    maxMenuWidth = panelWidth,
+                    scrollContent = false
+                ) {
+                    Text(
+                        stringResource(R.string.agclio_gesture_prompt_number, panelSelection + 1, anchors.size),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    val panelState = rememberLazyListState()
+                    LaunchedEffect(panelOpen) {
+                        if (panelOpen) {
+                            val halfRows = (panelListHeight.value / 48f / 2f).toInt()
+                            panelState.scrollToItem((panelSelection - halfRows).coerceAtLeast(0))
+                        }
                     }
-            ) {
-                val x = size.width / 2
-                val inset = 12.dp.toPx()
-                val travel = (size.height - 2 * inset).coerceAtLeast(1f)
-                if (dragging) {
-                    drawLine(color.copy(alpha = .18f), Offset(x, inset), Offset(x, inset + travel), strokeWidth = 2.dp.toPx())
-                    val stride = ((displayedAnchors.size + 9) / 10).coerceAtLeast(1)
-                    for (i in displayedAnchors.indices step stride) {
-                        drawCircle(color.copy(alpha = .30f), radius = 1.5.dp.toPx(),
-                            center = Offset(x, inset + travel * i / displayedAnchors.lastIndex.coerceAtLeast(1)))
+                    LazyColumn(
+                        state = panelState,
+                        modifier = Modifier.width(panelWidth).heightIn(max = panelListHeight),
+                        contentPadding = PaddingValues(horizontal = 4.dp)
+                    ) {
+                        itemsIndexed(anchors, key = { _, anchor -> anchor.key }) { index, anchor ->
+                            DsActionItem(
+                                text = {
+                                    Text(anchor.text.ifBlank { description },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                },
+                                leadingIcon = {
+                                    Text((index + 1).toString(), style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                },
+                                selected = index == panelSelection,
+                                trailingIcon = {
+                                    if (index == panelSelection) Box(Modifier.size(6.dp)
+                                        .background(color, CircleShape))
+                                },
+                                onClick = { latestJump(anchor.key); panelOpen = false }
+                            )
+                        }
                     }
                 }
-                val y = inset + travel * selected / displayedAnchors.lastIndex.coerceAtLeast(1)
-                val w = if (dragging) 7.dp.toPx() else 4.dp.toPx()
-                val ht = 24.dp.toPx()
-                drawRoundRect(color.copy(alpha = if (dragging) .95f else .65f),
-                    topLeft = Offset(x - w / 2, y - ht / 2), size = Size(w, ht), cornerRadius = CornerRadius(w / 2))
+            }
+        }
+        if (dragging && !panelOpen) {
+            DsFloatingPopover(
+                modifier = Modifier.padding(end = 38.dp).widthIn(max = 216.dp),
+                contentPadding = PaddingValues(12.dp)
+            ) {
+                Text(stringResource(R.string.agclio_gesture_prompt_number, selected + 1, displayedAnchors.size),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(displayedAnchors[selected].text.ifBlank { description }, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
