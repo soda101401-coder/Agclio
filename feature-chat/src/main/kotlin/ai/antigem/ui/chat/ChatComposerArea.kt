@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -537,35 +536,34 @@ internal fun ChatComposerArea(
                     } else null,
                     workspaceAction = if (showBottomWorkspace) {
                         {
-                            Box(Modifier.fillMaxWidth()) {
+                            Box(Modifier.widthIn(max = 200.dp)) {
                                 Surface(
                                     onClick = {
                                         focusManager.clearFocus(force = true)
                                         keyboardController?.hide()
                                         workspaceExpanded = !workspaceExpanded
                                     },
-                                    modifier = Modifier.fillMaxWidth().dsReportButtonAnchor { workspaceAnchor = it },
+                                    modifier = Modifier.dsReportButtonAnchor { workspaceAnchor = it },
                                     shape = RoundedCornerShape(AntiGemDesign.radii.pill),
                                     color = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
-                                        else androidx.compose.ui.graphics.Color.Transparent,
+                                        else MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(AntiGemDesign.borders.hairline,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                                 ) {
                                     Row(
-                                        modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 4.dp, vertical = 4.dp),
+                                        modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp, vertical = 4.dp),
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(DsRoundedIcons.Folder, bottomWorkspaceName, Modifier.size(18.dp),
                                             tint = MaterialTheme.colorScheme.onSurface)
-                                        Text(bottomWorkspaceName, fontSize = if (separateWorkspace) 14.sp else 12.sp,
+                                        Text(bottomWorkspaceName, fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = if (separateWorkspace) 2 else 1, overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = separateWorkspace))
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false))
                                         Icon(if (workspaceExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
                                             contentDescription = null, modifier = Modifier.size(12.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        if (separateWorkspace && visibleRunSnapshot == null && currentConv?.isCloud == true) {
-                                            Text(cloudLabel, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
                                     }
                                 }
                                 val anchor = workspaceAnchor
@@ -619,16 +617,6 @@ internal fun ChatComposerArea(
                         }
                     } else null,
                     textFieldState = inputState,
-                    slashCommandActive = findSlashTrigger(inputState.text) != null,
-                    onSlashCommandClick = {
-                        val current = inputState.text.toString()
-                        if (findSlashTrigger(current) == null) {
-                            val separator = if (current.isEmpty() || current.last().isWhitespace()) "" else " "
-                            inputState.setTextAndPlaceCursorAtEnd(current + separator + "/")
-                        }
-                        chatInputFocusRequester.requestFocus()
-                        keyboardController?.show()
-                    },
                     onOpenModelSelector = {
                         focusManager.clearFocus(force = true)
                         keyboardController?.hide()
