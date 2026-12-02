@@ -63,7 +63,7 @@ fun PaseoModelSelectorSheet(
         onDismiss = onDismiss,
         refreshing = false,
         onRefresh = onRefreshProviders,
-        modelCount = visibleProviders.sumOf { it.models.size },
+        modelCount = visibleProviders.filter { it.available }.sumOf { it.models.size },
         actions = {
             ai.antigem.ui.designsystem.DsIconButton(
                 icon = DsRoundedIcons.Settings,
@@ -118,13 +118,22 @@ fun PaseoModelSelectorSheet(
             }
             items(profiles.size, key = { index -> "profile:${profiles[index].id}" }) { index ->
                 val profile = profiles[index]
+                val provider = providers.firstOrNull { it.id == profile.provider }
+                val model = provider?.models?.firstOrNull { it.id == profile.model }
+                val unavailable = when {
+                    provider?.available != true -> "Provider 暂不可用"
+                    model == null -> "模型未在当前目录中返回"
+                    else -> null
+                }
                 ai.antigem.ui.models.ModelChoiceRow(
                     title = profile.name,
-                    description = listOfNotNull(profile.provider, profile.model).joinToString(" · "),
+                    description = listOfNotNull(profile.provider, profile.model, unavailable).joinToString(" · "),
                     index = index,
                     count = profiles.size,
                     selected = selection.profileId == profile.id,
                     onSelect = { choose { onSelectProfile(profile) } },
+                    enabled = unavailable == null,
+                    warning = unavailable != null,
                     leading = { Icon(DsRoundedIcons.Agent, contentDescription = null) }
                 )
             }
