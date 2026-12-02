@@ -422,10 +422,22 @@ private fun CommandsSubScreen(
     val activeArtifactReview = globalSecuritySettings.artifactReviewMode
     val activeSandbox = globalSecuritySettings.enableTerminalSandbox
 
-    val isDefaultMode = activeAutoExec.contains("OFF", ignoreCase = true) && activeFileAccess.contains("ASK", ignoreCase = true)
-    val isMachineMode = activeAutoExec.contains("OFF", ignoreCase = true) && activeFileAccess.contains("ALLOW", ignoreCase = true)
-    val isTurboMode = activeAutoExec.contains("EAGER", ignoreCase = true) && activeFileAccess.contains("ALLOW", ignoreCase = true)
-    var customExpanded by remember { mutableStateOf(!isDefaultMode && !isMachineMode && !isTurboMode) }
+    val hubUrl = ai.antigem.data.preferences.AuthPreferences.currentHubUrl
+    var catalog by remember(hubUrl, activeAutoExec, activeFileAccess) {
+        mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
+    }
+    LaunchedEffect(hubUrl, activeAutoExec, activeFileAccess) {
+        catalog = ai.antigem.data.local.RustPermissionManager.catalog(
+            source = "agy-hub",
+            agyHubContext = org.json.JSONObject()
+                .put("hasGlobal", true)
+                .put("hasProject", false)
+                .put("autoExecutionPolicy", activeAutoExec)
+                .put("fileAccessPolicy", activeFileAccess)
+        )
+    }
+    val selectedPreset = catalog?.options?.firstOrNull { it.selected }?.id
+    var customExpanded by remember(hubUrl) { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -519,7 +531,7 @@ private fun CommandsSubScreen(
             ) to (stringResource(R.string.review_ui_badge_recommended) to ai.antigem.theme.AppColors.accentTeal),
             Triple(
                 "FULL_MACHINE",
-                stringResource(R.string.review_ui_mode_full_machine_title),
+                "手动·全盘",
                 stringResource(R.string.review_ui_mode_full_machine_description)
             ) to (stringResource(R.string.review_ui_badge_open_files) to ai.antigem.theme.AppColors.warning),
             Triple(
@@ -534,14 +546,22 @@ private fun CommandsSubScreen(
             ) to (stringResource(R.string.review_ui_badge_custom) to ai.antigem.theme.AppColors.accentAlt)
         )
 
-        presets.forEach { (presetInfo, badgeInfo) ->
+        presets.filter { (presetInfo, _) ->
+            val id = when (presetInfo.first) {
+                "DEFAULT" -> "manual"
+                "FULL_MACHINE" -> "wide"
+                "TURBO" -> "auto"
+                else -> null
+            }
+            id == null || catalog?.options?.any { it.id == id && it.supported } == true
+        }.forEach { (presetInfo, badgeInfo) ->
             val (presetKey, title, desc) = presetInfo
             val (badgeText, badgeColor) = badgeInfo
             val isSelected = when (presetKey) {
-                "DEFAULT" -> isDefaultMode
-                "FULL_MACHINE" -> isMachineMode
-                "TURBO" -> isTurboMode
-                "CUSTOM" -> customExpanded || (!isDefaultMode && !isMachineMode && !isTurboMode)
+                "DEFAULT" -> selectedPreset == "manual"
+                "FULL_MACHINE" -> selectedPreset == "wide"
+                "TURBO" -> selectedPreset == "auto"
+                "CUSTOM" -> catalog?.customPreset == true
                 else -> false
             }
 
@@ -620,7 +640,7 @@ private fun CommandsSubScreen(
                     )
 
                     // Granular Controls inside Custom Mode
-                    if (presetKey == "CUSTOM" && isSelected) {
+                    if (presetKey == "CUSTOM" && (customExpanded || isSelected)) {
                         Spacer(modifier = Modifier.height(12.dp))
                         DsHairlineDivider()
                         Spacer(modifier = Modifier.height(10.dp))
