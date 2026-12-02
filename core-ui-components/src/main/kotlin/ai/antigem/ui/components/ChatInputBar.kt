@@ -13,7 +13,6 @@ import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -29,10 +28,8 @@ import androidx.compose.ui.draw.rotate
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.ui.graphics.Brush
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -115,7 +112,6 @@ fun ChatInputBar(
     onDeleteQueued: (String) -> Unit = {},
     showModelSelector: Boolean = true,
     modelAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
-    showTopFade: Boolean = false,
     isAttachmentMenuOpen: Boolean = false,
     contextState: ai.antigem.domain.model.ContextWindowState? = null,
     onOpenContextDetails: (() -> Unit)? = null,
@@ -153,29 +149,12 @@ fun ChatInputBar(
         )
     }
 
-    val fadeHeight by animateDpAsState(
-        targetValue = if (showTopFade) 12.dp else 0.dp,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.NORMAL, AntiGemDesign.reducedMotion),
-        label = "composer_top_fade"
-    )
     val bgColor = MaterialTheme.colorScheme.background
     val composerFill = MaterialTheme.colorScheme.surface
     val composerControlFill = MaterialTheme.colorScheme.surfaceVariant
     val composerInk = MaterialTheme.colorScheme.onSurface
 
     Column(modifier = modifier.fillMaxWidth()) {
-        if (fadeHeight > 0.dp) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(fadeHeight)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, bgColor.copy(alpha = 0.85f))
-                        )
-                    )
-            )
-        }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = bgColor

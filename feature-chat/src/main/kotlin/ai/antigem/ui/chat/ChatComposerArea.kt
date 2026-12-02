@@ -101,7 +101,6 @@ internal data class ChatComposerUiState(
     val isReadOnlyChat: Boolean,
     val isActivelyRunning: Boolean,
     val isBackgroundActive: Boolean,
-    val isAtBottom: Boolean,
     val serverRestarting: Boolean,
     val agyNotInstalled: Boolean,
     val activeRunState: ai.antigem.domain.model.AgentRunSnapshot = ai.antigem.domain.model.AgentRunSnapshot.IDLE,
@@ -225,7 +224,6 @@ internal fun ChatComposerArea(
     val isReadOnlyChat = state.isReadOnlyChat
     val isActivelyRunning = state.isActivelyRunning
     val isBackgroundActive = state.isBackgroundActive
-    val isAtBottom = state.isAtBottom
     val serverRestarting = state.serverRestarting
     val agyNotInstalled = state.agyNotInstalled
     val modelControlsReady = !serverRestarting && when {
@@ -488,7 +486,6 @@ internal fun ChatComposerArea(
                     onComposerWidthChanged = onComposerWidthChanged,
                     onAttachmentAnchorChanged = onAttachmentAnchorChanged,
                     onModelAnchorChanged = { modelAnchor = it },
-                    showTopFade = !isAtBottom && messages.isNotEmpty(),
                     isAttachmentMenuOpen = state.isAttachmentMenuOpen,
                     contextState = if (state.showContextUsage) state.activeContextState else null,
                     contextAtTop = state.contextAtComposerTop,

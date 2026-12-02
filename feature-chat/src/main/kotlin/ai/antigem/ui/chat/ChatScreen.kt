@@ -1570,7 +1570,6 @@ fun ChatScreen(
         isReadOnlyChat = isReadOnlyChat,
         isActivelyRunning = isActivelyRunning,
         isBackgroundActive = isBackgroundActive,
-        isAtBottom = isAtBottom,
         serverRestarting = currentRestarting,
         agyNotInstalled = agyNotInstalled && isAgyChat,
         activeRunState = activeRunState,
