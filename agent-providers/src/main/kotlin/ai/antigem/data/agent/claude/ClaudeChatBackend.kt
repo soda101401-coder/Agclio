@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
@@ -122,7 +124,8 @@ class ClaudeChatBackend(
     private val _thinkingEnabled = MutableStateFlow(true)
     val thinkingEnabled: StateFlow<Boolean> = _thinkingEnabled.asStateFlow()
 
-    private val _permissionMode = MutableStateFlow(prefs.cachedDefaultMode())
+    private val _permissionMode = MutableStateFlow("")
+    private val controlMutex = Mutex()
     val permissionMode: StateFlow<String> = _permissionMode.asStateFlow()
 
     private val _fastModeState = MutableStateFlow("off")
@@ -646,17 +649,17 @@ class ClaudeChatBackend(
                 return
             }
         }
-        controlsTouched = true
-        setSelectedModel(modelId)
-        // keep the effort valid for the new model
-        val levels = _modelInfos.value.find { it.value == modelId }?.supportedEffortLevels.orEmpty()
-        if (_effort.value != null && levels.isNotEmpty() && _effort.value !in levels) setEffort(null)
         applyControl(
             // a provider's process knows its models by their own id
             live = ClaudeControlRequestBody(subtype = "set_model", model = rawModel(modelId)),
             spawn = BridgeConfigFrame(model = modelId),
             what = "模型",
-            revert = { setSelectedModel(previous) },
+            commit = {
+                controlsTouched = true
+                setSelectedModel(modelId)
+                val levels = _modelInfos.value.find { it.value == modelId }?.supportedEffortLevels.orEmpty()
+                if (_effort.value != null && levels.isNotEmpty() && _effort.value !in levels) setEffort(null)
+            },
             // the bridge remembers the chat's model for its next start (a reopened chat stays on the provider)
             configureLive = true
         )
@@ -722,14 +725,13 @@ class ClaudeChatBackend(
 
     /** level: low | medium | high | xhigh | max, or null for the model default. */
     fun setEffort(level: String?) {
+        val owner = store.currentConversation.value?.id ?: return
         backendScope.launch(worker) {
             val resolved = RustPermissionManager.claudeEffortControl(application, level).getOrElse { err ->
                 _controlMessages.tryEmit(err.message ?: "无效的推理强度")
                 return@launch
             }
-            val previous = _effort.value
-            controlsTouched = true
-            _effort.value = resolved.effort
+            if (store.currentConversation.value?.id != owner) return@launch
             applyControl(
                 live = ClaudeControlRequestBody(
                     subtype = "apply_flag_settings",
@@ -739,12 +741,13 @@ class ClaudeChatBackend(
                 ),
                 spawn = BridgeConfigFrame(effort = resolved.spawnEffort),
                 what = "推理强度",
-                revert = { _effort.value = previous }
+                commit = { controlsTouched = true; _effort.value = resolved.effort }
             )
         }
     }
 
     fun setThinking(enabled: Boolean) {
+        val owner = store.currentConversation.value?.id ?: return
         backendScope.launch(worker) {
             val providerId = providerOf(_selectedModelId.value)
             val customProvider = providerId.isNotEmpty()
@@ -757,9 +760,7 @@ class ClaudeChatBackend(
                 _controlMessages.tryEmit(err.message ?: "无法设置思考模式")
                 return@launch
             }
-            val previous = _thinkingEnabled.value
-            controlsTouched = true
-            _thinkingEnabled.value = resolved.enabled
+            if (store.currentConversation.value?.id != owner) return@launch
             applyControl(
                 live = if (!resolved.sendLive) null else ClaudeControlRequestBody(
                     subtype = "set_max_thinking_tokens",
@@ -768,13 +769,14 @@ class ClaudeChatBackend(
                 ),
                 spawn = BridgeConfigFrame(thinking = resolved.spawnThinking),
                 what = "思考",
-                revert = { _thinkingEnabled.value = previous }
+                commit = { controlsTouched = true; _thinkingEnabled.value = resolved.enabled }
             )
         }
     }
 
     /** default (Manual) | acceptEdits | plan | auto | dontAsk */
     fun setPermissionMode(mode: String) {
+        val owner = store.currentConversation.value?.id ?: return
         backendScope.launch(worker) {
             val selected = _selectedModelId.value
             val customProvider = providerOf(selected).isNotEmpty()
@@ -785,70 +787,71 @@ class ClaudeChatBackend(
                 _controlMessages.tryEmit(err.message ?: "当前模型不支持该权限模式")
                 return@launch
             }
-            val previous = _permissionMode.value
-            modeTouched = true
-            _permissionMode.value = validatedMode
+            if (store.currentConversation.value?.id != owner) return@launch
             applyControl(
                 live = ClaudeControlRequestBody(subtype = "set_permission_mode", mode = validatedMode),
                 spawn = BridgeConfigFrame(permission_mode = validatedMode),
                 what = "模式",
-                revert = { _permissionMode.value = previous }
+                commit = { modeTouched = true; _permissionMode.value = validatedMode }
             )
         }
     }
 
-    /**
-     * Applies a chat control. With a running process it is sent live and the CLI's answer is checked: a refused
-     * change is reverted (and shown), an accepted one is confirmed with [syncApplied]. Without a process it is a
-     * spawn option of the next start (no process is started); before the chat is connected [spawnConfig] covers it.
-     */
+    /** An active CLI confirms the requested change before the controls publish it. */
     private fun applyControl(
         live: ClaudeControlRequestBody?,
         spawn: BridgeConfigFrame,
         what: String,
-        revert: () -> Unit,
+        commit: () -> Unit,
         configureLive: Boolean = false
     ) {
+        val owner = store.currentConversation.value?.takeIf { it.agent == AgentKind.CLAUDE }?.id ?: return
         backendScope.launch(worker) {
-            if (socket == null) return@launch
-            val id = attachedId ?: return@launch
-            val native = client.ownsRustChat(id)
-            // Rust spawn options are captured at explicit bind. Never send
-            // legacy configuration frames to an idle/stopped Rust process.
-            if (!native && (!processLive || configureLive)) send(ClaudeJson.encodeToString(spawn))
-            if (!processLive || live == null) return@launch
-            val reply = request(live, timeoutMs = 15_000)
-            if (attachedId != id) return@launch
-            when {
-                reply == null -> {
-                    revert()
-                    _controlMessages.tryEmit("Claude Code 未确认${what}变更，已保持原状态")
-                    syncApplied()
+            controlMutex.withLock {
+                if (store.currentConversation.value?.id != owner || attachedId != owner) return@withLock
+                val connection = socket
+                val native = client.ownsRustChat(owner)
+                if (!processLive) {
+                    if (!native && connection != null) send(ClaudeJson.encodeToString(spawn))
+                    commit()
+                    return@withLock
                 }
-                reply.subtype == "error" -> {
-                    revert()
-                    _controlMessages.tryEmit("Claude Code 拒绝了${what}变更：${reply.error ?: "未知错误"}")
+                if (connection == null || live == null) {
+                    _controlMessages.tryEmit("当前 Claude 进程无法实时应用${what}变更")
+                    return@withLock
                 }
-                else -> {
-                    // After native set_model succeeds, retain the provider/model
-                    // reference used for the next bind and offline history.
-                    if (native && configureLive && spawn.model?.startsWith("@") == true)
-                        send(ClaudeJson.encodeToString(spawn))
-                    syncApplied()
+                val reply = request(live, timeoutMs = 15_000)
+                if (attachedId != owner || store.currentConversation.value?.id != owner || socket !== connection) return@withLock
+                when {
+                    reply == null -> {
+                        _controlMessages.tryEmit("Claude Code 未确认${what}变更")
+                        syncApplied()
+                    }
+                    reply.subtype == "error" -> {
+                        _controlMessages.tryEmit("Claude Code 拒绝了${what}变更：${reply.error ?: "未知错误"}")
+                    }
+                    else -> {
+                        commit()
+                        if (configureLive && (!native || spawn.model?.startsWith("@") == true))
+                            send(ClaudeJson.encodeToString(spawn))
+                        syncApplied()
+                    }
                 }
             }
         }
     }
 
-    /** Reads what the running process really uses (`get_settings().applied`) and shows that in the controls. */
+    /** Reads only server-reported applied model and effort. */
     private suspend fun syncApplied() {
-        if (!processLive || socket == null) return
-        val applied = request(ClaudeControlRequestBody(subtype = "get_settings"), timeoutMs = 15_000)?.response
-            ?.let { runCatching { ClaudeJson.decodeFromJsonElement<ClaudeGetSettingsResult>(it) }.getOrNull() }
-            ?.applied ?: return
+        val owner = attachedId ?: return
+        val connection = socket ?: return
+        if (!processLive || store.currentConversation.value?.id != owner) return
+        val response = request(ClaudeControlRequestBody(subtype = "get_settings"), timeoutMs = 15_000)?.response ?: return
+        if (attachedId != owner || store.currentConversation.value?.id != owner || socket !== connection) return
+        val applied = runCatching { ClaudeJson.decodeFromJsonElement<ClaudeGetSettingsResult>(response) }.getOrNull()?.applied ?: return
         applied.model?.let { selectResolvedModel(it) }
         _appliedEffort.value = applied.effort
-        if (_effort.value != null && applied.effort != null && applied.effort != _effort.value) _effort.value = applied.effort
+        if ((response["applied"] as? JsonObject)?.containsKey("effort") == true) _effort.value = applied.effort
     }
 
     /**
@@ -1418,7 +1421,7 @@ class ClaudeChatBackend(
         }
         modeTouched = false
         controlsTouched = false
-        _permissionMode.value = defaultPermissionMode
+        _permissionMode.value = if (loading) "" else defaultPermissionMode
         _appliedEffort.value = null
         val remembered = synchronized(chatControls) { chatControls[conv.id] }
         if (remembered != null) {
@@ -1456,6 +1459,7 @@ class ClaudeChatBackend(
             transcript.finishHistory()
             lastSeq = h.state.buffer_start_seq - 1
             processLive = h.state.live
+            transcript.permissionMode?.let { _permissionMode.value = it }
             // resuming a chat continues on the model it last used (a running process is checked once attached)
             if (!controlsTouched) {
                 when {
