@@ -295,11 +295,14 @@ internal object RustAgyHubRuntime {
         }
     }
 
-    fun selectPort(preferred: Int): Int {
-        if (portAvailable(preferred)) return preferred
-        return ServerSocket().use {
-            it.bind(InetSocketAddress("127.0.0.1", 0))
-            it.localPort
+    fun selectPort(preferred: Int, reserved: Set<Int> = emptySet()): Int {
+        if (preferred > 0 && preferred !in reserved && portAvailable(preferred)) return preferred
+        while (true) {
+            val port = ServerSocket().use {
+                it.bind(InetSocketAddress("127.0.0.1", 0))
+                it.localPort
+            }
+            if (port !in reserved) return port
         }
     }
 
