@@ -51,9 +51,9 @@ internal fun AgentWorkingGlyph(modifier: Modifier = Modifier, active: Boolean = 
         val unit = size.minDimension / 24f
         val x = center.x
         val y = center.y
-        val horizontal = (11f - 4f * stretch) * unit
-        val vertical = (7f + 4f * stretch) * unit
-        val waist = (1.15f + 0.65f * stretch) * unit
+        val horizontal = 11f * unit
+        val vertical = (11f - 3f * stretch) * unit
+        val waist = (0.8f + 0.7f * stretch) * unit
         path.reset()
         path.moveTo(x, y - vertical)
         path.quadraticBezierTo(x + waist, y - waist, x + horizontal, y)
