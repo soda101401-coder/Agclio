@@ -20,8 +20,6 @@
     <string name="settings_section_stem_rendering_subtitle">"Chemistry, graphs, geometry, simulations, circuits and offline Mermaid in chats"</string>
     <string name="settings_section_servers_title">"Runtime environment"</string>
     <string name="settings_section_servers_subtitle">"This phone (AntiGem or Ubuntu chroot) or your server, and how the app reaches it"</string>
-    <string name="settings_section_webview_extensions_title">"Custom Agclio Plugins"</string>
-    <string name="settings_section_webview_extensions_subtitle">"Install and manage plugins: MCP tools and skills"</string>
     <string name="settings_section_slash_commands_title">"Slash Commands"</string>
     <string name="settings_section_slash_commands_subtitle">"Your own / commands and what they expand to"</string>
     <string name="settings_section_mcp_title">"MCP Servers"</string>
@@ -71,8 +69,6 @@
     <string name="settings_section_adb_connect_subtitle">"Connect the terminal's adb to this phone over Wireless debugging"</string>
     <string name="settings_section_android_automation_title">"Android Automation"</string>
     <string name="settings_section_android_automation_subtitle">"Let AI agents see and control this phone"</string>
-    <string name="settings_section_android_dev_title">"Android Development"</string>
-    <string name="settings_section_android_dev_subtitle">"Build Kotlin / Compose, Flutter and React Native apps on this phone"</string>
     <string name="settings_section_termux_api_title">"Termux:API"</string>
     <string name="settings_section_termux_api_subtitle">"How termux-api commands are handled"</string>
     <string name="settings_section_changelog_title">"What's new"</string>
