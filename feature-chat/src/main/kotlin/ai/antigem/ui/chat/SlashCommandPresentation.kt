@@ -192,12 +192,13 @@ private val slashKeys = mapOf(
     )
 )
 
+internal fun slashTextKey(agent: AgentKind?, item: SlashCommandItem): String? {
+    if ((item.type != "command" && item.type != "app") || item.pluginName != null) return null
+    return agent?.let { slashKeys[it] }?.get(item.command.removePrefix("/").lowercase())
+}
+
 internal fun slashCommandPresentation(context: Context, agent: AgentKind?, item: SlashCommandItem): SlashCommandPresentation {
-    // Keep user prompts, plugin commands and skills authoritative; never translate a third-party identifier.
-    val key = if (item.type == "command" || item.type == "app") {
-        if (item.pluginName == null) slashKeys[agent]?.get(item.command.removePrefix("/").lowercase()) else null
-    } else null
-    val localized = key?.let(slashTexts::get)
+    val localized = slashTextKey(agent, item)?.let(slashTexts::get)
     return if (localized == null) SlashCommandPresentation(null, item.description)
     else SlashCommandPresentation(context.getString(localized.label), context.getString(localized.description))
 }
