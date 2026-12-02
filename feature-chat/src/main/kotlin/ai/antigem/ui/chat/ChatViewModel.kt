@@ -157,9 +157,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
         }
         viewModelScope.launch {
-            activeAcp.collect { session ->
-                val conversation = session?.transcript?.conversation ?: return@collect
-                if (store.currentConversation.value?.id == conversation.id) {
+            activeAcp.map { it?.transcript?.conversation }.distinctUntilChanged().collect { conversation ->
+                if (conversation != null && store.currentConversation.value?.id == conversation.id) {
                     store.currentConversation.value = conversation
                 }
             }
@@ -276,6 +275,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         paseo: StateFlow<T>? = null,
         siwc: StateFlow<T>? = null,
         acpFallback: T,
+        paseoFallback: T = acpFallback,
         acpControls: ((AgentChatControls) -> T)? = null,
         acp: (ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T = { acpFallback },
     ): StateFlow<T> {
@@ -293,7 +293,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                         if (session != null && session.transcript.conversation.id == id) acp(session) else acpFallback
                     }
                 }
-                owner == AgentBackendRegistry.Owner.PASEO && paseo != null -> paseo
+                owner == AgentBackendRegistry.Owner.PASEO -> paseo ?: flowOf(paseoFallback)
                 else -> nativeFlows[index]
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, agy.value)
@@ -388,8 +388,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
-    val activeRunState = combine(store.currentConversation, activeRunStates) { conversation, snapshots ->
-        conversation?.id?.let(snapshots::get) ?: ai.antigem.domain.model.AgentRunSnapshot.IDLE
+    val activeRunState = combine(
+        store.currentConversation.map { it?.id }.distinctUntilChanged(), activeRunStates
+    ) { id, snapshots ->
+        id?.let(snapshots::get) ?: ai.antigem.domain.model.AgentRunSnapshot.IDLE
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ai.antigem.domain.model.AgentRunSnapshot.IDLE)
 
     val chatDisplayPolicy: StateFlow<ai.antigem.domain.model.ChatDisplayPolicy>
@@ -415,7 +417,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
     val availableModels = routed(agyBackend.availableModels, claudeBackend.availableModels, openCodeBackend.chatAvailableModels, codexBackend.availableModels, siwc = siwcProvider.models, acpFallback = emptyList(), acpControls = { it.models })
     val enabledModels = routed(agyBackend.enabledModels, claudeBackend.availableModels, openCodeBackend.chatAvailableModels, codexBackend.availableModels, siwc = siwcProvider.models, acpFallback = emptyList(), acpControls = { it.models })
-    val isRefreshingModels = routed(agyBackend.isRefreshingModels, claudeBackend.isRefreshingModels, openCodeBackend.chatIsRefreshingModels, codexBackend.isRefreshingModels, siwc = siwcProvider.loading, acpFallback = true, acp = { it.connecting })
+    val isRefreshingModels = routed(agyBackend.isRefreshingModels, claudeBackend.isRefreshingModels, openCodeBackend.chatIsRefreshingModels, codexBackend.isRefreshingModels, siwc = siwcProvider.loading, acpFallback = true, paseoFallback = false, acp = { it.connecting })
     val selectedModelId = routed(agyBackend.selectedModelId, claudeBackend.selectedModelId, openCodeBackend.selectedModelId, codexBackend.selectedModelId, siwc = siwcProvider.modelId, acpFallback = "", acpControls = { it.modelId })
     val preferredModelName = agyBackend.preferredModelName
     /**
@@ -481,7 +483,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val quotas = routed(agyBackend.quotas, claudeQuotas, noQuotas, codexQuotas, acpFallback = emptyList(), acp = { emptyList() })
     val quotaSummary = agyBackend.quotaSummary
-    val isLoadingConversation = routed(agyBackend.isLoadingConversation, claudeBackend.isLoadingConversation, openCodeBackend.isLoadingConversation, codexBackend.isLoadingConversation, siwc = siwcProvider.historyBusy, acpFallback = true, acp = { it.busy && it.transcript.messages.isEmpty() })
+    val isLoadingConversation = routed(agyBackend.isLoadingConversation, claudeBackend.isLoadingConversation, openCodeBackend.isLoadingConversation, codexBackend.isLoadingConversation, siwc = siwcProvider.historyBusy, acpFallback = true, paseoFallback = false, acp = { it.busy && it.transcript.messages.isEmpty() })
     val bridgeStatusMessage = agyBackend.bridgeStatusMessage
     val isServerOnline = agyBackend.isServerOnline
     val isReconnecting = agyBackend.isReconnecting
@@ -546,6 +548,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
     fun retryConnections() {
+        if (isPaseoActive) { paseoBackend.reconnect(); return }
         if (isSiwcActive) { reconnectChatControls(); return }
         if (isAcpActive) {
             store.currentConversation.value?.id?.let(acpBackend::open)
@@ -1259,13 +1262,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) {
+        if (isPaseoActive) { paseoBackend.refreshProviders(); return }
         if (isSiwcActive) { reconnectChatControls(); return }
         if (isAcpActive) { refreshChatControlQuota(); return }
         if (isCodexActive) {
+            val id = store.currentConversation.value?.id ?: return
             codexBackend.refreshModels()
             viewModelScope.launch {
-                val id = store.currentConversation.value?.id
-                if (id != null && codexBackend.nativeRuntimeId(id) != null) codexBackend.refreshFocusedNativeAccount(id)
+                if (store.currentConversation.value?.id != id) return@launch
+                if (codexBackend.nativeRuntimeId(id) != null) codexBackend.refreshFocusedNativeAccount(id)
                 else codexBackend.refreshRateLimits()
             }
         } else if (isOpenCodeActive) {
