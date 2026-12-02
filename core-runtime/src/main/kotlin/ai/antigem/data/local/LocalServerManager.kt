@@ -101,6 +101,9 @@ object LocalServerManager {
         val executor: String? = null,
         val cliPath: String? = null,
         val startupMetrics: AgyHubStartupMetrics? = null,
+        val startedAtMs: Long? = null,
+        val exitedAtMs: Long? = null,
+        val exitCode: Int? = null,
     )
 
     // Secret-bearing class deliberately has no generated toString.
@@ -395,7 +398,7 @@ object LocalServerManager {
 
     private fun publishAgyHubPreview(phase: AgyHubPreviewPhase, binding: RustAgyHubRuntime.Binding? = null,
                                      rpc: AgyHubRpcBinding? = null, error: String? = null,
-                                      instance: HubInstance = foregroundHub) {
+                                      instance: HubInstance = foregroundHub, observation: JSONObject? = null) {
         instance.rpc = rpc
         // Unknown auth (loggedIn == null) is not evidence of an account switch.
         val identity = when (rpc?.loggedIn) {
@@ -431,6 +434,12 @@ object LocalServerManager {
             executor = plan?.executor?.takeIf { it.isNotBlank() },
             cliPath = plan?.cliPath?.takeIf { it.isNotBlank() },
             startupMetrics = instance.startupMetrics,
+            startedAtMs = observation?.optLong("startedAtMs")?.takeIf { it > 0 }
+                ?: instance.status.startedAtMs.takeIf { instance.status.generation == activeBinding?.generation },
+            exitedAtMs = observation?.optLong("exitedAtMs")?.takeIf { it > 0 }
+                ?: instance.status.exitedAtMs.takeIf { instance.status.generation == activeBinding?.generation },
+            exitCode = observation?.takeUnless { it.isNull("exitCode") }?.optInt("exitCode")
+                ?: instance.status.exitCode.takeIf { instance.status.generation == activeBinding?.generation },
         )
         _agyHubStatuses.value = _agyHubStatuses.value + (instance.runtimeId to instance.status)
         if (foregroundHub === instance) _agyHubPreviewStatus.value = instance.status
@@ -1126,7 +1135,7 @@ object LocalServerManager {
                         if (instance.binding !== initial) return@launch
                         if (terminal != null) {
                             if (terminal == AgyHubPreviewPhase.FAILED) initial.plan.abandon()
-                            publishAgyHubPreview(terminal, initial, error = observedError, instance = instance)
+                            publishAgyHubPreview(terminal, initial, error = observedError, instance = instance, observation = status)
                         } else if (rpc != null) {
                             failedProbes = 0
                             if (!ready) {
@@ -1136,7 +1145,7 @@ object LocalServerManager {
                                 }
                                 ready = true
                             }
-                            publishAgyHubPreview(AgyHubPreviewPhase.READY, initial, rpc, instance = instance)
+                            publishAgyHubPreview(AgyHubPreviewPhase.READY, initial, rpc, instance = instance, observation = status)
                         } else {
                             failedProbes++
                             // Keep a verified binding through transient RPC failures only

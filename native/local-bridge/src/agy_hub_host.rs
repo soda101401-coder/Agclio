@@ -131,6 +131,7 @@ fn snapshot_with_prepare(status: HubStatus, image_prepare_ms: Option<u64>) -> Va
         "port": status.port, "phase": phase, "exitCode": exit_code,
         "ownerPid": status.owner_pid,
         "coreHandshakeMs": status.core_handshake_ms,
+        "startedAtMs": status.started_at_ms, "exitedAtMs": status.exited_at_ms,
         "imageCacheHit": status.image_cache_hit,
         "rpcReady": false
     });

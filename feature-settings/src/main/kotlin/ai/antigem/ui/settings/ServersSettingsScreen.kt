@@ -1513,6 +1513,13 @@ internal fun AgyHubOwnerControls() {
     state.lsVersion?.let {
         Text("原生语言服务：$it", style = AntiGemDesign.typography.rowSubtitle)
     }
+    state.exitCode?.let { code ->
+        Text("退出码：$code", style = AntiGemDesign.typography.rowSubtitle)
+    }
+    state.exitedAtMs?.let { time ->
+        Text("退出时间：${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time))}",
+            style = AntiGemDesign.typography.rowSubtitle)
+    }
     state.error?.takeIf { state.phase in setOf(LocalServerManager.AgyHubPreviewPhase.FAILED, LocalServerManager.AgyHubPreviewPhase.UNREACHABLE) }?.let {
         DsHintBanner(text = it, tone = DsStatusTone.WARNING)
     }

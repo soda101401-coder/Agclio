@@ -76,6 +76,12 @@ pub(crate) struct HubStatus {
     pub owner_pid: u32,
     pub core_handshake_ms: u64,
     pub image_cache_hit: bool,
+    pub started_at_ms: u64,
+    pub exited_at_ms: Option<u64>,
+}
+
+fn epoch_ms(time: SystemTime) -> u64 {
+    time.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
 
 struct Instance {
@@ -84,6 +90,7 @@ struct Instance {
     owner: Identity,
     home: PathBuf,
     launched: SystemTime,
+    exited_at_ms: Arc<AtomicU64>,
     core_handshake_ms: u64,
     image_cache_hit: bool,
     verified_discovery: Arc<Mutex<Option<Discovery>>>,
@@ -109,6 +116,8 @@ impl Instance {
             owner_pid: self.owner.pid,
             core_handshake_ms: self.core_handshake_ms,
             image_cache_hit: self.image_cache_hit,
+            started_at_ms: epoch_ms(self.launched),
+            exited_at_ms: match self.exited_at_ms.load(Ordering::Acquire) { 0 => None, value => Some(value) },
         }
     }
 }
@@ -262,6 +271,8 @@ impl HubManager {
         let failed_owner = Arc::new(Mutex::new(None));
         let failure_guard = failed_owner.clone();
         let core = self.core.clone();
+        let exited_at_ms = Arc::new(AtomicU64::new(0));
+        let exit_clock = exited_at_ms.clone();
         tokio::spawn(async move {
             // Hold the cross-host lease until the shared supervisor is reaped.
             let _lease = lease;
@@ -311,6 +322,7 @@ impl HubManager {
                 drop(image);
                 drop(_lease);
             }
+            exit_clock.store(epoch_ms(SystemTime::now()), Ordering::Release);
             done_tx.send_replace(Some(phase));
         });
         let instance = Instance {
@@ -319,6 +331,7 @@ impl HubManager {
             owner,
             home,
             launched,
+            exited_at_ms,
             core_handshake_ms,
             image_cache_hit,
             verified_discovery: Arc::new(Mutex::new(None)),
@@ -503,6 +516,8 @@ impl HubManager {
                 owner_pid,
                 core_handshake_ms,
                 image_cache_hit,
+                started_at_ms: status.started_at_ms,
+                exited_at_ms: status.exited_at_ms,
             });
         }
         Ok(status)
@@ -703,6 +718,7 @@ mod tests {
             owner: dead_owner,
             home: dir.path().to_path_buf(),
             launched: SystemTime::now(),
+            exited_at_ms: Arc::new(AtomicU64::new(0)),
             core_handshake_ms: 0,
             image_cache_hit: false,
             verified_discovery: Arc::new(Mutex::new(None)),
