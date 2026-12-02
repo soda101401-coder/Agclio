@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.data.preferences.ChatVisualStyle
@@ -123,7 +125,7 @@ internal fun ThemesSettingsScreen(
     cardBg: Color,
     cardBorder: BorderStroke
 ) {
-    val themeMode by authPrefs.themeMode.collectAsState(initial = authPrefs.getThemeModeSync())
+    val themeMode by authPrefs.themeMode.collectAsStateWithLifecycle(initialValue = authPrefs.getThemeModeSync())
 
     ThemesSubScreen(
         themeMode = themeMode,
@@ -146,7 +148,7 @@ internal fun AppearanceSettingsScreen(
     cardBorder: BorderStroke,
     onOpenThemes: () -> Unit
 ) {
-    val chatFontScale by authPrefs.chatFontScale.collectAsState(initial = 1.0f)
+    val chatFontScale by authPrefs.chatFontScale.collectAsStateWithLifecycle(initialValue = 1.0f)
 
     AppearanceSubScreen(
         chatFontScale = chatFontScale,
@@ -215,12 +217,12 @@ private fun AppearanceSubScreen(
 ) {
     val navCtx = LocalContext.current
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(navCtx) }
-    val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
-    val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsState()
-    val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
-    val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsState()
+    val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsStateWithLifecycle()
+    val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsStateWithLifecycle()
+    val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsStateWithLifecycle()
+    val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsStateWithLifecycle()
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ComposerGlowPrefs.init(navCtx) }
-    val glow by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
+    val glow by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsStateWithLifecycle()
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     fun toggle(id: String) { opened = if (opened == id) null else id }
     Column(
@@ -357,7 +359,7 @@ private fun AppearanceSubScreen(
                     ChatPaletteControls()
                 }
                 2 -> AppearanceInlineControl(stringResource(R.string.agclio_chat_style)) {
-                    val style by ChatDisplayPrefs.visualStyle.collectAsState()
+                    val style by ChatDisplayPrefs.visualStyle.collectAsStateWithLifecycle()
                     val options = listOf(
                         ChatVisualStyle.MINIMAL to stringResource(R.string.agclio_chat_style_minimal),
                         ChatVisualStyle.STANDARD to stringResource(R.string.agclio_chat_style_standard),
@@ -377,7 +379,7 @@ private fun AppearanceSubScreen(
 /** Chat content visibility is independent of theme styling. */
 @Composable
 internal fun ChatMessageDisplaySettings(cardBg: Color) {
-    val displayPolicy by ChatDisplayPrefs.policy.collectAsState()
+    val displayPolicy by ChatDisplayPrefs.policy.collectAsStateWithLifecycle()
     DsSettingsGroup(1, containerColor = cardBg) {
         AppearanceInlineControl(stringResource(R.string.agclio_ui_message_display)) {
             val displayModeOptions = listOf(
