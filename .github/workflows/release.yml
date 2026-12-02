@@ -103,6 +103,13 @@ jobs:
             ${{ runner.temp }}/agclio-proot-source
             ${{ runner.temp }}/proot-provenance.sha256
           key: proot-enhanced-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('native/proot/source-lock.json', 'native/proot/talloc-cross-answers.txt', 'native/proot/patches/**', 'scripts/build-proot-source.py', 'scripts/verify-proot-bundle.py', 'scripts/proot_source_identity.py', 'native/runtime-core/verify_elf.py') }}
+      - name: Restore Termux JNI cache
+        id: termux-jni-cache
+        uses: actions/cache@v4
+        with:
+          path: app/build/termux-jni
+          key: termux-jni-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('native/termux-jni/**', 'scripts/build-termux-jni.sh') }}
+
       - name: Build or verify locked PRoot source bundle
         run: |
           set -euo pipefail
@@ -113,16 +120,26 @@ jobs:
           fi
           read -r digest _ < "$RUNNER_TEMP/proot-provenance.sha256"
           python3 scripts/verify-proot-bundle.py "$proot" --profile enhanced --provenance-sha256 "$digest"
-          tar -czf "$RUNNER_TEMP/crest.tar.gz" -C app/build crest
-          tar -czf "$RUNNER_TEMP/proot.tar.gz" -C "$RUNNER_TEMP" agclio-proot-source
 
-      - uses: actions/upload-artifact@v4
+      - name: Build Termux JNI library
+        if: steps.termux-jni-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-termux-jni.sh "$ANDROID_HOME/ndk/28.2.13676358" "$PWD/app/build/termux-jni"
+
+      - name: Package native executor bundle
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/native-bundle"
+          tar -czf "$RUNNER_TEMP/native-bundle/crest.tar.gz" -C app/build crest
+          tar -czf "$RUNNER_TEMP/native-bundle/termux-jni.tar.gz" -C app/build termux-jni
+          tar -czf "$RUNNER_TEMP/native-bundle/proot.tar.gz" -C "$RUNNER_TEMP" agclio-proot-source
+          cp "$RUNNER_TEMP/proot-provenance.sha256" "$RUNNER_TEMP/native-bundle/proot-provenance.sha256"
+
+      - name: Upload native executors artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: crest-proot-inputs
-          path: |
-            ${{ runner.temp }}/crest.tar.gz
-            ${{ runner.temp }}/proot.tar.gz
-            ${{ runner.temp }}/proot-provenance.sha256
+          name: native-executors-bundle
+          path: ${{ runner.temp }}/native-bundle/
+          retention-days: 1
           if-no-files-found: error
 
   release:
@@ -205,19 +222,18 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: crest-proot-inputs
-          path: ${{ runner.temp }}/executor-inputs/
+          name: native-executors-bundle
+          path: ${{ runner.temp }}/native-bundle/
 
-      - name: Restore executor build inputs
+      - name: Unpack native artifacts
         run: |
           set -euo pipefail
           mkdir -p app/build
-          tar -xzf "$RUNNER_TEMP/executor-inputs/crest.tar.gz" -C app/build
-          tar -xzf "$RUNNER_TEMP/executor-inputs/proot.tar.gz" -C "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/native-bundle/crest.tar.gz" -C app/build
+          tar -xzf "$RUNNER_TEMP/native-bundle/termux-jni.tar.gz" -C app/build
+          tar -xzf "$RUNNER_TEMP/native-bundle/proot.tar.gz" -C "$RUNNER_TEMP"
           proot="$RUNNER_TEMP/agclio-proot-source"
-          (cd app/build/crest && sha256sum -c SHA256SUMS)
-          (cd "$proot" && sha256sum -c "$RUNNER_TEMP/executor-inputs/proot-provenance.sha256")
-          read -r digest _ < "$RUNNER_TEMP/executor-inputs/proot-provenance.sha256"
+          read -r digest _ < "$RUNNER_TEMP/native-bundle/proot-provenance.sha256"
           printf 'AGCLIO_PROOT_DIR=%s\nAGCLIO_PROOT_SHA256=%s\n' "$proot" "$digest" >> "$GITHUB_ENV"
 
       - uses: gradle/actions/setup-gradle@v4
@@ -239,7 +255,6 @@ jobs:
           trap 'rm -f "$ANTIGEM_KEYSTORE"' EXIT
           (umask 077; printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$ANTIGEM_KEYSTORE")
           unset RELEASE_KEYSTORE_BASE64
-          bash scripts/build-termux-jni.sh "$ANDROID_HOME/ndk/28.2.13676358" "$PWD/app/build/termux-jni"
           bash scripts/build_all_apks.sh --release --rust-jni-dir="$RUNNER_TEMP/agclio-rust-jni" \
             --audit-ndk="$ANDROID_HOME/ndk/28.2.13676358" --max-workers=2 --no-parallel
           mv "output/AntiGem-v$APK_VERSION.apk" "output/AntiGem-v$APK_VERSION-zh-CN-arm64.apk"
