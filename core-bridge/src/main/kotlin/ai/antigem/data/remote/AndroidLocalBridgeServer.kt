@@ -39,17 +39,19 @@ class AndroidLocalBridgeServer private constructor() {
     }
 
     private var serverSocket: ServerSocket? = null
-    private var isRunning = false
+    private var serverJob: Job? = null
     private val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val clientThreadPool = Executors.newCachedThreadPool()
     private var appContext: Context? = null
     @Volatile
     private var cachedDeviceId: String = ""
+    @Volatile
     var boundPort: Int = DEFAULT_PORT
         private set
 
+    @Synchronized
     fun start(context: Context, port: Int = DEFAULT_PORT) {
-        if (isRunning) return
+        if (serverJob?.isActive == true) return
         appContext = context.applicationContext
         cachedDeviceId = try {
             android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: ""
@@ -57,46 +59,60 @@ class AndroidLocalBridgeServer private constructor() {
         LocalTerminalBridge.instance.init(context)
         CustomSlashCommands.init(context)
 
-        serverScope.launch {
+        val job = serverScope.launch(start = CoroutineStart.LAZY) {
+            val owner = coroutineContext[Job]
+            var listener: ServerSocket? = null
             try {
-                // Bind to localhost only for security
-                val bindAddr = InetAddress.getByName("127.0.0.1")
-                var currentPort = port
-                var socket: ServerSocket? = null
-                for (attempt in 0..5) {
-                    try {
-                        socket = ServerSocket(currentPort, 50, bindAddr)
-                        boundPort = currentPort
-                        break
-                    } catch (e: Exception) {
-                        currentPort++
+                val socket = synchronized(this@AndroidLocalBridgeServer) {
+                    if (serverJob !== owner) return@launch
+                    val bindAddr = InetAddress.getByName("127.0.0.1")
+                    var currentPort = port
+                    var candidate: ServerSocket? = null
+                    for (attempt in 0..5) {
+                        try {
+                            candidate = ServerSocket(currentPort, 50, bindAddr)
+                            break
+                        } catch (_: Exception) {
+                            currentPort++
+                        }
+                    }
+                    (candidate ?: ServerSocket(0, 50, bindAddr)).also {
+                        listener = it
+                        serverSocket = it
+                        boundPort = it.localPort
                     }
                 }
-                serverSocket = socket ?: ServerSocket(0, 50, bindAddr).also { boundPort = it.localPort }
-                isRunning = true
                 Log.i(TAG, "Bridge MCP / REST Server running on http://127.0.0.1:$boundPort")
-                // a server (Remote mode) reaches this MCP server through an SSH reverse tunnel: point it at the bound port
+                // A remote server reaches this MCP server through an SSH reverse tunnel.
                 RemoteServerManager.resyncTunnels()
 
-                while (isRunning && !serverSocket!!.isClosed) {
-                    val client = serverSocket!!.accept()
+                while (isActive && !socket.isClosed) {
+                    val client = socket.accept()
                     clientThreadPool.execute {
                         handleClient(client)
                     }
                 }
             } catch (e: Exception) {
-                if (isRunning) {
-                    Log.e(TAG, "Server accept error", e)
+                if (isActive) Log.e(TAG, "Server accept error", e)
+            } finally {
+                runCatching { listener?.close() }
+                synchronized(this@AndroidLocalBridgeServer) {
+                    if (serverJob === owner) {
+                        serverSocket = null
+                        serverJob = null
+                    }
                 }
             }
         }
+        serverJob = job
+        job.start()
     }
 
+    @Synchronized
     fun stop() {
-        isRunning = false
-        try {
-            serverSocket?.close()
-        } catch (_: Exception) {}
+        serverJob?.cancel()
+        serverJob = null
+        runCatching { serverSocket?.close() }
         serverSocket = null
         Log.i(TAG, "Bridge Server stopped")
     }
