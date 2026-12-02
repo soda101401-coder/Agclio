@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 import ai.antigem.ui.designsystem.SettingsRowItem
 import ai.antigem.ui.designsystem.SettingsRowList
 import ai.antigem.ui.designsystem.SettingsRowGroup
@@ -71,7 +73,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,13 +100,13 @@ internal fun ChatSettingsScreen(
 ) {
     val context = LocalContext.current
     remember { ModelGroupPrefs.init(context) }
-    val showModelQuota by authPrefs.showModelQuota.collectAsState(initial = true)
-    val showContextUsage by authPrefs.showContextUsage.collectAsState(initial = true)
-    val pillWindow by ModelGroupPrefs.pillWindow(QuotaAgent.AGY).collectAsState()
-    val completedToolFoldMinimum by authPrefs.completedToolFoldMinimum.collectAsState(initial = 0)
-    val groupChatsByWorkspace by authPrefs.groupChatsByWorkspace.collectAsState(initial = false)
+    val showModelQuota by authPrefs.showModelQuota.collectAsStateWithLifecycle(initialValue = true)
+    val showContextUsage by authPrefs.showContextUsage.collectAsStateWithLifecycle(initialValue = true)
+    val pillWindow by ModelGroupPrefs.pillWindow(QuotaAgent.AGY).collectAsStateWithLifecycle()
+    val completedToolFoldMinimum by authPrefs.completedToolFoldMinimum.collectAsStateWithLifecycle(initialValue = 0)
+    val groupChatsByWorkspace by authPrefs.groupChatsByWorkspace.collectAsStateWithLifecycle(initialValue = false)
     remember { ai.antigem.data.render.RenderBundle.init(context) }
-    val stemInstalled by ai.antigem.data.render.RenderBundle.installed.collectAsState()
+    val stemInstalled by ai.antigem.data.render.RenderBundle.installed.collectAsStateWithLifecycle()
 
     Column(
         Modifier
@@ -186,7 +187,7 @@ internal fun ChatSettingsScreen(
 @Composable
 internal fun NotificationsSettingsScreen(cardBg: Color) {
     val context = LocalContext.current
-    val vibrateOnDone by ChatCompletionMonitor.vibrate.collectAsState()
+    val vibrateOnDone by ChatCompletionMonitor.vibrate.collectAsStateWithLifecycle()
     var notificationsEnabled by remember {
         mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
     }
@@ -329,7 +330,7 @@ internal fun DataAndSecurityMenuScreen(
     cardBg: Color,
     onNavigate: (SettingsSection) -> Unit
 ) {
-    val checkpointSettings by ai.antigem.data.checkpoint.ProjectCheckpoints.settings.collectAsState()
+    val checkpointSettings by ai.antigem.data.checkpoint.ProjectCheckpoints.settings.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { ai.antigem.data.checkpoint.ProjectCheckpoints.refreshSettings() }
     val c = AppColors
 
