@@ -121,7 +121,14 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 catch (failure: Exception) { error = failure.message }
                 query(LinuxSystemManagement.Query.INSTALLED)
             }
-            SystemSection.STORAGE -> perform { storage = LinuxSystemStorage.scan(context, distro) }
+            SystemSection.STORAGE -> {
+                perform { storage = LinuxSystemStorage.scan(context, distro) }
+                if (LinuxSystemManagement.family(distro) == LinuxSystemManagement.PackageFamily.APT) {
+                    try { withContext(Dispatchers.IO) { RuntimeHostClient.connect(context) } }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: Exception) { error = failure.message }
+                }
+            }
             SystemSection.PROCESSES -> {
                 try { withContext(Dispatchers.IO) { RuntimeHostClient.connect(context) } }
                 catch (cancelled: CancellationException) { throw cancelled }

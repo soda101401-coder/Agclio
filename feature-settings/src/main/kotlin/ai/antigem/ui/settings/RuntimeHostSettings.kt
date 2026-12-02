@@ -43,6 +43,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     var requested by remember { mutableStateOf<String?>(null) }
     var stoppingAll by remember { mutableStateOf<String?>(null) }
     var stoppingSession by remember { mutableStateOf<RuntimeHostSession?>(null) }
+    var detailId by remember { mutableStateOf<String?>(null) }
     var localExecutions by remember { mutableStateOf<List<RuntimeExecutionStatus>>(emptyList()) }
     val app = context.applicationContext
     val rustHostStatus by LocalServerManager.rustHostStatus.collectAsState()
@@ -166,14 +167,9 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 DsSettingsRow(title = session.environment + " · " + session.executor,
                     subtitle = listOfNotNull(kind, label, session.packageAction, session.packageName?.takeIf { it.isNotBlank() },
                         session.exitCode?.let { "exit=$it" }).joinToString(" · "),
-                    icon = if (session.phase.active) DsRoundedIcons.Stop else DsRoundedIcons.Terminal,
-                    enabled = connected && !busy && session.phase.active && session.packageAction == null &&
-                        session.phase != RuntimeHostPhase.STOPPING && session.generation == status.generation,
-                    showChevron = false, onClick = { stoppingSession = session })
+                    icon = DsRoundedIcons.Terminal,
+                    showChevron = true, onClick = { detailId = session.requestId })
             }
-            session.executionId?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
-            session.detail?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
-            if (session.outputTail.isNotEmpty()) Text(session.outputTail, style = AntiGemDesign.typography.rowSubtitle)
         }
     }
     DsSectionHeader(stringResource(R.string.runtime_local_executions_title))
@@ -284,6 +280,26 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 DsTextField(value = command, onValueChange = { command = it },
                     label = stringResource(R.string.runtime_host_command), singleLine = false, minLines = 2, maxLines = 6)
             })
+    }
+    detailId?.let { id ->
+        val session = status?.sessions?.firstOrNull { it.requestId == id }
+        SettingsSubPage(title = session?.environment ?: id, onBack = { detailId = null }) {
+            if (session != null) {
+                DsSettingsGroup(1, containerColor = cardBg) {
+                    DsSettingsRow(title = session.executor, subtitle = session.phase.name, icon = DsRoundedIcons.Terminal)
+                }
+                session.executionId?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+                session.detail?.let { Hint(it) }
+                if (session.outputTail.isNotEmpty()) LogBox(session.outputTail.lines())
+                if (connected && !busy && session.phase.active && session.packageAction == null &&
+                    session.phase != RuntimeHostPhase.STOPPING && session.generation == status?.generation) {
+                    DsSettingsGroup(1, containerColor = cardBg) {
+                        DsSettingsRow(title = stringResource(R.string.runtime_host_stop_one),
+                            icon = DsRoundedIcons.Stop, destructive = true, onClick = { detailId = null; stoppingSession = session })
+                    }
+                }
+            } else Hint(stringResource(R.string.runtime_host_unknown))
+        }
     }
     stoppingSession?.let { session ->
         DsConfirmDialog(title = stringResource(R.string.runtime_host_stop_one),

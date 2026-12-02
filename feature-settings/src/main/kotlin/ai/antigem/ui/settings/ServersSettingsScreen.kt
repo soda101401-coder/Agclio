@@ -567,19 +567,11 @@ internal fun ServersSubScreen(
         else -> "server"
     }
     val rustHostStatus by LocalServerManager.rustHostStatus.collectAsState()
-    val nativeHub by LocalServerManager.agyHubPreviewStatus.collectAsState()
-    val liveBridge = runtime == activeRuntime && (if (remote)
-        bridgeText.trim().trimEnd('/') == currentBridgeUrl.trim().trimEnd('/') && isBridgeOnline
-        else rustHostStatus is LocalServerStatus.Running && LocalServerManager.rustHostConnection().generation != null)
-    val currentRuntimeFlow = remember(context) { RuntimeEnvironments.observeCurrent(context) }
-    val currentLocalRuntime by currentRuntimeFlow.collectAsState(
-        initial = remember(context) { RuntimeEnvironments.current(context) }
-    )
-    val liveHub = runtime == activeRuntime && (if (remote)
+    val liveBridge = if (remote)
+        runtime == activeRuntime && bridgeText.trim().trimEnd('/') == currentBridgeUrl.trim().trimEnd('/') && isBridgeOnline
+        else rustHostStatus is LocalServerStatus.Running && LocalServerManager.rustHostConnection().generation != null
+    val liveHub = remote && runtime == activeRuntime &&
         hubText.trim().trimEnd('/') == currentHubUrl.trim().trimEnd('/') && isServerOnline
-        else nativeHub.phase == LocalServerManager.AgyHubPreviewPhase.READY &&
-            LocalServerManager.currentAgyHubRpcBinding() != null &&
-            nativeHub.runtimeId == currentLocalRuntime.id)
     var previousInstallerState by remember { mutableStateOf(installerState) }
     LaunchedEffect(installerState) {
         if (previousInstallerState !is ai.antigem.data.local.LocalInstallerState.Success && installerState is ai.antigem.data.local.LocalInstallerState.Success && !remote && !phoneChroot) {
@@ -825,16 +817,16 @@ internal fun ServersSubScreen(
             SettingsSubPage(title = stringResource(R.string.linux_settings_host_tasks), onBack = { runtimePage = null }) {
                 RuntimeHostSettings(cardBg)
             }
+        } else if (page == RuntimePage.CONNECTION && !remote) {
+            SettingsSubPage(title = stringResource(R.string.rust_host_title), onBack = { runtimePage = null }) {
+                RustHostControls()
+            }
         } else SettingsEditor(title = page.title, onBack = { runtimePage = null }, onSave = { runtimePage = null }) {
             when (page) {
                 RuntimePage.LINUX, RuntimePage.HOST_TASKS -> Unit // Separate pages handled above.
                 RuntimePage.CONNECTION -> {
             if (!remote) {
-                RustHostControls()
-                RuntimeFormCard {
-                    Text("AGY Hub", style = AntiGemDesign.typography.rowTitle)
-                    AgyHubOwnerControls()
-                }
+                Unit // Local Rust host has its own read-only configuration page above.
             } else {
             if (tunnel) Hint("SSH 隧道使用 127.0.0.1 与服务端监听端口。")
             RuntimeFormCard {
@@ -1475,7 +1467,7 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
 }
 
 @Composable
-private fun AgyHubOwnerControls() {
+internal fun AgyHubOwnerControls() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by LocalServerManager.agyHubPreviewStatus.collectAsState()

@@ -207,6 +207,15 @@ internal fun AgyCliSettingsRoute(
                 onCancelSignIn = { agyBackend.cancelAgyLogin() }
             )
             ai.antigem.ui.agents.AgyAccountsCard(agyStatus, agyAuth)
+            if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                SettingsGroupCard {
+                    Column(Modifier.padding(SettingsDesign.PageGutter),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ai.antigem.ui.designsystem.DsSectionHeader("AGY Hub")
+                        AgyHubOwnerControls()
+                    }
+                }
+            }
         }
     }
 }
