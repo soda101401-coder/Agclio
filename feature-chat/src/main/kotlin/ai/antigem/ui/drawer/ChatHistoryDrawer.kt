@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -149,6 +150,26 @@ internal fun historyWorkspaceDescription(key: String, conv: Conversation): Strin
     val path = conv.workspaceUri.removePrefix("file://").trimEnd('/')
     return if (key.startsWith("path:")) key.removePrefix("path:")
         else listOf(path.takeIf { it.isNotBlank() }, key).filterNotNull().joinToString(" · ")
+}
+
+/** Pinned chats remain a separate section; workspaces and their root chats are newest first. */
+internal fun historyOrderedGroups(
+    chats: List<Conversation>, pinnedIds: Set<String>
+): Map<String, List<Conversation>> = chats
+    .sortedWith(compareByDescending<Conversation> { it.updatedAt }.thenBy { it.id })
+    .groupBy { historyWorkspaceKey(it, pinnedIds) }
+    .entries.sortedWith(compareByDescending<Map.Entry<String, List<Conversation>>> { it.key == PINNED_GROUP }
+        .thenByDescending { it.value.first().updatedAt }.thenBy { it.key })
+    .associate { it.key to it.value }
+
+internal fun historyDefaultGroup(keys: Collection<String>): String? =
+    keys.firstOrNull { it != PINNED_GROUP } ?: keys.firstOrNull()
+
+internal fun <T> historyStableOrder(previous: List<T>, current: List<T>): List<T> {
+    val available = current.toSet()
+    val existing = previous.filter { it in available }
+    val seen = existing.toSet()
+    return existing + current.filterNot { it in seen }
 }
 
 internal fun historyAncestorIds(conversations: List<Conversation>, selectedId: String?): List<String> {
@@ -325,9 +346,34 @@ fun ChatHistoryDrawer(
     }
     val selectedRootId = selectedAncestors.lastOrNull() ?: currentConversationId
 
-    // Keep the identity separate from the label: different folders may share a basename.
-    val grouped = remember(topLevelChats, pinnedIds) {
-        topLevelChats.groupBy { historyWorkspaceKey(it, pinnedIds) }
+    // Re-rank on drawer entry or filter change; keep positions stable while browsing.
+    val rankedGroups = remember(topLevelChats, pinnedIds) {
+        historyOrderedGroups(topLevelChats, pinnedIds)
+    }
+    var groupOrder by remember(isOpen, agentFilter, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
+        mutableStateOf(emptyList<String>())
+    }
+    var chatOrder by remember(isOpen, agentFilter, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
+        mutableStateOf(emptyMap<String, List<String>>())
+    }
+    val groupKeys = rankedGroups.keys
+    val chatKeys = rankedGroups.mapValues { (_, chats) -> chats.map { it.id }.toSet() }
+    LaunchedEffect(isOpen, groupByWorkspace, agentFilter, showArchived, teamsOnly, searchQuery, groupKeys, chatKeys) {
+        if (isOpen && groupByWorkspace) {
+            groupOrder = historyStableOrder(groupOrder, groupKeys.toList())
+                .sortedByDescending { it == PINNED_GROUP }
+            chatOrder = rankedGroups.mapValues { (key, chats) ->
+                historyStableOrder(chatOrder[key].orEmpty(), chats.map { it.id })
+            }
+        }
+    }
+    val grouped = remember(rankedGroups, groupOrder, chatOrder) {
+        historyStableOrder(groupOrder, groupKeys.toList()).sortedByDescending { it == PINNED_GROUP }
+            .associateWith { key ->
+                val chats = rankedGroups.getValue(key)
+                val byId = chats.associateBy { it.id }
+                historyStableOrder(chatOrder[key].orEmpty(), chats.map { it.id }).mapNotNull(byId::get)
+            }
     }
     val groupLabels = remember(grouped) {
         grouped.mapValues { (key, chats) -> historyWorkspaceLabel(key, chats.first()) }
@@ -335,14 +381,30 @@ fun ChatHistoryDrawer(
     val duplicateLabels = remember(groupLabels) {
         groupLabels.values.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
     }
-    var collapsedGroups by remember { mutableStateOf(setOf<String>()) }
-    var expandedGroups by remember { mutableStateOf(setOf<String>()) }
-    val selectedGroup = grouped.entries.firstOrNull { (_, chats) ->
-        chats.any { it.id == selectedRootId }
-    }?.key
-    LaunchedEffect(currentConversationId, selectedAncestors, selectedGroup) {
+    var manualOpenGroups by remember(isOpen, agentFilter, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
+        mutableStateOf<Set<String>?>(null)
+    }
+    var expandedGroups by remember(isOpen, agentFilter, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
+        mutableStateOf(setOf<String>())
+    }
+    val openGroups = manualOpenGroups ?: setOfNotNull(historyDefaultGroup(grouped.keys))
+    LaunchedEffect(currentConversationId, selectedAncestors) {
         expandedParentIds = expandedParentIds + selectedAncestors
-        selectedGroup?.let { collapsedGroups = collapsedGroups - it }
+    }
+    var workspaceDetails by remember(isOpen) { mutableStateOf<Pair<String, String>?>(null) }
+    val workspaceClipboard = LocalClipboardManager.current
+    workspaceDetails?.let { (name, description) ->
+        DsConfirmDialog(
+            title = name,
+            message = description,
+            confirmLabel = stringResource(android.R.string.copy),
+            dismissLabel = stringResource(android.R.string.cancel),
+            onConfirm = {
+                workspaceClipboard.setText(AnnotatedString(description))
+                workspaceDetails = null
+            },
+            onDismiss = { workspaceDetails = null }
+        )
     }
     val searching = searchQuery.isNotBlank()
     val visibleExpandedParents = if (searching) expandedParentIds + subagentsByParent.keys else expandedParentIds
@@ -585,10 +647,10 @@ fun ChatHistoryDrawer(
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (!teamsOnly && !searching &&
-                                (expandedParentIds.isNotEmpty() || (groupByWorkspace && grouped.keys.any { it !in collapsedGroups }))) {
+                                (expandedParentIds.isNotEmpty() || (groupByWorkspace && grouped.keys.any { it in openGroups }))) {
                                 DsIconButton(DsRoundedIcons.Up, stringResource(R.string.chat_history_drawer_collapse_all), onClick = {
                                     expandedParentIds = emptySet()
-                                    collapsedGroups = grouped.keys.toSet()
+                                    manualOpenGroups = emptySet()
                                     expandedGroups = emptySet()
                                 })
                             }
@@ -635,8 +697,8 @@ fun ChatHistoryDrawer(
                                 agentFilter = agent
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                            containerColor = card,
+                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.Soft,
+                            containerColor = Color.Transparent,
                             equalWidth = true,
                             size = DsSlidingSelectorSize.Compact,
                             itemContentPadding = PaddingValues(horizontal = 2.dp, vertical = DsSlidingSelectorSize.Compact.verticalPadding)
@@ -828,12 +890,14 @@ fun ChatHistoryDrawer(
                         }
                     } else {
                         grouped.forEach { (groupName, chats) ->
-                            val isOpenGroup = searching || groupName !in collapsedGroups
+                            val isOpenGroup = searching || groupName in openGroups
                             val showAll = searching || groupName in expandedGroups
                             val displayChats = historyPreviewChats(chats, selectedRootId, showAll)
                             val label = groupLabels.getValue(groupName)
+                            val description = historyWorkspaceDescription(groupName, chats.first())
                             val disambiguation = if (label in duplicateLabels) {
-                                historyWorkspaceDescription(groupName, chats.first())
+                                if (description.length > 28) description.take(13) + "…" + description.takeLast(13)
+                                else description
                             } else null
 
                             item(key = "hdr_$groupName") {
@@ -846,10 +910,16 @@ fun ChatHistoryDrawer(
                                     modifier = Modifier.fillMaxWidth()
                                         .padding(top = 5.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .clickable(enabled = !searching) {
-                                            collapsedGroups = if (isOpenGroup) collapsedGroups + groupName
-                                                else collapsedGroups - groupName
-                                        }
+                                        .combinedClickable(
+                                            enabled = !searching,
+                                            onClick = {
+                                                manualOpenGroups = if (isOpenGroup) openGroups - groupName
+                                                    else openGroups + groupName
+                                            },
+                                            onLongClick = if (groupName != PINNED_GROUP && groupName != NO_WORKSPACE_GROUP) {
+                                                { workspaceDetails = name to description }
+                                            } else null
+                                        )
                                         .heightIn(min = 44.dp)
                                         .padding(horizontal = 6.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -870,14 +940,16 @@ fun ChatHistoryDrawer(
                                         tint = colors.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
                                     )
-                                    Column(Modifier.weight(1f)) {
+                                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(name, style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant,
+                                            fontWeight = FontWeight.Medium, color = colors.onSurface,
+                                            modifier = Modifier.weight(1f, fill = false),
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         if (disambiguation != null) Text(
                                             disambiguation, style = MaterialTheme.typography.labelSmall,
                                             color = colors.onSurfaceVariant, maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
                                         )
                                     }
                                     Text(chats.size.toString(), style = MaterialTheme.typography.labelSmall,
@@ -907,7 +979,6 @@ fun ChatHistoryDrawer(
                                     isActivelyRunning = isActivelyRunning,
                                     isScheduledOrBackground = isScheduledOrBackground,
                                     depth = item.depth,
-                                    workspaceGrouped = true,
                                     displayName = if (item.depth > 0) conv.subagentRole?.takeIf { it.isNotBlank() }
                                         ?: conv.title else conv.title,
                                     subagents = item.subagents,
@@ -1014,9 +1085,9 @@ fun ChatHistoryDrawer(
                     }
                 }
                 HistoryCircleButton(DsRoundedIcons.Settings, stringResource(R.string.chat_history_drawer_settings),
-                    card, colors.onSurface, onOpenSettings)
+                    Color.Transparent, colors.onSurface, onOpenSettings)
                 HistoryCircleButton(DsRoundedIcons.Edit, stringResource(R.string.main_ui_new_chat_title),
-                    card, colors.onSurface, onNewChat)
+                    dsHighContrastFill(), dsOnHighContrastFill(), onNewChat)
             }
             advancedQuery?.let { query ->
                 SearchChatsDialog(
@@ -1191,7 +1262,6 @@ private fun ChatHistoryItemRow(
     isActivelyRunning: Boolean,
     isScheduledOrBackground: Boolean,
     depth: Int = 0,
-    workspaceGrouped: Boolean = false,
     displayName: String = conv.title,
     showAgentLogo: Boolean = true,
     subagents: List<Conversation> = emptyList(),
@@ -1211,7 +1281,7 @@ private fun ChatHistoryItemRow(
     var menuExpanded by remember(conv.id) { mutableStateOf(false) }
     var pendingMenuAction by remember(conv.id) { mutableStateOf<(() -> Unit)?>(null) }
     val isSubagent = depth > 0
-    val guideLevels = (depth + if (workspaceGrouped) 1 else 0).coerceAtMost(4)
+    val guideLevels = depth.coerceAtMost(4)
     val startPadding = (guideLevels * 12).dp
     val guideColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.18f)
     val statusDotColor = when {
@@ -1235,15 +1305,18 @@ private fun ChatHistoryItemRow(
                 if (isSelected || menuExpanded) dsSoftSelectedFill()
                 else Color.Transparent
             )
-            .clickable {
-                Log.d("CHAT_OPEN_DEBUG", "📂 [Drawer Row] User clicked: id=${conv.id}, title='${conv.title}'")
-                onSelectConversation(conv.id)
-            }
+            .combinedClickable(
+                onClick = { onSelectConversation(conv.id) },
+                onLongClickLabel = if (conv.readOnly) null else stringResource(R.string.chat_history_drawer_options),
+                onLongClick = if (conv.readOnly) null else {
+                    { if (pendingMenuAction == null) menuExpanded = true }
+                }
+            )
             .heightIn(min = 44.dp)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Chevron and title have independent actions. Leaf rows reserve the same leading slot.
+        // Chevron and title have independent actions; leaf rows need no chevron slot.
         if (subagents.isNotEmpty() && onToggleSubagents != null) {
             Box(
                 Modifier.size(width = 30.dp, height = 44.dp)
@@ -1258,8 +1331,6 @@ private fun ChatHistoryItemRow(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp)
                 )
             }
-        } else {
-            Spacer(Modifier.width(30.dp))
         }
 
         if (isSubagent) {
@@ -1410,14 +1481,8 @@ private fun ChatHistoryItemRow(
 
         // a read-only chat (a Claude Code subagent) has nothing to do but open it
         if (!conv.readOnly) Box {
-            DsIconButton(
-                icon = DsRoundedIcons.More,
-                label = stringResource(R.string.chat_history_drawer_options),
-                onClick = { if (pendingMenuAction == null) menuExpanded = true },
-                modifier = Modifier.size(32.dp),
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                iconSize = DsRoundedIcons.popoverSize
-            )
+            // Keep a trailing anchor for the shared popup without reserving a menu button.
+            Spacer(Modifier.width(1.dp).height(44.dp))
 
             DsAnchoredPopup(
                 expanded = menuExpanded,
