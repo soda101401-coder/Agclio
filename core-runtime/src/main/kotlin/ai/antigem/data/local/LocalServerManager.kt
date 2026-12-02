@@ -654,42 +654,6 @@ object LocalServerManager {
     // Track whether auto-start has already run during the lifetime of this app process
     private var hasInitialAutoStarted = false
 
-    /**
-     * Standalone Termux admission. Do not infer legacy retirement from an HTTP
-     * timeout, a 404 or merely a missing executable. Confirm the old port and
-     * process identities. Native Hub startup/failure is not a legacy owner.
-     * This is a snapshot; the native HOME owner lock remains the write authority.
-     * Do not acquire operationLock here: callers hold the native service lock.
-     */
-    internal fun standaloneTermuxWithoutLegacy(context: Context, port: Int): Boolean {
-        if (port !in 1..65535 || AuthPreferences.isRemoteEndpoint() ||
-            RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux ||
-            !TermuxBridgeAssets.definitelyAbsent(context)) return false
-        val identity = RuntimeEnvironments.current(context).identity
-        fun ready(): Boolean =
-            !AuthPreferences.isRemoteEndpoint() &&
-                RuntimeEnvironments.current(context).identity == identity &&
-                TermuxBridgeAssets.definitelyAbsent(context)
-        return runCatching {
-            ready() && compatibilityPortFree(port) && LegacyBridgeRetirement.processesAbsent(context) && ready()
-        }.getOrDefault(false)
-    }
-
-    /** Runtime-scoped admission for native services after the Linux compatibility
-     * owner has stopped. Share the same process check as startup; do not take
-     * operationLock while a native service holds its own lock. */
-    internal fun standaloneLinuxWithoutLegacy(context: Context, port: Int): Boolean {
-        val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux ?: return false
-        fun ready(): Boolean =
-            !AuthPreferences.isRemoteEndpoint() &&
-                RuntimeEnvironments.current(context).identity == runtime.identity &&
-                context.assets.list("bin")?.let { "agy_ide_bridge_linux.xz" !in it } == true
-        return runCatching {
-            port in 1..65535 && ready() && compatibilityPortFree(port) &&
-                LegacyBridgeRetirement.processesAbsent(context) && ready()
-        }.getOrDefault(false)
-    }
-
     private fun compatibilityPortFree(port: Int): Boolean {
         // Bind, rather than infer absence from a failed HTTP request.
         return try {
