@@ -38,7 +38,7 @@ private fun AgentExecutionPreview() {
                         Text("检查公共组件，找出重复实现并统一处理。",
                             modifier = Modifier.padding(AntiGemDesign.spacing.md))
                     }
-                    AgentThinkingDisclosure(if (stage == 0) "正在思考" else "已思考 12 秒", thinking, { thinking = !thinking }) {
+                    AgentThinkingDisclosure(if (stage == 0) "正在思考" else "已思考 12 秒", thinking, { thinking = !thinking }, isStreaming = stage == 0) {
                         Text("先核对设计系统和业务调用关系。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (stage != 0) {

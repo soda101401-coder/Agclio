@@ -2,6 +2,11 @@ package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
 import ai.antigem.theme.LocalReducedMotion
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -9,48 +14,53 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.cos
 
-private val GLYPHS = listOf("·", "✢", "*", "✶", "✻", "✽").let { it + it.reversed() }
-
-/** Shared fixed-size star animation; only the drawing layer reads animation ticks. */
+/** A-style slender four-point star: 180-degree rotation and alternating arm lengths.
+ * Fixed 16dp drawing area; animation state is read only in the drawing phase.
+ */
 @Composable
-internal fun AgentWorkingGlyph(modifier: Modifier = Modifier) {
-    val reducedMotion = LocalReducedMotion.current
+internal fun AgentWorkingGlyph(modifier: Modifier = Modifier, active: Boolean = true) {
     val color = agentThinkingForeground()
-    val measurer = rememberTextMeasurer(cacheSize = 16)
-    val style = remember(color) { TextStyle(color = color, fontSize = 14.sp, fontFamily = FontFamily.Monospace) }
-    val layouts = remember(measurer, style) { GLYPHS.map { measurer.measure(it, style) } }
-    val density = LocalDensity.current
-    val glyphSize = with(density) { layouts.maxOf { maxOf(it.size.width, it.size.height) }.toDp() }.coerceAtLeast(16.dp)
-    val step = remember { mutableIntStateOf(0) }
-    LaunchedEffect(reducedMotion) {
-        if (!reducedMotion) {
-            while (true) {
-                delay(120L)
-                step.intValue = (step.intValue + 1) % GLYPHS.size
-            }
+    val animate = active && !LocalReducedMotion.current
+    val progress = if (animate) {
+        rememberInfiniteTransition(label = "agent_star").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1750, easing = LinearEasing)),
+            label = "agent_star_phase"
+        )
+    } else null
+    val path = remember { Path() }
+    Canvas(modifier.size(16.dp)) {
+        val phase = progress?.value ?: 0f
+        val stretch = ((1.0 - cos(phase * 2.0 * PI)) * 0.5).toFloat()
+        val unit = size.minDimension / 24f
+        val x = center.x
+        val y = center.y
+        val horizontal = 11f * unit
+        val vertical = (11f - 3f * stretch) * unit
+        val waist = (0.8f + 0.7f * stretch) * unit
+        path.reset()
+        path.moveTo(x, y - vertical)
+        path.quadraticBezierTo(x + waist, y - waist, x + horizontal, y)
+        path.quadraticBezierTo(x + waist, y + waist, x, y + vertical)
+        path.quadraticBezierTo(x - waist, y + waist, x - horizontal, y)
+        path.quadraticBezierTo(x - waist, y - waist, x, y - vertical)
+        path.close()
+        rotate(phase * 180f, pivot = center) {
+            drawPath(path, color)
         }
-    }
-    Canvas(modifier.size(glyphSize).graphicsLayer()) {
-        val glyph = layouts[if (reducedMotion) GLYPHS.indexOf("✻") else step.intValue]
-        drawText(glyph, topLeft = Offset((size.width - glyph.size.width) / 2f, (size.height - glyph.size.height) / 2f))
     }
 }
 

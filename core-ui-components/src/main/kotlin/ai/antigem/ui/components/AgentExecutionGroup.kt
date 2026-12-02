@@ -62,6 +62,7 @@ fun AgentThinkingDisclosure(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    isStreaming: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val foreground = agentThinkingForeground()
@@ -70,7 +71,7 @@ fun AgentThinkingDisclosure(
         expanded = expanded,
         onToggle = onToggle,
         modifier = modifier,
-        leading = { DsIcon(DsIconKind.History, tint = foreground) },
+        leading = { AgentWorkingGlyph(active = isStreaming) },
         compact = true,
         headerContentColor = foreground
     ) {

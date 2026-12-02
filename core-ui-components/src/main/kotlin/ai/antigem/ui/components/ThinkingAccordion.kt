@@ -1,7 +1,6 @@
 package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
-import ai.antigem.theme.AntiGemDesign
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
@@ -25,7 +24,7 @@ fun ThinkingAccordion(
             stringResource(R.string.thinking_accordion_thought_for, formatDuration(durationMs).toString())
         else -> stringResource(R.string.agclio_execution_thinking)
     }
-    AgentThinkingDisclosure(title, expanded, { expanded = !expanded }, modifier) {
+    AgentThinkingDisclosure(title, expanded, { expanded = !expanded }, modifier, isStreaming = isStreaming) {
         SelectionContainer {
             FormattedInlineText(
                 text = thoughtText,
