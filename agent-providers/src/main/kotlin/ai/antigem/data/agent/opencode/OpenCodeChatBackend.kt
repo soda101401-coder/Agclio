@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
@@ -602,11 +603,13 @@ class OpenCodeChatBackend(
     fun start() {
         if (loopJob?.isActive == true) return
         loopJob = backendScope.launch {
-            // Local model/command catalogues start the CLI. The focused chat or
-            // an explicit settings request owns that work, not app initialization.
+            // Observe runtime transitions independently of the event stream.
             launch {
-                store.currentConversation.map { isFocusedNativeChat(it) }.distinctUntilChanged().collect { focused ->
-                    if (focused && client.usesRustRuntime()) refreshStatus()
+                combine(ai.antigem.data.local.RustOpenCodeRuntime.bindingRevision,
+                    ai.antigem.data.local.LocalServerManager.rustHostStatus,
+                    store.currentConversation.map { isFocusedNativeChat(it) }.distinctUntilChanged()
+                ) { _, _, _ -> Unit }.collectLatest {
+                    if (client.usesRustRuntime()) refreshStatus()
                 }
             }
             if (!client.usesRustRuntime()) {
@@ -675,10 +678,15 @@ class OpenCodeChatBackend(
                         _mcpRevision.value += 1
                         _nativePluginRevision.value += 1
                         if (_state.value != OpenCodeState.READY) refreshStatus()
-                        if (isFocusedNativeChat()) refreshConfig()
+                        if (isFocusedNativeChat()) {
+                            backendScope.launch {
+                                if (isFocusedDefaultChat()) refreshModels()
+                                if (requiresFocusedCatalog(store.currentConversation.value)) refreshChatModels()
+                                refreshConfig()
+                                refreshSlashCommands()
+                            }
+                        }
                         resync()
-                        if (requiresFocusedCatalog(store.currentConversation.value))
-                            backendScope.launch { refreshChatModels() }
                     }
                 },
                 onDisconnected = { e ->
@@ -694,6 +702,9 @@ class OpenCodeChatBackend(
                         _nativePluginRevision.value += 1
                         if (e is OpenCodeUnavailableException) {
                             _state.value = if (e.disabled) OpenCodeState.DISABLED else OpenCodeState.OUTDATED
+                        } else if (pinned.native) {
+                            // A disconnected event stream is not proof the service stopped.
+                            backendScope.launch { refreshStatus() }
                         } else if (_state.value == OpenCodeState.READY) {
                             _state.value = OpenCodeState.OFFLINE
                         }
@@ -766,6 +777,18 @@ class OpenCodeChatBackend(
 
     override fun retryConnections() {
         backendScope.launch {
+            if (client.usesRustRuntime()) {
+                try {
+                    val conv = store.currentConversation.value?.takeIf { isFocusedNativeChat(it) }
+                    val owner = conv?.let { client.sessionRuntimeId(it.id) }
+                    if (conv != null && conv.id in created) client.catalogLocation(sessionId = conv.id)
+                    else client.catalogLocation(expectedRuntimeId = owner)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    _toasts.tryEmit(failure.message ?: "无法连接 OpenCode 服务")
+                }
+            }
             refreshStatus(showProgress = true)
             if (!client.usesRustRuntime() || !isFocusedNativeChat() || isFocusedDefaultChat()) refreshModels()
             if (!client.usesRustRuntime() || (isFocusedNativeChat() && !isFocusedDefaultChat())) refreshChatModels()
@@ -808,7 +831,9 @@ class OpenCodeChatBackend(
             .onSuccess { st ->
                 _status.value = st
                 _state.value = when {
+                    st.starting -> OpenCodeState.CHECKING
                     !st.installed -> OpenCodeState.NOT_INSTALLED
+                    native && !st.running && !st.error.isNullOrBlank() -> OpenCodeState.ERROR
                     native && !st.running -> OpenCodeState.OFFLINE
                     else -> OpenCodeState.READY
                 }

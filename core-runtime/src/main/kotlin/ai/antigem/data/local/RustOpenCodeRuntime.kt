@@ -51,7 +51,7 @@ object RustOpenCodeRuntime {
         .callTimeout(2, TimeUnit.SECONDS).build()
 
     data class Status(val installed: Boolean, val running: Boolean, val binary: String? = null,
-        val version: String? = null, val error: String? = null)
+        val version: String? = null, val error: String? = null, val starting: Boolean = false)
 
     data class Connection(val host: RustLocalBridge.Session, val generation: String,
         val runtimeId: String)
@@ -72,6 +72,8 @@ object RustOpenCodeRuntime {
     private val bindings = java.util.concurrent.ConcurrentHashMap<String, Binding>()
     private val _bindingRevision = MutableStateFlow(0L)
     val bindingRevision = _bindingRevision.asStateFlow()
+    private val starting = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val startupErrors = java.util.concurrent.ConcurrentHashMap<String, String>()
     // Retain identity if startup fails after admission; never silently retry through Go.
     private class PendingOwner(val runtime: RuntimeEnvironment.Termux, val host: RustLocalBridge.Session, val record: String)
     private var pendingOwner: PendingOwner? = null
@@ -296,6 +298,7 @@ object RustOpenCodeRuntime {
         binding.handle.terminateTree()
         check(binding.handle.process.waitFor(6, TimeUnit.SECONDS)) { "OpenCode process exit was not confirmed" }
         bindings.remove(runtimeId, binding)
+        _bindingRevision.update { it + 1 }
         if (termux != null && binding.ownerRecord != null && LocalServerManager.ownsRustHostProcess(binding.host)) {
             runCatching { recoverPendingOwner(termux.context) }
                 .onFailure { android.util.Log.w("RustOpenCodeRuntime", "Termux OpenCode owner cleanup deferred", it) }
@@ -324,9 +327,10 @@ object RustOpenCodeRuntime {
 
     suspend fun status(context: Context): Status = withContext(Dispatchers.IO) {
         val id = RuntimeEnvironments.current(context).id
+        if (id in starting) return@withContext Status(installed = true, running = false, starting = true)
         run {
             val binding = bindings[id]?.takeIf {
-                LocalServerManager.ownsRustHostProcess(it.host) && it.handle.process.isAlive && isAgentEnabled(context)
+                !it.retiring && LocalServerManager.ownsRustHostProcess(it.host) && it.handle.process.isAlive && isAgentEnabled(context)
             }
             val runtime = binding?.terminal?.runtime ?: selected(context)
             val version = if (binding != null) binding.componentVersion else componentVersion(context, runtime)
@@ -343,7 +347,7 @@ object RustOpenCodeRuntime {
                 when {
                     binary == null -> if (version != null) "已选 OpenCode 版本与当前运行环境不兼容。" else "请先安装 OpenCode CLI。"
                     running && !healthy -> "OpenCode 进程仍在运行，但原生 v2 服务未通过认证健康检查。"
-                    else -> null
+                    else -> startupErrors[id]
                 })
         }
     }
@@ -385,8 +389,12 @@ object RustOpenCodeRuntime {
                     return@start it.connection
                 }
             }
-            val runtime = selected(app, id)
-            RuntimeEnvironments.withUse(runtime) {
+            starting.add(id)
+            startupErrors.remove(id)
+            _bindingRevision.update { it + 1 }
+            try {
+                val runtime = selected(app, id)
+                RuntimeEnvironments.withUse(runtime) {
                 val executable = resolve(runtime) ?: error("当前运行环境未找到 OpenCode CLI。")
                 val version = SharedTools.versionForResolvedCli(runtime, "opencode", executable)
                 stopLocked(id)
@@ -494,6 +502,15 @@ object RustOpenCodeRuntime {
                     }
                     throw failure
                 }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                startupErrors[id] = failure.message ?: failure.javaClass.simpleName
+                throw failure
+            } finally {
+                starting.remove(id)
+                _bindingRevision.update { it + 1 }
             }
         }
     }

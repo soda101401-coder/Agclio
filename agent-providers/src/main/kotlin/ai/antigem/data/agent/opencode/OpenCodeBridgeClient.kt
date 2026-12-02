@@ -568,7 +568,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         if (usesRustRuntime()) {
             val status = RustOpenCodeRuntime.status(nativeContext())
             OpenCodeStatus(success = true, installed = status.installed, running = status.running,
-                binary = status.binary, version = status.version, error = status.error)
+                starting = status.starting, binary = status.binary, version = status.version, error = status.error)
         } else OpenCodeJson.decodeFromString<OpenCodeStatus>(execute(Request.Builder().url(url("/status")).get().build()))
     }.onFailure { if (it is CancellationException) throw it }
 

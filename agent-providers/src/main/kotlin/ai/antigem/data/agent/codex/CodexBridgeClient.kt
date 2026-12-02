@@ -131,9 +131,19 @@ class CodexBridgeClient(
         context?.applicationContext?.getSharedPreferences("codex_thread_environments", Context.MODE_PRIVATE)
     }
 
+    private val draftEnvironments = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    internal fun pinDraftRuntime(threadId: String) {
+        if (AuthPreferences.isRemoteEndpoint()) return
+        val app = context ?: return
+        draftEnvironments.putIfAbsent(threadId, ai.antigem.data.local.RuntimeEnvironments.current(app).id)
+    }
+
+    internal fun forgetDraftRuntime(threadId: String) { draftEnvironments.remove(threadId) }
+
     internal fun runtimeIdForThread(threadId: String?): String? =
         if (threadId == null || AuthPreferences.isRemoteEndpoint()) null
-        else threadEnvironments?.getString(threadId, null)
+        else draftEnvironments[threadId] ?: threadEnvironments?.getString(threadId, null)
 
     internal fun rememberThreadBinding(threadId: String, binding: RustCodexRuntime.Binding?) {
         if (binding == null || AuthPreferences.isRemoteEndpoint()) return
@@ -142,20 +152,55 @@ class CodexBridgeClient(
         }
     }
 
+    // Only an exact authenticated thread/read can recover a missing owner.
+    private suspend fun discoverThreadBinding(threadId: String): RustCodexRuntime.Binding {
+        val app = checkNotNull(context)
+        suspend fun contains(binding: RustCodexRuntime.Binding): Boolean {
+            return try {
+                val result = readOnBinding(binding, "thread/read",
+                    buildJsonObject { put("threadId", threadId) }, timeoutMs = 4_000)
+                RustCodexRuntime.isActiveBinding(app, binding) &&
+                    result.obj().o("thread").str("id") == threadId
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { false }
+        }
+        val candidates = RustCodexRuntime.activeBindings(app)
+        val matches = candidates.filter { contains(it) }.toMutableList()
+        val selected = ai.antigem.data.local.RuntimeEnvironments.current(app).id
+        if (matches.isEmpty() && candidates.none { it.runtime.id == selected }) {
+            val current = try {
+                RustCodexRuntime.bindForRuntime(app, selected)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { null }
+            if (current != null && contains(current)) matches.add(current)
+        }
+        val match = matches.singleOrNull() ?: error(if (matches.isEmpty())
+            "未在当前及已连接的 Codex 环境中找到此会话，请打开原运行环境后重试。"
+            else "多个 Codex 环境包含相同会话，无法确认唯一归属。")
+        rememberThreadBinding(threadId, match)
+        check(runtimeIdForThread(threadId) == match.runtime.id) { "Codex 会话归属已变化。" }
+        return match
+    }
+
     suspend fun captureLocalBinding(threadId: String? = null): RustCodexRuntime.Binding? {
         if (!usesRustRuntime()) return null
-        val runtimeId = runtimeIdForThread(threadId)
         if (threadId == null) return directOrRequireInstalled()
-        checkNotNull(runtimeId) { "Codex 会话所属运行环境尚未确认，请刷新原生会话列表后重试。" }
+        if (threadId.startsWith("codex-new-")) return bindForNewSession(threadId)
+        val runtimeId = runtimeIdForThread(threadId) ?: return discoverThreadBinding(threadId)
         return checkNotNull(RustCodexRuntime.bindForRuntime(checkNotNull(context), runtimeId)) {
             "此会话所属的 Codex 环境不可用：$runtimeId"
         }
     }
 
-    internal suspend fun bindForNewSession(): RustCodexRuntime.Binding? {
+    internal suspend fun bindForNewSession(draftId: String? = null): RustCodexRuntime.Binding? {
         if (!usesRustRuntime()) return null
         val app = checkNotNull(context) { "Codex local runtime is not initialized" }
-        return checkNotNull(RustCodexRuntime.bindForNewSession(app)) { "Codex 本地运行绑定不可用。" }
+        if (draftId != null) pinDraftRuntime(draftId)
+        val runtimeId = draftId?.let { runtimeIdForThread(it) }
+        return checkNotNull(if (runtimeId == null) RustCodexRuntime.bindForNewSession(app)
+            else RustCodexRuntime.bindForRuntime(app, runtimeId)) { "Codex 本地运行绑定不可用。" }
     }
 
     private fun requirePinnedBinding(binding: RustCodexRuntime.Binding) {
@@ -305,7 +350,8 @@ class CodexBridgeClient(
     /** Read-only RPC on an already leased local binding. Never reroute or restart the host. */
     internal suspend fun readOnBinding(binding: RustCodexRuntime.Binding, method: String,
         params: JsonElement, timeoutMs: Long): JsonElement = withContext(Dispatchers.IO) {
-        require(method in setOf("config/read", "fs/readDirectory", "fs/getMetadata", "fs/readFile"))
+        require(method in setOf("config/read", "fs/readDirectory", "fs/getMetadata", "fs/readFile", "thread/read"))
+        requirePinnedBinding(binding)
         val body = buildJsonObject {
             put("method", method)
             put("params", params)
@@ -318,7 +364,7 @@ class CodexBridgeClient(
             .post(CodexJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build()
         directClient.newBuilder().callTimeout(timeoutMs + 2_000, TimeUnit.MILLISECONDS).build()
             .newCall(request).execute().use { response ->
-                decodeRpcReply(response.body?.string().orEmpty())
+                decodeRpcReply(response.body?.string().orEmpty()).also { requirePinnedBinding(binding) }
             }
     }
 

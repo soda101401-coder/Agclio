@@ -915,6 +915,7 @@ class CodexChatBackend(
         _effectivePermission.value = null
         _nativeServiceTierChoice.value = null
         val id = "codex-new-" + UUID.randomUUID()
+        client.pinDraftRuntime(id)
         _selectedModelId.value = prefs.model.value.takeIf { p -> _availableModels.value.any { it.id == p } }
             ?: _availableModels.value.firstOrNull { it.isDefault }?.id ?: _selectedModelId.value
         _effort.value = prefs.effort.value
@@ -983,10 +984,10 @@ class CodexChatBackend(
             .apply()
     }
 
-    private fun executionDirectory(conversation: Conversation): String? {
+    private fun executionDirectory(conversation: Conversation, pinnedRuntime: ai.antigem.data.local.RuntimeEnvironment? = null): String? {
         val project = workspacePath(conversation)
         val runtimeId = client.runtimeIdForThread(conversation.id)
-        val runtime = RustCodexRuntime.runtimeForPaths(application, runtimeId)
+        val runtime = pinnedRuntime ?: RustCodexRuntime.runtimeForPaths(application, runtimeId)
         if (runtime != null) {
             return RustCodexRuntime.workingDirectory(application, runtime,
                 conversation.workingDirectory ?: project)
@@ -1032,6 +1033,7 @@ class CodexChatBackend(
             // a chat left in the middle of a reply comes back with what was streamed meanwhile
             switchTo(id)
             if (id.startsWith("codex-new-")) {
+                client.pinDraftRuntime(id)
                 emitNow()
             } else {
                 created.add(id)
@@ -1119,9 +1121,11 @@ class CodexChatBackend(
         if (content.isBlank() && atts.isEmpty()) return
         val conv = store.currentConversation.value ?: return
         if (conv.agent != AgentKind.CODEX) return
-        validateExecutionDirectory(conv)?.let {
-            _toasts.tryEmit(it)
-            return
+        if (conv.id !in created || client.runtimeIdForThread(conv.id) != null) {
+            validateExecutionDirectory(conv)?.let {
+                _toasts.tryEmit(it)
+                return
+            }
         }
         // commands are read without the app's hidden notes (its global context goes in front of messages)
         if (atts.isEmpty() && runCommand(conv, ai.antigem.data.remote.PromptExpansion.collapse(content).trim())) return
@@ -1134,7 +1138,6 @@ class CodexChatBackend(
             return
         }
         val runtimeId = client.runtimeIdForThread(conv.id)
-        val expectedGeneration = RustCodexRuntime.activeGeneration(application, runtimeId)
         val expectedLocal = RustCodexRuntime.managesLocal(application)
         val expectedHost = AuthPreferences.currentBridgeHttpUrl
         val selectedMode = prefs.permissionMode.value
@@ -1158,7 +1161,7 @@ class CodexChatBackend(
             }
             if (wantedId != conv.id || store.currentConversation.value?.id != conv.id) return@launch
             val binding = try {
-                if (conv.id in created) client.captureLocalBinding(conv.id) else client.bindForNewSession()
+                if (conv.id in created) client.captureLocalBinding(conv.id) else client.bindForNewSession(conv.id)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1169,11 +1172,15 @@ class CodexChatBackend(
                 RustCodexRuntime.isActiveBinding(application, binding)
             } else !RustCodexRuntime.managesLocal(application) && AuthPreferences.currentBridgeHttpUrl == expectedHost
             if (expectedLocal != (binding != null) ||
-                (expectedGeneration != null && binding?.generation != expectedGeneration) || !sameService()) {
+                (runtimeId != null && binding?.runtime?.id != runtimeId) || !sameService()) {
                 restoreBeforeSend("Codex 服务已切换，消息未发送。")
                 return@launch
             }
             if (wantedId != conv.id || store.currentConversation.value?.id != conv.id) return@launch
+            validateExecutionDirectory(conv)?.let {
+                restoreBeforeSend(it)
+                return@launch
+            }
             if (attachedId != conv.id) switchTo(conv.id)
             val isNew = conv.id !in created
             val busy = !isNew && transcript.isTurnActive
@@ -1238,7 +1245,7 @@ class CodexChatBackend(
                     return@launch
                 }.first
                 val r = client.rpc("thread/start", buildJsonObject {
-                    executionDirectory(updated)?.let { put("cwd", it) }
+                    executionDirectory(updated, binding?.runtime)?.let { put("cwd", it) }
                     _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
                     threadPermParams.forEach { (k, v) -> put(k, v) }
                     put("serviceName", "AntiGem")
@@ -1284,7 +1291,7 @@ class CodexChatBackend(
             }
             val r = client.rpc("turn/start", buildJsonObject {
                 put("threadId", threadId)
-                if (canChangeWorkingDirectory()) executionDirectory(updated)?.let { put("cwd", it) }
+                if (canChangeWorkingDirectory()) executionDirectory(updated, binding?.runtime)?.let { put("cwd", it) }
                 put("input", input)
                 put("clientUserMessageId", clientId)
                 _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
@@ -1335,6 +1342,7 @@ class CodexChatBackend(
     /** A new chat got its thread id: the app's temporary id is replaced everywhere (on [worker]). */
     private fun remap(tempId: String, threadId: String) {
         created.add(threadId)
+        client.forgetDraftRuntime(tempId)
         val local = localConversations.remove(tempId)
         if (attachedId == tempId) {
             attachedId = threadId
@@ -1510,6 +1518,7 @@ class CodexChatBackend(
             }
             backendScope.launch(worker) {
                 localConversations.remove(id)
+                client.forgetDraftRuntime(id)
                 directoryPreferences.edit().remove("cwd:$id").remove("workspace:$id").apply()
                 lastServerList = lastServerList.filter { it.id != id }
                 created.remove(id)
@@ -1813,7 +1822,7 @@ class CodexChatBackend(
                 }
                 val isObjective = !isStatus && !isPause && !isResume && !isClear && !isBudget
                 if (isObjective && arg.isBlank()) { fail("请输入目标"); return@launch }
-                val binding = if (id in created) client.captureLocalBinding(id) else client.bindForNewSession()
+                val binding = if (id in created) client.captureLocalBinding(id) else client.bindForNewSession(id)
                 if (id !in created) {
                     if (!isObjective) {
                         if (isStatus) publishGoal(id, null)
@@ -2750,7 +2759,7 @@ class CodexChatBackend(
     /** Creates the thread of the fresh chat [conv] now (on [worker]); its id, or null after a toast. */
     private suspend fun createThread(conv: Conversation, binding: RustCodexRuntime.Binding? = null): String? {
         val newSessionBinding = binding ?: try {
-            client.bindForNewSession()
+            client.bindForNewSession(conv.id)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -2771,7 +2780,7 @@ class CodexChatBackend(
             return null
         }.first
         val r = client.rpc("thread/start", buildJsonObject {
-            executionDirectory(conv)?.let { put("cwd", it) }
+            executionDirectory(conv, newSessionBinding?.runtime)?.let { put("cwd", it) }
             _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
             threadPermParams.forEach { (k, v) -> put(k, v) }
             put("serviceName", "AntiGem")
@@ -3174,6 +3183,7 @@ class CodexChatBackend(
                                 publishConversations()
                                 resync(binding)
                             }
+                            scheduleRefresh()
                         }
                         if (controlsDefault(binding) && _state.value != CodexState.READY) backendScope.launch { refreshStatus() }
                     }
