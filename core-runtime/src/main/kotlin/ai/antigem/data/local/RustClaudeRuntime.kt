@@ -675,14 +675,20 @@ object RustClaudeRuntime {
                     "history-list" -> host.call("/api/local/claude/history/list", configBody).also { catalog ->
                         val rows = catalog.getJSONArray("sessions")
                         val prefs = ownerPrefs(context, runtime)
-                        val edit = prefs.edit()
-                        // Only remove catalog-derived observations; never discard claimed ownership.
-                        prefs.all.keys.filter { it.startsWith("listed:") }.forEach { edit.remove(it) }
-                        for (i in 0 until rows.length()) {
-                            val id = rows.getJSONObject(i).getString("id")
-                            edit.putBoolean("listed:$id", true)
+                        // Only write changes to the catalog observations. Claimed
+                        // ownership is independent and remains untouched.
+                        val old = prefs.all.filterKeys { it.startsWith("listed:") }
+                        val listed = (0 until rows.length()).mapTo(HashSet()) {
+                            "listed:${rows.getJSONObject(it).getString("id")}"
                         }
-                        check(edit.commit())
+                        val removed = old.keys - listed
+                        val added = listed.filter { old[it] != true }
+                        if (removed.isNotEmpty() || added.isNotEmpty()) {
+                            val edit = prefs.edit()
+                            removed.forEach { edit.remove(it) }
+                            added.forEach { edit.putBoolean(it, true) }
+                            check(edit.commit())
+                        }
                     }
                     "offline-history" -> {
                         val id = args.getString("id")

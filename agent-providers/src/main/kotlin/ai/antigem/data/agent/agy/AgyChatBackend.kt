@@ -24,6 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -246,14 +247,24 @@ class AgyChatBackend(
     private val _isBridgeOnline = MutableStateFlow<Boolean?>(null)
     val isBridgeOnline: StateFlow<Boolean?> = _isBridgeOnline.asStateFlow()
 
+    private var bridgeHealthJob: Job? = null
+
     fun checkBridgeHealth() {
-        backendScope.launch(Dispatchers.IO) {
+        if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
+            bridgeHealthJob?.cancel()
+            val host = ai.antigem.data.local.LocalServerManager.rustHostConnection()
+            _isBridgeOnline.value = host.generation != null && host.status is ai.antigem.data.local.LocalServerStatus.Running
+            return
+        }
+        if (bridgeHealthJob?.isActive == true) return
+        bridgeHealthJob = backendScope.launch(Dispatchers.IO) {
             val bridgeUrl = authPrefs.agyBridgeHttpUrl.firstOrNull() ?: AuthPreferences.currentBridgeHttpUrl
-            val reachable = if (ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
-                val host = ai.antigem.data.local.LocalServerManager.rustHostConnection()
-                host.generation != null && host.status is ai.antigem.data.local.LocalServerStatus.Running
-            } else ai.antigem.data.remote.AgyBridgeService.instance.checkServerHealth(bridgeUrl)
-            _isBridgeOnline.value = reachable
+            val reachable = agyBridgeService.checkServerHealth(bridgeUrl)
+            currentCoroutineContext().ensureActive()
+            if (!ai.antigem.data.local.LocalServerManager.ownsAgyHub() &&
+                bridgeUrl == (authPrefs.agyBridgeHttpUrl.firstOrNull() ?: AuthPreferences.currentBridgeHttpUrl)) {
+                _isBridgeOnline.value = reachable
+            }
         }
     }
 
@@ -847,6 +858,7 @@ class AgyChatBackend(
                         }
                     }
                 } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     _isServerOnline.value = false
                     _isBridgeOnline.value = false
                     agyBridgeService.resetState()
@@ -940,7 +952,7 @@ class AgyChatBackend(
         backendScope.launch {
             delay(20_000)
             while (currentCoroutineContext().isActive) {
-                checkBridgeHealth()
+                if (!ai.antigem.data.local.LocalServerManager.ownsAgyHub()) checkBridgeHealth()
                 if (agyBridgeService.hubStatus.value.status != "starting") {
                     if (_isServerOnline.value == true && syncJob?.isActive != true) {
                         android.util.Log.d("ChatViewModel", "Periodic check: reconnecting hub streams...")

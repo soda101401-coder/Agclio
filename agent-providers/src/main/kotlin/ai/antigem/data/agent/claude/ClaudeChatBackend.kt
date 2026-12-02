@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -234,6 +235,8 @@ class ClaudeChatBackend(
     private val contextReceipts = LinkedHashMap<String, Pair<String, (String) -> Unit>>()
     private var loopJob: Job? = null
     private val titleRefreshes = HashMap<String, Job>()
+    private val historyLock = Mutex()
+    private var lastHistoryRead: Pair<String, Long>? = null
 
     /** Loads the session list and model info and keeps the list fresh (Claude Code is enabled). */
     fun start() {
@@ -245,8 +248,10 @@ class ClaudeChatBackend(
             loadChatDefaults()
             while (isActive) {
                 refreshSessions()
-                // poll faster while a Claude chat is working so the sidebar's running state stays current
-                delay(if (_conversations.value.any { it.isRunning }) 5_000 else 30_000)
+                // The attached native stream already publishes the active turn's status.
+                // Keep the faster catalog fallback for tasks without that stream.
+                val focused = attachedId.takeIf { socketJob?.isActive == true && !AuthPreferences.isRemoteEndpoint() }
+                delay(if (_conversations.value.any { it.isRunning && it.id != focused }) 5_000 else 30_000)
             }
         }
     }
@@ -1363,16 +1368,30 @@ class ClaudeChatBackend(
     private fun scheduleTitleRefresh() {
         val id = attachedId ?: return
         titleRefreshes[id]?.cancel()
+        val firstReply = _messages.value.count { it.role == ai.antigem.domain.model.MessageRole.USER } == 1
         titleRefreshes[id] = backendScope.launch {
-            for (wait in longArrayOf(1_500, 6_000, 15_000)) {
+            val waits = if (firstReply) longArrayOf(1_500, 6_000, 15_000) else longArrayOf(1_500)
+            for (wait in waits) {
                 delay(wait)
+                if (loopJob?.isActive != true) break
                 refreshSessions()
             }
         }
     }
 
     suspend fun refreshSessions() {
-        client.listSessions().onSuccess { resp ->
+        val requestedAt = android.os.SystemClock.elapsedRealtimeNanos()
+        val endpoint = if (AuthPreferences.isRemoteEndpoint()) AuthPreferences.currentBridgeHttpUrl else "local"
+        historyLock.withLock {
+            val currentEndpoint = if (AuthPreferences.isRemoteEndpoint()) AuthPreferences.currentBridgeHttpUrl else "local"
+            if (endpoint != currentEndpoint) return@withLock
+            if (lastHistoryRead?.let { it.first == endpoint && it.second >= requestedAt } == true) return@withLock
+            val startedAt = android.os.SystemClock.elapsedRealtimeNanos()
+            client.listSessions().onSuccess { resp ->
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (endpoint != (if (AuthPreferences.isRemoteEndpoint()) AuthPreferences.currentBridgeHttpUrl else "local"))
+                    return@onSuccess
+                // A stopped polling loop must not publish its cancelled read.
             val fromBridge = resp.sessions.map { s ->
                 Conversation(
                     id = s.id,
@@ -1409,7 +1428,9 @@ class ClaudeChatBackend(
                     }
                 }
             }
-        }.onFailure { Log.w(TAG, "session list failed: ${it.message}") }
+                lastHistoryRead = endpoint to startedAt
+            }.onFailure { Log.w(TAG, "session list failed: ${it.message}") }
+        }
     }
 
     // ------------------------------------------------------------------ socket
