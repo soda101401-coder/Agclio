@@ -233,7 +233,6 @@ fun CodexSettingsScreen(
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val headless = !remote && runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX
     var alternateLogin by remember(runtime.identity, remote) { mutableStateOf(false) }
-    var loginTried by remember(runtime.identity, remote) { mutableStateOf(false) }
 
     val managedLocal = RustCodexRuntime.managesLocal(context)
     val hostStatus by LocalServerManager.rustHostStatus.collectAsState()
@@ -328,7 +327,6 @@ fun CodexSettingsScreen(
                     DsButton(
                         text = stringResource(R.string.claude_settings_screen_sign_in),
                         onClick = {
-                            loginTried = true
                             backend.startLogin(deviceCode = useDeviceCode)
                         },
                         kind = DsButtonKind.PRIMARY
@@ -340,7 +338,7 @@ fun CodexSettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp)
                     )
-                    if (!remote && loginTried) DsButton(
+                    if (!remote) DsButton(
                         text = stringResource(if (useDeviceCode) R.string.codex_settings_screen_sign_in_with_chatgpt
                             else R.string.codex_settings_screen_use_a_code),
                         onClick = { alternateLogin = !alternateLogin },

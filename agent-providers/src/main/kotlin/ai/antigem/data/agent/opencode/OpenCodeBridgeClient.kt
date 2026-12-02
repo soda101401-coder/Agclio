@@ -627,8 +627,13 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     // ---- provider sign-in
 
-    suspend fun integrations(): Result<List<OpenCodeAuth.Integration>> =
-        get("/integration").map { OpenCodeAuth.integrations(it.obj().a("data")) }
+    /** The service that owns a provider list and all writes originating from it. */
+    suspend fun providerLocation(): McpLocation = catalogLocation()
+
+    suspend fun integrations(location: McpLocation? = null): Result<List<OpenCodeAuth.Integration>> =
+        get("/integration", location).mapCatching {
+            OpenCodeAuth.integrations(it.obj().a("data") ?: error("OpenCode 未返回 Provider 列表"))
+        }
 
     /** Starts an OAuth sign-in ([answer]: the method's form). */
     suspend fun startOAuth(integrationId: String, methodId: String, answer: Map<String, JsonElement>,
@@ -640,7 +645,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }, location).mapCatching { OpenCodeAuth.attempt(it.obj()) ?: error("OpenCode 没有开始登录") }
 
     suspend fun oauthStatus(integrationId: String, attemptId: String, location: McpLocation? = null): Result<OpenCodeAuth.AttemptStatus> =
-        get("/integration/${segment(integrationId)}/connect/oauth/${segment(attemptId)}", location).map { OpenCodeAuth.status(it.obj()) }
+        get("/integration/${segment(integrationId)}/connect/oauth/${segment(attemptId)}", location).mapCatching { OpenCodeAuth.status(it.obj()) }
 
     /** Finishes a sign-in that gave a code to paste. */
     suspend fun completeOAuth(integrationId: String, attemptId: String, code: String, location: McpLocation? = null): Result<Unit> =
@@ -668,23 +673,29 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }, location).map { }
 
     /** The saved accounts (the bridge leaves their secrets out). */
-    suspend fun credentials(): Result<List<OpenCodeAuth.Credential>> = runCatching {
-        if (usesRustRuntime()) {
+    suspend fun credentials(location: McpLocation? = null): Result<List<OpenCodeAuth.Credential>> = runCatching {
+        if (location != null) checkLocation(location, requireRunning = true)
+        if (location?.native ?: usesRustRuntime()) {
             // Match the legacy response's allowlist. Never expose credential values.
-            val data = get("/credential").getOrThrow().obj().a("data").orEmpty()
+            val data = get("/credential", location).getOrThrow().obj().a("data")
+                ?: error("OpenCode 未返回账户列表")
             val safe = data.mapNotNull { it.obj() }.map { item ->
                 JsonObject(item.filterKeys { it in setOf("id", "integrationID", "label", "active") } +
                     listOfNotNull(item.o("value")?.get("type")?.let { "type" to it }).toMap())
             }
             return@runCatching OpenCodeAuth.credentials(kotlinx.serialization.json.JsonArray(safe))
         }
-        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/credentials")).get().build())).obj()
+        val endpoint = location?.base?.let { "$it/api/opencode/credentials" } ?: url("/credentials")
+        val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(endpoint).get().build(), scopedNative = location?.native)).obj()
+        if (location != null) checkLocation(location, requireRunning = true)
         if (o.bool("success") == false) error(o.str("error") ?: "Could not list the accounts")
         OpenCodeAuth.credentials(o.a("credentials"))
     }
 
-    suspend fun activateCredential(id: String): Result<Unit> = post("/credential/$id/activate").map { }
-    suspend fun removeCredential(id: String): Result<Unit> = api("DELETE", "/credential/$id").map { }
+    suspend fun activateCredential(id: String, location: McpLocation? = null): Result<Unit> =
+        post("/credential/${segment(id)}/activate", location = location).map { }
+    suspend fun removeCredential(id: String, location: McpLocation? = null): Result<Unit> =
+        api("DELETE", "/credential/${segment(id)}", location = location).map { }
 
     /** Server mode: hands the 127.0.0.1 address a browser sign-in came back to over to the server (see the bridge). */
     suspend fun forwardOAuthCallback(callbackUrl: String, location: McpLocation? = null): Result<Unit> = runCatching {

@@ -63,7 +63,6 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -87,7 +86,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.data.agent.opencode.OpenCodeAuth
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
-import ai.antigem.data.agent.opencode.OpenCodeLocationChangedException
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.ui.claude.ClaudeCard
@@ -130,6 +128,12 @@ private fun methodHint(m: OpenCodeAuth.Method, remote: Boolean): String = when {
 @Composable
 fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val remote = AuthPreferences.currentRemoteMode
+    val loginStates by backend.providerSignIns.collectAsState()
+    var providerLocation by remember(runtime.id, remote) { mutableStateOf<OpenCodeBridgeClient.McpLocation?>(null) }
     val models by backend.availableModels.collectAsState()
     var integrations by remember { mutableStateOf<List<OpenCodeAuth.Integration>>(emptyList()) }
     var credentials by remember { mutableStateOf<List<OpenCodeAuth.Credential>>(emptyList()) }
@@ -138,13 +142,36 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
     var signingIn by remember { mutableStateOf<OpenCodeAuth.Integration?>(null) }
     var showAll by remember { mutableStateOf(false) }
 
-    suspend fun reload() {
+    suspend fun reload(target: OpenCodeBridgeClient.McpLocation? = null) {
         loading = true
-        backend.client.integrations().onSuccess { integrations = it; error = null }.onFailure { error = it.message }
-        backend.client.credentials().onSuccess { credentials = it }
-        loading = false
+        try {
+            val location = target ?: backend.client.providerLocation()
+            providerLocation = location
+            integrations = backend.client.integrations(location).getOrThrow()
+            credentials = backend.client.credentials(location).getOrThrow()
+            error = null
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = failure.message
+        } finally { loading = false }
     }
-    LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(runtime.id, remote) {
+        signingIn = null
+        integrations = emptyList()
+        credentials = emptyList()
+        reload()
+    }
+    val completed = providerLocation?.let { location ->
+        integrations.mapNotNull { backend.providerSignIn(location, it.id, loginStates) }.filter { it.completed }
+    }.orEmpty()
+    LaunchedEffect(completed.map { it.attempt?.id }) {
+        val location = providerLocation ?: return@LaunchedEffect
+        if (completed.isNotEmpty() && signingIn == null) {
+            reload(location)
+            completed.forEach { backend.forgetProviderSignIn(location, it.integrationId) }
+        }
+    }
     val byId = integrations.associateBy { it.id }
 
     ClaudeCard {
@@ -163,6 +190,13 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 
         val connected = integrations.filter { it.connected }
+        val pending = providerLocation?.let { location ->
+            integrations.filter { backend.providerSignIn(location, it.id, loginStates)?.active == true }
+        }.orEmpty()
+        pending.forEach { integration ->
+            DsSettingsRow(title = integration.name, subtitle = "正在登录 · 点按继续",
+                icon = DsRoundedIcons.Login, showChevron = true, onClick = { signingIn = integration })
+        }
         if (connected.isEmpty() && error == null && !loading) {
             Text(stringResource(R.string.open_code_providers_page_nothing_connected_yet_opencode_s_free_models), style = AntiGemDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
@@ -208,10 +242,11 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                             kind = DsButtonKind.TEXT,
                             onClick = {
                                 scope.launch {
-                                    backend.client.activateCredential(conn.id)
+                                    val target = providerLocation ?: return@launch
+                                    backend.client.activateCredential(conn.id, target)
                                         .onSuccess { toast("已切换到 ${conn.label}"); backend.refreshModels() }
                                         .onFailure { toast("无法切换：${it.message}", ok = false) }
-                                    reload()
+                                    reload(target)
                                 }
                             }
                         )
@@ -223,10 +258,11 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                             contentColor = MaterialTheme.colorScheme.error,
                             onClick = {
                                 scope.launch {
-                                    backend.client.removeCredential(conn.id)
+                                    val target = providerLocation ?: return@launch
+                                    backend.client.removeCredential(conn.id, target)
                                         .onSuccess { toast("${integ.name} 已断开"); backend.refreshModels() }
                                         .onFailure { toast("无法断开：${it.message}", ok = false) }
-                                    reload()
+                                    reload(target)
                                 }
                             }
                         )
@@ -275,10 +311,11 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
         }
     }
     signingIn?.let { integ ->
-        ProviderSignInSheet(backend, integ, onDismiss = { signingIn = null }) {
-            signingIn = null
-            backend.refreshModels()
-            scope.launch { reload() }
+        providerLocation?.let { location ->
+            ProviderSignInSheet(backend, integ, location = location, onDismiss = { signingIn = null }) {
+                signingIn = null
+                scope.launch { reload(location) }
+            }
         }
     }
 }
@@ -416,7 +453,7 @@ private fun AllProvidersSheet(list: List<OpenCodeAuth.Integration>, onDismiss: (
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAuth.Integration,
-    location: OpenCodeBridgeClient.McpLocation? = null, onDismiss: () -> Unit, onConnected: () -> Unit) {
+    location: OpenCodeBridgeClient.McpLocation, onDismiss: () -> Unit, onConnected: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val remote = AuthPreferences.currentRemoteMode
@@ -424,48 +461,55 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
         // in server mode the device code works best; on the phone the browser sign-in is as good
         when { m.isOAuth && m.looksLikeDeviceCode -> 0; m.isOAuth -> if (remote) 2 else 0; m.isExternal -> 1; else -> 3 }
     }
-    var method by remember { mutableStateOf(methods.singleOrNull()) }
+    val loginStates by backend.providerSignIns.collectAsState()
+    val login = backend.providerSignIn(location, integ.id, loginStates)
+    var method by remember { mutableStateOf(methods.firstOrNull { it.id == login?.methodId } ?: methods.singleOrNull()) }
     val answers = remember { mutableStateMapOf<String, String>() }
     var key by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var attempt by remember { mutableStateOf<OpenCodeAuth.Attempt?>(null) }
+    var autoOpen by remember { mutableStateOf(false) }
+    val attempt = login?.takeIf { it.active }?.attempt
     var failed by remember { mutableStateOf<String?>(null) }
     var pasted by remember { mutableStateOf("") }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
 
     fun finish(msg: String) {
         toast(msg)
-        attempt = null
+        if (login?.completed != true) backend.refreshModels()
         onConnected()
     }
-    // a sign-in left open is cancelled
-    DisposableEffect(Unit) {
-        onDispose {
-            attempt?.let { a -> backend.cancelSignIn(integ.id, a.id, location) }
+    LaunchedEffect(login?.methodId) {
+        login?.methodId?.let { id -> methods.firstOrNull { it.id == id }?.let { method = it } }
+    }
+    LaunchedEffect(login) {
+        val state = login ?: return@LaunchedEffect
+        when {
+            state.completed -> {
+                backend.forgetProviderSignIn(location, integ.id)
+                finish("${integ.name} 已连接")
+            }
+            state.error != null -> {
+                autoOpen = false
+                failed = state.error
+                backend.forgetProviderSignIn(location, integ.id)
+            }
+            state.attempt != null && autoOpen -> {
+                autoOpen = false
+                val a = state.attempt ?: return@LaunchedEffect
+                now = System.currentTimeMillis()
+                a.userCode?.let { c -> (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", c)) }
+                if (a.url.isNotBlank()) {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        .onFailure { failed = "没有可打开该页面的浏览器" }
+                }
+            }
         }
     }
-    // follow the attempt until OpenCode says it is done
     LaunchedEffect(attempt?.id) {
-        val a = attempt ?: return@LaunchedEffect
-        while (attempt?.id == a.id) {
-            delay(2_000)
+        if (attempt == null) return@LaunchedEffect
+        while (true) {
             now = System.currentTimeMillis()
-            val status = backend.client.oauthStatus(integ.id, a.id, location)
-            if (status.exceptionOrNull() is OpenCodeLocationChangedException) {
-                failed = status.exceptionOrNull()?.message
-                attempt = null
-                return@LaunchedEffect
-            }
-            when (val st = status.getOrNull()) {
-                is OpenCodeAuth.AttemptStatus.Complete -> { finish("${integ.name} 已连接"); return@LaunchedEffect }
-                is OpenCodeAuth.AttemptStatus.Failed -> { failed = st.message; attempt = null; return@LaunchedEffect }
-                else -> Unit
-            }
-            val exp = a.expiresAt
-            if (exp != null && System.currentTimeMillis() > exp) {
-                failed = "登录已过期，请重新开始。"
-                attempt = null
-            }
+            delay(1_000)
         }
     }
 
@@ -602,8 +646,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                         text = stringResource(R.string.accounts_ui_cancel),
                         kind = DsButtonKind.TEXT,
                         onClick = {
-                            scope.launch { backend.client.cancelOAuth(integ.id, a.id, location) }
-                            attempt = null
+                            backend.cancelProviderSignIn(location, integ.id)
                         }
                     )
                 }
@@ -645,8 +688,8 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                             else -> stringResource(R.string.open_code_providers_page_start_sign_in)
                         },
                         kind = DsButtonKind.PRIMARY,
-                        enabled = !busy && missing == null && (!m.isKey || key.isNotBlank()),
-                        loading = busy,
+                        enabled = !busy && login?.active != true && missing == null && (!m.isKey || key.isNotBlank()),
+                        loading = busy || login?.starting == true,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             busy = true
@@ -658,17 +701,10 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                                         .onSuccess { finish("${integ.name} 已连接") }.onFailure { failed = it.message }
                                     m.isExternal -> backend.client.connectExternal(integ.id, m.id.orEmpty(), answer, location)
                                         .onSuccess { finish("${integ.name} 已连接") }.onFailure { failed = it.message }
-                                    else -> backend.client.startOAuth(integ.id, m.id.orEmpty(), answer, location)
-                                        .onSuccess { a ->
-                                            attempt = a
-                                            now = System.currentTimeMillis()
-                                            // a device code or a browser page: open it right away (the code is copied first)
-                                            a.userCode?.let { c -> (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code", c)) }
-                                            if (a.url.isNotBlank() && a.userCode == null) {
-                                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                                            }
-                                        }
-                                        .onFailure { failed = it.message }
+                                    else -> {
+                                        autoOpen = true
+                                        backend.startProviderSignIn(location, integ.id, m.id.orEmpty(), answer)
+                                    }
                                 }
                                 busy = false
                             }

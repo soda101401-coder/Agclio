@@ -46,11 +46,11 @@ object OpenCodeAuth {
         val looksLikeDeviceCode get() = isOAuth && (id == "device" || id?.contains("headless") == true || label?.contains("device", true) == true)
     }
 
-    data class Connection(val id: String, val label: String, val method: String?)
+    data class Connection(val id: String, val label: String, val method: String?, val status: String? = null)
 
     data class Integration(val id: String, val name: String, val methods: List<Method>, val connections: List<Connection>) {
         val signInMethods get() = methods.filter { it.isKey || it.isOAuth || it.isExternal }
-        val connected get() = connections.isNotEmpty()
+        val connected get() = connections.any { it.status == null || it.status == "connected" }
     }
 
     data class Attempt(
@@ -89,7 +89,10 @@ object OpenCodeAuth {
             name = o.str("name") ?: id,
             methods = o.a("methods").orEmpty().mapNotNull { it.obj() }.map(::method),
             connections = o.a("connections").orEmpty().mapNotNull { it.obj() }.mapNotNull { c ->
-                Connection(c.str("id") ?: return@mapNotNull null, c.str("label") ?: c.str("method") ?: c.str("type") ?: "账户", c.str("method"))
+                val type = c.str("type")
+                val label = c.str("label") ?: c.str("name") ?: c.str("method") ?: type ?: "账户"
+                val id = c.str("id") ?: if (type == "env") "env:$label" else return@mapNotNull null
+                Connection(id, label, c.str("method") ?: type, c.o("status").str("status") ?: c.str("status"))
             }
         )
     }.sortedBy { it.name.lowercase() }
@@ -143,7 +146,9 @@ object OpenCodeAuth {
         return when (d.str("status")) {
             "complete" -> AttemptStatus.Complete
             "failed" -> AttemptStatus.Failed(d.str("message") ?: "登录失败。")
-            else -> AttemptStatus.Pending
+            "expired" -> AttemptStatus.Failed("登录已过期，请重新开始。")
+            "pending" -> AttemptStatus.Pending
+            else -> error("OpenCode 未返回可识别的认证状态")
         }
     }
 

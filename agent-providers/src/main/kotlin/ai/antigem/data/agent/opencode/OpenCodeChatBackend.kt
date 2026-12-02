@@ -1811,9 +1811,93 @@ class OpenCodeChatBackend(
     private fun rememberedVariant(modelId: String): String? =
         prefs.variantFor(modelId)?.takeIf { v -> chatModelVariants.value[modelId]?.contains(v) == true }
 
-    /** Cancels a provider sign-in that was left open (the settings sheet closed). */
-    fun cancelSignIn(integrationId: String, attemptId: String, location: OpenCodeBridgeClient.McpLocation? = null) {
-        backendScope.launch { client.cancelOAuth(integrationId, attemptId, location) }
+    /** The native authentication attempt outlives the settings sheet. */
+    data class ProviderLogin(
+        val location: OpenCodeBridgeClient.McpLocation,
+        val integrationId: String,
+        val methodId: String,
+        val attempt: OpenCodeAuth.Attempt? = null,
+        val starting: Boolean = true,
+        val completed: Boolean = false,
+        val error: String? = null
+    ) {
+        val active: Boolean get() = error == null && !completed && (starting || attempt != null)
+    }
+
+    private val _providerSignIns = MutableStateFlow<List<ProviderLogin>>(emptyList())
+    val providerSignIns = _providerSignIns.asStateFlow()
+
+    fun providerSignIn(location: OpenCodeBridgeClient.McpLocation, integrationId: String,
+        entries: List<ProviderLogin> = _providerSignIns.value): ProviderLogin? =
+        entries.firstOrNull { it.integrationId == integrationId &&
+            it.location.directory == location.directory && client.sameServer(it.location, location) }
+
+    private fun putProviderLogin(login: ProviderLogin) {
+        val previous = providerSignIn(login.location, login.integrationId)
+        _providerSignIns.value = _providerSignIns.value.filterNot { it === previous } + login
+    }
+
+    fun startProviderSignIn(location: OpenCodeBridgeClient.McpLocation, integrationId: String,
+        methodId: String, answer: Map<String, JsonElement>) {
+        backendScope.launch(worker) {
+            if (providerSignIn(location, integrationId)?.active == true) return@launch
+            var login = ProviderLogin(location, integrationId, methodId)
+            putProviderLogin(login)
+            val started = client.startOAuth(integrationId, methodId, answer, location)
+            val attempt = started.getOrNull()
+            if (attempt == null) {
+                putProviderLogin(login.copy(starting = false, error = started.exceptionOrNull()?.message ?: "无法发起登录。"))
+                return@launch
+            }
+            login = login.copy(attempt = attempt, starting = false)
+            putProviderLogin(login)
+            val deadline = attempt.expiresAt ?: (System.currentTimeMillis() + 15 * 60_000L)
+            while (providerSignIn(location, integrationId) === login) {
+                delay(3_000)
+                if (providerSignIn(location, integrationId) !== login) return@launch
+                val result = client.oauthStatus(integrationId, attempt.id, location)
+                if (providerSignIn(location, integrationId) !== login) return@launch
+                when (val status = result.getOrNull()) {
+                    OpenCodeAuth.AttemptStatus.Pending -> if (System.currentTimeMillis() >= deadline) {
+                        putProviderLogin(login.copy(error = "登录已过期，请重新开始。"))
+                        return@launch
+                    } else Unit
+                    OpenCodeAuth.AttemptStatus.Complete -> {
+                        putProviderLogin(login.copy(completed = true))
+                        if (location.native && location.runtimeId == ai.antigem.data.local.RuntimeEnvironments.current(application).id ||
+                            !location.native && AuthPreferences.isRemoteEndpoint() &&
+                            location.base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/')) refreshModels()
+                        return@launch
+                    }
+                    is OpenCodeAuth.AttemptStatus.Failed -> {
+                        putProviderLogin(login.copy(error = status.message))
+                        return@launch
+                    }
+                    null -> {
+                        putProviderLogin(login.copy(error = result.exceptionOrNull()?.message ?: "无法读取登录状态。"))
+                        return@launch
+                    }
+                }
+            }
+        }
+    }
+
+    fun forgetProviderSignIn(location: OpenCodeBridgeClient.McpLocation, integrationId: String) {
+        backendScope.launch(worker) {
+            val previous = providerSignIn(location, integrationId)
+            if (previous != null && !previous.active) _providerSignIns.value = _providerSignIns.value.filterNot { it === previous }
+        }
+    }
+
+    fun cancelProviderSignIn(location: OpenCodeBridgeClient.McpLocation, integrationId: String) {
+        backendScope.launch(worker) {
+            val login = providerSignIn(location, integrationId) ?: return@launch
+            val attempt = login.attempt ?: return@launch
+            val result = client.cancelOAuth(integrationId, attempt.id, location)
+            if (providerSignIn(location, integrationId) !== login) return@launch
+            if (result.isSuccess) _providerSignIns.value = _providerSignIns.value.filterNot { it === login }
+            else putProviderLogin(login.copy(error = result.exceptionOrNull()?.message ?: "无法取消登录。"))
+        }
     }
 
     /** Switches the model of any chat (open or not); applies to its next message. */
