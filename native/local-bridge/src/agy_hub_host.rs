@@ -290,7 +290,13 @@ async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Res
     };
     let (token, version) = candidate.map(|(token, version)| (Some(token), version))
         .unwrap_or((None, None));
+    let terminal = !matches!(current.phase, HubPhase::Starting);
     let mut value = snapshot(current);
+    if terminal {
+        if let Ok((diagnostic, _, _)) = host.manager.diagnostics(request.generation).await {
+            value["diagnostic"] = json!(diagnostic.map(|v| format!("{v:?}")));
+        }
+    }
     value["csrfCandidate"] = json!(token);
     value["lsVersion"] = json!(version);
     if let Some(err) = probe_error {
