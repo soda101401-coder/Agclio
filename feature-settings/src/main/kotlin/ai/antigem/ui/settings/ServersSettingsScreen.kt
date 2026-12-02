@@ -9,6 +9,7 @@ import ai.antigem.ui.components.rememberStoragePermission
 import ai.antigem.ui.components.ChatToastType
 
 import ai.antigem.ui.components.AppToastHelper
+import ai.antigem.ui.components.LinuxDistroBrandLogo
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -608,9 +609,9 @@ internal fun ServersSubScreen(
                     icon = if (target != "server" && target != "tunnel") DsRoundedIcons.Terminal else DsRoundedIcons.Server,
                     leading = when {
                         target == "phone" -> { @Composable { ai.antigem.ui.components.AppIconImage(contentDescription = null, modifier = Modifier.size(24.dp)) } }
-                        target == "chroot" -> { @Composable { LinuxDistroLogo(LinuxTerminalRuntime.UBUNTU) } }
+                        target == "chroot" -> { @Composable { LinuxDistroBrandLogo(LinuxTerminalRuntime.UBUNTU.name) } }
                         else -> RuntimeEnvironments.independentDistro(target)?.let { distro ->
-                            @Composable { LinuxDistroLogo(distro) }
+                            @Composable { LinuxDistroBrandLogo(distro.name) }
                         }
                     },
                     trailing = { if (checked) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) })

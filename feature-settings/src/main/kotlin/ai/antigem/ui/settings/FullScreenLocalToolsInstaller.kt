@@ -2,6 +2,7 @@ package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.DsLogPanel
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.components.LinuxDistroBrandLogo
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -500,7 +501,7 @@ private fun SourcePicker(
         if (showIndependentUbuntu) SourceOption(
             icon = DsRoundedIcons.Runtime,
             title = LinuxTerminalRuntime.UBUNTU.title,
-            leading = { LinuxDistroLogo(LinuxTerminalRuntime.UBUNTU) },
+            leading = { LinuxDistroBrandLogo(LinuxTerminalRuntime.UBUNTU.name) },
             tag = stringResource(R.string.linux_independent_no_root),
             description = independentUbuntuStatus ?: stringResource(R.string.linux_independent_setup_description),
             selected = selected == INDEPENDENT_UBUNTU_SOURCE,
@@ -509,7 +510,7 @@ private fun SourcePicker(
         SourceOption(
             icon = DsRoundedIcons.Runtime,
             title = "Ubuntu chroot（root）",
-            leading = { LinuxDistroLogo(LinuxTerminalRuntime.UBUNTU) },
+            leading = { LinuxDistroBrandLogo(LinuxTerminalRuntime.UBUNTU.name) },
             tag = stringResource(R.string.linux_install_root_required),
             description = stringResource(R.string.linux_install_chroot_description),
             selected = false,
