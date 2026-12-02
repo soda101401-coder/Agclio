@@ -23,6 +23,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import okhttp3.OkHttpClient
@@ -61,6 +64,7 @@ object LinuxEnvironmentManager {
             "prepare" -> LinuxGuestDns.prepare(context, distro)
             "configure" -> LinuxGuestDns.configure(context, distro, servers)
             "guest" -> LinuxGuestDns.guest(context, distro)
+            "android" -> LinuxGuestDns.guest(context, distro, androidTransport = true)
             "takeover" -> LinuxGuestDns.takeover(context, distro, servers)
             "restore" -> LinuxGuestDns.restore(context, distro)
             else -> error("Unknown DNS operation")
@@ -73,11 +77,34 @@ object LinuxEnvironmentManager {
         dnsState(context, distro, "configure", servers)
     fun refreshDns(context: Context, distro: LinuxTerminalRuntime) = dnsState(context, distro, "prepare")
     fun useGuestDns(context: Context, distro: LinuxTerminalRuntime) = dnsState(context, distro, "guest")
+    fun useAndroidHttps(context: Context, distro: LinuxTerminalRuntime) = dnsState(context, distro, "android")
     fun takeOverDns(context: Context, distro: LinuxTerminalRuntime, servers: List<String>? = null) =
         dnsState(context, distro, "takeover", servers)
     fun restoreDns(context: Context, distro: LinuxTerminalRuntime) = dnsState(context, distro, "restore")
     fun unregisterDns(distro: LinuxTerminalRuntime) = RuntimeHostClient.unregisterDns(distro)
     fun stopDnsObservation() = RuntimeHostClient.disconnect()
+
+    /** Register the selected installed environment once, independently of CLI launch.
+     * The service observes subsequent link changes; other environments already in
+     * use keep their subscriptions until the client disconnects. */
+    internal fun observeSelectedNetwork(context: Context) {
+        val app = context.applicationContext
+        scope.launch {
+            RuntimeEnvironments.observeCurrent(app).map { runtime ->
+                RuntimeEnvironments.independentDistro(runtime)?.takeIf { runtime.isInstalled }?.let { distro ->
+                    LinuxMaintenanceTransaction.environmentIdentity(app, distro)?.let { distro to it }
+                }
+            }.distinctUntilChanged().collect { selected ->
+                if (selected != null) try {
+                    refreshDns(app, selected.first)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    android.util.Log.w("LinuxEnvironmentManager", "Environment DNS observation unavailable", failure)
+                }
+            }
+        }
+    }
 
     suspend fun inspectNetwork(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): LinuxNetworkReport =
         kotlinx.coroutines.withContext(Dispatchers.IO) {
@@ -163,6 +190,8 @@ object LinuxEnvironmentManager {
             try {
                 prepare(txn.stage)
                 val root = txn.stage.resolve("rootfs").toFile()
+                LinuxSystemBindings.prepareGuestDevices(root)
+                prepareCertificates(root)
                 require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR)
                 require(rootfsProblem(root, distro) == null) { rootfsProblem(root, distro) ?: "Invalid guest" }
                 LinuxInstalledImageReceipt.create(txn.stage, distro, image, fromBackup = true)
@@ -342,7 +371,23 @@ object LinuxEnvironmentManager {
                 Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) }?.forEach { Files.deleteIfExists(it.toPath()) }
             update(distro, LinuxInstallStatus(LinuxInstallPhase.VERIFYING))
             require(rootfsProblem(root.toFile(), distro) == null) { rootfsProblem(root.toFile(), distro) ?: "Invalid guest" }
-            LinuxGuestDnsFiles.writePolicy(root.toFile(), null)
+            val guest = root.toFile()
+            LinuxSystemBindings.prepareGuestDevices(guest)
+            prepareCertificates(guest)
+            LinuxGuestDnsFiles.writePolicy(guest, null)
+            val servers = LinuxGuestDns.initialServers(context)
+            if (servers.isNotEmpty()) {
+                // Fresh official image only: replace a missing/nonfunctional stub,
+                // not a user-edited installed environment's resolver.
+                when (LinuxGuestDnsFiles.resolver(guest)) {
+                    LinuxGuestDnsFiles.Resolver.MISSING -> LinuxGuestDnsFiles.update(guest, servers)
+                    LinuxGuestDnsFiles.Resolver.BROKEN_LINK, LinuxGuestDnsFiles.Resolver.SYSTEMD_STUB ->
+                        LinuxGuestDnsFiles.takeover(guest, servers)
+                    LinuxGuestDnsFiles.Resolver.FILE -> if (LinuxGuestDnsFiles.configuredServers(guest).isEmpty())
+                        LinuxGuestDnsFiles.takeover(guest, servers) else Unit
+                    else -> Unit
+                }
+            }
             LinuxInstalledImageReceipt.create(stage, distro, distro.image)
             LinuxInstalledImageReceipt.writeMarker(stage, distro.image)
             currentCoroutineContext().ensureActive()
@@ -439,6 +484,11 @@ object LinuxEnvironmentManager {
 
     /** Repair only app-owned generated system paths; never rebuild a guest
      * or infer its original image from a modified filesystem. */
+    private fun prepareCertificates(root: File) {
+        runCatching { LinuxGuestCertificates.environment(root, emptyMap()) }
+            .onFailure { android.util.Log.w("LinuxEnvironmentManager", "Guest CA preparation unavailable", it) }
+    }
+
     private fun repairManaged(context: Context, distro: LinuxTerminalRuntime) {
         val env = location(context, distro).toPath()
         val marker = env.resolve("image")
@@ -459,6 +509,7 @@ object LinuxEnvironmentManager {
             "Guest ELF or loader damage requires manual recovery"
         }
         LinuxSystemBindings.prepareGuestDevices(root)
+        prepareCertificates(root)
         require(rootfsProblem(root, distro) == null) { rootfsProblem(root, distro) ?: "Guest damage requires manual recovery" }
         if (!LinuxInstalledImageReceipt.present(env))
             LinuxInstalledImageReceipt.create(env, distro, image)
@@ -923,7 +974,6 @@ object LinuxEnvironmentManager {
         val executable = checkNotNull(prootExecutable(context)) { "This command requires the packaged kernel-exec backend" }
         val loader = File(native, "libagclio_proot_loader.so")
 
-        LinuxSystemBindings.prepareGuestDevices(root)
         val scratch = LinuxSystemBindings.executorScratch(context.cacheDir, requireNotNull(root.parentFile).name)
         val effectiveGuestEnv = if (compatibility && libc == RuntimeLibc.GLIBC && guestEnv["GLIBC_TUNABLES"] == null)
             guestEnv + ("GLIBC_TUNABLES" to "glibc.pthread.rseq=0")
@@ -962,11 +1012,10 @@ object LinuxEnvironmentManager {
         context: Context, distro: LinuxTerminalRuntime, request: RuntimeLaunchRequest,
         mode: LinuxExecutorMode, tools: SharedTools.Binding,
     ): LocalPtyLaunch {
-        // DNS owns its separate writer lease. Never hold the cross-process
-        // launch-file preparation gate while waiting for Android Binder.
-        // Network integration is optional for process creation. A resolver or
-        // proxy failure must not prevent even an offline CLI from starting.
-        val httpsProxy = if (LinuxHttpsProxy.hasExplicitProxy(request.environment)) null else try {
+        // Native Linux networking requires no launch-time Binder or DNS preparation.
+        // Only the explicitly selected compatibility mode requests a live proxy.
+        val httpsProxy = if (LinuxHttpsProxy.hasExplicitProxy(request.environment) ||
+            !LinuxGuestDnsFiles.androidTransportRequested(rootfs(context, distro))) null else try {
             if (RuntimeHostService.isRuntimeProcess(context))
                 LinuxGuestDns.prepareLaunchProxy(context, distro)
             else RuntimeHostClient.dnsCall(context, distro, "prepare-launch").getString("https_proxy")
@@ -986,7 +1035,7 @@ object LinuxEnvironmentManager {
             val guestEnv = buildMap {
                 putAll(LinuxHttpsProxy.environment(httpsProxy, request.environment))
                 try {
-                    putAll(LinuxGuestCertificates.environment(root, request.environment))
+                    putAll(LinuxGuestCertificates.launchEnvironment(root, request.environment))
                 } catch (failure: Exception) {
                     android.util.Log.w("LinuxEnvironmentManager", "Guest CA fallback unavailable: " + failure.javaClass.simpleName)
                 }
