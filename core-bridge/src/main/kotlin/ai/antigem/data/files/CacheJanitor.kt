@@ -32,19 +32,27 @@ object CacheJanitor {
     fun trim(dir: File, maxBytes: Long = MAX_BYTES) {
         if (!dir.isDirectory) return
         val now = System.currentTimeMillis()
-        val files = dir.walkBottomUp().filter { it.isFile }.toMutableList()
-        files.removeAll { f ->
-            val age = now - f.lastModified()
-            val stale = if (f.name.endsWith(".part")) age > PART_MAX_AGE_MS else age > MAX_AGE_MS
-            stale && f.delete()
+        val directories = mutableListOf<File>()
+        val files = mutableListOf<Pair<File, Long>>()
+        for (entry in dir.walkBottomUp()) {
+            if (entry.isDirectory && entry != dir) {
+                directories.add(entry)
+            } else if (entry.isFile) {
+                val modified = entry.lastModified()
+                val partial = entry.name.endsWith(".part")
+                val stale = now - modified > (if (partial) PART_MAX_AGE_MS else MAX_AGE_MS)
+                if (stale && entry.delete()) continue
+                if (!partial) files.add(entry to modified)
+            }
         }
         // newest first: keep adding until the budget is used up, then drop the rest
         var total = 0L
-        files.filter { !it.name.endsWith(".part") }.sortedByDescending { it.lastModified() }.forEachIndexed { i, f ->
-            total += f.length()
-            if (i > 0 && total > maxBytes) f.delete()
+        files.sortedByDescending { it.second }.forEachIndexed { i, (file, _) ->
+            total += file.length()
+            if (i > 0 && total > maxBytes) file.delete()
         }
-        dir.walkBottomUp().filter { it.isDirectory && it != dir }.forEach { if (it.list().isNullOrEmpty()) it.delete() }
+        // walkBottomUp already collected children before their parents.
+        directories.forEach { if (it.list().isNullOrEmpty()) it.delete() }
     }
 
     /** Marks a cached file as just used, so the size trim removes it last. */
