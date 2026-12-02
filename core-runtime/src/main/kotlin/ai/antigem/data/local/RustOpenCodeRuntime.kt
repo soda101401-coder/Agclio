@@ -110,11 +110,7 @@ object RustOpenCodeRuntime {
         check(isAgentEnabled(context)) { "OpenCode is disabled in Agent settings" }
         val selected = if (runtimeId == null) RuntimeEnvironments.current(context)
             else checkNotNull(RuntimeEnvironments.byId(context, runtimeId)) { "OpenCode 会话所属的环境不可用：$runtimeId" }
-        // The local client now always uses Rust. Do not gate its owned server
-        // on the legacy stdio preference for unrelated terminal processes.
-        val runtime = if (selected is RuntimeEnvironment.Termux)
-            RuntimeEnvironment.Termux(context.applicationContext)
-        else RuntimeEnvironments.openCodeExecution(context, selected)
+        val runtime = selected
         check(runtime.isInstalled && runtime.supportsStdio) {
             "OpenCode 需要兼容的运行环境及 Rust 执行器。"
         }
