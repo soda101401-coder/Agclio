@@ -55,6 +55,11 @@ import exa.language_server_pb.RunCommandToolConfig
 import exa.language_server_pb.SendUserCascadeMessageRequest
 import exa.language_server_pb.StartCascadeRequest
 import exa.language_server_pb.TextOrScopeItem
+import exa.language_server_pb.ContextScopeItem
+import exa.language_server_pb.GetSlashCommandsRequest
+import exa.language_server_pb.SlashCommandDefinition
+import exa.language_server_pb.SlashCommandScopeItem
+import exa.language_server_pb.SlashCommandType
 import okio.ByteString
 import okio.ByteString.Companion.decodeBase64
 
@@ -68,6 +73,52 @@ class AgyChatService {
 
         /** The tag a sent message carries in its user-input step / queued entry (same format as the hub web UI). */
         fun clientMsgTag(clientMessageId: String) = "client_msg:$clientMessageId"
+
+        // Only a leading command token is executable; ordinary absolute paths such as /a/b remain text.
+        internal fun slashName(text: String): String? =
+            Regex("""^/([A-Za-z0-9_.:-]+)(?=\s|$)""").find(text.trimStart())?.groupValues?.get(1)
+
+        /** Keep the Hub's actual command metadata, rather than asking the model to interpret /name. */
+        internal fun nativeSlashItems(text: String, definitions: List<SlashCommandDefinition>): List<TextOrScopeItem> {
+            val name = slashName(text) ?: return listOf(TextOrScopeItem(text = text))
+            val definition = definitions.singleOrNull { command ->
+                command.info?.let { info ->
+                    info.name.removePrefix("/") == name &&
+                        (info.type == SlashCommandType.SLASH_COMMAND_TYPE_SYSTEM ||
+                            info.type == SlashCommandType.SLASH_COMMAND_TYPE_SKILL)
+                } == true
+            } ?: error("当前 AGY Hub 会话不支持 /$name；请使用原生终端或选择已支持的命令。")
+            val tail = text.trimStart().substring(name.length + 1).trim()
+            val arguments = definition.arguments
+            val values = linkedMapOf<String, String>()
+            if (arguments.size == 1) {
+                val arg = arguments.single()
+                require(tail.isNotBlank() || !arg.required || arg.default_value.isNotBlank()) {
+                    "/$name 缺少参数："+arg.name
+                }
+                if (tail.isNotBlank()) values[arg.name] = tail
+            } else if (arguments.size > 1) {
+                // A multi-argument command uses positional tokens, with the last argument consuming the remainder.
+                // Quoted individual arguments may contain spaces.
+                val tokens = Regex("""(?:"[^"]*"|'[^']*'|\S+)""").findAll(tail).map { it.value }.toList()
+                for ((index, arg) in arguments.withIndex()) {
+                    val raw = if (index == arguments.lastIndex) tokens.drop(index).joinToString(" ")
+                        else tokens.getOrNull(index).orEmpty()
+                    val value = raw.removeSurrounding("\"").removeSurrounding("'")
+                    require(value.isNotBlank() || !arg.required || arg.default_value.isNotBlank()) {
+                        "/$name 缺少参数："+arg.name
+                    }
+                    if (value.isNotBlank()) values[arg.name] = value
+                }
+            }
+            return buildList {
+                add(TextOrScopeItem(item = ContextScopeItem(slash_command = SlashCommandScopeItem(
+                    info = definition.info, argument_values = values
+                ))))
+                // Commands/skills without a named argument schema can still receive a task as accompanying text.
+                if (arguments.isEmpty() && tail.isNotBlank()) add(TextOrScopeItem(text = tail))
+            }
+        }
     }
 
     private fun toModelProto(name: String?): Model? {
@@ -199,7 +250,17 @@ class AgyChatService {
             client_message_id = clientMessageId.orEmpty()
         )
 
-        withAgyHubCascade(hubUrl, cascadeId) { it.SendUserCascadeMessage().execute(req); Unit }
+        withAgyHubCascade(hubUrl, cascadeId) { client ->
+            val items = if (slashName(promptText) == null) req.items else {
+                val definitions = client.GetSlashCommands().execute(GetSlashCommandsRequest(
+                    cascade_id = cascadeId,
+                    enable_personal = true
+                )).commands
+                nativeSlashItems(promptText, definitions)
+            }
+            client.SendUserCascadeMessage().execute(req.copy(items = items))
+            Unit
+        }
     }
 
     /**
