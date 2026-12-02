@@ -44,11 +44,11 @@ internal class PaseoGuestService(private val context: Context) {
     }
 
     // The guest's virtual UID is not the Android kernel UID. Require both
-    // the actual guest UID observed by Node in this launch plan and the
+    // the actual guest UID exported by the same Bash launch and the
     // app-owned process's exact launch identity plus the live Rust stdio lease.
     fun ownsDaemon(location: Location, lockUid: Int, process: AppRuntimeProcesses.Entry): Boolean {
         val launch = ownedLaunches[location.home.absolutePath] ?: return false
-        if (lockUid < 0 || lockUid != launch.guestUid) return false
+        if (lockUid < 0 || process.environment("AGCLIO_PASEO_GUEST_UID")?.toIntOrNull() != lockUid) return false
         if (process.environment("AGCLIO_PASEO_LAUNCH_ID") != launch.launchId) return false
         val handle = launch.handle
         val id = handle.persistedId ?: return false
@@ -85,11 +85,6 @@ internal class PaseoGuestService(private val context: Context) {
         return RuntimeEnvironments.withUse(runtime) {
         val installed = release(location) ?: error("Linux Paseo service is not installed.")
         preparePaseoHome(location.home, paseoGuestPort(location.distro))
-        val uidProbe = runtime.executeArgv(listOf("node", "-p", "process.getuid()"), timeoutSeconds = 30)
-        val guestUid = uidProbe.output.trim().toIntOrNull()?.takeIf { it >= 0 }
-        check(uidProbe.exitCode == 0 && guestUid != null) {
-            "Could not verify Paseo guest Node UID (exit=${uidProbe.exitCode}): ${uidProbe.output.takeLast(512)}"
-        }
         val launchId = UUID.randomUUID().toString()
         val cli = installed.cli.relativeTo(location.directory).invariantSeparatorsPath
         val handle = runtime.start(RuntimeLaunchRequest(
@@ -102,7 +97,7 @@ internal class PaseoGuestService(private val context: Context) {
             checkNotNull(handle.persistedId) { "Paseo requires a registered Rust stdio execution" }
             handle.process.outputStream.close()
             capturePaseoStartupOutput(context, handle, "guest-${location.distro.container}", outputScope)
-            ownedLaunches[location.home.absolutePath] = OwnedLaunch(guestUid, launchId, handle)
+            ownedLaunches[location.home.absolutePath] = OwnedLaunch(launchId, handle)
             handle
         } catch (failure: Exception) {
             handle.terminateTree()
@@ -118,7 +113,7 @@ internal class PaseoGuestService(private val context: Context) {
         Os.chmod(directory.absolutePath, 448)
     }
 
-    private data class OwnedLaunch(val guestUid: Int, val launchId: String, val handle: RuntimeExecutionHandle)
+    private data class OwnedLaunch(val launchId: String, val handle: RuntimeExecutionHandle)
 
     private companion object {
         val ownedLaunches = ConcurrentHashMap<String, OwnedLaunch>()
@@ -129,7 +124,7 @@ internal class PaseoGuestService(private val context: Context) {
 /** The official PID lock is created with open("wx"), so its privacy depends
  * on the launch umask. Apply it before exec, without changing upstream code. */
 internal fun paseoDaemonArgv(cli: String, home: String): List<String> =
-    listOf("bash", "-c", "umask 077; exec \"\$@\"", "paseo-daemon",
+    listOf("bash", "-c", "umask 077; export AGCLIO_PASEO_GUEST_UID=\"\$UID\"; exec \"\$@\"", "paseo-daemon",
         "node", cli, "daemon", "run", "--home", home)
 
 /** Stable per-environment defaults. All unprivileged guests share Android's loopback. */
