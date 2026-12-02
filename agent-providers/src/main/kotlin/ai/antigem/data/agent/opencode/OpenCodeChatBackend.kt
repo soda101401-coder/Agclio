@@ -1915,7 +1915,7 @@ class OpenCodeChatBackend(
     }
 
     private suspend fun resolveRustPermissionRules(mode: String, agent: String): Result<JsonArray?> =
-        RustPermissionManager.openCodePermissionRules(app, mode, agent).mapCatching { array ->
+        RustPermissionManager.openCodePermissionRules(application, mode, agent).mapCatching { array ->
             array?.let { Json.parseToJsonElement(it.toString()).jsonArray }
         }
 

@@ -1664,7 +1664,7 @@ class CodexChatBackend(
     }
 
     private suspend fun resolveRustPermissionParams(mode: String, forTurn: Boolean): Result<JsonObject> =
-        RustPermissionManager.codexPermissionParams(app, mode, forTurn).mapCatching { raw ->
+        RustPermissionManager.codexPermissionParams(application, mode, forTurn).mapCatching { raw ->
             Json.parseToJsonElement(raw.toString()).jsonObject
         }
 
