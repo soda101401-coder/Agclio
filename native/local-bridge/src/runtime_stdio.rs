@@ -51,12 +51,13 @@ async fn launch_runtime_with_stderr(core:&FsPath,cwd:&FsPath,frame:&[u8],record:
         let mut input = child.stdin.take().expect("piped input");
         let mut reader = BufReader::new(child.stdout.take().expect("piped output"));
         let errors = child.stderr.take();
+        let supervisor_id = child.id();
         let startup = timeout(startup_timeout, async {
             let expected = format!("AGCLIO/1 {nonce} {parent}\n");
             let mut received = vec![0; expected.len()];
             reader.read_exact(&mut received).await?;
             if received != expected.as_bytes() { return Err(invalid("Runtime handshake mismatch")); }
-            admit(child.id().ok_or_else(|| invalid("Runtime supervisor exited before admission"))?)?;
+            admit(supervisor_id.ok_or_else(|| invalid("Runtime supervisor exited before admission"))?)?;
             input.write_all(&(frame.len() as u32).to_be_bytes()).await?;
             input.write_all(frame).await?;
             Ok::<(),io::Error>(())

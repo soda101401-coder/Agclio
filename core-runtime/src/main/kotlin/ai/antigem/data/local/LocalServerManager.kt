@@ -1036,7 +1036,7 @@ object LocalServerManager {
     }
 
     suspend fun stopSelectedAgyHub(runtimeId: String? = null) = withContext(Dispatchers.IO) {
-        val instance = if (runtimeId == null) foregroundHub else hubInstances[runtimeId] ?: return@withContext
+        val instance = if (runtimeId == null) foregroundHub else hubInstance(runtimeId)
         instance.operation.withLock { stopLocalAgyHubLocked(instance) }
     }
 
@@ -1047,6 +1047,10 @@ object LocalServerManager {
         if (pending.session.isAlive) {
             val binding = RustAgyHubRuntime.recoverBinding(pending.session, pending.plan)
             if (binding != null) {
+                instance.binding?.plan?.takeIf { it !== binding.plan }?.let { previous ->
+                    runCatching { previous.finishFromRecord() }
+                        .onFailure { Log.w(TAG, "Previous Hub receipt unavailable", it) }
+                }
                 instance.pending = null
                 instance.binding = binding
                 instance.port = binding.port
@@ -1055,7 +1059,14 @@ object LocalServerManager {
                 return true
             }
             val status = pending.session.agyHubStatus(instance.runtimeId)
-            check(status.optString("phase") != "starting") { "AGY Hub 已有其他运行实例，请显式重启" }
+            // A failed restart may have left the previous generation intact.
+            // Let the ordinary binding path reuse it instead of blocking on
+            // an unused pending execution record.
+            val previous = instance.binding
+            check(status.optString("phase") != "starting" ||
+                (previous?.session === pending.session && previous.generation == status.optLong("generation"))) {
+                "AGY Hub 已有其他运行实例，请显式重启"
+            }
         } else if (!pending.session.processExited) {
             error("AGY Hub 所属 Rust Host 正在退出")
         }
@@ -1304,23 +1315,13 @@ object LocalServerManager {
         }
     }
 
-    private suspend fun stopAgyHubPreviewLocked(instance: HubInstance = foregroundHub) {
-        if (instance.port == null && instance.pending == null && instance.binding == null) return
+    private suspend fun stopAgyHubPreviewLocked(instance: HubInstance = foregroundHub, releasePort: Boolean = false) {
         val binding = instance.binding
         val pending = instance.pending
         val host = pending?.session ?: binding?.session ?: rustHost
         val finalObservation = when {
             pending == null && binding != null && binding.session.isAlive -> binding.stop()
-            host?.isAlive == true -> {
-                val status = host.agyHubStatus(instance.runtimeId)
-                if (status.optBoolean("bound")) {
-                    host.agyHubRequest(instance.runtimeId, "stop", status.getLong("generation")).also {
-                        check(it.optString("phase") in setOf("stopped", "exited")) {
-                            "AGY Hub 未确认退出 (${it.optString("phase")})"
-                        }
-                    }
-                } else null
-            }
+            host?.isAlive == true -> host.stopAgyHub(instance.runtimeId)
             else -> {
                 // Retire the projection of a dead host, not a live CLI.
                 // Runtime Core retains responsibility for its execution lease.
@@ -1330,7 +1331,7 @@ object LocalServerManager {
                 null
             }
         }
-        clearHubProjection(instance, releasePort = false, observation = finalObservation)
+        clearHubProjection(instance, releasePort = releasePort, observation = finalObservation)
     }
 
     private fun clearHubProjection(instance: HubInstance, releasePort: Boolean,
@@ -1349,11 +1350,8 @@ object LocalServerManager {
     }
 
     private suspend fun stopLocalAgyHubLocked(instance: HubInstance = foregroundHub) {
-        if (instance.port == null && instance.pending == null && instance.binding == null) return
         try {
-            stopAgyHubPreviewLocked(instance)
-            instance.port = null
-            publishAgyHubPreview(AgyHubPreviewPhase.STOPPED, instance = instance)
+            stopAgyHubPreviewLocked(instance, releasePort = true)
         } catch (failure: Exception) {
             publishAgyHubPreview(
                 AgyHubPreviewPhase.FAILED,

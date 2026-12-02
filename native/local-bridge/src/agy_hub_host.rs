@@ -333,12 +333,24 @@ async fn binding(State(host): State<Host>, Json(request): Json<BindingRequest>) 
     reply(StatusCode::OK, body)
 }
 
-async fn stop(State(host): State<Host>, Json(request): Json<Generation>) -> Response {
+#[derive(Deserialize)]
+struct StopRequest {
+    generation: Option<u64>,
+}
+
+async fn stop(State(host): State<Host>, Json(request): Json<StopRequest>) -> Response {
     match tokio::spawn(async move {
         let _operation = host.operations.lock().await;
-        host.manager.stop(request.generation).await
+        let generation = match request.generation {
+            Some(generation) => generation,
+            None => match host.manager.status().await {
+                Some(status) => status.generation,
+                None => return Ok(json!({"success": true, "bound": false, "phase": "stopped"})),
+            },
+        };
+        host.manager.stop(generation).await.map(snapshot)
     }).await {
-        Ok(Ok(value)) => reply(StatusCode::OK, snapshot(value)),
+        Ok(Ok(value)) => reply(StatusCode::OK, value),
         Ok(Err(error)) => failure(StatusCode::CONFLICT, &format!("Hub stop failed: {error}")),
         Err(_) => failure(StatusCode::INTERNAL_SERVER_ERROR, "Hub stop task aborted"),
     }

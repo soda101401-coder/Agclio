@@ -160,6 +160,9 @@ object RustLocalBridge {
 
         internal fun agyHubStatus(runtimeId: String): JSONObject = call(agyHubPath(runtimeId, "status"))
 
+        internal fun stopAgyHub(runtimeId: String): JSONObject =
+            call(agyHubPath(runtimeId, "stop"), JSONObject(), timeoutSeconds = 90)
+
         internal fun agyHubWatchRequest(runtimeId: String, generation: Long): Request {
             require(generation > 0)
             return Request.Builder()
