@@ -315,8 +315,17 @@ pub(super) fn capture_cli(store: &Store, tool: &str, request: CaptureRequest) ->
     result
 }
 
+fn prepare_directory(path: &Path) -> io::Result<()> {
+    let ancestor = path.ancestors().find(|ancestor| ancestor.symlink_metadata().is_ok())
+        .ok_or_else(|| invalid("Missing CLI installation directory"))?;
+    canonical_directory(ancestor)?;
+    fs::create_dir_all(path)?;
+    canonical_directory(path)
+}
+
 fn activate_generation(home: &Path, tool: &str, executable: &Path) -> io::Result<()> {
     let bin = home.join(".local/bin");
+    prepare_directory(&bin)?;
     let alias = tempfile::Builder::new().prefix(".cli-alias-").tempdir_in(&bin)?;
     let temporary_alias = alias.path().join(tool);
     let relative = executable.strip_prefix(home.join(".local")).map_err(io::Error::other)?;
@@ -428,16 +437,7 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
         }
     }
 
-    let bin = request.home.join(".local/bin");
-    for path in [&bin, &versions] {
-        // Inspect existing ancestors before creating directories so a symlink
-        // cannot redirect a create into a different environment.
-        let ancestor = path.ancestors().find(|ancestor| ancestor.symlink_metadata().is_ok())
-            .ok_or_else(|| invalid("Missing CLI installation directory"))?;
-        canonical_directory(ancestor)?;
-        fs::create_dir_all(path)?;
-        canonical_directory(path)?;
-    }
+    prepare_directory(&versions)?;
     let stage = tempfile::Builder::new().prefix(".cli-import-").tempdir_in(&versions)?;
     copy_package(&source, &stage.path().join("package"), &source)?;
     require_executable(&stage.path().join("package").join(&request.entry))?;
@@ -639,6 +639,11 @@ mod tests {
         assert_eq!(termux.join(rollback.payload), pinned_termux);
         assert_eq!(termux.join(alias).canonicalize()?, pinned_termux);
         assert!(!termux.join(CLI_HOME).join("opencode/1.2.3/third").exists());
+        fs::remove_dir_all(termux.join(".local/bin"))?;
+        let restored = import_cli(&store, "opencode", request(&termux, "1.2.3", "fourth"))?;
+        assert!(restored.reused && restored.activated);
+        assert_eq!(termux.join(alias).canonicalize()?, pinned_termux);
+        assert!(!termux.join(CLI_HOME).join("opencode/1.2.3/fourth").exists());
         assert_eq!(fs::read(linux.join(auth_path))?, b"linux-account!");
         assert_eq!(
             fs::read(store.root.join("opencode/linux-arm64/1.2.3/opencode"))?,
