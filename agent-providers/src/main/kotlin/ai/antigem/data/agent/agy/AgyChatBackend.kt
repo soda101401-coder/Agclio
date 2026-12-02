@@ -679,13 +679,16 @@ class AgyChatBackend(
     @Volatile private var currentTrajectoryId: String = ""
 
     private fun clearHubRunningState() {
+        val local = ai.antigem.data.local.LocalServerManager.ownsAgyHub()
+        val runtimeId = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value.runtimeId
+        fun affected(chat: Conversation): Boolean =
+            chat.agent == AgentKind.AGY && chat.acpProvider == null && !chat.paseo &&
+                (!local || nativeRuntimeId(chat.id) == runtimeId)
         _conversations.update { chats ->
-            if (chats.none { it.isRunning }) chats
-            else chats.map { if (it.isRunning) it.copy(isRunning = false) else it }
+            chats.map { if (it.isRunning && affected(it)) it.copy(isRunning = false) else it }
         }
         _currentConversation.update { chat ->
-            if (chat?.agent == AgentKind.AGY && chat.acpProvider == null && !chat.paseo && chat.isRunning)
-                chat.copy(isRunning = false) else chat
+            if (chat != null && chat.isRunning && affected(chat)) chat.copy(isRunning = false) else chat
         }
     }
 
@@ -1724,8 +1727,11 @@ class AgyChatBackend(
             return
         }
 
+        val conv = _currentConversation.value ?: return
+        val target = targetRuntime(conv)
         val state = systemConnectionState.value
-        if (!state.canSend) {
+        val localRpc = target?.let { ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding(it) }
+        if (if (target != null) localRpc?.loggedIn != true else !state.canSend) {
             val reason = when (state.status) {
                 ai.antigem.data.remote.SystemStatus.OFFLINE -> R.string.native_agy_toast_server_offline
                 ai.antigem.data.remote.SystemStatus.STARTING -> R.string.native_agy_toast_server_starting
@@ -1739,9 +1745,7 @@ class AgyChatBackend(
             return
         }
 
-        val conv = _currentConversation.value ?: return
         val pinned = try {
-            val target = targetRuntime(conv)
             checkCascadeOwner(conv, newAllowed = conv.id in unstartedCascadeIds && conv.id !in knownDaemonCascadeIds, runtimeId = target)
             AgyHubPinnedOperation.capture(target)
         } catch (failure: Exception) {

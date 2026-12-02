@@ -224,12 +224,13 @@ object LocalServerManager {
      * Linux lease as account replacement. Never read a live SQLite/WAL snapshot
      * or modify the native store while the managed Hub is running.
      */
-    suspend fun <T> withStoppedAgyHubStore(isBusy: () -> Boolean, operation: (File) -> T): T =
+    suspend fun <T> withStoppedAgyHubStore(isBusy: () -> Boolean, runtimeId: String? = null, operation: (File) -> T): T =
         withContext(Dispatchers.IO) {
             agyHubLock.withLock {
                 check(!isBusy()) { "AGY is running a task; stop it before using a native archive" }
                 val context = checkNotNull(agyHubContext) { "Rust Hub is not ready" }
-                val previous = checkNotNull(foregroundHub.binding) { "Rust Hub is not ready" }
+                val instance = if (runtimeId == null) foregroundHub else checkNotNull(hubInstances[runtimeId])
+                val previous = checkNotNull(instance.binding) { "Rust Hub is not ready" }
                 check(ownsAgyHub() && previous.selectionMatches(context) && isCurrentRustHost(previous.session))
                 checkNotNull(previous.verifyRpc()) { "Rust Hub RPC is not ready" }
                 val runtime = previous.plan.environment
@@ -245,7 +246,7 @@ object LocalServerManager {
                     check(home.isDirectory) { "AGY environment HOME unavailable" }
                     check(!isBusy()) { "AGY is running a task" }
                     withContext(NonCancellable) {
-                        stopAgyHubPreviewLocked()
+                        stopAgyHubPreviewLocked(instance)
                         val result = runCatching {
                             check(previous.selectionMatches(context) && isCurrentRustHost(previous.session))
                             check(!isBusy()) { "AGY is running a task" }
@@ -262,9 +263,9 @@ object LocalServerManager {
                         }
                         // Always attempt to rebind once, never repeat an archive mutation.
                         val resumed = try {
-                            recoverAgyHubPreviewLocked(context, previous, unchangedBinary = true)
+                            recoverAgyHubPreviewLocked(context, previous, unchangedBinary = true, instance = instance)
                         } catch (failure: Exception) {
-                            publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
+                            publishAgyHubPreview(AgyHubPreviewPhase.FAILED, instance = instance)
                             if (result.isFailure) failure.addSuppressed(result.exceptionOrNull()!!)
                             throw IllegalStateException(
                                 if (result.isSuccess) "Archive operation completed; Rust Hub restart failed"
@@ -284,15 +285,16 @@ object LocalServerManager {
      * Switch/clear are one serialized stop -> change -> rebind transaction.
      * An uncertain failure is never retried as a Go account operation.
      */
-    suspend fun agyHubAccounts(action: String, body: JSONObject = JSONObject()): JSONObject =
+    suspend fun agyHubAccounts(action: String, body: JSONObject = JSONObject(), runtimeId: String? = null): JSONObject =
         withContext(Dispatchers.IO) {
             agyHubLock.withLock {
                 require(action in setOf("state", "save", "switch", "clear", "delete"))
                 val context = checkNotNull(agyHubContext)
-                val previous = checkNotNull(foregroundHub.binding)
+                val instance = if (runtimeId == null) foregroundHub else checkNotNull(hubInstances[runtimeId])
+                val previous = checkNotNull(instance.binding)
                 check(ownsAgyHub() && previous.selectionMatches(context) && isCurrentRustHost(previous.session))
                 val rpc = checkNotNull(previous.verifyRpc()) { "AGY 原生登录状态尚未确认" }
-                publishAgyHubPreview(AgyHubPreviewPhase.READY, previous, rpc)
+                publishAgyHubPreview(AgyHubPreviewPhase.READY, previous, rpc, instance = instance)
                 fun request(prepare: Boolean = false) =
                     previous.session.agyHubAccounts(previous.generation, action, body, rpc, prepare)
                 if (action !in setOf("switch", "clear")) {
@@ -338,7 +340,7 @@ object LocalServerManager {
                         LinuxEnvironmentLease.use(context, it.distro)
                     }
                     try {
-                        stopAgyHubPreviewLocked()
+                        stopAgyHubPreviewLocked(instance)
                         val result = runCatching {
                             check(previous.selectionMatches(context) && isCurrentRustHost(previous.session))
                             request()
@@ -346,9 +348,9 @@ object LocalServerManager {
                         // Even if preflight changed or a reply was lost, resume
                         // the same Hub once; do not repeat the account mutation.
                         val resumed = try {
-                            recoverAgyHubPreviewLocked(context, previous, unchangedBinary = true)
+                            recoverAgyHubPreviewLocked(context, previous, unchangedBinary = true, instance = instance)
                         } catch (failure: Exception) {
-                            publishAgyHubPreview(AgyHubPreviewPhase.FAILED)
+                            publishAgyHubPreview(AgyHubPreviewPhase.FAILED, instance = instance)
                             throw failure
                         }
                         try {
@@ -365,7 +367,7 @@ object LocalServerManager {
                                     val observed = runCatching { resumed.verifyRpc() }.getOrNull()
                                     if (observed != null && (if (expected == null) observed.loggedIn == false
                                             else observed.loggedIn == true && observed.accountIdentity == expected)) {
-                                        publishAgyHubPreview(AgyHubPreviewPhase.READY, resumed, observed)
+                                        publishAgyHubPreview(AgyHubPreviewPhase.READY, resumed, observed, instance = instance)
                                         return@withTimeoutOrNull observed
                                     }
                                     delay(500L)
@@ -507,8 +509,8 @@ object LocalServerManager {
             }
             val hub = async {
                 NativeServiceInventoryReader.query(RuntimeExecutionAgent.AGY) {
-                    hubInstances.keys.toList().flatMap { id ->
-                        NativeServiceInventoryReader.hub(host.agyHubStatus(id))
+                    hubInstances.values.filter { it.port != null || it.runtimeId == "app:termux" }.flatMap { instance ->
+                        NativeServiceInventoryReader.hub(host.agyHubStatus(instance.runtimeId))
                     }
                 }
             }
@@ -1100,9 +1102,10 @@ object LocalServerManager {
      * Rust compares the source digest during image preparation when recovering
      * the same binary. */
     private fun recoverAgyHubPreviewLocked(
-        context: Context, previous: RustAgyHubRuntime.Binding, unchangedBinary: Boolean
+        context: Context, previous: RustAgyHubRuntime.Binding, unchangedBinary: Boolean,
+        instance: HubInstance = foregroundHub
     ): RustAgyHubRuntime.Binding {
-        check(foregroundHub.port == previous.plan.port &&
+        check(instance.port == previous.plan.port &&
             previous.selectionMatches(context) && isCurrentRustHost(previous.session))
         val status = previous.status()
         check(status.optString("phase") in setOf("stopped", "exited"))
@@ -1112,8 +1115,8 @@ object LocalServerManager {
             RustAgyHubRuntime.cliName(context, runtime), previous.plan.port)
         val expectedDigest = if (unchangedBinary) previous.bindMetrics.sourceSha256 else ""
         return RustAgyHubRuntime.bind(previous.session, plan, expectedDigest).also {
-            foregroundHub.binding = it
-            publishAgyHubPreview(AgyHubPreviewPhase.STARTING, it)
+            instance.binding = it
+            publishAgyHubPreview(AgyHubPreviewPhase.STARTING, it, instance = instance)
         }
     }
 
@@ -1131,12 +1134,12 @@ object LocalServerManager {
         }
     }
 
-    private suspend fun stopAgyHubPreviewLocked() {
-        val port = foregroundHub.port ?: return
-        foregroundHub.observer?.cancel()
-        foregroundHub.observer = null
-        publishAgyHubPreview(AgyHubPreviewPhase.STOPPED)
-        val binding = foregroundHub.binding
+    private suspend fun stopAgyHubPreviewLocked(instance: HubInstance = foregroundHub) {
+        val port = instance.port ?: return
+        instance.observer?.cancel()
+        instance.observer = null
+        publishAgyHubPreview(AgyHubPreviewPhase.STOPPED, instance = instance)
+        val binding = instance.binding
         var stopError: Exception? = null
         var ownerStopConfirmed = false
         try {
@@ -1147,9 +1150,9 @@ object LocalServerManager {
                 binding?.plan?.abandon()
                 val host = rustHost
                 if (host?.isAlive == true) {
-                    val status = host.agyHubStatus(foregroundHub.runtimeId)
+                    val status = host.agyHubStatus(instance.runtimeId)
                     if (status.optBoolean("bound")) {
-                        val stopped = host.agyHubRequest(foregroundHub.runtimeId, "stop", status.getLong("generation"))
+                        val stopped = host.agyHubRequest(instance.runtimeId, "stop", status.getLong("generation"))
                         check(stopped.optString("phase") in setOf("stopped", "exited")) {
                             "AGY Hub 未确认退出 (${stopped.optString("phase")})"
                         }
@@ -1170,8 +1173,8 @@ object LocalServerManager {
             true
         } == true
         if (portFree) {
-            foregroundHub.binding = null
-            publishAgyHubPreview(AgyHubPreviewPhase.STOPPED)
+            instance.binding = null
+            publishAgyHubPreview(AgyHubPreviewPhase.STOPPED, instance = instance)
             return
         }
         throw IllegalStateException(
@@ -1180,36 +1183,33 @@ object LocalServerManager {
         )
     }
 
-    private suspend fun stopLocalAgyHubLocked() {
-        if (foregroundHub.port == null) return
+    private suspend fun stopLocalAgyHubLocked(instance: HubInstance = foregroundHub) {
+        if (instance.port == null) return
         try {
-            stopAgyHubPreviewLocked()
-            foregroundHub.port = null
-            publishAgyHubPreview(AgyHubPreviewPhase.STOPPED)
+            stopAgyHubPreviewLocked(instance)
+            instance.port = null
+            publishAgyHubPreview(AgyHubPreviewPhase.STOPPED, instance = instance)
         } catch (failure: Exception) {
             publishAgyHubPreview(
                 AgyHubPreviewPhase.FAILED,
-                foregroundHub.binding,
-                error = failure.message ?: failure.javaClass.simpleName
+                instance.binding,
+                error = failure.message ?: failure.javaClass.simpleName, instance = instance
             )
             throw failure
         }
     }
 
     private suspend fun stopAllAgyHubsLocked() {
-        val selected = foregroundHub.runtimeId
         var failure: Exception? = null
-        try {
-            for (instance in hubInstances.values.toList()) {
-                if (instance.port == null) continue
-                selectHubLocked(instance.runtimeId)
-                try { stopLocalAgyHubLocked() }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (error: Exception) {
-                    if (failure == null) failure = error else failure.addSuppressed(error)
-                }
+        for (instance in hubInstances.values.toList()) {
+            if (instance.port == null) continue
+            try { stopLocalAgyHubLocked(instance) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) {
+                val prior = failure
+                if (prior == null) failure = error else prior.addSuppressed(error)
             }
-        } finally { selectHubLocked(selected) }
+        }
         failure?.let { throw it }
     }
 

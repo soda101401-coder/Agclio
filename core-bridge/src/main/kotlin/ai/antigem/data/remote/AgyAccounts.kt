@@ -53,8 +53,13 @@ object AgyAccounts {
      * After "Add account" cleared the login: the next account that signs in is saved on its own. Only for that
      * sign-in; forgotten once used.
      */
-    @Volatile
-    var saveNextSignIn = false
+    @Volatile private var pendingSaveScope: String? = null
+    private fun selectedScope(): String = if (LocalServerManager.ownsAgyHub())
+        LocalServerManager.agyHubPreviewStatus.value.runtimeId.orEmpty() else base()
+    var saveNextSignIn: Boolean
+        get() = pendingSaveScope == selectedScope()
+        set(value) { if (value) pendingSaveScope = selectedScope()
+            else if (pendingSaveScope == selectedScope()) pendingSaveScope = null }
 
     private fun base() = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
 
@@ -74,9 +79,10 @@ object AgyAccounts {
         )
     }
 
-    private suspend fun call(action: String?, body: JSONObject? = null, endpoint: String = base()): State {
+    private suspend fun call(action: String?, body: JSONObject? = null, endpoint: String = base(),
+                             runtimeId: String? = null): State {
         if (LocalServerManager.ownsAgyHub() || RemoteServerManager.usesManagedRustAgy()) {
-            val value = if (LocalServerManager.ownsAgyHub()) LocalServerManager.agyHubAccounts(action ?: "state", body ?: JSONObject())
+            val value = if (LocalServerManager.ownsAgyHub()) LocalServerManager.agyHubAccounts(action ?: "state", body ?: JSONObject(), runtimeId)
                 else AgyBridgeService.instance.remoteHubAccounts(action ?: "state", body ?: JSONObject())
             if (value.optString("error") == "current_not_saved") throw NotSavedException(value.optString("email"))
             if (!value.optBoolean("success")) error(when (val reason = value.optString("error")) {
@@ -107,10 +113,11 @@ object AgyAccounts {
         val endpoint = base()
         val generation = accountGeneration.get()
         val rust = LocalServerManager.ownsAgyHub()
-        val result = kotlinx.coroutines.withContext(Dispatchers.IO) { call(null, endpoint = endpoint).current }
+        val runtimeId = if (rust) LocalServerManager.agyHubPreviewStatus.value.runtimeId else null
+        val result = kotlinx.coroutines.withContext(Dispatchers.IO) { call(null, endpoint = endpoint, runtimeId = runtimeId).current }
         return result.takeIf { generation == accountGeneration.get() && !_busy.value &&
             !AuthPreferences.currentRemoteMode && base() == endpoint && rust == LocalServerManager.ownsAgyHub() &&
-            (!rust || it.error.isNullOrBlank()) }
+            (!rust || (it.error.isNullOrBlank() && LocalServerManager.agyHubPreviewStatus.value.runtimeId == runtimeId)) }
     }
 
     private val refreshRevision = java.util.concurrent.atomic.AtomicLong()
@@ -121,17 +128,27 @@ object AgyAccounts {
         if (!_busy.value) refresh()
     }
 
+    internal fun onNativeRuntimeChanged() {
+        refreshRevision.incrementAndGet()
+        _state.value = null
+        _error.value = null
+        refresh()
+    }
+
     fun refresh() {
         if (_busy.value) return
         val revision = refreshRevision.incrementAndGet()
         val rust = LocalServerManager.ownsAgyHub()
         val endpoint = base()
         val environment = AuthPreferences.currentRemoteMode
+        val runtimeId = if (rust) LocalServerManager.agyHubPreviewStatus.value.runtimeId else null
+        if (rust && LocalServerManager.currentAgyHubRpcBinding(runtimeId) == null) return
         scope.launch {
-            val result = runCatching { call(null, endpoint = endpoint) }
+            val result = runCatching { call(null, endpoint = endpoint, runtimeId = runtimeId) }
             if (revision != refreshRevision.get() || _busy.value ||
                 rust != LocalServerManager.ownsAgyHub() || base() != endpoint ||
-                environment != AuthPreferences.currentRemoteMode) return@launch
+                environment != AuthPreferences.currentRemoteMode ||
+                (rust && LocalServerManager.agyHubPreviewStatus.value.runtimeId != runtimeId)) return@launch
             result.onSuccess { _state.value = it; _error.value = null }
                 .onFailure { _error.value = it.message ?: it.javaClass.simpleName }
         }
@@ -143,6 +160,8 @@ object AgyAccounts {
      */
     private fun perform(action: String, body: JSONObject, accountChanged: Boolean, onDone: (Throwable?) -> Unit) {
         if (!_busy.compareAndSet(false, true)) return
+        val runtimeId = if (LocalServerManager.ownsAgyHub()) LocalServerManager.agyHubPreviewStatus.value.runtimeId else null
+        val targetScope = selectedScope()
         refreshRevision.incrementAndGet()
         if (accountChanged) accountGeneration.incrementAndGet()
         scope.launch {
@@ -151,13 +170,15 @@ object AgyAccounts {
                 // AGY request (including ACP) is still in progress.
                 if (accountChanged && (LocalServerManager.ownsAgyHub() || RemoteServerManager.usesManagedRustAgy()) && replyRunning())
                     error("AGY 仍有任务正在运行，请先停止任务再切换账户。")
-                call(action, body)
+                call(action, body, runtimeId = runtimeId)
             }
-            res.onSuccess { _state.value = it; _error.value = null }
-            if (res.isSuccess && accountChanged) AgyBridgeService.instance.notifyAgyAccountChanged()
+            val stillSelected = selectedScope() == targetScope
+            if (stillSelected) res.onSuccess { _state.value = it; _error.value = null }
+            if (stillSelected && res.isSuccess && accountChanged) AgyBridgeService.instance.notifyAgyAccountChanged()
             _busy.value = false
             val err = res.exceptionOrNull()
-            if (err != null && err !is NotSavedException) _error.value = err.message ?: err.javaClass.simpleName
+            if (stillSelected && err != null && err !is NotSavedException) _error.value = err.message ?: err.javaClass.simpleName
+            if (!stillSelected) refresh()
             kotlinx.coroutines.withContext(Dispatchers.Main) { onDone(err) }
         }
     }
@@ -168,11 +189,13 @@ object AgyAccounts {
         perform("switch", JSONObject().put("email", email).put("saveCurrent", saveCurrent).put("force", force), accountChanged = true, onDone)
 
     /** Add account: agy is signed out here (no logout call, so saved copies stay valid), ready for another sign-in. */
-    fun clearForNewSignIn(saveCurrent: Boolean = false, force: Boolean = false, onDone: (Throwable?) -> Unit = {}) =
+    fun clearForNewSignIn(saveCurrent: Boolean = false, force: Boolean = false, onDone: (Throwable?) -> Unit = {}) {
+        val targetScope = selectedScope()
         perform("clear", JSONObject().put("saveCurrent", saveCurrent).put("force", force), accountChanged = true) { err ->
-            if (err == null) saveNextSignIn = true
+            if (err == null) pendingSaveScope = targetScope
             onDone(err)
         }
+    }
 
     fun delete(email: String, onDone: (Throwable?) -> Unit = {}) =
         perform("delete", JSONObject().put("email", email), accountChanged = false, onDone)

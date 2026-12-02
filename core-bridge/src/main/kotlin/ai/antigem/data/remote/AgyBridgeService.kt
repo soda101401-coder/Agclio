@@ -739,6 +739,7 @@ class AgyBridgeService(
             .flatMapLatest { selected ->
                 if (!selected) monitorLegacyHubStatus(wsUrl) else flow {
                     var previousRevision: Long? = null
+                    var previousRuntime: String? = null
                     var previousStatus: AgyHubStatus? = null
                     var previousBridgeOnline: Boolean? = null
                     combine(LocalServerManager.agyHubPreviewStatus, LocalServerManager.rustHostStatus) { state, _ ->
@@ -761,10 +762,14 @@ class AgyBridgeService(
                             current.status == "online" -> BridgeConnectionState.CONNECTED_READY
                             else -> BridgeConnectionState.CONNECTING
                         }
-                        if (previousRevision != null && previousRevision != state.accountRevision) {
+                        if (previousRuntime != state.runtimeId) {
+                            AgyAccounts.onNativeRuntimeChanged()
+                            notifyAgyAccountChanged()
+                        } else if (previousRevision != null && previousRevision != state.accountRevision) {
                             AgyAccounts.onNativeAccountChanged()
                             notifyAgyAccountChanged()
                         }
+                        previousRuntime = state.runtimeId
                         previousRevision = state.accountRevision
                         if (previousStatus != current || previousBridgeOnline != bridgeOnline) {
                             previousStatus = current
@@ -934,8 +939,10 @@ class AgyBridgeService(
         try {
             if (LocalServerManager.ownsAgyHub()) {
                 check(httpBaseUrl.trimEnd('/') == AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))
+                val owner = LocalServerManager.agyHubRpcBindingForCascade(conversationId)
+                    ?: error("会话所属 AGY 环境未连接")
                 val archive = LocalServerManager.withStoppedAgyHubStore(
-                    { AgyAccounts.replyRunning() || AgyAccounts.busy.value }) { home ->
+                    { AgyAccounts.replyRunning() || AgyAccounts.busy.value }, runtimeId = owner.runtimeId) { home ->
                     ai.antigem.data.local.AgyNativeConversationArchive.export(home, conversationId)
                 }
                 val name = archive.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(40).ifBlank { "conversation" }
