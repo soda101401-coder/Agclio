@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, OpenOptions},
     io::{self, Write},
@@ -206,7 +206,83 @@ pub fn require_component(name: &str, filename: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CliReleaseQuery {
+    pub abi: String,
+    pub libc: String,
+    pub allow_glibc_loader: bool,
+    pub preferred_targets: Vec<String>,
+    pub version: Option<String>,
+}
+
+#[derive(Serialize)]
+pub(super) struct CliRelease {
+    pub directory: PathBuf,
+    pub entry: PathBuf,
+    pub version: String,
+}
+
 impl Store {
+    /// Select retained releases using the requesting environment's actual ABI
+    /// and loader, not the repository's globally active version alone.
+    pub(super) fn resolve_cli_release(&self, tool: &str, query: &CliReleaseQuery) -> io::Result<Option<CliRelease>> {
+        use super::extract::read_cli_elf;
+        let root = self.root.parent().ok_or_else(|| io::Error::other("Missing component parent"))?.canonicalize()?
+            .join(self.root.file_name().ok_or_else(|| io::Error::other("Missing component root"))?);
+        checked_dir(&root)?;
+        let component = root.join(tool);
+        checked_dir(&component)?;
+        let mut targets: Vec<_> = match fs::read_dir(&component) {
+            Ok(entries) => entries.filter_map(Result::ok).filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                (is_valid_segment(&name) && entry.file_type().ok()?.is_dir()).then_some(name)
+            }).collect(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        targets.sort_by(|a, b| {
+            let rank = |name: &str| query.preferred_targets.iter().position(|t| t == name).unwrap_or(usize::MAX);
+            rank(a).cmp(&rank(b)).then_with(|| a.cmp(b))
+        });
+        for target in targets {
+            let target_dir = component.join(target);
+            let versions = if let Some(version) = &query.version {
+                vec![version.clone()]
+            } else {
+                let active = read_small(&target_dir.join("active"), 129).ok()
+                    .map(|v| v.trim().to_owned()).filter(|v| is_valid_segment(v));
+                let mut versions: Vec<_> = fs::read_dir(&target_dir)?.filter_map(Result::ok).filter_map(|entry| {
+                    let name = entry.file_name().into_string().ok()?;
+                    (is_valid_segment(&name) && entry.file_type().ok()?.is_dir() && Some(&name) != active.as_ref()).then_some(name)
+                }).collect();
+                versions.sort_by(|a, b| b.cmp(a));
+                if let Some(active) = active { versions.insert(0, active); }
+                versions
+            };
+            for version in versions {
+                if !is_valid_segment(&version) { continue; }
+                let directory = target_dir.join(&version);
+                if !fs::symlink_metadata(&directory).is_ok_and(|m| m.is_dir()) || checked_marker(&directory).is_err() { continue; }
+                let mut entry = entrypoint_for(tool);
+                let legacy_codex = tool == "codex" && !directory.join(&entry).exists();
+                if legacy_codex { entry = PathBuf::from("codex"); }
+                let binary = directory.join(&entry);
+                if binary.canonicalize().ok().as_ref() != Some(&binary) { continue; }
+                let Ok(elf) = read_cli_elf(&binary) else { continue; };
+                if legacy_codex && (elf.machine != 183 || elf.interpreter.is_some()) { continue; }
+                if !elf.compatible(&query.abi, &query.libc, query.allow_glibc_loader) { continue; }
+                if tool == "codex" && !legacy_codex &&
+                    super::sources::require_codex_package(&directory,
+                        (!version.starts_with("local-")).then_some(version.as_str()), elf.codex_target()).is_err() {
+                    continue;
+                }
+                return Ok(Some(CliRelease { directory, entry, version }));
+            }
+        }
+        Ok(None)
+    }
+
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into(), cli_target: TOOL_TARGET }
     }
