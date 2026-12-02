@@ -1,40 +1,34 @@
 package ai.antigem.ui.components
 
-import ai.antigem.ui.designsystem.DsActivityIndicator
-
-import ai.antigem.ui.designsystem.DsRoundedIcons
-
 import ai.antigem.core.resources.R
-import androidx.compose.ui.res.stringResource
+import ai.antigem.data.remote.PromptExpansion
+import ai.antigem.domain.model.QueuedMessage
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.DsActivityIndicator
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsCard
+import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsRoundedIcons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import ai.antigem.domain.model.QueuedMessage
-import ai.antigem.theme.AntiGemDesign
-import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsHairlineDivider
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsIconKind
 
-/**
- * Messages sent while the agent was working, waiting to be delivered (above the input box).
- * Each row offers "Send now" (interrupts the current work and delivers it) and "Delete" when the agent allows them.
- */
+/** Shared pending-message presentation. The agent owns delivery and action availability. */
 @Composable
 fun QueuedMessagesCard(
     messages: List<QueuedMessage>,
@@ -46,30 +40,27 @@ fun QueuedMessagesCard(
         expanded = messages.isNotEmpty(),
         modifier = modifier
     ) {
-        DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(start = AntiGemDesign.spacing.md, end = AntiGemDesign.spacing.xs, top = AntiGemDesign.spacing.sm, bottom = AntiGemDesign.spacing.xs)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = DsRoundedIcons.History,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(DsRoundedIcons.messageSize)
+        DsCard(
+            contentPadding = PaddingValues(
+                horizontal = AntiGemDesign.spacing.md,
+                vertical = AntiGemDesign.spacing.xs
+            ),
+            flat = true
+        ) {
+            val count = if (messages.size == 1) {
+                stringResource(R.string.queued_messages_card_1_queued_message)
+            } else {
+                stringResource(R.string.queued_messages_card_queued_messages, messages.size.toString())
+            }
+            val delivery = stringResource(R.string.queued_messages_card_sends_when_the_agent_is_done)
+            messages.forEachIndexed { index, msg ->
+                key(msg.id) {
+                    QueuedRow(
+                        msg = msg,
+                        status = if (index == 0) "$count · $delivery" else delivery,
+                        onSendNow = onSendNow,
+                        onDelete = onDelete
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (messages.size == 1) stringResource(R.string.queued_messages_card_1_queued_message) else stringResource(R.string.queued_messages_card_queued_messages, messages.size.toString()),
-                        style = AntiGemDesign.typography.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.queued_messages_card_sends_when_the_agent_is_done),
-                    style = AntiGemDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                messages.forEach { msg ->
-                    DsHairlineDivider()
-                    QueuedRow(msg, onSendNow, onDelete)
                 }
             }
         }
@@ -77,60 +68,73 @@ fun QueuedMessagesCard(
 }
 
 @Composable
-private fun QueuedRow(msg: QueuedMessage, onSendNow: (String) -> Unit, onDelete: (String) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = AntiGemDesign.sizes.touchTarget),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
+private fun QueuedRow(
+    msg: QueuedMessage,
+    status: String,
+    onSendNow: (String) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    // Expanded command instructions are not part of the visible user message.
+    val label = PromptExpansion.collapse(msg.text).trim().ifBlank {
+        if (msg.attachmentCount == 1) "1 attachment" else "${msg.attachmentCount} attachments"
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xxs)
     ) {
-        // hidden instructions (expanded commands) are not part of what the user wrote
-        val label = ai.antigem.data.remote.PromptExpansion.collapse(msg.text).trim().ifBlank {
-            if (msg.attachmentCount == 1) "1 attachment" else "${msg.attachmentCount} attachments"
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+        ) {
+            Text(
+                text = status,
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            if (msg.isPending) {
+                if (AntiGemDesign.reducedMotion) {
+                    Text(
+                        stringResource(R.string.queued_messages_card_pending),
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = colors.onSurfaceVariant
+                    )
+                } else {
+                    DsActivityIndicator(
+                        strokeWidth = 1.5.dp,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.size(AntiGemDesign.iconSizes.sm)
+                    )
+                }
+            }
+            if (msg.canDelete) {
+                DsIconButton(
+                    icon = DsRoundedIcons.Close,
+                    label = stringResource(R.string.queued_messages_card_delete, msg.text.take(60)),
+                    onClick = { onDelete(msg.id) },
+                    tint = colors.onSurfaceVariant,
+                    iconSize = AntiGemDesign.iconSizes.sm,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
         }
         Text(
             text = label.replace(Regex("\\s+"), " ").trim(),
-            style = AntiGemDesign.typography.rowTitle,
-            color = if (msg.text.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            style = AntiGemDesign.typography.rowTitle.copy(fontWeight = FontWeight.Normal),
+            color = if (msg.text.isBlank()) colors.onSurfaceVariant else colors.onSurface,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
-                .padding(vertical = 4.dp)
+            overflow = TextOverflow.Ellipsis
         )
-        if (msg.isPending) {
-            if (AntiGemDesign.reducedMotion) Text(
-                stringResource(R.string.queued_messages_card_pending),
-                style = AntiGemDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            ) else {
-            // sent from here, not confirmed by the agent yet
-            DsActivityIndicator(
-                strokeWidth = 1.5.dp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .padding(horizontal = 12.dp)
-                    .size(AntiGemDesign.iconSizes.sm)
-            )
-            }
-        }
         if (msg.canSendNow) {
-            DsIconButton(
-                icon = DsRoundedIcons.Send,
-                label = stringResource(R.string.queued_messages_card_send_now, (msg.text.take(60))),
+            DsButton(
+                text = stringResource(R.string.queued_messages_card_send_early),
                 onClick = { onSendNow(msg.id) },
-                tint = MaterialTheme.colorScheme.onSurface,
-                iconSize = DsRoundedIcons.messageSize
-            )
-        }
-        if (msg.canDelete) {
-            DsIconButton(
-                icon = DsIconKind.Close.vector,
-                label = stringResource(R.string.queued_messages_card_delete, (msg.text.take(60))),
-                onClick = { onDelete(msg.id) },
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                iconSize = DsRoundedIcons.messageSize
+                modifier = Modifier.align(Alignment.End),
+                kind = DsButtonKind.TEXT,
+                leadingIcon = DsRoundedIcons.SendEarly,
+                minHeight = 28.dp
             )
         }
     }

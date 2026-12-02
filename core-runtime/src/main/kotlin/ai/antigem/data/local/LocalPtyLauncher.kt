@@ -2,6 +2,9 @@ package ai.antigem.data.local
 
 import ai.antigem.data.local.chroot.ChrootManager
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+private val termuxPtyEnvPrepared = AtomicBoolean(false)
 
 internal data class LocalPtyLaunch(
     val executable: String,
@@ -17,20 +20,16 @@ internal fun RuntimeEnvironment.ptyLaunch(
     forceShell: String?,
     safeCols: Int,
     safeRows: Int,
-    bridgeLog: Boolean = false
+    environmentOverrides: Map<String, String> = emptyMap()
 ): LocalPtyLaunch = when (this) {
     is RuntimeEnvironment.Termux -> termuxPtyLaunch(
-        workingDirectory, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows
+        workingDirectory, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, environmentOverrides
     )
     is RuntimeEnvironment.Ubuntu -> {
         val filesPath = context.filesDir.absolutePath
         // Discard host paths when the caller still holds a working directory from the app filesystem.
         val cwd = workingDirectory?.takeIf { it.startsWith("/") && it != filesPath && !it.startsWith("$filesPath/") }
-        val shellArgs = if (bridgeLog) {
-            ChrootManager.bridgeLogArgs(context, install)
-        } else {
-            ChrootManager.terminalArgs(context, cwd, initialCommand, execShellAfterCommand, install = install)
-        }
+        val shellArgs = ChrootManager.terminalArgs(context, cwd, initialCommand, execShellAfterCommand, install = install)
         LocalPtyLaunch(
             "/system/bin/sh",
             filesPath,
@@ -56,24 +55,36 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
     execShellAfterCommand: Boolean,
     forceShell: String?,
     safeCols: Int,
-    safeRows: Int
+    safeRows: Int,
+    environmentOverrides: Map<String, String>
 ): LocalPtyLaunch {
     val bin = LocalEnvironmentManager.getBinDir(context)
     val home = LocalEnvironmentManager.getHomeDir(context)
 
-    LocalEnvironmentManager.ensureGlibcEnvironment(context)
-    LocalEnvironmentManager.ensureClaudeWrapper(context)
-    LocalEnvironmentManager.ensureTermuxApiDispatcher(context)
-    TermuxRelocation.ensurePackageHooks(context)
+    if (termuxPtyEnvPrepared.compareAndSet(false, true)) {
+        try {
+            LocalEnvironmentManager.ensureGlibcEnvironment(context)
+            LocalEnvironmentManager.ensureClaudeWrapper(context)
+            LocalEnvironmentManager.ensureTermuxApiDispatcher(context)
+            TermuxBridgeAssets.ensureBundledHelpers(context)
+            TermuxRelocation.ensurePackageHooks(context)
+        } catch (t: Throwable) {
+            termuxPtyEnvPrepared.set(false)
+            throw t
+        }
+    }
 
     val shellCandidates = listOf("login", "bash", "zsh", "fish", "sh").map { File(bin, it) }
 
-    val configuredShell = forceShell?.let { name ->
-        File(bin, name).takeIf(File::exists) ?: File(name).takeIf(File::exists)
+    val configuredShell = forceShell?.takeIf { it.isNotBlank() }?.let { name ->
+        val requested = File(name)
+        val candidate = if (requested.isAbsolute) requested else File(bin, name)
+        require(candidate.isFile && candidate.canExecute()) { "Requested Termux shell is unavailable: $name" }
+        candidate
     }
     val shellBinary = (configuredShell
-        ?: shellCandidates.firstOrNull { it.exists() && it.canExecute() }
-        ?: shellCandidates.firstOrNull(File::exists))?.absolutePath ?: "/system/bin/sh"
+        ?: shellCandidates.firstOrNull { it.isFile && it.canExecute() })
+        ?.absolutePath ?: throw java.io.IOException("No executable Termux login shell; repair the environment")
 
     val envMap = LinkedHashMap<String, String>()
     try {
@@ -83,22 +94,27 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
     } catch (_: Exception) {}
 
     envMap.putAll(TermuxProcessEnvironment.variables(context))
+    envMap.putAll(TermuxProcessEnvironment.networkEnvironment(context, envMap + environmentOverrides))
     envMap["TERMUX__USER_ID"] = "0"
     envMap["SHELL"] = shellBinary
     envMap["COLUMNS"] = "$safeCols"
     envMap["LINES"] = "$safeRows"
     envMap["PS1"] = "$ "
 
+    envMap.putAll(environmentOverrides)
     val envList = envMap.map { "${it.key}=${it.value}" }.toTypedArray()
 
     val isLoginShell = shellBinary != "/system/bin/sh"
     val processName = (if (isLoginShell) "-" else "") + File(shellBinary).name
-    val requestedDirectory = workingDirectory?.let(::File)
-    val cwd = requestedDirectory?.takeIf { it.isAbsolute && it.isDirectory && it.canExecute() }?.absolutePath
-        ?: home.absolutePath
+    val requestedDirectory = workingDirectory?.let(::File) ?: home
+    require(requestedDirectory.isAbsolute && requestedDirectory.isDirectory && requestedDirectory.canExecute()) {
+        "Termux working directory is unavailable: $requestedDirectory"
+    }
+    val cwd = requestedDirectory.absolutePath
     val shellArgs = if (!initialCommand.isNullOrBlank()) {
         if (execShellAfterCommand) {
-            arrayOf(processName, "-c", "$initialCommand; exec $shellBinary")
+            val quotedShell = "'" + shellBinary.replace("'", "'\\''") + "'"
+            arrayOf(processName, "-c", "$initialCommand\nexec $quotedShell")
         } else {
             arrayOf(processName, "-c", initialCommand)
         }

@@ -47,6 +47,11 @@ internal fun AgyNativeConfigScreen(
         var saved by remember { mutableStateOf(false) }
         var confirmSave by remember { mutableStateOf(false) }
         var confirmReload by remember { mutableStateOf(false) }
+        val importer = remember(context) { ai.antigem.data.memory.AgyLearningImporter(context) }
+        var importSnapshot by remember { mutableStateOf<AgyNativeConfigSnapshot?>(null) }
+        var importExcerpt by remember { mutableStateOf("") }
+        var importScope by remember { mutableStateOf("") }
+        var importNotice by remember { mutableStateOf<String?>(null) }
         var showEditor by remember { mutableStateOf(kind.markdown) }
         var openNativeTerminal by remember { mutableStateOf(false) }
         var selectedField by remember(snapshot) { mutableStateOf<ai.antigem.data.agent.agy.AgyNativeField?>(null) }
@@ -82,6 +87,28 @@ internal fun AgyNativeConfigScreen(
                 kind.markdown -> "原生 Markdown 文件。由 AGY 自行发现和加载，不通过应用扩展提示词。"
                 else -> "官方发现清单，路径解析和优先级由 AGY 处理。"
             })
+            if (kind == AgyNativeConfigKind.SETTINGS) {
+                DsSettingsGroup(1) {
+                    Column(Modifier.padding(12.dp)) {
+                        ai.antigem.ui.agents.AgyAcpPermissionControl()
+                    }
+                }
+                val backend = remember(context) {
+                    ai.antigem.data.agent.acp.AcpChatBackend.get(context.applicationContext as android.app.Application)
+                }
+                var reloadNotice by remember { mutableStateOf<String?>(null) }
+                DsSettingsGroup(1) {
+                    DsSettingsRow(title = "重新连接 ACP 以应用设置",
+                        subtitle = "原生配置保存后，可在任务空闲时重新启动已连接的 AGY ACP 会话",
+                        icon = DsRoundedIcons.Refresh, enabled = !busy && snapshot != null,
+                        onClick = {
+                            reloadNotice = if (backend.reloadAgyPermissions())
+                                "已请求重新连接；最终权限由 CLI 确认。"
+                            else "AGY 仍有任务或权限请求，请完成或停止任务后重试。"
+                        })
+                }
+                reloadNotice?.let { DsHintBanner(text = it) }
+            }
             snapshot?.let { state ->
                 val entries = remember(state) {
                     if (kind.markdown) emptyList()
@@ -136,23 +163,40 @@ internal fun AgyNativeConfigScreen(
                         DsSettingsRow(title = "编辑原生配置", expanded = showEditor,
                             onClick = { showEditor = !showEditor })
                         DsExpandableContent(expanded = showEditor) {
-                            if (kind.skill && !state.exists) Text("按官方格式添加 YAML frontmatter（description 必填）及 Markdown 指令。",
-                                style = MaterialTheme.typography.bodySmall)
-                            else if (kind.named && kind.markdown && !state.exists) Text("按官方规则格式添加 YAML frontmatter 和 trigger。",
-                                style = MaterialTheme.typography.bodySmall)
-                            else if (!kind.markdown) Text("配置可能包含密钥，请勿共享。",
-                                style = MaterialTheme.typography.bodySmall)
-                            DsTextField(value = draft, onValueChange = { draft = it; saved = false },
-                                enabled = !busy, singleLine = false, minLines = 8, maxLines = 22,
-                                placeholder = if (kind.markdown) "Markdown" else "{}")
-                            DsActionPair(secondaryLabel = "重新读取", primaryLabel = "保存",
-                                onSecondary = { if (draft != state.text) confirmReload = true else perform(false) },
-                                onPrimary = { confirmSave = true },
-                                primaryEnabled = !busy && draft != state.text, secondaryEnabled = !busy)
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (kind.skill && !state.exists) Text("按官方格式添加 YAML frontmatter（description 必填）及 Markdown 指令。",
+                                    style = MaterialTheme.typography.bodySmall)
+                                else if (kind.named && kind.markdown && !state.exists) Text("按官方规则格式添加 YAML frontmatter 和 trigger。",
+                                    style = MaterialTheme.typography.bodySmall)
+                                else if (!kind.markdown) DsHintBanner(text = "配置可能包含密钥，请勿共享。", tone = DsStatusTone.WARNING)
+                                DsTextField(value = draft, onValueChange = { draft = it; saved = false },
+                                    enabled = !busy, singleLine = false, minLines = 8, maxLines = 22,
+                                    placeholder = if (kind.markdown) "Markdown" else "{}")
+                                DsActionPair(secondaryLabel = "重新读取", primaryLabel = "保存",
+                                    onSecondary = { if (draft != state.text) confirmReload = true else perform(false) },
+                                    onPrimary = { confirmSave = true },
+                                    primaryEnabled = !busy && draft != state.text, secondaryEnabled = !busy)
+                            }
                         }
                     }
                 }
             }
+            snapshot?.let { state ->
+                if (ai.antigem.data.memory.AgyLearningExcerpt.eligible(state) &&
+                    !AuthPreferences.isRemoteEndpoint() && draft == state.text) {
+                    DsSettingsGroup(1) {
+                        DsSettingsRow(title = "提取公共项目记忆",
+                            subtitle = "复制已保存的规则或 Skill 中的知识，保留原文件",
+                            icon = DsRoundedIcons.Memory, enabled = !busy, onClick = {
+                                importScope = ai.antigem.data.memory.MemoryBridgeClient.storageScope()
+                                importSnapshot = state
+                                importExcerpt = ""
+                                importNotice = null
+                            })
+                    }
+                }
+            }
+            importNotice?.let { DsHintBanner(text = it) }
             if (busy) DsLoadingRow(label = "正在处理原生配置…")
             error?.let {
                 DsHintBanner(text = it, tone = DsStatusTone.DANGER,
@@ -201,6 +245,45 @@ internal fun AgyNativeConfigScreen(
             agent = AgentKind.AGY, conversationId = null, workingDir = target.workspace,
             isFrontendTurnActive = false, onStopFrontendTurn = {},
             onDismissAndRefresh = { openNativeTerminal = false })
+        importSnapshot?.let { original ->
+            val reviewOrigin = remember(original) { ai.antigem.data.memory.AgyLearningExcerpt.origin(original, "") }
+            val review = rememberNativeMemoryReview(reviewOrigin, original.target.workspace, original.text, importScope)
+            val valid = remember(original, importExcerpt) {
+                runCatching { ai.antigem.data.memory.AgyLearningExcerpt.validate(original.text, importExcerpt) }.isSuccess
+            }
+            DsConfirmDialog(
+                title = "提取 AGY 原生知识",
+                message = "将已保存文件中的原文片段复制为项目被动记忆，不自动分发或执行规则。\n${original.path}",
+                confirmLabel = "保存知识", dismissLabel = "取消", confirmEnabled = valid && review.ready && !busy,
+                onDismiss = { importSnapshot = null },
+                onConfirm = {
+                    val excerpt = importExcerpt
+                    val capturedScope = importScope
+                    importSnapshot = null
+                    busy = true
+                    error = null
+                    scope.launch {
+                        try {
+                            val created = importer.importExcerpt(original, excerpt, capturedScope)
+                            importNotice = if (created) "已复制到公共项目记忆" else "已有相同内容或已编辑的原生副本，保留现有记忆"
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (failure: Exception) { error = failure.message ?: "原生知识导入失败。" }
+                        finally { busy = false }
+                    }
+                },
+                content = {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NativeMemoryReviewContent(review)
+                        DsTextField(value = importExcerpt, onValueChange = { importExcerpt = it },
+                            singleLine = false, minLines = 4, maxLines = 12, label = "粘贴要保留的原文片段",
+                            isError = importExcerpt.isNotBlank() && !valid,
+                            supportingText = if (importExcerpt.isNotBlank() && !valid)
+                                "请选择实际保存的原文，不包含 Agclio 管理索引。" else null)
+                    }
+                }
+            )
+        }
         if (confirmSave) DsConfirmDialog(title = "保存原生配置？",
             message = "直接修改当前运行环境的官方配置文件。请确认工具来源、权限和额度设置符合预期。",
             confirmLabel = "保存", dismissLabel = "取消", confirmEnabled = !busy, onDismiss = { confirmSave = false },

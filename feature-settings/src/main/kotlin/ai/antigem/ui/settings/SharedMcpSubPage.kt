@@ -15,6 +15,7 @@ import ai.antigem.ui.designsystem.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -128,7 +129,8 @@ internal fun SharedMcpSubPage(
                             SharedMcpState.CONFLICT -> R.string.shared_mcp_conflict
                             SharedMcpState.UNAVAILABLE -> R.string.shared_mcp_unavailable
                         })
-                        DsSettingsRow(title = agentName(agent), subtitle = label, trailing = {
+                        DsSettingsRow(title = agentName(agent), subtitle = label,
+                            leading = { ai.antigem.ui.components.AgentBrandLogo(agent, size = 24.dp) }, trailing = {
                             DsSwitch(checked = state == SharedMcpState.ASSIGNED || state == SharedMcpState.PENDING_SESSION || state == SharedMcpState.MISSING,
                                 enabled = !busy && state in listOf(SharedMcpState.OFF, SharedMcpState.ASSIGNED, SharedMcpState.PENDING_SESSION, SharedMcpState.MISSING),
                                 onCheckedChange = { next -> perform { manager.assign(def.id, agent, next, agyWorkspace) } })

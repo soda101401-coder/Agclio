@@ -176,7 +176,7 @@ fun OpenCodeProvidersPage(backend: OpenCodeChatBackend) {
                 if (providerMark != null) {
                     ai.antigem.ui.components.BrandLogo(
                         spec = providerMark,
-                        size = 18.dp,
+                        size = ai.antigem.ui.components.BrandLogoSizes.Title,
                         tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                     )
                     Spacer(Modifier.width(8.dp))

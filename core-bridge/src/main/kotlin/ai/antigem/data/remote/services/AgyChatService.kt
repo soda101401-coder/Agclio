@@ -1,6 +1,5 @@
 package ai.antigem.data.remote.services
 
-import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient.AgyMediaItem
 import ai.antigem.data.remote.AgyHubClient.Companion.resolveModelEnum
@@ -16,7 +15,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -57,6 +55,11 @@ import exa.language_server_pb.RunCommandToolConfig
 import exa.language_server_pb.SendUserCascadeMessageRequest
 import exa.language_server_pb.StartCascadeRequest
 import exa.language_server_pb.TextOrScopeItem
+import exa.language_server_pb.ContextScopeItem
+import exa.language_server_pb.GetSlashCommandsRequest
+import exa.language_server_pb.SlashCommandDefinition
+import exa.language_server_pb.SlashCommandScopeItem
+import exa.language_server_pb.SlashCommandType
 import okio.ByteString
 import okio.ByteString.Companion.decodeBase64
 
@@ -66,17 +69,55 @@ import okio.ByteString.Companion.decodeBase64
  */
 class AgyChatService {
     companion object {
-        private const val TAG = "AgyChatService"
         val instance by lazy { AgyChatService() }
 
         /** The tag a sent message carries in its user-input step / queued entry (same format as the hub web UI). */
         fun clientMsgTag(clientMessageId: String) = "client_msg:$clientMessageId"
 
-        private val jsonParser = Json {
-            ignoreUnknownKeys = true
-            isLenient = true
-            coerceInputValues = true
-            explicitNulls = false
+        // Only a leading command token is executable; ordinary absolute paths such as /a/b remain text.
+        internal fun slashName(text: String): String? =
+            Regex("""^/([A-Za-z0-9_.:-]+)(?=\s|$)""").find(text.trimStart())?.groupValues?.get(1)
+
+        /** Keep the Hub's actual command metadata, rather than asking the model to interpret /name. */
+        internal fun nativeSlashItems(text: String, definitions: List<SlashCommandDefinition>): List<TextOrScopeItem> {
+            val name = slashName(text) ?: return listOf(TextOrScopeItem(text = text))
+            val definition = definitions.singleOrNull { command ->
+                command.info?.let { info ->
+                    info.name.removePrefix("/") == name &&
+                        (info.type == SlashCommandType.SLASH_COMMAND_TYPE_SYSTEM ||
+                            info.type == SlashCommandType.SLASH_COMMAND_TYPE_SKILL)
+                } == true
+            } ?: error("当前 AGY Hub 会话不支持 /$name；请使用原生终端或选择已支持的命令。")
+            val tail = text.trimStart().substring(name.length + 1).trim()
+            val arguments = definition.arguments
+            val values = linkedMapOf<String, String>()
+            if (arguments.size == 1) {
+                val arg = arguments.single()
+                require(tail.isNotBlank() || !arg.required || arg.default_value.isNotBlank()) {
+                    "/$name 缺少参数："+arg.name
+                }
+                if (tail.isNotBlank()) values[arg.name] = tail
+            } else if (arguments.size > 1) {
+                // A multi-argument command uses positional tokens, with the last argument consuming the remainder.
+                // Quoted individual arguments may contain spaces.
+                val tokens = Regex("""(?:"[^"]*"|'[^']*'|\S+)""").findAll(tail).map { it.value }.toList()
+                for ((index, arg) in arguments.withIndex()) {
+                    val raw = if (index == arguments.lastIndex) tokens.drop(index).joinToString(" ")
+                        else tokens.getOrNull(index).orEmpty()
+                    val value = raw.removeSurrounding("\"").removeSurrounding("'")
+                    require(value.isNotBlank() || !arg.required || arg.default_value.isNotBlank()) {
+                        "/$name 缺少参数："+arg.name
+                    }
+                    if (value.isNotBlank()) values[arg.name] = value
+                }
+            }
+            return buildList {
+                add(TextOrScopeItem(item = ContextScopeItem(slash_command = SlashCommandScopeItem(
+                    info = definition.info, argument_values = values
+                ))))
+                // Commands/skills without a named argument schema can still receive a task as accompanying text.
+                if (arguments.isEmpty() && tail.isNotBlank()) add(TextOrScopeItem(text = tail))
+            }
         }
     }
 
@@ -123,7 +164,7 @@ class AgyChatService {
             }
         )
 
-        AgyLanguageService.StartCascade().executeSafely(req).map { cid }
+        withAgyHubCascade(hubUrl, cid, createCloud = cloudProjectId != null) { it.StartCascade().execute(req); cid }
     }
 
     /**
@@ -137,7 +178,8 @@ class AgyChatService {
         autoExecutionPolicy: String = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
         media: List<AgyMediaItem> = emptyList(),
         hubUrl: String = AuthPreferences.currentHubUrl,
-        // NEXT_INVOCATION runs it now (idle chat, or "Send now"); WHEN_IDLE queues it after the current work
+        // NEXT_INVOCATION delivers at the next model invocation; it does not cancel the running tool.
+        // WHEN_IDLE queues until the current turn ends.
         deliveryStrategy: MessageDeliveryStrategy = MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE,
         // tagged `client_msg:<id>` (as the hub web UI does), so the echoed step / queued entry can be recognised
         clientMessageId: String? = null,
@@ -155,7 +197,7 @@ class AgyChatService {
             "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO" -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_AUTO
             "CASCADE_COMMANDS_AUTO_EXECUTION_OFF" -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_OFF
             "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX" -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX
-            else -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_EAGER
+            else -> CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED
         }
 
         val mediaItems = media.map { m ->
@@ -183,7 +225,7 @@ class AgyChatService {
                         run_command = RunCommandToolConfig(
                             auto_command_config = AutoCommandConfig(
                                 auto_execution_policy = autoPolicyVal
-                            )
+                            ).takeUnless { autoPolicyVal == CascadeCommandsAutoExecution.CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED }
                         ),
                         notify_user = NotifyUserConfig()
                     ),
@@ -208,7 +250,17 @@ class AgyChatService {
             client_message_id = clientMessageId.orEmpty()
         )
 
-        AgyLanguageService.SendUserCascadeMessage().executeSafely(req).map { }
+        withAgyHubCascade(hubUrl, cascadeId) { client ->
+            val items = if (slashName(promptText) == null) req.items else {
+                val definitions = client.GetSlashCommands().execute(GetSlashCommandsRequest(
+                    cascade_id = cascadeId,
+                    enable_personal = true
+                )).commands
+                nativeSlashItems(promptText, definitions)
+            }
+            client.SendUserCascadeMessage().execute(req.copy(items = items))
+            Unit
+        }
     }
 
     /**
@@ -218,7 +270,7 @@ class AgyChatService {
         request: SendUserCascadeMessageRequest,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.SendUserCascadeMessage().executeSafely(request).map { }
+        withAgyHubCascade(hubUrl, request.cascade_id) { it.SendUserCascadeMessage().execute(request); Unit }
     }
 
     /**
@@ -233,7 +285,7 @@ class AgyChatService {
             subscriber_id = UUID.randomUUID().toString(),
             trajectory_verbosity = exa.language_server_pb.ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_PROD_UI
         )
-        return AgyLanguageService.StreamAgentStateUpdates().asFlowSafely(req)
+        return boundAgyHubStream(hubUrl, req, cascadeId = cascadeId) { it.StreamAgentStateUpdates() }
     }
 
 
@@ -243,23 +295,27 @@ class AgyChatService {
     /** Removes a queued (pending) message from a conversation's queue (the hub web UI's "Delete"). */
     suspend fun deleteAgentMessage(
         cascadeId: String,
-        messageId: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.DeleteAgentMessage().executeSafely(
-            DeleteAgentMessageRequest(message_id = messageId, recipient = cascadeId)
-        ).map { }
+        messageId: String,
+        hubUrl: String = AuthPreferences.currentHubUrl
+    ): Result<Unit> = withAgyHubCascade(hubUrl, cascadeId) { client ->
+        require(cascadeId.isNotBlank() && messageId.isNotBlank())
+        client.DeleteAgentMessage().execute(DeleteAgentMessageRequest(message_id = messageId, recipient = cascadeId))
+        Unit
     }
 
     suspend fun cancelCascadeInvocation(
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.CancelCascadeInvocation().executeSafely(
-            CancelCascadeInvocationRequest(
+        withAgyHubCascade(hubUrl, cascadeId) { client ->
+            client.CancelCascadeInvocation().execute(
+                CancelCascadeInvocationRequest(
                 cascade_id = cascadeId,
                 kill_background_tasks = true
             )
-        ).map { }
+            )
+            Unit
+        }
     }
 
     /**
@@ -270,12 +326,15 @@ class AgyChatService {
         stepIndices: List<Int>,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.CancelCascadeSteps().executeSafely(
-            CancelCascadeStepsRequest(
+        withAgyHubCascade(hubUrl, cascadeId) { client ->
+            client.CancelCascadeSteps().execute(
+                CancelCascadeStepsRequest(
                 cascade_id = cascadeId,
                 step_indices = stepIndices
             )
-        ).map { }
+            )
+            Unit
+        }
     }
 
     /**
@@ -335,19 +394,9 @@ class AgyChatService {
             interaction = interaction
         )
 
-        val result = AgyLanguageService.HandleCascadeUserInteraction().executeSafely(req).map { }
-        if (result.isSuccess) {
-            Log.d(TAG, "handleCascadeUserInteraction succeeded via typed AgyLanguageService (type=$interactionType)")
-            return@withContext result
-        }
-
-        // Recovery Strategy: ResolveOutstandingSteps if allow is true
-        if (allow) {
-            val resolveRes = resolveOutstandingSteps(cascadeId, hubUrl)
-            if (resolveRes.isSuccess) return@withContext resolveRes
-        }
-
-        result
+        // A rejected or ambiguous approval must not be replaced with a broader
+        // resolve-all operation. Only the explicit targeted native request.
+        withAgyHubCascade(hubUrl, cascadeId) { it.HandleCascadeUserInteraction().execute(req); Unit }
     }
 
     /**
@@ -391,7 +440,7 @@ class AgyChatService {
             interaction = interaction
         )
 
-        AgyLanguageService.HandleCascadeUserInteraction().executeSafely(req).map { }
+        withAgyHubCascade(hubUrl, cascadeId) { it.HandleCascadeUserInteraction().execute(req); Unit }
     }
 
     /**
@@ -401,9 +450,12 @@ class AgyChatService {
         cascadeId: String,
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.ResolveOutstandingSteps().executeSafely(
-            ResolveOutstandingStepsRequest(cascade_id = cascadeId)
-        ).map { }
+        withAgyHubCascade(hubUrl, cascadeId) { client ->
+            client.ResolveOutstandingSteps().execute(
+                ResolveOutstandingStepsRequest(cascade_id = cascadeId)
+            )
+            Unit
+        }
     }
 }
 

@@ -6,7 +6,7 @@ use axum::{
 };
 use serde::Serialize;
 #[path = "persistence_scope.rs"]
-mod persistence_scope;
+pub(super) mod persistence_scope;
 use std::collections::HashMap;
 #[path = "legacy_persistence.rs"]
 mod legacy_persistence;
@@ -107,32 +107,52 @@ fn write_mcp_config(path: &Path, value: &Value) -> io::Result<()> {
 
 pub async fn mcp_config(
     State(state): State<SharedStoreState>,
+    headers: axum::http::HeaderMap,
     method: Method,
     body: Option<Json<Value>>,
 ) -> Response {
     if method != Method::GET && method != Method::POST {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
-    let (path, current) = match read_mcp_config(&state) {
-        Ok(value) => value,
-        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": "Cannot read existing MCP configuration"}))).into_response(),
+    let decoded = if method == Method::POST {
+        let Some(Json(body)) = body else {
+            return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "Missing JSON body"}))).into_response();
+        };
+        match decode_mcp_config(body) {
+            Ok(value) => Some(value),
+            Err(_) => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "Invalid MCP configuration"}))).into_response(),
+        }
+    } else {
+        None
     };
-    if method == Method::GET {
-        return Json(json!({"success": true, "path": path, "content": current.to_string(), "config": current})).into_response();
-    }
-    let Some(Json(body)) = body else {
-        return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "Missing JSON body"}))).into_response();
+    let scoped_request = headers.contains_key("x-agclio-persistence-environment");
+    let run = move |store: &SharedStoreState| -> Result<Value, (StatusCode, &'static str)> {
+        let (path, current) = read_mcp_config(store)
+            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Cannot read existing MCP configuration"))?;
+        if let Some(value) = decoded {
+            // Never mirror writes across independent primary/legacy configurations.
+            write_mcp_config(&path, &value)
+                .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Cannot save MCP configuration"))?;
+            Ok(json!({"success": true, "path": path}))
+        } else {
+            Ok(json!({"success": true, "path": path, "content": current.to_string(), "config": current}))
+        }
     };
-    let value = match decode_mcp_config(body) {
-        Ok(value) => value,
-        Err(_) => return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "Invalid MCP configuration"}))).into_response(),
+    let result = if scoped_request {
+        tokio::task::spawn_blocking(move || {
+            persistence_scope::with_scope(&state, &headers, false, |scoped| {
+                run(scoped).map_err(|(_, msg)| io::Error::other(msg))
+            })
+        })
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "MCP configuration task stopped".to_owned()))
+        .and_then(|inner| inner.map_err(|err| (StatusCode::CONFLICT, err.to_string())))
+    } else {
+        run(&state).map_err(|(code, msg)| (code, msg.to_owned()))
     };
-    // Never mirror writes across independent primary/legacy configurations.
-    match write_mcp_config(&path, &value) {
-        Ok(()) => Json(json!({"success": true, "path": path})).into_response(),
-        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"success": false, "error": "Cannot save MCP configuration"}))).into_response(),
+    match result {
+        Ok(payload) => Json(payload).into_response(),
+        Err((code, error)) => (code, Json(json!({"success": false, "error": error}))).into_response(),
     }
 }
 
@@ -180,6 +200,70 @@ struct MemoryItem {
     path: String,
 }
 
+// Shared parser for inventory and transactional restoration of legacy raw files.
+fn parse_memory_item(p: &Path, file: String, scope: String, project_dir: String,
+    content: &str, fallback_updated: i64) -> MemoryItem {
+    let content = content.replace("\r\n", "\n");
+    let mut fields = std::collections::HashMap::new();
+    let mut text = content.as_str();
+    // Go accepted whitespace around delimiters, empty metadata and a closing
+    // delimiter at EOF. Only parse fields after finding a complete header.
+    if let Some((first, rest)) = content.split_once('\n') {
+        if first.trim() == "---" {
+            let mut offset = 0;
+            for line in rest.split_inclusive('\n') {
+                if line.trim() == "---" {
+                    for header in rest[..offset].lines() {
+                        if let Some((key, value)) = header.split_once(':') {
+                            fields.insert(key.trim().to_ascii_lowercase(), value.trim());
+                        }
+                    }
+                    text = &rest[offset + line.len()..];
+                    break;
+                }
+                offset += line.len();
+            }
+        }
+    }
+    let field = |key: &str| fields.get(key).copied().unwrap_or("").to_owned();
+    let mut description = field("description");
+    if description.is_empty() {
+        description = text.lines().map(str::trim).find(|l| !l.is_empty())
+            .unwrap_or("").chars().take(120).collect();
+    }
+    let updated = chrono::DateTime::parse_from_rfc3339(&field("updated"))
+        .ok().map(|t| t.timestamp_millis()).filter(|ms| *ms != 0).unwrap_or(fallback_updated);
+    let mode = match field("mode").to_ascii_lowercase().as_str() {
+        "always" | "pinned" | "default" | "always-on" => "always",
+        _ => "passive",
+    };
+    let id = if scope == "project" { format!("projects/{project_dir}/{file}") }
+        else { format!("global/{file}") };
+    MemoryItem { id, file, scope, project: field("project"),
+        project_dir, mode: mode.to_owned(), description,
+        text: text.trim().to_owned(), updated, agent: field("agent"), source: field("source"),
+        path: p.to_string_lossy().into_owned() }
+}
+
+#[cfg(test)]
+mod memory_format_tests {
+    use super::*;
+
+    #[test]
+    fn parses_legacy_markdown_delimiters_without_losing_plain_text() {
+        let parse = |text: &str| parse_memory_item(Path::new("global/lesson.md"),
+            "lesson.md".into(), "global".into(), String::new(), text, 1234);
+        let item = parse(" --- \r\nMODE: PINNED\r\nupdated: 1970-01-01T00:00:00Z\r\n  --- \r\n正文\r\n");
+        assert_eq!(item.mode, "always");
+        assert_eq!(item.text, "正文");
+        assert_eq!(item.updated, 1234);
+        assert_eq!(parse("---\n---\nbody").text, "body");
+        assert_eq!(parse("---\nmode: always\n---").mode, "always");
+        assert_eq!(parse("---\nmode: always\n---").text, "");
+        assert_eq!(parse("---\nmode: always\nbody").text, "---\nmode: always\nbody");
+    }
+}
+
 fn collect_memories(root: &Path) -> io::Result<Vec<MemoryItem>> {
     let mut items = Vec::new();
     match fs::symlink_metadata(root) {
@@ -220,39 +304,10 @@ fn collect_memories(root: &Path) -> io::Result<Vec<MemoryItem>> {
             let meta = fs::symlink_metadata(&p)?;
             if !meta.is_file() { return Err(io::Error::other("memory path is not a regular file")); }
             let content = fs::read_to_string(&p)?;
-            let content = content.replace("\r\n", "\n");
-            let mut fields = std::collections::HashMap::new();
-            let mut text = content.as_str();
-            if let Some(rest) = content.strip_prefix("---\n") {
-                if let Some((header, body)) = rest.split_once("\n---\n") {
-                    for line in header.lines() {
-                        if let Some((key, value)) = line.split_once(':') {
-                            fields.insert(key.trim().to_ascii_lowercase(), value.trim());
-                        }
-                    }
-                    text = body;
-                }
-            }
-            let field = |key: &str| fields.get(key).copied().unwrap_or("").to_owned();
-            let mut description = field("description");
-            if description.is_empty() {
-                description = text.lines().map(str::trim).find(|l| !l.is_empty())
-                    .unwrap_or("").chars().take(120).collect();
-            }
-            let updated = chrono::DateTime::parse_from_rfc3339(&field("updated"))
-                .ok().map(|t| t.timestamp_millis()).unwrap_or_else(|| meta.modified().ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map(|d| d.as_millis() as i64).unwrap_or(0));
-            let mode = match field("mode").to_ascii_lowercase().as_str() {
-                "always" | "pinned" | "default" | "always-on" => "always",
-                _ => "passive",
-            };
-            let id = if scope == "project" { format!("projects/{project_dir}/{file}") }
-                else { format!("global/{file}") };
-            items.push(MemoryItem { id, file, scope: scope.clone(), project: field("project"),
-                project_dir: project_dir.clone(), mode: mode.to_owned(), description,
-                text: text.trim().to_owned(), updated, agent: field("agent"), source: field("source"),
-                path: p.to_string_lossy().into_owned() });
+            let fallback_updated = meta.modified().ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64).unwrap_or(0);
+            items.push(parse_memory_item(&p, file, scope.clone(), project_dir.clone(), &content, fallback_updated));
         }
     }
     items.sort_by(|a, b| b.updated.cmp(&a.updated));
@@ -275,6 +330,36 @@ fn persistence_reply(result: io::Result<Value>) -> Response {
     }
 }
 
+// This operation runs in the authenticated native host, not a Termux
+// child holding its own shared use.lock. Keep admission until the blocking
+// worker returns even if the HTTP client disconnects.
+pub(super) async fn archive_restore(
+    State(state): State<SharedStoreState>,
+    headers: axum::http::HeaderMap,
+    Json(request): Json<Value>,
+) -> Response {
+    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none() ||
+        headers.get("x-agclio-persistence-environment").and_then(|v| v.to_str().ok()) != Some("termux") {
+        return persistence_reply(Err(io::Error::new(io::ErrorKind::InvalidInput,
+            "Local Termux restore scope required")));
+    }
+    persistence_reply(tokio::task::spawn_blocking(move || {
+        persistence_scope::with_scope(&state, &headers, true, |scoped| {
+            let kind = request.get("kind").and_then(Value::as_str)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing restore kind"))?;
+            let args: Vec<String> = serde_json::from_value(request.get("args").cloned().unwrap_or(Value::Null))
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Invalid restore arguments"))?;
+            let home = &scoped.home_dir;
+            let temp = home.parent().ok_or_else(|| io::Error::other("Missing Termux files root"))?.join("usr/tmp");
+            if kind == "project" && (!fs::symlink_metadata(&temp)?.is_dir() || temp.canonicalize()? != temp) {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "Unsafe Termux staging directory"));
+            }
+            let lines = super::project_backup::restore_scoped(home, &temp, kind, &args)?;
+            Ok(json!({"success": true, "lines": lines}))
+        })
+    }).await.unwrap_or_else(|e| Err(io::Error::other(e))))
+}
+
 fn pending(domain: &str, route: &str) -> Response {
     (StatusCode::NOT_IMPLEMENTED, Json(json!({
         "success": false, "error": format!("{domain}/{route} migration incomplete"),
@@ -291,14 +376,15 @@ pub async fn memory_dispatch(
     body: Option<Json<Value>>,
 ) -> Response {
     let route = route.trim_matches('/').to_owned();
-    if matches!((method.as_str(),route.as_str()),("POST","context"|"sync"|"undo")) {
+    if matches!((method.as_str(),route.as_str()),("POST","context"|"sync")) {
         return pending("memory",&route);
     }
     persistence_reply(tokio::task::spawn_blocking(move || persistence_scope::with_memory_scope(&state, &headers, |state| legacy_persistence::locked(state, || {
         match (method.as_str(),route.as_str()) {
             ("GET","list") => Ok(json!({"success":true,"memories":collect_memories(&state.memory_root())?,"root":state.memory_root()})),
+            ("GET","history/export") => legacy_persistence::history_export(state,&query),
             ("GET","search"|"applied"|"history/list"|"history/get") => legacy_persistence::memory_read(state,&route,&query),
-            ("POST","save"|"delete"|"history/save"|"history/delete"|"history/clear") => {
+            ("POST","save"|"delete"|"history/save"|"history/delete"|"history/clear"|"history/import"|"undo/preview"|"undo") => {
                 let value=body.map(|Json(v)|v).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing JSON body"))?;
                 legacy_persistence::memory_write(state,&route,&value)
             }
@@ -308,37 +394,69 @@ pub async fn memory_dispatch(
 }
 
 // ============================================================================
-// Checkpoints — metadata uses the legacy store; Git snapshots remain pending.
+// Checkpoints — legacy-compatible storage, supervised Git and restore leases.
 // ============================================================================
+
+// Run storage-only maintenance under the same HOME lease, immutable Git
+// binding and transaction lock used by the HTTP checkpoint routes.
+pub(super) fn checkpoint_maintenance(state:&SharedStoreState,binding:Option<std::sync::Arc<super::git_runtime::Binding>>)->io::Result<()>{
+    let mut headers=axum::http::HeaderMap::new();
+    if let Some(binding)=binding.as_ref(){
+        let (environment,identity)=binding.persistence_identity().ok_or_else(||io::Error::other("missing checkpoint maintenance identity"))?;
+        headers.insert("x-agclio-persistence-environment",environment.parse().map_err(io::Error::other)?);
+        headers.insert("x-agclio-persistence-home-identity",identity.parse().map_err(io::Error::other)?);
+    }else if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some(){
+        return Ok(());
+    }
+    persistence_scope::with_scope(state,&headers,false,|state|{
+        let env=headers.get("x-agclio-persistence-environment").and_then(|h|h.to_str().ok());
+        let identity=headers.get("x-agclio-persistence-home-identity").and_then(|h|h.to_str().ok());
+        // A never-used HOME has nothing to maintain.
+        match fs::symlink_metadata(state.checkpoints_root()){
+            Ok(meta) if meta.is_dir()=>{},
+            Ok(_)=>return Err(io::Error::other("invalid checkpoint storage")),
+            Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(()),
+            Err(e)=>return Err(e),
+        }
+        legacy_persistence::checkpoint_scope(state,binding,env,identity,||legacy_persistence::locked(state,||{
+            if let Some(result)=legacy_persistence::checkpoint_cleanup(state)?{
+                if let Some(errors)=result["errors"].as_array().filter(|v|!v.is_empty()){
+                    eprintln!("checkpoint maintenance: {} store(s) require attention",errors.len());
+                }
+            }
+            Ok(())
+        }))
+    })
+}
 
 pub async fn checkpoints_dispatch(
     State(state): State<SharedStoreState>,
     method: Method,
     AxumPath(route): AxumPath<String>,
     Query(query): Query<HashMap<String, String>>,
+    headers: axum::http::HeaderMap,
     body: Option<Json<Value>>,
 ) -> Response {
     let route = route.trim_matches('/').to_owned();
-    if std::env::var_os("AGCLIO_RUNTIME_CORE").is_some() {
-        return pending("checkpoints", &route);
-    }
-    if matches!((method.as_str(),route.as_str()),("POST","restore"|"delete")) {
-        return pending("checkpoints",&route);
-    }
-    persistence_reply(tokio::task::spawn_blocking(move || legacy_persistence::locked(&state, || {
+    let binding=super::git_runtime::captured();
+    let restore=method==Method::POST && route=="restore";
+    persistence_reply(tokio::task::spawn_blocking(move || persistence_scope::with_scope(&state,&headers,restore,|state| {
+        let env=headers.get("x-agclio-persistence-environment").and_then(|h|h.to_str().ok());
+        let identity=headers.get("x-agclio-persistence-home-identity").and_then(|h|h.to_str().ok());
+        legacy_persistence::checkpoint_scope(state,binding,env,identity,||legacy_persistence::locked(state, || {
         match (method.as_str(),route.as_str()) {
-            ("GET","settings")=>legacy_persistence::settings_read(&state),
-            ("GET","project")=>legacy_persistence::checkpoint_project(&state,&query),
-            ("GET","projects")=>legacy_persistence::checkpoint_projects(&state),
-            ("GET","history")=>legacy_persistence::checkpoint_history(&state,&query),
-            ("POST","lookup"|"settings"|"project"|"bind"|"turn"|"preview"|"diff")=>{
+            ("GET","settings")=>legacy_persistence::settings_read(state),
+            ("GET","project")=>legacy_persistence::checkpoint_project(state,&query),
+            ("GET","projects")=>legacy_persistence::checkpoint_projects(state),
+            ("GET","history")=>legacy_persistence::checkpoint_history(state,&query),
+            ("POST","lookup"|"settings"|"project"|"bind"|"turn"|"preview"|"diff"|"delete"|"restore")=>{
                 let value=body.map(|Json(v)|v).ok_or_else(||io::Error::new(io::ErrorKind::InvalidInput,"missing JSON body"))?;
-                if route=="lookup"{legacy_persistence::checkpoint_lookup(&state,&value)}
-                else{legacy_persistence::checkpoint_write(&state,&route,&value)}
+                if route=="lookup"{legacy_persistence::checkpoint_lookup(state,&value)}
+                else{legacy_persistence::checkpoint_write(state,&route,&value)}
             }
             _=>Err(io::Error::new(io::ErrorKind::NotFound,"unknown checkpoint operation")),
         }
-    })).await.unwrap_or_else(|e| Err(io::Error::other(e))))
+    }))})).await.unwrap_or_else(|e| Err(io::Error::other(e))))
 }
 
 // ============================================================================

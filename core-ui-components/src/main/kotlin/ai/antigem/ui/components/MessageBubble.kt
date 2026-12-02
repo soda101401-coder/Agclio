@@ -587,6 +587,7 @@ fun AssistantMessageFooter(
 ) {
     val context = LocalContext.current
     val usage = message.tokenUsage
+    val responseText = remember(message.content, message.structuredBlocks) { responseTextForActions(message) }
     val payload = message.rawContent ?: message.rawPayload
     val viewPayload = onViewRawPayload?.let { open ->
         payload?.takeIf(String::isNotBlank)?.let { raw -> { open(raw) } }
@@ -595,12 +596,12 @@ fun AssistantMessageFooter(
         modifier = modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.xxs),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        DsIconButton(
+        if (responseText.isNotBlank()) DsIconButton(
             icon = DsIconKind.Copy.vector,
             label = stringResource(R.string.message_bubble_copy_message),
             onClick = {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val clip = ClipData.newPlainText("Copied Response", MemoryBlocks.strip(message.content))
+                val clip = ClipData.newPlainText("Copied Response", responseText)
                 clipboard.setPrimaryClip(clip)
                 AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_response), ChatToastType.SUCCESS)
             },
@@ -613,7 +614,7 @@ fun AssistantMessageFooter(
 
         // the whole reply in one selection area (the feed selects one block at a time)
         var showSelectText by remember { mutableStateOf(false) }
-        DsIconButton(
+        if (responseText.isNotBlank()) DsIconButton(
             icon = DsIconKind.SelectAll.vector,
             label = stringResource(R.string.message_bubble_select_text),
             onClick = { showSelectText = true },
@@ -622,7 +623,7 @@ fun AssistantMessageFooter(
             modifier = Modifier.size(32.dp)
         )
         if (showSelectText) {
-            SelectTextSheet(content = message.content) { showSelectText = false }
+            SelectTextSheet(content = responseText) { showSelectText = false }
         }
 
         if (canRetry) Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))

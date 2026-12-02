@@ -37,7 +37,6 @@ import android.net.Uri
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.FileProvider
 import ai.antigem.data.daemon.FileNode
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
@@ -824,32 +823,10 @@ object FileShareHelper {
         fileName: String
     ) = withContext(Dispatchers.IO) {
         try {
-            val localFile = File(filePath)
-            val cacheDir = File(context.cacheDir, "shared_files").apply { mkdirs() }
-
-            // Pre-cleanup previous cached files
-            try {
-                cacheDir.listFiles()?.forEach { if (it.isFile) it.delete() }
-            } catch (_: Exception) {}
-
-            val shareFile = File(cacheDir, fileName)
-
-            if (localFile.exists()) {
-                localFile.copyTo(shareFile, overwrite = true)
-            } else {
-                val content = IdeApiClient.readFile(filePath) ?: ""
-                shareFile.writeText(content)
-            }
-
-            val shareUri = try {
-                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shareFile)
-            } catch (e: Exception) {
-                Log.e(TAG, "FileProvider error: ${e.message}", e)
-                Uri.fromFile(shareFile)
-            }
-
-            val ext = shareFile.extension.lowercase()
-            val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+            val shareUri = ai.antigem.data.files.FileOpener.uriFor(context, filePath).getOrThrow()
+            val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                fileName.substringAfterLast('.', "").lowercase()
+            ) ?: "application/octet-stream"
 
             withContext(Dispatchers.Main) {
                 launchShareChooser(context, shareUri, fileName, mimeType)

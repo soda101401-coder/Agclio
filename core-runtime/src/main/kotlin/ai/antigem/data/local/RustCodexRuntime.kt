@@ -4,6 +4,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.domain.model.AgentKind
 import android.content.Context
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -11,7 +12,12 @@ import kotlinx.coroutines.withContext
 
 /** Codex owns a runtime binding inside the shared Android Rust host, not the host process. */
 object RustCodexRuntime {
-    private val lock = Mutex()
+    class CliNotInstalled : java.io.IOException("当前环境未安装可用的 Codex CLI，请在「设置 → 公共组件」中从软件仓库导入。")
+    private class Instance {
+        val lock = Mutex()
+        @Volatile var binding: Binding? = null
+    }
+    private val instances = java.util.concurrent.ConcurrentHashMap<String, Instance>()
     class Binding internal constructor(
         val session: RustLocalBridge.Session,
         val runtime: RuntimeEnvironment,
@@ -23,7 +29,6 @@ object RustCodexRuntime {
         val bindingId: String = java.util.UUID.randomUUID().toString(),
     )
 
-    @Volatile private var active: Binding? = null
     @Volatile private var enabled = false
 
     /** Opt-in until Android/PRoot socket interoperability is verified on real devices.
@@ -44,26 +49,47 @@ object RustCodexRuntime {
     fun managesLocal(context: Context): Boolean =
         enabled && !AuthPreferences.isRemoteEndpoint() && RustLocalBridge.packaged(context)
 
-    private fun selectedRuntime(context: Context): RuntimeEnvironment.Owned? {
+    private fun selectedRuntime(context: Context, runtimeId: String? = null): RuntimeEnvironment? {
         if (!managesLocal(context)) return null
-        val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.Owned ?: return null
+        val selection = if (runtimeId == null) RuntimeEnvironments.current(context)
+            else RuntimeEnvironments.byId(context, runtimeId) ?: return null
+        val runtime = selection
+        if (runtime !is RuntimeEnvironment.Owned && runtime !is RuntimeEnvironment.Termux) return null
         return runtime.takeIf { it.isInstalled && it.supportsStdio }
     }
 
-    fun canRun(context: Context): Boolean = selectedRuntime(context) != null
+    // Component identity belongs to the selected execution environment's own install.
+    private fun componentVersion(context: Context, runtime: RuntimeEnvironment?): String? = when (runtime) {
+        is RuntimeEnvironment.Termux -> SharedTools.readInstalledCliVersion(File(runtime.homePath), "codex")
+        is RuntimeEnvironment.IndependentLinux -> SharedTools.readInstalledCliVersion(
+            File(LinuxEnvironmentManager.rootfs(context, runtime.distro), "root"), "codex"
+        )
+        else -> null
+    }
+
+    fun canRun(context: Context): Boolean = activeGeneration(context) != null || selectedRuntime(context) != null
 
     /** Non-starting snapshot for operation/permission scope checks. The Rust
      * generation header remains authoritative if a replacement races this read. */
-    fun activeGeneration(context: Context): Long? {
-        if (!managesLocal(context)) return null
-        val binding = active ?: return null
-        return binding.generation.takeIf { binding.session.isAlive &&
-            binding.runtime.identity == selectedRuntime(context)?.identity }
+    fun activeGeneration(context: Context, runtimeId: String? = null): Long? =
+        existingBinding(context, runtimeId)?.generation
+
+    fun existingBinding(context: Context, runtimeId: String? = null): Binding? {
+        val id = runtimeId ?: RuntimeEnvironments.current(context).identity.id
+        return instances[id]?.binding?.takeIf { isActiveBinding(context, it) }
     }
 
-    fun runtimeForPaths(context: Context): RuntimeEnvironment? {
+    fun activeBindings(context: Context): List<Binding> =
+        instances.values.mapNotNull { it.binding?.takeIf { binding -> isActiveBinding(context, binding) } }
+
+    fun isActiveBinding(context: Context, binding: Binding): Boolean =
+        managesLocal(context) && isAgentEnabled(context) &&
+            instances[binding.runtime.identity.id]?.binding === binding &&
+            LocalServerManager.ownsRustHostProcess(binding.session)
+
+    fun runtimeForPaths(context: Context, runtimeId: String? = null): RuntimeEnvironment? {
         if (!enabled || AuthPreferences.currentRemoteMode) return null
-        return selectedRuntime(context)
+        return existingBinding(context, runtimeId)?.runtime ?: selectedRuntime(context, runtimeId)
     }
 
     fun workingDirectory(context: Context, runtime: RuntimeEnvironment, requested: String?): String {
@@ -97,41 +123,48 @@ object RustCodexRuntime {
         return "/" + root.toPath().relativize(host.toPath()).toString()
     }
 
-    private fun stopLocked() {
-        val binding = active
-        if (binding?.session?.isAlive == true) binding.session.stopCodex()
-        active = null
+    private fun stopLocked(instance: Instance) {
+        val binding = instance.binding
+        if (binding?.session?.isAlive == true) binding.session.stopCodex(binding.generation)
+        instance.binding = null
     }
 
     suspend fun stop() = withContext(Dispatchers.IO) {
-        lock.withLock { stopLocked() }
+        instances.values.forEach { instance -> instance.lock.withLock { stopLocked(instance) } }
     }
 
     fun isAgentEnabled(context: Context): Boolean =
         !AgentPreferences.hasChosenSync(context) || AgentKind.CODEX in AgentPreferences.enabledSync(context)
 
     suspend fun stopIfDisabled(context: Context) = withContext(Dispatchers.IO) {
-        lock.withLock { if (!isAgentEnabled(context)) stopLocked() }
+        instances.values.forEach { instance ->
+            instance.lock.withLock { if (!isAgentEnabled(context)) stopLocked(instance) }
+        }
     }
 
-    /** Hold the same lease as binding() until the selected environment is committed. */
-    internal suspend fun applyRuntimeSelection(apply: suspend () -> Unit) {
-        lock.withLock {
-            withContext(Dispatchers.IO) { stopLocked() }
-            apply()
+    /** Independent, non-blocking cleanup scoped strictly to the previous runtime. */
+    internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) = withContext(Dispatchers.IO) {
+        runCatching {
+            val candidates = if (previousRuntime == null) instances.values else listOfNotNull(instances[previousRuntime.id])
+            candidates.forEach { instance ->
+                instance.lock.withLock {
+                    if (AuthPreferences.currentRemoteMode) stopLocked(instance)
+                }
+            }
+        }.onFailure {
+            android.util.Log.w("RustCodexRuntime", "Codex cleanup after runtime switch failed", it)
         }
     }
 
     /** A read-only operation can pin the current host without starting or rebinding it.
      * Callers must use this binding directly, not call session()/binding() inside the lease. */
-    suspend fun <T> withExistingBinding(context: Context, action: suspend (Binding) -> T): T =
+    suspend fun <T> withExistingBinding(context: Context, runtimeId: String? = null, action: suspend (Binding) -> T): T =
         withContext(Dispatchers.IO) {
-            lock.withLock {
-                check(managesLocal(context) && isAgentEnabled(context)) { "Local Codex is unavailable." }
-                val current = active ?: error("Codex is not running. Open Codex first.")
-                check(current.runtime.identity == selectedRuntime(context)?.identity &&
-                    current.componentVersion == SharedTools.portableCliVersion(context, "codex") &&
-                    current.session.isAlive && current.session.codexRunning(current.generation)) {
+            val id = runtimeId ?: RuntimeEnvironments.current(context).id
+            val instance = instances[id] ?: error("Codex is not running. Open Codex first.")
+            instance.lock.withLock {
+                val current = existingBinding(context, id) ?: error("Codex is not running. Open Codex first.")
+                check(current.session.codexRunning(current.generation) && isActiveBinding(context, current)) {
                     "Codex runtime binding changed. Reopen Codex and refresh."
                 }
                 action(current)
@@ -142,85 +175,92 @@ object RustCodexRuntime {
         binding(context, restart)?.session
 
     suspend fun binding(context: Context, restart: Boolean = false): Binding? =
+        bind(context, restart, runtimeId = null)
+
+    suspend fun bindForNewSession(context: Context): Binding? =
+        bind(context, restart = false, runtimeId = null)
+
+    suspend fun bindForRuntime(context: Context, runtimeId: String): Binding? =
+        bind(context, restart = false, runtimeId = runtimeId)
+
+    private suspend fun bind(context: Context, restart: Boolean, runtimeId: String?): Binding? =
         withContext(Dispatchers.IO) {
-            lock.withLock {
+            val id = runtimeId ?: RuntimeEnvironments.current(context).identity.id
+            val instance = instances.computeIfAbsent(id) { Instance() }
+            instance.lock.withLock {
                 if (!managesLocal(context)) return@withLock null
                 check(isAgentEnabled(context)) { "Codex is disabled in Agent settings." }
-                val runtime = selectedRuntime(context)
-                val componentVersion = SharedTools.portableCliVersion(context, "codex")
-                active?.let { binding ->
-                    if (runtime != null && binding.runtime.identity == runtime.identity &&
-                        binding.componentVersion == componentVersion &&
-                        binding.session.isAlive && !restart && binding.session.codexRunning(binding.generation)) return@withLock binding
-                    if (binding.session.isAlive) binding.session.stopCodex()
-                    active = null
+                instance.binding?.let { binding ->
+                    if (!restart && LocalServerManager.ownsRustHostProcess(binding.session) &&
+                        binding.session.codexRunning(binding.generation)) {
+                        return@withLock binding
+                    }
+                    stopLocked(instance)
                 }
-                if (runtime == null) return@withLock null
-
-                val defaults = runtime.processEnvironmentDefaults()
-                val path = defaults["PATH"].orEmpty()
-                val home = runtime.homePath
-                val environment = mapOf("PATH" to "$path:$home/.local/bin:$home/.npm-global/bin")
-                val nativeCodex = if (runtime is RuntimeEnvironment.Native) {
-                    SharedTools.portableCodexBinary(context, RuntimeLibc.BIONIC)
-                        ?: LegacyCodexComponent.activeBinary(context)
-                } else null
-                val managedExecutable = (runtime as? RuntimeEnvironment.IndependentLinux)?.sharedCliPath("codex")
-                val executable = managedExecutable
-                    ?: sequenceOf(nativeCodex?.absolutePath, "codex", "$home/.codex/packages/standalone/current/bin/codex")
-                        .filterNotNull()
-                        .firstNotNullOfOrNull { candidate ->
-                            try {
-                                runtime.resolveExecutable(candidate, home, environment)
-                            } catch (_: java.io.IOException) {
-                                null
+                val runtime = selectedRuntime(context, id)
+                    ?: throw java.io.IOException("Codex 原运行环境不可用或不支持受监管 stdio：$id")
+                RuntimeEnvironments.withUse(runtime) {
+                    val defaults = runtime.processEnvironmentDefaults()
+                    val path = defaults["PATH"].orEmpty()
+                    val home = runtime.homePath
+                    val environment = mapOf("PATH" to "$home/.local/bin:$home/.codex/packages/standalone/current/bin:$home/.npm-global/bin:$path")
+                    val executable = try {
+                        RuntimeEnvironments.resolveManagedCli(runtime, "codex") ?: runtime.resolveExecutable("codex", home, environment)
+                    } catch (_: RuntimeExecutableNotFound) {
+                        throw CliNotInstalled()
+                    }
+                    val componentVersion = SharedTools.versionForResolvedCli(runtime, "codex", executable)
+                    val shared = sharedTuiRequested(context)
+                    val sharedSocket = if (shared) {
+                        // The shared proxy script invokes the CLI directly; a glibc
+                        // loader is not inherited by its child commands.
+                        check(runtime !is RuntimeEnvironment.Termux ||
+                            !TermuxProcessEnvironment.isGlibcExecutable(java.io.File(executable))) {
+                            "Termux glibc Codex 暂不支持共享 TUI，请关闭共享模式后重启。"
+                        }
+                        val socket = CodexSharedTransport.socketPath(runtime.temporaryPath, java.util.UUID.randomUUID().toString())
+                        // Check the path seen by the kernel as well as the guest path.
+                        // A PRoot-private shortened socket cannot be shared between independent executors.
+                        val hostSocket = when (runtime) {
+                            is RuntimeEnvironment.IndependentLinux -> {
+                                val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
+                                val tmp = java.io.File(root, runtime.temporaryPath.removePrefix("/"))
+                                check(tmp.canonicalFile == tmp.absoluteFile) { "Codex shared socket directory is not a direct guest path." }
+                                java.io.File(root, socket.removePrefix("/")).absolutePath
                             }
+                            is RuntimeEnvironment.Native, is RuntimeEnvironment.Termux -> java.io.File(socket).canonicalPath
+                            else -> error("Unsupported Codex runtime")
                         }
-                    ?: return@withLock null
-                val shared = sharedTuiRequested(context)
-                val sharedSocket = if (shared) {
-                    val serverHelp = runtime.executeArgv(listOf(executable, "app-server", "--help"),
-                        timeoutSeconds = 8, environment = environment)
-                    val proxyHelp = runtime.executeArgv(listOf(executable, "app-server", "proxy", "--help"),
-                        timeoutSeconds = 8, environment = environment)
-                    val tuiHelp = runtime.executeArgv(listOf(executable, "--help"),
-                        timeoutSeconds = 8, environment = environment)
-                    check(CodexSharedTransport.supported(serverHelp, proxyHelp, tuiHelp)) {
-                        "此 Codex 版本不支持共享 TUI；请关闭共享模式后重启。"
+                        CodexSharedTransport.requireSocketPath(hostSocket)
+                        socket
+                    } else null
+                    val argv = if (sharedSocket == null) listOf(executable, "app-server")
+                        else CodexSharedTransport.argv(
+                            if (runtime is RuntimeEnvironment.IndependentLinux) "/bin/sh" else "/system/bin/sh",
+                            executable, sharedSocket
+                        )
+                    val plan = runtime.buildLaunchPlan(RuntimeLaunchRequest(
+                        argv = argv, workingDirectory = home, environment = environment
+                    ))
+                    val codexHome = "$home/.codex"
+                    val hostCodexHome = when (runtime) {
+                        is RuntimeEnvironment.IndependentLinux ->
+                            java.io.File(LinuxEnvironmentManager.rootfs(context, runtime.distro), codexHome.removePrefix("/"))
+                        is RuntimeEnvironment.Native, is RuntimeEnvironment.Termux -> java.io.File(codexHome)
+                        else -> error("Unsupported Codex runtime")
                     }
-                    val socket = CodexSharedTransport.socketPath(runtime.temporaryPath, java.util.UUID.randomUUID().toString())
-                    // Check the path seen by the kernel as well as the guest path.
-                    // A PRoot-private shortened socket cannot be shared between independent executors.
-                    val hostSocket = when (runtime) {
-                        is RuntimeEnvironment.IndependentLinux -> {
-                            val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
-                            val tmp = java.io.File(root, runtime.temporaryPath.removePrefix("/"))
-                            check(tmp.canonicalFile == tmp.absoluteFile) { "Codex shared socket directory is not a direct guest path." }
-                            java.io.File(root, socket.removePrefix("/")).absolutePath
-                        }
-                        is RuntimeEnvironment.Native -> java.io.File(socket).canonicalPath
+                    val session = LocalServerManager.ensureRustHost(context)
+                    val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
+                    val generation = try {
+                        ticket.arm()
+                        val instanceId = java.util.UUID.nameUUIDFromBytes(id.toByteArray(Charsets.UTF_8)).toString()
+                        session.bindCodex(plan, executable, codexHome, hostCodexHome, instanceId, ticket.executionId)
+                    } finally {
+                        ticket.watchUntilReaped(session, "codex-stdio-lease")
                     }
-                    CodexSharedTransport.requireSocketPath(hostSocket)
-                    socket
-                } else null
-                val argv = if (sharedSocket == null) listOf(executable, "app-server")
-                    else CodexSharedTransport.argv(
-                        if (runtime is RuntimeEnvironment.Native) "/system/bin/sh" else "/bin/sh",
-                        executable, sharedSocket
-                    )
-                val plan = runtime.plan(RuntimeLaunchRequest(
-                    argv = argv, workingDirectory = home, environment = environment
-                ))
-                val codexHome = "$home/.codex"
-                val hostCodexHome = when (runtime) {
-                    is RuntimeEnvironment.IndependentLinux ->
-                        java.io.File(LinuxEnvironmentManager.rootfs(context, runtime.distro), codexHome.removePrefix("/"))
-                    is RuntimeEnvironment.Native -> java.io.File(codexHome)
+                    Binding(session, runtime, executable, environment, componentVersion,
+                        sharedSocket?.let { "unix://$it" }, generation).also { instance.binding = it }
                 }
-                val session = LocalServerManager.ensureRustHost(context)
-                val generation = session.bindCodex(plan, executable, codexHome, hostCodexHome)
-                Binding(session, runtime, executable, environment, componentVersion,
-                    sharedSocket?.let { "unix://$it" }, generation).also { active = it }
             }
         }
 }

@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.SimpleDateFormat
 import java.util.*
 
 import exa.language_server_pb.CascadeConfig
@@ -39,10 +38,6 @@ class AgyConversationService {
     companion object {
         private const val TAG = "AgyConversationService"
         val instance by lazy { AgyConversationService() }
-
-        private val ISO_FORMAT = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
     }
 
     /**
@@ -55,15 +50,19 @@ class AgyConversationService {
         // cloud = the account's Antigravity cloud chats (Remote Agents), which the hub lists on request
         val request = if (cloud) JetboxSubscribeToSummariesRequest(backend = exa.language_server_pb.BackendType.BACKEND_TYPE_REMOTE_AICODE)
             else JetboxSubscribeToSummariesRequest()
-        AgyLanguageService.JetboxSubscribeToSummaries().asFlowSafely(request)
+        lateinit var verifyOrigin: () -> Unit
+        var localBinding: ai.antigem.data.local.LocalServerManager.AgyHubRpcBinding? = null
+        boundAgyHubStream(hubUrl, request, onBinding = { verifyOrigin = it }, onLocalBinding = { localBinding = it }) { it.JetboxSubscribeToSummaries() }
             .collect { response ->
                 try {
+                    verifyOrigin()
                     val frameList = mutableListOf<Conversation>()
                     val removedIds = response.deletes.toMutableSet()
 
                     for ((cid, summaryObj) in response.updates) {
+                        if (localBinding?.let { !ai.antigem.data.local.LocalServerManager.observeAgyHubCascade(it, cid, cloud || summaryObj.cloud) } == true) continue
                         val annotations = summaryObj.annotations
-                        if (annotations != null) lastAnnotations[cid] = annotations else lastAnnotations.remove(cid)
+                        if (annotations != null) lastAnnotations[cid] = BoundAnnotation(annotations, verifyOrigin) else lastAnnotations.remove(cid)
                         val annTitle = annotations?.title?.takeIf { it.isNotBlank() }
                         val rawSummary = summaryObj.summary.takeIf { it.isNotBlank() }
                         val stepCount = summaryObj.step_count
@@ -126,8 +125,12 @@ class AgyConversationService {
                             )
                         )
                     }
+                    verifyOrigin()
                     emit(SummariesUpdate(frameList, removedIds))
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
+                    verifyOrigin()
                     Log.e(TAG, "Error processing conversation updates: ${e.message}", e)
                 }
             }
@@ -142,7 +145,7 @@ class AgyConversationService {
                 cascade_id = cascadeId,
                 trajectory_verbosity = ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED
             )
-            withAgyHub(hubUrl) { client -> client.GetCascadeTrajectorySteps().execute(req) }.map { res ->
+            withAgyHubCascade(hubUrl, cascadeId) { client -> client.GetCascadeTrajectorySteps().execute(req) }.map { res ->
                 res.steps.size
             }.getOrDefault(0)
         }
@@ -154,7 +157,7 @@ class AgyConversationService {
         sourceCascadeId: String,
         forkAtStepIndex: Int? = null,
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<String> = withAgyHub(hubUrl) { client ->
+    ): Result<String> = withAgyHubCascade(hubUrl, sourceCascadeId, forkedId = { it }) { client ->
         val steps = client.GetCascadeTrajectorySteps().execute(
             GetCascadeTrajectoryStepsRequest(
                 cascade_id = sourceCascadeId,
@@ -182,7 +185,7 @@ class AgyConversationService {
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         val req = DeleteCascadeTrajectoryRequest(cascade_id = cascadeId)
-        withAgyHub(hubUrl) { client -> client.DeleteCascadeTrajectory().execute(req); true }
+        withAgyHubCascade(hubUrl, cascadeId) { client -> client.DeleteCascadeTrajectory().execute(req); true }
     }
 
     /**
@@ -199,11 +202,12 @@ class AgyConversationService {
             annotations = ConversationAnnotations(title = title),
             merge_annotations = true
         )
-        AgyLanguageService.UpdateConversationAnnotations().executeSafely(req).map { }
+        withAgyHubCascade(hubUrl, cascadeId) { it.UpdateConversationAnnotations().execute(req); Unit }
     }
 
     /** The annotations the summaries stream last pushed per chat (archive toggling sends them back whole). */
-    private val lastAnnotations = java.util.concurrent.ConcurrentHashMap<String, ConversationAnnotations>()
+    private class BoundAnnotation(val value: ConversationAnnotations, val verify: () -> Unit)
+    private val lastAnnotations = java.util.concurrent.ConcurrentHashMap<String, BoundAnnotation>()
 
     /**
      * Archives or unarchives a chat (ConversationAnnotations.archived, as the Antigravity IDE does). The known
@@ -216,13 +220,19 @@ class AgyConversationService {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val stamp = exa.language_server_pb.Timestamp(seconds = now / 1000, nanos = ((now % 1000) * 1_000_000).toInt())
-        val known = lastAnnotations[cascadeId]
+        withAgyHubCascade(hubUrl, cascadeId) { client ->
+        val cached = lastAnnotations[cascadeId]
+        cached?.verify?.invoke()
+        val known = cached?.value
         val req = UpdateConversationAnnotationsRequest(
             cascade_ids = listOf(cascadeId),
             annotations = (known ?: ConversationAnnotations()).copy(archived = archived, archival_status_timestamp = stamp),
             merge_annotations = known == null
         )
-        AgyLanguageService.UpdateConversationAnnotations().executeSafely(req).map { }
+        cached?.verify?.invoke()
+        client.UpdateConversationAnnotations().execute(req)
+        Unit
+        }
     }
 
     /**
@@ -236,7 +246,7 @@ class AgyConversationService {
             cascade_id = cascadeId,
             trajectory_verbosity = ClientTrajectoryVerbosity.CLIENTTRAJECTORYVERBOSITY_CLIENT_TRAJECTORY_VERBOSITY_UNSPECIFIED
         )
-        withAgyHub(hubUrl) { client -> client.GetCascadeTrajectorySteps().execute(req) }.map { res ->
+        withAgyHubCascade(hubUrl, cascadeId) { client -> client.GetCascadeTrajectorySteps().execute(req) }.map { res ->
             res.steps
         }
     }
@@ -260,7 +270,7 @@ class AgyConversationService {
         modelEnum: String = "",
         targetStepIndex: Int? = null,
         hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Int> = withAgyHub(hubUrl) { client ->
+    ): Result<Int> = withAgyHubCascade(hubUrl, cascadeId) { client ->
         val steps = client.GetCascadeTrajectorySteps().execute(
             GetCascadeTrajectoryStepsRequest(
                 cascade_id = cascadeId,
@@ -273,7 +283,7 @@ class AgyConversationService {
         require(userStep in steps.indices && isUserStep(steps[userStep])) { "无法确认要回退的用户消息。" }
         if (userStep == 0) {
             client.DeleteCascadeTrajectory().execute(DeleteCascadeTrajectoryRequest(cascade_id = cascadeId))
-            return@withAgyHub -1
+            return@withAgyHubCascade -1
         }
         val targetStep = userStep - 1
         val resolvedModelStr = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(modelEnum)

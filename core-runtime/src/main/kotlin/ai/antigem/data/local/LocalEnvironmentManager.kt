@@ -281,7 +281,8 @@ object LocalEnvironmentManager {
      */
     fun swapStagedPrefixIntoPlace(prefixDir: File, stagingDir: File, backupDir: File): Boolean {
         if (!stagingDir.isDirectory) return false
-        if (backupDir.exists() && !backupDir.deleteRecursively()) return false
+        // A remaining rollback directory belongs to an unfinished prior repair.
+        if (backupDir.exists()) return false
         val movedExisting = if (prefixDir.exists()) {
             if (!moveDirectory(prefixDir, backupDir)) return false
             true
@@ -304,14 +305,35 @@ object LocalEnvironmentManager {
         if (!backupDir.exists()) return false
         if (prefixDir.exists()) {
             val failedDir = File(prefixDir.parentFile ?: backupDir.parentFile, "usr.failed.${System.nanoTime()}")
-            if (moveDirectory(prefixDir, failedDir)) {
+            if (!moveDirectory(prefixDir, failedDir)) return false
+            if (moveDirectory(backupDir, prefixDir)) {
                 failedDir.deleteRecursively()
-            } else {
-                prefixDir.deleteRecursively()
+                return true
             }
+            // Keep both copies if restoration fails; never recursively delete
+            // the current prefix merely because its rename was unsuccessful.
+            moveDirectory(failedDir, prefixDir)
+            return false
         }
         return moveDirectory(backupDir, prefixDir)
     }
+
+    /** Directory publication and rollback must not race a live Rust/PTY
+     * owner. Reuse the existing cross-process maintenance contract. */
+    private fun withTermuxPrefixMaintenance(context: Context, operation: () -> Boolean): Boolean {
+        return try {
+            LinuxEnvironmentLease.recoverTermuxTickets(context)
+            LinuxEnvironmentLease.maintenanceDirectory(
+                LinuxEnvironmentLease.prepareTermuxPersistenceLease(context)
+            ).use { operation() }
+        } catch (failure: Exception) {
+            Log.w(TAG, "Termux prefix maintenance refused: ${failure.message}", failure)
+            false
+        }
+    }
+
+    private fun rollbackInstalledPrefix(context: Context, prefix: File, backup: File): Boolean =
+        withTermuxPrefixMaintenance(context) { rollbackPrefixSwap(prefix, backup) }
 
     private const val NOTIFICATION_CHANNEL_ID = "antigem_bootstrap_install"
     private const val NOTIFICATION_ID = 4096
@@ -485,6 +507,8 @@ object LocalEnvironmentManager {
             val home = getHomeDir(context).absolutePath
             val bin = getBinDir(context)
             if (!bin.exists()) return
+            // A managed generation has its own validated launcher; never redirect its terminal alias.
+            if (SharedTools.termuxManagedPayload(context, File(home, ".local/bin/claude")) != null) return
             // x86_64: the seccomp shim (GLIBC_SIGSYS_SHIM); LD_AUDIT also reaches glibc programs Claude starts
             val shimLine = GLIBC_SIGSYS_SHIM?.let {
                 "# x86_64: rewrites the syscalls Android blocks there for glibc programs (scripts/x86_64-glibc)\n" +
@@ -955,11 +979,29 @@ $builtInCase            |    *)
         return urls
     }
 
+    private val installGate = kotlinx.coroutines.sync.Mutex()
+
     suspend fun installLocalEnvironment(
         context: Context,
         authPreferences: AuthPreferences,
         requestedSource: BootstrapSource = BootstrapSource.Auto,
         requestedMode: InstallMode? = null
+    ): Boolean {
+        // Downloads, staging and rollback use fixed paths. Do not allow a
+        // second installation to overwrite the active transaction.
+        if (!installGate.tryLock()) return false
+        try {
+            return installLocalEnvironmentLocked(context, authPreferences, requestedSource, requestedMode)
+        } finally {
+            installGate.unlock()
+        }
+    }
+
+    private suspend fun installLocalEnvironmentLocked(
+        context: Context,
+        authPreferences: AuthPreferences,
+        requestedSource: BootstrapSource,
+        requestedMode: InstallMode?
     ): Boolean = withContext(Dispatchers.IO) {
         val source = requestedSource
         val appContext = context.applicationContext
@@ -978,6 +1020,20 @@ $builtInCase            |    *)
         val stagingDir = File(appContext.filesDir, "usr.staging")
         val backupDir = File(appContext.filesDir, "usr.rollback")
         var swappedFromBackup = false
+        var extractionLease: java.io.Closeable? = null
+        var configurationLease: java.io.Closeable? = null
+        fun releaseConfigurationLease() {
+            configurationLease?.close()
+            configurationLease = null
+        }
+
+        if (backupDir.exists()) {
+            _installerState.value = LocalInstallerState.Error(
+                errorMessage = "检测到未完成的 Termux 回滚，请先恢复或确认保留的 usr.rollback 后再安装。",
+                canRetry = true
+            )
+            return@withContext false
+        }
 
         clearLogs()
         log("Starting installation: arch=$arch, source=${source.javaClass.simpleName}, mode=$effectiveMode, stagedSwap=$useStagedSwap")
@@ -995,18 +1051,12 @@ $builtInCase            |    *)
             }
         } else null
 
-        // Stop running services before modifying the runtime (does not delete usr/ or home/)
-        resetEnvironment(appContext)
-
         try {
             Log.d(TAG, "Starting local bootstrap installation (arch: $arch, source: $source) at ${prefixDir.absolutePath}...")
             updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_installing), appContext.getString(R.string.notification_rootfs_starting), -1, force = true)
 
-            // Ensure base directories exist
-            tmpDir.mkdirs()
-            homeDir.mkdirs()
-            projectsDir.mkdirs()
-
+            // Downloads are app-cache work; do not stop other environments or
+            // create live Termux directories before the maintenance admission.
             val tempZipFile = File(appContext.cacheDir, "bootstrap-$arch-download.zip")
             if (tempZipFile.exists()) {
                 tempZipFile.delete()
@@ -1440,6 +1490,19 @@ $builtInCase            |    *)
                 tempZipFile
             }
 
+            // Stop only the Termux consumers immediately before maintenance.
+            // Remote SSH sessions and independent Linux remain untouched.
+            prepareTermuxInstall(appContext)
+            // Extraction can write both the prefix and the real HOME (including
+            // backup restores). Admit it before touching either, not just at swap.
+            LinuxEnvironmentLease.recoverTermuxTickets(appContext)
+            extractionLease = LinuxEnvironmentLease.maintenanceDirectory(
+                LinuxEnvironmentLease.prepareTermuxPersistenceLease(appContext)
+            )
+            check(!backupDir.exists()) { "Previous Termux rollback is pending" }
+            check(homeDir.isDirectory || homeDir.mkdirs()) { "Cannot create Termux HOME" }
+            check(projectsDir.isDirectory || projectsDir.mkdirs()) { "Cannot create Termux projects directory" }
+
             // STEP 2: Extract verified bootstrap archive
             // When repairing/upgrading an existing environment, extract into usr.staging first so the live usr/
             // remains untouched until the new environment passes pre-swap validation.
@@ -1461,10 +1524,7 @@ $builtInCase            |    *)
             updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_extracting_start), appContext.getString(R.string.notification_rootfs_preparing_dirs), 0, force = true)
 
             if (workPrefixDir.exists()) {
-                workPrefixDir.deleteRecursively()
-            }
-            if (useStagedSwap && backupDir.exists()) {
-                backupDir.deleteRecursively()
+                check(workPrefixDir.deleteRecursively()) { "Cannot clear Termux extraction target" }
             }
             workPrefixDir.mkdirs()
             workBinDir.mkdirs()
@@ -1771,7 +1831,7 @@ $builtInCase            |    *)
                 }
                 log("Staged environment verified ($stagedSizeStr); swapping into usr/ with rollback backup...")
                 if (!swapStagedPrefixIntoPlace(prefixDir, stagingDir, backupDir)) {
-                    val errorMsg = "无法切换新运行环境，已保留原有运行环境与用户数据。"
+                    val errorMsg = "无法切换运行环境。请停止正在运行的 Termux 任务或确认旧进程已退出后重试；保留现有数据。"
                     log("❌ $errorMsg")
                     stagingDir.deleteRecursively()
                     updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_failed), errorMsg, -2, ongoing = false, force = true)
@@ -1780,6 +1840,14 @@ $builtInCase            |    *)
                 }
                 swappedFromBackup = true
             }
+
+            // Package hooks launch supervised children and cannot run under
+            // the exclusive extraction lock. Hold shared lifetime ownership
+            // for the entire configuration/verification phase, not just each
+            // subprocess, so another maintenance request cannot replace usr.
+            extractionLease?.close()
+            extractionLease = null
+            configurationLease = LinuxEnvironmentLease.useTermux(appContext)
 
             // STEP 3: Configure Shell Profiles & Environment
             log("Configuring shell profiles (.bashrc) and directory permissions...")
@@ -1807,7 +1875,8 @@ $builtInCase            |    *)
             if (installedSize < 5 * 1024 * 1024L) {
                 val errorMsg = appContext.getString(R.string.notification_rootfs_verify_size, installedSizeStr)
                 log("❌ $errorMsg")
-                if (swappedFromBackup && rollbackPrefixSwap(prefixDir, backupDir)) {
+                releaseConfigurationLease()
+                if (swappedFromBackup && rollbackInstalledPrefix(appContext, prefixDir, backupDir)) {
                     log("↩ Rolled back to previous working usr/ after size check failure")
                 } else if (!hadExistingInstall) {
                     cleanupFailedInstall(appContext, authPreferences)
@@ -1822,15 +1891,16 @@ $builtInCase            |    *)
 
             log("Running verification test command in shell...")
             val testRes = executeCommand(
-                command = "echo 'GEMINI_LOCAL_TOOLS_OK' && pwd && which bash",
+                command = "command -v bash && bash -c 'pwd && echo GEMINI_LOCAL_TOOLS_OK'",
                 context = appContext
             )
             log("Verification output: ${testRes.output.trim()}")
 
-            if (!testRes.output.contains("GEMINI_LOCAL_TOOLS_OK")) {
+            if (testRes.exitCode != 0 || !testRes.output.lineSequence().any { it.trim() == "GEMINI_LOCAL_TOOLS_OK" }) {
                 val errorMsg = appContext.getString(R.string.notification_rootfs_verify_shell_failed, testRes.output)
                 log("❌ $errorMsg")
-                if (swappedFromBackup && rollbackPrefixSwap(prefixDir, backupDir)) {
+                releaseConfigurationLease()
+                if (swappedFromBackup && rollbackInstalledPrefix(appContext, prefixDir, backupDir)) {
                     log("↩ Rolled back to previous working usr/ after shell verification failure")
                 } else if (!hadExistingInstall) {
                     cleanupFailedInstall(appContext, authPreferences)
@@ -1843,26 +1913,33 @@ $builtInCase            |    *)
                 return@withContext false
             }
 
-            // New environment verified: remove rollback backup
+            // The verified prefix is committed. Do not attempt rollback
+            // from a backup whose cleanup may have already started.
+            releaseConfigurationLease()
             if (swappedFromBackup && backupDir.exists()) {
-                backupDir.deleteRecursively()
                 swappedFromBackup = false
+                if (!withTermuxPrefixMaintenance(appContext) { backupDir.deleteRecursively() }) {
+                    log("⚠ Verified Termux environment; previous usr.rollback retained because cleanup could not complete.")
+                }
             }
 
-            // Save installation state in preferences; the environment just installed becomes the phone's runtime
-            // (an Ubuntu chroot stays installed and can be chosen again in Settings → Where agents run).
-            // Coming from the chroot: its bridge outlives the app, so it is stopped (and its terminals closed) first
-            val wasChroot = authPreferences.isChrootModeSync()
-            if (wasChroot) {
-                log("Stopping the Ubuntu chroot's bridge: the agents move to AntiGem's built-in environment…")
-                runCatching { LocalServerManager.stopServerCompletely() }
-                runCatching { ai.antigem.data.local.chroot.ChrootManager.stopBridge(appContext) }
-                runCatching { LocalTerminalManager.closeAll() }
+            // Installation is complete. Publish a changed local runtime only
+            // through the same native-owner gate as the connection settings.
+            // A remote connection is independent of this local installation.
+            val previousRuntime = RuntimeEnvironments.current(appContext)
+            val switchingLocalRuntime = !AuthPreferences.isRemoteEndpoint() &&
+                previousRuntime.identity.type != RuntimeEnvironmentType.TERMUX
+            suspend fun selectTermux() {
+                check(!AuthPreferences.isRemoteEndpoint()) { "Remote connection selected during installation" }
+                ai.antigem.data.local.chroot.ChrootManager.useTermux(appContext)
+                authPreferences.setLocalToolsEnabled(true)
+                authPreferences.setTerminalToolEnabled(true)
             }
-            authPreferences.setEnvironmentType(ai.antigem.data.local.chroot.ChrootManager.ENV_TERMUX)
-            authPreferences.applyLocalRuntimeUrls(chroot = false)
-            authPreferences.setLocalToolsEnabled(true)
-            authPreferences.setTerminalToolEnabled(true)
+            if (switchingLocalRuntime) {
+                LocalServerManager.applyLocalRuntimeSelection { selectTermux() }
+            } else if (!AuthPreferences.isRemoteEndpoint()) {
+                selectTermux()
+            }
 
             _installerState.value = LocalInstallerState.Success(
                 message = appContext.getString(R.string.notification_rootfs_installed_state),
@@ -1871,19 +1948,20 @@ $builtInCase            |    *)
             )
             updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_installed), appContext.getString(R.string.notification_rootfs_installed_description), 100, ongoing = false, force = true)
             log("✅ Local environment ready and verified! Total space: ${getFormattedDiskSpace(appContext)}")
-            if (wasChroot && ai.antigem.data.agent.AgentPreferences.hasChosenSync(appContext)) {
-                LocalServerManager.startServer(appContext, forceRestart = true)
-            } else {
-                LocalServerManager.autoStartOnAppLaunch(appContext)
+            if (!AuthPreferences.isRemoteEndpoint()) {
+                if (!switchingLocalRuntime) LocalServerManager.autoStartOnAppLaunch(appContext)
             }
             return@withContext true
 
         } catch (e: Exception) {
             Log.e(TAG, "Failed to install local tools: ${e.message}", e)
+            releaseConfigurationLease()
             if (stagingDir.exists()) {
                 stagingDir.deleteRecursively()
             }
-            if (swappedFromBackup && rollbackPrefixSwap(prefixDir, backupDir)) {
+            if (swappedFromBackup && (if (extractionLease != null)
+                    rollbackPrefixSwap(prefixDir, backupDir)
+                else rollbackInstalledPrefix(appContext, prefixDir, backupDir))) {
                 log("↩ Rolled back to previous working usr/ after unexpected installation error")
             } else if (!hadExistingInstall) {
                 cleanupFailedInstall(appContext, authPreferences)
@@ -1893,20 +1971,39 @@ $builtInCase            |    *)
                 errorMessage = appContext.getString(R.string.notification_rootfs_failed_with_reason, e.localizedMessage ?: e.message),
                 canRetry = true
             )
+            if (e is CancellationException) throw e
             return@withContext false
+        } finally {
+            try { releaseConfigurationLease() } finally { extractionLease?.close() }
         }
+    }
+
+    private fun termuxIsSelectedLocally(context: Context): Boolean =
+        !AuthPreferences.isRemoteEndpoint() &&
+            RuntimeEnvironments.current(context).identity.type == RuntimeEnvironmentType.TERMUX
+
+    private fun prepareTermuxInstall(context: Context) {
+        val identity = RuntimeEnvironments.appRuntime(context).identity
+        LocalTerminalManager.sessions.value
+            .filter { !it.isSsh && it.runtime?.identity == identity }
+            .forEach { LocalTerminalManager.closeSession(it.id) }
+        if (termuxIsSelectedLocally(context)) {
+            LocalServerManager.forceKillAll()
+            LocalServerManager.resetAutoStartFlag()
+        }
+        // The subsequent exclusive lease is authoritative: if any Termux
+        // execution has not exited, fail without modifying its environment.
     }
 
     private suspend fun cleanupFailedInstall(context: Context, authPreferences: AuthPreferences) {
         try {
-            log("🧹 Cleaning up incomplete/failed installation via uninstaller (resetEnvironment)...")
-            if (!authPreferences.isChrootModeSync()) {
-                resetEnvironment(context)
-                if (!isTermuxInstalled(context)) {
-                    authPreferences.setLocalToolsEnabled(false)
-                    authPreferences.setTerminalToolEnabled(false)
-                }
+            log("Termux installation incomplete; preserving other runtime and remote connections.")
+            if (termuxIsSelectedLocally(context) && !isTermuxInstalled(context)) {
+                authPreferences.setLocalToolsEnabled(false)
+                authPreferences.setTerminalToolEnabled(false)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Cleanup error: ${e.message}")
         }
@@ -2087,15 +2184,23 @@ $builtInCase            |    *)
     }
 
     fun ensureGlibcEnvironment(context: Context): Boolean {
-        val authPrefs = AuthPreferences.getInstance(context)
-        if (authPrefs.isChrootModeSync()) return true
+        if (AuthPreferences.getInstance(context).isChrootModeSync()) return true
+        return prepareTermuxGlibc(context, refresh = false)
+    }
+
+    /** Explicit target preparation is independent of the currently selected environment. */
+    internal fun ensureTermuxGlibcEnvironment(context: Context): Boolean =
+        isTermuxInstalled(context) && prepareTermuxGlibc(context, refresh = false)
+
+    // Installation prepares the Termux prefix even when another runtime is selected.
+    private fun prepareTermuxGlibc(context: Context, refresh: Boolean): Boolean {
         val prefixDir = getPrefixDir(context)
         val glibcDir = File(prefixDir, "glibc")
         val glibcLib = File(glibcDir, "lib")
         val ldLinux = File(glibcLib, GLIBC_LOADER)
 
         // an x86_64 install made before the shim was in the bundle gets it here
-        if (!ldLinux.exists() || GLIBC_SIGSYS_SHIM != null && !File(glibcLib, GLIBC_SIGSYS_SHIM).exists()) {
+        if (refresh || !ldLinux.exists() || GLIBC_SIGSYS_SHIM != null && !File(glibcLib, GLIBC_SIGSYS_SHIM).exists()) {
             extractGlibcMinAsset(context, prefixDir)
         }
 
@@ -2103,7 +2208,7 @@ $builtInCase            |    *)
         val glibcEtc = File(glibcDir, "etc")
         glibcEtc.mkdirs()
         val glibcNsswitch = File(glibcEtc, "nsswitch.conf")
-        if (!glibcNsswitch.exists()) {
+        if (refresh || !glibcNsswitch.exists()) {
             glibcNsswitch.writeText("hosts: files dns\nnetworks: files\nprotocols: files\nservices: files\n")
         }
 
@@ -2355,7 +2460,7 @@ $builtInCase            |    *)
     }
 
 
-    private fun configureEnvironmentFiles(
+    private suspend fun configureEnvironmentFiles(
         context: Context,
         prefixDir: File,
         binDir: File,
@@ -2383,19 +2488,7 @@ $builtInCase            |    *)
         if (!bashrc.exists()) {
             bashrc.writeText(
                 """# Agclio Local Linux Environment
-export PREFIX="${prefixDir.absolutePath}"
-export HOME="${homeDir.absolutePath}"
-export PATH="${homeDir.absolutePath}/.local/bin:${binDir.absolutePath}:${binDir.absolutePath}/applets:/system/bin:/system/xbin"
-export TMPDIR="${prefixDir.absolutePath}/tmp"
-export TERM="xterm-256color"
-export COLORTERM="truecolor"
-export TERMUX_VERSION="0.118.0"
-export TERMUX_MAIN_PACKAGE_NAME="${context.packageName}"
-export TERMUX_APK_RELEASE="GITHUB"
-export ANDROID_DATA="/data"
-export ANDROID_ROOT="/system"
-export LANG="en_US.UTF-8"
-export LC_ALL="en_US.UTF-8"
+${TermuxProcessEnvironment.profileExports(context)}
 
 alias ll='ls -la'
 alias la='ls -A'
@@ -2437,19 +2530,7 @@ fi
         val etcProfile = File(etcDir, "profile")
         if (!etcProfile.exists()) {
             etcProfile.writeText(
-                """export PREFIX="${prefixDir.absolutePath}"
-export HOME="${homeDir.absolutePath}"
-export PATH="${homeDir.absolutePath}/.local/bin:${binDir.absolutePath}:${binDir.absolutePath}/applets:/system/bin:/system/xbin"
-export TMPDIR="${prefixDir.absolutePath}/tmp"
-export TERM="xterm-256color"
-export COLORTERM="truecolor"
-export TERMUX_VERSION="0.118.0"
-export TERMUX_MAIN_PACKAGE_NAME="${context.packageName}"
-export TERMUX_APK_RELEASE="GITHUB"
-export ANDROID_DATA="/data"
-export ANDROID_ROOT="/system"
-export LANG="en_US.UTF-8"
-export LC_ALL="en_US.UTF-8"
+                """${TermuxProcessEnvironment.profileExports(context)}
 """.trimIndent()
             )
             try { Os.chmod(etcProfile.absolutePath, 420) } catch (_: Exception) {} // 0644
@@ -2467,49 +2548,7 @@ export LC_ALL="en_US.UTF-8"
             try { Os.chmod(etcHosts.absolutePath, 420) } catch (_: Exception) {} // 0644
         }
 
-        // Extract bundled minimal glibc runtime (1.7MB) if available
-        extractGlibcMinAsset(context, prefixDir)
-
-        // Configure Glibc DNS & NSS resolver if glibc directory is present
-        val glibcDir = File(prefixDir, "glibc")
-        val glibcEtc = File(glibcDir, "etc")
-        glibcEtc.mkdirs()
-        val glibcNsswitch = File(glibcEtc, "nsswitch.conf")
-        glibcNsswitch.writeText("hosts: files dns\nnetworks: files\nprotocols: files\nservices: files\n")
-
-        val glibcResolv = File(glibcEtc, "resolv.conf")
-        if (!glibcResolv.exists() && !isSymlink(glibcResolv)) {
-            try {
-                android.system.Os.symlink(etcResolv.absolutePath, glibcResolv.absolutePath)
-            } catch (_: Exception) {
-                glibcResolv.writeText("nameserver 8.8.8.8\nnameserver 8.8.4.4\nnameserver 1.1.1.1\n")
-            }
-        }
-
-        val glibcHosts = File(glibcEtc, "hosts")
-        if (!glibcHosts.exists() && !isSymlink(glibcHosts)) {
-            try {
-                android.system.Os.symlink(etcHosts.absolutePath, glibcHosts.absolutePath)
-            } catch (_: Exception) {
-                glibcHosts.writeText("127.0.0.1 localhost\n::1 localhost\n")
-            }
-        }
-
-        val glibcLib = File(glibcDir, "lib")
-        if (glibcLib.exists()) {
-            try {
-                val nssDns = File(glibcLib, "libnss_dns.so")
-                if (!nssDns.exists()) {
-                    android.system.Os.symlink("libnss_dns.so.2", nssDns.absolutePath)
-                }
-                val nssFiles = File(glibcLib, "libnss_files.so")
-                if (!nssFiles.exists()) {
-                    android.system.Os.symlink("libnss_files.so.2", nssFiles.absolutePath)
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Glibc lib symlink setup: ${e.message}")
-            }
-        }
+        prepareTermuxGlibc(context, refresh = true)
 
         // Ensure README in projects directory
         val readme = File(projectsDir, "README.md")
@@ -2531,18 +2570,25 @@ All files created here persist inside the application.
                 try { Os.chmod(sshDir.absolutePath, 493) } catch (_: Exception) {} // 0755
             }
             try {
-                val pb = ProcessBuilder(sshKeygen.absolutePath, "-A")
-                pb.environment()["PREFIX"] = prefixDir.absolutePath
-                pb.environment()["HOME"] = homeDir.absolutePath
-                pb.environment()["PATH"] = "${binDir.absolutePath}:/system/bin"
-                val process = pb.start()
-                process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
-                log("Generated fresh OpenSSH host keys via ssh-keygen -A")
+                val result = executeCommand(
+                    command = "exec ssh-keygen -A",
+                    context = context,
+                    customEnv = mapOf("PATH" to "${binDir.absolutePath}:/system/bin"),
+                    timeoutSeconds = 30
+                )
+                if (result.exitCode == 0) {
+                    log("Generated missing OpenSSH host keys")
+                } else {
+                    log("⚠ ssh-keygen -A failed (exit ${result.exitCode})")
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to run ssh-keygen -A: ${e.message}")
             }
         }
 
+        TermuxBridgeAssets.ensureBundledHelpers(context)
         TermuxRelocation.ensurePackageHooks(context)
     }
 

@@ -146,9 +146,9 @@ sealed class MarkdownBlock {
     @androidx.compose.runtime.Immutable
     data class Bullet(val indent: Int, val text: String) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
-    data class Numbered(val number: String, val text: String) : MarkdownBlock()
+    data class Numbered(val number: String, val text: String, val indent: Int = 0) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
-    data class Task(val isChecked: Boolean, val text: String) : MarkdownBlock()
+    data class Task(val isChecked: Boolean, val text: String, val indent: Int = 0) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
     data class Blockquote(val text: String) : MarkdownBlock()
     @androidx.compose.runtime.Immutable
@@ -194,13 +194,14 @@ fun MarkdownBlockView(
     onSubmitChoices: ((ai.antigem.domain.model.ToolCall, List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, String) -> Unit)? = null,
     onSkipChoices: ((ai.antigem.domain.model.ToolCall, List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>) -> Unit)? = null
 ) {
+    val chatStyle = LocalChatVisualStyle.current.tokens()
     when (block) {
         is MarkdownBlock.AgentThought -> {
             ThinkingAccordion(
                 thoughtText = block.thought,
                 durationMs = block.durationMs,
                 isStreaming = block.isStreaming,
-                modifier = modifier.padding(vertical = 4.dp)
+                modifier = modifier
             )
         }
         is MarkdownBlock.AgentTool -> {
@@ -262,11 +263,11 @@ fun MarkdownBlockView(
             FormattedInlineText(
                 text = block.text,
                 style = TextStyle(
-                    fontSize = fontSize,
+                    fontSize = fontSize * (chatStyle?.headingScale ?: 1f),
                     fontWeight = FontWeight.Bold,
                     color = if (block.level <= 3) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
                 ),
-                modifier = modifier.padding(top = topPad, bottom = bottomPad)
+                modifier = modifier.padding(top = topPad + (chatStyle?.headingGap ?: 0.dp), bottom = bottomPad)
             )
         }
         is MarkdownBlock.Bullet -> {
@@ -274,7 +275,7 @@ fun MarkdownBlockView(
                 modifier = modifier
                     .fillMaxWidth()
                     .padding(vertical = 2.dp)
-                    .padding(start = (block.indent * 14).dp),
+                    .padding(start = (chatStyle?.listIndent ?: 14.dp) * block.indent.toFloat()),
                 verticalAlignment = Alignment.Top
             ) {
                 Text(
@@ -282,7 +283,7 @@ fun MarkdownBlockView(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 15.sp,
-                    lineHeight = 24.sp,
+                    lineHeight = chatStyle?.lineHeight ?: 24.sp,
                     style = TextStyle(
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                         lineHeightStyle = LineHeightStyle(
@@ -301,7 +302,8 @@ fun MarkdownBlockView(
             Row(
                 modifier = modifier
                     .fillMaxWidth()
-                    .padding(vertical = 2.dp, horizontal = 2.dp),
+                    .padding(vertical = 2.dp, horizontal = 2.dp)
+                    .padding(start = (chatStyle?.listIndent ?: 14.dp) * block.indent.toFloat()),
                 verticalAlignment = Alignment.Top
             ) {
                 Text(
@@ -309,7 +311,7 @@ fun MarkdownBlockView(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 15.sp,
-                    lineHeight = 24.sp,
+                    lineHeight = chatStyle?.lineHeight ?: 24.sp,
                     style = TextStyle(
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                         lineHeightStyle = LineHeightStyle(
@@ -328,7 +330,8 @@ fun MarkdownBlockView(
             Row(
                 modifier = modifier
                     .fillMaxWidth()
-                    .padding(vertical = 2.dp, horizontal = 2.dp),
+                    .padding(vertical = 2.dp, horizontal = 2.dp)
+                    .padding(start = (chatStyle?.listIndent ?: 14.dp) * block.indent.toFloat()),
                 verticalAlignment = Alignment.Top
             ) {
                 Icon(
@@ -359,7 +362,7 @@ fun MarkdownBlockView(
                     .fillMaxWidth()
                     .padding(vertical = 5.dp),
                 shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = chatStyle?.quoteFill ?: 0.4f)
             ) {
                 Row(modifier = Modifier.height(IntrinsicSize.Min)) {
                     Box(
@@ -386,7 +389,7 @@ fun MarkdownBlockView(
         is MarkdownBlock.Paragraph -> {
             FormattedInlineText(
                 text = block.text,
-                modifier = modifier.padding(vertical = 3.dp)
+                modifier = modifier.padding(vertical = chatStyle?.paragraphPadding ?: 3.dp)
             )
         }
     }
@@ -1889,6 +1892,10 @@ fun MarkdownTableView(
     val t0 = System.nanoTime()
     val isDark = isAppInDarkTheme()
     val density = LocalDensity.current
+    val style = LocalChatVisualStyle.current.tokens()
+    val grid = style?.technicalGrid ?: true
+    val cellPadding = style?.tableCellPadding ?: 7.dp
+    val gridWidth = if (grid) 1.dp else 0.dp
 
     val numCols = maxOf(
         table.headers.size,
@@ -1949,10 +1956,10 @@ fun MarkdownTableView(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
             .border(
-                BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
-                RoundedCornerShape(10.dp)
+                BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = if (grid) 0.18f else 0.08f)),
+                RoundedCornerShape(AntiGemDesign.radii.sm)
             )
     ) {
         val availableWidthDp = maxWidth.value
@@ -1960,7 +1967,7 @@ fun MarkdownTableView(
                 maxWidth != androidx.compose.ui.unit.Dp.Unspecified &&
                 availableWidthDp > 0f
         val totalNaturalWidth = colNaturalWidths.sum()
-        val dividerTotalWidth = ((numCols - 1).coerceAtLeast(0) * 1f)
+        val dividerTotalWidth = ((numCols - 1).coerceAtLeast(0) * gridWidth.value)
         val netAvailableWidth = (availableWidthDp - dividerTotalWidth).coerceAtLeast(0f)
 
         // Scale widths to fill available space if it fits comfortably without wrapping too small,
@@ -1978,13 +1985,13 @@ fun MarkdownTableView(
             }
         }
 
-        val tableTotalWidth = remember(finalWidths, numCols) {
-            finalWidths.fold(0.dp) { acc, dp -> acc + dp } + (numCols - 1).coerceAtLeast(0).dp
+        val tableTotalWidth = remember(finalWidths, numCols, gridWidth) {
+            finalWidths.fold(0.dp) { acc, dp -> acc + dp } + gridWidth * (numCols - 1).coerceAtLeast(0).toFloat()
         }
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (style == ChatStyle.MINIMAL) 0f else 0.14f)
         ) {
             val dividerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
 
@@ -1998,10 +2005,10 @@ fun MarkdownTableView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = style?.tableHeaderFill ?: 0.75f))
                 ) {
                     cachedHeaders.forEachIndexed { colIdx, headerResult ->
-                        if (colIdx > 0) {
+                        if (grid && colIdx > 0) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxHeight()
@@ -2022,7 +2029,7 @@ fun MarkdownTableView(
                             modifier = Modifier
                                 .width(colWidth)
                                 .fillMaxHeight()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = cellPadding),
                             contentAlignment = Alignment.TopStart
                         ) {
                             Text(
@@ -2050,11 +2057,11 @@ fun MarkdownTableView(
                             .height(IntrinsicSize.Min)
                             .background(
                                 if (rowIdx % 2 == 0) Color.Transparent
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.15f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = style?.tableStripe ?: 0.15f)
                             )
                     ) {
                         rowCells.forEachIndexed { colIdx, cellResult ->
-                            if (colIdx > 0) {
+                            if (grid && colIdx > 0) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxHeight()
@@ -2075,7 +2082,7 @@ fun MarkdownTableView(
                                 modifier = Modifier
                                     .width(colWidth)
                                     .fillMaxHeight()
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    .padding(horizontal = 12.dp, vertical = cellPadding),
                                 contentAlignment = Alignment.TopStart
                             ) {
                                 Text(
@@ -2235,7 +2242,7 @@ fun FormattedInlineText(
     modifier: Modifier = Modifier,
     style: TextStyle = TextStyle(
         fontSize = 15.5.sp,
-        lineHeight = 24.sp,
+        lineHeight = LocalChatVisualStyle.current.tokens()?.lineHeight ?: 24.sp,
         platformStyle = PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = LineHeightStyle(
             alignment = LineHeightStyle.Alignment.Center,
@@ -2770,6 +2777,62 @@ private val CHOICE_REGEX = Regex("<(ask_choices|user_choice)>([\\s\\S]*?)</(ask_
 private val EXEC_CMD_REGEX = Regex("<execute_command>([\\s\\S]*?)</execute_command>")
 private val WEB_SEARCH_REGEX = Regex("<web_search>([\\s\\S]*?)</web_search>")
 private val READ_URL_REGEX = Regex("<read_url>([\\s\\S]*?)</read_url>")
+/** Response actions use the answer projection, never the complete execution transcript.
+ * Unknown prose remains visible for providers without reliable phase metadata. */
+internal fun responseTextForActions(message: ai.antigem.domain.model.ChatMessage): String {
+    if (message.structuredBlocks.isNotEmpty()) {
+        return MemoryBlocks.strip(message.structuredBlocks.sortedBy { it.sequence }
+            .filterIsInstance<ai.antigem.domain.model.StructuredBlock.Text>()
+            .filter { !it.isIntermediate || it.isFinal }
+            .map { it.markdown }
+            .joinToString("\n\n")).trim()
+    }
+    // The same legacy markers recognized by the Markdown parser, preserving the original prose.
+    var content = message.content
+    fun removeMarkers(regex: Regex) {
+        // Use the parser's fence rules: literal examples inside code are not execution events.
+        val codeRanges = mutableListOf<IntRange>()
+        var offset = 0
+        var openAt = 0
+        var marker: String? = null
+        var native = false
+        for (line in content.split('\n')) {
+            val current = marker
+            if (current != null) {
+                if (closesMarkdownFence(line, current, native)) {
+                    codeRanges += openAt until (offset + line.length)
+                    marker = null
+                }
+            } else {
+                val candidateLine = if (MARKDOWN_FENCE.containsMatchIn(line)) line else line.trimStart()
+                val fence = MARKDOWN_FENCE.find(candidateLine)
+                val lang = fence?.let { candidateLine.substring(it.range.last + 1).trim() }.orEmpty()
+                val nativeFence = isNativeFenceLanguage(lang)
+                if (fence != null && (candidateLine == line || nativeFence) &&
+                    (fence.groupValues[1].first() == '~' || '`' !in lang)) {
+                    openAt = offset
+                    marker = fence.groupValues[1]
+                    native = nativeFence
+                }
+            }
+            offset += line.length + 1
+        }
+        if (marker != null) codeRanges += openAt until content.length
+        val matches = regex.findAll(content).filter { match ->
+            codeRanges.none { match.range.first in it || match.range.last in it }
+        }.toList()
+        for (match in matches.asReversed()) content = content.removeRange(match.range)
+    }
+    fun removeDelimited(start: Regex, end: Regex) {
+        removeMarkers(Regex(start.pattern + "[\\s\\S]*?" + end.pattern, RegexOption.IGNORE_CASE))
+    }
+    removeDelimited(THOUGHT_START_REGEX, THOUGHT_END_REGEX)
+    removeDelimited(ERROR_START_REGEX, ERROR_END_REGEX)
+    for (marker in listOf(TOOL_MARKER_REGEX, UNIFIED_TOOL_REGEX, CHOICE_REGEX,
+        EXEC_CMD_REGEX, WEB_SEARCH_REGEX, READ_URL_REGEX)) removeMarkers(marker)
+    return MemoryBlocks.strip(content).trim()
+}
+
 private val VIDEO_OPEN_TAG_REGEX = Regex("<video\\b[^>]*>", RegexOption.IGNORE_CASE)
 private val SOURCE_TAG_REGEX = Regex("<source\\b[^>]*>", RegexOption.IGNORE_CASE)
 private val HTML_SRC_ATTR_REGEX = Regex("""\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
@@ -2816,6 +2879,24 @@ private fun parseErrorPayloadToBlock(raw: String): MarkdownBlock.AgentError {
     )
 }
 
+private val MARKDOWN_FENCE = Regex("^ {0,3}(`{3,}|~{3,})")
+
+private val NATIVE_FENCE_LANGUAGES = setOf(
+    "math", "latex", "katex", MemoryBlocks.LANG, "mermaid",
+    "interactive_ui", "interactive_app", "html_app", "canvas_app", "widget", "ui", "mini_app"
+)
+
+private fun isNativeFenceLanguage(language: String): Boolean =
+    language.lowercase() in NATIVE_FENCE_LANGUAGES || StemKind.fromLang(language) != null
+
+private fun closesMarkdownFence(line: String, marker: String, native: Boolean): Boolean {
+    val candidateLine = if (native) line.trimStart() else line
+    val fence = MARKDOWN_FENCE.find(candidateLine) ?: return false
+    val candidate = fence.groupValues[1]
+    return candidate.first() == marker.first() && candidate.length >= marker.length &&
+        candidateLine.substring(fence.range.last + 1).isBlank()
+}
+
 fun parseMarkdownBlocks(
     rawText: String,
     toolCalls: List<ai.antigem.domain.model.ToolCall> = emptyList()
@@ -2828,13 +2909,23 @@ fun parseMarkdownBlocks(
     } else rawText
 
     val lines = cleanedText.lines()
-    var i = 0
+    val prose = mutableListOf<String>()
+    fun flushProse() {
+        if (prose.isEmpty()) return
+        result.addAll(parseMarkdownProse(prose))
+        prose.clear()
+    }
 
+    fun addSpecial(block: MarkdownBlock) {
+        flushProse()
+        result.add(block)
+    }
+
+    var i = 0
     while (i < lines.size) {
         val line = lines[i]
-
         // Fast-path for tool tags, errors & thoughts
-        if (line.contains('<')) {
+        if (line.trimStart().startsWith('<')) {
             // -0.5. Structured Agent Error Block <!-- error -->...<!-- /error -->
             val errorStartMatch = ERROR_START_REGEX.find(line)
             if (errorStartMatch != null) {
@@ -2842,7 +2933,7 @@ fun parseMarkdownBlocks(
                 if (line.contains("</error>", ignoreCase = true) || line.contains("<!-- /error -->", ignoreCase = true)) {
                     val raw = line.replace(ERROR_START_REGEX, "").replace(ERROR_END_REGEX, "").trim()
                     if (raw.isNotBlank()) {
-                        result.add(parseErrorPayloadToBlock(raw))
+                        addSpecial(parseErrorPayloadToBlock(raw))
                     }
                     i++
                     continue
@@ -2866,7 +2957,7 @@ fun parseMarkdownBlocks(
 
                 val finalErrorPayload = errorLines.joinToString("\n").trim()
                 if (finalErrorPayload.isNotBlank()) {
-                    result.add(parseErrorPayloadToBlock(finalErrorPayload))
+                    addSpecial(parseErrorPayloadToBlock(finalErrorPayload))
                 }
                 continue
             }
@@ -2882,7 +2973,7 @@ fun parseMarkdownBlocks(
                 if (line.contains("</thought>", ignoreCase = true) || line.contains("<!-- /thought -->", ignoreCase = true)) {
                     val raw = line.replace(THOUGHT_START_REGEX, "").replace(THOUGHT_END_REGEX, "").trim()
                     if (raw.isNotBlank()) {
-                        result.add(MarkdownBlock.AgentThought(raw, durationMs, isStreaming = isExplicitStreaming))
+                        addSpecial(MarkdownBlock.AgentThought(raw, durationMs, isStreaming = isExplicitStreaming))
                     }
                     i++
                     continue
@@ -2909,9 +3000,9 @@ fun parseMarkdownBlocks(
                 val finalThought = thoughtLines.joinToString("\n").trim()
                 val isStreamingThought = isExplicitStreaming || !closed
                 if (finalThought.isNotBlank()) {
-                    result.add(MarkdownBlock.AgentThought(finalThought, durationMs, isStreaming = isStreamingThought))
+                    addSpecial(MarkdownBlock.AgentThought(finalThought, durationMs, isStreaming = isStreamingThought))
                 } else if (!closed || isExplicitStreaming) {
-                    result.add(MarkdownBlock.AgentThought("Thinking...", durationMs, isStreaming = true))
+                    addSpecial(MarkdownBlock.AgentThought("Thinking...", durationMs, isStreaming = true))
                 }
                 continue
             }
@@ -2932,7 +3023,7 @@ fun parseMarkdownBlocks(
                         )
                     }
                 if (matchedTool != null) {
-                    result.add(MarkdownBlock.AgentTool(matchedTool))
+                    addSpecial(MarkdownBlock.AgentTool(matchedTool))
                 }
                 i++
                 continue
@@ -2943,67 +3034,61 @@ fun parseMarkdownBlocks(
                 val name = unifiedToolMatch.groupValues[1].trim().lowercase()
                 val payload = unifiedToolMatch.groupValues[2].trim()
                 if (name == "interactive_ui" || name == "render_ui" || name == "create_interactive_app" || name == "interactive_app") {
-                    result.add(MarkdownBlock.InteractiveUi(htmlCode = payload))
+                    addSpecial(MarkdownBlock.InteractiveUi(htmlCode = payload))
                     i++
                     continue
                 }
                 val matchedTool = toolCalls.find { it.command == payload }
-                    ?: ai.antigem.domain.model.ToolCall(name = name, command = payload, status = if (name == "ask_choices") "AWAITING_CHOICE" else "RUNNING")
-                result.add(MarkdownBlock.AgentTool(matchedTool))
-                i++
-                continue
+                if (matchedTool != null) {
+                    addSpecial(MarkdownBlock.AgentTool(matchedTool))
+                    i++
+                    continue
+                }
             }
 
             val choiceMatch = CHOICE_REGEX.find(line)
             if (choiceMatch != null) {
                 val json = choiceMatch.groupValues[2].trim()
                 val matchedTool = toolCalls.find { it.command == json && (it.name == "ask_choices" || it.name == "user_choice") }
-                    ?: ai.antigem.domain.model.ToolCall(name = "ask_choices", command = json, status = "AWAITING_CHOICE")
-                result.add(MarkdownBlock.AgentTool(matchedTool))
-                i++
-                continue
+                if (matchedTool != null) {
+                    addSpecial(MarkdownBlock.AgentTool(matchedTool))
+                    i++
+                    continue
+                }
             }
 
             val execCmdMatch = EXEC_CMD_REGEX.find(line)
             if (execCmdMatch != null) {
                 val cmd = execCmdMatch.groupValues[1].trim()
-                val matchedTool = toolCalls.find { it.command == cmd } ?: ai.antigem.domain.model.ToolCall(command = cmd, status = "RUNNING")
-                result.add(MarkdownBlock.AgentTool(matchedTool))
-                i++
-                continue
+                val matchedTool = toolCalls.find { it.command == cmd }
+                if (matchedTool != null) {
+                    addSpecial(MarkdownBlock.AgentTool(matchedTool))
+                    i++
+                    continue
+                }
             }
 
             val webSearchMatch = WEB_SEARCH_REGEX.find(line)
             if (webSearchMatch != null) {
                 val query = webSearchMatch.groupValues[1].trim()
-                val matchedTool = toolCalls.find { it.command == query && it.name == "web_search" } ?: ai.antigem.domain.model.ToolCall(name = "web_search", command = query, status = "RUNNING")
-                result.add(MarkdownBlock.AgentTool(matchedTool))
-                i++
-                continue
+                val matchedTool = toolCalls.find { it.command == query && it.name == "web_search" }
+                if (matchedTool != null) {
+                    addSpecial(MarkdownBlock.AgentTool(matchedTool))
+                    i++
+                    continue
+                }
             }
 
             val readUrlMatch = READ_URL_REGEX.find(line)
             if (readUrlMatch != null) {
                 val url = readUrlMatch.groupValues[1].trim()
-                val matchedTool = toolCalls.find { it.command == url && it.name == "read_url" } ?: ai.antigem.domain.model.ToolCall(name = "read_url", command = url, status = "RUNNING")
-                result.add(MarkdownBlock.AgentTool(matchedTool))
-                i++
-                continue
+                val matchedTool = toolCalls.find { it.command == url && it.name == "read_url" }
+                if (matchedTool != null) {
+                    addSpecial(MarkdownBlock.AgentTool(matchedTool))
+                    i++
+                    continue
+                }
             }
-        }
-
-        // 0.5 Warning notice / fallback error notice starting with ⚠️
-        if (line.trimStart().startsWith("⚠️")) {
-            val errorLines = mutableListOf<String>()
-            errorLines.add(line.trimStart())
-            i++
-            while (i < lines.size && lines[i].isNotBlank() && !lines[i].startsWith('#') && !lines[i].startsWith('<') && !lines[i].startsWith("```") && !lines[i].startsWith("$$")) {
-                errorLines.add(lines[i])
-                i++
-            }
-            val raw = errorLines.joinToString("\n").trim()
-            result.add(parseErrorPayloadToBlock(raw))
-            continue
         }
 
         // 1. Math block starting with $$
@@ -3012,7 +3097,7 @@ fun parseMarkdownBlocks(
             if (firstLineContent.endsWith("$$") && firstLineContent.length >= 2) {
                 // Single line $$ ... $$
                 val math = firstLineContent.removeSuffix("$$").trim()
-                result.add(MarkdownBlock.Math(latex = math, isDisplay = true))
+                addSpecial(MarkdownBlock.Math(latex = math, isDisplay = true))
                 i++
                 continue
             } else {
@@ -3028,7 +3113,7 @@ fun parseMarkdownBlocks(
                     val lastLineContent = lines[i].substringBefore("$$").trim()
                     if (lastLineContent.isNotBlank()) mathLines.add(lastLineContent)
                 }
-                result.add(MarkdownBlock.Math(latex = mathLines.joinToString("\n").trim(), isDisplay = true))
+                addSpecial(MarkdownBlock.Math(latex = mathLines.joinToString("\n").trim(), isDisplay = true))
                 i++
                 continue
             }
@@ -3039,7 +3124,7 @@ fun parseMarkdownBlocks(
             val firstLineContent = line.trimStart().removePrefix("\\[")
             if (firstLineContent.contains("\\]")) {
                 val math = firstLineContent.substringBefore("\\]").trim()
-                result.add(MarkdownBlock.Math(latex = math, isDisplay = true))
+                addSpecial(MarkdownBlock.Math(latex = math, isDisplay = true))
                 i++
                 continue
             } else {
@@ -3054,35 +3139,42 @@ fun parseMarkdownBlocks(
                     val lastLineContent = lines[i].substringBefore("\\]").trim()
                     if (lastLineContent.isNotBlank()) mathLines.add(lastLineContent)
                 }
-                result.add(MarkdownBlock.Math(latex = mathLines.joinToString("\n").trim(), isDisplay = true))
+                addSpecial(MarkdownBlock.Math(latex = mathLines.joinToString("\n").trim(), isDisplay = true))
                 i++
                 continue
             }
         }
 
         // 3. Fenced Code block starts: ``` (checks if language is math/latex/katex)
-        if (line.trimStart().startsWith("```")) {
-            val lang = line.trimStart().removePrefix("```").trim()
+        val trimmedLine = line.trimStart()
+        val fenceLine = if (MARKDOWN_FENCE.containsMatchIn(line)) line else trimmedLine
+        val fence = MARKDOWN_FENCE.find(fenceLine)
+        val lang = fence?.let { fenceLine.substring(it.range.last + 1).trim() }.orEmpty()
+        val nativeFence = isNativeFenceLanguage(lang)
+        if (fence != null && (fenceLine == line || nativeFence) &&
+            (fence.groupValues[1].first() == '~' || '`' !in lang)
+        ) {
+            val marker = fence.groupValues[1]
             val codeLines = mutableListOf<String>()
             i++
-            while (i < lines.size && !lines[i].trimStart().startsWith("```")) {
+            while (i < lines.size && !closesMarkdownFence(lines[i], marker, nativeFence)) {
                 codeLines.add(lines[i])
                 i++
             }
             if (lang.equals("math", ignoreCase = true) || lang.equals("latex", ignoreCase = true) || lang.equals("katex", ignoreCase = true)) {
-                result.add(MarkdownBlock.Math(latex = codeLines.joinToString("\n"), isDisplay = true))
+                addSpecial(MarkdownBlock.Math(latex = codeLines.joinToString("\n"), isDisplay = true))
             } else if (lang.equals(MemoryBlocks.LANG, ignoreCase = true)) {
                 // Agent memory: the bridge saves it, the chat shows a chip
-                result.add(MarkdownBlock.MemoryChip(body = codeLines.joinToString("\n"), complete = i < lines.size))
+                addSpecial(MarkdownBlock.MemoryChip(body = codeLines.joinToString("\n"), complete = i < lines.size))
             } else if (lang.equals("mermaid", ignoreCase = true)) {
-                result.add(MarkdownBlock.Mermaid(code = codeLines.joinToString("\n").trim()))
+                addSpecial(MarkdownBlock.Mermaid(code = codeLines.joinToString("\n").trim()))
             } else if (StemKind.fromLang(lang) != null && i < lines.size) {
                 // only once the closing ``` arrived: a block still streaming in stays code (no TeX run per token)
-                result.add(MarkdownBlock.Stem(kind = StemKind.fromLang(lang)!!, code = codeLines.joinToString("\n").trim()))
+                addSpecial(MarkdownBlock.Stem(kind = StemKind.fromLang(lang)!!, code = codeLines.joinToString("\n").trim()))
             } else if (lang.equals("interactive_ui", ignoreCase = true) || lang.equals("interactive_app", ignoreCase = true) || lang.equals("html_app", ignoreCase = true) || lang.equals("canvas_app", ignoreCase = true) || lang.equals("widget", ignoreCase = true) || lang.equals("ui", ignoreCase = true) || lang.equals("mini_app", ignoreCase = true)) {
-                result.add(MarkdownBlock.InteractiveUi(htmlCode = codeLines.joinToString("\n").trim()))
+                addSpecial(MarkdownBlock.InteractiveUi(htmlCode = codeLines.joinToString("\n").trim()))
             } else {
-                result.add(MarkdownBlock.Code(language = lang, code = codeLines.joinToString("\n")))
+                addSpecial(MarkdownBlock.Code(language = lang, code = codeLines.joinToString("\n")))
             }
             i++
             continue
@@ -3104,7 +3196,7 @@ fun parseMarkdownBlocks(
                 }
                 i++
             }
-            result.add(MarkdownBlock.Details(summary = summary, body = bodyLines.joinToString("\n").trim(), defaultOpen = isOpen))
+            addSpecial(MarkdownBlock.Details(summary = summary, body = bodyLines.joinToString("\n").trim(), defaultOpen = isOpen))
             i++
             continue
         }
@@ -3121,7 +3213,7 @@ fun parseMarkdownBlocks(
                 ?: SOURCE_TAG_REGEX.findAll(html).firstNotNullOfOrNull { HTML_SRC_ATTR_REGEX.find(it.value)?.groupValues?.get(1) }
             if (!src.isNullOrBlank()) {
                 val title = HTML_TITLE_ATTR_REGEX.find(openTag)?.groupValues?.get(2).orEmpty()
-                result.add(MarkdownBlock.Video(alt = title, url = src.trim()))
+                addSpecial(MarkdownBlock.Video(alt = title, url = src.trim()))
                 i = end + 1
                 continue
             }
@@ -3135,7 +3227,7 @@ fun parseMarkdownBlocks(
             val linkUrl = linkedImageMatch.groupValues[3]
             val ytId = extractYouTubeVideoId(linkUrl) ?: extractYouTubeVideoId(imgUrl)
             if (ytId != null) {
-                result.add(
+                addSpecial(
                     MarkdownBlock.YouTubeVideo(
                         videoId = ytId,
                         originalUrl = if (linkUrl.isNotBlank()) linkUrl else "https://www.youtube.com/watch?v=$ytId",
@@ -3144,7 +3236,7 @@ fun parseMarkdownBlocks(
                     )
                 )
             } else {
-                result.add(MarkdownBlock.Image(alt = alt, url = imgUrl))
+                addSpecial(MarkdownBlock.Image(alt = alt, url = imgUrl))
             }
             i++
             continue
@@ -3154,7 +3246,7 @@ fun parseMarkdownBlocks(
         // .m3u8 = an HLS stream (e.g. a ClipPolish preview that plays while it renders); Android's player streams it.
         val videoMatch = Regex("^\\s*!\\[(.*?)\\]\\(([^\\s)]+\\.(?:mp4|webm|mov|m4v|3gp|m3u8)(?:\\?[^\\s)]*)?)\\)\\s*$", RegexOption.IGNORE_CASE).find(line)
         if (videoMatch != null) {
-            result.add(MarkdownBlock.Video(alt = videoMatch.groupValues[1], url = videoMatch.groupValues[2]))
+            addSpecial(MarkdownBlock.Video(alt = videoMatch.groupValues[1], url = videoMatch.groupValues[2]))
             i++
             continue
         }
@@ -3166,7 +3258,7 @@ fun parseMarkdownBlocks(
             val url = imageMatch.groupValues[2]
             val ytId = extractYouTubeVideoId(url)
             if (ytId != null) {
-                result.add(
+                addSpecial(
                     MarkdownBlock.YouTubeVideo(
                         videoId = ytId,
                         originalUrl = if (url.contains("youtube.com/watch") || url.contains("youtu.be")) url else "https://www.youtube.com/watch?v=$ytId",
@@ -3175,7 +3267,7 @@ fun parseMarkdownBlocks(
                     )
                 )
             } else {
-                result.add(MarkdownBlock.Image(alt = alt, url = url))
+                addSpecial(MarkdownBlock.Image(alt = alt, url = url))
             }
             i++
             continue
@@ -3187,132 +3279,15 @@ fun parseMarkdownBlocks(
         if (linkImgMatch != null) {
             val alt = linkImgMatch.groupValues[1]
             val url = linkImgMatch.groupValues[2]
-            result.add(MarkdownBlock.Image(alt = alt, url = url))
+            addSpecial(MarkdownBlock.Image(alt = alt, url = url))
             i++
             continue
         }
 
-        // 6. GFM Tables: | header | header |
-        if (line.contains("|") && i + 1 < lines.size) {
-            val tableResult = parseTable(lines, i)
-            if (tableResult != null) {
-                result.add(tableResult.first)
-                i = tableResult.second
-                continue
-            }
-        }
-
-        // 7. Headers: # to ######
-        val headerMatch = Regex("^(#{1,6})\\s+(.*)").find(line.trimStart())
-        if (headerMatch != null) {
-            val level = headerMatch.groupValues[1].length
-            val title = headerMatch.groupValues[2].trim()
-            result.add(MarkdownBlock.Header(level, title))
-        }
-        // 8. Task List: - [ ] or - [x]
-        else if (line.trimStart().matches(Regex("^[-*]\\s+\\[([ xX])\\]\\s+.*"))) {
-            val taskMatch = Regex("^[-*]\\s+\\[([ xX])\\]\\s+(.*)").find(line.trimStart())
-            if (taskMatch != null) {
-                val isChecked = taskMatch.groupValues[1].trim().lowercase() == "x"
-                val taskText = taskMatch.groupValues[2].trim()
-                result.add(MarkdownBlock.Task(isChecked, taskText))
-            } else {
-                result.add(MarkdownBlock.Paragraph(line))
-            }
-        }
-        // 9. Blockquotes & Callout Alerts: >
-        else if (line.trimStart().startsWith(">")) {
-            val quoteLines = mutableListOf<String>()
-            val rawFirst = line.trimStart().removePrefix(">").trim()
-            quoteLines.add(rawFirst)
-            i++
-            while (i < lines.size && lines[i].trimStart().startsWith(">")) {
-                quoteLines.add(lines[i].trimStart().removePrefix(">").trim())
-                i++
-            }
-
-            // Check if first line starts with [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION], [!INFO]
-            val firstLine = quoteLines.firstOrNull() ?: ""
-            val alertMatch = Regex("^\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|INFO)\\](.*)", RegexOption.IGNORE_CASE).find(firstLine)
-            if (alertMatch != null) {
-                val tag = alertMatch.groupValues[1].uppercase()
-                val customTitleOrInline = alertMatch.groupValues[2].trim()
-                val alertType = when (tag) {
-                    "TIP" -> AlertType.TIP
-                    "IMPORTANT" -> AlertType.IMPORTANT
-                    "WARNING" -> AlertType.WARNING
-                    "CAUTION" -> AlertType.CAUTION
-                    else -> AlertType.NOTE
-                }
-                val bodyLines = mutableListOf<String>()
-                if (customTitleOrInline.isNotBlank()) {
-                    bodyLines.add(customTitleOrInline)
-                }
-                if (quoteLines.size > 1) {
-                    bodyLines.addAll(quoteLines.drop(1))
-                }
-                val alertBody = bodyLines.joinToString("\n").trim()
-                result.add(MarkdownBlock.Alert(type = alertType, text = alertBody))
-            } else {
-                result.add(MarkdownBlock.Blockquote(quoteLines.joinToString("\n").trim()))
-            }
-            continue
-        }
-        // 9b. Standalone Alert Callout: [!NOTE], [!TIP], etc. without >
-        else if (line.trimStart().matches(Regex("^\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|INFO)\\](\\s+.*)?", RegexOption.IGNORE_CASE))) {
-            val alertMatch = Regex("^\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|INFO)\\](.*)", RegexOption.IGNORE_CASE).find(line.trimStart())
-            if (alertMatch != null) {
-                val tag = alertMatch.groupValues[1].uppercase()
-                val customTitleOrInline = alertMatch.groupValues[2].trim()
-                val alertType = when (tag) {
-                    "TIP" -> AlertType.TIP
-                    "IMPORTANT" -> AlertType.IMPORTANT
-                    "WARNING" -> AlertType.WARNING
-                    "CAUTION" -> AlertType.CAUTION
-                    else -> AlertType.NOTE
-                }
-                val bodyLines = mutableListOf<String>()
-                if (customTitleOrInline.isNotBlank()) {
-                    bodyLines.add(customTitleOrInline)
-                }
-                i++
-                while (i < lines.size && lines[i].isNotBlank() && !lines[i].startsWith("#") && !lines[i].startsWith("```") && !lines[i].startsWith(">") && !lines[i].startsWith("<") && !lines[i].matches(Regex("^[-*]\\s+.*")) && !lines[i].matches(Regex("^\\d+\\.\\s+.*"))) {
-                    bodyLines.add(lines[i].trim())
-                    i++
-                }
-                result.add(MarkdownBlock.Alert(type = alertType, text = bodyLines.joinToString("\n").trim()))
-                continue
-            }
-        }
-        // 10. Horizontal Rules: ---, ***, ___
-        else if (line.trim() == "---" || line.trim() == "***" || line.trim() == "___") {
-            result.add(MarkdownBlock.HorizontalRule)
-        }
-        // 11. Numbered Lists: 1. , 2. 
-        else if (line.trimStart().matches(Regex("^\\d+\\.\\s+.*"))) {
-            val match = Regex("^(\\d+\\.)\\s+(.*)").find(line.trimStart())
-            if (match != null) {
-                val num = match.groupValues[1]
-                val content = match.groupValues[2]
-                result.add(MarkdownBlock.Numbered(num, content))
-            } else {
-                result.add(MarkdownBlock.Paragraph(line))
-            }
-        }
-        // 12. Bullet Lists (with nested indentation support)
-        else if (line.trimStart().startsWith("- ") || line.trimStart().startsWith("* ") || line.trimStart().startsWith("+ ")) {
-            val leadingSpaces = line.takeWhile { it == ' ' || it == '\t' }.length
-            val indentLevel = (leadingSpaces / 2).coerceIn(0, 3)
-            val bulletContent = line.trimStart().substring(2).trim()
-            result.add(MarkdownBlock.Bullet(indent = indentLevel, text = bulletContent))
-        }
-        // 13. Regular Paragraphs
-        else if (line.isNotBlank()) {
-            result.add(MarkdownBlock.Paragraph(line))
-        }
-
+        prose.add(line)
         i++
     }
+    flushProse()
 
     // Append any tool calls that were not explicitly embedded in the text
     val handledTools = result.filterIsInstance<MarkdownBlock.AgentTool>().map { it.toolCall }
@@ -3329,80 +3304,6 @@ fun parseMarkdownBlocks(
     }
 
     return result
-}
-
-/**
- * Splits a markdown table row by '|', handling escaped pipes '\|' and trimming whitespace.
- */
-private fun splitTableRow(line: String): List<String> {
-    var trimmed = line.trim()
-    if (trimmed.startsWith("|")) trimmed = trimmed.substring(1)
-    if (trimmed.endsWith("|") && !trimmed.endsWith("\\|")) trimmed = trimmed.substring(0, trimmed.length - 1)
-
-    val placeholder = "\u0000"
-    val safeLine = trimmed.replace("\\|", placeholder)
-    return safeLine.split("|").map { cell ->
-        cell.replace(placeholder, "|").trim()
-    }
-}
-
-/**
- * Parses markdown table header, separator, and data rows.
- */
-private fun parseTable(lines: List<String>, startIndex: Int): Pair<MarkdownBlock.Table, Int>? {
-    if (startIndex + 1 >= lines.size) return null
-    val headerLine = lines[startIndex].trim()
-    val sepLine = lines[startIndex + 1].trim()
-
-    if (!headerLine.contains("|") || !sepLine.contains("|")) return null
-
-    val sepCells = splitTableRow(sepLine)
-    if (sepCells.isEmpty() || !sepCells.all { it.replace(" ", "").matches(Regex("^:?-+:?$")) }) return null
-
-    val rawHeaders = splitTableRow(headerLine)
-    val alignments = sepCells.map { cell ->
-        val clean = cell.replace(" ", "")
-        val left = clean.startsWith(":")
-        val right = clean.endsWith(":")
-        if (left && right) TableAlignment.CENTER
-        else if (right) TableAlignment.RIGHT
-        else TableAlignment.LEFT
-    }
-
-    val numCols = maxOf(rawHeaders.size, sepCells.size)
-    val headers = if (rawHeaders.isNotEmpty()) {
-        if (rawHeaders.size < numCols) rawHeaders + List(numCols - rawHeaders.size) { "" }
-        else rawHeaders.take(numCols)
-    } else {
-        (1..numCols).map { "Column $it" }
-    }
-
-    val normalizedAlignments = if (alignments.size < numCols) {
-        alignments + List(numCols - alignments.size) { TableAlignment.LEFT }
-    } else {
-        alignments.take(numCols)
-    }
-
-    val rows = mutableListOf<List<String>>()
-    var currIndex = startIndex + 2
-    while (currIndex < lines.size) {
-        val rowLine = lines[currIndex].trim()
-        if (rowLine.isBlank() || !rowLine.contains("|")) break
-        val rawCells = splitTableRow(rowLine)
-        if (rawCells.isNotEmpty()) {
-            val normalizedCells = if (rawCells.size < numCols) {
-                rawCells + List(numCols - rawCells.size) { "" }
-            } else {
-                rawCells.take(numCols)
-            }
-            rows.add(normalizedCells)
-            currIndex++
-        } else {
-            break
-        }
-    }
-
-    return Pair(MarkdownBlock.Table(headers, rows, normalizedAlignments), currIndex)
 }
 
 /** Compact shared selector for inline and fullscreen diagram previews. */

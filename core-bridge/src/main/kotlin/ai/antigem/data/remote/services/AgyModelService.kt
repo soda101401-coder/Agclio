@@ -18,6 +18,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 
 import exa.language_server_pb.GetAvailableModelsRequest
+import exa.language_server_pb.GetCascadeModelConfigsRequest
+import ai.antigem.domain.model.NativeModelContextOption
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.remote.AgyAccounts
+import kotlinx.coroutines.CancellationException
 import exa.language_server_pb.Model
 import exa.language_server_pb.RetrieveUserQuotaSummaryRequest
 
@@ -121,12 +126,29 @@ class AgyModelService {
     ): Result<List<AiModel>> = withContext(Dispatchers.IO) {
         try {
             val req = GetAvailableModelsRequest(force_refresh = forceRefresh)
-            val res = AgyLanguageService.GetAvailableModels().executeSafely(req)
-            if (!res.isSuccess) {
-                return@withContext Result.failure(res.exceptionOrNull() ?: Exception("Failed to fetch models"))
+            val identity = LocalServerManager.agyHubPreviewStatus.value
+            val account = AgyAccounts.executionGeneration
+            val (response, configs) = withAgyHub(hubUrl) { client ->
+                val available = checkNotNull(client.GetAvailableModels().execute(req).response) {
+                    "Empty models response from server"
+                }
+                // Capability enrichment is optional: old Hub versions can
+                // still supply their original model list. No prompt probing.
+                val native = try {
+                    client.GetCascadeModelConfigs().execute(GetCascadeModelConfigsRequest(filter = true))
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { null }
+                available to native
+            }.getOrThrow()
+            fun verifyIdentity() {
+                val current = LocalServerManager.agyHubPreviewStatus.value
+                check(AuthPreferences.currentHubUrl == hubUrl &&
+                    identity.hostGeneration == current.hostGeneration && identity.generation == current.generation &&
+                    identity.accountRevision == current.accountRevision && account == AgyAccounts.executionGeneration) {
+                    "Hub model account or instance changed"
+                }
             }
-            val response = res.getOrThrow().response
-                ?: return@withContext Result.failure(Exception("Empty models response from server"))
+            verifyIdentity()
 
             val modelsMap = response.models
             val sorts = response.agent_model_sorts.ifEmpty { response.battle_mode_model_sorts }
@@ -166,6 +188,16 @@ class AgyModelService {
                     key
                 }
                 val supportsThinking = details.supports_thinking
+                // Never merge model aliases or infer identities from labels.
+                val config = configs?.client_model_configs?.singleOrNull {
+                    it.model_id == key && !it.disabled &&
+                        (it.model_or_alias?.model == null ||
+                         it.model_or_alias?.model == Model.MODEL_UNSPECIFIED ||
+                         it.model_or_alias?.model == modelEnum)
+                }
+                val contextOptions = config?.context_window_options.orEmpty()
+                    .filter { it.name.isNotBlank() }.distinctBy { it.name }
+                    .map { NativeModelContextOption(it.name, it.description, it.expensive) }
 
                 var baseName = displayName
                 var tier: String? = null
@@ -195,15 +227,22 @@ class AgyModelService {
                         description = details.description,
                         key = key,
                         baseName = baseName,
-                        tier = tier
+                        tier = tier,
+                        isDefault = response.default_agent_model_id == key,
+                        supportsImages = true.takeIf { details.supports_images || config?.supports_images == true },
+                        nativeMaxTokens = details.max_tokens.takeIf { it > 0 },
+                        nativeMaxOutputTokens = details.max_output_tokens.takeIf { it > 0 },
+                        nativeContextOptions = contextOptions
                     )
                 )
             }
 
+            verifyIdentity()
             updateModelRegistry(resultList)
             Result.success(resultList)
-        } catch (e: Exception) {
-            Log.e(TAG, "getAvailableModels failed: ${e.message}")
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (e: Exception) {
+            Log.e(TAG, "getAvailableModels failed: ${e.javaClass.simpleName}")
             Result.failure(e)
         }
     }
@@ -217,14 +256,13 @@ class AgyModelService {
     ): Result<QuotaSummaryResponse> = withContext(Dispatchers.IO) {
         try {
             val req = RetrieveUserQuotaSummaryRequest(force_refresh = forceRefresh)
-            val res = AgyLanguageService.RetrieveUserQuotaSummary().executeSafely(req)
-            if (!res.isSuccess) {
-                return@withContext Result.failure(
-                    res.exceptionOrNull() ?: Exception("Failed to retrieve quota summary")
-                )
-            }
-            val rawResponse = res.getOrThrow()
-            val quotaResp = rawResponse.response
+            val identity = LocalServerManager.agyHubPreviewStatus.value
+            val account = AgyAccounts.executionGeneration
+            val quotaResp = withAgyHub(hubUrl) { client ->
+                checkNotNull(client.RetrieveUserQuotaSummary().execute(req).response) {
+                    "Empty quota response from server"
+                }
+            }.getOrThrow()
             val groupsList = mutableListOf<ModelQuotaGroup>()
 
             if (quotaResp != null) {
@@ -239,6 +277,7 @@ class AgyModelService {
                     for (b in buckets) {
                         val window = b.window
                         val remFraction = b.remaining_fraction
+                        if (!remFraction.isFinite() || remFraction !in 0f..1f) continue
                         val remPct = String.format(Locale.US, "%.1f%%", remFraction * 100f)
                         val usedPct = String.format(Locale.US, "%.1f%%", (1.0f - remFraction) * 100f)
                         val resetTime = b.reset_time?.let { ts ->
@@ -293,14 +332,21 @@ class AgyModelService {
                 }
             }
 
+            val current = LocalServerManager.agyHubPreviewStatus.value
+            check(AuthPreferences.currentHubUrl == hubUrl &&
+                identity.hostGeneration == current.hostGeneration && identity.generation == current.generation &&
+                identity.accountRevision == current.accountRevision && account == AgyAccounts.executionGeneration) {
+                "Hub quota account or instance changed"
+            }
             Result.success(
                 QuotaSummaryResponse(
                     groups = groupsList,
                     lastUpdated = ISO_FORMAT.format(Date())
                 )
             )
-        } catch (e: Exception) {
-            Log.e(TAG, "retrieveUserQuotaSummary failed: ${e.message}")
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (e: Exception) {
+            Log.e(TAG, "retrieveUserQuotaSummary failed: ${e.javaClass.simpleName}")
             Result.failure(e)
         }
     }

@@ -2,6 +2,7 @@ package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.DsLogPanel
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
+import ai.antigem.ui.components.LinuxDistroBrandLogo
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -136,6 +137,8 @@ fun FullScreenLocalToolsInstaller(
         )
     }
     var showLogs by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(false) }
+    var showHardware by remember { mutableStateOf(false) }
     var selectedMirror by remember { mutableStateOf(RootfsMirror.GITHUB) }
     var lastMirror by remember { mutableStateOf<RootfsMirror?>(null) }
 
@@ -378,7 +381,12 @@ fun FullScreenLocalToolsInstaller(
 
             if (installerState is LocalInstallerState.Idle) {
                 Spacer(modifier = Modifier.height(AntiGemDesign.spacing.lg))
-                InstallerHardwareInfo()
+                FeatureGuideRow(title = stringResource(R.string.linux_install_guide_title),
+                    subtitle = stringResource(R.string.linux_install_guide_subtitle),
+                    onClick = { showGuide = true })
+                DsDisclosureHeader(title = stringResource(R.string.local_tools_install_dialog_device_hardware_capabilities),
+                    expanded = showHardware, onToggle = { showHardware = !showHardware }, compact = true)
+                DsExpandableContent(expanded = showHardware) { InstallerHardwareInfo() }
             }
 
             if (installerState !is LocalInstallerState.Idle && installerLogs.isNotEmpty()) {
@@ -387,6 +395,20 @@ fun FullScreenLocalToolsInstaller(
             }
             Spacer(modifier = Modifier.height(AntiGemDesign.spacing.lg))
         }
+    }
+    if (showGuide) FeatureGuideDialog(title = stringResource(R.string.linux_install_guide_title),
+        onDismiss = { showGuide = false }) {
+        FeatureGuideSection(stringResource(R.string.linux_guide_mode_title),
+            stringResource(R.string.linux_guide_termux),
+            stringResource(R.string.linux_guide_independent),
+            stringResource(R.string.linux_guide_chroot))
+        FeatureGuideSection(stringResource(R.string.linux_install_guide_sources),
+            stringResource(R.string.linux_install_guide_full),
+            stringResource(R.string.linux_install_guide_minimal),
+            stringResource(R.string.linux_install_guide_zip))
+        FeatureGuideSection(stringResource(R.string.linux_guide_get_started),
+            stringResource(R.string.linux_guide_components),
+            stringResource(R.string.linux_install_guide_logs))
     }
 }
 
@@ -479,6 +501,7 @@ private fun SourcePicker(
         if (showIndependentUbuntu) SourceOption(
             icon = DsRoundedIcons.Runtime,
             title = LinuxTerminalRuntime.UBUNTU.title,
+            leading = { LinuxDistroBrandLogo(LinuxTerminalRuntime.UBUNTU.name) },
             tag = stringResource(R.string.linux_independent_no_root),
             description = independentUbuntuStatus ?: stringResource(R.string.linux_independent_setup_description),
             selected = selected == INDEPENDENT_UBUNTU_SOURCE,
@@ -487,8 +510,9 @@ private fun SourcePicker(
         SourceOption(
             icon = DsRoundedIcons.Runtime,
             title = "Ubuntu chroot（root）",
-            tag = "已 root 的手机 · Magisk / KernelSU / APatch",
-            description = "真正的 Ubuntu，代替 Agclio 的内置环境：apt、glibc、sudo。会打开它自己的设置页：版本、位置、用户、软件包，或本机已有的安装。",
+            leading = { LinuxDistroBrandLogo(LinuxTerminalRuntime.UBUNTU.name) },
+            tag = stringResource(R.string.linux_install_root_required),
+            description = stringResource(R.string.linux_install_chroot_description),
             selected = false,
             selectable = false,
             onClick = onOpenChroot
@@ -572,6 +596,7 @@ internal fun SourceOption(
     selected: Boolean,
     selectable: Boolean = true,
     onClick: () -> Unit,
+    leading: (@Composable () -> Unit)? = null,
     extra: @Composable ColumnScope.() -> Unit = {}
 ) {
     DsGroupedCard(containerColor = if (selected) dsSoftSelectedFill() else dsGroupedCardColor()) {
@@ -582,12 +607,13 @@ internal fun SourceOption(
             DsSettingsRow(
                 title = title,
                 icon = icon,
+                leading = leading,
+                subtitle = tag,
                 trailing = if (selectable) { { DsRadioButton(selected = selected, onClick = null) } } else null,
                 showChevron = !selectable
             )
             Column(Modifier.fillMaxWidth().padding(start = AntiGemDesign.spacing.lg, end = AntiGemDesign.spacing.lg, bottom = AntiGemDesign.spacing.md),
                 verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-                tag?.let { Hint(it) }
                 Hint(description)
             }
         }

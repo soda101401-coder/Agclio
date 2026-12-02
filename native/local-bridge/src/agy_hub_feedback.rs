@@ -16,6 +16,8 @@ pub(crate) enum Diagnostic {
 #[derive(Default)]
 pub(crate) struct Feedback {
     login: Option<(String, Instant)>,
+    login_attempt: u64,
+    login_deadline: Option<Instant>,
     pub diagnostic: Option<Diagnostic>,
     pub output_lines: u64,
     pub oversized_lines: u64,
@@ -33,13 +35,26 @@ impl Feedback {
         } else if ["SIGSEGV", "SIGBUS", "SIGABRT"].iter().any(|prefix| text.starts_with(prefix)) {
             self.diagnostic = Some(Diagnostic::Signal);
         }
-        if let Some(url) = login_url(text) {
-            self.login = Some((url, Instant::now()));
+        if self.login_deadline.is_some_and(|deadline| Instant::now() < deadline) {
+            if let Some(url) = login_url(text) {
+                self.login = Some((url, Instant::now()));
+            }
         }
     }
 
     /// One-shot delivery; caller binds it to the current login flow.
-    pub(crate) fn take_login(&mut self) -> Option<String> {
+    pub(crate) fn begin_login(&mut self) -> u64 {
+        self.login_attempt = self.login_attempt.wrapping_add(1).max(1);
+        self.login = None;
+        self.login_deadline = Some(Instant::now() + URL_TTL);
+        self.login_attempt
+    }
+
+    pub(crate) fn take_login(&mut self, attempt: u64) -> Option<String> {
+        if attempt != self.login_attempt ||
+            !self.login_deadline.is_some_and(|deadline| Instant::now() < deadline) {
+            return None;
+        }
         self.login.take().and_then(|(url, observed)| {
             (observed.elapsed() <= URL_TTL).then_some(url)
         })
@@ -47,13 +62,14 @@ impl Feedback {
 
     pub(crate) fn clear_login(&mut self) {
         self.login = None;
+        self.login_deadline = None;
     }
 }
 
 fn login_url(line: &str) -> Option<String> {
     // Same source pattern as Go, additionally verify the parsed origin.
     let re = regex::Regex::new(r#"https://accounts\.google\.com/[^\s"'<>]+"#).ok()?;
-    re.find_iter(line).find_map(|m| {
+    let login = re.find_iter(line).find_map(|m| {
         let value = m.as_str();
         if value.len() > MAX_URL { return None; }
         let parsed = url::Url::parse(value).ok()?;
@@ -64,7 +80,8 @@ fn login_url(line: &str) -> Option<String> {
         } else {
             None
         }
-    })
+    });
+    login
 }
 
 /// Drain both pipes concurrently in fixed-size chunks. Overlong lines are
@@ -113,12 +130,13 @@ mod tests {
     #[test]
     fn accepts_only_google_login_origin_and_consumes_once() {
         let mut feedback = Feedback::default();
+        let attempt = feedback.begin_login();
         feedback.line(b"Sign in: https://accounts.google.com/o/oauth2/auth?state=example");
-        assert_eq!(feedback.take_login().as_deref(),
+        assert_eq!(feedback.take_login(attempt).as_deref(),
             Some("https://accounts.google.com/o/oauth2/auth?state=example"));
-        assert!(feedback.take_login().is_none());
+        assert!(feedback.take_login(attempt).is_none());
         feedback.line(b"https://accounts.google.com.evil.invalid/login");
-        assert!(feedback.take_login().is_none());
+        assert!(feedback.take_login(attempt).is_none());
         feedback.line(b"fatal error: example");
         assert_eq!(feedback.diagnostic, Some(Diagnostic::Fatal));
     }

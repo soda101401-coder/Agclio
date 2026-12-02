@@ -25,6 +25,15 @@ class AgentApiContractTest {
     }
 
     @Test
+    fun mergeAgentConversations_keepsLocalIdentityAndOrdersByUpdate() {
+        val local = Conversation(id = "same", title = "Local", updatedAt = 10L)
+        val remote = Conversation(id = "same", title = "Native", updatedAt = 30L)
+        val newer = Conversation(id = "newer", title = "Newer", updatedAt = 20L)
+        assertEquals(listOf(newer, local), mergeAgentConversations(listOf(local), listOf(remote, newer)))
+        assertEquals(listOf(remote), mergeAgentConversations(emptyList(), listOf(remote)))
+    }
+
+    @Test
     fun agentUiHooks_noOpDoesNotThrow() {
         val hooks = AgentUiHooks.NoOp
         hooks.onChatFocusChanged("c-1")

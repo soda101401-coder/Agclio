@@ -23,8 +23,8 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.settings.GroupedSettingsSurface
 import ai.antigem.ui.settings.SettingsDesign
-import ai.antigem.ui.settings.SettingsRowGroup
-import ai.antigem.ui.settings.SettingsRowItem
+import ai.antigem.ui.designsystem.SettingsRowGroup
+import ai.antigem.ui.designsystem.SettingsRowItem
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -199,6 +199,7 @@ fun AgentsSettingsPage(
         .bouncyVerticalScroll(rememberScrollState())
         .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+        ai.antigem.ui.designsystem.DsSectionHeader(stringResource(R.string.settings_section_agents_title))
         DsSettingsGroup(AGENT_OPTIONS.size, containerColor = cardBg) { index ->
             val option = AGENT_OPTIONS[index]
             val actual = option.agent in enabled
@@ -211,7 +212,7 @@ fun AgentsSettingsPage(
                 verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clickable(enabled = !isApplying) { onOpenAgent(option.agent) },
                     verticalAlignment = Alignment.CenterVertically) {
-                    AgentBrandLogo(agent = option.agent, size = 24.dp, tone = BrandLogoTone.BrandColor)
+                    AgentBrandLogo(agent = option.agent, size = ai.antigem.ui.components.BrandLogoSizes.Settings, tone = BrandLogoTone.BrandColor)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -234,7 +235,8 @@ fun AgentsSettingsPage(
                 }, enabled = !isApplying && (!checked || selected.size > 1))
             }
         }
-        SettingsRowGroup(items = actionRows, cardBg = cardBg)
+        SettingsRowGroup(items = actionRows, cardBg = cardBg,
+            label = stringResource(R.string.settings_group_integrations))
         if (hasChanges || isApplying) {
             DsButton(
                 text = stringResource(if (isApplying) R.string.agents_setup_ui_restarting else R.string.agents_setup_ui_apply_and_restart_app),

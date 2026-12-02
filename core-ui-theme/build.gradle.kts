@@ -22,7 +22,19 @@ android {
     }
 
     testOptions {
+        // AGP 9.5 Compose Preview requires the unit-test resource APK.
+        unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
+    }
+}
+
+androidComponents {
+    // AGP 9.5 realizes Compose Preview for release as well as debug.
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.apply {
+            enable = true
+            includeAndroidResources = true
+        }
     }
 }
 
@@ -31,11 +43,11 @@ kotlin {
 }
 
 dependencies {
-    api(project(":core-prefs"))
+    implementation(project(":core-prefs"))
     val composeBom = platform(libs.androidx.compose.bom)
     api(composeBom)
     api(libs.androidx.compose.ui)
-    api(libs.androidx.compose.ui.tooling.preview)
+    debugImplementation(libs.androidx.compose.ui.tooling.preview)
     api(libs.androidx.compose.material3)
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.androidx.core.ktx)

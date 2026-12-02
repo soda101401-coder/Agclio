@@ -19,7 +19,7 @@ import java.util.UUID
  * shows it). Two parts, both in Settings → Agents → Global context:
  *
  * - The built-in context, written by the app: where the agent runs and how to
- *   show images, videos and files in this chat. Read-only, on by default, can be turned off.
+ *   show images, videos and files in this chat. Editable template, on by default, can be turned off.
  * - The user's own entries. Each goes either into the first message of a chat or into every message, and is sent to
  *   every message when requested, otherwise only when a chat's first message is sent.
  *
@@ -35,6 +35,8 @@ object GlobalContext {
         val enabled: Boolean = true,
         /** Sent with every message instead of only the first one of a chat. */
         val everyMessage: Boolean = false,
+        /** Native-file delivery is deliberately separate from App prompt injection. */
+        val nativeOnly: Boolean = false,
     )
 
     private const val MAX_REMEMBERED_CHATS = 600
@@ -44,6 +46,9 @@ object GlobalContext {
 
     private val _builtInEnabled = MutableStateFlow(true)
     val builtInEnabled: StateFlow<Boolean> = _builtInEnabled.asStateFlow()
+
+    private val _builtInTemplate = MutableStateFlow<String?>(null)
+    val builtInTemplate: StateFlow<String?> = _builtInTemplate.asStateFlow()
 
     private val _entries = MutableStateFlow<List<Entry>>(emptyList())
     val entries: StateFlow<List<Entry>> = _entries.asStateFlow()
@@ -57,6 +62,7 @@ object GlobalContext {
         appContext = context.applicationContext
         ai.antigem.data.render.RenderBundle.init(context)
         _builtInEnabled.value = p.getBoolean("builtin_enabled", true)
+        _builtInTemplate.value = p.getString("builtin_template", null)
         _entries.value = runCatching {
             val arr = JSONArray(p.getString("entries", "[]"))
             (0 until arr.length()).map { i ->
@@ -66,7 +72,8 @@ object GlobalContext {
                     title = o.optString("title"),
                     text = o.optString("text"),
                     enabled = o.optBoolean("enabled", true),
-                    everyMessage = o.optBoolean("everyMessage", false)
+                    everyMessage = o.optBoolean("everyMessage", false),
+                    nativeOnly = o.optBoolean("nativeOnly", false)
                 )
             }
         }.getOrDefault(emptyList())
@@ -84,6 +91,14 @@ object GlobalContext {
         sp?.edit()?.putBoolean("builtin_enabled", on)?.apply()
     }
 
+    fun setBuiltInTemplate(text: String?) {
+        val custom = text?.takeUnless { it == defaultBuiltInTemplate() }
+        _builtInTemplate.value = custom
+        sp?.edit()?.apply {
+            if (custom == null) remove("builtin_template") else putString("builtin_template", custom)
+        }?.apply()
+    }
+
     fun upsert(entry: Entry) {
         val list = _entries.value.toMutableList()
         val i = list.indexOfFirst { it.id == entry.id }
@@ -95,14 +110,15 @@ object GlobalContext {
 
     private fun saveEntries(list: List<Entry>) {
         _entries.value = list
+        val preferences = sp ?: return
         val arr = JSONArray()
         list.forEach { e ->
             arr.put(
                 JSONObject().put("id", e.id).put("title", e.title).put("text", e.text).put("enabled", e.enabled)
-                    .put("everyMessage", e.everyMessage)
+                    .put("everyMessage", e.everyMessage).put("nativeOnly", e.nativeOnly)
             )
         }
-        sp?.edit()?.putString("entries", arr.toString())?.apply()
+        preferences.edit().putString("entries", arr.toString()).apply()
     }
 
     // ------------------------------------------------------------------ the built-in text
@@ -118,8 +134,13 @@ object GlobalContext {
     val canReadAppFiles: Boolean get() = runtimeFacts?.canReadAppFiles == true
 
     /** The built-in context for the current setup (Settings shows exactly this). [h]: the heading level of its sections. */
-    fun builtInText(h: String = "##"): String = buildString {
-        runtimeFacts?.executionNotes?.let { append("$h Where you run\n").append(it).append("\n\n") }
+    fun builtInText(h: String = "##"): String = builtInText(h, runtimeFacts)
+
+    private const val RUNTIME_TOKEN = "{{runtime_notes}}"
+
+    fun defaultBuiltInTemplate(): String = buildString {
+        val h = "##"
+        append(RUNTIME_TOKEN).append("\n\n")
         append("$h Showing things in this chat (paths absolute, no spaces, each on its own line)\n")
         append("- Image: `![caption](/abs/path/pic.png)` · Video: `![caption](/abs/path/clip.mp4)` (plays in the chat)\n")
         append("- File: `[name](/abs/path/file.ext)` (the user taps to open)\n")
@@ -130,20 +151,38 @@ object GlobalContext {
         append("New projects: use pnpm (faster, less disk) unless the user says otherwise. Existing npm projects (package-lock.json) stay on npm.")
     }.trimEnd()
 
+    fun renderBuiltInTemplate(template: String): String = renderBuiltInTemplate(template, "##", runtimeFacts)
+
+    private fun renderBuiltInTemplate(template: String, h: String, facts: RuntimePromptFacts?): String {
+        val runtime = facts?.executionNotes?.let { "## Where you run\n" + it }.orEmpty()
+        val rendered = template.replace(RUNTIME_TOKEN, runtime).trim()
+        return if (h == "##") rendered else rendered.lineSequence().joinToString("\n") {
+            if (it.startsWith("## ")) h + it.removePrefix("##") else it
+        }
+    }
+
+    private fun builtInText(h: String, facts: RuntimePromptFacts?): String =
+        renderBuiltInTemplate(_builtInTemplate.value ?: defaultBuiltInTemplate(), h, facts)
+
     // ------------------------------------------------------------------ what goes where
 
-    private fun active(): List<Entry> = _entries.value.filter { it.enabled && it.text.isNotBlank() }
+    private fun active(): List<Entry> = _entries.value.filter { it.enabled && !it.nativeOnly && it.text.isNotBlank() }
+
+    /** Only explicitly native entries are eligible; runtime facts and rendering hints stay in the App. */
+    fun nativeEntries(): List<Entry> = _entries.value.filter { it.enabled && it.nativeOnly && it.text.isNotBlank() }
 
     private fun entriesBlock(list: List<Entry>): String = list.joinToString("\n\n") { e ->
         (if (e.title.isNotBlank()) "### ${e.title.trim()}\n" else "") + e.text.trim()
     }
 
     /** The first-message context of a normal chat, or null when there is nothing to send. */
-    fun firstMessageBody(): String? {
+    fun firstMessageBody(includeBuiltIn: Boolean = true): String? = firstMessageBody(includeBuiltIn, runtimeFacts)
+
+    private fun firstMessageBody(includeBuiltIn: Boolean, facts: RuntimePromptFacts?): String? {
         val parts = mutableListOf<String>()
-        if (_builtInEnabled.value) parts += builtInText()
+        if (includeBuiltIn && _builtInEnabled.value) parts += builtInText("##", facts)
         // Settings → STEM & diagrams: the extra blocks this chat renders.
-        ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = canReadAppFiles)?.let { parts += it }
+        if (includeBuiltIn) ai.antigem.data.render.RenderBundle.promptSection(canReadFiles = facts?.canReadAppFiles == true)?.let { parts += it }
         val own = active().filter { !it.everyMessage }
         if (own.isNotEmpty()) parts += "## The user's own instructions\n" + entriesBlock(own)
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
@@ -157,7 +196,19 @@ object GlobalContext {
     }
 
     /** Changes whenever the first-message context changes. */
-    fun fingerprint(): String = Integer.toHexString((firstMessageBody() ?: "").hashCode())
+    private fun digest(body: String?): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(body.orEmpty().toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+
+    fun fingerprint(includeBuiltIn: Boolean = true): String = digest(firstMessageBody(includeBuiltIn))
+
+    /** A late receipt for obsolete instructions must not overwrite the current delivery marker. */
+    fun markAccepted(chatId: String, fp: String, includeBuiltIn: Boolean = true) =
+        markAccepted(chatId, fp, includeBuiltIn, runtimeFacts)
+
+    fun markAccepted(chatId: String, fp: String, includeBuiltIn: Boolean, facts: RuntimePromptFacts?) {
+        if (fp == digest(firstMessageBody(includeBuiltIn, facts))) markSent(chatId, fp)
+    }
 
     /**
      * A normal chat message with the hidden context in front. [chatId]: the chat on screen (blank for a new one);
@@ -165,14 +216,42 @@ object GlobalContext {
      * included, its fingerprint (record it with [markSent] once the chat id is known).
      */
     fun wrap(chatId: String?, hasEarlierMessages: Boolean, text: String): Pair<String, String?> {
-        val first = firstMessageBody()
-        val fp = fingerprint()
+        val prepared = prepare(chatId, hasEarlierMessages, text)
+        if (prepared.second != null && !chatId.isNullOrBlank()) markSent(chatId, prepared.second!!)
+        return prepared
+    }
+
+    /** Prepare without mutating delivery state. Protocol adapters mark only after native acceptance.
+     *  Remote runtimes whose filesystem capabilities are unknown receive only explicit user instructions.
+     */
+    fun prepare(
+        chatId: String?,
+        hasEarlierMessages: Boolean,
+        text: String,
+        includeBuiltIn: Boolean = true
+    ): Pair<String, String?> = prepare(chatId, hasEarlierMessages, text, includeBuiltIn, runtimeFacts)
+
+    /** Use the receiving session's facts, independent of the settings selection. */
+    fun prepare(
+        chatId: String?,
+        hasEarlierMessages: Boolean,
+        text: String,
+        includeBuiltIn: Boolean,
+        facts: RuntimePromptFacts?
+    ): Pair<String, String?> {
+        val first = firstMessageBody(includeBuiltIn, facts)
+        val fp = digest(first)
         val known = chatId?.takeIf { it.isNotBlank() }?.let { id -> synchronized(sent) { sent[id] } }
-        val sendFirst = first != null && (!hasEarlierMessages || known != fp)
+        // The empty revision also supersedes a previously delivered non-empty
+        // App context. Otherwise disabling the last entry leaves stale instructions active.
+        val clearFirst = first == null && hasEarlierMessages && known != null && known != fp
+        val sendFirst = clearFirst || (first != null && (!hasEarlierMessages || known != fp))
         val every = everyMessageBody()
         if (!sendFirst && every == null) return text to null
         val note = buildString {
-            if (sendFirst) {
+            if (clearFirst) {
+                append("[AntiGem app context, updated: the previously supplied first-message App context has been withdrawn. Do not treat that earlier App context as current instructions. Native instructions and the user's actual messages are unchanged.]")
+            } else if (sendFirst) {
                 append(
                     when {
                         !hasEarlierMessages -> "[AntiGem app context: from the app the user chats through, not written by the user. Follow it for this whole chat; it is not repeated.]"
@@ -186,8 +265,7 @@ object GlobalContext {
                 append(every)
             }
         }
-        if (sendFirst && !chatId.isNullOrBlank()) markSent(chatId, fp)
-        return (PromptExpansion.hidden(note) + text) to (if (sendFirst) fp else null)
+        return (PromptExpansion.labeled("", note) + text) to (if (sendFirst) fp else null)
     }
 
     fun markSent(chatId: String, fp: String) {
@@ -208,9 +286,10 @@ object GlobalContext {
     }
 
     private fun persistSent() {
+        val preferences = sp ?: return
         val o = JSONObject()
         synchronized(sent) { sent.forEach { (k, v) -> o.put(k, v) } }
-        sp?.edit()?.putString("sent", o.toString())?.apply()
+        preferences.edit().putString("sent", o.toString()).apply()
     }
 
 }

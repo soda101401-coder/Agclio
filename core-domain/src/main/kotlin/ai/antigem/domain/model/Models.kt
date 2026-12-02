@@ -183,6 +183,8 @@ data class Conversation(
     val acpProviderName: String? = null,
     /** Execution directory override. An empty value explicitly selects the local runtime Home. */
     val workingDirectory: String? = null,
+    /** ChatGPT plan direct inference; bound to its own authorization, never a Codex CLI session. */
+    val siwcAccountId: String? = null,
 ) {
     val isCloud: Boolean get() = cloudProjectId != null
 }
@@ -207,6 +209,9 @@ enum class ModelFamily {
 }
 
 @Serializable
+data class NativeModelContextOption(val name: String, val description: String = "", val expensive: Boolean = false)
+
+@Serializable
 data class AiModel(
     val id: String,
     val displayName: String,
@@ -221,7 +226,11 @@ data class AiModel(
     val baseName: String = "",
     val tier: String? = null,
     /** Whether the model reads images: false = text only (the chat warns about attached images), null = not known. */
-    val supportsImages: Boolean? = null
+    val supportsImages: Boolean? = null,
+    // Server-reported limits, not the active conversation's effective context window.
+    val nativeMaxTokens: Int? = null,
+    val nativeMaxOutputTokens: Int? = null,
+    val nativeContextOptions: List<NativeModelContextOption> = emptyList()
 ) {
     companion object {
         val DEFAULT_MODELS = emptyList<AiModel>()
@@ -391,5 +400,10 @@ data class McpServerState(
     val error: String? = null,
     val tools: List<McpToolInfo> = emptyList(),
     val instructions: String? = null,
-    val isEnabled: Boolean = true
+    val isEnabled: Boolean = true,
+    val oauthAvailable: Boolean = false,
+    val hasAuthToken: Boolean = false,
+    val needsPluginSignIn: Boolean = false,
+    val toolErrors: List<String> = emptyList(),
+    val serverVersion: String? = null
 )

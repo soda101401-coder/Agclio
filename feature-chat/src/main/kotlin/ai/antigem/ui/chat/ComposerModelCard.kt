@@ -49,8 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.unit.IntRect
+import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.domain.model.QuotaWindowUi
 import ai.antigem.domain.model.AiModel
 import ai.antigem.ui.components.BrandLogoTone
@@ -64,6 +64,8 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsFloatingPopover
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
@@ -86,7 +88,6 @@ internal data class ComposerPermissionOption(
 )
 
 internal data class ComposerOptionGroup(val title: String, val options: List<ComposerTierOption>)
-internal data class ComposerDetail(val title: String, val value: String)
 
 private enum class PopoverExit { DISMISS, OPEN_PICKER }
 
@@ -94,16 +95,17 @@ private enum class PopoverExit { DISMISS, OPEN_PICKER }
 internal fun ComposerModelCardPopover(
     currentModel: AiModel,
     composerWidth: Dp,
+    anchor: IntRect,
     quotaWindows: List<QuotaWindowUi>,
     quotaSections: List<Pair<String, List<QuotaWindowUi>>> = emptyList(),
     quotaLoading: Boolean = false,
     quotaError: String? = null,
     workModes: List<ComposerTierOption>,
+    executionModes: List<ComposerTierOption> = emptyList(),
     tierOptions: List<ComposerTierOption>,
     permissionOptions: List<ComposerPermissionOption>,
     permissionTitle: String? = null,
     additionalOptions: List<ComposerOptionGroup> = emptyList(),
-    details: List<ComposerDetail> = emptyList(),
     onOpenFullPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -126,29 +128,22 @@ internal fun ComposerModelCardPopover(
             if (action == PopoverExit.OPEN_PICKER) openFullPicker()
         }
     }
-    Dialog(
+    DsButtonAnchoredPopup(
+        anchor = anchor,
         onDismissRequest = {
             if (exit == null) {
                 exit = PopoverExit.DISMISS
             }
-        },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        }
     ) {
-        ai.antigem.ui.designsystem.ApplyPlainPopoverWindow(
-            gravity = android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL,
-            yOffsetDp = 74.dp,
-            matchParentWidth = true
-        )
         // The measured composer surface is the source of truth for the card width.
         Box(
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.width(composerWidth)
                 .graphicsLayer {
                     val progress = visibility.value
                     alpha = progress
                     translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
-                }
-                // Keep the Compose shadow inside the same animated layer as the card.
-                .padding(vertical = 8.dp),
+                },
             contentAlignment = Alignment.Center
         ) {
             DsFloatingPopover(
@@ -192,7 +187,7 @@ internal fun ComposerModelCardPopover(
                     ) {
                         ModelBrandLogo(
                             modelId = currentModel.id, displayName = currentModel.displayName, family = currentModel.family,
-                            size = 30.dp, tone = BrandLogoTone.BrandColor
+                            size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = BrandLogoTone.BrandColor
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
@@ -215,13 +210,17 @@ internal fun ComposerModelCardPopover(
                                 modifier = Modifier.size(18.dp))
                         }
                     }
+                    if (executionModes.isNotEmpty()) {
+                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                        ControlOptions(DsRoundedIcons.Lightbulb, "运行方式", executionModes, track = true)
+                    }
                     if (workModes.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(DsRoundedIcons.Lightbulb, stringResource(R.string.chat_controls_work_mode), workModes, track = true)
+                        ControlOptions(DsRoundedIcons.Lightbulb, "模式", workModes, track = true)
                     }
                     if (tierOptions.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(DsRoundedIcons.Reasoning, "推理档位", tierOptions, track = false)
+                        ControlOptions(DsRoundedIcons.Reasoning, "推理", tierOptions, track = true)
                     }
                     additionalOptions.filter { it.options.isNotEmpty() }.forEach { group ->
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
@@ -236,24 +235,11 @@ internal fun ComposerModelCardPopover(
                             options = permissionOptions.map { option ->
                                 ComposerTierOption(option.id, option.label, option.selected, option.onSelect)
                             },
-                            track = false,
+                            track = true,
                             compactPermissionLabels = true
                         )
                     }
-                    if (details.isNotEmpty()) {
-                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        details.forEach { detail ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(detail.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                Text(detail.value, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
+
                 }
             }
         }
@@ -272,7 +258,7 @@ private fun ControlOptions(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val optionStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         val compactWidth = if (track && options.size <= 3) {
             val textWidth = options.sumOf { option ->
                 textMeasurer.measure(
@@ -307,7 +293,7 @@ private fun ControlOptions(
                 ControlSelector(options, Modifier.width(inlineSelectorWidth), compactPermissionLabels)
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(Modifier.padding(horizontal = 8.dp)) { label() }
                 ControlSelector(options, Modifier.fillMaxWidth().padding(horizontal = 4.dp), compactPermissionLabels)
             }
@@ -365,6 +351,22 @@ private fun ControlSelector(
             }
         }
         val widthsById = options.mapIndexed { index, option -> option.id to widths[index] }.toMap()
+        val scrollState = rememberScrollState()
+        val viewport = constraints.maxWidth
+        LaunchedEffect(scroll, selectedId, widths, viewport) {
+            val index = options.indexOfFirst { it.id == selectedId }
+            if (scroll && index >= 0) {
+                val gap = with(density) { spacing.roundToPx() }
+                val left = with(density) { inset.roundToPx() } + widths.take(index).sum() + index * gap
+                val right = left + widths[index]
+                val target = when {
+                    left < scrollState.value -> left
+                    right > scrollState.value + viewport -> right - viewport
+                    else -> scrollState.value
+                }
+                scrollState.scrollTo(target.coerceIn(0, scrollState.maxValue))
+            }
+        }
         DsSlidingSelector(
             options = segmentOptions,
             selected = selectedId.orEmpty(),
@@ -373,7 +375,7 @@ private fun ControlSelector(
                     if (!option.selected) option.onSelect()
                 }
             },
-            modifier = if (scroll) Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth(),
+            modifier = if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth(),
             style = DsSlidingSelectorStyle.HighContrast,
             containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
             equalWidth = false,

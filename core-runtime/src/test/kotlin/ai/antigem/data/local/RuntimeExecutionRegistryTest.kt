@@ -27,6 +27,17 @@ class RuntimeExecutionRegistryTest {
         }
     }
 
+    @Test fun ownerMetadataSurvivesExitWithoutRetainingProcess() {
+        val registry = RuntimeExecutionRegistry()
+        val handle = TestHandle()
+        val owner = RuntimeExecutionOwner(RuntimeExecutionRole.ACP_SESSION, RuntimeExecutionAgent.AGY, "conversation")
+        val execution = registry.start(null, "app:termux", owner) { handle }
+        assertEquals(owner, registry.inspect(execution.id)?.owner)
+        handle.process.code = 0
+        assertEquals(owner, registry.snapshot().single().owner)
+        assertEquals(RuntimeExecutionPhase.EXITED, registry.inspect(execution.id)?.phase)
+    }
+
     @Test fun completedStatusSurvivesInspectionAndLaterLaunch() {
         val registry = RuntimeExecutionRegistry(2)
         val first = TestHandle()

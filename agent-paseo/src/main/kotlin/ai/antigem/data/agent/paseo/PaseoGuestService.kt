@@ -3,19 +3,23 @@ package ai.antigem.data.agent.paseo
 import android.content.Context
 import android.system.Os
 import ai.antigem.data.local.LinuxEnvironmentManager
-import ai.antigem.data.local.LinuxExecPolicy
+import ai.antigem.data.local.LinuxExecutorPreference
 import ai.antigem.data.local.LinuxTerminalRuntime
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeExecutionHandle
+import ai.antigem.data.local.RuntimeExecutionPhase
+import ai.antigem.data.local.RuntimeExecutions
+import ai.antigem.data.local.AppRuntimeProcesses
 import ai.antigem.data.local.RuntimeLaunchRequest
 import ai.antigem.data.local.RuntimeLibc
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardOpenOption.CREATE_NEW
@@ -32,7 +36,7 @@ internal class PaseoGuestService(private val context: Context) {
         val home: File get() = File(directory, "state")
         val guestHome: String get() = "$guestRoot/state"
         fun runtime(context: Context): RuntimeEnvironment =
-            RuntimeEnvironments.independentLinux(context, distro, LinuxExecPolicy.KERNEL_EXEC)
+            RuntimeEnvironments.independentLinux(context, distro, LinuxExecutorPreference.AUTO)
     }
 
     val pinned: Boolean get() = preferences.contains("linux")
@@ -49,80 +53,75 @@ internal class PaseoGuestService(private val context: Context) {
         return Location(distro, directory, "/opt/agclio/services/$name")
     }
 
+    // The guest's virtual UID is not the Android kernel UID. Require both
+    // the actual guest UID observed by Node in this launch plan and the
+    // app-owned process's exact launch identity plus the live Rust stdio lease.
+    fun ownsDaemon(location: Location, lockUid: Int, process: AppRuntimeProcesses.Entry): Boolean {
+        val launch = ownedLaunches[location.home.absolutePath] ?: return false
+        if (lockUid < 0 || lockUid != launch.guestUid) return false
+        if (process.environment("AGCLIO_PASEO_LAUNCH_ID") != launch.launchId) return false
+        val handle = launch.handle
+        val id = handle.persistedId ?: return false
+        val live = RuntimeExecutions.inspect(handle.id) ?: return false
+        if (!handle.process.isAlive || live.phase != RuntimeExecutionPhase.RUNNING ||
+            live.persistedId != id || live.runtimeId != handle.runtimeId) return false
+        val native = RuntimeExecutions.inspectPersistedStdio(context, id) ?: return false
+        return native.id == id && native.phase == RuntimeExecutionPhase.RUNNING &&
+            native.transport == "stdio-v1" && !native.leaseInactive && !native.cleanupConfirmed &&
+            AppRuntimeProcesses.registeredStdioAncestor(context, process.pid, id)
+    }
+
     fun release(location: Location): PaseoManagedInstallation.Release? =
         PaseoManagedInstallation.resolve(location.directory)
 
-    fun prerequisitesReady(location: Location): Boolean {
-        val runtime = location.runtime(context)
-        return runtime.isInstalled && runtime.supportsStdio && listOf("node", "npm", "bash").all {
-            runCatching { runtime.resolveExecutable(it, runtime.homePath) }.isSuccess
-        }
-    }
+    fun prerequisitesReady(location: Location): Boolean =
+        PaseoManagedInstallation.prerequisitesReady(location.runtime(context))
 
-    suspend fun install(location: Location, onOutput: (String) -> Unit) {
+    suspend fun install(location: Location, requestedVersion: String, onOutput: (String) -> Unit) {
         val runtime = location.runtime(context)
-        check(runtime.isInstalled && runtime.supportsStdio) { "Independent Linux PRoot executor unavailable." }
-        val prerequisites = runtime.executeCommand("node --version && npm --version && bash --version", timeoutSeconds = 30)
-        check(prerequisites.exitCode == 0) { "Linux Paseo needs working Node.js, npm and bash: " + prerequisites.output.takeLast(600) }
+        RuntimeEnvironments.withUse(runtime) {
         prepareDirectory(location.directory)
         prepareDirectory(location.home)
-        val script = File.createTempFile(".paseo-install-", ".sh", location.directory)
-        try {
-            context.assets.open("bin/paseo-team").use { input -> script.outputStream().use { input.copyTo(it) } }
-            val result = runtime.executeCommand(
-                command = "bash '${location.guestRoot}/${script.name}' install ${PaseoManagedInstallation.COMPATIBLE_VERSION}",
-                timeoutSeconds = 1800,
-                customEnv = mapOf(
-                    "PASEO_TEAM_ROOT" to location.guestRoot,
-                    "PASEO_TEAM_HOME" to location.guestHome,
-                    "npm_config_registry" to "https://registry.npmjs.org"
-                ),
-                onOutputLine = onOutput
-            )
-            check(result.exitCode == 0 && release(location)?.version == PaseoManagedInstallation.COMPATIBLE_VERSION) {
-                result.output.takeLast(1200).ifBlank { "Linux Paseo installation failed." }
-            }
-            check(preferences.edit().putString("linux", RuntimeEnvironments.independentSelection(location.distro)).commit()) {
-                "Unable to save the Paseo service environment."
-            }
-        } finally {
-            script.delete()
+        PaseoManagedInstallation.install(
+            context, runtime, location.directory,
+            location.guestRoot, location.guestHome,
+            location.directory, location.guestRoot, requestedVersion, onOutput,
+        )
+        check(preferences.edit().putString("linux", RuntimeEnvironments.independentSelection(location.distro)).commit()) {
+            "Unable to save the Paseo service environment."
+        }
         }
     }
 
-    fun start(location: Location): RuntimeExecutionHandle {
-        val installed = release(location) ?: error("Linux Paseo service is not installed.")
-        prepareDirectory(location.home)
-        val config = File(location.home, "config.json")
-        if (!Files.exists(config.toPath(), NOFOLLOW_LINKS)) {
-            val initial = JSONObject().put("version", 1)
-                .put("daemon", JSONObject().put("listen", "127.0.0.1:6799")
-                    .put("relay", JSONObject().put("enabled", false))
-                    .put("mcp", JSONObject().put("enabled", true).put("injectIntoAgents", true)))
-                .put("features", JSONObject().put("webUi", JSONObject().put("enabled", true))
-                    .put("voiceMode", JSONObject().put("enabled", false)))
-            Files.writeString(config.toPath(), initial.toString(2) + "\n", CREATE_NEW)
-            Os.chmod(config.absolutePath, 384)
-        }
-        require(config.canonicalFile == config.absoluteFile && config.isFile)
-        val cli = installed.cli.relativeTo(location.directory).invariantSeparatorsPath
+    suspend fun start(location: Location): RuntimeExecutionHandle {
         val runtime = location.runtime(context)
+        return RuntimeEnvironments.withUse(runtime) {
+        val installed = release(location) ?: error("Linux Paseo service is not installed.")
+        preparePaseoHome(location.home)
+        val uidProbe = runtime.executeArgv(listOf("node", "-p", "process.getuid()"), timeoutSeconds = 30)
+        val guestUid = uidProbe.output.trim().toIntOrNull()?.takeIf { it >= 0 }
+        check(uidProbe.exitCode == 0 && guestUid != null) {
+            "Could not verify Paseo guest Node UID (exit=${uidProbe.exitCode}): ${uidProbe.output.takeLast(512)}"
+        }
+        val launchId = UUID.randomUUID().toString()
+        val cli = installed.cli.relativeTo(location.directory).invariantSeparatorsPath
         val handle = runtime.start(RuntimeLaunchRequest(
-            listOf("node", "${location.guestRoot}/$cli", "daemon", "run", "--home", location.guestHome),
+            paseoDaemonArgv("${location.guestRoot}/$cli", location.guestHome),
             workingDirectory = runtime.homePath,
-            environment = mapOf("PASEO_HOME" to location.guestHome),
+            environment = mapOf("PASEO_HOME" to location.guestHome, "AGCLIO_PASEO_LAUNCH_ID" to launchId),
             redirectErrorStream = true
         ))
-        handle.process.outputStream.close()
-        // The Rust process owner retains the handle. Drain logs without unbounded
-        // memory accumulation; Paseo writes its own persistent daemon log.
-        outputScope.launch {
-            runCatching { handle.process.inputStream.use { stream ->
-                val buffer = ByteArray(8192)
-                while (stream.read(buffer) >= 0) Unit
-            } }
+        try {
+            checkNotNull(handle.persistedId) { "Paseo requires a registered Rust stdio execution" }
+            handle.process.outputStream.close()
+            capturePaseoStartupOutput(context, handle, "guest-${location.distro.container}", outputScope)
+            ownedLaunches[location.home.absolutePath] = OwnedLaunch(guestUid, launchId, handle)
+            handle
+        } catch (failure: Exception) {
+            handle.terminateTree()
+            throw failure
         }
-        return handle
+        }
     }
 
     private fun prepareDirectory(directory: File) {
@@ -132,7 +131,37 @@ internal class PaseoGuestService(private val context: Context) {
         Os.chmod(directory.absolutePath, 448)
     }
 
+    private data class OwnedLaunch(val guestUid: Int, val launchId: String, val handle: RuntimeExecutionHandle)
+
     private companion object {
+        val ownedLaunches = ConcurrentHashMap<String, OwnedLaunch>()
         val outputScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
+}
+
+/** The official PID lock is created with open("wx"), so its privacy depends
+ * on the launch umask. Apply it before exec, without changing upstream code. */
+internal fun paseoDaemonArgv(cli: String, home: String): List<String> =
+    listOf("bash", "-c", "umask 077; exec \"\$@\"", "paseo-daemon",
+        "node", cli, "daemon", "run", "--home", home)
+
+/** One private local configuration for both service environments. Never replace
+ * an existing config or follow a redirected config file. */
+internal fun preparePaseoHome(home: File) {
+    require(home.canonicalFile == home.absoluteFile)
+    Files.createDirectories(home.toPath())
+    require(home.canonicalFile == home.absoluteFile && home.isDirectory)
+    Os.chmod(home.absolutePath, 448)
+    val config = File(home, "config.json")
+    if (!Files.exists(config.toPath(), NOFOLLOW_LINKS)) {
+        val initial = JSONObject().put("version", 1)
+            .put("daemon", JSONObject().put("listen", "127.0.0.1:6799")
+                .put("relay", JSONObject().put("enabled", false))
+                .put("mcp", JSONObject().put("enabled", true).put("injectIntoAgents", true)))
+            .put("features", JSONObject().put("webUi", JSONObject().put("enabled", true))
+                .put("voiceMode", JSONObject().put("enabled", false)))
+        Files.writeString(config.toPath(), initial.toString(2) + "\n", CREATE_NEW)
+        Os.chmod(config.absolutePath, 384)
+    }
+    require(config.canonicalFile == config.absoluteFile && config.isFile)
 }

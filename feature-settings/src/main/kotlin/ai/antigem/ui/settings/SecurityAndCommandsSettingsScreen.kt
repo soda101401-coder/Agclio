@@ -496,10 +496,18 @@ private fun CommandsSubScreen(
         }
 
         AgentModeSetting(
-            options = listOf("ARTIFACT_REVIEW_MODE_TURBO", "ARTIFACT_REVIEW_MODE_ALWAYS"),
-            selected = if (activeArtifactReview.contains("TURBO", ignoreCase = true)) "ARTIFACT_REVIEW_MODE_TURBO" else "ARTIFACT_REVIEW_MODE_ALWAYS",
-            label = { mode -> stringResource(if (mode.endsWith("TURBO")) R.string.settings_dialog_auto_turbo else R.string.settings_dialog_always_ask) },
-            description = { mode -> stringResource(if (mode.endsWith("TURBO")) R.string.settings_dialog_edits_and_creates_documents_immediately_without_asking else R.string.settings_dialog_suspends_and_requests_your_approval_before_saving) },
+            options = listOf("ARTIFACT_REVIEW_MODE_ALWAYS", "ARTIFACT_REVIEW_MODE_AUTO", "ARTIFACT_REVIEW_MODE_TURBO"),
+            selected = activeArtifactReview,
+            label = { mode -> when (mode) {
+                "ARTIFACT_REVIEW_MODE_AUTO" -> "智能审阅"
+                "ARTIFACT_REVIEW_MODE_TURBO" -> stringResource(R.string.settings_dialog_auto_turbo)
+                else -> stringResource(R.string.settings_dialog_always_ask)
+            } },
+            description = { mode -> when (mode) {
+                "ARTIFACT_REVIEW_MODE_AUTO" -> "由 Agent 决定是否请求审阅"
+                "ARTIFACT_REVIEW_MODE_TURBO" -> stringResource(R.string.settings_dialog_edits_and_creates_documents_immediately_without_asking)
+                else -> stringResource(R.string.settings_dialog_suspends_and_requests_your_approval_before_saving)
+            } },
             onSelect = onSetGlobalArtifactReviewMode
         )
 
@@ -643,17 +651,15 @@ private fun CommandsSubScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        val selectedTerminalPolicy = when {
-                            activeAutoExec.contains("EAGER", ignoreCase = true) -> "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
-                            activeAutoExec.contains("OFF", ignoreCase = true) -> "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"
-                            else -> ""
-                        }
+                        val selectedTerminalPolicy = activeAutoExec
                         ai.antigem.ui.designsystem.DsSlidingSelector(
                             options = listOf(
                                 ai.antigem.ui.designsystem.DsSegmentOption(
                                     "CASCADE_COMMANDS_AUTO_EXECUTION_OFF",
                                     stringResource(R.string.settings_dialog_ask_every_time)
                                 ),
+                                ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "智能"),
+                                ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX", "沙箱"),
                                 ai.antigem.ui.designsystem.DsSegmentOption(
                                     "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
                                     stringResource(R.string.settings_dialog_auto_run_eager)

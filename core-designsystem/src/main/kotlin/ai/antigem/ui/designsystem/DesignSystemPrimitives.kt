@@ -59,13 +59,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
-import ai.antigem.theme.GeminiTheme
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.LocalDarkWorkspaceUi
 
@@ -112,6 +110,7 @@ fun DsCard(
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
     cornerRadius: Dp = AntiGemDesign.radii.cardGroup,
     contentPadding: PaddingValues = PaddingValues(AntiGemDesign.spacing.cardPadding),
+    flat: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val materialColor = dsMaterialCardColor(containerColor)
@@ -122,7 +121,7 @@ fun DsCard(
         contentColor = dsReadableForeground(containerColor, MaterialTheme.colorScheme.onSurface),
         border = BorderStroke(AntiGemDesign.borders.hairline, borderColor),
         tonalElevation = AntiGemDesign.elevation.flat,
-        shadowElevation = if (isAppInDarkTheme() || materialColor.alpha < 1f) 0.dp else 1.dp
+        shadowElevation = if (flat || isAppInDarkTheme() || materialColor.alpha < 1f) 0.dp else 1.dp
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
@@ -247,16 +246,16 @@ fun DsSettingsRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (leading != null) {
-            Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) { leading() }
-            Spacer(Modifier.width(14.dp))
-        } else if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(if (roundedIcon) DsRoundedIcons.settingsSize else 22.dp)
-            )
+        if (leading != null || icon != null) {
+            Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                if (leading != null) leading()
+                else if (icon != null) Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(if (roundedIcon) DsRoundedIcons.settingsSize else 22.dp)
+                )
+            }
             Spacer(Modifier.width(14.dp))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -264,7 +263,7 @@ fun DsSettingsRow(
                 text = title,
                 style = AntiGemDesign.typography.rowTitle,
                 color = contentColor,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             if (!subtitle.isNullOrBlank()) {
@@ -435,9 +434,10 @@ fun DsTopBar(
     onNavigateBack: () -> Unit,
     scrolled: Boolean,
     modifier: Modifier = Modifier,
+    titleLeading: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    DsTopBarLayout(title, navigationIcon, navigationDescription, onNavigateBack, modifier, scrolled, actions)
+    DsTopBarLayout(title, navigationIcon, navigationDescription, onNavigateBack, modifier, scrolled, actions, titleLeading)
 }
 
 @Composable
@@ -448,7 +448,8 @@ private fun DsTopBarLayout(
     onNavigateBack: () -> Unit,
     modifier: Modifier,
     scrolled: Boolean,
-    actions: @Composable RowScope.() -> Unit
+    actions: @Composable RowScope.() -> Unit,
+    titleLeading: (@Composable () -> Unit)? = null
 ) {
     val reduced = AntiGemDesign.reducedMotion
     val background = animateColorAsState(
@@ -473,6 +474,10 @@ private fun DsTopBarLayout(
                 modifier = Modifier.size(AntiGemDesign.iconSizes.lg))
         }
         Spacer(Modifier.width(AntiGemDesign.spacing.xs))
+        if (titleLeading != null) {
+            titleLeading()
+            Spacer(Modifier.width(AntiGemDesign.spacing.sm))
+        }
         AnimatedContent(
             targetState = title,
             modifier = Modifier.weight(1f).semantics { heading() },
@@ -1019,38 +1024,6 @@ fun DsHintBanner(
                 }
             }
         }
-    }
-}
-
-@Preview(name = "DsPrimitives - Light", showBackground = true)
-@Composable
-private fun DsPrimitivesLightPreview() {
-    GeminiTheme(darkTheme = false) {
-        Column(
-            Modifier
-                .background(dsGroupedCanvasColor())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            DsSectionHeader("基础原语预览", "独立设计系统组件，0 业务依赖")
-            DsGroupedCard {
-                DsSettingsRow(title = "标准设置项", subtitle = "58dp 行高与柔和分组表面", showChevron = true, onClick = {})
-                DsInsetDivider()
-                DsSettingsRow(title = "退出登录", destructive = true, onClick = {})
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DsStatusPill("运行中", AppColors.success)
-                DsPrimaryPillButton("保存", onClick = {})
-            }
-        }
-    }
-}
-
-@Preview(name = "DsPrimitives - Dark", showBackground = true)
-@Composable
-private fun DsPrimitivesDarkPreview() {
-    GeminiTheme(darkTheme = true) {
-        DsPrimitivesLightPreview()
     }
 }
 

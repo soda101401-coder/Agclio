@@ -56,7 +56,8 @@
       "0007",
       "0008",
       "0009",
-      "0010"
+      "0010",
+      "0011"
     ],
     "socket-review": [
       "0005"
@@ -73,7 +74,8 @@
       "0007",
       "0008",
       "0009",
-      "0010"
+      "0010",
+      "0011"
     ]
   },
   "patches": [
@@ -253,6 +255,22 @@
       "changes_default_behavior": true,
       "acceptance": "guest-process-probe.c nested ptrace clone3-trace-fork / clone3-trace-clone; regular fork/vfork and lost-event stress",
       "status": "rebased-source-only-unbuilt-unaccepted"
+    },
+    {
+      "id": "0011",
+      "file": "0011-guest-loader-page-geometry-guard.patch",
+      "sha256": "9fe4f696e7a7e42dd4d3ccd945e96cfca527f8aea9e8813407682d2c5c70e96d",
+      "base": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
+      "order": 11,
+      "requires": [],
+      "exclusive_with": [],
+      "files": [
+        "src/execve/enter.c"
+      ],
+      "activation": "always when included; fail closed before execve loader handoff",
+      "changes_default_behavior": true,
+      "acceptance": "guest-page-probe.c + guest-page-fixture.c; 4KB/16KB ELF, exact-page boundary, incompatible overlap, BSS, interpreter, initial guest status; verify no wrong bytes executed",
+      "status": "source-only-unbuilt-unaccepted"
     }
   ]
 }

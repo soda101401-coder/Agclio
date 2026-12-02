@@ -27,6 +27,21 @@ class ManagedCliProjectionTest {
         assertEquals(source.readText(), target.readText())
     }
 
+    @Test fun singleExecutableRepairsSameSizeAndTimestampModification() {
+        val source = File(temp.root, "opencode").apply {
+            writeText("original")
+            assertTrue(setExecutable(true))
+        }
+        val root = temp.newFolder("guest")
+        val target = File(root, "opt/agclio/kernel-cli/opencode/v1/opencode")
+        ManagedCliProjection.materialize(root, source, target, fresh = false)
+        target.writeText("modified")
+        assertTrue(target.setLastModified(source.lastModified()))
+        assertEquals(source.length(), target.length())
+        ManagedCliProjection.materialize(root, source, target, fresh = false)
+        assertEquals("original", target.readText())
+    }
+
     @Test fun privateBundlePreservesRelativeLinksAndReusesVersion() {
         val source = temp.newFolder("release")
         val executable = File(source, "bin/node").apply {

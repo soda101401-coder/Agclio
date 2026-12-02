@@ -13,6 +13,7 @@ internal suspend fun collectRuntimeCommand(
     timeoutSeconds: Long?,
     trimOutput: Boolean,
     stdin: ByteArray? = null,
+    maxOutputBytes: Int? = null,
     onLine: suspend (String) -> Unit
 ): LocalCommandResult {
     val process = execution.process
@@ -20,6 +21,7 @@ internal suspend fun collectRuntimeCommand(
     val line = ByteArrayOutputStream()
     val buffer = ByteArray(4096)
     var previousCr = false
+    var received = 0L
     suspend fun emit() {
         val text = line.toString(Charsets.UTF_8.name()).removeSuffix("\r")
         line.reset()
@@ -53,6 +55,8 @@ internal suspend fun collectRuntimeCommand(
                 if (running) delay(20) else break
                 continue
             }
+            received += count
+            require(maxOutputBytes == null || received <= maxOutputBytes) { "Command output exceeded capture limit" }
             for (index in 0 until count) {
                 val byte = buffer[index].toInt()
                 when (byte) {

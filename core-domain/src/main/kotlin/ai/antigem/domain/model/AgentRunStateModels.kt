@@ -72,6 +72,32 @@ enum class AgentRunPhase {
         CANCELED -> "已取消"
     }
 
+    /** Stable presentation labels; preserve the original phase and snapshot for details. */
+    fun compactLabel(): String = when (this) {
+        IDLE -> "空闲"
+        QUEUED -> "排队中"
+        WAITING_MODEL -> "等待模型"
+        THINKING -> "思考中"
+        GENERATING -> "生成中"
+        READING -> "读取文件"
+        SEARCHING -> "搜索中"
+        EDITING -> "编辑文件"
+        RUNNING_COMMAND -> "执行命令"
+        CALLING_MCP -> "调用MCP"
+        TESTING_BUILDING -> "测试构建"
+        DELEGATING -> "子任务中"
+        WAITING_APPROVAL -> "等待审批"
+        WAITING_INPUT -> "等待回复"
+        COMPACTING -> "压缩中"
+        RETRYING -> "重试中"
+        RATE_LIMITED -> "限流等待"
+        RECONNECTING -> "重连中"
+        COMPLETED -> "已完成"
+        INTERRUPTED -> "已中断"
+        FAILED -> "执行失败"
+        CANCELED -> "已取消"
+    }
+
     companion object {
         fun fromToolCategory(category: ToolSemanticCategory): AgentRunPhase = when (category) {
             ToolSemanticCategory.READ_FILE -> READING

@@ -6,6 +6,12 @@ import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.LinuxExecPolicy
+import ai.antigem.data.preferences.AuthPreferences
+import java.io.File
 import java.util.UUID
 
 /**
@@ -168,14 +174,13 @@ object NativeCliTuiLauncher {
         binaryOverride: String? = null,
         expectedCodexBindingId: String? = null,
         observeAgyStatusline: Boolean = false,
+        sessionRuntimeId: String? = null,
+        expectedOpenCodeGeneration: String? = null,
     ): LocalPtySession? {
         val capability = capabilityFor(agent)
         if (!capability.supported || (agent == AgentKind.AGY && sessionId != null)) return null
 
         val effectiveSessionId = if (capability.supportsSameSessionResume) sessionId else null
-        val resolvedDir = workingDir?.trim()?.takeIf { it.isNotEmpty() }?.let {
-            ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(context, it)
-        }
         val nativeOpenCode = agent == AgentKind.OPENCODE &&
             ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(context)
         val nativeCodex = agent == AgentKind.CODEX &&
@@ -183,8 +188,48 @@ object NativeCliTuiLauncher {
         val ptyId = "native-cli-${agent.name.lowercase()}-${UUID.randomUUID().toString().take(8)}"
 
         return try {
+            if (!AuthPreferences.isRemoteEndpoint() && effectiveSessionId != null &&
+                agent in setOf(AgentKind.CODEX, AgentKind.OPENCODE)) {
+                checkNotNull(sessionRuntimeId) { "会话所属运行环境尚未确认。" }
+                check(nativeCodex || nativeOpenCode) { "会话原生运行服务不可用。" }
+            }
             val target = if (nativeOpenCode)
-                ai.antigem.data.local.RustOpenCodeRuntime.terminalTarget(context) else null
+                ai.antigem.data.local.RustOpenCodeRuntime.terminalTarget(context, sessionRuntimeId,
+                    expectedOpenCodeGeneration) else null
+            val claudeTarget = if (agent == AgentKind.CLAUDE && !AuthPreferences.isRemoteEndpoint()) {
+                val runtimeId = if (effectiveSessionId != null)
+                    checkNotNull(ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(context, effectiveSessionId)) {
+                        "Claude 会话所属运行环境尚未确认。"
+                    }
+                else null
+                ai.antigem.data.local.RustClaudeRuntime.terminalTarget(context, workingDir, runtimeId)
+            } else null
+            // AGY's standalone TUI uses the same managed CLI selection as ACP,
+            // even when optional statusline capture is disabled or unsupported.
+            val agyTarget = if (agent == AgentKind.AGY && !AuthPreferences.isRemoteEndpoint()) {
+                withContext(Dispatchers.IO) {
+                    val selected = RuntimeEnvironments.current(context)
+                    val requested = workingDir?.trim()?.takeIf { it.isNotEmpty() }
+                    val translated = requested?.let { RuntimeEnvironments.projectPathForRuntime(context, selected, it) }
+                    val distro = RuntimeEnvironments.independentDistro(selected)
+                    val workspace = if (distro != null && requested != null && translated == requested)
+                        File(requested).takeIf { it.isAbsolute && it.isDirectory && it.canExecute() } else null
+                    val runtime = if (distro != null && workspace != null)
+                        RuntimeEnvironments.independentLinux(context, distro, LinuxExecPolicy.DEFAULT, workspace)
+                    else selected
+                    check(runtime.isInstalled && runtime.supportsStdio) { "AGY runtime is unavailable." }
+                    val cwd = if (workspace != null) runtime.projectsPath else translated
+                    val executable = runtime.resolveExecutable(
+                        binaryOverride ?: RuntimeEnvironments.resolveManagedCli(runtime, "agy") ?: "agy",
+                        cwd ?: runtime.homePath)
+                    Triple(runtime, executable, cwd)
+                }
+            } else null
+            val boundRuntime = target?.runtime ?: claudeTarget?.runtime
+            val targetDir = agyTarget?.third ?: workingDir?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                if (boundRuntime != null) RuntimeEnvironments.projectPathForRuntime(context, boundRuntime, it)
+                else RuntimeEnvironments.projectPathForCurrent(context, it)
+            }
             // Match the native backend's executable and runtime. If explicitly enabled,
             // join the same official server; otherwise preserve the resume handoff.
             suspend fun launch(codex: ai.antigem.data.local.RustCodexRuntime.Binding?): LocalPtySession {
@@ -192,15 +237,33 @@ object NativeCliTuiLauncher {
                     ai.antigem.data.local.RustCodexRuntime.workingDirectory(context, it.runtime, workingDir)
                 }
                 val feedback = if (agent == AgentKind.AGY && observeAgyStatusline)
-                    ai.antigem.data.local.AgyStatuslineLease.prepare(context, binaryOverride, resolvedDir)
+                    ai.antigem.data.local.AgyStatuslineLease.prepare(context, agyTarget?.second ?: binaryOverride, targetDir)
                 else null
                 try {
-                val launchCommand = buildLaunchCommand(
+                val launchCommand = if (agyTarget != null) {
+                    val args = feedback?.settingsJson?.let { listOf("--settings", it) }.orEmpty()
+                    val command = RuntimeEnvironments.nativeCliPtyCommand(agyTarget.first, agyTarget.second, args)
+                    val directory = targetDir?.let { "cd ${shellQuote(it)} && " }.orEmpty()
+                    CLI_EXTRA_PATH + directory + "{ $command; }"
+                } else if (target != null) {
+                    // OpenCode v2 uses --server to join the authenticated existing server.
+                    // Its shared Termux binary may require the same glibc loader as serve.
+                    val args = buildList {
+                        add("--server")
+                        add(target.serverUrl)
+                        effectiveSessionId?.trim()?.takeIf { isResumableSessionId(it) }?.let {
+                            add("--session")
+                            add(it)
+                        }
+                    }
+                    val command = RuntimeEnvironments.nativeCliPtyCommand(target.runtime, target.executable, args)
+                    CLI_EXTRA_PATH + targetDir?.let { "cd ${shellQuote(it)} && " }.orEmpty() + "{ $command; }"
+                } else buildLaunchCommand(
                     agent = agent,
                     sessionId = effectiveSessionId,
-                    workingDir = codexDir ?: resolvedDir,
+                    workingDir = codexDir ?: targetDir,
                     serverUrl = codex?.sharedServerUrl ?: target?.serverUrl,
-                    binaryOverride = codex?.executable ?: target?.executable ?: feedback?.executable ?: binaryOverride,
+                    binaryOverride = codex?.executable ?: target?.executable ?: claudeTarget?.executable ?: agyTarget?.second ?: feedback?.executable ?: binaryOverride,
                     agySettings = feedback?.settingsJson
                 )
                 return LocalTerminalManager.openDedicatedSession(
@@ -208,11 +271,11 @@ object NativeCliTuiLauncher {
                     id = ptyId,
                     title = capability.displayName,
                     tmuxSessionName = "antigem_cli_${agent.name.lowercase()}_${System.currentTimeMillis() % 100000}",
-                    workingDirectory = codexDir ?: resolvedDir,
+                    workingDirectory = codexDir ?: targetDir,
                     command = feedback?.hookEnvironment()?.entries?.joinToString("") { (key, value) ->
                         "export $key=${shellQuote(value)}; "
                     }.orEmpty() + launchCommand,
-                    localRuntime = codex?.runtime ?: target?.runtime ?: feedback?.runtime,
+                    localRuntime = codex?.runtime ?: target?.runtime ?: claudeTarget?.runtime ?: agyTarget?.first ?: feedback?.runtime,
                     environment = codex?.environment ?: target?.environment.orEmpty(),
                     nativeFeedback = feedback,
                 )
@@ -223,7 +286,7 @@ object NativeCliTuiLauncher {
             }
             if (expectedCodexBindingId != null) {
                 check(nativeCodex) { "Codex runtime has changed." }
-                ai.antigem.data.local.RustCodexRuntime.withExistingBinding(context) { binding ->
+                ai.antigem.data.local.RustCodexRuntime.withExistingBinding(context, sessionRuntimeId) { binding ->
                     check(binding.bindingId == expectedCodexBindingId) { "Codex service has restarted; repeat handoff." }
                     launch(binding)
                 }

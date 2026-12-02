@@ -9,6 +9,7 @@ import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.AgentCliPath
 import ai.antigem.ui.settings.AgentModeSetting
 import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.settings.AgentCatalogText
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Logout
@@ -16,8 +17,8 @@ import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.theme.AppColors
-import ai.antigem.ui.settings.SettingsRowItem
-import ai.antigem.ui.settings.SettingsRowList
+import ai.antigem.ui.designsystem.SettingsRowItem
+import ai.antigem.ui.designsystem.SettingsRowList
 
 
 
@@ -93,9 +94,11 @@ enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     SKILLS(R.string.agent_settings_skills, R.string.agent_settings_add_skills_from_github_update_or_remove_them),
     HOOKS(R.string.codex_hooks_title, R.string.codex_hooks_subtitle),
     FEATURES(R.string.codex_features_title, R.string.codex_features_subtitle),
+    MEMORY(R.string.agent_settings_memory, R.string.agent_settings_memory),
     REMOTE_CONTROL(R.string.codex_remote_control_title, R.string.codex_remote_control_subtitle),
     RULES(R.string.codex_rules_title, R.string.codex_rules_subtitle),
-    SERVER(R.string.codex_settings_screen_server_install, R.string.agent_settings_install_update_and_restart_codex)
+    SERVER(R.string.codex_settings_screen_server_install, R.string.agent_settings_install_update_and_restart_codex),
+    SIWC(R.string.siwc_title, R.string.siwc_scope)
 }
 
 /** Settings → Codex: one row per page, each with its current state. */
@@ -113,31 +116,41 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
     }
     @Composable
     fun row(page: CodexSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
-        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor) { onOpen(page) }
+        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor,
+            leading = if (page == CodexSettingsPage.ACCOUNT) {
+                @Composable { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.CODEX, size = ai.antigem.ui.components.BrandLogoSizes.Settings) }
+            } else null
+        ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
+        groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_execution), stringResource(R.string.settings_group_extensions), stringResource(R.string.settings_group_cloud)),
         groups = listOf(
             listOf(
                 row(CodexSettingsPage.ACCOUNT, DsRoundedIcons.Account,
                     if (state == CodexState.READY && account != null) account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" } ?: "已登录" else state.label,
                     agentStatusColor(state)),
+                row(CodexSettingsPage.SIWC, DsRoundedIcons.Model),
                 row(CodexSettingsPage.USAGE, DsRoundedIcons.Usage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" }),
-                row(CodexSettingsPage.CLOUD, DsRoundedIcons.Cloud),
-                row(CodexSettingsPage.REMOTE_CONTROL, DsRoundedIcons.Security)
-            ),
-            listOf(
-                row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Security, codexModeLabel(mode)),
-                row(CodexSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
-                row(CodexSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
-                row(CodexSettingsPage.SKILLS, DsRoundedIcons.Skills),
-                row(CodexSettingsPage.HOOKS, DsRoundedIcons.Security),
-                row(CodexSettingsPage.FEATURES, DsRoundedIcons.Extensions),
-                row(CodexSettingsPage.RULES, DsRoundedIcons.Security)
-            ),
-            listOf(
                 row(CodexSettingsPage.SERVER, DsRoundedIcons.Server,
                     if (state == CodexState.NOT_INSTALLED) state.label else status?.version ?: state.label,
                     agentStatusColor(state))
+            ),
+            listOf(
+                row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Security,
+                    codexModeLabel(mode) + if (backend.nativePermissionNeedsReview()) " · 待确认" else ""),
+                row(CodexSettingsPage.RULES, DsRoundedIcons.Security),
+                row(CodexSettingsPage.HOOKS, DsRoundedIcons.Security)
+            ),
+            listOf(
+                row(CodexSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
+                row(CodexSettingsPage.SKILLS, DsRoundedIcons.Skills),
+                row(CodexSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
+                row(CodexSettingsPage.FEATURES, DsRoundedIcons.Extensions),
+                row(CodexSettingsPage.MEMORY, DsRoundedIcons.Memory)
+            ),
+            listOf(
+                row(CodexSettingsPage.CLOUD, DsRoundedIcons.Cloud),
+                row(CodexSettingsPage.REMOTE_CONTROL, DsRoundedIcons.Security)
             )
         )
     )
@@ -149,6 +162,10 @@ fun CodexSettingsScreen(
     backend: CodexChatBackend,
     page: CodexSettingsPage = CodexSettingsPage.ACCOUNT
 ) {
+    if (page == CodexSettingsPage.SIWC) {
+        SiwcAccountPage(onBack = {}, embedded = true)
+        return
+    }
     if (page == CodexSettingsPage.REMOTE_CONTROL) {
         CodexRemoteControlPage(backend)
         return
@@ -167,6 +184,10 @@ fun CodexSettingsScreen(
     }
     if (page == CodexSettingsPage.RULES) {
         CodexRulesPage(backend)
+        return
+    }
+    if (page == CodexSettingsPage.MEMORY) {
+        CodexNativeMemoryPage(backend)
         return
     }
     if (page == CodexSettingsPage.FEATURES) {
@@ -207,6 +228,11 @@ fun CodexSettingsScreen(
     var loading by remember { mutableStateOf(false) }
     var restarting by remember { mutableStateOf(false) }
     val remote = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val headless = !remote && runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX
+    var alternateLogin by remember(runtime.identity, remote) { mutableStateOf(false) }
+    var loginTried by remember(runtime.identity, remote) { mutableStateOf(false) }
 
     val managedLocal = RustCodexRuntime.managesLocal(context)
     val hostStatus by LocalServerManager.rustHostStatus.collectAsState()
@@ -242,10 +268,9 @@ fun CodexSettingsScreen(
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         // ---- account
-        if (page == CodexSettingsPage.ACCOUNT) SiwcAccountEntry()
         if (page == CodexSettingsPage.ACCOUNT) SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")
+                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Codex", style = AntiGemDesign.typography.rowTitle)
@@ -298,24 +323,27 @@ fun CodexSettingsScreen(
                         style = AntiGemDesign.typography.rowSubtitle
                     )
                     Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        DsButton(
-                            text = stringResource(R.string.codex_settings_screen_sign_in_with_chatgpt),
-                            onClick = { backend.startLogin(deviceCode = remote) },
-                            kind = DsButtonKind.PRIMARY
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        if (!remote) DsButton(
-                            text = stringResource(R.string.codex_settings_screen_use_a_code),
-                            onClick = { backend.startLogin(deviceCode = true) },
-                            kind = DsButtonKind.TEXT
-                        )
-                    }
+                    val useDeviceCode = remote || (headless != alternateLogin)
+                    DsButton(
+                        text = stringResource(R.string.claude_settings_screen_sign_in),
+                        onClick = {
+                            loginTried = true
+                            backend.startLogin(deviceCode = useDeviceCode)
+                        },
+                        kind = DsButtonKind.PRIMARY
+                    )
                     Text(
-                        if (remote) stringResource(R.string.codex_settings_screen_the_server_is_remote_you_get_a)
-                        else stringResource(R.string.codex_settings_screen_use_a_code_works_when_the_browser),
-                        style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (useDeviceCode) stringResource(R.string.codex_settings_screen_use_a_code)
+                        else stringResource(R.string.codex_settings_screen_sign_in_with_chatgpt),
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp)
+                    )
+                    if (!remote && loginTried) DsButton(
+                        text = stringResource(if (useDeviceCode) R.string.codex_settings_screen_sign_in_with_chatgpt
+                            else R.string.codex_settings_screen_use_a_code),
+                        onClick = { alternateLogin = !alternateLogin },
+                        kind = DsButtonKind.TEXT
                     )
                 }
                 state == CodexState.READY && account != null -> {
@@ -388,6 +416,7 @@ fun CodexSettingsScreen(
 
         // ---- approvals for new chats
         if (page == CodexSettingsPage.PERMISSIONS) {
+            Text("选择后续轮次与新会话的默认权限；服务端实际权限见下方。", style = AntiGemDesign.typography.rowSubtitle)
             AgentModeSetting(CodexPreferences.MODES, mode, { codexModeLabel(it) },
                 { codexModeDescription(it) }, { backend.setPermissionMode(it) })
             CodexPermissionProfilesPanel(backend)
@@ -396,7 +425,7 @@ fun CodexSettingsScreen(
         // ---- server
         if (page == CodexSettingsPage.SERVER) SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")
+                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CODEX, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Codex")
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Codex", style = AntiGemDesign.typography.rowTitle)
@@ -541,10 +570,10 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
         skills.forEach { skill ->
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(skill.name, style = AntiGemDesign.typography.rowTitle)
-                    Text(listOfNotNull(skill.scope, skill.path).joinToString(" · "),
+                    Text(AgentCatalogText.name(skill.name), style = AntiGemDesign.typography.rowTitle)
+                    Text(listOfNotNull(skill.scope?.let(AgentCatalogText::name), skill.path).joinToString(" · "),
                         style = AntiGemDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (skill.description.isNotBlank()) Text(skill.description,
+                    if (skill.description.isNotBlank()) Text(AgentCatalogText.description(skill.description),
                         style = AntiGemDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(8.dp))
@@ -565,5 +594,172 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
                     })
             }
         }
+    }
+}
+
+
+/** Explicit inspection of native memory; content stays in this page and is not imported or sent. */
+@Composable
+private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
+    val scope = rememberCoroutineScope()
+    var status by remember(backend) { mutableStateOf<CodexChatBackend.NativeMemoryStatus?>(null) }
+    var summary by remember(backend) { mutableStateOf<CodexChatBackend.NativeMemorySummary?>(null) }
+    var statusError by remember(backend) { mutableStateOf<String?>(null) }
+    var summaryError by remember(backend) { mutableStateOf<String?>(null) }
+    var settings by remember(backend) { mutableStateOf<CodexChatBackend.NativeMemorySettings?>(null) }
+    var settingsNotice by remember(backend) { mutableStateOf<String?>(null) }
+    var pendingSetting by remember(backend) { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
+    var shareSource by remember(backend) { mutableStateOf<CodexChatBackend.NativeMemorySummary?>(null) }
+    var excerpt by remember(backend) { mutableStateOf("") }
+    var shareNotice by remember(backend) { mutableStateOf<String?>(null) }
+    var loading by remember(backend) { mutableStateOf(false) }
+    val account by backend.account.collectAsState()
+    LaunchedEffect(account) {
+        status = null
+        summary = null
+        statusError = null
+        summaryError = null
+        settings = null
+        settingsNotice = null
+        pendingSetting = null
+        shareSource = null
+        excerpt = ""
+        shareNotice = null
+    }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+    ) {
+        DsHintBanner(text = "记忆由 Codex 自己生成。通过官方配置接口管理生成与使用，不启动额外模型、不改写原生记忆文件。旧版 CLI 可能不支持。", tone = DsStatusTone.NEUTRAL)
+        SettingsContentCard {
+            Text("原生记忆设置", style = AntiGemDesign.typography.rowTitle)
+            DsButton(text = "读取原生设置", kind = DsButtonKind.TEXT, enabled = !loading, onClick = {
+                loading = true
+                settingsNotice = null
+                settings = null
+                scope.launch {
+                    try {
+                        backend.nativeMemorySettings().onSuccess { settings = it }
+                            .onFailure { settingsNotice = it.message ?: "无法读取原生记忆设置。" }
+                    } finally { loading = false }
+                }
+            })
+            settings?.let { state ->
+                Text("记忆功能：${when (state.featureEnabled) { true -> "已启用"; false -> "已停用"; null -> "服务未声明" }}")
+                Text("使用已有记忆：${when (state.useMemories) { true -> "开启"; false -> "关闭"; null -> "原生默认" }}")
+                DsButton(text = if (state.useMemories == true) "关闭记忆使用" else "开启记忆使用",
+                    kind = DsButtonKind.TEXT, enabled = !loading, onClick = { pendingSetting = false to (state.useMemories != true) })
+                if (state.useMemories == null) DsButton(text = "关闭记忆使用", kind = DsButtonKind.TEXT,
+                    enabled = !loading, onClick = { pendingSetting = false to false })
+                Text("新会话生成记忆：${when (state.generateMemories) { true -> "开启"; false -> "关闭"; null -> "原生默认" }}")
+                DsButton(text = if (state.generateMemories == true) "关闭记忆生成" else "开启记忆生成",
+                    kind = DsButtonKind.TEXT, enabled = !loading, onClick = { pendingSetting = true to (state.generateMemories != true) })
+                if (state.generateMemories == null) DsButton(text = "关闭记忆生成", kind = DsButtonKind.TEXT,
+                    enabled = !loading, onClick = { pendingSetting = true to false })
+                Text("配置为用户级设置；当前已加载会话的行为仍由 Codex 决定。", style = AntiGemDesign.typography.rowSubtitle)
+            }
+            settingsNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+        }
+        SettingsContentCard {
+            Text("原生记忆状态", style = AntiGemDesign.typography.rowTitle)
+            DsButton(text = "查询状态", kind = DsButtonKind.TEXT, enabled = !loading, onClick = {
+                loading = true
+                status = null
+                statusError = null
+                scope.launch {
+                    try {
+                        backend.nativeMemoryStatus().onSuccess { status = it }
+                            .onFailure { statusError = it.message ?: "原生记忆状态不可用。" }
+                    } finally { loading = false }
+                }
+            })
+            status?.let {
+                Text("已归纳会话：${it.consolidatedThreads}")
+                Text(if (it.ready) "V2 记忆已就绪" else "V2 尚未达到就绪条件")
+            }
+            statusError?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+        }
+        SettingsContentCard {
+            Text("当前会话记忆摘要", style = AntiGemDesign.typography.rowTitle)
+            Text("仅查询已连接会话；不会为查看记忆而创建或恢复会话。", style = AntiGemDesign.typography.rowSubtitle)
+            DsButton(text = "读取原生摘要", kind = DsButtonKind.TEXT, enabled = !loading, onClick = {
+                loading = true
+                summary = null
+                summaryError = null
+                scope.launch {
+                    try {
+                        backend.nativeMemorySummary().onSuccess { summary = it }
+                            .onFailure { summaryError = it.message ?: "原生记忆摘要不可用。" }
+                    } finally { loading = false }
+                }
+            })
+            summaryError?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+            summary?.let {
+                Text("会话：${it.threadId}", style = AntiGemDesign.typography.rowSubtitle)
+                SelectionContainer {
+                    Text(it.summary ?: "未返回摘要：可能已关闭记忆，或摘要尚未生成。")
+                }
+                if (!it.summary.isNullOrBlank()) DsButton(text = "提取公共记忆片段",
+                    kind = DsButtonKind.TEXT, enabled = !loading, onClick = {
+                        shareSource = it
+                        excerpt = ""
+                        shareNotice = null
+                    })
+            }
+            shareNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+        }
+    }
+    pendingSetting?.let { (generate, enabled) ->
+        DsConfirmDialog(title = "修改 Codex 原生记忆设置",
+            message = "将${if (generate) "新会话记忆生成" else "记忆使用"}设为${if (enabled) "开启" else "关闭"}。仅修改这一个原生配置项，不清除已有记忆。",
+            confirmLabel = "确认", dismissLabel = "取消", confirmEnabled = !loading,
+            onDismiss = { pendingSetting = null },
+            onConfirm = {
+                val before = settings
+                pendingSetting = null
+                if (before != null) {
+                    loading = true
+                    settingsNotice = null
+                    scope.launch {
+                        try {
+                            backend.setNativeMemorySetting(before, generate, enabled).onSuccess {
+                                settings = it.settings
+                                settingsNotice = if (it.overridden) "配置已保存，但有效设置受到覆盖。" else "已保存并核对原生设置。"
+                            }.onFailure { settings = null; settingsNotice = it.message ?: "设置失败，请重新读取。" }
+                        } finally { loading = false }
+                    }
+                }
+            })
+    }
+    shareSource?.let { original ->
+        val sourceText = original.summary.orEmpty()
+        val origin = remember(original) { ai.antigem.data.memory.NativeMemoryOrigin.capture(
+            "codex", "summary", original.threadId, sourceText, "") }
+        val review = ai.antigem.ui.settings.rememberNativeMemoryReview(origin, null, sourceText, original.storageScope)
+        val valid = excerpt.trim().let { it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= 32 * 1024 &&
+            original.summary?.contains(it) == true }
+        DsConfirmDialog(title = "提取 Codex 原生记忆",
+            message = "原生摘要可能包含其他项目的信息。仅保存你审核的原文片段为全局被动公共记忆，不自动分配或发送；共享记忆不按 Codex 账户隔离。",
+            confirmLabel = "保存片段", dismissLabel = "取消", confirmEnabled = valid && review.ready && !loading,
+            onDismiss = { shareSource = null },
+            onConfirm = {
+                val text = excerpt
+                shareSource = null
+                excerpt = ""
+                loading = true
+                scope.launch {
+                    try {
+                        backend.shareNativeMemoryExcerpt(original, text).onSuccess {
+                            shareNotice = if (it) "已保存至公共记忆" else "已有相同内容或已编辑的原生副本，保留现有记忆"
+                        }.onFailure { shareNotice = it.message ?: "无法提取原生记忆。" }
+                    } finally { loading = false }
+                }
+            },
+            content = {
+                ai.antigem.ui.settings.NativeMemoryReviewContent(review)
+                ai.antigem.ui.designsystem.DsTextField(value = excerpt, onValueChange = { excerpt = it },
+                    singleLine = false, minLines = 4, maxLines = 12, label = "粘贴已审核的原文片段")
+                if (excerpt.isNotBlank() && !valid) Text("必须是原摘要中的连续原文，最多 32 KiB。")
+            })
     }
 }

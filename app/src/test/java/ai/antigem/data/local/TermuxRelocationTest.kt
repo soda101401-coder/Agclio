@@ -133,6 +133,69 @@ class TermuxRelocationTest {
         }
     }
 
+    @Test
+    fun packageRelocationDoesNotInvokeLegacyBridge() {
+        val prefix = "/data/data/ai.antigcn/files/usr"
+        val script = TermuxRelocation.relocateScript(prefix, "ai.antigcn")
+        assertEquals(false, script.contains("agy_ide_bridge"))
+        assertEquals(false, script.contains("antigem-relocate-debs/1"))
+        assertEquals(true, script.contains("dpkg-deb -R"))
+        assertEquals(true, script.contains("--apt"))
+        assertEquals(true, script.contains("*/cache/apt/archives/*"))
+    }
+
+    /** Run the Go-free generated hook against real deb archives when Debian tools are available. */
+    @Test
+    fun packageRelocationPreservesModesAndSymlinkOnlyPackages() {
+        val probe = ProcessBuilder("sh", "-c", "command -v dpkg-deb && command -v md5sum && command -v stat")
+            .redirectErrorStream(true).start()
+        probe.inputStream.readBytes()
+        org.junit.Assume.assumeTrue(probe.waitFor() == 0)
+        val dir = java.nio.file.Files.createTempDirectory("relocate-deb").toFile()
+        try {
+            fun run(vararg args: String, input: String = "") {
+                val process = ProcessBuilder(*args).redirectErrorStream(true).start()
+                process.outputStream.use { it.write(input.toByteArray()) }
+                val output = process.inputStream.bufferedReader().readText()
+                assertEquals(args.joinToString(" ") + ": " + output, 0, process.waitFor())
+            }
+            val prefix = File(dir, "usr").apply { mkdirs() }
+            File(prefix, "tmp").mkdirs()
+            val hook = File(dir, "hook.sh").apply { writeText(TermuxRelocation.relocateScript(prefix.absolutePath, "ai.antigcn")) }
+            val source = File(dir, "source").apply { mkdirs() }
+            File(source, "DEBIAN").apply { mkdirs() }
+            File(source, "DEBIAN/control").writeText(
+                "Package: relocation-fixture\nVersion: 1\nArchitecture: all\nMaintainer: Fixture <fixture@example.invalid>\nDescription: Relocation fixture\n"
+            )
+            val content = File(source, "usr/share/fixture").apply { parentFile.mkdirs(); writeText("/data/data/com.termux/files/usr") }
+            run("chmod", "444", content.absolutePath)
+            java.nio.file.Files.createLink(File(content.parentFile, "hardlink").toPath(), content.toPath())
+            val link = File(content.parentFile, "target")
+            java.nio.file.Files.createSymbolicLink(link.toPath(), java.nio.file.Paths.get("/data/data/com.termux/files/usr/bin/sh"))
+            val deb = File(dir, "fixture.deb")
+            run("dpkg-deb", "--root-owner-group", "-b", source.absolutePath, deb.absolutePath)
+            run("sh", hook.absolutePath, input = deb.absolutePath + "\n")
+            val out = File(dir, "out")
+            run("dpkg-deb", "-R", deb.absolutePath, out.absolutePath)
+            val patched = File(out, "usr/share/fixture")
+            assertEquals("/data/data/ai.antigcn/files/usr", patched.readText())
+            assertEquals("r--r--r--", java.nio.file.attribute.PosixFilePermissions.toString(java.nio.file.Files.getPosixFilePermissions(patched.toPath())))
+            assertEquals(true, java.nio.file.Files.isSameFile(patched.toPath(), File(out, "usr/share/hardlink").toPath()))
+            assertEquals("/data/data/ai.antigcn/files/usr/bin/sh", java.nio.file.Files.readSymbolicLink(File(out, "usr/share/target").toPath()).toString())
+
+            // A package with no old bytes in regular files must still rewrite its symlink.
+            File(content.parentFile, "hardlink").delete()
+            content.delete()
+            run("dpkg-deb", "--root-owner-group", "-b", source.absolutePath, deb.absolutePath)
+            run("sh", hook.absolutePath, input = deb.absolutePath + "\n")
+            val second = File(dir, "second")
+            run("dpkg-deb", "-R", deb.absolutePath, second.absolutePath)
+            assertEquals("/data/data/ai.antigcn/files/usr/bin/sh", java.nio.file.Files.readSymbolicLink(File(second, "usr/share/target").toPath()).toString())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     /** The dpkg wrapper, run in sh with a fake dpkg (records its arguments) and a fake relocator (records its input). */
     private class WrapperRun(val dir: File) {
         val prefix = File(dir, "usr").apply { File(this, "bin").mkdirs(); File(this, "tmp").mkdirs() }

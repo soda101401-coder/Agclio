@@ -214,10 +214,35 @@ fn history_path(req:&ReadHistory)->io::Result<PathBuf> {
 async fn read(State(_host):State<Host>,Json(req):Json<ReadHistory>)->Response {
     match tokio::task::spawn_blocking(move||{
         let path=history_path(&req)?;
-        read_transcript(open_regular(&path)?,None,req.agent.is_some())
+        let root=config_dir(&req.config_dir)?;
+        let cut=if req.agent.is_none(){pending_point(&root,&req.session)?.map(|(_,at)|at)}else{None};
+        let entries=read_transcript_cut(open_regular(&path)?,None,req.agent.is_some(),cut.as_deref())?;
+        let model_ref=if req.agent.is_none(){native_storage::session_model(&root,&req.session)?}else{String::new()};
+        Ok::<_,io::Error>((entries,model_ref))
     }).await {
-        Ok(Ok(entries))=>response(StatusCode::OK,json!({"success":true,"entries":entries,"full":true,"readOnly":true})),
+        Ok(Ok((entries,model_ref)))=>response(StatusCode::OK,json!({"success":true,"entries":entries,"full":true,"readOnly":true,"model_ref":model_ref})),
         _=>fail(StatusCode::CONFLICT,"Claude offline history unavailable or exceeds limits")
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SessionHistory {config_dir:PathBuf,session:String}
+
+async fn read_session(State(_host):State<Host>,Json(req):Json<SessionHistory>)->Response{
+    match tokio::task::spawn_blocking(move||{
+        let root=config_dir(&req.config_dir)?;
+        if !valid_session(&req.session){return Err(invalid("Invalid Claude session id"));}
+        // An allocated but unsent conversation legitimately has no JSONL.
+        // Locate by UUID rather than the sidebar's filtered summary.
+        let entries=if let Some(path)=locate(&root,&req.session)?{
+            let cut=pending_point(&root,&req.session)?.map(|(_,at)|at);
+            read_transcript_cut(open_regular(&path)?,None,false,cut.as_deref())?
+        }else{Vec::new()};
+        let model_ref=native_storage::session_model(&root,&req.session)?;
+        Ok::<_,io::Error>(json!({"success":true,"entries":entries,"model_ref":model_ref}))
+    }).await{
+        Ok(Ok(v))=>response(StatusCode::OK,v),
+        _=>fail(StatusCode::CONFLICT,"Claude native history unavailable")
     }
 }
 fn archive_write(req:Archive)->io::Result<Value> {
@@ -263,16 +288,290 @@ pub(super) fn validate_resume(plan:&Launch,id:&str)->io::Result<()> {
     let h=Transcript::bind(dir,source,true)?;
     if let Some(at)=plan.resume_session_at.as_deref() {
         // Only accept a message in the current main conversation chain.
-        let entries=h.read(Some(h.offset))?;
-        if !entries.iter().any(|v|v["uuid"]==at) {return Err(invalid("Claude checkpoint is not on the current conversation chain"));}
+        read_transcript_cut(h.open()?,Some(h.offset),false,Some(at))?;
     }
     Ok(())
 }
+fn rewind_path(root:&FsPath,id:&str)->io::Result<PathBuf>{
+    if !valid_session(id){return Err(invalid("Invalid Claude rewind session"));}
+    let home=root.parent().ok_or_else(||invalid("Claude home missing"))?;
+    Ok(home.join(".antigem/claude-rewinds").join(format!("{id}.json")))
+}
+fn pending_point(root:&FsPath,id:&str)->io::Result<Option<(PathBuf,String)>>{
+    let path=rewind_path(root,id)?;
+    let Some(bytes)=native_storage::file_bytes(&path)? else{return Ok(None)};
+    let v:Value=serde_json::from_slice(&bytes)?;
+    let at=v["at"].as_str().filter(|s|s.is_empty()||valid_session(s)).ok_or_else(||invalid("Invalid pending rewind"))?;
+    Ok(Some((path,at.to_owned())))
+}
+fn write_pending(root:&FsPath,id:&str,at:&str)->io::Result<()>{
+    let path=rewind_path(root,id)?;
+    let dir=path.parent().ok_or_else(||invalid("Missing rewind directory"))?;
+    std::fs::create_dir_all(dir)?;
+    if std::fs::canonicalize(dir)?!=dir{return Err(invalid("Invalid rewind directory mapping"));}
+    let expected=native_storage::revision(native_storage::file_bytes(&path)?.as_deref());
+    native_storage::write_revision(&path,&expected,&serde_json::to_vec(&json!({"at":at}))?)?;
+    Ok(())
+}
+pub(super) fn pending_launch(plan:&mut Launch,id:&str)->io::Result<Option<(PathBuf,String)>>{
+    let Some(dir)=plan.transcript_dir.as_deref() else{return Ok(None)};
+    let root=dir.parent().and_then(FsPath::parent).ok_or_else(||invalid("Missing Claude config mapping"))?;
+    let pending=pending_point(root,id)?;
+    if let Some((_,at))=&pending {
+        if plan.fork_from.is_some()||plan.resume_session_at.is_some(){return Err(invalid("Conflicting pending Claude rewind"));}
+        if at.is_empty(){plan.resume=false;}
+        else{plan.resume=true;plan.resume_session_at=Some(at.clone());}
+    }
+    Ok(pending)
+}
+pub(super) fn backup_first_prompt(plan:&Launch,id:&str,marker:&FsPath)->io::Result<()>{
+    let dir=plan.transcript_dir.as_deref().ok_or_else(||invalid("Missing Claude transcript mapping"))?;
+    let source=dir.join(format!("{id}.jsonl"));
+    let file=match open_regular(&source){Ok(f)=>f,Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(()),Err(e)=>return Err(e)};
+    drop(file);
+    let parent=marker.parent().and_then(FsPath::parent).ok_or_else(||invalid("Missing backup parent"))?;
+    let backups=parent.join("claude-rewind-backups");
+    std::fs::create_dir_all(&backups)?;
+    if std::fs::canonicalize(&backups)?!=backups{return Err(invalid("Invalid rewind backup mapping"));}
+    let backup=backups.join(format!("{id}-{}",generation()));
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().mode(0o700).create(&backup)?;
+    let side=dir.join(id);
+    match std::fs::symlink_metadata(&side){
+        Ok(meta) if meta.is_dir()=>std::fs::rename(&side,backup.join(id))?,
+        Ok(_)=>return Err(invalid("Invalid Claude side directory")),
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>{},
+        Err(e)=>return Err(e),
+    }
+    if let Err(e)=std::fs::rename(&source,backup.join(format!("{id}.jsonl"))){
+        if backup.join(id).exists(){let _=std::fs::rename(backup.join(id),&side);}
+        return Err(e);
+    }
+    std::fs::File::open(&backup)?.sync_all()?;
+    std::fs::File::open(dir)?.sync_all()?;
+    Ok(())
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Mutation{config_dir:PathBuf,session:String,title:Option<String>,before:Option<String>,new_id:Option<String>}
+fn owned(root:&FsPath,id:&str)->io::Result<()>{
+    if !valid_session(id)||id!=id.to_ascii_lowercase(){return Err(invalid("Invalid Claude session identity"));}
+    let marker=root.join("agclio-rust-owned-v1").join(id);
+    if !std::fs::symlink_metadata(marker)?.is_dir(){return Err(invalid("Claude session not handed off"));}
+    Ok(())
+}
+pub(super) fn locate(root:&FsPath,id:&str)->io::Result<Option<PathBuf>>{
+    let projects=match child_dir(root,"projects"){Ok(p)=>p,Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(None),Err(e)=>return Err(e)};
+    let mut found=None;
+    for (index,entry) in std::fs::read_dir(projects)?.enumerate(){
+        if index>=MAX_ENTRIES{return Err(invalid("Claude project scan exceeds limit"));}
+        let entry=entry?;
+        if !entry.file_type()?.is_dir(){continue;}
+        let path=entry.path().join(format!("{id}.jsonl"));
+        match open_regular(&path){
+            Ok(_)=>{if found.is_some(){return Err(invalid("Duplicate Claude transcript"));}found=Some(path);},
+            Err(e) if e.kind()==io::ErrorKind::NotFound=>{},
+            Err(e)=>return Err(e),
+        }
+    }
+    Ok(found)
+}
+fn title_line(id:&str,title:&str)->io::Result<Vec<u8>>{
+    let title=title.trim();
+    if title.is_empty()||title.len()>4096{return Err(invalid("Invalid Claude title"));}
+    let mut bytes=serde_json::to_vec(&json!({"type":"custom-title","customTitle":title,"sessionId":id}))?;
+    bytes.push(b'\n');Ok(bytes)
+}
+fn remove_file(path:&FsPath)->io::Result<()>{
+    match std::fs::remove_file(path){Ok(())=>Ok(()),Err(e) if e.kind()==io::ErrorKind::NotFound=>Ok(()),Err(e)=>Err(e)}
+}
+fn remove_dir(path:&FsPath)->io::Result<()>{
+    match std::fs::symlink_metadata(path){
+        Ok(meta) if meta.is_dir()=>std::fs::remove_dir_all(path),
+        Ok(_)=>Err(invalid("Invalid Claude side directory")),
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>Ok(()),
+        Err(e)=>Err(e),
+    }
+}
+fn mutate(root:&FsPath,action:&str,req:Mutation,remote:bool)->io::Result<Value>{
+    let id=&req.session;
+    let source=locate(root,id)?;
+    match action{
+        "rename"=>{
+            let source=source.ok_or_else(||invalid("Claude transcript missing"))?;
+            let bytes=title_line(id,req.title.as_deref().unwrap_or(""))?;
+            let mut f=std::fs::OpenOptions::new().append(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(source)?;
+            if !f.metadata()?.is_file(){return Err(invalid("Invalid Claude transcript"));}
+            f.write_all(&bytes)?;f.sync_all()?;
+        },
+        "rewind"=>{
+            let source=source.ok_or_else(||invalid("Claude transcript missing"))?;
+            let before=req.before.as_deref().filter(|s|valid_session(s)).ok_or_else(||invalid("Invalid rewind prompt"))?;
+            let cut=pending_point(root,id)?.map(|(_,at)|at);
+            let entries=read_transcript_cut(open_regular(&source)?,None,false,cut.as_deref())?;
+            let entry=entries.iter().find(|v|v["uuid"]==before&&v["type"]=="user").ok_or_else(||invalid("Claude prompt not on current history"))?;
+            let at=entry["parentUuid"].as_str().or_else(||entry["logicalParentUuid"].as_str()).unwrap_or("");
+            if !at.is_empty()&&!valid_session(at){return Err(invalid("Invalid Claude rewind parent"));}
+            write_pending(root,id,at)?;
+        },
+        "fork"=>{
+            let source=source.ok_or_else(||invalid("Claude transcript missing"))?;
+            let new_id=req.new_id.as_deref().ok_or_else(||invalid("Claude fork identity required"))?;
+            if remote { remote_identity(new_id)?; } else { owned(root,new_id)?; }
+            if new_id==id||locate(root,new_id)?.is_some(){return Err(invalid("Claude fork destination exists"));}
+            let f=open_regular(&source)?;
+            let len=f.metadata()?.len();
+            if len>MAX_HISTORY{return Err(invalid("Claude fork exceeds history limit"));}
+            let mut data=Vec::new();f.take(len).read_to_end(&mut data)?;
+            if data.len() as u64!=len{return Err(invalid("Claude transcript changed during fork"));}
+            if data.last()!=Some(&b'\n'){data.truncate(data.iter().rposition(|b|*b==b'\n').map_or(0,|i|i+1));}
+            let dir=source.parent().ok_or_else(||invalid("Missing Claude project"))?;
+            let dst=dir.join(format!("{new_id}.jsonl"));
+            let tmp=dir.join(format!(".agclio-fork-{}.tmp",generation()));
+            let mut file=std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+            let result=(||{
+                for line in data.split(|b|*b==b'\n').filter(|l|!l.is_empty()){
+                    if line.len()>MAX_FRAME{return Err(invalid("Claude fork record too large"));}
+                    let mut v:Value=serde_json::from_slice(line)?;
+                    if v.get("sessionId").is_some(){v["sessionId"]=json!(new_id);}
+                    serde_json::to_writer(&mut file,&v)?;file.write_all(b"\n")?;
+                }
+                if let Some(title)=req.title.as_deref().filter(|s|!s.trim().is_empty()){file.write_all(&title_line(new_id,title)?)?;}
+                file.sync_all()?;drop(file);
+                if let Some((_,at))=pending_point(root,id)?{write_pending(root,new_id,&at)?;}
+                native_storage::set_session_model(root,new_id,&native_storage::session_model(root,id)?)?;
+                let parent = std::fs::File::open(dir)?;
+                let src_name = std::ffi::CString::new(tmp.file_name().unwrap().as_encoded_bytes())?;
+                let dst_name = std::ffi::CString::new(dst.file_name().unwrap().as_encoded_bytes())?;
+                crate::services::rename_entry(&parent, &src_name, &parent, &dst_name, false)?;
+                parent.sync_all()?;
+                Ok::<_,io::Error>(())
+            })();
+            let _=remove_file(&tmp);
+            result?;
+        },
+        "delete"=>{
+            if let Some(source)=source{
+                remove_dir(&source.with_extension(""))?;
+                remove_file(&source)?;
+                if let Some(dir)=source.parent(){std::fs::File::open(dir)?.sync_all()?;}
+            }
+            let home=root.parent().ok_or_else(||invalid("Missing Claude home"))?;
+            remove_dir(&home.join(".antigem/claude-attachments").join(id))?;
+            remove_file(&rewind_path(root,id)?)?;
+            let backups=home.join(".antigem/claude-rewind-backups");
+            if backups.exists(){
+                if std::fs::canonicalize(&backups)?!=backups{return Err(invalid("Invalid rewind backup mapping"));}
+                for item in std::fs::read_dir(&backups)?{
+                    let item=item?;
+                    if item.file_name().to_string_lossy().starts_with(&format!("{id}-")){remove_dir(&item.path())?;}
+                }
+            }
+            native_storage::set_session_model(root,id,"")?;
+            let (mut archive,rev)=archive_read(root)?;
+            if archive["sessions"].as_object_mut().ok_or_else(||invalid("Invalid Claude archive"))?.remove(id).is_some(){
+                native_storage::write_revision(&root.join("agy_archived.json"),&rev,&serde_json::to_vec_pretty(&archive)?)?;
+            }
+        },
+        _=>return Err(invalid("Unknown Claude history mutation")),
+    }
+    Ok(json!({"success":true}))
+}
+fn remote_identity(id:&str)->io::Result<()>{
+    if !valid_session(id)||id!=id.to_ascii_lowercase(){return Err(invalid("Invalid Claude session identity"));}
+    Ok(())
+}
+async fn mutation(State(host):State<Host>,Path(action):Path<String>,Json(req):Json<Mutation>)->Response{
+    mutation_impl(host,action,req,false).await
+}
+async fn mutation_impl(host:Host,action:String,req:Mutation,remote:bool)->Response{
+    let result=tokio::spawn(async move{
+        let root=config_dir(&req.config_dir)?;
+        if remote {remote_identity(&req.session)?;} else {owned(&root,&req.session)?;}
+        let mut sessions=host.sessions.lock().await;
+        if *host.shutdown.borrow() || host.sealed.load(Ordering::Acquire) || host.cleanup_unknown.load(Ordering::Acquire){return Err(invalid("Claude owner unavailable or cleanup unconfirmed"));}
+        if remote && action=="fork" && sessions.get(&req.session).is_some_and(|i| !*i.reaped.borrow()) {return Err(invalid("Stop source Claude before forking"));}
+        if matches!(action.as_str(),"rewind"|"delete"){
+            if let Some(instance)=sessions.get(&req.session){instance.stop().await?;}
+        }
+        if action=="fork"&&req.new_id.as_ref().is_some_and(|id|sessions.contains_key(id)){return Err(invalid("Claude fork destination already bound"));}
+        let id=req.session.clone();
+        let forget=matches!(action.as_str(),"rewind"|"delete");
+        let out=tokio::task::spawn_blocking(move||mutate(&root,&action,req,remote)).await.map_err(|_|invalid("Claude history mutation stopped"))??;
+        if forget{sessions.remove(&id);}
+        Ok::<_,io::Error>(out)
+    }).await;
+    match result{
+        Ok(Ok(v))=>response(StatusCode::OK,v),
+        Ok(Err(e))=>fail(StatusCode::CONFLICT,&e.to_string()),
+        _=>fail(StatusCode::CONFLICT,"Claude history mutation stopped"),
+    }
+}
+async fn remote_list(State(host):State<Host>, axum::Extension(config):axum::Extension<super::remote::Config>) -> Response {
+    list(State(host), Json(Location { config_dir: config.config_dir })).await
+}
+
+#[derive(Deserialize)]
+struct RemoteHistoryQuery { #[serde(default)] full: Option<u8> }
+async fn remote_history(State(host):State<Host>, axum::Extension(config):axum::Extension<super::remote::Config>,
+    Path(id):Path<String>, Query(query):Query<RemoteHistoryQuery>) -> Response {
+    if !valid_session(&id) { return fail(StatusCode::BAD_REQUEST,"Invalid Claude session id"); }
+    let instance = host.sessions.lock().await.get(&id).cloned();
+    if let Some(instance) = instance {
+        return super::history(State(host), Path(id), Query(HistoryQuery {
+            generation: instance.generation, full: query.full == Some(1),
+        })).await;
+    }
+    read_session(State(host), Json(SessionHistory { config_dir: config.config_dir, session: id })).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteMutation {title:Option<String>,before:Option<String>,new_id:Option<String>,archived:Option<bool>}
+
+async fn remote_mutation(State(host):State<Host>,axum::Extension(config):axum::Extension<super::remote::Config>,
+    Path((id,action)):Path<(String,String)>,Json(req):Json<RemoteMutation>)->Response{
+    if remote_identity(&id).is_err(){return fail(StatusCode::BAD_REQUEST,"Invalid Claude session identity");}
+    if action=="archive" {
+        let Some(archived)=req.archived else{return fail(StatusCode::BAD_REQUEST,"Missing archive state");};
+        let result=tokio::spawn(async move{
+            let _guard=host.sessions.lock().await;
+            if *host.shutdown.borrow() || host.sealed.load(Ordering::Acquire) || host.cleanup_unknown.load(Ordering::Acquire){
+                return Err(invalid("Claude owner unavailable"));
+            }
+            tokio::task::spawn_blocking(move||{
+                let root=config_dir(&config.config_dir)?;
+                let source=locate(&root,&id)?.ok_or_else(||invalid("Claude transcript missing"))?;
+                let project=source.parent().and_then(FsPath::file_name).and_then(|v|v.to_str())
+                    .ok_or_else(||invalid("Invalid Claude project"))?.to_owned();
+                let (_,expected_revision)=archive_read(&root)?;
+                archive_write(Archive{config_dir:root,project,session:id,archived,expected_revision})
+            }).await.map_err(|_|invalid("Archive update interrupted"))?
+        }).await;
+        return match result{Ok(Ok(v))=>response(StatusCode::OK,v),_=>fail(StatusCode::CONFLICT,"Claude archive update not confirmed")};
+    }
+    if !matches!(action.as_str(),"rename"|"rewind"|"fork"|"delete"){
+        return fail(StatusCode::NOT_FOUND,"Unsupported Claude history mutation");
+    }
+    mutation_impl(host,action,Mutation{config_dir:config.config_dir,session:id,
+        title:req.title,before:req.before,new_id:req.new_id},true).await
+}
+
+pub(super) fn remote_routes(config:super::remote::Config)->Router<Host> {
+    Router::new()
+        .route("/api/claude/sessions",get(remote_list))
+        .route("/api/claude/sessions/{id}/history",get(remote_history))
+        .route("/api/claude/sessions/{id}/mutate/{action}",post(remote_mutation))
+        .layer(axum::Extension(config))
+}
+
 pub(super) fn routes()->Router<Host> {
     Router::new()
         .route("/api/local/claude/history/list",post(list))
         .route("/api/local/claude/history/read",post(read))
+        .route("/api/local/claude/history/session",post(read_session))
         .route("/api/local/claude/history/archive",post(archive))
+        .route("/api/local/claude/history/mutate/{action}",post(mutation))
 }
 #[cfg(test)]
 mod tests {

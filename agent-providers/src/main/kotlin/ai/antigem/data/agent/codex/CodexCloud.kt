@@ -30,7 +30,7 @@ data class CodexCloudPage(val tasks: List<CodexCloudTask>, val cursor: String? =
 class CodexCloud(context: Context, private val client: CodexBridgeClient) {
     private val prefs = context.applicationContext.getSharedPreferences("codex_cloud", Context.MODE_PRIVATE)
     private val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-    private val _enabled = MutableStateFlow(prefs.getBoolean("enabled", false))
+    private val _enabled = MutableStateFlow(prefs.getBoolean("enabled", context.applicationContext.getSharedPreferences("codex_native_cloud", Context.MODE_PRIVATE).getBoolean("enabled", false)))
     val enabled = _enabled.asStateFlow()
     fun setEnabled(value: Boolean) {
         prefs.edit().putBoolean("enabled", value).apply()

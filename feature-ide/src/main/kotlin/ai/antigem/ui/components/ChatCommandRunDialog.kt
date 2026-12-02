@@ -36,7 +36,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import ai.antigem.ui.designsystem.DsModalDialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -52,7 +52,7 @@ fun ChatCommandRunDialog(command: String, onDismiss: () -> Unit) {
     var request by remember { mutableStateOf<IdeExecutionRequest?>(null) }
     val running = request
 
-    Dialog(
+    DsModalDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             dismissOnBackPress = true,

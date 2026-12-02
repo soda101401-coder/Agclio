@@ -41,6 +41,7 @@ internal object LinuxGuestDns {
     private var network: Network? = null
     private var snapshot = LinuxNetworkSnapshot()
     private var refreshQueued = false
+    private var httpsProxy: LinuxHttpsProxy? = null
     private var revision = 0L
     private val _revisions = MutableStateFlow(0L)
     val revisions = _revisions.asStateFlow()
@@ -74,11 +75,12 @@ internal object LinuxGuestDns {
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences("independent-linux-dns", Context.MODE_PRIVATE)
-    private fun setting(context: Context, distro: LinuxTerminalRuntime) = prefs(context).getString(distro.container, null)
+    private fun setting(context: Context, distro: LinuxTerminalRuntime) =
+        LinuxGuestDnsFiles.readPolicy(LinuxEnvironmentManager.rootfs(context, distro)) {
+            prefs(context).getString(distro.container, null)
+        }
     private fun save(context: Context, distro: LinuxTerminalRuntime, value: String?) {
-        val editor = prefs(context).edit()
-        if (value == null) editor.remove(distro.container) else editor.putString(distro.container, value)
-        check(editor.commit()) { "Could not save DNS mode" }
+        LinuxGuestDnsFiles.writePolicy(LinuxEnvironmentManager.rootfs(context, distro), value)
         bumpRevision()
     }
 
@@ -177,6 +179,8 @@ internal object LinuxGuestDns {
     fun stop() = synchronized(lock) {
         tracked.clear()
         _states.value = emptyMap()
+        httpsProxy?.close()
+        httpsProxy = null
         stopLocked()
     }
 
@@ -202,6 +206,40 @@ internal object LinuxGuestDns {
         tracked.add(distro)
         observe(app)
         refresh(app, distro)
+    }
+
+    /** Automatic HTTPS transport is independent of resolver-file ownership:
+     * an OCI image may ship its own resolv.conf. Never rewrite guest-owned files
+     * or override an explicitly selected guest/manual DNS policy. */
+    fun systemHttpsEnabled(context: Context, distro: LinuxTerminalRuntime, state: LinuxDnsState): Boolean = synchronized(lock) {
+        setting(context, distro) == null && state.configuration != LinuxDnsConfiguration.UNAVAILABLE
+    }
+
+    fun prepareLaunchProxy(context: Context, distro: LinuxTerminalRuntime): String? = synchronized(lock) {
+        val state = prepare(context, distro)
+        if (!systemHttpsEnabled(context, distro, state)) return@synchronized null
+        sharedLaunchProxyLocked()
+    }
+
+    /** The same Android resolver-backed tunnel serves Termux's Linux binaries.
+     * It is owned by the runtime service, not by a distro's DNS subscription. */
+    fun prepareTermuxLaunchProxy(context: Context): String? = synchronized(lock) {
+        check(RuntimeHostService.isRuntimeProcess(context)) { "HTTPS transport belongs to the runtime process" }
+        sharedLaunchProxyLocked()
+    }
+
+    private fun sharedLaunchProxyLocked(): String? {
+        // Failure must not prevent launching offline tools or shells.
+        val proxy = httpsProxy?.takeIf { it.isAlive } ?: try {
+                httpsProxy?.close()
+                httpsProxy = null
+                LinuxHttpsProxy.start().also { httpsProxy = it }
+            }
+            catch (error: Exception) {
+                Log.w("LinuxGuestDns", "Android HTTPS transport unavailable: " + error.javaClass.simpleName)
+                return null
+            }
+        return proxy.endpoint
     }
 
     private fun normalize(servers: List<String>?): List<String>? = servers?.let {

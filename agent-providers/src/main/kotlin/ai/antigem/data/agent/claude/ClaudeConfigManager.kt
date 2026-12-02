@@ -1,5 +1,8 @@
 package ai.antigem.data.agent.claude
 
+import ai.antigem.data.agent.awaitLocalAgentCliJob
+import ai.antigem.data.preferences.AuthPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -213,6 +216,55 @@ class ClaudeConfigManager(
         }
     }
 
+    /** Explicitly copy one confirmed native note into the same local project's public memory.
+     *  Never edits the native memory and never enables the paused legacy auto-injection.
+     */
+    fun shareAutoMemory(cwd: String, sourceDir: String, note: ClaudeAutoMemoryFile, storageScope: String) {
+        scope.launch {
+            val result = runCatching {
+                val bridge = ai.antigem.data.memory.MemoryBridgeClient
+                fun verifyScope() {
+                    check(!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
+                        bridge.storageScope() == storageScope && cwd.startsWith("/") && cwd != "/") {
+                        "运行环境已改变或项目未明确，请重新打开记忆页面。"
+                    }
+                }
+                verifyScope()
+                val fresh = client.autoMemory(cwd).getOrThrow()
+                check(fresh.success && fresh.dir == sourceDir &&
+                    fresh.files.any { it.name == note.name && it.content == note.content }) {
+                    "原生记忆已改变，请刷新后重新确认。"
+                }
+                check(note.content.isNotBlank()) { "记忆内容为空。" }
+                verifyScope()
+                val existing = bridge.list(storageScope).getOrThrow().second
+                verifyScope()
+                val origin = ai.antigem.data.memory.NativeMemoryOrigin.capture(
+                    "claude", "auto-memory", sourceDir + "/" + note.name, note.content, note.content)
+                if (origin.alreadyImported(existing, cwd)) {
+                    false
+                } else {
+                    bridge.save(
+                        id = null,
+                        file = "claude-" + java.util.UUID.randomUUID().toString() + ".md",
+                        scope = "project",
+                        project = cwd,
+                        mode = "passive",
+                        description = "Claude Code 原生记忆：${note.name}",
+                        text = note.content,
+                        storageScope = storageScope,
+                        origin = origin
+                    ).getOrThrow()
+                    ai.antigem.data.memory.AgentMemory.changed()
+                    true
+                }
+            }
+            result.onSuccess { created ->
+                _messages.tryEmit(if (created) "已复制到公共项目记忆" else "已有相同内容或已编辑的原生副本，保留现有记忆")
+            }.onFailure { _messages.tryEmit("共享失败：${it.message}") }
+        }
+    }
+
     // ---------------------------------------------------------------- MCP
 
     private val _mcpServers = MutableStateFlow<List<ClaudeMcpServer>>(emptyList())
@@ -407,17 +459,34 @@ class ClaudeConfigManager(
         }
     }
 
+    private fun finishCliJob(job: ClaudeCliJob) {
+        _messages.tryEmit(if (job.exit_code == 0) "Claude Code ${actionZh(job.kind)}完成" else "Claude Code ${actionZh(job.kind)}失败（退出码 ${job.exit_code}）")
+        onCliChanged()
+    }
+
     private suspend fun monitorCliJob() {
+        if (!AuthPreferences.isRemoteEndpoint()) {
+            val previous = _cliJob.value
+            val response = client.cliJob().getOrElse {
+                if (it is CancellationException) throw it
+                return
+            }
+            if (!response.success) return
+            val job = response.job
+            _cliJob.value = job
+            if (job?.running == true) awaitLocalAgentCliJob("claude", _cliJob)?.let(::finishCliJob)
+            else if (previous?.running == true && job != null) finishCliJob(job)
+            return
+        }
         while (true) {
             val previous = _cliJob.value
-            val response = client.cliJob().getOrNull()
+            val response = client.cliJob().onFailure { if (it is CancellationException) throw it }.getOrNull()
             if (response?.success == true) {
                 val job = response.job
                 _cliJob.value = job
                 if (job?.running != true) {
                     if (previous?.running == true && job != null) {
-                        _messages.tryEmit(if (job.exit_code == 0) "Claude Code ${actionZh(job.kind)}完成" else "Claude Code ${actionZh(job.kind)}失败（退出码 ${job.exit_code}）")
-                        onCliChanged()
+                        finishCliJob(job)
                     }
                     return
                 }

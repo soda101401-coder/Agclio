@@ -46,6 +46,29 @@ fun formatTmuxTitle(winIndex: Int, winName: String): String {
     }
 }
 
+/** A one-shot handoff of the already planned Linux launch and its use lease.
+ * The renderer still constructs Termux's Handler on Main. The lease stays held
+ * from planning through native startup; abandoned plans never arm a ticket. */
+class PreparedLinuxPty internal constructor(
+    internal val runtime: RuntimeEnvironment,
+    internal val cwd: String,
+    internal val launch: LocalPtyLaunch,
+    internal val executor: String,
+    private val lease: LinuxEnvironmentLease.Use
+) {
+    private var claimed = false
+
+    internal fun claim(runtime: RuntimeEnvironment, cwd: String): LinuxEnvironmentLease.Use {
+        check(!claimed && this.runtime === runtime && this.cwd == cwd) { "Linux terminal preparation changed" }
+        claimed = true
+        return lease
+    }
+
+    internal fun discard() {
+        if (!claimed) { claimed = true; lease.close() }
+    }
+}
+
 class LocalPtySession(
     val id: String,
     initialTitle: String,
@@ -70,9 +93,7 @@ class LocalPtySession(
     /** False for one-off runs (the Run panel): they show their own status, so no "Press Enter to close tab" line. */
     val showExitNotice: Boolean = true,
     runtime: RuntimeEnvironment? = null,
-    bridgeLog: Boolean = false,
     runtimeTerminal: Boolean = false,
-    superviseOwnedTerminal: Boolean = false,
     internal val persistentTerminalId: String? = null,
     restoringTerminal: Boolean = false,
     val hostTarget: HostTerminalTarget? = null,
@@ -80,6 +101,8 @@ class LocalPtySession(
     val nativeFeedback: AgyStatuslineLease? = null,
     private val hostedSession: RuntimeHostSession? = null,
     private val restoredHosted: Boolean = false,
+    private val externalTransport: ExternalPtyTransport? = null,
+    preparedLinux: PreparedLinuxPty? = null,
 ) : TerminalSessionClient {
     private val TAG = "AntiGemTerminal"
 
@@ -87,8 +110,9 @@ class LocalPtySession(
     var assignedWindowId: String? = initialWindowId
 
     val runtime: RuntimeEnvironment? =
-        if (isSsh) null else runtime ?: when (hostTarget) {
+        if (isSsh || externalTransport != null) null else runtime ?: when (hostTarget) {
             HostTerminalTarget.Android -> RuntimeEnvironments.native(context)
+            HostTerminalTarget.Termux -> RuntimeEnvironments.appRuntime(context)
             is HostTerminalTarget.Linux -> RuntimeEnvironments.independentLinux(context, hostTarget.distro,
                 policy = hostTarget.policy, workspace = hostTarget.workspace)
             null -> RuntimeEnvironments.current(context)
@@ -96,18 +120,21 @@ class LocalPtySession(
 
     var workingDirectory: String = when (hostTarget) {
         HostTerminalTarget.Android -> AndroidHostRuntime.terminalLaunch(context, initialWorkingDir).cwd
-        is HostTerminalTarget.Linux -> if (hostTarget.workspace == null) "/root" else "/workspace"
-        null -> initialWorkingDir?.let { directory ->
+        is HostTerminalTarget.Linux -> if (hostTarget.workspace != null) "/workspace"
+            else initialWorkingDir?.let { RuntimeEnvironments.projectPathForRuntime(context, checkNotNull(this.runtime), it) }
+                ?: "/root"
+        null, HostTerminalTarget.Termux -> initialWorkingDir?.let { directory ->
             this.runtime?.let { RuntimeEnvironments.projectPathForRuntime(context, it, directory) } ?: directory
         } ?: this.runtime?.homePath.orEmpty()
     }
         private set
 
     val serviceOwned: Boolean get() = hostedSession != null
-    val executionId: String? = if (hostedSession != null) hostedSession.executionId else if (RustProcessRuntime.packaged(context) && (this.runtime is RuntimeEnvironment.Owned ||
-        (this.runtime is RuntimeEnvironment.Termux && !bridgeLog &&
-            (superviseOwnedTerminal || (runtimeTerminal && TermuxStdioBackends.rustSelected(context)))))
+    val externalEmulator: Boolean get() = serviceOwned || externalTransport != null
+    @Volatile var executionId: String? = if (externalTransport != null) null else if (hostedSession != null) hostedSession.executionId else if (RustProcessRuntime.packaged(context) && (this.runtime is RuntimeEnvironment.Owned ||
+        this.runtime is RuntimeEnvironment.Termux)
     ) RustTerminalRuntime.newId() else null
+        private set
 
     val terminalSession: TerminalSession
 
@@ -133,8 +160,8 @@ class LocalPtySession(
         data class Input(val bytes: ByteArray) : HostAction
         data class Resize(val rows: Int, val cols: Int) : HostAction
     }
-    private val hostActions = Channel<HostAction>(32)
-    private var suppressHostReplies = restoredHosted
+    private val hostActions = Channel<HostAction>(128)
+    private var suppressHostReplies = restoredHosted || externalTransport != null
     @Volatile private var hostAttached = false
     private var historyMissing = false
     @Volatile private var environmentLease: LinuxEnvironmentLease.Use? = null
@@ -158,14 +185,18 @@ class LocalPtySession(
     private var debouncedInfoJob: Job? = null
 
     init {
-        require(initialEnvironment.isEmpty() || (!isSsh && this.runtime is RuntimeEnvironment.Owned)) {
-            "Dedicated environment overrides require an owned local runtime"
+        require(initialEnvironment.isEmpty() || (!isSsh && (this.runtime is RuntimeEnvironment.Owned ||
+            (this.runtime is RuntimeEnvironment.Termux && executionId != null && persistentTerminalId == null)))) {
+            "Dedicated environment overrides require a supervised local runtime"
         }
+        require(initialEnvironment.all { (name, value) ->
+            name.matches(Regex("[A-Za-z_][A-Za-z0-9_]*")) && '\u0000' !in value
+        }) { "Invalid dedicated terminal environment" }
         Log.d(
             TAG,
             "[$id] Initializing session: name=$name, isSsh=$isSsh, winIdx=$tmuxWindowIndex, paneId=$initialPaneId, dir=$workingDirectory"
         )
-        if (hostedSession != null) {
+        if (externalEmulator) {
             require(!isSsh)
             terminalSession = com.termux.terminal.ExternalTerminalSession.create(
                 context.filesDir.absolutePath, ptyCols, ptyRows, ptyWidthPx / ptyCols,
@@ -214,10 +245,16 @@ class LocalPtySession(
             val linux = activeRuntime as? RuntimeEnvironment.IndependentLinux
             if (linux != null) {
                 require(executionId != null) { "Independent Linux PTY requires Rust supervision" }
-                environmentLease = LinuxEnvironmentLease.use(context, linux.distro)
+                environmentLease = preparedLinux?.claim(activeRuntime, workingDirectory)
+                    ?: LinuxEnvironmentLease.use(context, linux.distro)
+            } else if (executionId != null &&
+                (activeRuntime is RuntimeEnvironment.Native || activeRuntime is RuntimeEnvironment.Termux)) {
+                // Admission is shared even for the tmux client. Its detached
+                // server is NOT covered by the client's cleanup receipt.
+                environmentLease = LinuxEnvironmentLease.useTermux(context)
             }
             try {
-            val baseLaunch = when (activeRuntime) {
+            val baseLaunch = preparedLinux?.launch ?: when (activeRuntime) {
                 is RuntimeEnvironment.Native -> activeRuntime.plan(RuntimeLaunchRequest(
                     initialCommand?.let { listOf("/system/bin/sh", "-c", it) } ?: listOf("/system/bin/sh", "-i"),
                     workingDirectory, initialEnvironment))
@@ -225,16 +262,19 @@ class LocalPtySession(
                     initialCommand?.let { listOf("/bin/sh", "-c", it) } ?: activeRuntime.terminalArgv(),
                     workingDirectory, initialEnvironment))
                 else -> activeRuntime.ptyLaunch(
-                    workingDirectory.takeIf { initialWorkingDir != null }, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows, bridgeLog
+                    workingDirectory.takeIf { initialWorkingDir != null }, initialCommand, execShellAfterCommand, forceShell, safeCols, safeRows,
+                    environmentOverrides = initialEnvironment
                 )
             }
             val launch = executionId?.let {
-                if (activeRuntime is RuntimeEnvironment.Owned) RustTerminalRuntime.launchOwned(context, baseLaunch, it)
+                if (activeRuntime is RuntimeEnvironment.Owned) RustTerminalRuntime.launchOwned(context, baseLaunch, it, environmentLease?.supervisorUseLock())
                 else RustTerminalRuntime.launch(activeRuntime as RuntimeEnvironment.Termux, baseLaunch, it,
-                    persistentTerminalId, restoringTerminal)
+                    persistentTerminalId, restoringTerminal,
+                    environmentLease?.takeIf { persistentTerminalId == null }?.supervisorUseLock())
             } ?: baseLaunch
-            environmentLease?.arm("pty", checkNotNull(executionId),
-                checkNotNull(linux).executorSelection().executor?.id ?: "unknown")
+            if (persistentTerminalId == null) environmentLease?.arm("pty", checkNotNull(executionId),
+                if (activeRuntime is RuntimeEnvironment.Native) "android" else if (linux == null) "termux"
+                else preparedLinux?.executor ?: linux.executorSelection().executor?.id ?: "unknown")
             terminalSession = TerminalSession(
                 launch.executable,
                 launch.cwd,
@@ -264,23 +304,53 @@ class LocalPtySession(
             _hostStatus.value = "终端输入未发送：连接未确认或队列已满"
     }
 
+    /** Coalesce adjacent input without changing byte order or crossing resize operations.
+     * A failed or unconfirmed write is never automatically replayed. */
+    private suspend fun drainHostActions(send: suspend (HostAction) -> Unit) {
+        var pending: HostAction? = null
+        while (true) {
+            val first = pending ?: hostActions.receiveCatching().getOrNull() ?: break
+            pending = null
+            val action = if (first is HostAction.Input) {
+                val bytes = java.io.ByteArrayOutputStream(RuntimeHostProtocol.MAX_PTY_INPUT)
+                bytes.write(first.bytes)
+                while (bytes.size() < RuntimeHostProtocol.MAX_PTY_INPUT) {
+                    val next = hostActions.tryReceive().getOrNull() ?: break
+                    if (next !is HostAction.Input || bytes.size() + next.bytes.size > RuntimeHostProtocol.MAX_PTY_INPUT) {
+                        pending = next
+                        break
+                    }
+                    bytes.write(next.bytes)
+                }
+                HostAction.Input(bytes.toByteArray())
+            } else first
+            if (!hostAttached) {
+                _hostStatus.value = "连接断开，未发送的终端输入已丢弃"
+                continue
+            }
+            try {
+                send(action)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Do not submit the trailing bytes of a command after an
+                // unconfirmed write; require a fresh user input instead.
+                pending = null
+                while (hostActions.tryReceive().isSuccess) { }
+                _hostStatus.value = "终端操作未确认，剩余输入已丢弃，请检查当前命令"
+            }
+        }
+    }
+
     /** The read cursor is acknowledged only after the main-thread emulator consumes the bytes.
      * Reads may reconnect; writes are never resent after an uncertain result. */
     private fun attachHosted(session: RuntimeHostSession) {
+        _hostStatus.value = "正在连接原生终端"
         sessionScope.launch {
-            for (action in hostActions) {
-                if (!hostAttached) {
-                    _hostStatus.value = "连接断开，未发送的终端输入已丢弃"
-                    continue
-                }
-                try {
-                    when (action) {
-                        is HostAction.Input -> RuntimeHostClient.writePty(context, session, action.bytes)
-                        is HostAction.Resize -> RuntimeHostClient.resizePty(context, session, action.rows, action.cols)
-                    }
-                } catch (failure: Exception) {
-                    if (failure is CancellationException) throw failure
-                    _hostStatus.value = "终端操作未确认，未自动重试"
+            drainHostActions { action ->
+                when (action) {
+                    is HostAction.Input -> RuntimeHostClient.writePty(context, session, action.bytes)
+                    is HostAction.Resize -> RuntimeHostClient.resizePty(context, session, action.rows, action.cols)
                 }
             }
         }
@@ -298,7 +368,8 @@ class LocalPtySession(
                     val gap = result.getBoolean("gap")
                     if (replayUntil == null) replayUntil = end
                     val wasAttached = hostAttached
-                    hostAttached = observed.phase.active
+                    executionId = observed.executionId ?: executionId
+                    hostAttached = observed.phase == RuntimeHostPhase.RUNNING
                     withContext(Dispatchers.Main.immediate) {
                         if (gap) {
                             terminalSession.emulator?.reset()
@@ -325,7 +396,8 @@ class LocalPtySession(
                         (observed.rows != ptyRows || observed.cols != ptyCols))
                         queueHost(HostAction.Resize(ptyRows, ptyCols))
                     if (!observed.phase.active && next == end) break
-                    if (next == end) delay(100)
+                    // Server-side PTY_READ long-polls up to 1.5s and wakes immediately on output.
+                    if (next == end && !observed.phase.active) delay(20)
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
                     hostAttached = false
@@ -353,6 +425,55 @@ class LocalPtySession(
                 }
             }
             hostActions.close()
+        }
+    }
+
+    /** Attach an already owned protocol terminal without a JNI process.
+     * The provider owns its lifecycle; closing the renderer detaches only. */
+    private fun attachExternal(transport: ExternalPtyTransport) {
+        sessionScope.launch {
+            drainHostActions { action ->
+                when (action) {
+                    is HostAction.Input -> transport.write(action.bytes)
+                    is HostAction.Resize -> transport.resize(action.rows, action.cols)
+                }
+            }
+        }
+        sessionScope.launch {
+            _hostStatus.value = "正在连接原生终端"
+            try {
+                transport.attach { event ->
+                    withContext(Dispatchers.Main.immediate) {
+                        when (event) {
+                            is ExternalPtyEvent.Output -> {
+                                terminalSession.emulator?.append(event.bytes, event.bytes.size)
+                                notifyTextChanged()
+                            }
+                            is ExternalPtyEvent.Ready -> {
+                                suppressHostReplies = false
+                                hostAttached = true
+                                _hostStatus.value = if (event.historyTruncated) "历史仅保留服务端可用部分" else null
+                                queueHost(HostAction.Resize(ptyRows, ptyCols))
+                            }
+                            is ExternalPtyEvent.Exited -> {
+                                hostAttached = false
+                                suppressHostReplies = true
+                                _exitCode.value = event.code
+                                _hostStatus.value = "原生终端已退出"
+                                notifySessionClosed()
+                            }
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                _hostStatus.value = "终端连接或状态未确认"
+            } finally {
+                hostAttached = false
+                suppressHostReplies = true
+                hostActions.close()
+                if (!_isExited.value) _hostStatus.value = "连接已断开 · 重新打开终端以连接"
+            }
         }
     }
 
@@ -1036,8 +1157,9 @@ class LocalPtySession(
             if (lease != null) {
                 val code = finishedSession.exitStatus
                 Thread({
-                    lease.complete(LinuxEnvironmentLease.confirmed(context, checkNotNull(executionId), code, false))
-                }, "linux-pty-lease").apply { isDaemon = true; start() }
+                    if (persistentTerminalId != null) lease.close()
+                    else lease.complete(LinuxEnvironmentLease.confirmed(context, checkNotNull(executionId), code, false))
+                }, "local-pty-lease").apply { isDaemon = true; start() }
             }
             _exitCode.value = finishedSession.exitStatus
             notifySessionClosed(if (finishedSession.exitStatus != 0)
@@ -1113,7 +1235,7 @@ class LocalPtySession(
 
     fun write(text: String) {
         if (_isExited.value) return
-        if (serviceOwned) {
+        if (externalEmulator) {
             writeBytes(text.toByteArray(Charsets.UTF_8))
             return
         }
@@ -1127,7 +1249,7 @@ class LocalPtySession(
 
     fun writeCodePoint(prependEscape: Boolean, codePoint: Int) {
         if (_isExited.value) return
-        if (!serviceOwned) Log.d(TAG, "[$id] writeCodePoint: prependEscape=$prependEscape, codePoint=$codePoint")
+        if (!externalEmulator) Log.d(TAG, "[$id] writeCodePoint: prependEscape=$prependEscape, codePoint=$codePoint")
         val str = if (prependEscape) {
             "\u001B" + String(Character.toChars(codePoint))
         } else {
@@ -1138,7 +1260,7 @@ class LocalPtySession(
 
     fun writeBytes(bytes: ByteArray, offset: Int = 0, count: Int = bytes.size) {
         if (_isExited.value || count <= 0) return
-        if (serviceOwned) {
+        if (externalEmulator) {
             // Preserve byte order, including split UTF-8 and control sequences. Reject
             // an oversized paste instead of partially and silently enqueueing it.
             if (count > RuntimeHostProtocol.MAX_PTY_INPUT) {
@@ -1172,8 +1294,8 @@ class LocalPtySession(
         LocalTerminalManager.lastKnownRows = rows
         LocalTerminalManager.lastKnownWidthPx = widthPx
         LocalTerminalManager.lastKnownHeightPx = heightPx
-        if (serviceOwned) {
-            terminalSession.emulator?.resize(cols, rows, widthPx / cols, heightPx / rows)
+        if (externalEmulator) {
+            terminalSession.emulator?.resize(cols, rows, (widthPx / cols).coerceAtLeast(1), (heightPx / rows).coerceAtLeast(1))
             queueHost(HostAction.Resize(rows, cols))
             return
         }
@@ -1204,11 +1326,19 @@ class LocalPtySession(
         }
     }
 
+    /** A PTY exit notification alone does not prove its supervised process tree was reaped. */
+    suspend fun dedicatedExitConfirmed(): Boolean = withContext(Dispatchers.IO) {
+        val record = executionId ?: return@withContext false
+        val code = _exitCode.value ?: return@withContext false
+        persistentTerminalId == null && !isSsh && _isExited.value &&
+            LinuxEnvironmentLease.confirmed(context, record, code, false)
+    }
+
     fun close() {
         Log.d(TAG, "[$id] Closing session...")
         sessionScope.cancel()
         hostActions.close()
-        if (serviceOwned) return // Detach only; explicit stop is a distinct service operation.
+        if (externalEmulator) return // Detach only; explicit stop is a distinct owner operation.
         nativeFeedback?.close()
         try {
             sshChannel?.disconnect()
@@ -1242,6 +1372,8 @@ class LocalPtySession(
     init {
         if (hostedSession != null) {
             attachHosted(hostedSession)
+        } else if (externalTransport != null) {
+            attachExternal(externalTransport)
         } else if (isSsh) {
             sessionScope.launch {
                 connectSsh()
@@ -1288,34 +1420,80 @@ object LocalTerminalManager {
 
     private val managerScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val hostedCreation = Mutex()
+    private val localCreation = Mutex()
+
+    /** Prepare blocking guest work on IO, then hand it to the Main renderer.
+     * Store the token before returning from IO so prompt coroutine cancellation
+     * cannot strand the lease between dispatcher hops. */
+    private suspend fun <T> withPreparedLinux(
+        app: Context, runtime: RuntimeEnvironment?, workingDir: String?, command: String?,
+        environment: Map<String, String> = emptyMap(), hostTarget: HostTerminalTarget? = null,
+        create: (PreparedLinuxPty?) -> T
+    ): T {
+        var prepared: PreparedLinuxPty? = null
+        try {
+            if (runtime is RuntimeEnvironment.IndependentLinux) withContext(Dispatchers.IO) {
+                check(RustProcessRuntime.packaged(app)) { "Independent Linux PTY requires Rust supervision" }
+                val cwd = if (hostTarget is HostTerminalTarget.Linux) {
+                    if (hostTarget.workspace == null) "/root" else "/workspace"
+                } else workingDir?.let { RuntimeEnvironments.projectPathForRuntime(app, runtime, it) } ?: runtime.homePath
+                val lease = LinuxEnvironmentLease.use(app, runtime.distro)
+                try {
+                    val launch = runtime.plan(RuntimeLaunchRequest(
+                        command?.let { listOf("/bin/sh", "-c", it) } ?: runtime.terminalArgv(), cwd, environment))
+                    val executor = checkNotNull(runtime.executorSelection().executor).id
+                    prepared = PreparedLinuxPty(runtime, cwd, launch, executor, lease)
+                } catch (failure: Throwable) {
+                    lease.close()
+                    throw failure
+                }
+            }
+            return withContext(Dispatchers.Main.immediate) { create(prepared) }
+        } finally {
+            prepared?.discard()
+        }
+    }
     private val _restoreStatus = MutableStateFlow<String?>(null)
     val restoreStatus: StateFlow<String?> = _restoreStatus.asStateFlow()
 
-    private fun hostedTab(app: Context, record: RuntimeHostSession, restored: Boolean): LocalPtySession {
+    private val hostedPtyKinds = setOf(RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY,
+        RuntimeHostKind.TERMUX_PTY)
+
+    private fun hostedTarget(runtime: RuntimeEnvironment): HostTerminalTarget? = when (runtime) {
+        is RuntimeEnvironment.Termux -> HostTerminalTarget.Termux
+        is RuntimeEnvironment.Native -> HostTerminalTarget.Android
+        is RuntimeEnvironment.IndependentLinux -> HostTerminalTarget.Linux(runtime.distro, policy = runtime.policy)
+        else -> null
+    }
+
+    private fun hostedTab(app: Context, record: RuntimeHostSession, restored: Boolean,
+        workingDir: String? = null, titleOverride: String? = null): LocalPtySession {
         val distro = LinuxTerminalRuntime.entries.firstOrNull { it.container == record.environment }
-        val native = record.kind == RuntimeHostKind.ANDROID_PTY
-        val target = if (native) HostTerminalTarget.Android else HostTerminalTarget.Linux(
-            checkNotNull(distro), policy = if (record.executor.equals("proot", true))
-                LinuxExecPolicy.KERNEL_EXEC else LinuxExecPolicy.DEFAULT)
-        val title = if (native) "Android · Shell" else "${checkNotNull(distro).title} · ${record.executor}"
-        return LocalPtySession("hosted-${record.requestId}", title, app, hostTarget = target,
-            hostedSession = record, restoredHosted = restored, initialRows = record.rows,
+        val (target, title) = when (record.kind) {
+            RuntimeHostKind.ANDROID_PTY -> HostTerminalTarget.Android to "Android · Shell"
+            RuntimeHostKind.TERMUX_PTY -> HostTerminalTarget.Termux to "Termux"
+            RuntimeHostKind.LINUX_PTY -> HostTerminalTarget.Linux(
+                checkNotNull(distro), policy = if (record.executor.equals("proot", true))
+                    LinuxExecPolicy.KERNEL_EXEC else LinuxExecPolicy.DEFAULT) to "${distro.title} · ${record.executor}"
+            else -> error("Runtime record is not a terminal")
+        }
+        return LocalPtySession("hosted-${record.requestId}", titleOverride ?: title, app, hostTarget = target,
+            initialWorkingDir = workingDir, hostedSession = record,
+            restoredHosted = restored, initialRows = record.rows,
             initialCols = record.cols, initialWidthPx = lastKnownWidthPx, initialHeightPx = lastKnownHeightPx)
     }
 
-    private suspend fun restoreHosted(app: Context): List<LocalPtySession>? {
+    /** Discover records only; attach renderers at publication on Main.
+     * Concurrent opening or cancellation must not leave unregistered tabs. */
+    private suspend fun restoreHosted(app: Context): List<RuntimeHostSession>? {
         if (!RustProcessRuntime.packaged(app)) return emptyList()
-        val records = withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.IO) {
             try {
                 val snapshot = RuntimeHostClient.connect(app)
                 snapshot.sessions.filter { it.generation == snapshot.generation && it.phase.active &&
-                    it.kind in setOf(RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY) }
+                    it.kind in hostedPtyKinds }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { null }
-        } ?: return null
-        return withContext(Dispatchers.Main.immediate) {
-            records.filter { record -> _sessions.value.none { it.id == "hosted-${record.requestId}" } }
-                .map { hostedTab(app, it, true) }
         }
     }
 
@@ -1356,9 +1534,15 @@ object LocalTerminalManager {
         nativeFeedback: AgyStatuslineLease? = null,
     ): LocalPtySession {
         val app = context.applicationContext
-        require(environment.isEmpty() || localRuntime is RuntimeEnvironment.Owned)
+        require(environment.isEmpty() || localRuntime is RuntimeEnvironment.Owned ||
+            (localRuntime is RuntimeEnvironment.Termux && RustProcessRuntime.packaged(app)))
         val ssh = if (localRuntime == null) SshPtyEnvironment.selected(app) else null
-        return withContext(Dispatchers.Main.immediate) {
+        val runtime = localRuntime ?: if (ssh == null) withContext(Dispatchers.IO) {
+            RuntimeEnvironments.current(app)
+        } else null
+        var created: LocalPtySession? = null
+        try {
+            return withPreparedLinux(app, runtime, workingDirectory, command, environment) { prepared ->
             LocalPtySession(
                 id = id,
                 initialTitle = title,
@@ -1372,19 +1556,38 @@ object LocalTerminalManager {
                 initialWorkingDir = workingDirectory,
                 initialCommand = command,
                 execShellAfterCommand = false,
-                superviseOwnedTerminal = true,
-                runtime = localRuntime,
+                runtime = runtime,
                 initialEnvironment = environment,
                 nativeFeedback = nativeFeedback,
+                preparedLinux = prepared,
                 initialCols = lastKnownCols,
                 initialRows = lastKnownRows,
                 initialWidthPx = lastKnownWidthPx,
                 initialHeightPx = lastKnownHeightPx
-            )
+            ).also { created = it }
+            }
+        } catch (failure: Throwable) {
+            // A cancelled caller may never receive a session constructed on Main.
+            withContext(NonCancellable + Dispatchers.Main.immediate) { created?.close() }
+            throw failure
         }
     }
 
     suspend fun getOrCreateOrRestoreSessions(context: Context): List<LocalPtySession> {
+        return try {
+            restoreOrCreateSessions(context)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.w(TAG, "Terminal restore or creation failed", failure)
+            if (_sessions.value.isEmpty()) {
+                _restoreStatus.value = failure.message?.takeIf { it.isNotBlank() } ?: "终端恢复失败"
+            }
+            _sessions.value
+        }
+    }
+
+    private suspend fun restoreOrCreateSessions(context: Context): List<LocalPtySession> {
         Log.d(TAG, "[Manager] getOrCreateOrRestoreSessions called, existing count=${_sessions.value.size}")
         if (_sessions.value.isNotEmpty()) {
             return _sessions.value
@@ -1392,7 +1595,8 @@ object LocalTerminalManager {
 
         _restoreStatus.value = null
         val hostedQuery = restoreHosted(context.applicationContext)
-        val hosted = hostedQuery.orEmpty()
+        val hostedRecords = hostedQuery.orEmpty()
+        fun hostedTabs() = hostedRecords.map { hostedTab(context.applicationContext, it, true) }
         val ssh = SshPtyEnvironment.selected(context)
         if (ssh == null) {
             val app = context.applicationContext
@@ -1401,7 +1605,8 @@ object LocalTerminalManager {
             if (runtime is RuntimeEnvironment.Termux && !runtime.isInstalled) {
                 return withContext(Dispatchers.Main.immediate) {
                     if (_sessions.value.isNotEmpty()) return@withContext _sessions.value
-                    if (hosted.isNotEmpty()) {
+                    if (hostedRecords.isNotEmpty()) {
+                        val hosted = hostedTabs()
                         _sessions.value = hosted
                         _activeSessionId.value = hosted.first().id
                     } else if (hostedQuery == null) {
@@ -1423,10 +1628,26 @@ object LocalTerminalManager {
                     null
                 }
             }
-            return withContext(Dispatchers.Main.immediate) {
-                if (_sessions.value.isNotEmpty()) return@withContext _sessions.value
+            return localCreation.withLock {
+                val target = hostedTarget(runtime)
+                if (target != null && RustProcessRuntime.packaged(app) && recovered.orEmpty().isEmpty()) {
+                    if (_sessions.value.isNotEmpty()) return@withLock _sessions.value
+                    if (hostedRecords.isNotEmpty()) {
+                        val hosted = withContext(Dispatchers.Main.immediate) { hostedTabs() }
+                        _sessions.value = hosted
+                        _activeSessionId.value = hosted.first().id
+                    } else if (hostedQuery == null) {
+                        _restoreStatus.value = "无法确认原终端会话，请重新连接"
+                    } else withContext(Dispatchers.Main.immediate) {
+                        openHostTerminalNow(app, target, persistent = true)
+                    }
+                    return@withLock _sessions.value
+                }
+                withPreparedLinux(app, runtime.takeIf { hostedRecords.isEmpty() && _sessions.value.isEmpty() },
+                    null, null) { prepared ->
+                if (_sessions.value.isNotEmpty()) return@withPreparedLinux _sessions.value
                 val ids: List<String?> = recovered.orEmpty().ifEmpty {
-                    if (hosted.isNotEmpty()) emptyList() else listOf(if (recovered != null && RustTerminalRuntime.persistentAvailable(runtime)) {
+                    if (hostedRecords.isNotEmpty()) emptyList() else listOf(if (recovered != null && RustTerminalRuntime.persistentAvailable(runtime)) {
                         RustTerminalRuntime.newId()
                     } else null)
                 }
@@ -1439,29 +1660,36 @@ object LocalTerminalManager {
                         runtimeTerminal = true,
                         persistentTerminalId = id,
                         restoringTerminal = id != null && recovered.orEmpty().contains(id),
+                        preparedLinux = prepared,
                         initialCols = lastKnownCols,
                         initialRows = lastKnownRows,
                         initialWidthPx = lastKnownWidthPx,
                         initialHeightPx = lastKnownHeightPx
                     )
                 }
-                val combined = hosted + sessions
+                val combined = hostedTabs() + sessions
                 _sessions.value = combined
                 _activeSessionId.value = combined.first().id
                 combined
+                }
             }
         }
 
         val (host, port, user, pass) = ssh
         _isSyncingTmux.value = true
         Log.d(TAG, "[Manager] Probing remote tmux windows...")
-        val discoveredWindows = withContext(Dispatchers.IO) {
-            probeRemoteTmuxWindows(host, port, user, pass)
+        val discoveredWindows = try {
+            withContext(Dispatchers.IO) {
+                probeRemoteTmuxWindows(host, port, user, pass)
+            }
+        } finally {
+            _isSyncingTmux.value = false
         }
-        _isSyncingTmux.value = false
         Log.d(TAG, "[Manager] Probing complete, discovered ${discoveredWindows.size} windows")
 
         return withContext(Dispatchers.Main) {
+            if (_sessions.value.isNotEmpty()) return@withContext _sessions.value
+            val hosted = hostedTabs()
             if (discoveredWindows.isNotEmpty()) {
                 val sortedWindows = discoveredWindows.sortedBy { it.index }
                 val restoredList = sortedWindows.map { win ->
@@ -1667,30 +1895,83 @@ object LocalTerminalManager {
         managerScope.launch { openHostTerminalNow(context.applicationContext, HostTerminalTarget.Android) }
     }
 
+    /** Explicit Termux entry, independent of the selected Agent environment. */
+    fun openTermuxTerminal(context: Context) {
+        managerScope.launch {
+            val app = context.applicationContext
+            try {
+                check(LocalEnvironmentManager.isTermuxInstalled(app)) { "Termux 未安装" }
+                openHostTerminalNow(app, HostTerminalTarget.Termux, persistent = true)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                android.widget.Toast.makeText(app, failure.message ?: "终端启动未确认",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** Default entry: choose a compatible executor within the requested distro.
+     * Pin the actual choice before launching; never switch to another environment. */
+    fun openDefaultLinuxTerminal(context: Context, distro: LinuxTerminalRuntime) =
+        openLinuxHostTerminal(context, distro, policy = null, persistent = true)
+
     /** Independent Linux terminal; no Termux executable or PRoot-Distro state. */
     fun openStandaloneLinuxTerminal(context: Context, distro: LinuxTerminalRuntime,
         policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) =
         openLinuxHostTerminal(context, distro, policy, persistent = false)
 
-    /** Opt-in while the environment owner lease is exclusive across processes. */
+    /** Explicit guest directory entry. The existing service-owned PTY interprets
+     * cwd in the selected guest; never resolve an absolute link as a host path. */
+    fun openLinuxSystemDirectory(context: Context, distro: LinuxTerminalRuntime,
+        policy: LinuxExecPolicy, path: String) {
+        require(path in LinuxSystemManagement.systemPaths(distro))
+        managerScope.launch {
+            val app = context.applicationContext
+            try {
+                check(LinuxEnvironmentManager.installed(app, distro)) { "Linux 环境未安装" }
+                check(LinuxEnvironmentManager.canExecute(app, policy)) { "当前 Linux 执行器不可用" }
+                check(RustProcessRuntime.packaged(app)) { "Rust 持久终端运行组件不可用" }
+                openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = policy), workingDir = path, persistent = true)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                if (_sessions.value.isEmpty()) _restoreStatus.value = failure.message ?: "终端启动未确认"
+                android.widget.Toast.makeText(app, failure.message ?: "终端启动未确认",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** Explicit persistent session; shares the same environment use lease as Agent stdio. */
     fun openPersistentLinuxTerminal(context: Context, distro: LinuxTerminalRuntime,
         policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) {
-        if (!RustProcessRuntime.packaged(context.applicationContext)) return
         openLinuxHostTerminal(context, distro, policy, persistent = true)
     }
 
     private fun openLinuxHostTerminal(context: Context, distro: LinuxTerminalRuntime,
-        policy: LinuxExecPolicy, persistent: Boolean) {
+        policy: LinuxExecPolicy?, persistent: Boolean) {
         managerScope.launch {
             val app = context.applicationContext
-            if (!LinuxEnvironmentManager.installed(app, distro) || !LinuxEnvironmentManager.canExecute(app, policy)) return@launch
-            openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = policy), persistent = persistent)
+            try {
+                check(LinuxEnvironmentManager.installed(app, distro)) { "Linux 环境未安装" }
+                val selectedPolicy = policy ?: withContext(Dispatchers.IO) {
+                    val selection = LinuxEnvironmentManager.selectExecutor(app, distro, LinuxExecutorPreference.AUTO)
+                    LinuxExecutorSelector.policy(checkNotNull(selection.executor) { selection.reason })
+                }
+                check(LinuxEnvironmentManager.canExecute(app, selectedPolicy)) { "当前 Linux 执行器不可用" }
+                check(!persistent || RustProcessRuntime.packaged(app)) { "Rust 持久终端运行组件不可用" }
+                openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = selectedPolicy), persistent = persistent)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                if (_sessions.value.isEmpty()) _restoreStatus.value = failure.message ?: "终端启动未确认"
+                android.widget.Toast.makeText(app, failure.message ?: "终端启动未确认",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
         }
     }
 
     /** Main-thread session creation, with one immutable host target per tab. */
     private suspend fun openHostTerminalNow(app: Context, target: HostTerminalTarget, workingDir: String? = null,
-        persistent: Boolean = target == HostTerminalTarget.Android) {
+        persistent: Boolean = target == HostTerminalTarget.Android, title: String? = null) {
         if (persistent && RustProcessRuntime.packaged(app) && (target !is HostTerminalTarget.Linux || target.workspace == null)) {
             hostedCreation.withLock {
                 try {
@@ -1698,7 +1979,7 @@ object LocalTerminalManager {
                     val policy = (target as? HostTerminalTarget.Linux)?.policy ?: LinuxExecPolicy.DEFAULT
                     val record = withContext(Dispatchers.IO) {
                         val requestId = RuntimeHostClient.startPty(app, distro, policy, workingDir,
-                            lastKnownRows, lastKnownCols)
+                            lastKnownRows, lastKnownCols, termux = target == HostTerminalTarget.Termux)
                         withTimeoutOrNull(10_000) {
                             var found: RuntimeHostSession? = null
                             while (found == null) {
@@ -1708,10 +1989,11 @@ object LocalTerminalManager {
                             found
                         } ?: throw java.io.IOException("终端启动结果未确认；请重新打开终端查询，不会自动重试")
                     }
-                    require(record.kind in setOf(RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY)) {
+                    require(record.kind in hostedPtyKinds) {
                         record.detail ?: "终端启动被拒绝"
                     }
-                    val session = hostedTab(app, record, false)
+                    val session = hostedTab(app, record, false, workingDir, title)
+                    _restoreStatus.value = null
                     _sessions.value = _sessions.value + session
                     _activeSessionId.value = session.id
                 } catch (cancelled: CancellationException) { throw cancelled }
@@ -1725,6 +2007,7 @@ object LocalTerminalManager {
         }
         val (id, title) = when (target) {
             HostTerminalTarget.Android -> "android-shell" to "Android · Shell"
+            HostTerminalTarget.Termux -> "termux-shell" to "Termux"
             is HostTerminalTarget.Linux -> {
                 val proot = target.policy == LinuxExecPolicy.KERNEL_EXEC
                 val suffix = if (proot) "-proot" else ""
@@ -1732,23 +2015,19 @@ object LocalTerminalManager {
                     "${target.distro.title} · ${if (proot) "PRoot" else "Crest"}"
             }
         }
-        val existing = _sessions.value.firstOrNull { it.id == id }
-        if (existing != null && !existing.isExited.value) {
-            _activeSessionId.value = id
-            return
-        }
-        val runtime = if (target is HostTerminalTarget.Linux) withContext(Dispatchers.IO) {
-            val linux = RuntimeEnvironment.IndependentLinux(app, target.distro, target.policy, target.workspace)
-            val cwd = if (target.workspace == null) "/root" else "/workspace"
-            LinuxEnvironmentLease.use(app, target.distro).use {
-                linux.plan(RuntimeLaunchRequest(linux.terminalArgv(), cwd))
-            }
-            linux
-        } else null
+        localCreation.withLock {
         if (_sessions.value.any { it.id == id && !it.isExited.value }) {
             _activeSessionId.value = id
-            return
+            return@withLock
         }
+        val runtime = if (target is HostTerminalTarget.Linux)
+            RuntimeEnvironment.IndependentLinux(app, target.distro, target.policy, target.workspace) else null
+        withPreparedLinux(app, runtime, workingDir, null, hostTarget = target) { prepared ->
+        if (_sessions.value.any { it.id == id && !it.isExited.value }) {
+            _activeSessionId.value = id
+            return@withPreparedLinux
+        }
+        val existing = _sessions.value.firstOrNull { it.id == id }
         val session = LocalPtySession(
             id = id,
             initialTitle = title,
@@ -1756,6 +2035,7 @@ object LocalTerminalManager {
             runtime = runtime,
             hostTarget = target,
             initialWorkingDir = workingDir,
+            preparedLinux = prepared,
             initialCols = lastKnownCols,
             initialRows = lastKnownRows,
             initialWidthPx = lastKnownWidthPx,
@@ -1764,6 +2044,8 @@ object LocalTerminalManager {
         existing?.close()
         _sessions.value = _sessions.value.filterNot { it.id == id } + session
         _activeSessionId.value = id
+        }
+        }
     }
 
     /** Open an explicit local Linux tab without switching the global Agent environment. */
@@ -1792,7 +2074,6 @@ object LocalTerminalManager {
                 runtime = RuntimeEnvironments.appRuntime(app),
                 initialCommand = distro.launchCommand(executor, crest.absolutePath),
                 execShellAfterCommand = false,
-                superviseOwnedTerminal = executor == LinuxExecutor.CREST,
                 forceShell = "bash",
                 initialCols = lastKnownCols,
                 initialRows = lastKnownRows,
@@ -1825,11 +2106,24 @@ object LocalTerminalManager {
                     openHostTerminalNow(context.applicationContext, HostTerminalTarget.Android, workingDir)
                     return@launch
                 }
+                val target = hostedTarget(runtime)
+                if (target != null && forceShell == null && initialCommand == null &&
+                    RustProcessRuntime.packaged(context)) {
+                    openHostTerminalNow(context.applicationContext, target, workingDir, persistent = true,
+                        title = resolvedTitle)
+                    return@launch
+                }
                 val persistentId = if (forceShell == null && initialCommand == null &&
                     RustTerminalRuntime.persistentAvailable(runtime)
                 ) RustTerminalRuntime.newId() else null
-                val newSession = LocalPtySession(
-                    id = persistentId?.let { "session-$it" } ?: "session-$nextWinIndex-${System.currentTimeMillis() % 10000}",
+                try {
+                    localCreation.withLock {
+                    if (persistentId != null && runtime is RuntimeEnvironment.Termux) {
+                        withContext(Dispatchers.IO) { RustTerminalRuntime.ensurePersistentServer(runtime) }
+                    }
+                    withPreparedLinux(context.applicationContext, runtime, workingDir, initialCommand) { prepared ->
+                    val newSession = LocalPtySession(
+                    id = persistentId?.let { "session-$it" } ?: "session-$nextWinIndex-${java.util.UUID.randomUUID()}",
                     runtime = runtime,
                     runtimeTerminal = true,
                     persistentTerminalId = persistentId,
@@ -1839,6 +2133,7 @@ object LocalTerminalManager {
                     initialWorkingDir = workingDir,
                     forceShell = forceShell,
                     initialCommand = initialCommand,
+                    preparedLinux = prepared,
                     initialCols = lastKnownCols,
                     initialRows = lastKnownRows,
                     initialWidthPx = lastKnownWidthPx,
@@ -1846,6 +2141,14 @@ object LocalTerminalManager {
                 )
                 _sessions.value = _sessions.value + newSession
                 _activeSessionId.value = newSession.id
+                    }
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) {
+                    if (_sessions.value.isEmpty()) _restoreStatus.value = failure.message ?: "终端启动未确认"
+                    android.widget.Toast.makeText(context.applicationContext,
+                        failure.message ?: "终端启动未确认", android.widget.Toast.LENGTH_LONG).show()
+                }
                 return@launch
             }
 

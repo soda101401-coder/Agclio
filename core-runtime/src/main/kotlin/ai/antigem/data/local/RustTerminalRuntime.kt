@@ -19,27 +19,52 @@ internal object RustTerminalRuntime {
     private fun records(context: Context) = File(context.filesDir, "runtime-pty")
     private fun stdioRecords(context: Context) = File(context.filesDir, "runtime-stdio")
 
-    fun createStdioRecord(context: Context, id: String): File {
+    /** Persist only an app-private lock path, not a guest path or user data. */
+    private fun bindEnvironment(context: Context, record: File, environmentLock: File?) {
+        if (environmentLock == null) return
+        val app = checkNotNull(context.filesDir.canonicalFile.parentFile)
+        val leaseRoot = File(app, "no_backup/linux-environment-leases-v1")
+        require(leaseRoot == File(context.noBackupFilesDir.canonicalFile, "linux-environment-leases-v1"))
+        require(environmentLock.name == "use.lock" && environmentLock.canonicalFile == environmentLock &&
+            environmentLock.parentFile?.parentFile == leaseRoot &&
+            Files.isRegularFile(environmentLock.toPath(), NOFOLLOW_LINKS))
+        val marker = File(record, "environment-use")
+        java.nio.channels.FileChannel.open(marker.toPath(), setOf(
+            java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE, NOFOLLOW_LINKS
+        )).use { channel ->
+            val bytes = java.nio.ByteBuffer.wrap(environmentLock.absolutePath.toByteArray(Charsets.UTF_8))
+            while (bytes.hasRemaining()) channel.write(bytes)
+            channel.force(true)
+        }
+    }
+
+    fun createStdioRecord(context: Context, id: String, environmentLock: File? = null): File {
         require(idPattern.matches(id))
         val root = stdioRecords(context)
         if (!root.mkdirs() && !Files.isDirectory(root.toPath(), NOFOLLOW_LINKS))
             throw IOException("Could not create stdio record directory")
         require(root.canonicalFile == File(context.filesDir.canonicalFile, root.name))
-        return File(root, id).also { Os.mkdir(it.absolutePath, 448) }
+        return File(root, id).also { Os.mkdir(it.absolutePath, 448); bindEnvironment(context, it, environmentLock) }
     }
 
-    fun createPtyRecord(context: Context, id: String): File {
+    fun createPtyRecord(context: Context, id: String, environmentLock: File? = null): File {
         require(idPattern.matches(id))
         val root = records(context)
         if (!root.mkdirs() && !Files.isDirectory(root.toPath(), NOFOLLOW_LINKS))
             throw IOException("Could not create PTY record directory")
         require(root.canonicalFile == File(context.filesDir.canonicalFile, root.name))
-        return File(root, id).also { Os.mkdir(it.absolutePath, 448) }
+        return File(root, id).also { Os.mkdir(it.absolutePath, 448); bindEnvironment(context, it, environmentLock) }
     }
 
-    // A missing or unreadable snapshot is unknown, never proof of termination.
+    // A terminal label (especially LOST) is not a cleanup receipt. Retain
+    // evidence until the outer supervisor attests cleanup and its lease is inactive.
     internal fun canPrune(snapshot: PersistedRuntimeExecution?, id: String): Boolean =
-        snapshot != null && snapshot.id == id && snapshot.phase.terminal
+        snapshot != null && snapshot.id == id &&
+            snapshot.cleanupConfirmed && snapshot.leaseInactive && snapshot.revision >= 3 &&
+            snapshot.transport?.let { it in setOf("stdio-v1", "pty-v1", "terminal-v1") } == true &&
+            snapshot.exitCode?.let { it in 0..255 && it != 125 &&
+                (snapshot.phase == RuntimeExecutionPhase.EXITED ||
+                    snapshot.phase == RuntimeExecutionPhase.CANCELLED && it == 143) } == true
 
     internal fun validRecord(directory: File): Boolean =
         idPattern.matches(directory.name) &&
@@ -55,13 +80,89 @@ internal object RustTerminalRuntime {
     private fun tmux(runtime: RuntimeEnvironment.Termux): File? =
         File(LocalEnvironmentManager.getBinDir(runtime.context), "tmux").takeIf(File::canExecute)
 
+    private fun tmuxSocket(runtime: RuntimeEnvironment.Termux): File =
+        File(runtime.temporaryPath, "agclio-pty.sock")
+
     private fun tmuxArgs(runtime: RuntimeEnvironment.Termux): List<String>? = tmux(runtime)?.let {
-        listOf(it.absolutePath, "-f", "/dev/null", "-S", File(runtime.temporaryPath, "agclio-pty.sock").absolutePath)
+        // A client may reconnect to an old server, but may never spawn a new
+        // detached server outside Runtime Core's process-tree ownership.
+        listOf(it.absolutePath, "-N", "-f", "/dev/null", "-S", tmuxSocket(runtime).absolutePath)
+    }
+
+    internal fun foregroundServerPlan(runtime: RuntimeEnvironment.Termux): LocalPtyLaunch {
+        val binary = tmux(runtime) ?: throw IOException("Persistent terminal requires tmux")
+        val socket = tmuxSocket(runtime)
+        check(Files.notExists(socket.toPath(), NOFOLLOW_LINKS)) {
+            "Existing tmux socket must be reconnected or explicitly recovered"
+        }
+        val shell = File(LocalEnvironmentManager.getBinDir(runtime.context), "bash").takeIf(File::canExecute)
+            ?.absolutePath ?: "/system/bin/sh"
+        val defaults = runtime.processEnvironmentDefaults()
+        val env = TermuxProcessEnvironment.variables(runtime.context) +
+            TermuxProcessEnvironment.networkEnvironment(runtime.context, defaults) + defaults +
+            mapOf("SHELL" to shell)
+        return LocalPtyLaunch(binary.absolutePath, runtime.homePath,
+            arrayOf(binary.absolutePath, "-D", "-f", "/dev/null", "-S", socket.absolutePath),
+            env.map { "${it.key}=${it.value}" }.toTypedArray())
+    }
+
+    /** Called by the visible terminal creation path while its creation mutex is held.
+     * Reconnect old sessions without starting a replacement daemon. */
+    suspend fun ensurePersistentServer(runtime: RuntimeEnvironment.Termux) {
+        val args = tmuxArgs(runtime) ?: throw IOException("Persistent terminal requires tmux")
+        val socket = tmuxSocket(runtime)
+        suspend fun responds(): Boolean {
+            val handle = runtime.startStdioProcess(args + listOf("show-options", "-s", "-v", "exit-empty"),
+                runtime.homePath, redirectErrorStream = true)
+            val result = collectRuntimeCommand(handle, System.nanoTime(), timeoutSeconds = 2, trimOutput = true) {}
+            return result.exitCode == 0 && result.output.trim() in setOf("on", "off")
+        }
+        if (!Files.notExists(socket.toPath(), NOFOLLOW_LINKS)) {
+            if (responds()) return
+            // Recover only a genuinely stale socket with exclusive admission.
+            // Preserve active or unknown legacy sessions and all user files.
+            LinuxEnvironmentLease.recoverTermuxTickets(runtime.context)
+            LinuxEnvironmentLease.maintenanceDirectory(
+                LinuxEnvironmentLease.prepareTermuxPersistenceLease(runtime.context)).use {
+                recoverStaleTmuxSocket(runtime.context)
+            }
+        }
+        val request = RuntimeHostClient.startTermuxTmux(runtime.context)
+        val ready = kotlinx.coroutines.withTimeoutOrNull(10_000) {
+            while (true) {
+                val state = RuntimeHostClient.inspect(runtime.context, request)
+                if (state != null && !state.phase.active) error(state.detail ?: "tmux server failed to start")
+                if (state?.phase == RuntimeHostPhase.RUNNING && Files.exists(socket.toPath(), NOFOLLOW_LINKS)
+                    && responds()) return@withTimeoutOrNull true
+                kotlinx.coroutines.delay(100)
+            }
+            @Suppress("UNREACHABLE_CODE")
+            false
+        }
+        check(ready == true) { "tmux startup is unconfirmed; inspect the runtime task before retrying" }
+    }
+
+    private fun recoverStaleTmuxSocket(context: Context) {
+        val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute)
+            ?: throw IOException("Rust terminal kernel is unavailable")
+        val process = ProcessBuilder(binary.absolutePath, "tmux-recover-socket-v1",
+            context.filesDir.canonicalPath).redirectErrorStream(true).apply { environment().clear() }.start()
+        try {
+            if (!process.waitFor(3, TimeUnit.SECONDS))
+                throw IOException("Persistent terminal socket recovery timed out")
+            if (process.exitValue() != 0)
+                throw IOException("Existing persistent terminal server could not be safely recovered: " +
+                    process.inputStream.readNBytes(512).decodeToString().trim())
+        } finally {
+            if (process.isAlive) process.destroy()
+            process.inputStream.close()
+            process.errorStream.close()
+            process.outputStream.close()
+        }
     }
 
     fun persistentAvailable(runtime: RuntimeEnvironment): Boolean =
-        runtime is RuntimeEnvironment.Termux && runtime.isInstalled && TermuxStdioBackends.rustSelected(runtime.context) &&
-            TermuxStdioBackends.rustPackaged(runtime.context) && tmux(runtime) != null
+        runtime is RuntimeEnvironment.Termux && runtime.isInstalled && RustProcessRuntime.packaged(runtime.context) && tmux(runtime) != null
 
     suspend fun discover(runtime: RuntimeEnvironment): List<String> {
         if (runtime !is RuntimeEnvironment.Termux || !persistentAvailable(runtime)) return emptyList()
@@ -89,8 +190,12 @@ internal object RustTerminalRuntime {
         base: LocalPtyLaunch,
         executionId: String,
         persistentId: String?,
-        restoring: Boolean
+        restoring: Boolean,
+        environmentLock: File? = null
     ): LocalPtyLaunch {
+        require(persistentId == null || environmentLock == null) {
+            "A detached tmux session needs its own lifetime ownership"
+        }
         val context = runtime.context
         val argv = if (persistentId == null) {
             listOf(base.executable) + base.args
@@ -101,7 +206,9 @@ internal object RustTerminalRuntime {
             val programArgs = if (restoring) {
                 listOf("attach-session", "-t", "=$target")
             } else {
-                listOf("new-session", "-s", target, "-c", base.cwd)
+                listOf("new-session", "-d", "-s", target, "-c", base.cwd,
+                    ";", "set-option", "-s", "exit-empty", "on",
+                    ";", "attach-session", "-t", "=$target")
             }
             listOf(tmux.first(), "tmux") + tmux.drop(1) + programArgs
         }
@@ -110,22 +217,19 @@ internal object RustTerminalRuntime {
                 ?.absolutePath ?: "/system/bin/sh"
             (base.environment.filterNot { it.startsWith("SHELL=") } + "SHELL=$shell").toTypedArray()
         } else base.environment
-        return wrap(context, base, executionId, argv, environment, persistentId == null)
+        return wrap(context, base, executionId, argv, environment, persistentId == null, environmentLock)
     }
 
-    fun launchOwned(context: Context, base: LocalPtyLaunch, executionId: String): LocalPtyLaunch =
-        wrap(context, base, executionId, listOf(base.executable) + base.args, base.environment, true)
+    fun launchOwned(context: Context, base: LocalPtyLaunch, executionId: String,
+        environmentLock: File? = null): LocalPtyLaunch =
+        wrap(context, base, executionId, listOf(base.executable) + base.args, base.environment, true, environmentLock)
 
     private fun wrap(context: Context, base: LocalPtyLaunch, executionId: String, argv: List<String>,
-        environment: Array<String>, owned: Boolean): LocalPtyLaunch {
+        environment: Array<String>, owned: Boolean, environmentLock: File? = null): LocalPtyLaunch {
         require(idPattern.matches(executionId))
         val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute)
             ?: throw IOException("Rust terminal kernel is unavailable")
-        val root = records(context)
-        if (!root.mkdirs() && !Files.isDirectory(root.toPath(), NOFOLLOW_LINKS))
-            throw IOException("Could not create private runtime directory")
-        val directory = File(root, executionId)
-        Os.mkdir(directory.absolutePath, 448)
+        val directory = createPtyRecord(context, executionId, environmentLock)
         return LocalPtyLaunch(
             binary.absolutePath, base.cwd,
             (listOf(binary.absolutePath, "terminal-v1", android.os.Process.myPid().toString(),
@@ -146,6 +250,7 @@ internal object RustTerminalRuntime {
                     File(directory, "status.json").delete()
                     File(directory, "status.tmp").delete()
                     File(directory, "lease").delete()
+                    File(directory, "environment-use").delete()
                     directory.delete()
                 }
             }
@@ -159,6 +264,36 @@ internal object RustTerminalRuntime {
     /** Fresh process status, including a lost lease after an app or supervisor restart. */
     fun inspect(context: Context, id: String): PersistedRuntimeExecution? = inspectIn(context, records(context), id)
     fun inspectStdio(context: Context, id: String): PersistedRuntimeExecution? = inspectIn(context, stdioRecords(context), id)
+
+    /** Only the exclusive environment recovery owner may call this.
+     * Native sealing shares the same registration lock as the supervisor. */
+    internal fun sealUnstarted(context: Context, id: String, stdio: Boolean): Boolean {
+        require(idPattern.matches(id))
+        val root = if (stdio) stdioRecords(context) else records(context)
+        val directory = File(root, id)
+        val expectedRoot = File(context.filesDir.canonicalFile, root.name)
+        val canonicalRoot = runCatching { root.canonicalFile }.getOrNull() ?: return false
+        if (!Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) || canonicalRoot != expectedRoot ||
+            !Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS)) return false
+        // Canonicalize the record itself instead of rejecting an otherwise
+        // valid app-private path alias (for example /data/data vs /data/user/0).
+        val canonicalDirectory = runCatching { directory.canonicalFile }.getOrNull() ?: return false
+        if (canonicalDirectory.parentFile != canonicalRoot) return false
+        val binary = RustProcessRuntime.executable(context)?.takeIf(File::canExecute) ?: return false
+        val process = ProcessBuilder(binary.absolutePath, "session-seal-unstarted-v1",
+            canonicalDirectory.absolutePath, if (stdio) "stdio-v1" else "pty-v1")
+            .redirectErrorStream(true).apply { environment().clear() }.start()
+        try {
+            if (!process.waitFor(2, TimeUnit.SECONDS) || process.exitValue() != 0) return false
+            val receipt = inspectIn(context, root, id)
+            return receipt?.confirmsCleanup(id, 143, stdio) == true
+        } finally {
+            if (process.isAlive) process.destroy()
+            process.inputStream.close()
+            process.errorStream.close()
+            process.outputStream.close()
+        }
+    }
 
     private fun inspectIn(context: Context, root: File, id: String): PersistedRuntimeExecution? {
         require(idPattern.matches(id))

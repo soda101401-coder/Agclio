@@ -2,9 +2,12 @@ package ai.antigem.data.checkpoint
 
 import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,6 +16,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -88,7 +93,8 @@ data class CheckpointSummary(
     @SerialName("took_ms") val tookMs: Long = 0,
     @SerialName("restored_from") val restoredFrom: String? = null,
     val repos: Int = 1,
-    val skipped: Int = 0
+    val skipped: Int = 0,
+    @Transient val storageScope: String? = null
 ) {
     val isPreRestore: Boolean get() = kind == "pre-restore"
 }
@@ -168,6 +174,10 @@ object ProjectCheckpoints {
     /** Checkpoints of messages, by the agent's id of the message (see AgentChatBackend.checkpointKey). */
     val byKey: StateFlow<Map<String, CheckpointSummary>> = _byKey.asStateFlow()
 
+    data class TurnFailure(val chatId: String, val storage: String, val message: String)
+    private val _turnFailures = MutableSharedFlow<TurnFailure>(extraBufferCapacity = 16)
+    val turnFailures = _turnFailures.asSharedFlow()
+
     private val _changes = MutableStateFlow(0)
     /** Bumps when checkpoints were made, restored or deleted (lists reload). */
     val changes: StateFlow<Int> = _changes.asStateFlow()
@@ -189,25 +199,54 @@ object ProjectCheckpoints {
 
     private suspend fun call(request: Request, http: OkHttpClient = client): Result<JsonObject> = withContext(Dispatchers.IO) {
         runCatching {
+            val storage = request.tag(RustPublicServices.CheckpointRequest::class.java)?.scope
+            if (storage == null || !RustPublicServices.isPersistenceScopeCurrent(storage)) error("Checkpoint storage changed; reopen the page")
             http.newCall(request).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
+                if (storage == null || !RustPublicServices.isPersistenceScopeCurrent(storage)) error("Checkpoint storage changed; reopen the page")
                 if (!text.trimStart().startsWith("{")) {
                     if (resp.code == 404) error("The bridge is too old for project checkpoints: update it (Settings → About).")
                     error("HTTP ${resp.code}")
                 }
                 val obj = json.parseToJsonElement(text).jsonObject
-                if (obj["success"]?.jsonPrimitive?.booleanOrNull == false) {
+                if (!resp.isSuccessful || obj["success"]?.jsonPrimitive?.booleanOrNull != true) {
                     error(obj["error"]?.jsonPrimitive?.contentOrNull ?: "The bridge refused")
                 }
                 obj
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
-    private suspend fun get(path: String, http: OkHttpClient = client) = call(Request.Builder().url(baseUrl + path).get().build(), http)
+    @Volatile private var cachedScope: String? = null
 
-    private suspend fun post(path: String, body: Map<String, Any?>, http: OkHttpClient = client) =
-        call(Request.Builder().url(baseUrl + path).post(encode(body).toRequestBody(jsonType)).build(), http)
+    @Synchronized
+    private fun scope(): String {
+        val current = RustPublicServices.memoryScope()
+        if (cachedScope != current) {
+            cachedScope = current
+            _settings.value = null
+            _byKey.update { cached -> cached.filterValues { it.storageScope?.startsWith("session:") == true } }
+            settingsFailedAt = 0L
+            warmed.clear()
+            _changes.update { it + 1 }
+        }
+        return current
+    }
+
+    /** Capture before loading an editor or opening a destructive confirmation. */
+    fun storageScope(runtimeId: String? = null): String = if (runtimeId == null) scope() else RustPublicServices.memoryScope(runtimeId)
+
+    private fun valid(storage: String): Boolean = RustPublicServices.isPersistenceScopeCurrent(storage)
+
+    fun cacheKey(storage: String, key: String): String = "$storage\n$key"
+
+    private fun request(path: String, storage: String = scope()) = Request.Builder().url(baseUrl + path)
+        .tag(RustPublicServices.CheckpointRequest::class.java, RustPublicServices.CheckpointRequest(storage))
+
+    private suspend fun get(path: String, http: OkHttpClient = client, storage: String = scope()) = call(request(path, storage).get().build(), http)
+
+    private suspend fun post(path: String, body: Map<String, Any?>, http: OkHttpClient = client, storage: String = scope()) =
+        call(request(path, storage).post(encode(body).toRequestBody(jsonType)).build(), http)
 
     private fun encode(body: Map<String, Any?>): String = org.json.JSONObject().apply {
         body.forEach { (k, v) ->
@@ -228,43 +267,49 @@ object ProjectCheckpoints {
 
     @Volatile private var settingsFailedAt = 0L
 
-    suspend fun refreshSettings(): Result<CheckpointSettings> =
-        get("/settings").mapCatching { it.field<CheckpointSettings>("settings") ?: CheckpointSettings() }
-            .onSuccess { _settings.value = it; settingsFailedAt = 0L }
-            .onFailure { settingsFailedAt = System.currentTimeMillis() }
+    suspend fun refreshSettings(storage: String = scope()): Result<CheckpointSettings> =
+        get("/settings", storage = storage).mapCatching { it.field<CheckpointSettings>("settings") ?: error("Missing checkpoint settings") }
+            .onSuccess { if (storage == scope()) { _settings.value = it; settingsFailedAt = 0L } }
+            .onFailure { if (storage == scope()) settingsFailedAt = System.currentTimeMillis() }
 
     /** The settings, read once (a failed read is not retried for a minute, so sends never wait on a missing bridge). */
-    private suspend fun knownSettings(): CheckpointSettings? =
-        _settings.value ?: if (System.currentTimeMillis() - settingsFailedAt < 60_000) null else refreshSettings().getOrNull()
+    private suspend fun knownSettings(storage: String = scope()): CheckpointSettings? {
+        if (!valid(storage)) return null
+        if (storage != scope()) return refreshSettings(storage).getOrNull()
+        return _settings.value ?: if (System.currentTimeMillis() - settingsFailedAt < 60_000) null else refreshSettings(storage).getOrNull()
+    }
 
     /** Whether a message in this project may get a checkpoint (false: skip the call entirely). */
-    fun mayCheckpoint(workspaceUri: String?): Boolean = pathOf(workspaceUri) != null && _settings.value?.isOn != false
+    fun mayCheckpoint(workspaceUri: String?, storage: String = scope()): Boolean {
+        return pathOf(workspaceUri) != null && valid(storage) && (storage != scope() || _settings.value?.isOn != false)
+    }
 
     suspend fun updateSettings(
-        mode: String? = null, retentionDays: Int? = null, maxPerChat: Int? = null, maxProjectMb: Int? = null, maxFileMb: Int? = null
+        mode: String? = null, retentionDays: Int? = null, maxPerChat: Int? = null, maxProjectMb: Int? = null, maxFileMb: Int? = null,
+        storage: String = scope()
     ): Result<CheckpointSettings> =
         post("/settings", mapOf("mode" to mode, "retention_days" to retentionDays, "max_per_chat" to maxPerChat,
-            "max_project_mb" to maxProjectMb, "max_file_mb" to maxFileMb))
-            .mapCatching { it.field<CheckpointSettings>("settings") ?: CheckpointSettings() }
-            .onSuccess { _settings.value = it; _changes.update { n -> n + 1 } }
+            "max_project_mb" to maxProjectMb, "max_file_mb" to maxFileMb), storage = storage)
+            .mapCatching { it.field<CheckpointSettings>("settings") ?: error("Missing checkpoint settings") }
+            .onSuccess { if (storage == scope()) { _settings.value = it; _changes.update { n -> n + 1 } } }
 
-    suspend fun projectState(path: String): Result<CheckpointProjectState> =
-        get("/project?path=${enc(path)}").mapCatching { it.field<CheckpointProjectState>("project") ?: CheckpointProjectState(path = path) }
+    suspend fun projectState(path: String, storage: String = scope()): Result<CheckpointProjectState> =
+        get("/project?path=${enc(path)}", storage = storage).mapCatching { it.field<CheckpointProjectState>("project") ?: error("Missing checkpoint project state") }
 
     /** "on", "off", or "" (ask again). */
-    suspend fun setDecision(path: String, decision: String): Result<CheckpointProjectState> =
-        post("/project", mapOf("path" to path, "decision" to decision))
-            .mapCatching { it.field<CheckpointProjectState>("project") ?: CheckpointProjectState(path = path) }
-            .onSuccess { _changes.update { n -> n + 1 }; refreshSettings() }
+    suspend fun setDecision(path: String, decision: String, storage: String = scope()): Result<CheckpointProjectState> =
+        post("/project", mapOf("path" to path, "decision" to decision), storage = storage)
+            .mapCatching { it.field<CheckpointProjectState>("project") ?: error("Missing checkpoint project state") }
+            .onSuccess { if (storage == scope()) { _changes.update { n -> n + 1 }; refreshSettings(storage) } }
 
-    suspend fun projects(): Result<List<CheckpointProjectInfo>> =
-        get("/projects").mapCatching { o ->
-            o.field<CheckpointSettings>("settings")?.let { _settings.value = it }
-            o.field<List<CheckpointProjectInfo>>("projects").orEmpty()
+    suspend fun projects(storage: String = scope()): Result<List<CheckpointProjectInfo>> =
+        get("/projects", storage = storage).mapCatching { o ->
+            o.field<CheckpointSettings>("settings")?.let { if (storage == scope()) _settings.value = it }
+            o.field<List<CheckpointProjectInfo>>("projects") ?: error("Missing checkpoint projects")
         }
 
-    suspend fun history(path: String, limit: Int = 0): Result<List<CheckpointSummary>> =
-        get("/history?project=${enc(path)}&limit=$limit").mapCatching { it.field<List<CheckpointSummary>>("checkpoints").orEmpty() }
+    suspend fun history(path: String, limit: Int = 0, storage: String = scope()): Result<List<CheckpointSummary>> =
+        get("/history?project=${enc(path)}&limit=$limit", storage = storage).mapCatching { (it.field<List<CheckpointSummary>>("checkpoints") ?: error("Missing checkpoint history")).map { cp -> cp.copy(storageScope = storage) } }
 
     // ------------------------------------------------------------------ turns
 
@@ -273,20 +318,26 @@ object ProjectCheckpoints {
      * answers at once). Never throws and never blocks longer than the deadline; null when no checkpoint was made.
      */
     suspend fun beforeTurn(
-        agent: AgentKind, chatId: String, workspaceUri: String?, key: String, title: String, midTurn: Boolean = false
+        agent: AgentKind, chatId: String, workspaceUri: String?, key: String, title: String, midTurn: Boolean = false,
+        storage: String = scope()
     ): CheckpointSummary? {
+        if (!valid(storage)) return null
         val path = pathOf(workspaceUri) ?: return null
-        val s = knownSettings() ?: return null
-        if (!s.isOn) return null
+        val s = knownSettings(storage) ?: return null
+        if (!s.isOn || !valid(storage)) return null
         val started = System.currentTimeMillis()
         val r = post("/turn", mapOf(
             "project" to path, "agent" to agent.name.lowercase(), "chat_id" to chatId, "key" to key,
             "title" to ai.antigem.data.remote.PromptExpansion.collapse(title).lines().firstOrNull { it.isNotBlank() }.orEmpty(),
             "mid_turn" to midTurn, "deadline_ms" to TURN_DEADLINE_MS
-        ), turnClient).mapCatching { it.field<TurnResult>("result") }
-        r.onFailure { Log.w(TAG, "checkpoint before the message failed after ${System.currentTimeMillis() - started} ms: ${it.message}") }
-        val cp = r.getOrNull()?.checkpoint ?: return null
-        if (key.isNotBlank()) _byKey.update { it + (key to cp) }
+        ), turnClient, storage).mapCatching { it.field<TurnResult>("result") ?: error("Missing checkpoint turn result") }
+        r.onFailure {
+            Log.w(TAG, "checkpoint before the message failed after ${System.currentTimeMillis() - started} ms: ${it.message}")
+            if (valid(storage)) _turnFailures.tryEmit(TurnFailure(chatId, storage, it.message ?: "检查点创建失败"))
+        }
+        if (!valid(storage)) return null
+        val cp = r.getOrNull()?.checkpoint?.copy(storageScope = storage) ?: return null
+        if (key.isNotBlank()) _byKey.update { it + (cacheKey(storage, key) to cp) }
         _changes.update { it + 1 }
         return cp
     }
@@ -297,17 +348,18 @@ object ProjectCheckpoints {
      * [beforeTurn] without waiting for it: for a message sent while the agent is still working (its reply keeps
      * streaming meanwhile; such a checkpoint is marked mid-turn).
      */
-    fun beforeTurnInBackground(agent: AgentKind, chatId: String, workspaceUri: String?, key: String, title: String) {
-        if (!mayCheckpoint(workspaceUri)) return
-        background.launch { beforeTurn(agent, chatId, workspaceUri, key, title, midTurn = true) }
+    fun beforeTurnInBackground(agent: AgentKind, chatId: String, workspaceUri: String?, key: String, title: String, storage: String = scope()) {
+        if (!valid(storage) || !mayCheckpoint(workspaceUri, storage)) return
+        background.launch { beforeTurn(agent, chatId, workspaceUri, key, title, midTurn = true, storage = storage) }
     }
 
     /** Another id of the same message (Codex's turn id, known once the turn started). */
     suspend fun bind(workspaceUri: String?, checkpoint: CheckpointSummary, key: String) {
         val path = pathOf(workspaceUri) ?: return
         if (key.isBlank()) return
-        _byKey.update { it + (key to checkpoint) }
-        post("/bind", mapOf("project" to path, "id" to checkpoint.id, "key" to key))
+        val storage = checkpoint.storageScope ?: return
+        post("/bind", mapOf("project" to path, "id" to checkpoint.id, "key" to key), storage = storage)
+            .onSuccess { if (valid(storage)) _byKey.update { it + (cacheKey(storage, key) to checkpoint) } }
             .onFailure { Log.w(TAG, "bind failed: ${it.message}") }
     }
 
@@ -317,44 +369,55 @@ object ProjectCheckpoints {
      * A chat opened in this project: the bridge makes the first (slow) copy of a tracked project in the background
      * now, so the first message does not wait for it. Once per project per app run.
      */
-    suspend fun warm(workspaceUri: String?) {
+    suspend fun warm(workspaceUri: String?, storage: String = scope()) {
         val path = pathOf(workspaceUri) ?: return
-        if (knownSettings()?.isOn != true || !warmed.add(path)) return
-        projectState(path).onFailure { warmed.remove(path) }
+        val warmKey = cacheKey(storage, path)
+        if (knownSettings(storage)?.isOn != true || !valid(storage) || !warmed.add(warmKey)) return
+        projectState(path, storage).onFailure { warmed.remove(warmKey) }
     }
 
     /** Loads the checkpoints of these message ids (the chat on screen). */
-    suspend fun lookup(workspaceUri: String?, keys: Collection<String>) {
+    suspend fun lookup(workspaceUri: String?, keys: Collection<String>, storage: String = scope()) {
         val path = pathOf(workspaceUri) ?: return
-        val s = knownSettings() ?: return
-        if (!s.isOn || keys.isEmpty()) return
-        post("/lookup", mapOf("project" to path, "keys" to keys.toList()))
-            .mapCatching { it.field<Map<String, CheckpointSummary>>("checkpoints").orEmpty() }
-            .onSuccess { found -> _byKey.update { cur -> cur - keys.toSet() + found } }
+        val s = knownSettings(storage) ?: return
+        if (!valid(storage) || keys.isEmpty()) return
+        if (!s.isOn) {
+            _byKey.update { cur -> cur - keys.map { cacheKey(storage, it) }.toSet() }
+            return
+        }
+        post("/lookup", mapOf("project" to path, "keys" to keys.toList()), storage = storage)
+            .mapCatching { it.field<Map<String, CheckpointSummary>>("checkpoints") ?: error("Missing checkpoint lookup") }
+            .onSuccess { found -> if (valid(storage)) _byKey.update { cur -> cur - keys.map { cacheKey(storage, it) }.toSet() + found.mapKeys { (key, _) -> cacheKey(storage, key) }.mapValues { (_, cp) -> cp.copy(storageScope = storage) } } }
     }
 
     // ------------------------------------------------------------------ restore
 
-    suspend fun preview(path: String, id: String): Result<CheckpointPreview> =
-        post("/preview", mapOf("project" to path, "id" to id), slowClient).mapCatching { it.field<CheckpointPreview>("preview") ?: CheckpointPreview() }
+    suspend fun preview(path: String, id: String, storage: String = scope()): Result<CheckpointPreview> =
+        post("/preview", mapOf("project" to path, "id" to id), slowClient, storage).mapCatching { it.field<CheckpointPreview>("preview") ?: error("Missing checkpoint preview") }
 
-    suspend fun restore(path: String, id: String): Result<CheckpointPreview> =
-        post("/restore", mapOf("project" to path, "id" to id), slowClient)
-            .mapCatching { it.field<CheckpointPreview>("result") ?: CheckpointPreview() }
-            .onSuccess { _changes.update { n -> n + 1 } }
+    suspend fun restore(path: String, id: String, storage: String = scope()): Result<CheckpointPreview> =
+        post("/restore", mapOf("project" to path, "id" to id), slowClient, storage)
+            .mapCatching { it.field<CheckpointPreview>("result") ?: error("Missing checkpoint preview") }
+            .onSuccess { if (valid(storage)) _changes.update { n -> n + 1 } }
 
-    suspend fun diff(path: String, id: String, file: String): Result<String> =
-        post("/diff", mapOf("project" to path, "id" to id, "path" to file), slowClient)
-            .mapCatching { it["diff"]?.jsonPrimitive?.contentOrNull.orEmpty() }
+    suspend fun diff(path: String, id: String, file: String, storage: String = scope()): Result<String> =
+        post("/diff", mapOf("project" to path, "id" to id, "path" to file), slowClient, storage)
+            .mapCatching { it["diff"]?.jsonPrimitive?.contentOrNull ?: error("Missing checkpoint diff") }
 
     suspend fun delete(
-        path: String, ids: List<String>? = null, olderThanDays: Int? = null, all: Boolean = false, forget: Boolean = false
+        path: String, ids: List<String>? = null, olderThanDays: Int? = null, all: Boolean = false, forget: Boolean = false,
+        storage: String = scope()
     ): Result<CheckpointDeleteResult> =
-        post("/delete", mapOf("project" to path, "ids" to ids, "older_than_days" to olderThanDays, "all" to all, "forget" to forget), slowClient)
-            .mapCatching { it.field<CheckpointDeleteResult>("result") ?: CheckpointDeleteResult() }
+        post("/delete", mapOf("project" to path, "ids" to ids, "older_than_days" to olderThanDays, "all" to all, "forget" to forget), slowClient, storage)
+            .mapCatching { it.field<CheckpointDeleteResult>("result") ?: error("Missing checkpoint deletion result") }
             .onSuccess {
+                if (!valid(storage)) return@onSuccess
                 val gone = ids?.toSet()
-                _byKey.update { cur -> if (all || olderThanDays != null) emptyMap() else cur.filterValues { it.id !in gone.orEmpty() } }
+                // Session and settings scopes can address the same underlying HOME.
+                _byKey.update { cur -> cur.filterValues { cp ->
+                    cp.storageScope?.removePrefix("session:") != storage.removePrefix("session:") ||
+                        (!all && olderThanDays == null && cp.id !in gone.orEmpty())
+                } }
                 _changes.update { n -> n + 1 }
             }
 }

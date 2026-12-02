@@ -70,12 +70,15 @@ class RuntimeHostService : Service() {
                         val id = checkNotNull(data.getString("requestId"))
                         val entry = checkNotNull(jobs[id]) { "Unknown execution; not restarted" }
                         require(entry.session.generation == generation) { "Execution belongs to an earlier service generation" }
+                        require(entry.session.packageAction == null || !entry.active) {
+                            "Package transaction cannot be safely interrupted; wait for native completion"
+                        }
                         stopEntry(entry)
                         respond(reply, data) {}
                     }
                     RuntimeHostProtocol.STOP_ALL -> {
                         require(data.getString("generation") == generation) { "Service generation changed" }
-                        jobs.values.filter { it.active && it.session.generation == generation }.forEach(::stopEntry)
+                        jobs.values.filter { it.active && it.session.generation == generation && it.session.packageAction == null }.forEach(::stopEntry)
                         respond(reply, data) {}
                     }
                     RuntimeHostProtocol.DNS -> dnsRequest(reply, data)
@@ -129,8 +132,10 @@ class RuntimeHostService : Service() {
         }
         // A foreground-service start must be promoted promptly, even if its
         // generation is stale. No command starts before successful promotion.
+        var promoted = false
         try {
             promote()
+            promoted = true
             requireNotNull(intent)
             require(intent.action == RuntimeHostProtocol.START)
             require(intent.getIntExtra("version", 0) == RuntimeHostProtocol.VERSION)
@@ -139,9 +144,28 @@ class RuntimeHostService : Service() {
             require(RuntimeHostProtocol.validId(id))
             if (claims.contains(id)) { publish(); idleIfNeeded(); return START_NOT_STICKY }
             val interactive = intent.getBooleanExtra("pty", false)
+            val termuxTmux = intent.getBooleanExtra("termuxTmux", false)
+            val termuxPty = intent.getBooleanExtra("termuxPty", false)
+            val packageAction = intent.getStringExtra("packageAction")?.let(LinuxSystemManagement.Action::valueOf)
+            val packageName = intent.getStringExtra("packageName").orEmpty()
+            val packageTargetIdentity = intent.getStringExtra("packageTargetIdentity")
             val command = intent.getStringExtra("command")
-            if (!interactive) require(!command.isNullOrBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
+            if (!interactive && !termuxTmux) require(!command.isNullOrBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
             val distro = intent.getStringExtra("distro")?.let(LinuxTerminalRuntime::valueOf)
+            require(!termuxPty || (interactive && !termuxTmux && command == null && distro == null && packageAction == null))
+            if (termuxTmux) {
+                require(!interactive && command == null && distro == null && packageAction == null)
+                require(jobs.values.none { it.active && it.session.kind == RuntimeHostKind.TERMUX }) {
+                    "Termux tmux server already starting or running"
+                }
+            }
+            if (packageAction != null) {
+                require(!interactive && distro != null && command == LinuxSystemManagement.packageCommand(distro, packageAction, packageName))
+                require(packageTargetIdentity != null && packageTargetIdentity.matches(Regex("-?[0-9]+:-?[0-9]+")))
+                require(jobs.values.none { it.active && it.distro == distro && it.session.packageAction != null }) {
+                    "Another managed package transaction is active"
+                }
+            }
             val rows = intent.getIntExtra("rows", 24)
             val cols = intent.getIntExtra("cols", 80)
             val cwd = intent.getStringExtra("cwd")
@@ -150,26 +174,29 @@ class RuntimeHostService : Service() {
             val policy = LinuxExecPolicy.valueOf(checkNotNull(intent.getStringExtra("policy")))
             require(jobs.values.count { it.active } < RuntimeHostProtocol.MAX_ACTIVE) { "Active command limit reached" }
             require(claims.claim(id)) { "Request history full; reconnect to a fresh service after stopping it" }
-            val entry = Entry(RuntimeHostSession(id, generation, distro?.container ?: "android",
-                if (distro == null) "Android" else if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest",
+            val entry = Entry(RuntimeHostSession(id, generation, if (termuxTmux || termuxPty) "termux" else distro?.container ?: "android",
+                if (termuxTmux) "tmux" else if (termuxPty) "Termux" else if (distro == null) "Android" else if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest",
                 android.os.Process.myPid(), RuntimeHostPhase.STARTING,
-                kind = if (!interactive) RuntimeHostKind.COMMAND else
-                    if (distro == null) RuntimeHostKind.ANDROID_PTY else RuntimeHostKind.LINUX_PTY,
-                rows = rows, cols = cols), distro)
+                kind = if (termuxTmux) RuntimeHostKind.TERMUX else if (!interactive) RuntimeHostKind.COMMAND else
+                    if (termuxPty) RuntimeHostKind.TERMUX_PTY else if (distro == null) RuntimeHostKind.ANDROID_PTY else RuntimeHostKind.LINUX_PTY,
+                rows = rows, cols = cols, packageAction = packageAction?.name,
+                packageName = packageName.takeIf { packageAction != null }), distro)
             if (interactive) entry.pty = RuntimeHostPty()
             jobs[id] = entry
             reconcileDns()
             publish()
             scope.launch {
                 if (interactive) executePty(entry, checkNotNull(entry.pty), distro, policy, cwd, rows, cols)
-                else execute(entry, checkNotNull(command), distro, policy)
+                else execute(entry, if (termuxTmux) "" else checkNotNull(command), distro, policy, packageTargetIdentity)
             }
         } catch (failure: Exception) {
             val id = intent?.getStringExtra("requestId")
             if (id != null && RuntimeHostProtocol.validId(id) && !claims.contains(id) &&
                 intent?.getStringExtra("generation") == generation && claims.claim(id)) {
                 jobs[id] = Entry(RuntimeHostSession(id, generation, "unknown", "unknown",
-                    android.os.Process.myPid(), RuntimeHostPhase.FAILED, detail = failure.message.orEmpty().take(512)))
+                    android.os.Process.myPid(), RuntimeHostPhase.FAILED, detail =
+                        (if (promoted) failure.message.orEmpty() else
+                            "Runtime foreground promotion failed (${failure.javaClass.simpleName}): " + failure.message.orEmpty()).take(512)))
                     .apply { active = false }
             }
             publish()
@@ -178,7 +205,8 @@ class RuntimeHostService : Service() {
         return START_NOT_STICKY
     }
 
-    private suspend fun execute(entry: Entry, command: String, distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy) {
+    private suspend fun execute(entry: Entry, command: String, distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy,
+        packageTargetIdentity: String? = null) {
         val tail = RuntimeHostTail()
         var handle: RuntimeExecutionHandle? = null
         var outcome = RuntimeHostPhase.FAILED
@@ -190,10 +218,27 @@ class RuntimeHostService : Service() {
             val runtime = if (distro == null) RuntimeEnvironments.native(this)
                 else RuntimeEnvironments.independentLinux(this, distro, policy)
             val shell = if (distro == null) "/system/bin/sh" else "/bin/sh"
-            val execution = (runtime as RuntimeEnvironment.Owned).startOwned(
-                RuntimeLaunchRequest(listOf(shell, "-c", command), redirectErrorStream = true),
+            val execution = if (entry.session.kind == RuntimeHostKind.TERMUX) {
+                val termux = RuntimeEnvironment.Termux(this)
+                check(termux.isInstalled && RustProcessRuntime.packaged(this))
+                val plan = RustTerminalRuntime.foregroundServerPlan(termux)
+                val id = RustTerminalRuntime.newId()
+                RuntimeExecutions.start(id, termux.id, RuntimeExecutionOwner(RuntimeExecutionRole.COMMAND)) {
+                    RustProcessRuntime.startTermuxOwned(this, listOf(plan.executable) + plan.args.drop(1),
+                        java.io.File(plan.cwd), plan.environment.associate {
+                            it.substringBefore('=') to it.substringAfter('=')
+                        }, true, id, beforeLaunch = {
+                            if (entry.stop || destroyed) throw CancellationException("Stopped before tmux launch")
+                        })
+                }
+            } else (runtime as RuntimeEnvironment.Owned).startOwned(
+                RuntimeLaunchRequest(listOf(shell, "-c", command), redirectErrorStream = true,
+                    owner = RuntimeExecutionOwner(RuntimeExecutionRole.COMMAND)),
                 recordNative = true, beforeLaunch = {
                     if (entry.stop || destroyed) throw CancellationException("Stopped before command launch")
+                    if (entry.session.packageAction != null) require(
+                        LinuxMaintenanceTransaction.environmentIdentity(this, checkNotNull(distro)) == packageTargetIdentity
+                    ) { "Environment changed after package confirmation" }
                 })
             handle = execution
             entry.execution = execution
@@ -213,6 +258,8 @@ class RuntimeHostService : Service() {
             var lastUpdate = 0L
             var lastProbe = 0L
             var runningObserved = false
+            var outputComplete = true
+            val drain = RuntimePostExitDrain()
             while (process.isAlive || input.available() > 0) {
                 if (entry.stop || destroyed) execution.terminateTree()
                 val probeAt = android.os.SystemClock.elapsedRealtime()
@@ -232,9 +279,11 @@ class RuntimeHostService : Service() {
                     }
                 }
                 val available = input.available()
+                if (!drain.allow(process.isAlive, available)) { outputComplete = false; break }
                 if (available <= 0) { delay(25); continue }
                 val count = input.read(buffer, 0, minOf(available, buffer.size))
-                if (count > 0) tail.append(buffer, count)
+                if (count > 0) { tail.append(buffer, count); drain.received(count) }
+                else if (!process.isAlive) break
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (now - lastUpdate >= 500) {
                     lastUpdate = now
@@ -249,17 +298,22 @@ class RuntimeHostService : Service() {
                 runCatching { RustTerminalRuntime.inspectStdio(this, id) }.getOrNull()
             }
             outcome = when {
-                code == 125 || observed == null || observed.exitCode != code -> RuntimeHostPhase.LOST
+                observed == null || !observed.confirmsCleanup(execution.persistedId, code, true) -> RuntimeHostPhase.LOST
                 observed.phase == RuntimeExecutionPhase.CANCELLED -> RuntimeHostPhase.CANCELLED
                 observed.phase != RuntimeExecutionPhase.EXITED -> RuntimeHostPhase.LOST
                 code == 0 -> RuntimeHostPhase.EXITED
                 else -> RuntimeHostPhase.NONZERO
             }
             if (outcome == RuntimeHostPhase.LOST) detail = "Supervisor completion not confirmed"
-            else if (code != null && code >= 128 && outcome == RuntimeHostPhase.NONZERO)
-                detail = "Exit code alone cannot distinguish signal from explicit exit"
+            else if (outcome == RuntimeHostPhase.NONZERO) {
+                val evidence = LinuxCompatibility.observedError(tail.toString())
+                detail = listOfNotNull(evidence?.let { "Command output reported: $it" },
+                    if (code != null && code >= 128) "Exit code alone cannot distinguish signal from explicit exit" else null)
+                    .joinToString("; ").ifBlank { null }
+            }
+            if (!outputComplete) detail = listOfNotNull(detail, "Output drain limit reached; final output may be incomplete").joinToString("; ")
         } catch (failure: Exception) {
-            detail = failure.message.orEmpty().take(512)
+            detail = LinuxCompatibility.failureDetail(if (handle == null) "Command launch" else "Command supervision", failure).take(512)
             outcome = if (handle != null) RuntimeHostPhase.LOST else
                 if (entry.stop && failure is CancellationException) RuntimeHostPhase.CANCELLED else RuntimeHostPhase.FAILED
         } finally {
@@ -299,11 +353,25 @@ class RuntimeHostService : Service() {
         val pty = checkNotNull(entry.pty) { "PTY history no longer retained" }
         when (operation) {
             RuntimeHostProtocol.PTY_READ -> {
-                val chunk = pty.history.read(data.getLong("offset", -1))
-                respond(reply, data) {
-                    putLong("start", chunk.start); putLong("end", chunk.end); putLong("next", chunk.next)
-                    putBoolean("gap", chunk.gap); putByteArray("bytes", chunk.bytes)
-                    putSerializable("session", entry.session)
+                val offset = data.getLong("offset", -1)
+                val immediate = pty.history.read(offset)
+                if (immediate.bytes.isNotEmpty() || immediate.gap || !entry.active) {
+                    respond(reply, data) {
+                        putLong("start", immediate.start); putLong("end", immediate.end); putLong("next", immediate.next)
+                        putBoolean("gap", immediate.gap); putByteArray("bytes", immediate.bytes)
+                        putSerializable("session", entry.session)
+                    }
+                } else {
+                    val replyData = Bundle(data)
+                    scope.launch {
+                        pty.history.awaitData(offset, timeoutMs = 1_500L) { entry.active && !destroyed }
+                        val chunk = pty.history.read(offset)
+                        respond(reply, replyData) {
+                            putLong("start", chunk.start); putLong("end", chunk.end); putLong("next", chunk.next)
+                            putBoolean("gap", chunk.gap); putByteArray("bytes", chunk.bytes)
+                            putSerializable("session", entry.session)
+                        }
+                    }
                 }
             }
             RuntimeHostProtocol.PTY_WRITE -> {
@@ -332,27 +400,48 @@ class RuntimeHostService : Service() {
         var phase = RuntimeHostPhase.FAILED
         var detail: String? = null
         var recordId: String? = null
+        var launchAttempted = false
         var executor = entry.session.executor
         try {
             journal.write(entry.session)
             if (entry.stop || destroyed) { phase = RuntimeHostPhase.CANCELLED; return }
-            val runtime = if (distro == null) RuntimeEnvironments.native(this)
-                else RuntimeEnvironments.independentLinux(this, distro, policy)
-            val owned = runtime as RuntimeEnvironment.Owned
-            val linux = owned as? RuntimeEnvironment.IndependentLinux
-            lease = linux?.let { LinuxEnvironmentLease.use(this, it.distro) }
-            val plan = if (linux == null) AndroidHostRuntime.terminalLaunch(this, cwd)
-                else linux.plan(RuntimeLaunchRequest(linux.terminalArgv(), linux.homePath))
-            executor = linux?.executorSelection()?.executor?.id ?: "Android"
+            val runtime = when {
+                entry.session.kind == RuntimeHostKind.TERMUX_PTY -> RuntimeEnvironments.appRuntime(this)
+                distro == null -> RuntimeEnvironments.native(this)
+                else -> RuntimeEnvironments.independentLinux(this, distro, policy)
+            }
+            val linux = runtime as? RuntimeEnvironment.IndependentLinux
+            lease = if (linux != null) LinuxEnvironmentLease.use(this, linux.distro)
+                else LinuxEnvironmentLease.useTermux(this)
+            val plan = when (runtime) {
+                is RuntimeEnvironment.Termux -> {
+                    check(runtime.isInstalled) { "Termux environment is unavailable" }
+                    val directory = cwd?.let { RuntimeEnvironments.projectPathForRuntime(this, runtime, it) }
+                    runtime.ptyLaunch(directory, null, false, null, cols, rows)
+                }
+                is RuntimeEnvironment.IndependentLinux -> runtime.plan(RuntimeLaunchRequest(runtime.terminalArgv(),
+                    cwd?.let { RuntimeEnvironments.projectPathForRuntime(this, runtime, it) } ?: runtime.homePath))
+                else -> AndroidHostRuntime.terminalLaunch(this, cwd)
+            }
+            executor = linux?.executorSelection()?.executor?.id ?: entry.session.executor
             if (entry.stop || destroyed) { phase = RuntimeHostPhase.CANCELLED; return }
             val id = RustTerminalRuntime.newId()
             recordId = id
-            lease?.arm("pty", id, executor)
             journal.write(entry.session.copy(executionId = id, executor = executor))
-            val handle = RuntimeExecutions.start(id, runtime.id) {
+            val handle = RuntimeExecutions.start(id, runtime.id, RuntimeExecutionOwner(RuntimeExecutionRole.HOST_PTY)) {
                 RustProcessRuntime.start(this, listOf(plan.executable) + plan.args.drop(1), java.io.File(plan.cwd),
                     plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') },
-                    false, true, id, rows to cols)
+                    false, true, id, rows to cols, environmentLock = lease?.supervisorUseLock(),
+                    beforeLaunch = {
+                        if (entry.stop || destroyed) throw CancellationException("Stopped before PTY launch")
+                        val leaseExecutor = when (runtime) {
+                            is RuntimeEnvironment.IndependentLinux -> executor
+                            is RuntimeEnvironment.Termux -> "termux"
+                            else -> "android"
+                        }
+                        lease?.arm("pty", id, leaseExecutor)
+                        launchAttempted = true
+                    })
             }
             execution = handle
             entry.execution = handle
@@ -381,22 +470,26 @@ class RuntimeHostService : Service() {
                     delay(250)
                 }
             }
-            try {
-                drainRuntimePtyOutput(handle.process, pty.history)
-                code = handle.process.exitValue()
+            val outputComplete = try {
+                drainRuntimePtyOutput(handle.process, pty.history).also { code = handle.process.exitValue() }
             } finally { probe.cancel() }
             val observed = runCatching { RustTerminalRuntime.inspect(this, id) }.getOrNull()
             phase = when {
-                code == 125 || observed == null || observed.exitCode != code -> RuntimeHostPhase.LOST
+                observed == null || !observed.confirmsCleanup(id, code, false) -> RuntimeHostPhase.LOST
                 observed.phase == RuntimeExecutionPhase.CANCELLED -> RuntimeHostPhase.CANCELLED
                 observed.phase != RuntimeExecutionPhase.EXITED -> RuntimeHostPhase.LOST
                 code == 0 -> RuntimeHostPhase.EXITED
                 else -> RuntimeHostPhase.NONZERO
             }
             if (phase == RuntimeHostPhase.LOST) detail = "PTY supervisor completion not confirmed"
+            if (!outputComplete) detail = listOfNotNull(detail, "PTY output drain limit reached; final output may be incomplete").joinToString("; ")
         } catch (failure: Exception) {
-            phase = if (recordId != null) RuntimeHostPhase.LOST else RuntimeHostPhase.FAILED
-            detail = failure.message.orEmpty().take(512)
+            phase = when {
+                launchAttempted -> RuntimeHostPhase.LOST
+                failure is CancellationException && (entry.stop || destroyed) -> RuntimeHostPhase.CANCELLED
+                else -> RuntimeHostPhase.FAILED
+            }
+            detail = LinuxCompatibility.failureDetail("PTY launch/supervision", failure).take(512)
         } finally {
             pty.finish()
             execution?.let { handle ->
@@ -414,8 +507,7 @@ class RuntimeHostService : Service() {
             val finalCode = code
             val finalId = recordId
             runCatching {
-                lease?.complete(finalCode != null && finalId != null &&
-                    LinuxEnvironmentLease.confirmed(this, finalId, finalCode, false))
+                if (finalId != null) lease?.finishFromRecord(this, finalId, false) else lease?.close()
             }
             val finished = entry.session.copy(phase = phase, exitCode = finalCode, detail = detail,
                 executionId = finalId, executor = executor)
@@ -434,7 +526,7 @@ class RuntimeHostService : Service() {
     }
 
     private fun stopEntry(entry: Entry) {
-        if (!entry.active) return
+        if (!entry.active || entry.session.packageAction != null) return
         entry.stop = true
         entry.session = entry.session.copy(phase = RuntimeHostPhase.STOPPING)
         entry.execution?.let { execution -> scope.launch { runCatching { execution.terminateTree() } } }
@@ -479,8 +571,22 @@ class RuntimeHostService : Service() {
         })
 
     private fun dnsRequest(reply: Messenger, data: Bundle) {
-        val distro = LinuxTerminalRuntime.valueOf(checkNotNull(data.getString("distro")))
         val operation = data.getString("operation")
+        if (operation == "prepare-termux-launch") {
+            val binder = reply.binder
+            require(binder in clients) { "Runtime client is not registered" }
+            scope.launch(dnsDispatcher) {
+                val result = runCatching { LinuxGuestDns.prepareTermuxLaunchProxy(this@RuntimeHostService) }
+                main.post {
+                    if (!destroyed && binder in clients) respond(reply, data) {
+                        result.fold({ putString("https_proxy", it) },
+                            { putString("error", "Android HTTPS transport unavailable: " + it.javaClass.simpleName) })
+                    }
+                }
+            }
+            return
+        }
+        val distro = LinuxTerminalRuntime.valueOf(checkNotNull(data.getString("distro")))
         val servers = data.getStringArrayList("servers")
         require(servers == null || servers.size <= 3 && servers.all { it.length <= 128 })
         val binder = reply.binder
@@ -501,6 +607,8 @@ class RuntimeHostService : Service() {
                     if (operation == "inspect") {
                         putSerializable("report", LinuxNetworkDiagnostics.inspect(this@RuntimeHostService, distro,
                             LinuxExecPolicy.valueOf(checkNotNull(data.getString("policy")))))
+                    } else if (operation == "prepare-launch") {
+                        putString("https_proxy", LinuxGuestDns.prepareLaunchProxy(this@RuntimeHostService, distro))
                     } else {
                         val state = when (operation) {
                             "prepare" -> LinuxGuestDns.prepare(this@RuntimeHostService, distro)

@@ -138,6 +138,11 @@ internal class SiwcWorkStore(context: Context, accountId: String) {
             }
         }.sortedByDescending { it.updatedAt }
     }
+    suspend fun conversations(): List<Conversation> = withContext(Dispatchers.IO) {
+        ids().mapNotNull { id -> runCatching { read(id).conversation }.getOrNull() }
+            .sortedByDescending { it.updatedAt }
+    }
+
     suspend fun delete(id: String) = withContext(Dispatchers.IO) { file(id).delete() }
 
     private val projectFile get() = AtomicFile(File(directory, "projects.enc"))
@@ -146,7 +151,8 @@ internal class SiwcWorkStore(context: Context, accountId: String) {
     suspend fun loadProjects(): List<SiwcWorkProject> = withContext(Dispatchers.IO) {
         val raw = try { readEncrypted(projectFile, projectAad, MAX_PROJECT_BYTES) }
         catch (missing: java.io.FileNotFoundException) {
-            if (projectFile.baseFile.exists() || File(projectFile.baseFile.path + ".bak").exists()) throw missing
+            if (projectFile.baseFile.exists() || File(projectFile.baseFile.path + ".bak").exists() ||
+                File(projectFile.baseFile.path + ".new").exists()) throw missing
             return@withContext emptyList()
         }
         json.decodeFromString(SiwcWorkProjectCatalog.serializer(), raw).projects.also(SiwcProjectPolicy::validate)

@@ -25,7 +25,6 @@ import ai.antigem.domain.model.toSemanticCategory
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ChatTurn
 import ai.antigem.domain.model.MessageRole
-import ai.antigem.domain.model.TokenUsage
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
 import ai.antigem.domain.model.TurnBlock
@@ -793,12 +792,6 @@ class TrajectoryEngine {
             requests = requests
         )
     }
-
-    /**
-     * Calculates the legacy aggregated TokenUsage for a set of steps in a turn.
-     */
-    private fun computeTokenUsage(steps: Iterable<Step>, turnId: String = ""): TokenUsage? =
-        computeTurnUsageStats(turnId, steps, isLive = false)?.toLegacyTokenUsage()
 
     private fun isStepStatusActive(status: CortexStepStatus): Boolean =
         status == CortexStepStatus.CORTEX_STEP_STATUS_RUNNING ||

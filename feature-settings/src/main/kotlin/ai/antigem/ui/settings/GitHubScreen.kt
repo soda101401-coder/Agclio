@@ -81,7 +81,8 @@ fun GitHubScreen(cardBg: Color, cardBorder: BorderStroke, onBack: () -> Unit, on
     Column(Modifier.fillMaxSize()) {
         SettingsTopBar(
             if (advanced) stringResource(R.string.settings_github_advanced) else "GitHub",
-            { if (advanced) advanced = false else onBack() }
+            { if (advanced) advanced = false else onBack() },
+            titleLeading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) }
         ) {
             DsIconButton(
                 icon = DsRoundedIcons.Refresh,
@@ -129,10 +130,10 @@ fun GitHubScreen(cardBg: Color, cardBorder: BorderStroke, onBack: () -> Unit, on
         }
     }
 
-    if (showAccount) SettingsSubPage(title = "GitHub 账号", onBack = { showAccount = false }) {
+    if (showAccount) SettingsSubPage(title = "GitHub 账号", onBack = { showAccount = false }, titleLeading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) }) {
         AccountCard(state, cardBg, onAdvanced = { showAccount = false; advanced = true })
     }
-    if (showRepos) SettingsSubPage(title = "GitHub 仓库", onBack = { showRepos = false }) {
+    if (showRepos) SettingsSubPage(title = "GitHub 仓库", onBack = { showRepos = false }, titleLeading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) }) {
         ReposCard(state, cardBg, onClone = { showRepos = false; cloneUrl = it })
     }
 
@@ -168,13 +169,8 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
                         modifier = Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                     )
                 } else {
-                    val (icon, tint) = when {
-                        state.ghInstalled == false -> DsRoundedIcons.Download to Amber
-                        state.signedIn -> DsRoundedIcons.Account to QuotaGreen
-                        else -> DsRoundedIcons.Branch to onSurfaceDim
-                    }
-                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                        Icon(icon, null, tint = tint, modifier = Modifier.size(28.dp))
+                    Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+                        ai.antigem.ui.components.ProviderBrandLogo("github", size = 32.dp)
                     }
                 }
                 Spacer(Modifier.width(14.dp))

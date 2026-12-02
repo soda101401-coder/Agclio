@@ -12,7 +12,18 @@ android {
         minSdk = 37
     }
     testOptions {
+        // Compose Preview needs the compiled host-test resource APK.
+        unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.apply {
+            enable = true
+            includeAndroidResources = true
+        }
     }
 }
 
@@ -28,7 +39,7 @@ dependencies {
     implementation(project(":core-bridge"))
     implementation(project(":core-ui-theme"))
     implementation(project(":core-ui-resources"))
-    implementation(project(":core-ui-components"))
+    implementation(project(":core-designsystem"))
     implementation(project(":core-terminal-view"))
     implementation(project(":feature-files"))
 

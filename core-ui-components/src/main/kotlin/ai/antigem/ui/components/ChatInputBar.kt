@@ -1,5 +1,8 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.dsReportButtonAnchor
+import androidx.compose.ui.unit.IntRect
+
 import ai.antigem.ui.designsystem.DsProgressRing
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -10,17 +13,23 @@ import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.draw.rotate
 import ai.antigem.ui.designsystem.dsHighContrastFill
 import ai.antigem.ui.designsystem.dsOnHighContrastFill
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.ui.graphics.Brush
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -71,7 +80,7 @@ val LocalChatComposerWidth = compositionLocalOf<Dp?> { null }
 
 /**
  * Claude Android style unified input bar:
- * - Single rounded container enclosing the text field, attachments, [+] button, model selector, audio call, and send/stop button.
+ * - Single rounded container enclosing the text field, attachments, [+] button, model selector, and send/stop button.
  */
 @Composable
 fun ChatInputBar(
@@ -90,8 +99,6 @@ fun ChatInputBar(
     attachmentProgress: Map<String, Float> = emptyMap(),
     onRemoveAttachment: (String) -> Unit = {},
     onAttachClick: () -> Unit = {},
-    onTranscribeAudioFile: ((File, onDone: (String) -> Unit, onError: (String) -> Unit) -> Unit)? = null,
-    isTranscribingAudio: Boolean = false,
     isOnline: Boolean = true,
     isAuth: Boolean = true,
     /** Shown when sending is blocked because [isOnline] is false. */
@@ -103,7 +110,6 @@ fun ChatInputBar(
     onDeleteQueued: (String) -> Unit = {},
     showModelSelector: Boolean = true,
     modelAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
-    showTopFade: Boolean = false,
     isAttachmentMenuOpen: Boolean = false,
     contextState: ai.antigem.domain.model.ContextWindowState? = null,
     onOpenContextDetails: (() -> Unit)? = null,
@@ -114,7 +120,11 @@ fun ChatInputBar(
     contextAtTop: Boolean = false,
     workspaceAction: (@Composable () -> Unit)? = null,
     showAttachmentButton: Boolean = true,
-    allowQueueWhileStreaming: Boolean = true
+    allowQueueWhileStreaming: Boolean = true,
+    onAttachmentAnchorChanged: ((IntRect) -> Unit)? = null,
+    onModelAnchorChanged: ((IntRect) -> Unit)? = null,
+    separateWorkspace: Boolean = false,
+    workspaceStatus: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -137,29 +147,12 @@ fun ChatInputBar(
         )
     }
 
-    val fadeHeight by animateDpAsState(
-        targetValue = if (showTopFade) 12.dp else 0.dp,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.NORMAL, AntiGemDesign.reducedMotion),
-        label = "composer_top_fade"
-    )
     val bgColor = MaterialTheme.colorScheme.background
     val composerFill = MaterialTheme.colorScheme.surface
     val composerControlFill = MaterialTheme.colorScheme.surfaceVariant
     val composerInk = MaterialTheme.colorScheme.onSurface
 
     Column(modifier = modifier.fillMaxWidth()) {
-        if (fadeHeight > 0.dp) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(fadeHeight)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, bgColor.copy(alpha = 0.85f))
-                        )
-                    )
-            )
-        }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = bgColor
@@ -167,7 +160,7 @@ fun ChatInputBar(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 2.dp)
             ) {
             QueuedMessagesCard(
                 messages = queuedMessages,
@@ -175,6 +168,17 @@ fun ChatInputBar(
                 onDelete = onDeleteQueued,
                 modifier = Modifier.padding(bottom = 4.dp)
             )
+
+            if (separateWorkspace && workspaceAction != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(Modifier.weight(1f)) { workspaceAction() }
+                    workspaceStatus?.invoke()
+                }
+            }
 
             // Claude-style unified rounded input card (dynamic border glow active only while running)
             LaunchedEffect(context) {
@@ -189,6 +193,9 @@ fun ChatInputBar(
                     .then(if (onComposerWidthChanged != null) Modifier.onSizeChanged {
                         onComposerWidthChanged(it.width)
                     } else Modifier)
+                    .then(if (contextState != null) Modifier.composerContextBorder(
+                        contextState, composerRadius, contextAtTop, showActiveGlow
+                    ) else Modifier)
                     .composerActiveBorderGlow(
                         active = showActiveGlow,
                         config = glowConfig,
@@ -204,27 +211,17 @@ fun ChatInputBar(
                     MaterialTheme.colorScheme.outlineVariant
                 )
             ) {
-                    val showContextProgress = contextState != null && !contextAtTop
+                    Box(Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(
                                 start = 12.dp,
                                 end = 12.dp,
-                                top = if (contextState != null && contextAtTop) 0.dp else 8.dp,
-                                // Without a bottom context track, keep only the normal control-to-edge inset.
-                                bottom = if (showContextProgress) 0.dp else 4.dp
+                                top = 8.dp,
+                                bottom = 2.dp
                             )
                     ) {
-                        if (contextState != null && contextAtTop) {
-                            EmbeddedContextProgressLine(contextState, isDark, { onOpenContextDetails?.invoke() }, atTop = true, insetFromGlow = showActiveGlow)
-                        }
-                        if (isTranscribingAudio) {
-                            DsLoadingRow(
-                                label = stringResource(R.string.chat_input_bar_transcribing_audio_via_agy_hub),
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.sm)
-                            )
-                        }
                         // 1. Text Field Area on Top (Foundation BasicTextField avoids M3's forced 56dp minHeight
                         //    while preserving TextFieldState, IME composition, cursor & natural multi-line growth)
                         val placeholderText = stringResource(
@@ -453,6 +450,7 @@ fun ChatInputBar(
                             },
                             shape = RoundedCornerShape(AntiGemDesign.radii.pill),
                             color = composerControlFill,
+                            modifier = Modifier.dsReportButtonAnchor(onModelAnchorChanged),
                             border = BorderStroke(
                                 AntiGemDesign.borders.hairline,
                                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
@@ -468,7 +466,7 @@ fun ChatInputBar(
                                 if (modelMark != null) {
                                     BrandLogo(
                                         spec = modelMark,
-                                        size = 15.dp,
+                                        size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
                                         tone = BrandLogoTone.BrandColor
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -547,7 +545,7 @@ fun ChatInputBar(
                                 start = 2.dp,
                                 end = 2.dp,
                                 top = 4.dp,
-                                bottom = 2.dp
+                                bottom = 0.dp
                             ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -556,7 +554,7 @@ fun ChatInputBar(
                             onClick = onAttachClick,
                             shape = CircleShape,
                             color = if (isAttachmentMenuOpen) highContrastBg else composerControlFill,
-                            modifier = Modifier.size(actionBtnSize)
+                            modifier = Modifier.size(actionBtnSize).dsReportButtonAnchor(onAttachmentAnchorChanged)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -576,11 +574,10 @@ fun ChatInputBar(
                                 modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                                 contentAlignment = Alignment.CenterStart
                             ) { modelPicker() }
-                        } else Spacer(Modifier.weight(1f))
-                        if (workspaceAction != null) {
-                            // Reserve at most a compact capsule; narrow composers fall back to the folder mark.
+                        } else if (workspaceAction == null || separateWorkspace) Spacer(Modifier.weight(1f))
+                        if (workspaceAction != null && !separateWorkspace) {
                             Box(
-                                modifier = Modifier.weight(0.65f, fill = false).widthIn(max = 112.dp).padding(end = 4.dp),
+                                modifier = Modifier.weight(1f).padding(end = 4.dp),
                                 contentAlignment = Alignment.CenterEnd
                             ) { workspaceAction() }
                         }
@@ -643,15 +640,18 @@ fun ChatInputBar(
                         }
                     }
 
-                    // Bottom position retains the original 2dp progress line.
-                    if (showContextProgress && contextState != null) {
-                        EmbeddedContextProgressLine(
-                            contextState = contextState,
-                            isDark = isDark,
-                            onClick = { onOpenContextDetails?.invoke() }
-                        )
-                    }
                 }
+                    // An edge-only hit target keeps context details accessible without adding layout height.
+                    if (contextState != null && onOpenContextDetails != null) {
+                        val openDetails by rememberUpdatedState(onOpenContextDetails)
+                        Box(Modifier
+                            .align(if (contextAtTop) Alignment.TopCenter else Alignment.BottomCenter)
+                            .fillMaxWidth(0.72f)
+                            .height(if (contextAtTop) 8.dp else 4.dp)
+                            .pointerInput(Unit) { detectTapGestures { openDetails() } }
+                            .semantics { onClick { openDetails(); true } })
+                    }
+                    }
             }
         }
     }
@@ -659,13 +659,12 @@ fun ChatInputBar(
 }
 
 @Composable
-private fun EmbeddedContextProgressLine(
+private fun Modifier.composerContextBorder(
     contextState: ai.antigem.domain.model.ContextWindowState,
-    isDark: Boolean,
-    onClick: () -> Unit,
-    atTop: Boolean = false,
-    insetFromGlow: Boolean = false
-) {
+    cornerRadius: Dp,
+    atTop: Boolean,
+    insetFromGlow: Boolean
+): Modifier {
     val current = contextState.currentTokens.value
     val threshold = contextState.autoCompactionThresholdTokens.value
     val rawFraction = contextState.usageFraction
@@ -707,34 +706,38 @@ private fun EmbeddedContextProgressLine(
         label = "composer_context_color"
     )
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(14.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            )
-            .padding(top = if (atTop) (if (insetFromGlow) 4.dp else 0.dp) else 0.dp, bottom = if (atTop) 0.dp else 7.dp),
-        contentAlignment = if (atTop) Alignment.TopCenter else Alignment.BottomCenter
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(if (atTop) 0.82f else 0.72f)
-                .height(2.dp)
-                .clip(CircleShape)
-                .background(trackColor)
-        ) {
-            if (knownFraction != null && animatedFraction > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(animatedFraction)
-                        .clip(CircleShape)
-                        .background(animatedColor)
-                )
+    return drawWithContent {
+        drawContent()
+        val strokeWidth = 2.dp.toPx()
+        val inset = if (insetFromGlow) 3.dp.toPx() else strokeWidth / 2f
+        val left = inset
+        val right = size.width - inset
+        val top = inset
+        val bottom = size.height - inset
+        val radius = (cornerRadius.toPx() - inset).coerceAtMost(
+            minOf(right - left, bottom - top) / 2f
+        )
+        if (radius <= 0f) return@drawWithContent
+
+        // 75° of each corner, mirrored vertically for the bottom position.
+        val path = Path().apply {
+            if (atTop) {
+                arcTo(Rect(left, top, left + 2 * radius, top + 2 * radius), 195f, 75f, true)
+                lineTo(right - radius, top)
+                arcTo(Rect(right - 2 * radius, top, right, top + 2 * radius), 270f, 75f, false)
+            } else {
+                arcTo(Rect(left, bottom - 2 * radius, left + 2 * radius, bottom), 165f, -75f, true)
+                lineTo(right - radius, bottom)
+                arcTo(Rect(right - 2 * radius, bottom - 2 * radius, right, bottom), 90f, -75f, false)
             }
+        }
+        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+        drawPath(path, trackColor, style = stroke)
+        if (knownFraction != null && animatedFraction > 0f) {
+            val measure = PathMeasure().apply { setPath(path, false) }
+            val segment = Path()
+            measure.getSegment(0f, measure.length * animatedFraction.coerceIn(0f, 1f), segment, true)
+            drawPath(segment, animatedColor, style = stroke)
         }
     }
 }

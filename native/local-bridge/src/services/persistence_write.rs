@@ -1,9 +1,10 @@
 //! Transactional manual persistence on the explicitly selected standalone HOME.
-//! Go must be stopped before transferring ownership: its old implementation
-//! does not participate in the Rust advisory lock.
+//! Updated Go holds the same lock for its entire service lifetime. Older
+//! binaries still require an explicit, verified ownership handoff.
 use super::*;
 #[path = "checkpoint_git.rs"]
 mod checkpoint_git;
+pub(in crate::services::mcp_memory) use checkpoint_git::checkpoint_scope;
 use serde::Serialize;
 use std::{io::Write, os::fd::AsRawFd, os::unix::fs::{DirBuilderExt, OpenOptionsExt}, sync::atomic::{AtomicU64, Ordering}};
 
@@ -105,7 +106,7 @@ fn allowed(path: &str) -> bool {
     match parts.as_slice() {
         [".antigem","memory","global",f] => f.ends_with(".md"),
         [".antigem","memory","projects" | "history",_,f] => f.ends_with(".md"),
-        [".antigem_bridge","checkpoints","projects",key,"records.json"] =>
+        [".antigem_bridge","checkpoints","projects",key,"records.json" | "pending-delete.json"] =>
             key.len()==16 && key.bytes().all(|b| b.is_ascii_hexdigit()),
         _ => false
     }
@@ -145,7 +146,16 @@ pub(in crate::services::mcp_memory) fn locked<T>(state:&SharedStoreState, action
     let p=target(&state.home_dir,Path::new(".antigem_bridge/.rust-persistence.lock"),true)?;
     let f=fs::OpenOptions::new().create(true).write(true).mode(0o600)
         .custom_flags(libc::O_NOFOLLOW).open(p)?;
-    if unsafe {libc::flock(f.as_raw_fd(),libc::LOCK_EX)}!=0 {return Err(io::Error::last_os_error());}
+    let started=std::time::Instant::now();
+    loop {
+        if unsafe {libc::flock(f.as_raw_fd(),libc::LOCK_EX|libc::LOCK_NB)}==0 {break;}
+        let error=io::Error::last_os_error();
+        if error.kind()!=io::ErrorKind::WouldBlock && error.kind()!=io::ErrorKind::Interrupted {return Err(error);}
+        if started.elapsed()>=std::time::Duration::from_secs(3){
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"persistence store is busy or still owned by legacy Go"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
     // The scanner must not follow a redirected .antigem ancestor.
     target(&state.home_dir,Path::new(".antigem/memory/INDEX.md"),false)?;
     recover(&state.home_dir)?;
@@ -203,21 +213,62 @@ fn index_text(items:&[Value])->String {
 fn memory_values(state:&SharedStoreState)->Result<Vec<Value>> {
     collect_memories(&state.memory_root())?.into_iter().map(|m|serde_json::to_value(m).map_err(io::Error::other)).collect()
 }
+// A reviewed native import can set provenance only at creation. Old source
+// strings remain readable and edits retain their original provenance.
+fn native_memory_source<'a>(body:&'a Value,id:&str,text:&str,mode:&str)->Result<&'a str>{
+    let Some(value)=body.get("source") else {return Ok("");};
+    let source=value.as_str().ok_or_else(||input("invalid memory source"))?;
+    if source.is_empty(){return Ok("");}
+    let parts:Vec<_>=source.split(':').collect();
+    let hash=|s:&str| s.len()==64 && s.bytes().all(|b|b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if !id.is_empty() || mode!="passive" || parts.len()!=6 || parts[0]!="native-v1" ||
+        !matches!((parts[1],parts[2]),("agy","rule"|"skill"|"instructions")|("claude","auto-memory")|("codex","summary")) ||
+        !parts[3..].iter().all(|s|hash(s)) {
+        return Err(input("invalid native memory provenance"));
+    }
+    let normalized=text.replace("\r\n","\n");
+    use sha2::Digest as _;
+    let digest=hex::encode(sha2::Sha256::digest(normalized.trim().as_bytes()));
+    if digest!=parts[5]{return Err(input("native memory excerpt checksum mismatch"));}
+    Ok(source)
+}
+fn memory_revision_matches(expected:&Value,current:&Value)->bool {
+    use sha2::Digest as _;
+    let fields=["id","file","scope","project","project_dir","mode","description","updated","agent","source"];
+    expected.is_object() && fields.iter().all(|key| expected.get(*key).is_some() && expected.get(*key)==current.get(*key)) &&
+        field(expected,"text_sha256")==hex::encode(sha2::Sha256::digest(field(current,"text").as_bytes()))
+}
 fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
     let root=&state.home_dir;
-    let mut items=memory_values(state)?;
     let id=field(body,"id");
+    // Capture the original bytes before the parsed inventory. The transaction
+    // must use this before-image, not a later reread after checking revision.
+    let expected=body.get("expected");
+    let original=if expected.is_some() {
+        Some(read(root,&memory_relative(id)?)?.ok_or_else(||missing("memory not found"))?)
+    }else{None};
+    let mut items=memory_values(state)?;
+    if let Some(expected)=expected {
+        let current=items.iter().find(|m|field(m,"id")==id).ok_or_else(||missing("memory not found"))?;
+        if !memory_revision_matches(expected,current) ||
+            read(root,&memory_relative(id)?)? != original {
+            return Err(input("memory revision conflict; reload before editing"));
+        }
+    }
     let mut changes=Vec::new();
     if route=="delete" {
         let rel=memory_relative(need(body,"id")?)?;
         if !items.iter().any(|m|field(m,"id")==id) {return Err(missing("memory not found"));}
-        changes.push(change(root,rel,None)?);
+        let mut deletion=change(root,rel,None)?;
+        if expected.is_some(){deletion.before=original.clone();}
+        changes.push(deletion);
         items.retain(|m|field(m,"id")!=id);
         changes.push(change(root,format!("{MEM}/INDEX.md"),Some(index_text(&items)))?);
         commit(root,changes)?;
         return Ok(json!({"success":true}));
     }
-    let text=need(body,"text")?.trim();
+    let normalized=need(body,"text")?.replace("\r\n","\n");
+    let text=normalized.trim();
     let mut file=memory_name(field(body,"file"));
     if file.is_empty() { file=memory_name(field(body,"description")); }
     if file.is_empty() { file=memory_name(text.lines().next().unwrap_or("")); }
@@ -238,11 +289,14 @@ fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
         Some(items.iter().find(|m|field(m,"id")==id).ok_or_else(||missing("memory not found"))?.clone())
     };
     if id!=new_id && read(root,&dest)?.is_some(){return Err(input("a memory with this name already exists"));}
-    let updated=now();
+    // The legacy RFC3339 format persists whole seconds; the returned revision
+    // must be identical to the next inventory read, including line endings.
+    let updated=now().div_euclid(1000)*1000;
     let mut description=one_line(field(body,"description"));
     if description.is_empty(){description=text.lines().find(|s|!s.trim().is_empty()).unwrap_or("").trim().chars().take(120).collect();}
-    let mode=match field(body,"mode") {"always"|"pinned"|"default"|"always-on"=>"always",_=>"passive"};
-    let source=old.as_ref().map(|m|field(m,"source")).unwrap_or("");
+    let mode=match field(body,"mode").trim().to_ascii_lowercase().as_str() {"always"|"pinned"|"default"|"always-on"=>"always",_=>"passive"};
+    let imported_source=native_memory_source(body,id,text,mode)?;
+    let source=old.as_ref().map(|m|field(m,"source")).unwrap_or(imported_source);
     let value=json!({"id":new_id,"file":file,"scope":scope,"project":project,"project_dir":dir,
         "mode":mode,"description":description,"text":text,"updated":updated,"agent":"user","source":source,"path":root.join(&dest)});
     let mut rendered=String::from("---\n");
@@ -251,8 +305,19 @@ fn memory_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value> {
         if !v.is_empty(){rendered.push_str(&format!("{key}: {v}\n"));}
     }
     rendered.push_str(&format!("---\n{text}\n"));
-    changes.push(change(root,dest,Some(rendered))?);
-    if !id.is_empty() && id!=new_id {changes.push(change(root,memory_relative(id)?,None)?);}
+    let mut writing=change(root,dest,Some(rendered))?;
+    if id!=new_id {
+        // Creation/rename requires absence throughout the transaction. Do not
+        // adopt a destination created between the earlier collision check and change().
+        if writing.before.is_some(){return Err(input("memory destination appeared during operation"));}
+        writing.before=None;
+    }else if expected.is_some(){writing.before=original.clone();}
+    changes.push(writing);
+    if !id.is_empty() && id!=new_id {
+        let mut deletion=change(root,memory_relative(id)?,None)?;
+        if expected.is_some(){deletion.before=original.clone();}
+        changes.push(deletion);
+    }
     items.retain(|m|field(m,"id")!=id && field(m,"id")!=new_id);
     items.push(value.clone());
     changes.push(change(root,format!("{MEM}/INDEX.md"),Some(index_text(&items)))?);
@@ -271,6 +336,82 @@ fn raw_state(state:&SharedStoreState)->Result<Value>{
     }
     Ok(v)
 }
+// A legacy Go block stores before-images, not after-images. Never infer
+// that a current file is still the original result. Require explicit review
+// of every current/restored file and bind confirmation to the exact bytes.
+fn legacy_undo_plan(state:&SharedStoreState,raw:&Value,key:&str)->Result<(Value,Vec<Change>)>{
+    let record=raw["applied"].get(key).ok_or_else(||missing("this memory block was not saved"))?;
+    if record["undone"].as_bool()==Some(true){return Err(input("this memory block was already undone"));}
+    if !matches!(field(record,"action"),"saved"|"updated"|"deleted"){
+        return Err(input("nothing was saved from this block"));
+    }
+    let files=record["changes"].as_array().filter(|v|!v.is_empty())
+        .ok_or_else(||invalid("missing legacy memory before-images"))?;
+    let mut seen=BTreeSet::new();
+    let mut changes=Vec::new();
+    let mut rows=Vec::new();
+    let mut total=0usize;
+    for file in files.iter().rev(){
+        let id=need(file,"id")?;
+        if !seen.insert(id){return Err(invalid("duplicate legacy memory target"));}
+        let previous=match file.get("prev"){
+            Some(Value::Null)=>None,
+            Some(Value::String(text))=>Some(text.clone()),
+            _=>return Err(invalid("invalid legacy memory before-image")),
+        };
+        let planned=change(&state.home_dir,memory_relative(id)?,previous)?;
+        total=total.saturating_add(planned.before.as_ref().map_or(0,String::len))
+            .saturating_add(planned.after.as_ref().map_or(0,String::len));
+        if total>2*1024*1024{return Err(input("legacy memory preview exceeds 2 MiB; review the memory files manually"));}
+        rows.push(json!({"id":id,"current":planned.before,"previous":planned.after}));
+        changes.push(planned);
+    }
+    if !seen.contains(field(record,"id")){return Err(invalid("legacy memory record has no primary target"));}
+    let digest=hex::encode(sha2::Sha256::digest(
+        serde_json::to_vec(&json!({"key":key,"record":record,"changes":rows})).map_err(io::Error::other)?
+    ));
+    Ok((json!({"token":digest,"changes":rows}),changes))
+}
+fn legacy_undo(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
+    let key=need(body,"key")?;
+    let root=&state.home_dir;
+    let raw_before=read(root,STATE)?;
+    let mut raw=raw_state(state)?;
+    if read(root,STATE)?!=raw_before{return Err(input("memory state changed during undo"));}
+    if route=="undo" && raw["applied"].get(key).is_some_and(|r|r["undone"].as_bool()==Some(true)){
+        return memory_read(state,"applied",&HashMap::from([("key".into(),key.into())]));
+    }
+    let (preview,mut changes)=legacy_undo_plan(state,&raw,key)?;
+    if route=="undo/preview"{return Ok(json!({"success":true,"preview":preview}));}
+    if need(body,"token")?!=field(&preview,"token"){
+        return Err(io::Error::new(io::ErrorKind::WouldBlock,"memory changed after preview; review again"));
+    }
+    let mut items=memory_values(state)?;
+    for row in preview["changes"].as_array().ok_or_else(||invalid("invalid undo preview"))?{
+        let id=need(row,"id")?;
+        items.retain(|m|field(m,"id")!=id);
+        if let Some(previous)=row["previous"].as_str(){
+            let parts:Vec<_>=id.split('/').collect();
+            let (scope,dir,file)=match parts.as_slice(){
+                ["global",file]=>("global","",*file),
+                ["projects",dir,file]=>("project",*dir,*file),
+                _=>return Err(invalid("invalid undo memory identity")),
+            };
+            let path=root.join(memory_relative(id)?);
+            let item=super::super::parse_memory_item(&path,file.to_owned(),scope.to_owned(),dir.to_owned(),previous,now());
+            items.push(serde_json::to_value(item).map_err(io::Error::other)?);
+        }
+    }
+    let record=object_mut(&mut raw["applied"])?.get_mut(key).ok_or_else(||missing("legacy memory record missing"))?;
+    object_mut(record)?.insert("undone".into(),json!(true));
+    changes.push(change(root,format!("{MEM}/INDEX.md"),Some(index_text(&items)))?);
+    let mut state_change=change(root,STATE.to_owned(),Some(encode(&raw)?))?;
+    state_change.before=raw_before;
+    changes.push(state_change);
+    commit(root,changes)?;
+    memory_read(state,"applied",&HashMap::from([("key".into(),key.into())]))
+}
+
 fn history_index(chats:&serde_json::Map<String,Value>,dir:&str)->Option<String>{
     let prefix=format!("history/{dir}/");
     let mut list:Vec<_>=chats.values().filter(|c|field(c,"file").starts_with(&prefix)).collect();
@@ -287,21 +428,46 @@ fn history_index(chats:&serde_json::Map<String,Value>,dir:&str)->Option<String>{
 }
 fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     let root=&state.home_dir;
+    let raw_before=read(root,STATE)?;
     let mut raw=raw_state(state)?;
+    if read(root,STATE)?!=raw_before{return Err(input("history state changed during operation"));}
     let mut unique_files=BTreeSet::new();
     for entry in object(&raw["chats"])?.values(){
         let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
         if !unique_files.insert(typed.file.clone()){return Err(invalid("multiple chat IDs share one history file"));}
         chat_file(state,&typed)?;
     }
-    let ids:Vec<String>=if route=="history/clear"{object(&raw["chats"])?.keys().cloned().collect()}
-        else{vec![need(body,"chat_id")?.to_owned()]};
+    let mut reviewed_history=BTreeMap::new();
+    let ids:Vec<String>=if route=="history/clear"{
+        let ids:Vec<String>=object(&raw["chats"])?.keys().cloned().collect();
+        if let Some(expected)=body.get("expected"){
+            let expected=object(expected)?;
+            let visible:Vec<_>=ids.iter().filter(|id|raw["excluded"].get(id.as_str()).is_none()).collect();
+            let conflict=||io::Error::new(io::ErrorKind::WouldBlock,"saved history changed; reload before clearing");
+            if expected.len()!=visible.len(){return Err(conflict());}
+            for id in &visible{
+                let revision=expected.get(id.as_str()).ok_or_else(conflict)?;
+                let entry=&raw["chats"][id.as_str()];
+                let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
+                let relative=format!("{MEM}/{}",typed.file);
+                let original=read(root,&relative)?.ok_or_else(conflict)?;
+                if field(revision,"file")!=typed.file || revision["updated"].as_i64()!=Some(typed.updated) ||
+                    revision["size"].as_u64()!=Some(original.len() as u64) ||
+                    field(revision,"text_sha256")!=hex::encode(sha2::Sha256::digest(original.as_bytes())){
+                    return Err(conflict());
+                }
+                reviewed_history.insert(id.as_str().to_owned(),original);
+            }
+            visible.into_iter().cloned().collect()
+        }else{ids}
+    }else{vec![need(body,"chat_id")?.to_owned()]};
     let mut changes=Vec::new();
     let mut dirs=BTreeSet::new();
     let mut edited=None;
+    let expected=if route=="history/clear"{None}else{body.get("expected")};
     for id in &ids{
         let Some(entry)=raw["chats"].get(id).cloned() else {
-            if route=="history/delete" {
+            if route=="history/delete" && expected.is_none() {
                 object_mut(&mut raw["excluded"])?.insert(id.clone(),json!(now()));
                 continue;
             }
@@ -312,6 +478,19 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
         let relative=format!("{MEM}/{}",typed.file);
         let dir=typed.file.split('/').nth(1).ok_or_else(||invalid("invalid history directory"))?.to_owned();
         dirs.insert(dir);
+        // Bind a UI edit/removal to the exact archived revision it displayed.
+        // Keep these same bytes as the transaction before-image, rather than
+        // adopting a later external edit when change() reads the target.
+        let original=if let Some(expected)=expected{
+            use sha2::Digest as _;
+            let original=read(root,&relative)?.ok_or_else(||missing("saved chat not found"))?;
+            if raw["excluded"].get(id).is_some() || !expected.is_object() ||
+                field(expected,"file")!=typed.file || expected["updated"].as_i64()!=Some(typed.updated) ||
+                field(expected,"text_sha256")!=hex::encode(sha2::Sha256::digest(original.as_bytes())) {
+                return Err(io::Error::new(io::ErrorKind::WouldBlock,"history revision conflict; reopen before editing"));
+            }
+            Some(original)
+        }else{None};
         if route=="history/save"{
             if raw["excluded"].get(id).is_some(){return Err(invalid("history is excluded"));}
             let text=body.get("text").and_then(Value::as_str).ok_or_else(||input("missing text"))?;
@@ -325,19 +504,26 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
             entry["edited"]=json!(true);
             entry["updated"]=json!(now());
             object_mut(&mut raw["chats"])?.insert(id.clone(),entry.clone());
-            changes.push(change(root,relative,Some(text))?);
+            let mut writing=change(root,relative,Some(text))?;
+            if expected.is_some(){writing.before=original;}
+            changes.push(writing);
             edited=Some((id.clone(),entry));
         }else{
             // Keep the tombstone, even though legacy auto-sync remains disabled.
             object_mut(&mut raw["excluded"])?.insert(id.clone(),json!(now()));
             object_mut(&mut raw["chats"])?.remove(id);
-            changes.push(change(root,relative,None)?);
+            let mut deletion=change(root,relative,None)?;
+            if expected.is_some(){deletion.before=original;}
+            if let Some(reviewed)=reviewed_history.remove(id){deletion.before=Some(reviewed);}
+            changes.push(deletion);
         }
     }
     for dir in dirs{
         changes.push(change(root,format!("{MEM}/history/{dir}/INDEX.md"),history_index(object(&raw["chats"])?,&dir))?);
     }
-    changes.push(change(root,STATE.to_owned(),Some(encode(&raw)?))?);
+    let mut state_change=change(root,STATE.to_owned(),Some(encode(&raw)?))?;
+    state_change.before=raw_before;
+    changes.push(state_change);
     commit(root,changes)?;
     if let Some((id,entry))=edited{
         let typed:ChatEntry=serde_json::from_value(entry).map_err(io::Error::other)?;
@@ -345,11 +531,136 @@ fn history_edit(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     }
     Ok(json!({"success":true,"removed":ids.len()}))
 }
+
+// A portable, explicitly requested archive of the legacy history. It does
+// not contain auth tokens, native session databases, applied before-images,
+// or a fabricated account ID. Import does not resume Agent sessions.
+const ARCHIVE_FORMAT:&str="agclio-history-v1";
+const ARCHIVE_MAX:usize=16*1024*1024;
+fn history_archive_path(entry:&ChatEntry)->Result<String>{
+    let p:Vec<_>=entry.file.split('/').collect();
+    if p.len()!=3||p[0]!="history"||p.iter().any(|s|s.is_empty()||*s=="."||*s==".."||s.contains('\\')||s.chars().any(char::is_control))
+        || !p[2].ends_with(".md")||p[2].eq_ignore_ascii_case("INDEX.md")||p[2].starts_with('.') {
+        return Err(input("invalid archive history path"));
+    }
+    Ok(format!("{MEM}/{}",entry.file))
+}
+fn archive_id(id:&str)->Result<()>{
+    if id.is_empty()||id.len()>512||id.chars().any(char::is_control){return Err(input("invalid archive chat ID"));}
+    Ok(())
+}
+pub(in crate::services::mcp_memory) fn history_export(state:&SharedStoreState,query:&HashMap<String,String>)->Result<Value>{
+    let raw=raw_state(state)?;
+    let requested=query.get("chat_id");
+    let chats=object(&raw["chats"])?;
+    let mut entries=Vec::new();
+    let mut paths=BTreeSet::new();
+    let mut total=0usize;
+    for (id,entry) in chats{
+        if raw["excluded"].get(id).is_some()||requested.is_some_and(|wanted|wanted!=id){continue;}
+        archive_id(id)?;
+        let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
+        let path=history_archive_path(&typed)?;
+        if !paths.insert(path){return Err(invalid("duplicate archive history path"));}
+        let file=chat_file(state,&typed)?;
+        let size=fs::metadata(&file)?.len();
+        if size>ARCHIVE_MAX as u64{return Err(input("history archive exceeds size limit"));}
+        let text=fs::read_to_string(file)?;
+        let mut metadata=entry.clone();
+        // Only portable legacy metadata, not arbitrary extra fields that
+        // may contain machine/account credentials.
+        object_mut(&mut metadata)?.retain(|k,_|matches!(k.as_str(),"file"|"title"|"agent"|"project"|"started"|"updated"|"turns"|"edited"));
+        let digest=hex::encode(Sha1::digest(text.as_bytes()));
+        let row=json!({"chat_id":id,"entry":metadata,"text":text,"sha1":digest});
+        total=total.saturating_add(serde_json::to_vec(&row).map_err(io::Error::other)?.len()+1);
+        if total>ARCHIVE_MAX-1024||entries.len()>=2048{return Err(input("history archive exceeds size or count limit"));}
+        entries.push(row);
+    }
+    if requested.is_some()&&entries.is_empty(){return Err(missing("saved chat not found"));}
+    let archive=json!({"format":ARCHIVE_FORMAT,"entries":entries});
+    Ok(json!({"success":true,"archive":archive}))
+}
+fn history_import(state:&SharedStoreState,body:&Value)->Result<Value>{
+    let archive=body.get("archive").ok_or_else(||input("missing history archive"))?;
+    if field(archive,"format")!=ARCHIVE_FORMAT{return Err(input("unsupported history archive format"));}
+    let entries=archive["entries"].as_array().ok_or_else(||input("missing archive entries"))?;
+    if entries.len()>2048||serde_json::to_vec(archive).map_err(io::Error::other)?.len()>ARCHIVE_MAX{
+        return Err(input("history archive exceeds size or count limit"));
+    }
+    let root=&state.home_dir;
+    let raw_before=read(root,STATE)?;
+    let mut raw=raw_state(state)?;
+    if read(root,STATE)?!=raw_before{return Err(input("history state changed during import"));}
+    let mut occupied=BTreeMap::new();
+    for (id,entry) in object(&raw["chats"])?{
+        let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
+        let path=history_archive_path(&typed)?;
+        chat_file(state,&typed)?;
+        if occupied.insert(path,id.clone()).is_some(){return Err(invalid("multiple chat IDs share one history file"));}
+    }
+    let mut ids=BTreeSet::new();
+    let mut paths=BTreeSet::new();
+    let mut changes=Vec::new();
+    let mut dirs=BTreeSet::new();
+    let mut imported=0;
+    let mut unchanged=0;
+    for row in entries{
+        let id=need(row,"chat_id")?;
+        archive_id(id)?;
+        if !ids.insert(id){return Err(input("duplicate chat ID in archive"));}
+        let entry=row.get("entry").ok_or_else(||input("missing archive history metadata"))?;
+        let typed:ChatEntry=serde_json::from_value(entry.clone()).map_err(io::Error::other)?;
+        let relative=history_archive_path(&typed)?;
+        if !paths.insert(relative.clone()){return Err(input("duplicate history file in archive"));}
+        let text=row.get("text").and_then(Value::as_str).ok_or_else(||input("missing archive text"))?;
+        if field(row,"sha1")!=hex::encode(Sha1::digest(text.as_bytes())){return Err(input("history archive checksum mismatch"));}
+        if raw["excluded"].get(id).is_some(){
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"archive contains a previously deleted chat; import refused"));
+        }
+        let mut entry=entry.clone();
+        object_mut(&mut entry)?.retain(|k,_|matches!(k.as_str(),"file"|"title"|"agent"|"project"|"started"|"updated"|"turns"|"edited"));
+        if typed.started<0||typed.updated<0||entry.get("turns").is_some_and(|v|v.as_u64().is_none()){
+            return Err(input("invalid archive history metadata"));
+        }
+        if let Some(existing)=raw["chats"].get(id){
+            let mut portable=existing.clone();
+            object_mut(&mut portable)?.retain(|k,_|matches!(k.as_str(),"file"|"title"|"agent"|"project"|"started"|"updated"|"turns"|"edited"));
+            if portable==entry&&occupied.get(&relative).is_some_and(|owner|owner==id)&&read(root,&relative)?.as_deref()==Some(text){
+                unchanged+=1;continue;
+            }
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"archive chat already exists with different content or metadata"));
+        }
+        if occupied.contains_key(&relative)||read(root,&relative)?.is_some(){
+            return Err(io::Error::new(io::ErrorKind::WouldBlock,"archive history filename already exists"));
+        }
+        // The project value is historical metadata, not a host file access
+        // path. No attempt to infer an account or map to an unrelated project.
+        dirs.insert(typed.file.split('/').nth(1).ok_or_else(||invalid("invalid history directory"))?.to_owned());
+        object_mut(&mut raw["chats"])?.insert(id.to_owned(),entry);
+        let writing=change(root,relative,Some(text.to_owned()))?;
+        if writing.before.is_some(){return Err(io::Error::new(io::ErrorKind::WouldBlock,"archive history filename appeared during import"));}
+        changes.push(writing);
+        imported+=1;
+    }
+    if imported>0{
+        for dir in dirs{
+            changes.push(change(root,format!("{MEM}/history/{dir}/INDEX.md"),history_index(object(&raw["chats"])?,&dir))?);
+        }
+        let mut state_change=change(root,STATE.to_owned(),Some(encode(&raw)?))?;
+        state_change.before=raw_before;
+        changes.push(state_change);
+        commit(root,changes)?;
+    }
+    Ok(json!({"success":true,"imported":imported,"unchanged":unchanged}))
+}
+
 pub(in crate::services::mcp_memory) fn memory_write(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
     object(body)?;
     match route{
         "save"|"delete"=>memory_edit(state,route,body),
         "history/save"|"history/delete"|"history/clear"=>history_edit(state,route,body),
+        "history/import"=>history_import(state,body),
+        "undo/preview"|"undo"=>legacy_undo(state,route,body),
         _=>Err(input("unsupported manual memory operation"))
     }
 }
@@ -366,14 +677,18 @@ fn settings(state:&SharedStoreState)->Result<Value>{
     }
     Ok(defaults)
 }
+pub(in crate::services::mcp_memory) fn checkpoint_cleanup(state:&SharedStoreState)->Result<Option<Value>>{
+    checkpoint_git::cleanup_if_due(state,&settings(state)?)
+}
 pub(in crate::services::mcp_memory) fn settings_read(state:&SharedStoreState)->Result<Value>{
     Ok(json!({"success":true,"settings":settings(state)?}))
 }
 fn project_status(settings:&Value,project:&str)->Result<Value>{
     let decision=settings["projects"].get(project).and_then(Value::as_str).unwrap_or("");
     let mode=field(settings,"mode");
-    let exists=Path::new(project).is_dir();
-    let is_git=if exists{
+    let disk=match checkpoint_git::project_disk(project){Ok(p)=>Some(p),Err(e) if e.kind()==io::ErrorKind::Unsupported=>None,Err(e)=>return Err(e)};
+    let exists=disk.as_ref().is_some_and(|p|p.is_dir());
+    let is_git=if exists&&std::env::var_os("AGCLIO_RUNTIME_CORE").is_some(){checkpoint_git::host_is_git(disk.as_ref().unwrap())?}else if exists{
         let status=std::process::Command::new("git").args(["-C",project,"rev-parse","--is-inside-work-tree"])
             .env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_INDEX_FILE").output()?;
         status.status.success() && status.stdout.starts_with(b"true")
@@ -407,6 +722,11 @@ fn tree_size(dir:&Path)->Result<u64>{
 }
 pub(in crate::services::mcp_memory) fn checkpoint_projects(state:&SharedStoreState)->Result<Value>{
     let settings=settings(state)?;
+    // This route has an immutable checkpoint Git binding on Android.
+    // Apply retention before computing the inventory; expose failures
+    // without turning an already committed policy into a failed update.
+    let cleanup=checkpoint_git::cleanup_if_due(state,&settings)
+        .unwrap_or_else(|e|Some(json!({"errors":[{"error":e.to_string()}]})));
     let mut projects:BTreeSet<String>=object(&settings["projects"])?.keys().cloned().collect();
     let root=&state.home_dir;
     let directory=root.join(".antigem_bridge/checkpoints/projects");
@@ -452,7 +772,9 @@ pub(in crate::services::mcp_memory) fn checkpoint_projects(state:&SharedStoreSta
         out.push(status);
     }
     out.sort_by(|a,b|b["last_time"].as_i64().cmp(&a["last_time"].as_i64()).then_with(||field(a,"path").cmp(field(b,"path"))));
-    Ok(json!({"success":true,"settings":settings,"projects":out}))
+    let mut response=json!({"success":true,"settings":settings,"projects":out});
+    if let Some(cleanup)=cleanup{response["cleanup"]=cleanup;}
+    Ok(response)
 }
 
 pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,route:&str,body:&Value)->Result<Value>{
@@ -472,7 +794,20 @@ pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,
                 }
             }
             commit(root,vec![change(root,SETTINGS.into(),Some(encode(&s)?))?])?;
-            Ok(json!({"success":true,"settings":s}))
+            let mut response=json!({"success":true,"settings":s});
+            if ["retention_days","max_per_chat","max_project_mb"].iter().any(|k|body.get(*k).is_some()){
+                // Standalone Git is available now. Android settings are
+                // metadata-only: the next bound projects request sweeps
+                // the same HOME using its persisted policy.
+                if std::env::var_os("AGCLIO_RUNTIME_CORE").is_none(){
+                    match checkpoint_git::cleanup_if_due(state,&response["settings"]){
+                        Ok(Some(cleanup))=>response["cleanup"]=cleanup,
+                        Ok(None)=>{},
+                        Err(e)=>response["cleanup"]=json!({"errors":[{"error":e.to_string()}]}),
+                    }
+                }
+            }
+            Ok(response)
         }
         "project"=>{
             let project=project_path(state,need(body,"path")?)?;
@@ -486,7 +821,7 @@ pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,
             commit(root,vec![change(root,SETTINGS.into(),Some(encode(&s)?))?])?;
             Ok(json!({"success":true,"project":status}))
         }
-        "turn"|"preview"|"diff"=>checkpoint_git::dispatch(state,route,body),
+        "turn"|"preview"|"diff"|"delete"|"restore"=>checkpoint_git::dispatch(state,route,body),
         "bind"=>{
             let project=project_path(state,need(body,"project")?)?;
             let id=need(body,"id")?;
@@ -511,6 +846,108 @@ pub(in crate::services::mcp_memory) fn checkpoint_write(state:&SharedStoreState,
 mod tests{
     use super::*;
     #[test]
+    fn legacy_undo_requires_review_and_restores_all_files_transactionally(){
+        let home=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:home.path().into()};
+        let dest=format!("{MEM}/global/lesson.md");
+        let old=format!("{MEM}/projects/example-12345678/lesson.md");
+        let original="---\nmode: always\nproject: /example\n---\noriginal\n";
+        write(&state.home_dir,&dest,Some("moved")).unwrap();
+        let record=json!({"applied":{"key":{"id":"global/lesson.md","action":"updated","at":1,
+            "changes":[{"id":"global/lesson.md","prev":null},{"id":"projects/example-12345678/lesson.md","prev":original}]}},
+            "chats":{},"excluded":{},"future_field":42});
+        write(&state.home_dir,STATE,Some(&record.to_string())).unwrap();
+        let preview=memory_write(&state,"undo/preview",&json!({"key":"key"})).unwrap();
+        assert_eq!(preview["preview"]["changes"][0]["previous"],original);
+        let token=preview["preview"]["token"].clone();
+        write(&state.home_dir,&dest,Some("later edit")).unwrap();
+        assert!(memory_write(&state,"undo",&json!({"key":"key","token":token})).is_err());
+        assert_eq!(read(&state.home_dir,&dest).unwrap().as_deref(),Some("later edit"));
+        assert!(read(&state.home_dir,&old).unwrap().is_none());
+        let reviewed=memory_write(&state,"undo/preview",&json!({"key":"key"})).unwrap();
+        assert_eq!(reviewed["preview"]["changes"][1]["current"],"later edit");
+        let reply=memory_write(&state,"undo",&json!({"key":"key","token":reviewed["preview"]["token"]})).unwrap();
+        assert_eq!(reply["applied"]["undone"],true);
+        assert!(read(&state.home_dir,&dest).unwrap().is_none());
+        assert_eq!(read(&state.home_dir,&old).unwrap().as_deref(),Some(original));
+        assert!(read(&state.home_dir,&format!("{MEM}/INDEX.md")).unwrap().unwrap().contains("projects/example-12345678/lesson.md"));
+        assert_eq!(raw_state(&state).unwrap()["future_field"],42);
+    }
+    #[test]
+    fn legacy_undo_rejects_missing_before_images_and_unsafe_ids(){
+        let home=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:home.path().into()};
+        for file in [json!({"id":"global/lesson.md"}),json!({"id":"global/../secret.md","prev":null})]{
+            let raw=json!({"applied":{"key":{"id":"global/lesson.md","action":"saved","changes":[file]}}});
+            write(&state.home_dir,STATE,Some(&raw.to_string())).unwrap();
+            assert!(memory_write(&state,"undo/preview",&json!({"key":"key"})).is_err());
+        }
+    }
+
+    #[test]
+    fn history_archive_roundtrip_and_conflict_does_not_overwrite(){
+        let home=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:home.path().to_path_buf()};
+        let text="# Saved\n\nOriginal content\n";
+        let entry=json!({"file":"history/no-project/saved.md","title":"Saved","agent":"codex",
+            "project":"","started":1,"updated":2,"turns":1,"edited":false});
+        let archive=json!({"format":ARCHIVE_FORMAT,"entries":[{"chat_id":"legacy-id","entry":entry,
+            "text":text,"sha1":hex::encode(Sha1::digest(text.as_bytes()))}]});
+        let body=json!({"archive":archive});
+        assert_eq!(history_import(&state,&body).unwrap()["imported"],1);
+        assert_eq!(history_import(&state,&body).unwrap()["unchanged"],1);
+        let exported=history_export(&state,&HashMap::new()).unwrap();
+        assert_eq!(exported["archive"],body["archive"]);
+        let mut bad=body.clone();
+        bad["archive"]["entries"][0]["text"]=json!("different");
+        assert!(history_import(&state,&bad).is_err());
+        assert_eq!(read(&state.home_dir,".antigem/memory/history/no-project/saved.md").unwrap().as_deref(),Some(text));
+    }
+
+    #[test]
+    fn history_clear_requires_the_reviewed_inventory_when_provided(){
+        let home=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:home.path().into()};
+        let row=|id:&str,file:&str|json!({"chat_id":id,"entry":{"file":file,"title":id,"agent":"codex",
+            "project":"","started":1,"updated":2,"turns":1},"text":"saved","sha1":hex::encode(Sha1::digest(b"saved"))});
+        let first="history/no-project/first.md";
+        let second="history/no-project/second.md";
+        history_import(&state,&json!({"archive":{"format":ARCHIVE_FORMAT,"entries":[row("first",first)]}})).unwrap();
+        let digest=hex::encode(sha2::Sha256::digest(b"saved"));
+        let expected=json!({"first":{"file":first,"updated":2,"size":5,"text_sha256":digest}});
+        history_import(&state,&json!({"archive":{"format":ARCHIVE_FORMAT,"entries":[row("second",second)]}})).unwrap();
+        assert!(memory_write(&state,"history/clear",&json!({"expected":expected})).is_err());
+        assert_eq!(raw_state(&state).unwrap()["chats"].as_object().unwrap().len(),2);
+        assert_eq!(read(&state.home_dir,&format!("{MEM}/{first}")).unwrap().as_deref(),Some("saved"));
+        let updated=json!({"first":{"file":first,"updated":2,"size":5,"text_sha256":digest},"second":{"file":second,"updated":2,"size":5,"text_sha256":digest}});
+        write(&state.home_dir,&format!("{MEM}/{first}"),Some("other")).unwrap();
+        assert!(memory_write(&state,"history/clear",&json!({"expected":updated})).is_err());
+        assert_eq!(read(&state.home_dir,&format!("{MEM}/{first}")).unwrap().as_deref(),Some("other"));
+        write(&state.home_dir,&format!("{MEM}/{first}"),Some("saved")).unwrap();
+        assert_eq!(memory_write(&state,"history/clear",&json!({"expected":updated})).unwrap()["removed"],2);
+        assert_eq!(raw_state(&state).unwrap()["excluded"].as_object().unwrap().len(),2);
+    }
+
+    #[test]
+    fn history_revision_rejects_stale_edits_and_deletes(){
+        use sha2::Digest as _;
+        let home=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:home.path().to_path_buf()};
+        let text="# Saved\n";
+        let file="history/no-project/saved.md";
+        let entry=json!({"file":file,"title":"Saved","agent":"codex","project":"",
+            "started":1,"updated":2,"edited":false});
+        let archive=json!({"format":ARCHIVE_FORMAT,"entries":[{"chat_id":"legacy-id","entry":entry,
+            "text":text,"sha1":hex::encode(Sha1::digest(text.as_bytes()))}]});
+        history_import(&state,&json!({"archive":archive})).unwrap();
+        let expected=json!({"file":file,"updated":2,"text_sha256":hex::encode(sha2::Sha256::digest(text.as_bytes()))});
+        memory_write(&state,"history/save",&json!({"chat_id":"legacy-id","text":"new","expected":expected})).unwrap();
+        assert!(memory_write(&state,"history/save",&json!({"chat_id":"legacy-id","text":"stale","expected":expected})).is_err());
+        assert!(memory_write(&state,"history/delete",&json!({"chat_id":"legacy-id","expected":expected})).is_err());
+        assert_eq!(read(&state.home_dir,&format!("{MEM}/{file}")).unwrap().as_deref(),Some("new\n"));
+    }
+
+    #[test]
     fn journal_recovers_partial_commit_and_rejects_external_edits(){
         let tmp=tempfile::tempdir().unwrap();
         let root=tmp.path();
@@ -527,6 +964,57 @@ mod tests{
         write(root,&a,Some("external")).unwrap();
         assert!(recover(root).is_err());
         assert_eq!(read(root,&a).unwrap().as_deref(),Some("external"));
+    }
+    #[test]
+    fn native_import_provenance_survives_user_edits(){
+        use sha2::Digest as _;
+        let tmp=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:tmp.path().into()};
+        let hash=hex::encode(sha2::Sha256::digest(b"lesson"));
+        let source=format!("native-v1:agy:rule:{hash}:{hash}:{hash}");
+        let saved=memory_write(&state,"save",&json!({"file":"lesson","scope":"global","text":"lesson","source":source})).unwrap();
+        assert_eq!(saved["memory"]["source"].as_str(),Some(source.as_str()));
+        let edited=memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","scope":"global","text":"edited"})).unwrap();
+        assert_eq!(edited["memory"]["source"].as_str(),Some(source.as_str()));
+        assert!(memory_write(&state,"save",&json!({"file":"invalid","text":"different","source":source})).is_err());
+        assert!(memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","text":"lesson","source":source})).is_err());
+    }
+    #[test]
+    fn transaction_does_not_replace_a_newly_occupied_destination(){
+        let tmp=tempfile::tempdir().unwrap();
+        let root=tmp.path();
+        let dest=format!("{MEM}/global/lesson.md");
+        let planned=change(root,dest.clone(),Some("new".into())).unwrap();
+        assert!(planned.before.is_none());
+        write(root,&dest,Some("external")).unwrap();
+        assert!(commit(root,vec![planned]).is_err());
+        assert_eq!(read(root,&dest).unwrap().as_deref(),Some("external"));
+    }
+    #[test]
+    fn stale_memory_revision_cannot_overwrite_or_delete(){
+        use sha2::Digest as _;
+        let tmp=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:tmp.path().into()};
+        memory_write(&state,"save",&json!({"file":"lesson","text":"first"})).unwrap();
+        let mut expected=memory_values(&state).unwrap().remove(0);
+        expected["text_sha256"]=json!(hex::encode(sha2::Sha256::digest(b"first")));
+        memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","text":"second","expected":expected})).unwrap();
+        assert!(memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","text":"stale","expected":expected})).is_err());
+        assert!(memory_write(&state,"delete",&json!({"id":"global/lesson.md","expected":expected})).is_err());
+        assert_eq!(memory_values(&state).unwrap()[0]["text"],"second");
+    }
+    #[test]
+    fn memory_save_reply_is_the_persisted_revision(){
+        let tmp=tempfile::tempdir().unwrap();
+        let state=SharedStoreState{home_dir:tmp.path().into()};
+        let saved=memory_write(&state,"save",&json!({"file":"lesson","text":"one\r\ntwo","mode":" PINNED "})).unwrap();
+        let mut expected=saved["memory"].clone();
+        let inventory=memory_values(&state).unwrap().remove(0);
+        assert_eq!(expected,inventory);
+        assert_eq!(expected["mode"],"always");
+        assert_eq!(expected["text"],"one\ntwo");
+        expected["text_sha256"]=json!(hex::encode(sha2::Sha256::digest(b"one\ntwo")));
+        memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","text":"edited","expected":expected})).unwrap();
     }
     #[test]
     fn manual_memory_roundtrip_retains_format_and_index(){

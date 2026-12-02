@@ -26,40 +26,60 @@ object RustLocalBridge {
     private const val PROTOCOL = "agclio-bridge-v1"
     private const val READY_LIMIT = 16 * 1024
 
+    internal data class AgyHubBindResult(
+        val generation: Long,
+        val ownerPid: Long = 0L,
+        val imagePrepareMs: Long = 0L,
+        val coreHandshakeMs: Long = 0L,
+        val imageCacheHit: Boolean = false,
+        val sourceSha256: String = "",
+    )
+
     class Session internal constructor(
         val baseUrl: String,
         val authHeaderName: String,
-        val upstreamPid: Long?,
         private val handle: RuntimeExecutionHandle,
         val mode: String = "standalone",
         val capabilities: List<String> = emptyList(),
-        private val ownedOpenCodeEndpoint: File? = null,
+        private val ownedOpenCodeEndpoints: File? = null,
         val generation: String = UUID.randomUUID().toString().replace("-", "")
     ) : AutoCloseable {
         private val closing = AtomicBoolean()
         val isAlive: Boolean get() = !closing.get() && handle.process.isAlive
+        internal val processExited: Boolean get() = !handle.process.isAlive
+
+        internal fun awaitExit() {
+            runCatching { handle.process.waitFor() }
+        }
 
         // A public /health alone cannot identify the process that owns the
         // current port. The per-launch credential and status contract can.
-        internal fun healthy(): Boolean =
-            isAlive && mode == "standalone" &&
+        internal fun healthy(): Boolean = healthyVersion() != null
+
+        internal fun healthyVersion(): String? =
+            if (!isAlive || mode != "standalone") null else
                 healthClient.newCall(Request.Builder().url("$baseUrl/api/status")
                     .header(authHeaderName, "1").build()).execute().use { response ->
-                    response.isSuccessful && JSONObject(response.body?.string().orEmpty()).let {
-                        it.optString("backend") == "rust" && it.optString("mode") == mode &&
+                    if (!response.isSuccessful) return@use null
+                    JSONObject(response.body?.string().orEmpty()).let {
+                        val valid = it.optString("backend") == "rust" && it.optString("mode") == mode &&
                             it.optString("status") == "ok" &&
                             it.optJSONArray("capabilities")?.let { advertised ->
                                 (0 until advertised.length()).map { index -> advertised.getString(index) }.toSet()
                                     .containsAll(capabilities)
                             } == true && isAlive
+                        it.optString("version").takeIf { version -> valid && version.isNotBlank() }
                     }
                 }
 
+        @Synchronized
         internal fun publishOpenCodeEndpoint(port: Int, password: String, generation: String) {
-            check(isAlive && "opencode-proxy" in capabilities)
+            check(isAlive)
             require(port in 1..65535 && password.isNotBlank())
-            val endpoint = checkNotNull(ownedOpenCodeEndpoint)
-            val temporary = Files.createTempFile(endpoint.parentFile!!.toPath(), ".endpoint-", ".json",
+            require(UUID.fromString(generation).toString() == generation)
+            val directory = checkNotNull(ownedOpenCodeEndpoints)
+            val endpoint = File(directory, "$generation.json")
+            val temporary = Files.createTempFile(directory.toPath(), ".endpoint-", ".json",
                 PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
             try {
                 Files.writeString(temporary, JSONObject().put("port", port).put("password", password).put("generation", generation).toString())
@@ -69,52 +89,112 @@ object RustLocalBridge {
             }
         }
 
-        internal fun clearOpenCodeEndpoint() {
-            ownedOpenCodeEndpoint?.delete()
+        @Synchronized
+        internal fun clearOpenCodeEndpoint(generation: String) {
+            require(UUID.fromString(generation).toString() == generation)
+            ownedOpenCodeEndpoints?.let { File(it, "$generation.json").delete() }
         }
 
         internal fun codexRunning(generation: Long): Boolean =
-            call("/api/codex/status").let { it.optBoolean("running") && it.optLong("generation", -1L) == generation }
+            call("/api/codex/status", headers = mapOf("x-agclio-codex-generation" to generation.toString()))
+                .let { it.optBoolean("running") && it.optLong("generation", -1L) == generation }
 
-        internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File): Long {
+        internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File,
+                               instanceId: String, executionId: String? = null): Long {
             return call("/api/local/codex/bind", JSONObject()
+                .put("instance_id", instanceId)
                 .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
                 .put("cwd", plan.cwd)
                 .put("env", JSONObject(plan.environment.associate {
                     it.substringBefore('=') to it.substringAfter('=')
                 }))
                 .put("label", executable)
-                .put("rollout", JSONObject().put("guest", guestHome).put("host", hostHome.absolutePath)))
+                .put("rollout", JSONObject().put("guest", guestHome).put("host", hostHome.absolutePath))
+                .apply { executionId?.let { put("execution_id", it) } }, timeoutSeconds = 60)
                 .getLong("generation").also { require(it > 0) }
         }
 
-        internal fun bindAgyHub(plan: RustAgyHubRuntime.Plan): Long {
-            check("agy-hub-preview" in capabilities) { "Rust Hub preview is unavailable" }
-            return call("/api/local/agy/hub/bind", JSONObject()
+        internal fun bindAgyHub(plan: RustAgyHubRuntime.Plan, expectedDigest: String): AgyHubBindResult {
+            val result = call("/api/local/agy/hub/bind", JSONObject()
                 .put("plan", JSONObject().put("argv", JSONArray(plan.argv))
                     .put("cwd", plan.cwd.absolutePath).put("env", JSONObject(plan.env))
                     .put("port", plan.port))
-                .put("source_sha256", plan.digest).put("framed_token", plan.framedToken))
-                .getLong("generation").also { require(it > 0) }
+                .put("source_sha256", expectedDigest).put("framed_token", plan.framedToken)
+                .put("image_arg_index", plan.imageArgIndex)
+                .apply {
+                    val linux = plan.environment as? RuntimeEnvironment.IndependentLinux
+                    if (linux == null) put("execution_id", plan.ticket.executionId)
+                    else put("guest", JSONObject().put("distro", linux.distro.container)
+                        .put("source", checkNotNull(plan.guestSource).absolutePath)
+                        .put("execution_id", plan.ticket.executionId))
+                }, timeoutSeconds = 90)
+            val generation = result.getLong("generation").also { require(it > 0) }
+            return AgyHubBindResult(
+                generation = generation,
+                ownerPid = result.optLong("ownerPid", 0L),
+                imagePrepareMs = result.optLong("imagePrepareMs", 0L),
+                coreHandshakeMs = result.optLong("coreHandshakeMs", 0L),
+                imageCacheHit = result.optBoolean("imageCacheHit", false),
+                sourceSha256 = result.getString("sourceSha256"),
+            )
         }
 
         internal fun agyHubStatus(): JSONObject = call("/api/local/agy/hub/status")
 
         internal fun agyHubRequest(operation: String, generation: Long): JSONObject {
-            require(operation in setOf("stop", "probe", "diagnostics", "login-url") && generation > 0)
+            require(operation in setOf("stop", "probe", "diagnostics", "begin-login", "reserve-store", "release-store") && generation > 0)
             return call("/api/local/agy/hub/$operation", JSONObject().put("generation", generation))
                 .also { check(it.optLong("generation", -1L) == generation) { "Hub binding changed" } }
         }
 
-        internal fun stopCodex() {
-            call("/api/local/codex/stop", JSONObject())
+        internal fun agyHubLoginUrl(generation: Long, attempt: Long): String? {
+            require(generation > 0 && attempt > 0)
+            val value = call("/api/local/agy/hub/login-url",
+                JSONObject().put("generation", generation).put("attempt", attempt))
+            check(value.getLong("generation") == generation && value.getLong("attempt") == attempt)
+            return value.optString("url").takeIf { !value.isNull("url") && it.isNotBlank() }
         }
 
-        internal fun call(path: String, body: JSONObject? = null): JSONObject {
+        internal fun agyHubAccounts(generation: Long, action: String, body: JSONObject,
+                                    rpc: LocalServerManager.AgyHubRpcBinding, prepareOnly: Boolean = false): JSONObject {
+            require(generation > 0 && action in setOf("state", "save", "switch", "clear", "delete"))
+            val request = JSONObject().put("generation", generation).put("action", action)
+                .put("email", body.optString("email")).put("saveCurrent", body.optBoolean("saveCurrent"))
+                .put("force", body.optBoolean("force")).put("prepareOnly", prepareOnly)
+                .put("nativeSignedIn", rpc.loggedIn == true)
+            rpc.accountIdentity?.let { request.put("expectedAccount", it) }
+            val response = call("/api/local/agy/hub/accounts", request)
+            check(response.getLong("generation") == generation) { "Hub binding changed" }
+            return response.getJSONObject("result")
+        }
+
+        internal fun stopCodex(generation: Long) {
+            call("/api/local/codex/stop", JSONObject().put("generation", generation))
+        }
+
+        /** Fast metadata-only reads. No binding, restart, credentials or CLI dispatch. */
+        internal fun readInventory(path: String): JSONObject {
+            require(path in setOf("/api/local/codex/inventory", "/api/codex/status",
+                "/api/local/claude/inventory", "/api/local/agy/hub/status", "/api/local/opencode/inventory"))
+            check(isAlive)
+            return healthClient.newCall(Request.Builder().url(baseUrl + path)
+                .header(authHeaderName, "1").build()).execute().use { response ->
+                check(response.isSuccessful && isAlive)
+                val result = JSONObject(response.body?.string().orEmpty())
+                check(result.opt("success") == true)
+                result
+            }
+        }
+
+        internal fun call(path: String, body: JSONObject? = null, timeoutSeconds: Long? = null,
+            headers: Map<String, String> = emptyMap()): JSONObject {
             check(isAlive) { "Rust host is unavailable" }
-            val request = Request.Builder().url(baseUrl + path).header(authHeaderName, "1")
+            val request = Request.Builder().url(baseUrl + path)
+            for ((name, value) in headers) request.header(name, value)
+            request.header(authHeaderName, "1")
             if (body != null) request.post(body.toString().toRequestBody("application/json".toMediaType()))
-            return hostClient.newCall(request.build()).execute().use { response ->
+            val client = timeoutSeconds?.let { hostClient.newBuilder().callTimeout(it, TimeUnit.SECONDS).readTimeout(it, TimeUnit.SECONDS).build() } ?: hostClient
+            return client.newCall(request.build()).execute().use { response ->
                 val result = JSONObject(response.body?.string().orEmpty())
                 check(response.isSuccessful && result.optBoolean("success")) {
                     result.optString("error").ifBlank { "Rust host request failed: ${response.code}" }
@@ -123,19 +203,23 @@ object RustLocalBridge {
             }
         }
 
+        @Synchronized
         override fun close() {
-            if (!closing.compareAndSet(false, true)) return
+            if (!closing.compareAndSet(false, true) && processExited) return
             try {
                 handle.process.outputStream.close()
                 // Rust Hub shutdown may wait for owned-tree reaping after HTTP closes.
-                val timeoutSeconds = if ("agy-hub-preview" in capabilities) 8L else 2L
+                val timeoutSeconds = 8L
                 if (handle.process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) return
             } finally {
                 try {
-                    if (handle.process.isAlive) handle.terminateTree()
+                    if (handle.process.isAlive) {
+                        handle.terminateTree()
+                        check(handle.process.waitFor(5, TimeUnit.SECONDS)) { "Rust bridge process exit is not confirmed" }
+                    }
                 } finally {
-                    clearOpenCodeEndpoint()
-                    ownedOpenCodeEndpoint?.parentFile?.delete()
+                    ownedOpenCodeEndpoints?.listFiles()?.forEach { it.delete() }
+                    ownedOpenCodeEndpoints?.delete()
                 }
             }
         }
@@ -148,7 +232,7 @@ object RustLocalBridge {
     }
 
     // Health probes must not inherit the long app-server RPC timeout.
-    private val healthClient by lazy {
+    internal val healthClient by lazy {
         hostClient.newBuilder().callTimeout(3, TimeUnit.SECONDS).build()
     }
 
@@ -167,36 +251,27 @@ object RustLocalBridge {
         }
     }
 
-    class LegacyGoUpstream(val port: Int, val tokenFile: File) {
-        init {
-            require(port in 1..65535) { "Invalid Go Bridge port" }
-            require(tokenFile.isAbsolute && tokenFile.isFile) { "Missing Go Bridge token file" }
-        }
-    }
-
     fun start(
         context: Context,
         workspace: File? = null,
         opencode: OpenCodeUpstream? = null,
         opencodeEndpointFile: File? = null,
-        legacyGo: LegacyGoUpstream? = null,
         port: Int = 0,
         homeDir: File? = null,
         projectsDir: File? = null,
         componentsDir: File? = null
-    ): Session = startBridge(context, workspace, opencode, opencodeEndpointFile, legacyGo,
+    ): Session = startBridge(context, workspace, opencode, opencodeEndpointFile,
         port = port, homeDir = homeDir, projectsDir = projectsDir, componentsDir = componentsDir)
 
     internal fun startHost(context: Context): Session {
         val directory = Files.createTempDirectory(context.cacheDir.toPath(), "rust-host-opencode-",
             PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))).toFile()
-        val endpoint = File(directory, "endpoint.json")
         try {
             val projects = File(context.filesDir.canonicalFile, "home/projects")
             check(projects.canonicalFile == projects) { "Shared projects directory must not be redirected" }
             check(projects.isDirectory || projects.mkdirs()) { "Cannot prepare shared projects directory" }
             return startBridge(context, workspace = projects, projectsDir = projects,
-                opencodeEndpointFile = endpoint, hostMode = true)
+                opencodeEndpointFile = directory, hostMode = true)
         } catch (failure: Exception) {
             directory.delete()
             throw failure
@@ -209,7 +284,6 @@ object RustLocalBridge {
         workspace: File? = null,
         opencode: OpenCodeUpstream? = null,
         opencodeEndpointFile: File? = null,
-        legacyGo: LegacyGoUpstream? = null,
         hostMode: Boolean = false,
         port: Int = 0,
         homeDir: File? = null,
@@ -218,7 +292,6 @@ object RustLocalBridge {
     ): Session {
         val app = context.applicationContext
         check(packaged(app)) { "Rust local bridge is unavailable in this APK" }
-        require(!hostMode || legacyGo == null) { "Host cannot use a legacy Go upstream" }
         require(workspace == null || (workspace.isAbsolute && workspace.isDirectory)) { "Invalid bridge workspace" }
         require(opencodeEndpointFile == null || (opencode == null && opencodeEndpointFile.isAbsolute)) {
             "OpenCode requires one upstream source and an absolute endpoint path"
@@ -243,6 +316,7 @@ object RustLocalBridge {
                 workspace?.let { put("WORKSPACE_DIR", it.absolutePath) }
                 if (hostMode) {
                     put("AGCLIO_RUNTIME_CORE", checkNotNull(RustProcessRuntime.executable(app)).absolutePath)
+                    put("AGCLIO_CLAUDE_PREVIEW", "1")
                     val hub = RustAgyHubRuntime.ownerDirectory(app)
                     put("AGCLIO_AGY_HUB_PREVIEW_DIR", hub.absolutePath)
                     put("AGCLIO_SHARED_MCP_CATALOG", File(app.noBackupFilesDir.canonicalFile, "shared-mcp.json").absolutePath)
@@ -258,11 +332,9 @@ object RustLocalBridge {
                 opencode?.let {
                     addAll(listOf("--opencode-port", it.port.toString(), "--opencode-password-file", it.passwordFile.absolutePath))
                 }
-                legacyGo?.let {
-                    addAll(listOf("--legacy-go-port", it.port.toString(), "--legacy-go-token-file", it.tokenFile.absolutePath))
-                }
             }
-            val handle = RuntimeExecutions.start {
+            val handle = RuntimeExecutions.start(runtimeId = "app:android",
+                owner = RuntimeExecutionOwner(RuntimeExecutionRole.SHARED_BRIDGE)) {
                 RustProcessRuntime.start(
                     app,
                     argv,
@@ -278,23 +350,17 @@ object RustLocalBridge {
             }, "rust-bridge-stderr").apply { isDaemon = true }.start()
             try {
                 val ready = readReady(handle.process, nonce, 5_000)
-                val upstreamPid = ready.optLong("upstreamPid").takeIf { it > 1 }
-                if (legacyGo != null && upstreamPid == null) {
-                    throw IOException("Rust local bridge did not confirm the Go process")
-                }
                 val header = AuthPreferences.buildFramedHeader(token)
-                val mode = ready.optString("mode").ifBlank { if (legacyGo == null) "standalone" else "relay" }
+                val mode = ready.optString("mode")
+                check(mode == "standalone") { "Rust local bridge must use standalone mode" }
                 val caps = ready.optJSONArray("capabilities")
                 val capabilities = buildList {
                     if (caps != null) for (i in 0 until caps.length()) {
                         caps.optString(i).takeIf { it.isNotBlank() }?.let(::add)
                     }
                 }
-                if (hostMode && "codex-dynamic-binding" !in capabilities) {
-                    throw IOException("Rust host did not advertise dynamic Codex binding")
-                }
-                return Session("http://127.0.0.1:${ready.getInt("port")}", header, upstreamPid, handle, mode, capabilities,
-                    ownedOpenCodeEndpoint = opencodeEndpointFile.takeIf { hostMode }, generation = nonce)
+                return Session("http://127.0.0.1:${ready.getInt("port")}", header, handle, mode, capabilities,
+                    ownedOpenCodeEndpoints = opencodeEndpointFile.takeIf { hostMode }, generation = nonce)
             } catch (failure: Exception) {
                 handle.terminateTree()
                 throw failure

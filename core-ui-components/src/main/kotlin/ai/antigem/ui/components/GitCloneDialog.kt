@@ -42,10 +42,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import ai.antigem.ui.designsystem.DsModalDialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.daemon.ProjectItem
-import ai.antigem.data.local.RuntimeEnvironments
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -57,8 +56,8 @@ private fun repoNameOf(url: String): String =
     url.trim().trimEnd('/').substringAfterLast('/').removeSuffix(".git")
 
 /**
- * Clones a public git repository into the home folder with the bundled `git_clone` script, showing its output
- * like the backup and restore dialogs. On success [onCloned] gets the new project, shortly after the log shows it.
+ * Clones a repository using the selected local Rust-backed Git runtime or the remote Bridge,
+ * showing live output. On success [onCloned] receives the new project.
  */
 @Composable
 fun GitCloneDialog(
@@ -112,22 +111,20 @@ fun GitCloneDialog(
             logs.clear()
             logs.add("⚡ Initializing git clone...")
             var clonedPath: String? = null
-            val args = listOf(trimmedUrl) + listOfNotNull(projectName.trim().takeIf { it.isNotEmpty() })
             val startedAt = System.currentTimeMillis()
-            val runtime = RuntimeEnvironments.current(context)
             val runClone: suspend ((String) -> Unit) -> Pair<Int, Long> = { sink ->
                 if (ai.antigem.data.local.LocalGitClone.available(context)) {
                     val r = ai.antigem.data.local.LocalGitClone.run(context, trimmedUrl, projectName.trim()) { line ->
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { sink(line) }
                     }
                     r.exitCode to r.durationMs
-                } else if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() || !runtime.capabilities.canOpenHostFiles) {
+                } else if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) {
                     val code = ai.antigem.data.remote.AgyBridgeService.instance
                         .cloneRepository(trimmedUrl, projectName.trim(), onLine = sink)
                     code to (System.currentTimeMillis() - startedAt)
                 } else {
-                    val r = runtime.executeScriptLive(scriptName = "git_clone", args = args) { sink(it) }
-                    r.exitCode to r.durationMs
+                    sink("本地 Rust Git 运行环境不可用，请检查运行环境及 Git 安装。")
+                    1 to (System.currentTimeMillis() - startedAt)
                 }
             }
             val (resultExit, resultDuration) = runClone { line ->
@@ -160,7 +157,7 @@ fun GitCloneDialog(
         if (logs.isNotEmpty()) listState.scrollToItem(logs.size - 1)
     }
 
-    Dialog(
+    DsModalDialog(
         onDismissRequest = { if (!isRunning) onDismiss() },
         properties = DialogProperties(
             dismissOnBackPress = !isRunning,

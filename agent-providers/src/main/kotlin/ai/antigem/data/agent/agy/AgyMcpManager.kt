@@ -75,6 +75,47 @@ class AgyMcpManager(
     private val _installingCascadePluginId = MutableStateFlow<String?>(null)
     val installingCascadePluginId: StateFlow<String?> = _installingCascadePluginId.asStateFlow()
 
+    data class ReadOrigin(val hub: String, val bridge: String, val hostGeneration: String?,
+        val generation: Long?, val accountRevision: Long, val executionGeneration: Long)
+
+    fun readOrigin(): ReadOrigin {
+        val owner = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value
+        return ReadOrigin(AuthPreferences.currentHubUrl, AuthPreferences.currentBridgeHttpUrl,
+            owner.hostGeneration, owner.generation, owner.accountRevision,
+            ai.antigem.data.remote.AgyAccounts.executionGeneration)
+    }
+
+    private val _mcpReadOrigin = MutableStateFlow<ReadOrigin?>(null)
+    val mcpReadOrigin = _mcpReadOrigin.asStateFlow()
+
+    // Page-scoped subscriber. Config-only rows are merged by the existing
+    // loader; native rows are never inferred from the config file.
+    private val _nativeMcpSnapshot = MutableStateFlow<ai.antigem.data.remote.services.AgyMcpService.Snapshot?>(null)
+    val nativeMcpSnapshot = _nativeMcpSnapshot.asStateFlow()
+    private val _nativeMcpStreamError = MutableStateFlow<String?>(null)
+    val nativeMcpStreamError = _nativeMcpStreamError.asStateFlow()
+
+    suspend fun observeNativeMcp(onSnapshot: (ai.antigem.data.remote.services.AgyMcpService.Snapshot?) -> Unit = {}) {
+        val origin = readOrigin()
+        _nativeMcpSnapshot.value = null
+        _nativeMcpStreamError.value = null
+        try {
+            ai.antigem.data.remote.services.AgyMcpService.instance.subscribe().collect { update ->
+                check(readOrigin() == origin) { "Hub 已切换，请刷新。" }
+                _nativeMcpSnapshot.value = update
+                onSnapshot(update)
+            }
+            _nativeMcpStreamError.value = "原生 MCP 状态订阅已结束；可手动刷新。"
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            _nativeMcpStreamError.value = "原生 MCP 状态订阅不可用；可手动刷新。"
+        } finally {
+            _nativeMcpSnapshot.value = null
+            onSnapshot(null)
+        }
+    }
+
     private var loadMcpJob: Job? = null
     fun loadMcpServers() {
         loadMcpJob?.cancel()
@@ -84,9 +125,10 @@ class AgyMcpManager(
     private suspend fun loadMcpServersNow(): Boolean {
             _isMcpLoading.value = true
             _mcpErrorMessage.value = null
+            _mcpReadOrigin.value = null
             _mcpServers.value = emptyList()
-            val hubUrl = AuthPreferences.currentHubUrl
-            val bridgeUrl = AuthPreferences.currentBridgeHttpUrl
+            val origin = readOrigin()
+            val hubUrl = origin.hub
             try {
 
                 // 1. Fetch live states from AGY daemon
@@ -177,10 +219,11 @@ class AgyMcpManager(
                 }
 
                 currentCoroutineContext().ensureActive()
-                check(AuthPreferences.currentHubUrl == hubUrl && AuthPreferences.currentBridgeHttpUrl == bridgeUrl) {
+                check(readOrigin() == origin) {
                     "Hub 已切换，请刷新。"
                 }
                 _mcpServers.value = liveList.sortedBy { it.name.lowercase() }
+                _mcpReadOrigin.value = origin
                 return liveResult.isSuccess
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled

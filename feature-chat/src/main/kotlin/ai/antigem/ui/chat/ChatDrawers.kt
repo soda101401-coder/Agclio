@@ -123,6 +123,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import java.io.File
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import ai.antigem.domain.model.Conversation
@@ -163,6 +164,99 @@ internal fun ChatHistoryDrawerHost(
     val claudeBackend = viewModel.claudeBackend
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
+    val importContext = LocalContext.current
+    var nativeImportReview by remember(openCodeBackend) {
+        mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeChatBackend.NativeImportReview?>(null)
+    }
+    var nativeImportBusy by remember(openCodeBackend) { mutableStateOf(false) }
+    val nativeImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !nativeImportBusy) {
+            nativeImportBusy = true
+            scope.launch {
+                try {
+                    val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val limit = 16 * 1024 * 1024
+                        val stream = importContext.contentResolver.openInputStream(uri) ?: error("无法打开归档文件。")
+                        stream.use { input ->
+                            val output = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                require(output.size() + count <= limit) { "归档超过 16 MiB 上限。" }
+                                output.write(buffer, 0, count)
+                            }
+                            output.toByteArray().toString(Charsets.UTF_8)
+                        }
+                    }
+                    nativeImportReview = openCodeBackend.prepareNativeImport(text).getOrThrow()
+                } catch (failure: Exception) {
+                    if (failure is kotlinx.coroutines.CancellationException) throw failure
+                    AppToastHelper.showToast(failure.message ?: "无法读取 OpenCode 归档。", ChatToastType.ERROR)
+                } finally { nativeImportBusy = false }
+            }
+        }
+    }
+    nativeImportReview?.let { review ->
+        ai.antigem.ui.designsystem.DsConfirmDialog(
+            title = "导入 OpenCode 原生会话",
+            message = "目标项目：${review.directory}\n会话：${review.title.ifBlank { review.id }}\n消息记录：${review.messageCount}" +
+                (review.parentId?.let { "\n需要先导入父会话：$it" } ?: "") +
+                (if (review.carriesPermissions) "\n归档含会话权限配置，仅导入可信来源。" else "") +
+                "\n脱敏文本无法还原，工作区文件及快照不随会话恢复。已有同 ID 会话不会覆盖。",
+            confirmLabel = "导入", dismissLabel = "取消",
+            confirmEnabled = !nativeImportBusy,
+            onDismiss = { nativeImportReview = null },
+            onConfirm = {
+                nativeImportReview = null
+                if (!nativeImportBusy) {
+                    nativeImportBusy = true
+                    scope.launch {
+                        try {
+                            openCodeBackend.confirmNativeImport(review).getOrThrow()
+                            AppToastHelper.showToast("原生会话已导入，正在刷新历史。", ChatToastType.SUCCESS)
+                        } catch (failure: Exception) {
+                            if (failure is kotlinx.coroutines.CancellationException) throw failure
+                            AppToastHelper.showToast("导入未确认：${failure.message}。请检查历史，不会自动重试。", ChatToastType.ERROR)
+                        } finally { nativeImportBusy = false }
+                    }
+                }
+            }
+        )
+    }
+    var nativeMoveReview by remember(openCodeBackend) {
+        mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeChatBackend.NativeMoveReview?>(null)
+    }
+    var nativeMoveBusy by remember(openCodeBackend) { mutableStateOf(false) }
+    nativeMoveReview?.let { review ->
+        ai.antigem.ui.designsystem.DsConfirmDialog(
+            title = "移动 OpenCode 会话",
+            message = "会话：${review.title.ifBlank { review.id }}\n源目录：${review.source}\n目标目录：${review.destination}" +
+                "\n由 OpenCode 在原生执行边界移动会话，源目录的项目文件和快照不会搬运。关联子会话由 OpenCode 尝试移动，需分别确认结果。",
+            confirmLabel = "移动", dismissLabel = "取消",
+            confirmEnabled = !nativeMoveBusy,
+            onDismiss = { nativeMoveReview = null },
+            onConfirm = {
+                nativeMoveReview = null
+                if (!nativeMoveBusy) {
+                    nativeMoveBusy = true
+                    scope.launch {
+                        try {
+                            val confirmed = openCodeBackend.confirmNativeMove(review).getOrThrow()
+                            AppToastHelper.showToast(
+                                if (confirmed) "根会话已移动，请检查关联子会话。" else "移动已接收，请检查历史和原生待处理任务。",
+                                ChatToastType.INFO
+                            )
+                        } catch (failure: Exception) {
+                            if (failure is kotlinx.coroutines.CancellationException) throw failure
+                            AppToastHelper.showToast("移动未确认：${failure.message}。请刷新历史，不会自动重试。", ChatToastType.ERROR)
+                        } finally { nativeMoveBusy = false }
+                    }
+                }
+            }
+        )
+    }
     val runStates by viewModel.activeRunStates.collectAsState()
     val paseoAgents by viewModel.paseoBackend.conversations.collectAsState()
     val paseoConnected by viewModel.paseoBackend.connected.collectAsState()
@@ -170,7 +264,12 @@ internal fun ChatHistoryDrawerHost(
     val paseoError by viewModel.paseoBackend.error.collectAsState()
     val acpForkSessions by viewModel.acpBackend.sessions.collectAsState()
             ChatHistoryDrawer(
+                drawerState = drawerState,
                 conversations = conversations,
+                onImportOpenCode = if (!nativeImportBusy && nativeImportReview == null &&
+                    ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) {
+                    { nativeImportPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+                } else null,
                 canForkAcp = { id -> id in acpForkSessions && viewModel.acpBackend.canFork(id) },
                 paseoAgents = paseoAgents,
                 paseoConnected = paseoConnected,
@@ -262,7 +361,8 @@ internal fun ChatHistoryDrawerHost(
                     ai.antigem.ui.drawer.ClaudeDrawerActions(
                         loadMessages = { id ->
                             val acp = viewModel.acpBackend.sessions.value[id]
-                            if (acp != null) acp.transcript.messages
+                            if (viewModel.siwcProvider.owns(id)) viewModel.siwcProvider.loadMessages(id)
+                            else if (acp != null) acp.transcript.messages
                             else if (viewModel.paseoBackend.conversations.value.any { it.id == id }) viewModel.loadPaseoMessages(id)
                             else if (viewModel.openCodeBackend.conversations.value.any { it.id == id }) viewModel.loadOpenCodeMessages(id)
                             else if (viewModel.codexBackend.conversations.value.any { it.id == id }) viewModel.loadCodexMessages(id)
@@ -270,7 +370,21 @@ internal fun ChatHistoryDrawerHost(
                         },
                         rename = { id, title -> viewModel.renameConversation(id, title) },
                         archive = { id, archived -> viewModel.setConversationArchived(id, archived) },
-                        restart = { id, onDone -> viewModel.claudeBackend.restartChat(id, onDone) }
+                        restart = { id, onDone -> viewModel.claudeBackend.restartChat(id, onDone) },
+                        exportOpenCode = viewModel.openCodeBackend::exportNativeSession,
+                        moveOpenCode = { id ->
+                            if (!nativeMoveBusy && nativeMoveReview == null) {
+                                nativeMoveBusy = true
+                                scope.launch {
+                                    try {
+                                        nativeMoveReview = openCodeBackend.prepareNativeMove(id).getOrThrow()
+                                    } catch (failure: Exception) {
+                                        if (failure is kotlinx.coroutines.CancellationException) throw failure
+                                        AppToastHelper.showToast(failure.message ?: "无法审阅会话移动。", ChatToastType.ERROR)
+                                    } finally { nativeMoveBusy = false }
+                                }
+                            }
+                        }
                     )
                 }
             )

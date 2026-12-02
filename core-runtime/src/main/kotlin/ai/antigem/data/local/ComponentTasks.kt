@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
  * existing result contracts, but share task ownership, cancellation and the
  * standalone component worker. Never depend on a guest or public Bridge.
  */
-internal object ComponentTasks {
+object ComponentTasks {
     internal val lock = Any()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private data class Task(val job: Job, val group: String?)
@@ -50,11 +50,11 @@ internal object ComponentTasks {
         true
     }
 
-    fun downloadedBytes(line: String): Long? =
+    internal fun downloadedBytes(line: String): Long? =
         line.takeIf { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
             ?.substringAfter(' ')?.toLongOrNull()?.takeIf { it >= 0 }
 
-    suspend fun execute(
+    internal suspend fun execute(
         context: Context, args: List<String>, timeoutSeconds: Long,
         trimOutput: Boolean = false, onOutput: suspend (String) -> Unit = {}
     ): LocalCommandResult {
@@ -63,6 +63,6 @@ internal object ComponentTasks {
         val handle = AndroidHostRuntime.startStdio(app,
             listOf(binary.absolutePath, "component-tool", SharedTools.root(app).absolutePath) + args,
             redirectErrorStream = true)
-        return collectRuntimeCommand(handle, System.nanoTime(), timeoutSeconds, trimOutput, onOutput)
+        return collectRuntimeCommand(handle, System.nanoTime(), timeoutSeconds, trimOutput, onLine = onOutput)
     }
 }

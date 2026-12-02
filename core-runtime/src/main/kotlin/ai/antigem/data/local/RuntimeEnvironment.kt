@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 interface RuntimeStdioProcess {
+    /** Native registration identity, when this transport is supervised. */
+    val persistedId: String? get() = null
     val process: Process
     fun terminateTree()
 }
@@ -23,6 +25,8 @@ interface RuntimeStdioProcess {
 enum class RuntimeEnvironmentType { TERMUX, UBUNTU_CHROOT, ANDROID_NATIVE, INDEPENDENT_LINUX }
 
 data class RuntimeEnvironmentIdentity(val id: String, val type: RuntimeEnvironmentType)
+
+internal class RuntimeExecutableNotFound(name: String) : java.io.IOException("Executable not found: $name")
 
 enum class RuntimeLibc { BIONIC, GLIBC, MUSL }
 
@@ -71,6 +75,11 @@ sealed class RuntimeEnvironment {
         overrides: Map<String, String> = emptyMap(),
         redirectErrorStream: Boolean = false
     ): RuntimeExecutionHandle = unsupported()
+
+    /** Unified launch-plan entry point consumed by Rust Core and Agents.
+     * Inherits each environment's validated executor, glibc/Crest/PRoot adaptation,
+     * and compatibility parameters without duplicating logic in Agent runtimes. */
+    internal open fun buildLaunchPlan(request: RuntimeLaunchRequest): LocalPtyLaunch = unsupported()
 
     /** The returned handle owns the background process and its output streams. */
     open fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle {
@@ -138,33 +147,47 @@ sealed class RuntimeEnvironment {
     internal sealed class Owned(val context: Context) : RuntimeEnvironment() {
         abstract fun plan(request: RuntimeLaunchRequest): LocalPtyLaunch
 
+        final override fun buildLaunchPlan(request: RuntimeLaunchRequest): LocalPtyLaunch = plan(request)
+
         final override fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle =
             startOwned(request)
 
         internal fun startOwned(request: RuntimeLaunchRequest, recordNative: Boolean = false,
             beforeLaunch: () -> Unit = {}): RuntimeExecutionHandle {
             val linux = this as? IndependentLinux
-            val lease = linux?.let { LinuxEnvironmentLease.use(context, it.distro) }
-            val recordId = if (lease != null || recordNative) RustTerminalRuntime.newId() else null
+            val lease = if (linux != null) LinuxEnvironmentLease.use(context, linux.distro)
+                else LinuxEnvironmentLease.useTermux(context)
+            val recordId = try {
+                RustTerminalRuntime.newId()
+            } catch (failure: Throwable) {
+                try { lease.close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+                throw failure
+            }
             try {
                 val launch = plan(request)
-                beforeLaunch()
-                if (lease != null) lease.arm("stdio", checkNotNull(recordId),
-                    checkNotNull(linux).executorSelection().executor?.id ?: "unknown")
-                val execution = AndroidHostRuntime.startStdio(context, launch, request.redirectErrorStream, recordId, id)
-                if (lease != null) {
-                    // A reader/collector can disconnect or cancel. Ownership is
-                    // tied to the actual supervisor wait, not that caller.
+                val executor = if (linux != null) checkNotNull(linux.executorSelection().executor).id else "android"
+                val execution = AndroidHostRuntime.startStdio(context, launch, request.redirectErrorStream, recordId, id, request.owner,
+                    environmentLock = lease.supervisorUseLock(), beforeLaunch = {
+                        beforeLaunch()
+                        lease.arm("stdio", recordId, executor)
+                    })
+                // A reader/collector can disconnect or cancel. Ownership is
+                // tied to the actual supervisor wait, not that caller.
+                run {
                     Thread({
                         try {
                             val code = execution.process.waitFor()
-                            lease.complete(LinuxEnvironmentLease.confirmed(context, checkNotNull(recordId), code, true))
+                            lease.complete(LinuxEnvironmentLease.confirmed(context, recordId, code, true))
                         } catch (_: Exception) { lease.close() }
-                    }, "linux-stdio-lease").apply { isDaemon = true; start() }
+                    }, "owned-stdio-lease").apply { isDaemon = true; start() }
                 }
                 return execution
-            } catch (failure: Exception) {
-                lease?.close() // armed tickets remain on uncertain startup
+            } catch (failure: Throwable) {
+                try { lease.finishFromRecord(context, recordId, true) }
+                catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+                finally {
+                    try { lease.close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+                }
                 throw failure
             }
         }
@@ -215,22 +238,35 @@ sealed class RuntimeEnvironment {
     }
 
     internal class IndependentLinux(
-        context: Context, val distro: LinuxTerminalRuntime, private val policy: LinuxExecPolicy,
-        private val workspace: File? = null, private val bridge: File? = null,
-        private val bridgeHandoff: File? = null,
+        context: Context, val distro: LinuxTerminalRuntime, internal val policy: LinuxExecPolicy,
+        private val workspace: File? = null,
         tools: SharedTools.Binding? = null,
         private val preference: LinuxExecutorPreference = LinuxExecutorSelector.preference(policy),
         private val requirements: LinuxExecutorRequirements = LinuxExecutorRequirements(),
-        selection: LinuxExecutorSelection? = null
+        selection: LinuxExecutorSelection? = null,
+        selectionIdentity: String? = null
     ) : Owned(context) {
         // PRoot projections may require disk IO. Resolve at first execution,
         // not while rendering settings or querying the runtime identity.
-        private val choice: LinuxExecutorSelection by lazy {
+        private val pinnedChoice: Pair<String, LinuxExecutorSelection> by lazy {
             LinuxEnvironmentLease.use(context, distro).use {
-                (selection ?: LinuxEnvironmentManager.selectExecutor(context, distro, preference,
-                    requirements.copy(readOnlyMappings = requirements.readOnlyMappings || bridge != null || bridgeHandoff != null)))
+                val identity = checkNotNull(LinuxMaintenanceTransaction.environmentIdentity(context, distro)) {
+                    "Independent Linux environment is missing"
+                }
+                require(selection == null || selectionIdentity == identity) {
+                    "Independent Linux environment changed; create a new runtime binding"
+                }
+                identity to (selection ?: LinuxEnvironmentManager.selectExecutor(context, distro, preference,
+                    requirements))
                     .also { checkNotNull(it.selected) { it.reason } }
             }
+        }
+        private val choice: LinuxExecutorSelection get() {
+            val (identity, selected) = pinnedChoice
+            check(LinuxMaintenanceTransaction.environmentIdentity(context, distro) == identity) {
+                "Independent Linux environment changed; create a new runtime binding"
+            }
+            return selected
         }
         internal fun executorSelection(): LinuxExecutorSelection = choice
         private val actualPolicy: LinuxExecPolicy get() =
@@ -252,31 +288,21 @@ sealed class RuntimeEnvironment {
         override val temporaryPath = "/tmp"
         override val projectsPath = if (workspace != null) "/workspace" else LinuxEnvironmentManager.GUEST_PROJECTS
         override val shell = "/bin/sh"
-        internal fun sharedCliPath(id: String): String? = tools.cliPath(id)
+        internal fun sharedCliPath(id: String): String? {
+            executorSelection() // Refuse a binding from a replaced rootfs.
+            return tools.cliPath(id)
+        }
         internal fun resolveManagedCli(id: String): String? {
-            if (distro.libc != RuntimeLibc.GLIBC || id !in setOf("agy", "claude", "opencode", "codex")) return null
-            val installed = SharedTools.configuredCliVersion(context, id) ?: return null
-            val selected = tools.cliPath(id)
-            if (selected == null || tools.cliVersion(id) != installed) {
-                throw java.io.IOException("Selected $id $installed cannot be bound to the independent Linux runtime")
+            if (id !in setOf("agy", "claude", "opencode", "codex")) return null
+            // Software installation is decoupled from execution: resolve the CLI
+            // actually installed in this environment's own rootfs first.
+            val target = SharedTools.installedEnvironments(context).firstOrNull { it.id == this.id }
+            val installed = target?.let { SharedTools.inspectEnvironmentCli(context, it, id) }
+            if (installed?.installed == true && installed.compatible && !installed.path.isNullOrBlank()) {
+                return installed.path
             }
-            return selected
+            return null
         }
-        internal fun prepareManagedAgy(): String? = LinuxEnvironmentLease.use(context, distro).use {
-            tools.cliMount("agy")?.let { mount ->
-                ManagedCliProjection.prepare(context, distro, mount, "managed-hub", "agy")
-            }
-        }
-
-        internal fun withBridge(executable: File): IndependentLinux {
-            require(choice.executor == LinuxExecutor.CREST) { "Bridge requires a Crest read-only mapping" }
-            return IndependentLinux(context, distro, policy, workspace, executable, tools = tools,
-                preference = preference, requirements = requirements.copy(readOnlyMappings = true), selection = choice)
-        }
-
-        internal fun withBridgeHandoff(directory: File) =
-            IndependentLinux(context, distro, policy, workspace, checkNotNull(bridge), directory, tools,
-                preference, requirements, choice)
 
         internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateCliPaths.isEmpty() && tools.privateTools.isEmpty()) "-l" else "-i")
         override val capabilities get(): RuntimeCapabilities {
@@ -312,8 +338,10 @@ sealed class RuntimeEnvironment {
             }
         }
 
-        override fun processEnvironmentDefaults(): Map<String, String> =
-            mapOf("PATH" to tools.path(LinuxEnvironmentManager.GUEST_PATH))
+        override fun processEnvironmentDefaults(): Map<String, String> {
+            executorSelection()
+            return mapOf("PATH" to tools.path(LinuxEnvironmentManager.GUEST_PATH))
+        }
         override fun resolveExecutable(name: String, workingDir: String, overrides: Map<String, String>): String =
             LinuxEnvironmentManager.resolveGuestExecutable(this, name, workingDir, overrides)
         override fun plan(request: RuntimeLaunchRequest): LocalPtyLaunch {
@@ -321,16 +349,14 @@ sealed class RuntimeEnvironment {
                 "This runtime is bound to another workspace"
             }
             return LinuxEnvironmentManager.launchPlan(context, distro,
-                request.copy(workspace = request.workspace ?: workspace), actualPolicy, tools, bridge, bridgeHandoff,
-                requirements)
+                request.copy(workspace = request.workspace ?: workspace), actualPolicy, tools,
+                requirements, pinnedMode = choice.selected?.mode)
         }
     }
 
     internal class Termux(
-        val context: Context,
-        private val rust: Boolean = TermuxStdioBackends.rustSelected(context)
+        val context: Context
     ) : RuntimeEnvironment() {
-        private val stdio = TermuxStdioBackends.selected(rust)
         override val identity = RuntimeEnvironmentIdentity("app:termux", RuntimeEnvironmentType.TERMUX)
         override val isInstalled get() = LocalEnvironmentManager.isTermuxInstalled(context)
         override val homePath get() = LocalEnvironmentManager.getHomeDir(context).absolutePath
@@ -347,11 +373,7 @@ sealed class RuntimeEnvironment {
                     requiresRootForLaunch = false,
                     canOpenHostFiles = true,
                     supportsPty = installed,
-                    supportsStdio = installed && if (rust) {
-                        TermuxStdioBackends.rustPackaged(context)
-                    } else {
-                        File(bin, "bash").canExecute() && File("/system/bin/setsid").canExecute()
-                    }
+                    supportsStdio = installed && RustProcessRuntime.packaged(context)
                 )
             }
 
@@ -371,8 +393,18 @@ sealed class RuntimeEnvironment {
 
         override fun startStdioProcess(
             argv: List<String>, workingDir: String, overrides: Map<String, String>, redirectErrorStream: Boolean
-        ): RuntimeExecutionHandle = RuntimeExecutions.start {
-            stdio.start(context, argv, File(workingDir), overrides, redirectErrorStream)
+        ): RuntimeExecutionHandle = start(RuntimeLaunchRequest(argv, workingDir, overrides,
+            redirectErrorStream = redirectErrorStream))
+
+        override fun buildLaunchPlan(request: RuntimeLaunchRequest): LocalPtyLaunch =
+            TermuxProcessEnvironment.launchPlan(context, request)
+
+        override fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle {
+            require(request.workspace == null) { "Termux uses host paths directly" }
+            return RuntimeExecutions.start(runtimeId = id, owner = request.owner) {
+                TermuxProcessEnvironment.startSupervised(context, request.argv, File(request.workingDirectory ?: homePath),
+                    request.environment, request.redirectErrorStream)
+            }
         }
 
         override suspend fun executeCommand(
@@ -468,6 +500,21 @@ object RuntimeEnvironments {
     fun independentDistro(runtime: RuntimeEnvironment): LinuxTerminalRuntime? =
         (runtime as? RuntimeEnvironment.IndependentLinux)?.distro
 
+    fun byId(context: Context, id: String): RuntimeEnvironment? {
+        val current = current(context)
+        if (current.id == id) return current
+        return when (id) {
+            "app:android" -> native(context)
+            "app:termux" -> appRuntime(context)
+            else -> if (id.startsWith("app:chroot:")) {
+                ChrootManager.init(context)
+                ChrootManager.installs.value.firstOrNull { "app:chroot:${it.path}" == id }
+                    ?.let { RuntimeEnvironment.Ubuntu(context.applicationContext, it) }
+            } else LinuxTerminalRuntime.entries.firstOrNull { id == "app:linux:${it.container}" }
+                ?.let { independentLinux(context, it) }
+        }
+    }
+
     private fun selected(app: Context, type: String, chroot: () -> ChrootInstall?): RuntimeEnvironment =
         if (type == "UBUNTU_CHROOT") RuntimeEnvironment.Ubuntu(app, chroot())
         else independentDistro(type)?.let { independentLinux(app, it) } ?: appRuntime(app)
@@ -475,8 +522,172 @@ object RuntimeEnvironments {
     /** Explicit Rust-only stdio binding for a caller; preserves the selected environment and HOME.
      * No change to the global engine preference and no fallback to the legacy Termux launcher.
      */
-    fun requireRustStdio(runtime: RuntimeEnvironment): RuntimeEnvironment =
-        if (runtime is RuntimeEnvironment.Termux) RuntimeEnvironment.Termux(runtime.context, rust = true) else runtime
+    /** Unified supervised execution ticket shared across Agent runtimes
+     * (Codex, Claude, AGY, etc.) so environment leases, stdio cleanup receipts,
+     * and background exit observation are not duplicated per Agent. */
+    internal class SupervisedTicket(
+        private val context: Context,
+        val executionId: String,
+        val executor: String,
+        private val lease: LinuxEnvironmentLease.Use,
+    ) : AutoCloseable {
+        @Volatile private var armed = false
+        @Volatile private var released = false
+
+        fun arm() {
+            if (armed) return
+            check(!released) { "Execution ticket already released" }
+            try {
+                RustTerminalRuntime.createStdioRecord(context, executionId, lease.supervisorUseLock())
+                lease.arm("stdio", executionId, executor)
+                armed = true
+            } catch (failure: Throwable) {
+                // No caller can hand off a supervisor until arm returns.
+                // The underlying lease preserves any uncertain published ticket.
+                try { close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+                throw failure
+            }
+        }
+
+        /** Finish an execution whose supervisor has reported a terminal exit. */
+        fun finish(exitCode: Int) {
+            if (released) return
+            val confirmed = armed && LinuxEnvironmentLease.confirmed(context, executionId, exitCode, true)
+            try { lease.complete(confirmed) } finally { close() }
+            check(confirmed) { "Runtime cleanup not confirmed" }
+        }
+
+        fun watchUntilReaped(
+            host: RustLocalBridge.Session,
+            threadName: String,
+            pollMs: Long = 1000L,
+            isStillLive: (() -> Boolean)? = null,
+            tryAbandonUnstarted: (() -> Boolean)? = null,
+        ) {
+            if (!armed) {
+                close()
+                return
+            }
+            val app = context.applicationContext
+            try {
+                Thread({
+                try {
+                    var uncertain = 0
+                    while (true) {
+                        if (isStillLive != null && host.isAlive && runCatching { isStillLive() }.getOrDefault(false)) {
+                            Thread.sleep(pollMs.coerceAtLeast(1000L))
+                            continue
+                        }
+                        val status = runCatching { RustTerminalRuntime.inspectStdio(app, executionId) }.getOrNull()
+                        val code = status?.exitCode
+                        if (code != null && LinuxEnvironmentLease.confirmed(app, executionId, code, true)) {
+                            try { lease.complete(true) } finally { close() }
+                            break
+                        }
+                        if (status == null && host.isAlive && tryAbandonUnstarted != null &&
+                            runCatching { tryAbandonUnstarted() }.getOrDefault(false)) {
+                            try { lease.abandonClaudeBeforeLaunch(executionId) } finally { close() }
+                            break
+                        }
+                        if (!host.isAlive || status == null || status.phase.terminal) {
+                            if (++uncertain >= 15) { close(); break }
+                        } else {
+                            uncertain = 0
+                        }
+                        Thread.sleep(pollMs)
+                    }
+                } catch (_: Exception) {
+                    close()
+                }
+                }, threadName).apply { isDaemon = true; start() }
+            } catch (failure: Throwable) {
+                try { close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+                throw failure
+            }
+        }
+
+        override fun close() {
+            if (released) return
+            released = true
+            lease.close()
+        }
+    }
+
+    internal fun acquireTicket(context: Context, runtime: RuntimeEnvironment): SupervisedTicket {
+        val app = context.applicationContext
+        val linux = runtime as? RuntimeEnvironment.IndependentLinux
+        val lease = when {
+            linux != null -> LinuxEnvironmentLease.use(app, linux.distro)
+            runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.Native ->
+                LinuxEnvironmentLease.useTermux(app)
+            else -> error("Runtime does not support supervised execution tickets: ${runtime.id}")
+        }
+        try {
+            val executor = when {
+                linux != null -> checkNotNull(linux.executorSelection().executor).id
+                runtime is RuntimeEnvironment.Native -> "android"
+                else -> "termux"
+            }
+            return SupervisedTicket(app, RustTerminalRuntime.newId(), executor, lease)
+        } catch (failure: Throwable) {
+            try { lease.close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+            throw failure
+        }
+    }
+
+    /** Hold the existing environment lifetime lease across preparation and
+     * supervised commands. Prevents reset/restore between individual launches.
+     * This is shared use, not exclusive maintenance or package-manager locking. */
+    suspend fun <T> withUse(runtime: RuntimeEnvironment, operation: suspend () -> T): T =
+        withContext(Dispatchers.IO) {
+            val lease = when (runtime) {
+                is RuntimeEnvironment.IndependentLinux -> LinuxEnvironmentLease.use(runtime.context, runtime.distro)
+                is RuntimeEnvironment.Termux -> LinuxEnvironmentLease.useTermux(runtime.context)
+                is RuntimeEnvironment.Native -> LinuxEnvironmentLease.useTermux(runtime.context)
+                else -> error("Runtime does not support supervised preparation")
+            }
+            lease.use { operation() }
+        }
+
+    /** Resolve a CLI actually installed in the bound environment (no runtime store
+     * mounting, copying, or projection). Returns null when the environment does not
+     * have the CLI installed yet so callers can fall back to PATH or prompt import. */
+    fun resolveManagedCli(runtime: RuntimeEnvironment, id: String): String? = when {
+        id !in setOf("agy", "claude", "opencode", "codex") -> null
+        runtime is RuntimeEnvironment.IndependentLinux -> runtime.resolveManagedCli(id)
+        runtime is RuntimeEnvironment.Termux -> {
+            val target = SharedTools.installedEnvironments(runtime.context).firstOrNull { it.id == runtime.id }
+            target?.let { SharedTools.inspectEnvironmentCli(runtime.context, it, id) }
+                ?.takeIf { it.installed && it.compatible }
+                ?.path
+        }
+        else -> null
+    }
+
+    /** Shell launch for an already resolved native CLI in a PTY.
+     * Termux uses the same verified glibc loader and environment sanitation as stdio.
+     * The guest's native loader remains responsible in independent Linux.
+     */
+    suspend fun nativeCliPtyCommand(runtime: RuntimeEnvironment, executable: String,
+        arguments: List<String> = emptyList()): String = withContext(Dispatchers.IO) {
+        fun quote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+        val plan = (runtime as? RuntimeEnvironment.Termux)?.let {
+            val binary = File(executable)
+            if (TermuxProcessEnvironment.isGlibcExecutable(binary)) {
+                // Existing installations may not have extracted the current loader yet.
+                check(LocalEnvironmentManager.ensureGlibcEnvironment(it.context)) {
+                    "Termux glibc runtime is unavailable."
+                }
+            }
+            TermuxProcessEnvironment.glibcStdioPlan(it.context, binary, arguments)
+        }
+        plan?.shellExec() ?: ("exec " + (listOf(executable) + arguments).joinToString(" ", transform = ::quote))
+    }
+
+    fun supportsManagedAgy(context: Context, runtime: RuntimeEnvironment): Boolean =
+        LocalCliJobs.available(context) && runtime.isInstalled && runtime.supportsStdio &&
+            (runtime is RuntimeEnvironment.Termux ||
+                independentDistro(runtime)?.libc == RuntimeLibc.GLIBC)
 
     /** Translate only the app-owned project tree; remote and guest-private paths stay unchanged. */
     fun projectPathForCurrent(context: Context, path: String): String {

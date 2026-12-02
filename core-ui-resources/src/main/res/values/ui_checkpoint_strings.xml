@@ -43,4 +43,9 @@
     <string name="agclio_history_export_markdown">Export saved Markdown</string>
     <string name="agclio_history_export_complete">History exported.</string>
     <string name="agclio_history_export_failed">Could not export history.</string>
+    <string name="agclio_history_archive_import">Import archive</string>
+    <string name="agclio_history_archive_export">Export archive</string>
+    <string name="agclio_history_archive_confirm">Import into the current history store? Existing records are not overwritten; conflicts stop the import.</string>
+    <string name="agclio_history_archive_import_result">Imported %1$d, unchanged %2$d.</string>
+    <string name="agclio_history_archive_failed">History archive operation failed.</string>
 </resources>

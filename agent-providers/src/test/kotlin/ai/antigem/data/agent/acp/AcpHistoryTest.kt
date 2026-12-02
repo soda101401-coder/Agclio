@@ -88,5 +88,14 @@ class AcpHistoryTest {
         assertEquals(listOf(user, old.copy(content = "revised response"), pending), restored)
     }
 
+    @Test
+    fun replayPreservesCheckpointKeyForMatchingPromptOnly() {
+        val local = message(MessageRole.USER, "original").copy(checkpointKey = "checkpoint-key")
+        val same = message(MessageRole.USER, "original")
+        val changed = message(MessageRole.USER, "different prompt")
+        assertEquals("checkpoint-key", reconcileAcpHistory(listOf(local), listOf(same)).single().checkpointKey)
+        assertEquals(null, reconcileAcpHistory(listOf(local), listOf(changed)).single().checkpointKey)
+    }
+
     private fun message(role: MessageRole, content: String) = ChatMessage(conversationId = "session", role = role, content = content)
 }

@@ -51,7 +51,9 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
         val count: Int,
         val expanded: Boolean,
         val categoryCounts: List<OperationSummaryCount> = emptyList(),
-        val isRunning: Boolean = false
+        val isRunning: Boolean = false,
+        val thinkingCount: Int = 0,
+        val noticeCount: Int = 0
     ) : ChatFeedItem("completed_tools_$firstBlockKey", "COMPLETED_TOOLS")
     @Immutable
     data class AssistantTyping(val messageId: String, val modelId: String) : ChatFeedItem("active_assistant_typing", "TYPING")
@@ -77,21 +79,13 @@ internal fun applyDisplayPolicyAndFolding(
     streamingReplies: Set<String>,
     policy: ChatDisplayPolicy,
     expandedKeys: Set<String>,
-    foldMinimum: Int = 2
+    foldMinimum: Int = 1
 ): List<ChatFeedItem> {
-    // Pass 1: independent visibility filters (never filter active streaming replies or critical items)
+    // Apply the independent visibility preferences in every mode; critical and
+    // currently active operations remain accessible.
+    val concise = policy.mode == ChatDisplayMode.CONCISE
     val filtered = buildList(items.size) {
         for (item in items) {
-            val isStreamingItem = when (item) {
-                is ChatFeedItem.AssistantThinking -> item.isStreaming || item.messageId in streamingReplies
-                is ChatFeedItem.AssistantBlock -> item.messageId in streamingReplies
-                is ChatFeedItem.Structured -> item.messageId in streamingReplies || item.block.status.isActive
-                else -> false
-            }
-            if (isStreamingItem) {
-                add(item)
-                continue
-            }
             when (item) {
                 is ChatFeedItem.AssistantThinking -> {
                     if (policy.showThinking) add(item)
@@ -103,35 +97,46 @@ internal fun applyDisplayPolicyAndFolding(
                         }
                         is MarkdownBlock.AgentTool -> {
                             val t = b.toolCall
-                            val isCritical = t.status == "PENDING_APPROVAL" || t.status == "AWAITING_CHOICE" ||
-                                t.status == "FAILED" || t.toolType == ToolType.ASK_CHOICE ||
-                                t.toolType == ToolType.GENERATE_IMAGE || t.toolType == ToolType.SYSTEM_NOTIFICATION
-                            if (isCritical || policy.showToolCalls) {
-                                val adjusted = if (!policy.showToolResults && !isCritical && t.output.isNotEmpty()) {
+                            val process = t.isRoutineProcess()
+                            val active = ExecutionState.fromLegacyStatus(t.status).isActive
+                            if (!process || active || policy.showToolCalls) {
+                                val adjusted = if (!policy.showToolResults && process &&
+                                    t.output.isNotEmpty() && t.toolType != ToolType.SYSTEM_NOTIFICATION &&
+                                    t.name != "system_notice") {
                                     item.copy(block = b.copy(toolCall = t.copy(output = "")))
                                 } else item
                                 add(adjusted)
                             }
                         }
                         else -> {
-                            if (!item.isIntermediate || policy.showIntermediateText) {
-                                add(item)
-                            }
+                            if (!item.isIntermediate || policy.showIntermediateText ||
+                                b is MarkdownBlock.AgentError) add(item)
                         }
                     }
                 }
                 is ChatFeedItem.Structured -> {
-                    when (val sb = item.block) {
+                    val sb = item.block
+                    when (sb) {
                         is StructuredBlock.RawEventFallback -> {
-                            if (policy.mode == ChatDisplayMode.DETAILED) add(item)
+                            if (policy.mode == ChatDisplayMode.DETAILED ||
+                                sb.status == ExecutionState.FAILED ||
+                                sb.status == ExecutionState.WAITING_APPROVAL ||
+                                sb.status == ExecutionState.WAITING_INPUT) add(item)
                         }
-                        is StructuredBlock.FileDiff -> {
-                            if (policy.showToolCalls || policy.mode == ChatDisplayMode.CONCISE) add(item)
+                        is StructuredBlock.FileDiff, is StructuredBlock.SubagentActivity,
+                        is StructuredBlock.PlanProgress -> {
+                            if (!item.isFoldableStep() || sb.status.isActive || policy.showToolCalls) {
+                                val visible = if (policy.showToolResults || !item.isFoldableStep()) sb else when (sb) {
+                                    is StructuredBlock.FileDiff -> sb.copy(entries = sb.entries.map { it.copy(diffPreview = "") })
+                                    is StructuredBlock.SubagentActivity -> sb.copy(resultSummary = "")
+                                    else -> sb
+                                }
+                                add(item.copy(block = visible))
+                            }
                         }
-                        is StructuredBlock.SubagentActivity, is StructuredBlock.PlanProgress -> {
-                            if (policy.showToolCalls || sb.status.isActive) add(item)
+                        is StructuredBlock.CompactionEvent, is StructuredBlock.ModelSwitchEvent -> {
+                            if (!item.isFoldableStep() || policy.showToolCalls) add(item)
                         }
-                        // Always keep deliverables, compaction, model switches, interactions, errors
                         else -> add(item)
                     }
                 }
@@ -139,11 +144,8 @@ internal fun applyDisplayPolicyAndFolding(
             }
         }
     }
-
-    // Pass 2: Detailed mode shows everything un-folded; Standard/Concise fold completed process runs
     if (policy.mode == ChatDisplayMode.DETAILED) return filtered
-    val effectiveMin = if (policy.mode == ChatDisplayMode.CONCISE) 1 else foldMinimum.coerceAtLeast(2)
-    return foldCompletedTools(filtered, streamingReplies, expandedKeys, effectiveMin)
+    return foldCompletedTools(filtered, streamingReplies, expandedKeys, if (concise) 1 else foldMinimum.coerceAtLeast(1))
 }
 
 /** Collects all foldable group keys so "Expand All" / "Collapse All" can toggle every group cleanly. */
@@ -151,16 +153,16 @@ internal fun collectFoldableGroupKeys(items: List<ChatFeedItem>, streamingReplie
     val keys = LinkedHashSet<String>()
     var index = 0
     while (index < items.size) {
-        val msgId = foldableMessageId(items[index], streamingReplies)
+        val msgId = foldableMessageId(items[index])
         if (msgId == null) {
             index++
             continue
         }
         var end = index + 1
-        while (end < items.size && foldableMessageId(items[end], streamingReplies) == msgId) {
+        while (end < items.size && foldableMessageId(items[end]) == msgId) {
             end++
         }
-        if (end - index >= minimum) {
+        if (end - index >= minimum || items.subList(index, end).any { it.isLiveProcess() || it.isSystemNotice() }) {
             keys.add(items[index].key)
         }
         index = end
@@ -177,17 +179,17 @@ internal fun foldCompletedTools(
 ): List<ChatFeedItem> = buildList {
     var index = 0
     while (index < items.size) {
-        val msgId = foldableMessageId(items[index], streamingReplies)
+        val msgId = foldableMessageId(items[index])
         if (msgId == null) {
             add(items[index++])
             continue
         }
         var end = index + 1
-        while (end < items.size && foldableMessageId(items[end], streamingReplies) == msgId) {
+        while (end < items.size && foldableMessageId(items[end]) == msgId) {
             end++
         }
         val count = end - index
-        if (count < minimum) {
+        if (count < minimum && items.subList(index, end).none { it.isLiveProcess() || it.isSystemNotice() }) {
             addAll(items.subList(index, end))
         } else {
             val slice = items.subList(index, end)
@@ -197,7 +199,9 @@ internal fun foldCompletedTools(
                 count = count,
                 expanded = items[index].key in expandedKeys,
                 categoryCounts = categoryCounts,
-                isRunning = false
+                isRunning = slice.any { it.isLiveProcess() },
+                thinkingCount = slice.count { it.isThinkingStep() },
+                noticeCount = slice.count { it.isSystemNotice() }
             )
             add(group)
             if (group.expanded) addAll(slice)
@@ -206,19 +210,20 @@ internal fun foldCompletedTools(
     }
 }
 
-private fun foldableMessageId(item: ChatFeedItem, streamingReplies: Set<String>): String? = when (item) {
+private fun foldableMessageId(item: ChatFeedItem): String? = when (item) {
+    is ChatFeedItem.AssistantThinking -> item.messageId
     is ChatFeedItem.AssistantBlock -> {
-        if (item.messageId !in streamingReplies && item.isCompletedTool()) item.messageId else null
+        if (item.block is MarkdownBlock.AgentThought ||
+            (item.block as? MarkdownBlock.AgentTool)?.toolCall?.isRoutineProcess() == true) item.messageId else null
     }
-    is ChatFeedItem.Structured -> {
-        if (item.messageId !in streamingReplies && item.isFoldableStep()) item.messageId else null
-    }
+    is ChatFeedItem.Structured -> if (item.isFoldableStep()) item.messageId else null
     else -> null
 }
 
 private fun summarizeCategories(items: List<ChatFeedItem>): List<OperationSummaryCount> {
     val counts = LinkedHashMap<ToolSemanticCategory, Int>()
     for (item in items) {
+        if (item.isThinkingStep() || item.isSystemNotice()) continue
         val cat = when (item) {
             is ChatFeedItem.AssistantBlock -> {
                 val tool = (item.block as? MarkdownBlock.AgentTool)?.toolCall
@@ -238,19 +243,38 @@ private fun summarizeCategories(items: List<ChatFeedItem>): List<OperationSummar
     return counts.entries.map { OperationSummaryCount(it.key, it.value) }
 }
 
-private fun ChatFeedItem.AssistantBlock.isCompletedTool(): Boolean {
-    val tool = (block as? MarkdownBlock.AgentTool)?.toolCall ?: return false
-    return tool.status == "SUCCESS" && tool.questionnaire == null &&
-        tool.toolType != ToolType.ASK_CHOICE && tool.toolType != ToolType.GENERATE_IMAGE &&
-        tool.toolType != ToolType.SYSTEM_NOTIFICATION && tool.name != "system_notice" &&
-        !tool.output.startsWith("data:image/", ignoreCase = true) &&
-        !tool.output.startsWith("file://", ignoreCase = true)
+private fun ToolCall.isRoutineProcess(): Boolean {
+    val state = ExecutionState.fromLegacyStatus(status)
+    return (state == ExecutionState.SUCCESS || state == ExecutionState.RUNNING || state == ExecutionState.QUEUED) &&
+        (exitCode == null || exitCode == 0) && questionnaire == null &&
+        toolType != ToolType.ASK_CHOICE && toolType != ToolType.GENERATE_IMAGE &&
+        !output.startsWith("data:image/", ignoreCase = true) &&
+        !output.startsWith("file://", ignoreCase = true)
 }
 
-private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (val b = block) {
-    is StructuredBlock.FileDiff -> b.status == ExecutionState.SUCCESS
-    is StructuredBlock.SubagentActivity -> b.status == ExecutionState.SUCCESS
-    is StructuredBlock.PlanProgress -> b.status == ExecutionState.SUCCESS
+private fun ChatFeedItem.isThinkingStep(): Boolean =
+    this is ChatFeedItem.AssistantThinking || (this is ChatFeedItem.AssistantBlock && block is MarkdownBlock.AgentThought)
+
+private fun ChatFeedItem.isSystemNotice(): Boolean {
+    val tool = ((this as? ChatFeedItem.AssistantBlock)?.block as? MarkdownBlock.AgentTool)?.toolCall ?: return false
+    return tool.toolType == ToolType.SYSTEM_NOTIFICATION || tool.name == "system_notice"
+}
+
+private fun ChatFeedItem.isLiveProcess(): Boolean = when (this) {
+    is ChatFeedItem.AssistantThinking -> isStreaming
+    is ChatFeedItem.AssistantBlock -> when (val b = block) {
+        is MarkdownBlock.AgentThought -> b.isStreaming
+        is MarkdownBlock.AgentTool -> ExecutionState.fromLegacyStatus(b.toolCall.status).isActive
+        else -> false
+    }
+    is ChatFeedItem.Structured -> block.status.isActive
+    else -> false
+}
+
+private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
+    is StructuredBlock.FileDiff, is StructuredBlock.SubagentActivity, is StructuredBlock.PlanProgress ->
+        block.status == ExecutionState.SUCCESS || block.status == ExecutionState.RUNNING || block.status == ExecutionState.QUEUED
+    is StructuredBlock.CompactionEvent, is StructuredBlock.ModelSwitchEvent -> block.status == ExecutionState.SUCCESS
     else -> false
 }
 
@@ -343,7 +367,7 @@ object ChatFeedCache {
                     }
                 }
                 is StructuredBlock.Text -> {
-                    val md = sb.markdown.trim()
+                    val md = sb.markdown
                     if (md.isNotBlank()) {
                         val parsed = parseMarkdownBlocks(md, emptyList())
                         for (i in parsed.indices) {
@@ -366,7 +390,7 @@ object ChatFeedCache {
                             messageId = msg.id,
                             blockIndex = blockIdx++,
                             block = MarkdownBlock.AgentTool(sb.toolCall.copy(
-                                inputRaw = sb.toolCall.inputRaw ?: sb.argumentsRaw?.takeIf { sb.toolCall.interactionType == "opencode" }
+                                inputRaw = sb.toolCall.inputRaw ?: sb.argumentsRaw
                             )),
                             isFirst = blockIdx == 1,
                             isLast = false
@@ -399,9 +423,13 @@ object ChatFeedCache {
                             name = "system_notice",
                             toolType = ToolType.SYSTEM_NOTIFICATION,
                             command = sb.title.ifBlank { "系统通知" },
-                            status = "SUCCESS",
+                            status = when (sb.status) {
+                                ExecutionState.WAITING_APPROVAL -> "PENDING_APPROVAL"
+                                ExecutionState.WAITING_INPUT -> "AWAITING_CHOICE"
+                                else -> sb.status.name
+                            },
                             output = sb.content,
-                            exitCode = 0
+                            exitCode = if (sb.status == ExecutionState.SUCCESS) 0 else null
                         )
                         out.add(
                             ChatFeedItem.AssistantBlock(

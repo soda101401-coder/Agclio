@@ -70,9 +70,9 @@ fn mcp_config(value:&Value)->io::Result<()> {
 async fn mcp_action(host:ControlHost,action:String,req:Mcp)->io::Result<Value> {
     let _permit=permit(&host)?;
     if !name(&req.name) {return Err(invalid("Invalid MCP server name"));}
-    let scope=scope(&req.scope)?;
     match action.as_str() {
         "add"=>{
+            let scope=scope(if req.scope.is_empty(){"user"}else{&req.scope})?;
             let config=req.config.as_ref().ok_or_else(||invalid("MCP config required"))?;
             mcp_config(config)?;
             let input=serde_json::to_vec(config)?;
@@ -84,7 +84,10 @@ async fn mcp_action(host:ControlHost,action:String,req:Mcp)->io::Result<Value> {
         }
         "remove"=>{
             if req.config.is_some() {return Err(invalid("Unexpected MCP configuration"));}
-            let (code,_)=cli(&host,&req.plan,&["mcp","remove",&req.name,"--scope",scope],Duration::from_secs(60)).await?;
+            let mut args=vec!["mcp","remove"];
+            if !req.scope.is_empty(){args.extend(["--scope",scope(&req.scope)?]);}
+            args.extend(["--",&req.name]);
+            let (code,_)=cli(&host,&req.plan,&args,Duration::from_secs(60)).await?;
             if code!=0 {return Err(invalid("Native MCP removal failed"));}
         }
         _=>return Err(invalid("Unsupported MCP action")),
@@ -145,19 +148,38 @@ async fn plugin_action(host:ControlHost,action:String,req:Plugin)->io::Result<Va
 async fn plugin_route(State(host):State<ControlHost>,Path(action):Path<String>,Json(req):Json<Plugin>)->Response {
     outcome(tokio::spawn(plugin_action(host,action,req)).await)
 }
-async fn plugins(host:ControlHost,plan:Plan)->io::Result<Value> {
-    let _permit=permit(&host)?;
-    let (code,out)=cli(&host,&plan,&["plugin","list","--json","--available"],Duration::from_secs(120)).await?;
+async fn plugin_list(host:&ControlHost,plan:&Plan)->io::Result<Value> {
+    let (code,out)=cli(host,plan,&["plugin","list","--json","--available"],Duration::from_secs(120)).await?;
     if code!=0 {return Err(invalid("Native plugin list failed"));}
     let plugins:Value=serde_json::from_slice(&out)?;
     if !plugins["installed"].is_array()||!plugins["available"].is_array() {
         return Err(invalid("Unrecognized native plugin list schema"));
     }
-    let (code,out)=cli(&host,&plan,&["plugin","marketplace","list","--json"],Duration::from_secs(60)).await?;
+    Ok(plugins)
+}
+async fn marketplace_list(host:&ControlHost,plan:&Plan)->io::Result<Value>{
+    let (code,out)=cli(host,plan,&["plugin","marketplace","list","--json"],Duration::from_secs(60)).await?;
     if code!=0 {return Err(invalid("Native marketplace list failed"));}
     let markets:Value=serde_json::from_slice(&out)?;
     if !markets.is_array() {return Err(invalid("Unrecognized native marketplace schema"));}
+    Ok(markets)
+}
+async fn plugins(host:ControlHost,plan:Plan)->io::Result<Value>{
+    let _permit=permit(&host)?;
+    if plan.execution_id.is_some(){return Err(invalid("Linux catalogs need separate execution records"));}
+    let plugins=plugin_list(&host,&plan).await?;
+    let markets=marketplace_list(&host,&plan).await?;
     Ok(json!({"success":true,"plugins":plugins,"marketplaces":markets}))
+}
+async fn plugin_catalog(State(host):State<ControlHost>,Path(kind):Path<String>,Json(plan):Json<Plan>)->Response{
+    outcome(tokio::spawn(async move{
+        let _permit=permit(&host)?;
+        match kind.as_str(){
+            "plugins"=>Ok(json!({"success":true,"plugins":plugin_list(&host,&plan).await?})),
+            "marketplaces"=>Ok(json!({"success":true,"marketplaces":marketplace_list(&host,&plan).await?})),
+            _=>Err(invalid("Unknown plugin catalog")),
+        }
+    }).await)
 }
 async fn plugins_route(State(host):State<ControlHost>,Json(plan):Json<Plan>)->Response {
     outcome(tokio::spawn(plugins(host,plan)).await)
@@ -253,16 +275,79 @@ async fn settings_patch(State(host):State<ControlHost>,Json(req):Json<SettingsPa
         tokio::task::spawn_blocking(move || settings_write(req)).await.map_err(|_|invalid("Settings write stopped"))?
     }).await)
 }
-async fn sandbox(State(host):State<ControlHost>,Json(req):Json<SettingsLocation>)->Response {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SandboxProbe {
+    config_dir:PathBuf,
+    plan:Plan,
+    bwrap:Option<PathBuf>,
+    socat:Option<PathBuf>,
+    shell:Option<PathBuf>,
+    temp_dir:PathBuf,
+}
+struct ProbeDir(PathBuf);
+impl Drop for ProbeDir {
+    fn drop(&mut self){let _=std::fs::remove_dir_all(&self.0);}
+}
+async fn sandbox(State(host):State<ControlHost>,Json(req):Json<SandboxProbe>)->Response {
     outcome(tokio::spawn(async move {
         let _permit=permit(&host)?;
-        tokio::task::spawn_blocking(move || {
-            let path=settings_path(&req.config_dir)?;
-            let (settings,_)=read_settings(&path)?;
-            Ok(json!({"success":true,"enabled":settings["sandbox"]["enabled"].as_bool().unwrap_or(false),
-                "available":false,"verified":false,
-                "reason":"User configuration only; runtime namespace and filesystem isolation not verified"}))
-        }).await.map_err(|_|invalid("Sandbox configuration read stopped"))?
+        let path=settings_path(&req.config_dir)?;
+        let (settings,_)=read_settings(&path)?;
+        let enabled=settings["sandbox"]["enabled"].as_bool().unwrap_or(false);
+        let mut result=json!({"success":true,"enabled":enabled,"available":false,"verified":false});
+        let evidence=async {
+            let executable=|p:Option<&PathBuf>,reason:&'static str|->io::Result<PathBuf>{
+                let p=p.ok_or_else(||invalid(reason))?;
+                if !p.is_absolute()||!p.is_file(){return Err(invalid(reason));}
+                Ok(p.clone())
+            };
+            let bwrap=executable(req.bwrap.as_ref(),"bubblewrap (bwrap) is not installed")?;
+            executable(req.socat.as_ref(),"socat is not installed")?;
+            let shell=executable(req.shell.as_ref(),"Runtime shell is unavailable")?;
+            let temp=std::fs::canonicalize(&req.temp_dir)?;
+            if !temp.is_dir(){return Err(invalid("Sandbox diagnostic directory unavailable"));}
+            let dir=temp.join(format!("agclio-claude-sandbox-{}",generation()));
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+            let fixture=ProbeDir(dir);
+            let canary=fixture.0.join("canary");
+            let mut file=std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&canary)?;
+            file.write_all(b"original")?;drop(file);
+            let mount=std::fs::read_link("/proc/self/ns/mnt")?;
+            let net=std::fs::read_link("/proc/self/ns/net")?;
+            let str_path=|p:&FsPath|p.to_str().map(str::to_owned).ok_or_else(||invalid("Invalid sandbox diagnostic path"));
+            let dir=str_path(&fixture.0)?;
+            let canary_str=str_path(&canary)?;
+            let shell=str_path(&shell)?;
+            let mount=str_path(&mount)?;
+            let net=str_path(&net)?;
+            let mut plan=req.plan;
+            plan.argv_prefix=vec![str_path(&bwrap)?];
+            // Identical disposable boundary test to legacy Go; use the
+            // actual runtime shell instead of assuming /bin/sh on Android.
+            let script=r#"set -eu
+test "$(cat "$1")" = original
+if (printf changed > "$1") 2>/dev/null; then exit 11; fi
+mnt="$(readlink /proc/self/ns/mnt)"
+net="$(readlink /proc/self/ns/net)"
+test -n "$mnt"
+test "$mnt" != "$2"
+test -n "$net"
+test "$net" != "$3"
+printf agclio-boundary"#;
+            let (code,out)=cli(&host,&plan,&["--die-with-parent","--ro-bind","/","/","--dev","/dev","--proc","/proc",
+                "--unshare-net","--ro-bind",&dir,&dir,"--",&shell,"-c",script,"agclio",&canary_str,&mount,&net],Duration::from_secs(15)).await?;
+            if code!=0||out.as_slice()!=b"agclio-boundary"||std::fs::read(&canary)?!=b"original"{
+                return Err(invalid("bubblewrap read-only or namespace behavior could not be verified"));
+            }
+            Ok::<_,io::Error>(())
+        }.await;
+        match evidence{
+            Ok(())=>{result["available"]=json!(true);result["verified"]=json!(true);},
+            Err(e)=>result["reason"]=json!(e.to_string()),
+        }
+        Ok(result)
     }).await)
 }
 fn outcome(result:Result<io::Result<Value>,tokio::task::JoinError>)->Response {
@@ -273,10 +358,70 @@ fn outcome(result:Result<io::Result<Value>,tokio::task::JoinError>)->Response {
     }
 }
 
+// Remote requests carry only business fields. Trusted plan/config paths
+// are resolved from the fixed deployment, never accepted from the phone.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteManage { cwd:Option<PathBuf>, args:Value }
+
+async fn remote_manage(State(host):State<ControlHost>,
+    axum::Extension(config):axum::Extension<super::super::remote::Config>,
+    Path(operation):Path<String>,Json(req):Json<RemoteManage>)->Response {
+    let result=(||->io::Result<(Plan,Value)>{
+        let plan=remote_plan(&config,req.cwd)?;
+        if !req.args.is_object(){return Err(invalid("Claude management arguments must be an object"));}
+        Ok((plan,req.args))
+    })();
+    let (plan,args)=match result{Ok(v)=>v,Err(_)=>return fail(StatusCode::BAD_REQUEST,"Invalid Claude management request")};
+    match operation.as_str(){
+        "settings"=>settings_read(State(host),Json(SettingsLocation{config_dir:config.config_dir})).await,
+        "save-settings"=>{
+            let Some(revision)=args["expected_revision"].as_str() else{return fail(StatusCode::BAD_REQUEST,"Settings revision required")};
+            settings_patch(State(host),Json(SettingsPatch{config_dir:config.config_dir,expected_revision:revision.into(),patch:args["patch"].clone()})).await
+        }
+        "plugins"=>plugins_route(State(host),Json(plan)).await,
+        "plugin"=>{
+            let Some(action)=args["action"].as_str() else{return fail(StatusCode::BAD_REQUEST,"Plugin action required")};
+            let body=args["body"].clone();
+            if !body.is_object(){return fail(StatusCode::BAD_REQUEST,"Plugin body required");}
+            // Construct a typed request with the server-owned plan.
+            let text=|key:&str|body[key].as_str().map(str::to_owned);
+            plugin_route(State(host),Path(action.to_owned()),Json(Plugin{plan,
+                plugin:text("plugin").unwrap_or_default(),scope:text("scope"),source:text("source"),name:text("name")})).await
+        }
+        "mcp-add"|"mcp-remove"=>{
+            let Some(name)=args["name"].as_str() else{return fail(StatusCode::BAD_REQUEST,"MCP server name required")};
+            let add=operation=="mcp-add";
+            let scope=args["scope"].as_str().filter(|s|!s.is_empty()).unwrap_or(if add{"user"}else{""});
+            let value=if add{
+                let transport=args["transport"].as_str().unwrap_or("stdio");
+                let mut v=json!({"type":transport});
+                if transport=="stdio"{
+                    v["command"]=args["command"].clone();
+                    v["args"]=args.get("args").cloned().unwrap_or(json!([]));
+                    v["env"]=args.get("env").cloned().unwrap_or(json!({}));
+                }else{
+                    v["url"]=args["url"].clone();
+                    v["headers"]=args.get("headers").cloned().unwrap_or(json!({}));
+                }
+                Some(v)
+            }else{None};
+            mcp_route(State(host),Path(if add{"add".into()}else{"remove".into()}),
+                Json(Mcp{plan,name:name.into(),scope:scope.into(),config:value})).await
+        }
+        _=>fail(StatusCode::NOT_FOUND,"Unsupported Claude configuration operation"),
+    }
+}
+
+pub(super) fn remote_routes()->Router<ControlHost>{
+    Router::new().route("/api/claude/manage/config/{operation}",post(remote_manage))
+}
+
 pub(super) fn routes()->Router<ControlHost> {
     Router::new()
         .route("/api/local/claude/control/mcp/{action}",post(mcp_route))
         .route("/api/local/claude/control/plugins",post(plugins_route))
+        .route("/api/local/claude/control/catalog/{kind}",post(plugin_catalog))
         .route("/api/local/claude/control/plugins/{action}",post(plugin_route))
         .route("/api/local/claude/control/settings/read",post(settings_read))
         .route("/api/local/claude/control/settings/patch",post(settings_patch))

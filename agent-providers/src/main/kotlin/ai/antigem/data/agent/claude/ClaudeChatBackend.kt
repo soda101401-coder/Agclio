@@ -4,6 +4,8 @@ import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.data.agent.mergeAgentConversations
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.AgentKind
@@ -51,7 +53,7 @@ class ClaudeChatBackend(
     private val backendScope: CoroutineScope,
     private val store: ChatSessionStore,
     private val prefs: ClaudePreferences,
-    private val client: ClaudeBridgeClient = ClaudeBridgeClient(),
+    private val client: ClaudeBridgeClient = ClaudeBridgeClient(context = application),
     private val uiHooks: ai.antigem.data.agent.AgentUiHooks = ai.antigem.data.agent.AgentUiHooks.NoOp
 ) : AgentChatBackend {
 
@@ -224,13 +226,15 @@ class ClaudeChatBackend(
     private var replayDeadline: Job? = null
     // messages sent while Claude was replying, not delivered yet: chat id → (uuid → entry); kept across chat switches
     private val queuedByChat = HashMap<String, LinkedHashMap<String, ai.antigem.domain.model.QueuedMessage>>()
+    // Worker-owned, bounded native command UUIDs; no optimistic acceptance.
+    private val contextReceipts = LinkedHashMap<String, Pair<String, (String) -> Unit>>()
     private var loopJob: Job? = null
     private val titleRefreshes = HashMap<String, Job>()
 
     /** Loads the session list and model info and keeps the list fresh (Claude Code is enabled). */
     fun start() {
         if (loopJob?.isActive == true) return
-        prefs.cachedInfo()?.let { applyInfo(it) }
+        prefs.cachedInfo()?.let { applyInfo(it.copy(commands = emptyList())) }
         loopJob = backendScope.launch {
             refreshInfo(force = false)
             refreshProviders()
@@ -298,17 +302,20 @@ class ClaudeChatBackend(
         }
     }
 
-    override fun sendMessage(content: String) {
+    override fun sendMessage(content: String) = sendMessageWithReceipt(content) {}
+
+    override fun sendMessageWithReceipt(content: String, onAccepted: (String) -> Unit) {
         val atts = store.attachments.value
         if (content.isBlank() && atts.isEmpty()) return
         val conv = store.currentConversation.value ?: return
         if (conv.agent != AgentKind.CLAUDE) return
         if (ClaudeTranscript.isSubagentId(conv.id)) { _controlMessages.tryEmit("子智能体聊天只能查看"); return }
         store.attachments.value = emptyList()
-        sendPrompt(conv, content.trim(), atts)
+        sendPrompt(conv, content.trim(), atts, onAccepted)
     }
 
-    private fun sendPrompt(conv: Conversation, text: String, atts: List<ChatAttachment>) {
+    private fun sendPrompt(conv: Conversation, text: String, atts: List<ChatAttachment>,
+        onAccepted: ((String) -> Unit)? = null) {
         val displayText = text.ifBlank { if (atts.any { it.isImage }) "Image" else "Attachment" }
         val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
             val first = ai.antigem.data.remote.PromptExpansion.collapse(displayText).lines().firstOrNull { it.isNotBlank() } ?: "Chat"
@@ -329,6 +336,34 @@ class ClaudeChatBackend(
                 transcript.reset(conv.id)
                 attachedId = conv.id
             }
+            // Only an explicit user send may publish ownership or start a generation.
+            val prepared = client.prepareSend(conv.id, spawnConfig(), isOnDisk(conv.id))
+            if (attachedId != conv.id || store.currentConversation.value?.id != conv.id) return@launch
+            if (prepared.isFailure) {
+                transcript.addLocalUserMessage(uuid, displayText, atts)
+                transcript.addError("Claude Code 未启动", prepared.exceptionOrNull()?.message ?: "会话绑定失败")
+                transcript.endTurn()
+                emitNow()
+                return@launch
+            }
+            val checkpointRuntime = if (AuthPreferences.isRemoteEndpoint()) null else
+                runCatching { ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(application, conv.id) }.getOrNull()
+            val checkpointStorage = if (AuthPreferences.isRemoteEndpoint() || checkpointRuntime != null)
+                ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(checkpointRuntime) else null
+            if (prepared.getOrThrow()) {
+                contextReceipts.clear()
+                socketJob?.cancel()
+                socketJob = null
+                socket?.close()
+                socket = null
+                outbox.clear()
+                lastSeq = -1
+                processLive = false
+            }
+            if (onAccepted != null) {
+                contextReceipts[uuid] = conv.id to onAccepted
+                while (contextReceipts.size > 128) contextReceipts.remove(contextReceipts.keys.first())
+            }
             if (processLive && transcript.isTurnActive) {
                 // Claude is replying: the CLI queues it (command_lifecycle "queued") and delivers it at the next tool
                 // boundary, or as the next turn. Its replay adds it to the chat once it is delivered ("started").
@@ -343,7 +378,7 @@ class ClaudeChatBackend(
                 }
                 publishQueue()
                 // project checkpoint (when on): sent while Claude works, so marked mid-turn; its reply never waits for it
-                ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.CLAUDE, conv.id, conv.workspaceUri, uuid, displayText)
+                if (checkpointStorage != null) ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.CLAUDE, conv.id, conv.workspaceUri, uuid, displayText, storage = checkpointStorage)
                 val frame = ClaudeJson.encodeToString(ClaudeUserMessage(uuid = uuid, message = ClaudeOutgoingMessage(buildBlocks(text, atts))))
                 ensureConnected(conv.id)
                 send(frame)
@@ -361,9 +396,9 @@ class ClaudeChatBackend(
             emitNow()
             // project checkpoint (when on): the files right before Claude gets the message. The worker waits for it
             // (Claude is not replying in this chat now) so nothing, such as a chat switch, runs between it and the send.
-            if (ai.antigem.data.checkpoint.ProjectCheckpoints.mayCheckpoint(conv.workspaceUri)) {
+            if (checkpointStorage != null && ai.antigem.data.checkpoint.ProjectCheckpoints.mayCheckpoint(conv.workspaceUri, checkpointStorage)) {
                 kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                    ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CLAUDE, conv.id, conv.workspaceUri, uuid, displayText)
+                    ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CLAUDE, conv.id, conv.workspaceUri, uuid, displayText, storage = checkpointStorage)
                 }
             }
             val frame = ClaudeJson.encodeToString(ClaudeUserMessage(uuid = uuid, message = ClaudeOutgoingMessage(buildBlocks(text, atts))))
@@ -404,6 +439,28 @@ class ClaudeChatBackend(
 
     /** "Send now": interrupts the current reply; the CLI then runs the queued messages. */
     fun sendQueuedNow(@Suppress("UNUSED_PARAMETER") id: String) = stopStreaming()
+
+    /** Check history and native process ownership before handing a saved chat to the TUI. */
+    suspend fun verifyNativeTuiHandoff(id: String): Result<Unit> = withContext(worker) {
+        runCatching {
+            fun current() = store.currentConversation.value?.let {
+                it.id == id && it.agent == AgentKind.CLAUDE && !it.readOnly
+            } == true && attachedId == id
+            check(current() && !transcript.isTurnActive && !_isTurnActive.value &&
+                !awaitingProcess && outbox.isEmpty() && transcript.pendingList().isEmpty()) {
+                "Claude 会话尚未就绪或仍有待处理交互。"
+            }
+            val saved = client.listSessions().getOrThrow().sessions.firstOrNull { it.id == id }
+            check(saved != null && !saved.subagent && !saved.busy && current() &&
+                !transcript.isTurnActive && !_isTurnActive.value && !awaitingProcess &&
+                outbox.isEmpty() && transcript.pendingList().isEmpty()) {
+                "Claude 原生历史不存在或会话仍在运行，请打开独立终端。"
+            }
+            ai.antigem.data.local.RustClaudeRuntime.prepareNativeTuiHandoff(id)
+            check(current() && !_isTurnActive.value) { "Claude 会话已切换。" }
+            detachLocked()
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
 
     override fun stopStreaming() {
         backendScope.launch(worker) {
@@ -463,6 +520,12 @@ class ClaudeChatBackend(
     }
 
     /** The bridge lists the chat (its transcript exists); a chat only known locally has not been written yet. */
+    fun nativeRuntimeId(id: String): String? = if (AuthPreferences.isRemoteEndpoint()) null else
+        runCatching { ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(application, id) }.getOrNull()
+
+    fun requiresNativeAccount(id: String): Boolean = !AuthPreferences.isRemoteEndpoint() &&
+        (nativeRuntimeId(id) != null || isOnDisk(id))
+
     private fun isOnDisk(id: String) =
         _conversations.value.any { it.id == id } && synchronized(localConversations) { id !in localConversations }
 
@@ -641,6 +704,11 @@ class ClaudeChatBackend(
     private fun restartOn(modelId: String) {
         backendScope.launch(worker) {
             if (socket == null && !processLive) return@launch // not connected: the next connect sends the new model
+            val id = attachedId
+            if (id != null && client.ownsRustChat(id)) {
+                client.restartSession(id).onFailure { _controlMessages.tryEmit("Claude 重启失败：${it.message}") }
+                return@launch
+            }
             send(ClaudeJson.encodeToString(BridgeConfigFrame(type = "bridge_restart", model = modelId, effort = _effort.value ?: "default")))
         }
     }
@@ -714,16 +782,27 @@ class ClaudeChatBackend(
     ) {
         backendScope.launch(worker) {
             if (socket == null) return@launch
-            if (!processLive || configureLive) send(ClaudeJson.encodeToString(spawn))
+            val id = attachedId ?: return@launch
+            val native = client.ownsRustChat(id)
+            // Rust spawn options are captured at explicit bind. Never send
+            // legacy configuration frames to an idle/stopped Rust process.
+            if (!native && (!processLive || configureLive)) send(ClaudeJson.encodeToString(spawn))
             if (!processLive || live == null) return@launch
             val reply = request(live, timeoutMs = 15_000)
+            if (attachedId != id) return@launch
             when {
                 reply == null -> _controlMessages.tryEmit("Claude Code 未确认${what}变更")
                 reply.subtype == "error" -> {
                     revert()
                     _controlMessages.tryEmit("Claude Code 拒绝了${what}变更：${reply.error ?: "未知错误"}")
                 }
-                else -> syncApplied()
+                else -> {
+                    // After native set_model succeeds, retain the provider/model
+                    // reference used for the next bind and offline history.
+                    if (native && configureLive && spawn.model?.startsWith("@") == true)
+                        send(ClaudeJson.encodeToString(spawn))
+                    syncApplied()
+                }
             }
         }
     }
@@ -943,39 +1022,60 @@ class ClaudeChatBackend(
             ?: defaultWorkspaceUri().removePrefix("file://").takeIf { it.startsWith("/") }
 
     /** The folder the commands on show were read in; the latest request (an older answer arriving late is dropped). */
-    @Volatile private var infoCwd: String? = null
+    private data class InfoScope(val cwd: String?, val sessionId: String?, val runtimeId: String?, val endpoint: String)
+    @Volatile private var infoScope: InfoScope? = null
     private val infoRequests = java.util.concurrent.atomic.AtomicInteger()
 
-    /** The "/" menu follows the open chat's project: reads its commands and skills when the project is another one. */
+    private fun currentInfoScope(): InfoScope {
+        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CLAUDE }
+        val remote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+        val session = conv?.id?.takeIf { isOnDisk(it) || (attachedId == it && processLive) }
+        val runtime = if (!remote && session == null)
+            ai.antigem.data.local.RuntimeEnvironments.current(application).id else null
+        return InfoScope(slashCwd(), session, runtime,
+            if (remote) ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl else "local")
+    }
+
+    /** The "/" menu follows the open chat's project and execution environment. */
     fun refreshInfoForChat() {
-        if (slashCwd() != infoCwd) refreshInfo(force = false)
+        if (currentInfoScope() != infoScope) refreshInfo(force = false)
     }
 
     fun refreshInfo(force: Boolean = true) {
-        val cwd = slashCwd()
+        val scope = currentInfoScope()
+        if (scope != infoScope) _slashCommands.value = emptyList()
         val request = infoRequests.incrementAndGet()
         backendScope.launch {
             _isRefreshingModels.value = true
-            client.info(refresh = force, cwd = cwd)
+            client.info(refresh = force, cwd = scope.cwd, sessionId = scope.sessionId,
+                targetRuntimeId = scope.runtimeId)
                 .onSuccess { resp ->
                     val info = resp.info
-                    if (request != infoRequests.get()) return@onSuccess
+                    if (request != infoRequests.get() || currentInfoScope() != scope) return@onSuccess
                     if (resp.success && info != null) {
-                        infoCwd = cwd
+                        infoScope = scope
                         applyInfo(info)
-                        prefs.saveInfo(info)
+                        if (scope.sessionId == null) prefs.saveInfo(info)
                         _modelsError.value = null
                         resp.default_mode?.let { mode ->
                             defaultPermissionMode = mode
-                            prefs.saveDefaultMode(mode)
+                            if (scope.sessionId == null) prefs.saveDefaultMode(mode)
                             if (!processLive && !modeTouched) _permissionMode.value = mode
                         }
                     } else {
+                        _slashCommands.value = emptyList()
+                        infoScope = null
                         _modelsError.value = resp.error ?: "Claude Code 没有返回模型列表"
                     }
                 }
-                .onFailure { _modelsError.value = it.message ?: "无法连接本地服务" }
-            _isRefreshingModels.value = false
+                .onFailure {
+                    if (request == infoRequests.get() && currentInfoScope() == scope) {
+                        _slashCommands.value = emptyList()
+                        infoScope = null
+                        _modelsError.value = it.message ?: "无法连接本地服务"
+                    }
+                }
+            if (request == infoRequests.get()) _isRefreshingModels.value = false
         }
     }
 
@@ -1140,32 +1240,48 @@ class ClaudeChatBackend(
     fun appCommand(text: String): ClaudeAppCommand? {
         val trimmed = text.trim()
         if (!trimmed.startsWith("/")) return null
-        val name = trimmed.removePrefix("/").substringBefore(' ').lowercase()
-        val arg = trimmed.substringAfter(' ', "").trim()
+        val command = Regex("""^/([A-Za-z0-9_.:-]+)(?:\s+([\s\S]*))?$""").matchEntire(trimmed) ?: return null
+        val name = command.groupValues[1].lowercase()
+        val arg = command.groupValues[2].trim()
         return when (name) {
             "usage", "cost" -> ClaudeAppCommand.Usage
             "context" -> ClaudeAppCommand.Context
             "mcp" -> if (arg.isBlank()) ClaudeAppCommand.Mcp else null
             "config" -> if (arg.isBlank()) ClaudeAppCommand.Settings else null
+            "permissions", "allowed-tools" -> if (arg.isBlank()) ClaudeAppCommand.Permissions else null
+            "plugin" -> if (arg.isBlank()) ClaudeAppCommand.Plugins else null
+            "skills" -> if (arg.isBlank()) ClaudeAppCommand.Skills else null
+            "memory" -> if (arg.isBlank()) ClaudeAppCommand.Memory else null
+            "login" -> if (arg.isBlank()) ClaudeAppCommand.Account else null
+
             "clear", "new" -> ClaudeAppCommand.NewChat
             "model" -> if (arg.isBlank()) ClaudeAppCommand.ModelPicker else {
                 selectModel(arg)
-                ClaudeAppCommand.Done("模型已设为 $arg")
+                ClaudeAppCommand.Done("已请求切换模型：$arg，以 CLI 确认为准")
             }
             "effort" -> when {
                 arg.isBlank() -> ClaudeAppCommand.ModelPicker
                 arg.equals("auto", true) || arg.equals("default", true) -> {
                     setEffort(null)
-                    ClaudeAppCommand.Done("推理强度已设为模型默认")
+                    ClaudeAppCommand.Done("已请求恢复模型默认推理强度")
                 }
-                else -> {
+                arg.equals("status", true) -> ClaudeAppCommand.Done(
+                    "当前推理强度："+(_appliedEffort.value ?: _effort.value ?: "模型默认")
+                )
+                arg.lowercase() in setOf("low", "medium", "high", "xhigh", "max") -> {
                     setEffort(arg.lowercase())
-                    ClaudeAppCommand.Done("推理强度已设为 ${effortName(arg)}")
+                    ClaudeAppCommand.Done("已请求设置推理强度：${effortName(arg)}")
                 }
+                else -> null // e.g. /effort ultracode: the native CLI owns the subcommand
+
             }
+            "plan" -> if (arg.isBlank()) {
+                setPermissionMode("plan")
+                ClaudeAppCommand.Done("已请求进入计划模式")
+            } else null
             "rename" -> if (arg.isBlank()) null else {
                 store.currentConversation.value?.id?.let { renameConversation(it, arg) }
-                ClaudeAppCommand.Done("聊天已重命名")
+                ClaudeAppCommand.Done("已请求重命名聊天")
             }
             else -> null
         }
@@ -1247,9 +1363,8 @@ class ClaudeChatBackend(
             }
             val openId = store.currentConversation.value?.id
             val openRunning = _isTurnActive.value
-            _conversations.value = (locals + fromBridge)
+            _conversations.value = mergeAgentConversations(locals, fromBridge)
                 .map { if (it.id == openId) it.copy(isRunning = it.isRunning || openRunning) else it }
-                .sortedByDescending { it.updatedAt }
             val cur = store.currentConversation.value
             if (cur != null && cur.agent == AgentKind.CLAUDE) {
                 fromBridge.find { it.id == cur.id }?.let { fresh ->
@@ -1329,7 +1444,7 @@ class ClaudeChatBackend(
             } else {
                 finishReplay()
             }
-            connect(id, h.state.buffer_start_seq)
+            if (!client.ownsRustChat(id) || h.state.live) connect(id, h.state.buffer_start_seq)
         }.onFailure {
             if (it.isBridgeUnreachable() && BridgeStartup.isStartingUp()) {
                 // the app just started and the local server is not up yet: keep loading and try again
@@ -1375,6 +1490,7 @@ class ClaudeChatBackend(
 
     private fun ensureConnected(id: String) {
         if (socketJob?.isActive == true) return
+        if (client.ownsRustChat(id) && !awaitingProcess && !processLive && outbox.isEmpty()) return
         connect(id, if (lastSeq >= 0) lastSeq + 1 else -1)
     }
 
@@ -1383,21 +1499,30 @@ class ClaudeChatBackend(
         socketJob = backendScope.launch(worker) {
             var nextSince = since
             while (isActive && attachedId == id) {
+                var terminal = false
                 client.connect(id, nextSince, spawnConfig()).collect { ev ->
                     when (ev) {
                         is ClaudeSocketEvent.Opened -> {
                             socket = ev.socket
-                            while (outbox.isNotEmpty()) ev.socket.send(outbox.removeFirst())
+                            while (outbox.isNotEmpty()) {
+                                if (!ev.socket.send(outbox.first())) break
+                                outbox.removeFirst()
+                            }
                         }
                         is ClaudeSocketEvent.Frame -> if (attachedId == id) handleFrame(ev.frame)
                         is ClaudeSocketEvent.Closed -> {
                             socket = null
                             if (ev.error != null) Log.w(TAG, "socket closed: ${ev.error}")
+                            terminal = ev.terminal
+                            if (terminal && ev.error != null && attachedId == id) {
+                                handleFrame(BridgeFrame(type = "bridge_error", error = ev.error))
+                            }
+                            if (terminal) outbox.clear()
                         }
                     }
                 }
                 socket = null
-                if (attachedId != id) break
+                if (attachedId != id || terminal) break
                 delay(1500)
                 nextSince = if (lastSeq >= 0) lastSeq + 1 else -1
             }
@@ -1445,6 +1570,21 @@ class ClaudeChatBackend(
                     }
                     "user" -> data?.get("uuid")?.jsonPrimitive?.contentOrNull?.let { dequeue(attachedId, it) }
                 }
+                // Only matching native UUIDs confirm the exact submitted prompt.
+                val receiptId = when (type) {
+                    "user" -> data?.get("uuid")?.jsonPrimitive?.contentOrNull
+                    "command_lifecycle" -> if (data?.get("state")?.jsonPrimitive?.contentOrNull in setOf("started", "completed"))
+                        data?.get("command_uuid")?.jsonPrimitive?.contentOrNull else null
+                    else -> null
+                }
+                receiptId?.let { uuid ->
+                    contextReceipts[uuid]?.takeIf { it.first == attachedId }?.let { (id, receipt) ->
+                        contextReceipts.remove(uuid)
+                        receipt(id)
+                    }
+                }
+                if (type == "command_lifecycle" && data?.get("state")?.jsonPrimitive?.contentOrNull == "cancelled")
+                    data?.get("command_uuid")?.jsonPrimitive?.contentOrNull?.let { contextReceipts.remove(it) }
                 val replayTarget = replayUntilSeq
                 if (replayTarget != null) {
                     // old output being replayed while the chat opens: no side effects, show it once at the end.
@@ -1501,8 +1641,7 @@ class ClaudeChatBackend(
                             endCompactingNotice()
                             // the chat's first message (with the app's global context) was summarized away: resend it next time
                             ai.antigem.data.context.GlobalContext.forget(attachedId ?: store.currentConversation.value?.id)
-                            // and the Agent memory text with it
-                            ai.antigem.data.memory.AgentMemory.forget(attachedId ?: store.currentConversation.value?.id)
+                            contextReceipts.clear()
                         }
                     }
                 }
@@ -1637,6 +1776,10 @@ class ClaudeChatBackend(
     }
 
     private fun detachLocked() {
+        _rateLimits.value = emptyMap()
+        supersededLimits = null
+        _needsLogin.value = false
+        contextReceipts.clear()
         socketJob?.cancel()
         socketJob = null
         socket?.close()
@@ -1681,7 +1824,7 @@ class ClaudeChatBackend(
         _pendingPermissions.value = transcript.pendingList().filter { it.toolName != "AskUserQuestion" }
         _cacheInfo.value = transcript.cacheInfo
         // identity check: each rate-limit event builds a new map, so only the dropped one stays hidden
-        if (transcript.rateLimits.isNotEmpty() && transcript.rateLimits !== supersededLimits) _rateLimits.value = transcript.rateLimits
+        _rateLimits.value = transcript.rateLimits.takeUnless { it === supersededLimits }.orEmpty()
         if (transcript.sessionCostUsd > 0) _sessionCost.value = transcript.sessionCostUsd
         _needsLogin.value = transcript.needsLogin
         transcript.sessionModel?.let { _activeModel.value = it }
@@ -1691,7 +1834,7 @@ class ClaudeChatBackend(
     private fun upsertLocal(conv: Conversation) {
         val inBridge = _conversations.value.any { it.id == conv.id }
         if (!inBridge) synchronized(localConversations) { localConversations[conv.id] = conv }
-        _conversations.value = (listOf(conv) + _conversations.value.filter { it.id != conv.id }).sortedByDescending { it.updatedAt }
+        _conversations.value = mergeAgentConversations(listOf(conv), _conversations.value)
     }
 
     private fun defaultWorkspaceUri(): String {
@@ -1752,6 +1895,12 @@ class ClaudeChatBackend(
             "effort" to "设置推理强度",
             "mcp" to "MCP 服务",
             "config" to "Claude Code 设置",
+            "permissions" to "原生权限规则",
+            "allowed-tools" to "原生权限规则",
+            "plugin" to "插件管理",
+            "skills" to "技能管理",
+            "memory" to "原生记忆与指令",
+            "login" to "账户登录",
             "clear" to "新建聊天"
         )
 

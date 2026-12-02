@@ -43,6 +43,7 @@ class AgySecuritySettingsManager(
 ) {
 
     private val _conversationError = store.conversationError
+    @Volatile private var settingsHub: String? = null
 
     private val _globalSecuritySettings = MutableStateFlow<AgyHubClient.GlobalUserSettings?>(null)
     val globalSecuritySettings: StateFlow<AgyHubClient.GlobalUserSettings?> = _globalSecuritySettings.asStateFlow()
@@ -65,11 +66,22 @@ class AgySecuritySettingsManager(
             _isProjectsLoading.value = true
             _globalSettingsError.value = null
             val hubUrl = AuthPreferences.currentHubUrl
+            if (settingsHub != hubUrl) {
+                _globalSecuritySettings.value = null
+                _projectsList.value = emptyList()
+            }
 
             val globalRes = agyHubClient.fetchGlobalUserSettings(hubUrl)
+            if (AuthPreferences.currentHubUrl != hubUrl) {
+                _isGlobalSettingsLoading.value = false
+                _isProjectsLoading.value = false
+                return@launch
+            }
+            settingsHub = hubUrl
             if (globalRes.isSuccess) {
                 _globalSecuritySettings.value = globalRes.getOrNull()
                 _globalSettingsError.value = null
+                globalRes.getOrNull()?.autoExecutionPolicy?.let { authPrefs.setCommandAutoExecutionPolicy(it) }
             } else {
                 val err = globalRes.exceptionOrNull()?.message ?: "无法连接 AGY Hub"
                 _globalSettingsError.value = err
@@ -78,8 +90,8 @@ class AgySecuritySettingsManager(
             _isGlobalSettingsLoading.value = false
 
             val projRes = agyHubClient.fetchAllProjects(hubUrl)
-            if (projRes.isSuccess) {
-                _projectsList.value = projRes.getOrNull() ?: emptyList()
+            if (AuthPreferences.currentHubUrl == hubUrl) {
+                _projectsList.value = projRes.getOrNull().orEmpty()
             }
             _isProjectsLoading.value = false
         }
@@ -187,120 +199,95 @@ class AgySecuritySettingsManager(
         }
     }
 
-    fun updateGlobalArtifactReviewMode(mode: String) {
-        backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
-            val cur = _globalSecuritySettings.value ?: ai.antigem.data.remote.AgyHubClient.GlobalUserSettings()
-            _globalSecuritySettings.value = cur.copy(artifactReviewMode = mode)
-            agyHubClient.writeGlobalUserSettings(
-                artifactReviewMode = mode,
-                hubUrl = hubUrl
-            )
-        }
-    }
-
-    fun updateGlobalSecurityPreset(
-        autoExec: String,
-        fileAccess: String
+    // Both settings and composer use the same server-confirmed values.
+    private fun updateGlobal(
+        autoExec: String? = null, fileAccess: String? = null,
+        review: String? = null, sandbox: Boolean? = null
     ) {
         backendScope.launch {
             val hubUrl = AuthPreferences.currentHubUrl
-            val cur = _globalSecuritySettings.value ?: ai.antigem.data.remote.AgyHubClient.GlobalUserSettings()
-            _globalSecuritySettings.value = cur.copy(
-                autoExecutionPolicy = autoExec,
-                nonWorkspaceFileAccessPolicy = fileAccess
+            val result = agyHubClient.writeGlobalUserSettings(
+                autoExecutionPolicy = autoExec, nonWorkspaceFileAccessPolicy = fileAccess,
+                artifactReviewMode = review, enableTerminalSandbox = sandbox, hubUrl = hubUrl
             )
-            authPrefs.setCommandAutoExecutionPolicy(autoExec)
-            agyHubClient.writeGlobalUserSettings(
-                autoExecutionPolicy = autoExec,
-                nonWorkspaceFileAccessPolicy = fileAccess,
-                hubUrl = hubUrl
-            )
-        }
-    }
-
-    fun updateGlobalCustomTerminalPolicy(policy: String) {
-        backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
-            val cur = _globalSecuritySettings.value ?: ai.antigem.data.remote.AgyHubClient.GlobalUserSettings()
-            _globalSecuritySettings.value = cur.copy(autoExecutionPolicy = policy)
-            authPrefs.setCommandAutoExecutionPolicy(policy)
-            agyHubClient.writeGlobalUserSettings(
-                autoExecutionPolicy = policy,
-                hubUrl = hubUrl
-            )
-        }
-    }
-
-    fun updateGlobalCustomFileAccessPolicy(policy: String) {
-        backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
-            val cur = _globalSecuritySettings.value ?: ai.antigem.data.remote.AgyHubClient.GlobalUserSettings()
-            _globalSecuritySettings.value = cur.copy(nonWorkspaceFileAccessPolicy = policy)
-            agyHubClient.writeGlobalUserSettings(
-                nonWorkspaceFileAccessPolicy = policy,
-                hubUrl = hubUrl
-            )
-        }
-    }
-
-    fun updateGlobalTerminalSandbox(enabled: Boolean) {
-        backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
-            val cur = _globalSecuritySettings.value ?: ai.antigem.data.remote.AgyHubClient.GlobalUserSettings()
-            _globalSecuritySettings.value = cur.copy(enableTerminalSandbox = enabled)
-            authPrefs.setCommandSandboxEnabled(enabled)
-            agyHubClient.writeGlobalUserSettings(
-                enableTerminalSandbox = enabled,
-                hubUrl = hubUrl
-            )
-        }
-    }
-
-    fun setProjectInheritGlobal(project: ai.antigem.data.remote.AgyHubClient.ProjectItem) {
-        backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
-            val res = agyHubClient.updateProjectSettings(
-                projectId = project.id,
-                projectName = project.name,
-                inheritGlobal = true,
-                hubUrl = hubUrl
-            )
-            if (res.isSuccess) {
-                val refreshed = agyHubClient.fetchAllProjects(hubUrl)
-                if (refreshed.isSuccess) {
-                    _projectsList.value = refreshed.getOrNull() ?: emptyList()
-                }
+            if (AuthPreferences.currentHubUrl != hubUrl) return@launch
+            if (result.isFailure) {
+                _conversationError.value = result.exceptionOrNull()?.message ?: "AGY Hub 设置保存失败"
+                return@launch
+            }
+            val confirmed = agyHubClient.fetchGlobalUserSettings(hubUrl)
+            if (AuthPreferences.currentHubUrl != hubUrl) return@launch
+            settingsHub = hubUrl
+            _globalSecuritySettings.value = confirmed.getOrNull()
+            _globalSettingsError.value = confirmed.exceptionOrNull()?.message
+            confirmed.getOrNull()?.let {
+                authPrefs.setCommandAutoExecutionPolicy(it.autoExecutionPolicy)
+                authPrefs.setCommandSandboxEnabled(it.enableTerminalSandbox)
             }
         }
     }
+
+    fun updateGlobalArtifactReviewMode(mode: String) = updateGlobal(review = mode)
+
+    fun updateGlobalSecurityPreset(autoExec: String, fileAccess: String) =
+        updateGlobal(autoExec = autoExec, fileAccess = fileAccess)
+
+    fun updateGlobalCustomTerminalPolicy(policy: String) = updateGlobal(autoExec = policy)
+
+    fun updateGlobalCustomFileAccessPolicy(policy: String) = updateGlobal(fileAccess = policy)
+
+    fun updateGlobalTerminalSandbox(enabled: Boolean) = updateGlobal(sandbox = enabled)
+
+    fun projectFor(conversation: Conversation?): AgyHubClient.ProjectItem? {
+        if (settingsHub != AuthPreferences.currentHubUrl || conversation == null) return null
+        return _projectsList.value.singleOrNull {
+            if (conversation.cloudProjectId != null) it.id == conversation.cloudProjectId
+            else conversation.id in it.conversationIds
+        }
+    }
+
+    fun commandPolicy(conversation: Conversation?): String {
+        val unspecified = "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED"
+        if (settingsHub != AuthPreferences.currentHubUrl) return unspecified
+        val project = projectFor(conversation)
+        // A workspace whose Hub project is not yet known must inherit the daemon's own policy.
+        if (project == null && (conversation?.workspaceUri?.isNotBlank() == true || conversation?.cloudProjectId != null))
+            return unspecified
+        return project?.autoExecutionPolicy ?: _globalSecuritySettings.value?.autoExecutionPolicy ?: unspecified
+    }
+
+    fun updateProjectReview(project: AgyHubClient.ProjectItem, review: String) =
+        patchProject(project, review = review)
+
+    private fun patchProject(project: AgyHubClient.ProjectItem, autoExec: String? = null,
+                             fileAccess: String? = null, review: String? = null, inherit: Boolean = false) {
+        backendScope.launch {
+            val hubUrl = AuthPreferences.currentHubUrl
+            if (settingsHub != hubUrl || _projectsList.value.none { it.id == project.id }) return@launch
+            val result = agyHubClient.updateProjectSettings(
+                projectId = project.id, projectName = project.name,
+                autoExecutionPolicy = autoExec, fileAccessPolicy = fileAccess,
+                artifactReviewMode = review, inheritGlobal = inherit, hubUrl = hubUrl
+            )
+            if (AuthPreferences.currentHubUrl != hubUrl) return@launch
+            if (result.isFailure) {
+                _conversationError.value = result.exceptionOrNull()?.message ?: "工作区设置保存失败"
+                return@launch
+            }
+            val refreshed = agyHubClient.fetchAllProjects(hubUrl)
+            if (AuthPreferences.currentHubUrl == hubUrl) {
+                _projectsList.value = refreshed.getOrNull().orEmpty()
+                refreshed.exceptionOrNull()?.message?.let { _conversationError.value = it }
+            }
+        }
+    }
+
+    fun setProjectInheritGlobal(project: AgyHubClient.ProjectItem) = patchProject(project, inherit = true)
 
     fun updateProjectPreset(
-        project: ai.antigem.data.remote.AgyHubClient.ProjectItem,
-        autoExec: String,
-        fileAccess: String,
+        project: AgyHubClient.ProjectItem, autoExec: String, fileAccess: String,
         artifactReview: String? = null
-    ) {
-        backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
-            val res = agyHubClient.updateProjectSettings(
-                projectId = project.id,
-                projectName = project.name,
-                autoExecutionPolicy = autoExec,
-                fileAccessPolicy = fileAccess,
-                artifactReviewMode = artifactReview ?: project.artifactReviewMode ?: "ARTIFACT_REVIEW_MODE_ALWAYS",
-                sandboxMode = project.sandboxMode ?: false,
-                inheritGlobal = false,
-                hubUrl = hubUrl
-            )
-            if (res.isSuccess) {
-                val refreshed = agyHubClient.fetchAllProjects(hubUrl)
-                if (refreshed.isSuccess) {
-                    _projectsList.value = refreshed.getOrNull() ?: emptyList()
-                }
-            }
-        }
-    }
+    ) = patchProject(project, autoExec, fileAccess, artifactReview)
 
     fun setCommandAutoExecutionPolicy(policy: String) {
         updateGlobalCustomTerminalPolicy(policy)

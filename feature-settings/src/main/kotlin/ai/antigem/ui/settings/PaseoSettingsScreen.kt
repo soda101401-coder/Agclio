@@ -1,10 +1,14 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsActionSheet
+import ai.antigem.ui.designsystem.DsActionItem
+import androidx.compose.runtime.produceState
 
 import ai.antigem.data.agent.paseo.PaseoStartupPhase
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalUriHandler
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -75,6 +79,46 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     val saved by backend.connectionConfig.collectAsState()
     val localService by backend.localService.collectAsState()
     val uriHandler = LocalUriHandler.current
+    var showVersions by remember { mutableStateOf(false) }
+    if (showVersions) {
+        var attempts by remember { mutableStateOf(0) }
+        val installed by produceState(emptyList<String>(), backend) {
+            value = backend.installedLocalServiceVersions()
+        }
+        val choices by produceState<Result<List<String>>?>(null, backend, attempts) {
+            value = null
+            try {
+                value = Result.success(backend.localServiceVersions())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                value = Result.failure(failure)
+            }
+        }
+        DsActionSheet(onDismiss = { showVersions = false }) { launch ->
+            DsSectionHeader(stringResource(R.string.shared_tools_online_versions, "Paseo"))
+            Text("GitHub Releases · @getpaseo/cli", modifier = Modifier.padding(SettingsDesign.PageGutter),
+                style = AntiGemDesign.typography.rowSubtitle)
+            val result = choices
+            if (result == null) DsLoadingRow(stringResource(R.string.shared_tools_loading))
+            if (result?.isFailure == true) {
+                DsHintBanner(text = result.exceptionOrNull()?.message.orEmpty(), tone = DsStatusTone.DANGER)
+                DsActionItem(text = { Text(stringResource(R.string.shared_tools_retry)) }, onClick = { attempts++ })
+            }
+            val releases = (result?.getOrNull().orEmpty() + installed + localService.compatibleVersion).distinct()
+            releases.forEach { release ->
+                DsActionItem(text = {
+                    Column {
+                        Text(release)
+                        if (release in installed) Text(stringResource(R.string.shared_tools_online_installed),
+                            style = AntiGemDesign.typography.rowSubtitle)
+                    }
+                }, selected = localService.version == release,
+                    enabled = localService.prerequisitesReady && !localService.installing && localService.version != release,
+                    onClick = launch { backend.installLocalService(release) })
+            }
+        }
+    }
     LaunchedEffect(backend) { backend.refreshLocalService() }
     val diagnostic by backend.diagnostic.collectAsState()
     val connectionTest by backend.connectionTest.collectAsState()
@@ -137,6 +181,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
+        DsSectionHeader(stringResource(R.string.settings_group_service))
         DsSettingsGroup(1) {
             DsSettingsRow(
                 title = "Paseo",
@@ -169,19 +214,21 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                             else -> localService.compatibleVersion
                         },
                         icon = if (version == null) DsRoundedIcons.Download else DsRoundedIcons.Hub,
-                        enabled = localService.prerequisitesReady && !localService.installing && version == null,
-                        showChevron = version == null && !localService.installing,
-                        onClick = backend::installLocalService
+                        enabled = localService.prerequisitesReady && !localService.installing,
+                        showChevron = !localService.installing,
+                        onClick = { showVersions = true }
                     )
                 } else {
                     DsSettingsRow(title = stringResource(R.string.paseo_local_service_source),
-                        subtitle = "@getpaseo/cli", showChevron = true,
-                        onClick = { uriHandler.openUri("https://www.npmjs.com/package/@getpaseo/cli") })
+                        subtitle = "getpaseo/paseo · GitHub Releases", showChevron = true,
+                        leading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) },
+                        onClick = { uriHandler.openUri("https://github.com/getpaseo/paseo/releases") })
                 }
             }
             if (localService.installing) DsLoadingRow(stringResource(R.string.paseo_local_service_installing))
             localService.error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         }
+        DsSectionHeader(stringResource(R.string.settings_group_configuration))
         DsSettingsGroup(PaseoSettingsPage.entries.size) { index ->
             val item = PaseoSettingsPage.entries[index]
             DsSettingsRow(

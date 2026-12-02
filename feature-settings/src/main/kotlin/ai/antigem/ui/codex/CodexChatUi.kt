@@ -178,14 +178,16 @@ fun codexQuotaWindows(limits: ai.antigem.data.agent.codex.CodexRateLimits?): Lis
         )
     }
 
+/** Same server-filtered service tiers in the full picker and compact chat controls. */
+fun codexServiceTierOptions(tiers: List<CodexChatBackend.NativeServiceTier>?): List<CodexChatBackend.NativeServiceTier> =
+    if (tiers == null) emptyList() else listOf(
+        CodexChatBackend.NativeServiceTier("", "跟随会话", "不发送额外的档位覆盖"),
+        CodexChatBackend.NativeServiceTier("default", "标准速度", "仅覆盖下一次手动轮次")
+    ) + tiers
+
 /** Codex's model picker, with the account's shared quota above the available models. */
 @Composable
 fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
-    var openSiwc by remember { androidx.compose.runtime.mutableStateOf(false) }
-    if (openSiwc) {
-        SiwcAccountPage(onBack = { openSiwc = false }, openChatOnLoad = true)
-        return
-    }
     val models by backend.availableModels.collectAsState()
     val selected by backend.selectedModelId.collectAsState()
     val tierCatalog by backend.nativeServiceTiers.collectAsState()
@@ -230,21 +232,13 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
             item("native-tier-heading") {
                 ModelChoiceMessage("下一次手动轮次的服务档位（队列与 Goals 仍跟随会话设置）")
             }
-            val options = listOf(
-                CodexChatBackend.NativeServiceTier("", "跟随会话", "不发送额外的档位覆盖"),
-                CodexChatBackend.NativeServiceTier("default", "标准速度", "仅覆盖下一次手动轮次")
-            ) + tiers
+            val options = codexServiceTierOptions(tiers)
             itemsIndexed(options, key = { _, option -> "service-tier:${option.id}" }) { index, option ->
                 ModelChoiceRow(option.name, option.description, index, options.size,
                     selected = option.id == tierChoice?.takeIf { it.modelId == selected }?.tierId.orEmpty(),
                     enabled = !refreshing,
                     onSelect = { backend.selectNativeServiceTier(option.id.ifBlank { null }) },
                     warning = option.id.isNotBlank() && option.id != "default" && option.id != "flex")
-            }
-        }
-        if (query.isBlank()) item("siwc-chat") {
-            ModelChoiceAction(stringResource(R.string.siwc_direct_chat), DsRoundedIcons.Model) {
-                openSiwc = true
             }
         }
         item("account") {

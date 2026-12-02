@@ -5,20 +5,38 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.net.Proxy
-import java.util.concurrent.TimeUnit
 
 /**
- * Remote/older Go installations keep their skill-management contract.
- * A managed local Go bridge may retire that route while continuing Hub service.
+ * Remote installations keep their skill-management contract.
+ * Local operations never fall back to the old writer.
  * Termux and independent Linux use the same scoped Rust catalog.
  */
 object LocalSkillsService {
     @Volatile private var app: Context? = null
     fun initialize(context: Context) { app = context.applicationContext }
+
+    private fun homeIdentity(context: Context, runtime: RuntimeEnvironment): String {
+        val distro = RuntimeEnvironments.independentDistro(runtime)
+        val home = if (distro != null) {
+            val root = LinuxEnvironmentManager.rootfs(context, distro).canonicalFile
+            check(runtime.homePath == "/root" &&
+                LinuxSystemBindings.guestIdentity(root, emptyMap())["HOME"] == runtime.homePath) {
+                "Guest HOME is not supported by the shared skills catalog"
+            }
+            java.io.File(root, "root").also {
+                LinuxEnvironmentLease.preparePersistenceLease(context, distro)
+            }
+        } else {
+            check(runtime is RuntimeEnvironment.Termux)
+            java.io.File(context.filesDir.canonicalFile, "home").also {
+                check(java.io.File(runtime.homePath).canonicalFile == it) { "Unexpected Termux HOME" }
+            }
+        }
+        check(home.canonicalFile == home && home.isDirectory) { "Skills HOME unavailable or redirected" }
+        val stat = android.system.Os.stat(home.absolutePath)
+        return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
+    }
 
     /** Keep the environment lease and archive alive until the native installer exits.
      * The callback receives only a path in the selected Agent's own HOME. */
@@ -33,22 +51,15 @@ object LocalSkillsService {
         check(termux || distro != null) { "Plugin staging is unavailable in this environment" }
         val lease = distro?.let { LinuxEnvironmentLease.use(app, it) }
         try {
-            if (distro != null) {
-                val root = LinuxEnvironmentManager.rootfs(app, distro)
-                check(runtime.homePath == "/root" &&
-                    LinuxSystemBindings.guestIdentity(root, emptyMap())["HOME"] == runtime.homePath)
-            } else {
-                check(java.io.File(runtime.homePath).canonicalFile ==
-                    java.io.File(app.filesDir.canonicalFile, "home"))
-            }
-            val binding = PublicServiceBinding.acquire(app, "guest-skills-catalog-v1", runtime.identity)
+            val identity = homeIdentity(app, runtime)
+            val binding = PublicServiceBinding.acquire(app, "guest-skills-scope-v1", runtime.identity)
             val source = SkillRepositoryDownload.parse(input)
             SkillRepositoryDownload.fetch(app, source).use { archive ->
                 val payload = JSONObject().put("container", distro?.container.orEmpty()).put("termux", termux)
-                    .put("agent", "agy").put("archive", archive.token).put("repo", source.repo)
+                    .put("home_identity", identity).put("agent", "agy").put("archive", archive.token).put("repo", source.repo)
                     .put("reference", source.ref).put("subpath", source.subpath)
                 try {
-                    val path = binding.call("/api/local/extensions/skills", payload.put("operation", "stage-plugin"))
+                    val path = binding.call("/api/local/extensions/skills", payload.put("operation", "stage-plugin"), 240)
                         .getString("path")
                     // Agent-visible path must be exactly the staging root plus one safe name.
                     val prefix = (if (termux) java.io.File(runtime.homePath).canonicalPath else runtime.homePath) +
@@ -70,38 +81,18 @@ object LocalSkillsService {
         } finally { lease?.close() }
     }
 
-    private val ownershipClient by lazy {
-        OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false)
-            .followSslRedirects(false).retryOnConnectionFailure(false)
-            .callTimeout(3, TimeUnit.SECONDS).build()
-    }
-
-    /** A 404, timeout or old binary is not evidence that Go relinquished its writer. */
-    private fun legacyRetired(): Boolean {
-        val base = AuthPreferences.currentBridgeHttpUrl.trimEnd('/').toHttpUrlOrNull() ?: return false
-        if (base.host !in setOf("127.0.0.1", "localhost", "::1") ||
-            base.username.isNotEmpty() || base.password.isNotEmpty()) return false
-        val request = Request.Builder()
-            .url(base.newBuilder().addPathSegments("api/agent-skills/ownership").build())
-            .header(AuthPreferences.currentFramedHeader, "true").get().build()
-        return try {
-            ownershipClient.newCall(request).execute().use {
-                it.code == 410 && it.header("X-Agclio-Skills-Owner") == "rust-v1"
-            }
-        } catch (_: java.io.IOException) { false }
-    }
+    private val configKeys = setOf("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME")
 
     suspend fun list(agent: String): String? =
         request("/list", JSONObject().put("agent", agent).toString())
 
     suspend fun request(path: String, body: String): String? = withContext(Dispatchers.IO) {
-        val context = app ?: return@withContext null
         if (AuthPreferences.isRemoteEndpoint()) return@withContext null
+        val context = checkNotNull(app) { "Local skills service is not initialized" }
         val runtime = RuntimeEnvironments.current(context)
         val distro = RuntimeEnvironments.independentDistro(runtime)
         val termux = runtime is RuntimeEnvironment.Termux
-        if (!termux && distro == null) return@withContext null
-        if (LocalServerManager.hasServerScript(context) && !legacyRetired()) return@withContext null
+        check(termux || distro != null) { "Skills are unavailable in the selected local runtime" }
         check(runtime.isInstalled && LocalServerManager.rustHostAvailable(context)) {
             "Selected Linux environment or Rust host is unavailable"
         }
@@ -111,22 +102,19 @@ object LocalSkillsService {
         }
         val lease = distro?.let { LinuxEnvironmentLease.use(context, it) }
         try {
-            if (distro != null) {
-                val root = LinuxEnvironmentManager.rootfs(context, distro)
-                check(runtime.homePath == "/root" &&
-                    LinuxSystemBindings.guestIdentity(root, emptyMap())["HOME"] == runtime.homePath) {
-                    "Guest HOME is not supported by the shared skills catalog"
-                }
-            } else {
-                check(java.io.File(runtime.homePath).canonicalFile ==
-                    java.io.File(context.filesDir.canonicalFile, "home")) { "Unexpected Termux HOME" }
-            }
-            val binding = PublicServiceBinding.acquire(context, "guest-skills-catalog-v1", runtime.identity)
+            val identity = homeIdentity(context, runtime)
+            val binding = PublicServiceBinding.acquire(context, "guest-skills-scope-v1", runtime.identity)
+            val dirs = runtime.processEnvironmentDefaults()
+                .filterKeys { it in configKeys }.filterValues { it.isNotEmpty() }
             val payload = JSONObject(body)
                 .put("container", distro?.container.orEmpty()).put("termux", termux)
+                .put("home_identity", identity).put("config_dirs", JSONObject(dirs))
                 .put("operation", path.removePrefix("/"))
-            fun call(data: JSONObject): JSONObject =
-                binding.call("/api/local/extensions/skills", data)
+            fun call(data: JSONObject): JSONObject {
+                binding.requireCurrent()
+                return binding.call("/api/local/extensions/skills", data,
+                    if (data.optString("operation") in setOf("inspect", "install", "update")) 240 else null)
+            }
             if (path in setOf("/inspect", "/install", "/update")) {
                 val source = if (path == "/update") {
                     val previous = call(JSONObject(payload.toString()).put("operation", "source")).getJSONObject("source")

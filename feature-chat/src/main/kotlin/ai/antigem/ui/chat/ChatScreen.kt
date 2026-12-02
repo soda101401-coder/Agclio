@@ -1,6 +1,12 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.preferences.ChatDisplayPrefs
+import ai.antigem.ui.components.LocalChatVisualStyle
+import ai.antigem.ui.components.LocalChatDisplayMode
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsMaterialHost
+import ai.antigem.ui.designsystem.dsMaterialSource
+import androidx.compose.ui.layout.onSizeChanged
 
 import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
@@ -84,12 +90,16 @@ fun ChatScreen(
     viewModel: ChatViewModel = viewModel(),
     onNavigateToIde: () -> Unit = {},
     onNavigateToTerminal: () -> Unit = {},
-    onNavigateToFiles: (() -> Unit)? = null
+    onNavigateToFiles: (() -> Unit)? = null,
+    isVisible: Boolean = true
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    LaunchedEffect(isVisible) {
+        if (!isVisible) drawerState.snapTo(DrawerValue.Closed)
+    }
     // The history surface tracks the screen width, so turning the phone (e.g. a landscape full-screen video)
     // changes its width; the drawer then moves to whichever position is nearest and can open by itself.
     // Remember where it was before the width changed and put it back once the new layout is in.
@@ -139,7 +149,8 @@ fun ChatScreen(
     val thinkingPref by viewModel.thinkingPreference.collectAsState()
     val isPaseoChat = currentConv?.paseo == true
     val backendControls by viewModel.activeControls.collectAsState()
-    val isAcpChat = currentConv?.acpProvider != null || backendControls?.conversationId?.let { it == currentConv?.id } == true
+    val isSiwcChat = currentConv?.siwcAccountId != null
+    val isAcpChat = isSiwcChat || currentConv?.acpProvider != null || backendControls?.conversationId?.let { it == currentConv?.id } == true
     val isClaudeChat = !isAcpChat && !isPaseoChat && currentConv?.agent == ai.antigem.domain.model.AgentKind.CLAUDE
     val isOpenCodeChat = !isAcpChat && !isPaseoChat && currentConv?.agent == ai.antigem.domain.model.AgentKind.OPENCODE
     val isCodexChat = !isAcpChat && !isPaseoChat && currentConv?.agent == ai.antigem.domain.model.AgentKind.CODEX
@@ -149,9 +160,9 @@ fun ChatScreen(
     val openCodePending by openCodeBackend.pendingPermissions.collectAsState()
     val openCodeState by openCodeBackend.state.collectAsState()
     val openCodeStatus by openCodeBackend.status.collectAsState()
-    val openCodeModelsError by openCodeBackend.modelsError.collectAsState()
-    val openCodeConnected by openCodeBackend.connectedProviders.collectAsState()
-    val openCodeModelCount = openCodeBackend.availableModels.collectAsState().value.size
+    val openCodeModelsError by openCodeBackend.chatModelsError.collectAsState()
+    val openCodeConnected by openCodeBackend.chatConnectedProviders.collectAsState()
+    val openCodeModelCount = openCodeBackend.chatAvailableModels.collectAsState().value.size
     var openOpenCodeSettings by remember { mutableStateOf(false) }
     // the OpenCode page Settings opens on (OpenCode CLI for the Install button, Providers from the model picker)
     var openCodeSettingsPage by remember { mutableStateOf<ai.antigem.ui.opencode.OpenCodeSettingsPage?>(null) }
@@ -167,6 +178,27 @@ fun ChatScreen(
     val codexAccount by codexBackend.account.collectAsState()
     val codexModelsError by codexBackend.modelsError.collectAsState()
     val codexLimits by codexBackend.rateLimits.collectAsState()
+    val focusedCodexAccount by codexBackend.focusedNativeAccount.collectAsState()
+    val scopedCodex = focusedCodexAccount?.takeIf { it.first == currentConv?.id }?.second
+    val scopedCodexState = scopedCodex?.state
+    val codexRuntimeSelection by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    LaunchedEffect(currentConv?.id, isCodexChat, isOpenCodeChat, codexRuntimeSelection.id) {
+        if (isCodexChat) codexBackend.refreshModels()
+        if (isOpenCodeChat) openCodeBackend.refreshChatModels()
+    }
+    var scopedOpenCodeState by remember(currentConv?.id) {
+        mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeState?>(null)
+    }
+    LaunchedEffect(currentConv?.id, isCodexChat, isOpenCodeChat) {
+        val id = currentConv?.id ?: return@LaunchedEffect
+        if (!isCodexChat && !isOpenCodeChat) return@LaunchedEffect
+        while (true) {
+            if (isCodexChat) codexBackend.refreshFocusedNativeAccount(id)
+            if (isOpenCodeChat) scopedOpenCodeState = openCodeBackend.nativeSessionState(id)
+            delay(5_000)
+        }
+    }
     var openCodexSettings by remember { mutableStateOf(false) }
     // the Codex page Settings opens on (Account & CLI for the Install button and Sign in, MCP for /mcp)
     var codexSettingsPage by remember { mutableStateOf<ai.antigem.ui.codex.CodexSettingsPage?>(null) }
@@ -311,6 +343,26 @@ fun ChatScreen(
     val activeReportedUsage by viewModel.activeReportedUsage.collectAsState()
     val chatDisplayPolicy by viewModel.chatDisplayPolicy.collectAsState()
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var skipSettingsExit by remember { mutableStateOf(false) }
+    LaunchedEffect(showSettingsDialog) {
+        if (showSettingsDialog) skipSettingsExit = false
+    }
+    var showSiwcAccount by remember { mutableStateOf(false) }
+    var showSiwcOptions by remember { mutableStateOf(false) }
+    val siwcChat by viewModel.siwcProvider.active.collectAsState()
+    val pickSiwc: () -> Unit = {
+        scope.launch {
+            try {
+                val account = viewModel.siwcProvider.selectedAccount()
+                if (isSiwcChat) {
+                    if (siwcChat?.currentConversation?.value?.id == currentConv?.id) showSiwcOptions = true
+                    else showSiwcAccount = true
+                } else if (account == null) showSiwcAccount = true
+                else viewModel.openSiwcChat(account.id, fresh = true)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { showSiwcAccount = true }
+        }
+    }
     // an error card's "Reconnect in Settings" (an OpenCode account the provider rejected)
     LaunchedEffect(Unit) {
         ai.antigem.ui.opencode.OpenCodeUiEvents.openProviders.collect {
@@ -319,6 +371,7 @@ fun ChatScreen(
         }
     }
     var showAttachmentSelector by remember { mutableStateOf(false) }
+    var attachmentAnchor by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
     var showAttachFromFiles by remember { mutableStateOf(false) }
     var showProjectPickerDialog by remember { mutableStateOf(false) }
     var showGitCloneDialog by remember { mutableStateOf(false) }
@@ -332,6 +385,7 @@ fun ChatScreen(
     }
 
     var requestedSettingsSection by remember { mutableStateOf<ai.antigem.ui.settings.SettingsSection?>(null) }
+    var requestedAgyPermissionProtocol by remember { mutableStateOf<Boolean?>(null) }
 
     // Antigravity cloud agents (Remote Agents): cloud projects, through the hub
     LaunchedEffect(Unit) { ai.antigem.data.agent.agy.AgyCloud.init(context) }
@@ -366,17 +420,31 @@ fun ChatScreen(
     val claudeModelsRefreshing by claudeBackend.isRefreshingModels.collectAsState()
     var showClaudeUsage by remember { mutableStateOf(false) }
     val claudeState by viewModel.claudeAccount.state.collectAsState()
+    val claudeNativeAccount by viewModel.claudeAccount.sessionAccount.collectAsState()
+    val claudeSessionOwner = currentConv?.id?.takeIf { isClaudeChat }?.let(claudeBackend::nativeRuntimeId)
+    val claudeBound = isClaudeChat && currentConv?.id?.let(claudeBackend::requiresNativeAccount) == true
+    val claudeSessionAccount = claudeNativeAccount?.takeIf { it.sessionId == currentConv?.id && it.runtimeId == claudeSessionOwner }
+    val claudeOwnerState = if (claudeBound) claudeSessionAccount?.state
+        ?: if (claudeSessionOwner == null) ai.antigem.data.agent.claude.ClaudeStatus.ERROR else ai.antigem.data.agent.claude.ClaudeStatus.CHECKING
+        else claudeState
     // a chat on a custom provider's model needs no Claude login: it can send (and shows no sign-in prompt) signed out
     val claudeChatState = if (
         ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(selectedModelId).isNotEmpty() &&
-        (claudeState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT || claudeState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN)
-    ) ai.antigem.data.agent.claude.ClaudeStatus.READY else claudeState
+        (claudeOwnerState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT || claudeOwnerState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN)
+    ) ai.antigem.data.agent.claude.ClaudeStatus.READY else claudeOwnerState
     val claudeStatusError by viewModel.claudeAccount.statusError.collectAsState()
     // a reply failed because the Claude sign-in expired while the app stayed open: once the re-check confirms the
     // sign-out, show the sign-in (as after a fresh start) instead of only the error; custom-provider chats need no login
     val claudeNeedsLogin by claudeBackend.needsLogin.collectAsState()
-    LaunchedEffect(claudeNeedsLogin, claudeChatState) {
-        if (claudeNeedsLogin && isClaudeChat && claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT) showClaudeLogin = true
+    val claudeForeignRuntime = claudeBound && claudeSessionOwner != codexRuntimeSelection.id
+    val openClaudeChatLogin = {
+        if (claudeForeignRuntime) ai.antigem.ui.components.AppToastHelper.showToast(
+            "请在此会话所属运行环境的 Claude 账户设置中登录：${claudeSessionOwner ?: "未知环境"}",
+            ai.antigem.ui.components.ChatToastType.INFO)
+        else showClaudeLogin = true
+    }
+    LaunchedEffect(claudeNeedsLogin, claudeChatState, claudeForeignRuntime) {
+        if (claudeNeedsLogin && isClaudeChat && claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT) openClaudeChatLogin()
     }
     val openClaudeSetup = {
         claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT
@@ -400,9 +468,10 @@ fun ChatScreen(
         requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.AGY_CLI
         showSettingsDialog = true
     }
+    val selectedAgyAcpMode = !AuthPreferences.currentRemoteMode &&
+        ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp"
     val agyAcpMode = !AuthPreferences.currentRemoteMode &&
-        (currentConv?.acpProvider == "agy" ||
-            ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp")
+        (currentConv?.acpProvider == "agy" || selectedAgyAcpMode)
     val agyAcpRuntime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsState()
@@ -417,9 +486,17 @@ fun ChatScreen(
         else -> serverRestarting
     }
     val observedAgyAcpAccount by viewModel.acpBackend.agyAcpAccount.collectAsState()
-    val agyAcpAccount = observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpRuntime.id }
+    val acpSessionsForAccount by viewModel.acpBackend.sessions.collectAsState()
     val isAgyAcpChat = currentConv?.acpProvider == "agy"
-    LaunchedEffect(agyAcpRuntime.id, agyAcpAccount?.email, agyAcpAccount?.verifiedSession) {
+    val agyAcpSession = currentConv?.id?.takeIf { isAgyAcpChat }?.let(acpSessionsForAccount::get)
+    val agyAcpSessionRuntimeId = agyAcpSession?.let {
+        it.transcript.runtimeId ?: ai.antigem.data.local.RuntimeEnvironments.appRuntime(context).id
+    }
+    val agyAcpAccount = if (isAgyAcpChat) {
+        agyAcpSession?.let(viewModel.acpBackend::sessionAgyAccount)
+            ?: observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpSessionRuntimeId }
+    } else observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpRuntime.id }
+    LaunchedEffect(currentConv?.id, agyAcpSessionRuntimeId, agyAcpAccount?.email) {
         nativeChildrenConversation = null
         nativeLiveChildId = null
     }
@@ -429,22 +506,8 @@ fun ChatScreen(
             currentConv?.id?.let(viewModel.acpBackend::ensureConnected)
         }
     }
-    val agyEntry = if (isAgyChat || ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
-        if (agyAcpMode && !(isAgyChat && currentConv?.sessionId?.isNotBlank() == true)) {
-            val ready = agyAcpAccount?.verifiedSession == true || agyAcpAccount?.state == "authenticated"
-            val signedOut = agyAcpAccount?.state == "unauthenticated"
-            ai.antigem.ui.agents.AgentStatusEntry(
-                agent = ai.antigem.domain.model.AgentKind.AGY,
-                label = if (ready) "ACP 已登录" else if (signedOut) "需要登录" else "ACP 待验证",
-                color = if (ready) ai.antigem.theme.AppColors.success else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                detail = agyAcpAccount?.email ?: "官方 AGY ACP",
-                action = ai.antigem.ui.agents.AgentStatusAction("AGY 账号") {
-                    requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.AGY_CLI
-                    showSettingsDialog = true
-                },
-                isReady = ready, isSignedOut = signedOut,
-            )
-        } else ai.antigem.ui.agents.agyStatusEntry(
+    val agyHubEntry = if (isAgyChat || ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
+        ai.antigem.ui.agents.agyStatusEntry(
             state = systemConnectionState,
             authInfo = agyAuthInfo,
             isAuthBusy = isAuthBusy,
@@ -461,6 +524,23 @@ fun ChatScreen(
             onInstall = installAgy
         )
     } else null
+    val agyEntry = if (isAgyChat || ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
+        if (agyAcpMode && !(isAgyChat && currentConv?.sessionId?.isNotBlank() == true)) {
+            val ready = agyAcpAccount?.verifiedSession == true || agyAcpAccount?.state == "authenticated"
+            val signedOut = agyAcpAccount?.state == "unauthenticated"
+            ai.antigem.ui.agents.AgentStatusEntry(
+                agent = ai.antigem.domain.model.AgentKind.AGY,
+                label = if (ready) "ACP 已登录" else if (signedOut) "需要登录" else "ACP 待验证",
+                color = if (ready) ai.antigem.theme.AppColors.success else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                detail = agyAcpAccount?.email ?: "官方 AGY ACP",
+                action = ai.antigem.ui.agents.AgentStatusAction("AGY 账号") {
+                    requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.AGY_CLI
+                    showSettingsDialog = true
+                },
+                isReady = ready, isSignedOut = signedOut,
+            )
+        } else agyHubEntry
+    } else null
     val claudeEntry = if (isClaudeChat || ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents) {
         ai.antigem.ui.agents.claudeStatusEntry(
             state = claudeState,
@@ -473,9 +553,16 @@ fun ChatScreen(
             onRetry = recheckClaude
         )
     } else null
+    val claudeSessionEntry = if (claudeBound) ai.antigem.ui.agents.claudeStatusEntry(
+        state = claudeChatState, status = claudeSessionAccount?.status,
+        error = claudeSessionAccount?.error ?: if (claudeSessionOwner == null) "会话所属运行环境无法确认" else null,
+        serverRestarting = false,
+        onSignIn = openClaudeChatLogin, onSetup = openClaudeChatLogin,
+        onRestartServer = { viewModel.refreshClaudeChatAccount() }, onRetry = { viewModel.refreshClaudeChatAccount() }
+    ) else claudeEntry
     val openCodeEntry = if (isOpenCodeChat || ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) {
         ai.antigem.ui.agents.openCodeStatusEntry(
-            state = openCodeState,
+            state = if (isOpenCodeChat) scopedOpenCodeState ?: openCodeState else openCodeState,
             status = openCodeStatus,
             serverRestarting = if (nativeOpenCode) rustRestarting else serverRestarting,
             // installs right away; Settings → OpenCode shows the progress
@@ -504,9 +591,9 @@ fun ChatScreen(
                 codexSettingsPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
                 showSettingsDialog = true
             },
-            // starts the sign-in; Settings → Codex shows the code or the browser link
+            // Account page owns the login method and authorization state.
             onSignIn = {
-                codexBackend.startLogin(deviceCode = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE
                 codexSettingsPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
                 showSettingsDialog = true
             },
@@ -518,7 +605,21 @@ fun ChatScreen(
             onRetry = { codexBackend.retryConnections() }
         )
     } else null
-    val agentEntries = listOfNotNull(agyEntry, claudeEntry, openCodeEntry, codexEntry)
+    val codexSessionEntry = if (isCodexChat && currentConv?.id?.let(codexBackend::nativeRuntimeId) != null) {
+        val snapshot = scopedCodex
+        val state = snapshot?.state ?: ai.antigem.data.agent.codex.CodexState.CHECKING
+        ai.antigem.ui.agents.AgentStatusEntry(
+            agent = ai.antigem.domain.model.AgentKind.CODEX,
+            label = state.label,
+            color = if (state == ai.antigem.data.agent.codex.CodexState.READY) ai.antigem.theme.AppColors.success
+                else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+            detail = listOfNotNull(snapshot?.account?.email, snapshot?.account?.plan).joinToString(" · ").ifBlank { null },
+            pending = state == ai.antigem.data.agent.codex.CodexState.CHECKING,
+            isReady = state == ai.antigem.data.agent.codex.CodexState.READY,
+            isSignedOut = state == ai.antigem.data.agent.codex.CodexState.SIGNED_OUT
+        )
+    } else codexEntry
+    val agentEntries = listOfNotNull(agyEntry, claudeEntry, openCodeEntry, codexSessionEntry)
         .filter { it.agent in enabledAgents }
 
     // Codex's "/" commands that open a screen of the app instead of going to Codex
@@ -551,9 +652,29 @@ fun ChatScreen(
                 claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.DEFAULTS
                 showSettingsDialog = true
             }
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Permissions -> {
+                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.PERMISSIONS
+                showSettingsDialog = true
+            }
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Plugins -> {
+                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.PLUGINS
+                showSettingsDialog = true
+            }
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Skills -> {
+                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.SKILLS
+                showSettingsDialog = true
+            }
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Memory -> {
+                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
+                showSettingsDialog = true
+            }
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Account -> {
+                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT
+                showSettingsDialog = true
+            }
             ai.antigem.data.agent.claude.ClaudeAppCommand.NewChat -> viewModel.startNewChat(ai.antigem.domain.model.AgentKind.CLAUDE)
             is ai.antigem.data.agent.claude.ClaudeAppCommand.Done ->
-                ai.antigem.ui.components.AppToastHelper.showToast(cmd.message, ai.antigem.ui.components.ChatToastType.SUCCESS)
+                ai.antigem.ui.components.AppToastHelper.showToast(cmd.message, ai.antigem.ui.components.ChatToastType.INFO)
         }
     }
     var showAccountsDialog by remember { mutableStateOf(false) }
@@ -664,7 +785,6 @@ fun ChatScreen(
         }
             .distinctUntilChanged()
             .collectLatest { (key, expectedVersion, value) ->
-                if (value.text.isNotEmpty()) viewModel.onUserStartedTyping()
                 delay(180L)
                 if (key == activeConversationKey) {
                     viewModel.setDraftIfVersionMatches(key, value, expectedVersion)
@@ -713,31 +833,56 @@ fun ChatScreen(
             } else null
         }
     }
+    var visibleRunSnapshot by remember(currentConv?.id) { mutableStateOf<ai.antigem.domain.model.AgentRunSnapshot?>(null) }
+    var statusInWorkspace by remember(currentConv?.id) { mutableStateOf(false) }
+    var floatingStatusHeight by remember { mutableIntStateOf(0) }
     var pendingMessageAction by remember { mutableStateOf<PendingMessageAction?>(null) }
     // Project checkpoints: the open chat's restore points, the "go back" sheet, and the one-time "track this project?"
     val messageCheckpoints by viewModel.messageCheckpoints.collectAsState()
     val checkpointSettings by ai.antigem.data.checkpoint.ProjectCheckpoints.settings.collectAsState()
-    var restoreSheetFor by remember { mutableStateOf<Pair<ChatMessage, ai.antigem.data.checkpoint.CheckpointSummary>?>(null) }
-    var trackProjectAsk by remember { mutableStateOf<ai.antigem.data.checkpoint.CheckpointProjectState?>(null) }
-    val askedTrackProjects = remember { mutableSetOf<String>() }
+    var restoreSheetFor by remember(currentConv?.id, currentConv?.workspaceUri, currentConv?.agent) { mutableStateOf<Pair<ChatMessage, ai.antigem.data.checkpoint.CheckpointSummary>?>(null) }
+    var trackProjectAsk by remember(currentConv?.id, currentConv?.workspaceUri) { mutableStateOf<Pair<ai.antigem.data.checkpoint.CheckpointProjectState, String>?>(null) }
+    val askedTrackProjects = remember { mutableSetOf<Pair<String, String>>() }
     val newChatProjectPath = ai.antigem.data.checkpoint.ProjectCheckpoints.pathOf(currentConv?.workspaceUri)
     val newChatEmpty = messages.isEmpty()
     LaunchedEffect(newChatProjectPath, newChatEmpty, checkpointSettings?.mode, currentConv?.isCloud) {
         val path = newChatProjectPath ?: return@LaunchedEffect
         if (!newChatEmpty || currentConv?.isCloud == true) return@LaunchedEffect
         if (checkpointSettings?.mode != ai.antigem.data.checkpoint.CheckpointSettings.MODE_SELECTED) return@LaunchedEffect
-        if (path in askedTrackProjects) return@LaunchedEffect
+        val storage = ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope()
+        val requestKey = storage to path
+        if (requestKey in askedTrackProjects) return@LaunchedEffect
         delay(400) // the project picker closes first
-        val st = ai.antigem.data.checkpoint.ProjectCheckpoints.projectState(path).getOrNull() ?: return@LaunchedEffect
+        val st = ai.antigem.data.checkpoint.ProjectCheckpoints.projectState(path, storage).getOrElse {
+            AppToastHelper.showToast(it.message ?: "无法读取项目检查点设置", ChatToastType.ERROR)
+            return@LaunchedEffect
+        }
         if (st.shouldAsk) {
-            askedTrackProjects.add(path)
-            trackProjectAsk = st
+            askedTrackProjects.add(requestKey)
+            trackProjectAsk = st to storage
         }
     }
     val isConversationsLoading by viewModel.isConversationsLoading.collectAsState()
     val hasReceivedInitialSync by viewModel.hasReceivedInitialSync.collectAsState()
 
-    val allSlashCommands by ai.antigem.data.remote.SlashCommandsCache.commands.collectAsState()
+    val agySlashScope = ai.antigem.data.remote.SlashCommandsCache.Scope(
+        agyHubUrl,
+        cascadeId = currentConv?.id.orEmpty().takeIf {
+            currentConv?.title != "New Chat" && conversations.any { conv -> conv.id == it }
+        }.orEmpty(),
+        workspaceUri = currentConv?.workspaceUri.orEmpty().let {
+            if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
+        },
+        projectId = currentConv?.cloudProjectId.orEmpty()
+    )
+    val agySlashSnapshot by ai.antigem.data.remote.SlashCommandsCache.snapshot.collectAsState()
+    val allSlashCommands = agySlashSnapshot.items.takeIf { agySlashSnapshot.scope == agySlashScope }.orEmpty()
+    val agyAccountRevision by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
+    LaunchedEffect(agySlashScope, isAgyChat, systemConnectionState.isHubOnline, agyAccountRevision.accountRevision, agyAccountRevision.generation) {
+        if (isAgyChat && systemConnectionState.isHubOnline) {
+            ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl, scope = agySlashScope)
+        }
+    }
     val codexSlashCommands by codexBackend.slashCommands.collectAsState()
     val openCodeSlashCommands by openCodeBackend.slashCommands.collectAsState()
     val paseoSlashCommands by viewModel.paseoBackend.slashCommands.collectAsState()
@@ -771,7 +916,6 @@ fun ChatScreen(
 
     LaunchedEffect(agyHubUrl, systemConnectionState) {
         if (systemConnectionState.isHubOnline) {
-            ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl)
             val curId = currentConv?.id
             val isExisting = currentConv != null && currentConv?.title != "New Chat" && conversations.any { it.id == currentConv?.id }
             if (!curId.isNullOrBlank() && curId != "new" && isExisting && messages.isEmpty()) {
@@ -801,9 +945,8 @@ fun ChatScreen(
         }
     }
     val defaultFoldMinimum by viewModel.authPreferences.completedToolFoldMinimum.collectAsState(initial = 0)
-    var paseoFoldOverride by remember(convKey) { mutableStateOf<Boolean?>(null) }
-    val shouldFoldTools = (if (isPaseoChat) paseoFoldOverride else null) ?: (defaultFoldMinimum >= 2)
-    val foldMinimum = defaultFoldMinimum.takeIf { it >= 2 } ?: 2
+    val shouldFoldTools = chatDisplayPolicy.mode != ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    val foldMinimum = defaultFoldMinimum.takeIf { it >= 2 } ?: 1
     var expandedToolRuns by remember(convKey) { mutableStateOf(emptySet<String>()) }
     data class FeedInput(
         val messages: List<ChatMessage>,
@@ -812,11 +955,9 @@ fun ChatScreen(
         val policy: ai.antigem.domain.model.ChatDisplayPolicy,
         val expanded: Set<String>,
         val minimum: Int,
-        val isPaseoChat: Boolean,
-        val paseoFoldOverride: Boolean?,
     )
     val feedInputs by rememberUpdatedState(
-        FeedInput(messages, selectedModelId, modelNameOf, chatDisplayPolicy, expandedToolRuns, foldMinimum, isPaseoChat, paseoFoldOverride)
+        FeedInput(messages, selectedModelId, modelNameOf, chatDisplayPolicy, expandedToolRuns, foldMinimum)
     )
     val feedItems by key(convKey) {
         produceState(emptyList<ChatFeedItem>()) {
@@ -824,15 +965,10 @@ fun ChatScreen(
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     val items = ChatFeedCache.buildFeedItems(input.messages, input.model, dividers = true, modelName = input.names)
                     val streamingReplies = input.messages.filter { it.isStreaming }.mapTo(HashSet()) { it.id }
-                    val effectivePolicy = if (input.isPaseoChat && input.paseoFoldOverride == false) {
-                        input.policy.copy(mode = ai.antigem.domain.model.ChatDisplayMode.DETAILED)
-                    } else {
-                        input.policy
-                    }
                     applyDisplayPolicyAndFolding(
                         items = items,
                         streamingReplies = streamingReplies,
-                        policy = effectivePolicy,
+                        policy = input.policy,
                         expandedKeys = input.expanded,
                         foldMinimum = input.minimum
                     )
@@ -1193,11 +1329,11 @@ fun ChatScreen(
         }
     }
 
-    BackHandler(enabled = showArtifactsDrawer) {
+    BackHandler(enabled = isVisible && showArtifactsDrawer) {
         showArtifactsDrawer = false
     }
 
-    BackHandler(enabled = conversationBackStack.isNotEmpty() && !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open && !showArtifactsDrawer) {
+    BackHandler(enabled = isVisible && conversationBackStack.isNotEmpty() && !drawerState.isOpen && drawerState.targetValue != DrawerValue.Open && !showArtifactsDrawer) {
         navigateBackConversation()
     }
 
@@ -1303,15 +1439,19 @@ fun ChatScreen(
         }
     }
 
-    BackHandler(enabled = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open) {
-        scope.launch { drawerState.close() }
-    }
 
     val paseoDraft = currentConv?.id?.startsWith("paseo-draft:") == true
     val boundPaseoWorkspace = paseoWorkspaces.firstOrNull { it.id == currentConv?.paseoWorkspaceId }
     val conversationDirectory = currentConv?.workspaceUri.orEmpty().removePrefix("file://")
     val usesAppProject = paseoDraft && paseoConfig.mode == PaseoConnectionMode.AUTO
     val defaultPaseoWorkspace = paseoWorkspaces.firstOrNull { it.id == paseoSelection.workspaceId }
+
+    val reviewConversationId = currentConv?.id?.takeIf {
+        isAgyChat && !isReadOnlyChat && currentConv?.isCloud != true &&
+            systemConnectionState.isHubOnline && conversations.any { conv -> conv.id == it }
+    }
+    var nativeReviewOpen by remember(reviewConversationId, agyHubUrl) { mutableStateOf(false) }
+    var nativeTerminalsOpen by remember(reviewConversationId, agyHubUrl) { mutableStateOf(false) }
 
     // Create the header outside the drawer content so each lambda captures only its own dependencies.
     val chatTopBar: @Composable () -> Unit = {
@@ -1337,7 +1477,7 @@ fun ChatScreen(
             conversationBackStack = conversationBackStack,
             onClearConversationBackStack = { conversationBackStack.clear() },
             onNavigateBackConversation = navigateBackConversation,
-            onOpenProjectPicker = { showProjectPickerDialog = true },
+            onOpenProjectPicker = { if (isSiwcChat) pickSiwc() else showProjectPickerDialog = true },
             onOpenPaseoWorkspaceDialog = { showPaseoWorkspaceDialog = true },
             onOpenChatTelemetry = { showSessionStats = true },
             sessionStatsOpen = showSessionStats,
@@ -1348,6 +1488,8 @@ fun ChatScreen(
             contextState = activeContextState,
             sessionUsage = activeSessionUsage,
             reportedUsage = activeReportedUsage,
+            onOpenNativeReview = reviewConversationId?.let { { nativeReviewOpen = true } },
+            onOpenNativeTerminals = reviewConversationId?.let { { nativeTerminalsOpen = true } },
             onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
             enabledAgents = enabledAgents,
             newChatAgent = newChatAgent,
@@ -1384,11 +1526,11 @@ fun ChatScreen(
         engineStatus = when {
             isAgyAcpChat && agyAcpAccount?.state == "unauthenticated" -> agyEntry
             isAgyChat -> agyEntry
-            isClaudeChat -> claudeEntry?.takeUnless {
-                claudeChatState != claudeState && !serverRestarting
+            isClaudeChat -> claudeSessionEntry?.takeUnless {
+                claudeChatState != claudeOwnerState && !serverRestarting
             }
             isOpenCodeChat -> openCodeEntry
-            isCodexChat -> codexEntry
+            isCodexChat -> codexSessionEntry
             else -> null
         },
         paseoSubmissions = paseoSubmissions,
@@ -1399,7 +1541,9 @@ fun ChatScreen(
         isAtTop = isAtTop,
         showScrollButton = showScrollButton,
         showWorkingRow = showWorkingRow,
-        scrollDirection = scrollDirection
+        scrollDirection = scrollDirection,
+        visibleRunSnapshot = visibleRunSnapshot,
+        backgroundTaskCount = activeRunState.takeIf { it.conversationId == currentConv?.id }?.backgroundTaskCount
     )
     val timelineCallbacks = ChatTimelineCallbacks(
         handleClaudeCommand = handleClaudeCommand,
@@ -1413,6 +1557,12 @@ fun ChatScreen(
         onUserSentMessage = { userSentMessageTrigger++ },
         onHideScrollButton = { showScrollButton = false },
         onPauseFollowTail = { shouldAutoScroll = false; showScrollButton = false },
+        onOpenBackgroundTasks = when {
+            reviewConversationId != null -> { { nativeTerminalsOpen = true } }
+            !isReadOnlyChat && isCodexChat && currentConv?.sessionId?.isNotBlank() == true && currentConv?.isCloud != true ->
+                { { showCodexBackgroundTerminals = true } }
+            else -> null
+        },
         onOpenAgyNativeChild = { childId ->
             if (isAgyAcpChat && !isReadOnlyChat) {
                 nativeLiveChildId = childId
@@ -1444,8 +1594,8 @@ fun ChatScreen(
         claudeStartup = claudeStartup,
         claudeChatState = claudeChatState,
         claudeState = claudeState,
-        openCodeState = openCodeState,
-        codexState = codexState,
+        openCodeState = if (isOpenCodeChat) scopedOpenCodeState ?: openCodeState else openCodeState,
+        codexState = if (isCodexChat) scopedCodexState ?: codexState else codexState,
         paseoConnected = paseoConnected,
         paseoPermission = paseoPermission,
         paseoProviders = paseoProviders,
@@ -1466,7 +1616,6 @@ fun ChatScreen(
         isReadOnlyChat = isReadOnlyChat,
         isActivelyRunning = isActivelyRunning,
         isBackgroundActive = isBackgroundActive,
-        isAtBottom = isAtBottom,
         serverRestarting = currentRestarting,
         agyNotInstalled = agyNotInstalled && isAgyChat,
         activeRunState = activeRunState,
@@ -1483,29 +1632,53 @@ fun ChatScreen(
         handleClaudeCommand = handleClaudeCommand,
         handleCodexCommand = handleCodexCommand,
         showToast = { msg, type -> showToast(msg, type) },
-        onOpenClaudeLogin = { showClaudeLogin = true },
+        onOpenClaudeLogin = openClaudeChatLogin,
         onOpenCloudProjects = { showCloudProjects = true },
         onOpenCloudPreview = { showCloudPreview = true },
         onOpenCloudRunCommand = { showCloudRunCommand = true },
         onOpenModelSelector = { showModelSelector = true },
+        onPickSiwc = pickSiwc,
         onSetModelPopoverOpen = { showModelPopover = it },
-        onOpenAttachmentSelector = { showAttachmentSelector = true },
+        onOpenAttachmentSelector = { if (attachmentAnchor != null) showAttachmentSelector = true },
         onOpenStopConfirm = { showStopConfirmDialog = true },
         onOpenPaseoUsage = { showSessionStats = true },
         onSetPaseoDelegateParent = { paseoDelegateParent = it },
-        onSetPaseoFoldOverride = { paseoFoldOverride = it },
+        onSetPaseoFoldOverride = { fold ->
+            ChatDisplayPrefs.update(chatDisplayPolicy.copy(mode = if (fold == false)
+                ai.antigem.domain.model.ChatDisplayMode.DETAILED else ai.antigem.domain.model.ChatDisplayMode.STANDARD))
+        },
         onSetPaseoTurnBehavior = { paseoTurnBehavior = it },
         onSetExpandedToolRuns = { expandedToolRuns = it },
         onUserSentMessage = { userSentMessageTrigger++ },
-        onOpenChatTelemetry = { showSessionStats = true }
+        onOpenChatTelemetry = { showSessionStats = true },
+        onOpenAgyPermissions = { useAcp ->
+            requestedAgyPermissionProtocol = useAcp
+            requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.COMMANDS
+            showSettingsDialog = true
+        },
+        onOpenCodexPermissions = {
+            requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE
+            codexSettingsPage = ai.antigem.ui.codex.CodexSettingsPage.PERMISSIONS
+            showSettingsDialog = true
+        }
     )
+    val chatVisualStyle by ChatDisplayPrefs.visualStyle.collectAsStateWithLifecycle()
     CompositionLocalProvider(
+        LocalChatVisualStyle provides chatVisualStyle,
+        LocalChatDisplayMode provides chatDisplayPolicy.mode,
         LocalFileLinkHandler provides fileLinkHandler,
         androidx.compose.ui.platform.LocalUriHandler provides safeUriHandler
     ) {
+        if (nativeReviewOpen && reviewConversationId != null) {
+            AgyHubReviewDialog(reviewConversationId) { nativeReviewOpen = false }
+        }
+        if (nativeTerminalsOpen && reviewConversationId != null) {
+            AgyHubTerminalsSheet(reviewConversationId) { nativeTerminalsOpen = false }
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             ModalNavigationDrawer(
                 drawerState = drawerState,
+                gesturesEnabled = isVisible,
         drawerContent = {
             ChatHistoryDrawerHost(
                 viewModel = viewModel,
@@ -1552,6 +1725,7 @@ fun ChatScreen(
                 initialLiveChildId = nativeLiveChildId, onOpenTasksTerminal = {
                     nativeChildrenConversation = null
                     nativeLiveChildId = null
+                    viewModel.setNativeTerminalOpen(true)
                     showNativeCliTerminal = true
                 }) {
                 nativeChildrenConversation = null
@@ -1560,6 +1734,10 @@ fun ChatScreen(
             else if (isCodexChat) CodexNativeChildrenSheet(codexBackend, conversationId) { nativeChildrenConversation = null }
         }
         if (showNativeCliTerminal) {
+            androidx.compose.runtime.DisposableEffect(viewModel) {
+                viewModel.setNativeTerminalOpen(true)
+                onDispose { viewModel.setNativeTerminalOpen(false) }
+            }
             val activeAgent = currentConv?.agent ?: newChatAgent
             val detectedBinary = when (activeAgent) {
                 ai.antigem.domain.model.AgentKind.OPENCODE -> viewModel.openCodeBackend.status.collectAsState().value?.binary
@@ -1579,11 +1757,22 @@ fun ChatScreen(
                     showNativeCliTerminal = false
                     // AGY is an independent native terminal, not a verified handoff.
                     if (activeAgent != ai.antigem.domain.model.AgentKind.AGY) viewModel.refreshCurrentConversation()
+                    viewModel.setNativeTerminalOpen(false)
                 },
                 binaryOverride = detectedBinary,
-                verifySameSessionHandoff = if (activeAgent == ai.antigem.domain.model.AgentKind.CODEX) {
-                    { threadId -> viewModel.codexBackend.verifyNativeTuiHandoff(threadId) }
-                } else null
+                sessionRuntimeId = currentConv?.id?.let { id ->
+                    when (activeAgent) {
+                        ai.antigem.domain.model.AgentKind.CODEX -> viewModel.codexBackend.nativeRuntimeId(id)
+                        ai.antigem.domain.model.AgentKind.OPENCODE -> viewModel.openCodeBackend.nativeRuntimeId(id)
+                        else -> null
+                    }
+                },
+                verifySameSessionHandoff = when (activeAgent) {
+                    ai.antigem.domain.model.AgentKind.CODEX -> { threadId -> viewModel.codexBackend.verifyNativeTuiHandoff(threadId) }
+                    ai.antigem.domain.model.AgentKind.OPENCODE -> { sessionId -> viewModel.openCodeBackend.verifyNativeTuiHandoff(sessionId) }
+                    ai.antigem.domain.model.AgentKind.CLAUDE -> { sessionId -> viewModel.claudeBackend.verifyNativeTuiHandoff(sessionId) }
+                    else -> null
+                }
             )
         }
         ChatPaseoDialogsHost(
@@ -1616,23 +1805,43 @@ fun ChatScreen(
                     .navigationBarsPadding()
                     .imePadding()
             ) {
-                if (isPaseoChat) {
+                if (isPaseoChat || isSiwcChat) {
                     if (!conversationError.isNullOrBlank()) {
                         Text(conversationError.orEmpty(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
-                ChatTimeline(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    viewModel = viewModel,
-                    listState = listState,
-                    emptyScrollState = emptyScrollState,
-                    inputState = inputState,
-                    state = timelineUiState,
-                    callbacks = timelineCallbacks
-                )
+                val overlayStatus = visibleRunSnapshot?.takeIf {
+                    !statusInWorkspace && !isReadOnlyChat && slashTrigger == null && mentionTrigger == null
+                }
+                val overlayPadding = if (overlayStatus != null) {
+                    with(density) { floatingStatusHeight.toDp() }
+                } else 0.dp
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    // Isolate the timeline's capture from the floating status itself.
+                    DsMaterialHost {
+                        ChatTimeline(
+                            modifier = Modifier.matchParentSize().dsMaterialSource(overlayStatus != null),
+                            viewModel = viewModel,
+                            listState = listState,
+                            emptyScrollState = emptyScrollState,
+                            inputState = inputState,
+                            state = timelineUiState,
+                            callbacks = timelineCallbacks,
+                            bottomOverlayPadding = overlayPadding
+                        )
+                        overlayStatus?.let { snapshot ->
+                            ai.antigem.ui.components.TurnStatusPill(
+                                snapshot = snapshot,
+                                modifier = Modifier.align(Alignment.BottomStart)
+                                    .onSizeChanged { floatingStatusHeight = it.height }
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                onClick = composerCallbacks.onOpenChatTelemetry,
+                                floatingBackdrop = true
+                            )
+                        }
+                    }
+                }
                 ChatComposerArea(
                     viewModel = viewModel,
                     inputState = inputState,
@@ -1642,6 +1851,11 @@ fun ChatScreen(
                     callbacks = composerCallbacks,
                     composerWidthPx = composerWidthPx,
                     onComposerWidthChanged = { composerWidthPx = it },
+                    onAttachmentAnchorChanged = { attachmentAnchor = it },
+                    onTurnStatusChanged = { snapshot, inWorkspace ->
+                        visibleRunSnapshot = snapshot
+                        statusInWorkspace = inWorkspace
+                    },
                     workspacePicker = { close ->
                         ChatWorkspacePicker(
                             viewModel, currentConv, conversations, isAgyChat, isPaseoChat, cloudEnabled,
@@ -1716,13 +1930,25 @@ fun ChatScreen(
     }
 
     // Settings Full-Screen Animated Overlay
+    val dismissSettings = {
+        showSettingsDialog = false
+        claudeSettingsPage = null
+        requestedSettingsSection = null
+        requestedAgyPermissionProtocol = null
+        openOpenCodeSettings = false
+        openCodeSettingsPage = null
+        openCodexSettings = false
+        codexSettingsPage = null
+    }
     AnimatedVisibility(
         visible = showSettingsDialog,
         enter = AppMotion.Transitions.sidePanelEnter(LocalReducedMotion.current),
-        exit = AppMotion.Transitions.sidePanelExit(LocalReducedMotion.current),
+        exit = if (skipSettingsExit) androidx.compose.animation.ExitTransition.None
+            else AppMotion.Transitions.sidePanelExit(LocalReducedMotion.current),
         modifier = Modifier.fillMaxSize()
     ) {
         SettingsDialog(
+            isActive = isVisible && showSettingsDialog,
             authPreferences = viewModel.authPreferences,
             agyBackend = viewModel.agyBackend,
             mcpManager = viewModel.mcpManager,
@@ -1732,13 +1958,16 @@ fun ChatScreen(
             openCode = viewModel.openCodeBackend,
             codex = viewModel.codexBackend,
             paseo = viewModel.paseoBackend,
-            agyStatus = agyEntry?.takeIf { it.agent in enabledAgents },
+            agyStatus = agyHubEntry?.takeIf { it.agent in enabledAgents },
             enabledAgents = enabledAgents,
             isApplyingAgents = isApplyingAgents,
             onApplyAgents = { viewModel.applyAgents(it) },
             initialSection = requestedSettingsSection
                 ?: if (openOpenCodeSettings) ai.antigem.ui.settings.SettingsSection.OPENCODE
                 else if (openCodexSettings) ai.antigem.ui.settings.SettingsSection.CODEX else null,
+            agyPermissionsUseAcp = requestedAgyPermissionProtocol.takeIf {
+                requestedSettingsSection == ai.antigem.ui.settings.SettingsSection.COMMANDS
+            },
             initialClaudePage = claudeSettingsPage,
             initialOpenCodePage = openCodeSettingsPage,
             initialCodexPage = codexSettingsPage,
@@ -1748,14 +1977,10 @@ fun ChatScreen(
                 IdeDaemonManager.setActiveProject(project)
                 viewModel.onProjectChanged(project.path)
             },
-            onDismiss = {
-                showSettingsDialog = false
-                claudeSettingsPage = null
-                requestedSettingsSection = null
-                openOpenCodeSettings = false
-                openCodeSettingsPage = null
-                openCodexSettings = false
-                codexSettingsPage = null
+            onDismiss = dismissSettings,
+            onPredictiveDismiss = {
+                skipSettingsExit = true
+                dismissSettings()
             }
         )
     }
@@ -1788,82 +2013,110 @@ fun ChatScreen(
     // Claude usage & context dialogs are hosted by ChatClaudeDialogsHost above.
 
     if (showAccountsDialog) {
+        // This is a global account overview; use the selected environment, not the open chat's owner.
+        val acpAccount = observedAgyAcpAccount?.takeIf { it.runtimeId == agyAcpRuntime.id }
+        val overviewAgy = if (selectedAgyAcpMode) {
+            val ready = acpAccount?.state == "authenticated" || acpAccount?.verifiedSession == true
+            val signedOut = acpAccount?.state == "unauthenticated"
+            ai.antigem.ui.agents.AgentStatusEntry(
+                agent = ai.antigem.domain.model.AgentKind.AGY,
+                label = when {
+                    ready -> "ACP · 已登录"
+                    signedOut -> "ACP · 未登录"
+                    else -> "ACP · 待验证"
+                },
+                color = if (ready) ai.antigem.theme.AppColors.success
+                    else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                isReady = ready, isSignedOut = signedOut
+            )
+        } else agyHubEntry
+        val overviewProviders by openCodeBackend.connectedProviders.collectAsState()
+        val overviewOpenCode = ai.antigem.ui.agents.openCodeStatusEntry(
+            state = openCodeState, status = openCodeStatus,
+            serverRestarting = if (nativeOpenCode) rustRestarting else serverRestarting,
+            onSetup = {}, onRestartServer = {}, onRetry = {}
+        )
         ai.antigem.ui.agents.AccountsDialog(
-            agy = agyEntry?.takeIf { it.agent in enabledAgents },
-            claude = claudeEntry?.takeIf { it.agent in enabledAgents },
-            agyAuth = agyAuthInfo,
-            agyAcpMode = agyAcpMode && !(isAgyChat && currentConv?.sessionId?.isNotBlank() == true),
-            claudeStatus = claudeStatus,
-            onAgySignOut = { viewModel.logoutFromAgyHub() },
-            onAgyCancelSignIn = { viewModel.cancelAgyLogin() },
+            agy = overviewAgy?.takeIf { it.agent in enabledAgents },
+            agyIdentity = if (selectedAgyAcpMode) acpAccount?.email else if (agyAuthInfo.isLoggedIn)
+                listOf(agyAuthInfo.email, agyAuthInfo.userTier.ifBlank { agyAuthInfo.planName })
+                    .filter { it.isNotBlank() }.joinToString(" · ") else null,
             onAgySettings = {
                 scope.launch { drawerState.close() }
-                requestedSettingsSection = if (agyAcpMode) ai.antigem.ui.settings.SettingsSection.AGY_CLI
-                    else ai.antigem.ui.settings.SettingsSection.ANTIGRAVITY
+                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.AGY_CLI
                 showSettingsDialog = true
             },
-            onClaudeSignOut = { viewModel.claudeAccount.logout() },
+            claude = claudeEntry?.takeIf { it.agent in enabledAgents },
+            claudeIdentity = claudeStatus?.auth?.takeIf { it.loggedIn }?.email,
             onClaudeSettings = {
                 scope.launch { drawerState.close() }
-                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.CLAUDE
-                showSettingsDialog = true
-            },
-            onDismiss = { showAccountsDialog = false },
-            openCode = openCodeEntry?.takeIf { it.agent in enabledAgents },
-            openCodeFacts = listOfNotNull(
-                openCodeStatus?.version?.let { "OpenCode $it" },
-                openCodeConnected.takeIf { it.isNotEmpty() }?.let { if (it.size <= 2) it.joinToString(", ") else stringResource(R.string.main_ui_providers, it.size) },
-                openCodeModelCount.takeIf { it > 0 }?.let { stringResource(R.string.main_ui_models, it) }
-            ),
-            onOpenCodeSettings = {
-                scope.launch { drawerState.close() }
-                openOpenCodeSettings = true
+                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.CLAUDE_PAGE
+                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT
                 showSettingsDialog = true
             },
             codex = codexEntry?.takeIf { it.agent in enabledAgents },
-            codexEmail = codexAccount?.email,
-            codexFacts = listOfNotNull(
-                codexAccount?.plan?.replaceFirstChar { it.uppercase() }?.let { stringResource(R.string.main_ui_plan, it) },
-                codexStatus?.version?.let { "Codex $it" },
-                codexLimits?.primary?.let { stringResource(R.string.main_ui_of_limit_used, it.usedPercent.toInt()) }
-            ),
-            onCodexSignOut = { viewModel.codexBackend.logout() },
+            codexIdentity = codexAccount?.let { account ->
+                listOfNotNull(account.email, account.plan?.replaceFirstChar { it.uppercase() })
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+            },
             onCodexSettings = {
                 scope.launch { drawerState.close() }
-                openCodexSettings = true
+                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE
+                codexSettingsPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
                 showSettingsDialog = true
-            }
+            },
+            openCode = overviewOpenCode.takeIf { it.agent in enabledAgents },
+            openCodeIdentity = overviewProviders.takeIf { it.isNotEmpty() }?.let {
+                if (it.size <= 2) it.joinToString(", ") else stringResource(R.string.main_ui_providers, it.size)
+            },
+            onOpenCodeSettings = {
+                scope.launch { drawerState.close() }
+                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.OPENCODE_PAGE
+                openCodeSettingsPage = if (overviewOpenCode.isReady) ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS
+                    else ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER
+                showSettingsDialog = true
+            },
+            onDismiss = { showAccountsDialog = false }
         )
     }
 
-
-
     // Project checkpoints: go back to before a message (files, chat, or both), with a preview
     restoreSheetFor?.let { (msg, cp) ->
+        val conversationId = currentConv?.id
         val path = ai.antigem.data.checkpoint.ProjectCheckpoints.pathOf(currentConv?.workspaceUri)
-        if (path == null) {
+        if (path == null || conversationId == null) {
             restoreSheetFor = null
         } else {
             ai.antigem.ui.checkpoint.CheckpointRestoreSheet(
                 projectPath = path,
                 checkpoint = cp,
                 onDismiss = { restoreSheetFor = null },
-                onRestoreChat = if (isReadOnlyChat) null else {
+                onRestoreChat = if (isReadOnlyChat || isAcpChat || isPaseoChat) null else {
                     {
-                        viewModel.revertAndEditLastUserMessage(msg) { restoredText ->
-                            inputState.setTextAndPlaceCursorAtEnd(restoredText)
+                        val active = viewModel.currentConversation.value
+                        if (active == null || active.id != conversationId || ai.antigem.data.checkpoint.ProjectCheckpoints.pathOf(active.workspaceUri) != path) {
+                            AppToastHelper.showToast("对话所属项目已切换，未回退对话。", ChatToastType.ERROR)
+                        } else {
+                            viewModel.revertAndEditLastUserMessage(msg) { restoredText ->
+                                inputState.setTextAndPlaceCursorAtEnd(restoredText)
+                            }
                         }
                     }
                 },
                 agentBusy = isActivelyRunning,
-                otherRunningChats = remember(path) { viewModel.runningChatsInProject(path) }
+                otherRunningChats = viewModel.runningChatsInProject(path)
             )
         }
     }
-    trackProjectAsk?.let { st ->
+    trackProjectAsk?.let { (st, storage) ->
         ai.antigem.ui.checkpoint.TrackProjectDialog(st) { answer ->
             trackProjectAsk = null
-            if (answer != null) scope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.setDecision(st.path, answer) }
+            if (answer != null) scope.launch {
+                ai.antigem.data.checkpoint.ProjectCheckpoints.setDecision(st.path, answer, storage).onFailure {
+                    askedTrackProjects.remove(storage to st.path)
+                    AppToastHelper.showToast(it.message ?: "无法保存项目检查点设置", ChatToastType.ERROR)
+                }
+            }
         }
     }
 
@@ -1954,19 +2207,33 @@ fun ChatScreen(
         showRawPayloadDialog = showRawPayloadDialog,
         onDismissRawPayload = { showRawPayloadDialog = null },
         showAttachmentSelector = showAttachmentSelector,
+        attachmentAnchor = attachmentAnchor,
         onDismissAttachmentSelector = { showAttachmentSelector = false },
-        onOpenSkills = {
-            inputState.setTextAndPlaceCursorAtEnd("/")
-            runCatching { chatInputFocusRequester.requestFocus() }
+        onOpenSkills = if (isSiwcChat) null else {
+            {
+                inputState.setTextAndPlaceCursorAtEnd("/")
+                runCatching { chatInputFocusRequester.requestFocus() }
+            }
         },
-        onOpenMcp = { showSettingsDialog = true },
-        onOpenNativeCli = if (!isReadOnlyChat && !isPaseoChat && (currentConv?.acpProvider == null || isAgyAcpChat) &&
+        onOpenMcp = { if (isSiwcChat) pickSiwc() else showSettingsDialog = true },
+        onOpenNativeCli = if (!isSiwcChat && !isReadOnlyChat && !isPaseoChat && (currentConv?.acpProvider == null || isAgyAcpChat) &&
             currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode) {
-            { showNativeCliTerminal = true }
+            {
+                viewModel.setNativeTerminalOpen(true)
+                showNativeCliTerminal = true
+            }
         } else null,
         onOpenNativeChildren = if (!isReadOnlyChat && currentConv?.sessionId?.isNotBlank() == true &&
             currentConv?.isCloud != true && (isCodexChat || (isAgyAcpChat && !AuthPreferences.currentRemoteMode))) {
             { nativeLiveChildId = null; nativeChildrenConversation = currentConv?.id }
+        } else null,
+        onOpenCodexGoal = if (!isReadOnlyChat && isCodexChat && currentConv?.sessionId?.isNotBlank() == true &&
+            currentConv?.isCloud != true) {
+            { handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL) }
+        } else null,
+        onOpenCodexBackgroundTerminals = if (!isReadOnlyChat && isCodexChat && currentConv?.sessionId?.isNotBlank() == true &&
+            currentConv?.isCloud != true) {
+            { handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS) }
         } else null,
         showAttachFromFiles = showAttachFromFiles,
         onOpenAttachFromFiles = { showAttachFromFiles = true },
@@ -1999,6 +2266,13 @@ fun ChatScreen(
         onNavigateToTerminal = onNavigateToTerminal,
         onNavigateToFiles = onNavigateToFiles
     )
+    if (showSiwcAccount) ai.antigem.ui.codex.SiwcAccountPage(onBack = { showSiwcAccount = false },
+        onStartChat = { account -> showSiwcAccount = false; viewModel.openSiwcChat(account.id, fresh = true) })
+    if (showSiwcOptions && isSiwcChat) siwcChat?.takeIf { it.account.id == currentConv?.siwcAccountId && it.currentConversation.value.id == currentConv?.id }?.let { chat ->
+        ai.antigem.ui.codex.SiwcWorkOptionsPage(chat, onDismiss = { showSiwcOptions = false },
+            onProjectStarted = { viewModel.focusSiwcCurrent(); showSiwcOptions = false },
+            onAccount = { showSiwcOptions = false; showSiwcAccount = true })
+    }
     } // End of Box
     } // End of CompositionLocalProvider
 } // End of fun ChatScreen

@@ -6,6 +6,12 @@ mod control;
 mod native_history;
 #[path = "claude_feedback.rs"]
 mod feedback;
+#[path = "claude_storage.rs"]
+mod native_storage;
+#[path = "claude_remote.rs"]
+mod remote;
+pub(crate) use remote::routes as remote_routes;
+use crate::runtime_stdio::{launch_runtime, terminate};
 use axum::{
     extract::{ws::{Message, WebSocket, WebSocketUpgrade}, DefaultBodyLimit, Path, Query, State},
     http::{header, StatusCode},
@@ -20,13 +26,12 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     io,
     path::{Path as FsPath, PathBuf},
-    process::Stdio,
-    sync::{Arc, atomic::{AtomicU64, Ordering}},
+    sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    process::{Child, ChildStdin, Command},
+    process::{Child, ChildStdin},
     sync::{watch, Mutex},
     time::timeout,
 };
@@ -66,13 +71,18 @@ struct Launch {
     model: Option<String>,
     permission_mode: Option<String>,
     effort: Option<String>,
+    thinking: Option<String>,
     // Host mapping of the native project transcript directory, never inferred from guest cwd.
     transcript_dir: Option<PathBuf>,
     attachments: Option<feedback::AttachmentMapping>,
+    #[serde(default)] shared_dirs: Vec<PathBuf>,
+    execution_id: Option<String>,
+    host_execution_id: Option<String>,
+    provider_config: Option<native_storage::ProviderMapping>,
 }
 
 impl Launch {
-    fn frame(&self, id: &str) -> io::Result<Vec<u8>> {
+    fn frame(&self, id: &str, settings:Option<&str>) -> io::Result<Vec<u8>> {
         if !valid_session(id) || !self.cwd.is_absolute()
             || !self.argv_prefix.first().is_some_and(|p| FsPath::new(p).is_absolute())
             || self.argv_prefix.iter().any(|p| p.contains('\0'))
@@ -82,7 +92,7 @@ impl Launch {
         let mut argv = self.argv_prefix.clone();
         argv.extend(["-p", "--input-format", "stream-json", "--output-format", "stream-json",
             "--verbose", "--permission-prompt-tool", "stdio", "--include-partial-messages",
-            "--replay-user-messages", "--setting-sources=user,project,local"]
+            "--replay-user-messages", "--setting-sources=user,project,local","--thinking-display","summarized"]
             .into_iter().map(str::to_owned));
         if let Some(source)=&self.fork_from {
             if self.resume || !valid_session(source) || source.eq_ignore_ascii_case(id) {
@@ -102,6 +112,12 @@ impl Launch {
         if let Some(mapping)=&self.attachments {
             argv.extend(["--add-dir".into(),mapping.guest_path(id)?]);
         }
+        if self.shared_dirs.len()>8{return Err(invalid("Too many Claude shared directories"));}
+        for dir in &self.shared_dirs {
+            if !dir.is_absolute()||dir.components().any(|c|matches!(c,std::path::Component::ParentDir))|| (self.execution_id.is_none()&&!dir.is_dir()){return Err(invalid("Invalid Claude shared directory mapping"));}
+            argv.extend(["--add-dir".into(),dir.to_str().ok_or_else(||invalid("Invalid Claude shared directory"))?.to_owned()]);
+        }
+        if let Some(settings)=settings { argv.extend(["--settings".into(),settings.into()]); }
         if let Some(model) = &self.model {
             if model.is_empty() || model.starts_with('-') || model.contains('\0') {
                 return Err(invalid("Invalid Claude model"));
@@ -113,6 +129,13 @@ impl Launch {
                 return Err(invalid("Unsupported Claude permission mode"));
             }
             argv.extend(["--permission-mode".into(), mode.clone()]);
+        }
+        if let Some(thinking)=self.thinking.as_deref() {
+            match thinking {
+                "off"=>argv.extend(["--thinking".into(),"disabled".into()]),
+                "on"=>{},
+                _=>return Err(invalid("Invalid Claude thinking setting")),
+            }
         }
         if let Some(effort) = &self.effort {
             if effort.is_empty() || effort.starts_with('-') || effort.contains('\0') {
@@ -255,8 +278,8 @@ impl Stream {
         }
         Ok(())
     }
-    fn snapshot(&self, gen: u64, reaped: bool) -> Value {
-        json!({"generation":gen,"live":self.live,"nativeInitialized":self.initialized,
+    fn snapshot(&self, generation: u64, reaped: bool) -> Value {
+        json!({"generation":generation,"live":self.live,"nativeInitialized":self.initialized,
             "reaped":reaped,"exitCode":self.exit_code,"reason":self.reason,
             "busy":self.pending_turns()>0,"pendingTurns":self.pending_turns(),
             "bufferStartSeq":self.first(),"nextSeq":self.next})
@@ -280,57 +303,75 @@ struct Instance {
     attachments: Option<feedback::AttachmentMapping>,
 }
 
-async fn terminate(child: &mut Child) -> io::Result<std::process::ExitStatus> {
-    if let Some(status) = child.try_wait()? { return Ok(status); }
-    if let Some(pid) = child.id() {
-        // Ask Runtime Core to clean up its owned process tree, not just the CLI.
-        unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM); }
+
+fn execution_record(id:&str)->io::Result<PathBuf>{
+    runtime_record(id,true)
+}
+fn runtime_record(id:&str,guest:bool)->io::Result<PathBuf>{
+    use std::os::unix::fs::MetadataExt;
+    if id.len()!=32||!id.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b)){
+        return Err(invalid("Invalid Claude Runtime record identity"));
     }
-    child.wait().await
+    let leases=std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").map(PathBuf::from).ok_or_else(||invalid("Linux lease root unavailable"))?;
+    let app=leases.parent().and_then(FsPath::parent).ok_or_else(||invalid("Invalid Linux lease root"))?;
+    let path=app.join("files/runtime-stdio").join(id);
+    let meta=std::fs::symlink_metadata(&path)?;
+    if !meta.is_dir()||meta.uid()!=unsafe{libc::geteuid()}||meta.mode()&0o077!=0||path.canonicalize()?!=path{
+        return Err(invalid("Invalid Claude Runtime record"));
+    }
+    let marker=path.join("environment-use");
+    // Existing host records may be unbound; newly owned Termux records use
+    // the same Runtime Core marker as guests without changing guest semantics.
+    if !guest && !marker.try_exists()? {
+        if std::fs::read_dir(&path)?.next().is_some(){return Err(invalid("Claude host Runtime record not fresh"));}
+        return Ok(path);
+    }
+    if !std::fs::symlink_metadata(&marker)?.is_file()||std::fs::read_dir(&path)?.any(|e|e.map_or(true,|e|e.file_name()!="environment-use")){
+        return Err(invalid("Claude Runtime record not fresh or lease not armed"));
+    }
+    let lock=PathBuf::from(std::fs::read_to_string(marker)?);
+    if lock.file_name().and_then(|v|v.to_str())!=Some("use.lock")||lock.parent().and_then(FsPath::parent)!=Some(leases.as_path())||
+        lock.canonicalize()?!=lock||!lock.is_file(){return Err(invalid("Invalid Claude environment lock mapping"));}
+    if !guest && lock.parent().and_then(FsPath::file_name).and_then(|v|v.to_str())!=Some("termux"){
+        return Err(invalid("Invalid Claude Termux environment lock"));
+    }
+    Ok(path)
 }
-
-async fn launch_runtime(core:&FsPath,cwd:&FsPath,frame:&[u8]) -> io::Result<(Child,ChildStdin,BufReader<tokio::process::ChildStdout>,tokio::process::ChildStderr)> {
-        let parent = std::process::id();
-        let nonce = format!("{parent:032x}");
-        let mut child = Command::new(core)
-            .args(["stdio-v1", &nonce, &parent.to_string()])
-            .current_dir(cwd).env_clear()
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
-            .kill_on_drop(true).spawn()?;
-        let mut input = child.stdin.take().expect("piped input");
-        let mut reader = BufReader::new(child.stdout.take().expect("piped output"));
-        let errors = child.stderr.take().expect("piped errors");
-        let startup = timeout(Duration::from_secs(3), async {
-            let expected = format!("AGCLIO/1 {nonce} {parent}\n");
-            let mut received = vec![0; expected.len()];
-            reader.read_exact(&mut received).await?;
-            if received != expected.as_bytes() { return Err(invalid("Runtime handshake mismatch")); }
-            input.write_all(&(frame.len() as u32).to_be_bytes()).await?;
-            input.write_all(frame).await?;
-            Ok::<(),io::Error>(())
-        }).await;
-        if !matches!(startup, Ok(Ok(()))) {
-            drop(input);
-            let _ = terminate(&mut child).await;
-            return Err(invalid("Claude Runtime startup failed"));
-        }
-        Ok((child,input,reader,errors))
-}
-
 impl Instance {
-    async fn start(core: &FsPath, id: &str, plan: Launch) -> io::Result<Self> {
-        let frame = plan.frame(id)?;
+    async fn start(core: &FsPath, id: &str, mut plan: Launch) -> io::Result<Self> {
+        if plan.execution_id.is_some()&&plan.host_execution_id.is_some(){return Err(invalid("Conflicting Claude execution records"));}
+        let record=if let Some(id)=plan.host_execution_id.as_deref(){Some(runtime_record(id,false)?)}else{plan.execution_id.as_deref().map(execution_record).transpose()?};
+        let official_config=if !plan.model.as_deref().is_some_and(|m|m.starts_with('@')) {plan.provider_config.as_ref().map(|p|p.host_config_path().to_owned())}else{None};
+        let overlay=if let Some(model)=plan.model.as_deref().filter(|m|m.starts_with('@')) {
+            let mapping=plan.provider_config.as_ref().ok_or_else(||invalid("Claude custom provider mapping missing"))?;
+            let (raw,overlay,env)=mapping.prepare(model,id)?;
+            plan.model=Some(raw);
+            if plan.execution_id.is_none(){plan.env.extend(env);}
+            Some(overlay)
+        } else {None};
+        let pending=native_history::pending_launch(&mut plan,id)?;
+        let frame = plan.frame(id,overlay.as_ref().map(|v|v.guest.as_str()))?;
         if plan.fork_from.is_some() || plan.resume_session_at.is_some() {
             native_history::validate_resume(&plan,id)?;
         }
-        let history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose()?;
-        let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history).await?;
+        if let Some((marker,at))=&pending {
+            if at.is_empty(){native_history::backup_first_prompt(&plan,id,marker)?;}
+        }
+        let mut history = plan.transcript_dir.as_deref().map(|dir| Transcript::bind(dir,id,plan.resume)).transpose()?;
+        if let (Some(h),Some((marker,at)))=(&mut history,pending){h.cut=Some(at);h.rewind_marker=Some(marker);}
+        let mut instance=Self::spawn(core, plan.cwd, frame, Some(id.to_owned()), history,overlay,record.as_deref()).await?;
         instance.attachments=plan.attachments;
+        if let Some(config)=official_config {
+            if let Err(error)=native_storage::set_session_model(&config,id,"") {
+                let _=instance.stop().await;
+                return Err(error);
+            }
+        }
         Ok(instance)
     }
 
-    async fn spawn(core:&FsPath, cwd:PathBuf, frame:Vec<u8>, session_id:Option<String>, history:Option<Transcript>) -> io::Result<Self> {
-        let (mut child,input,mut reader,mut errors)=launch_runtime(core,&cwd,&frame).await?;
+    async fn spawn(core:&FsPath, cwd:PathBuf, frame:Vec<u8>, session_id:Option<String>, history:Option<Transcript>, overlay:Option<native_storage::ProviderOverlay>, record:Option<&FsPath>) -> io::Result<Self> {
+        let (mut child,input,mut reader,mut errors)=launch_runtime(core,&cwd,&frame,record).await?;
         let drain = tokio::spawn(async move {
             let mut buf = [0u8; 4096];
             while let Ok(n) = errors.read(&mut buf).await { if n == 0 { break; } }
@@ -344,6 +385,8 @@ impl Instance {
             writer:Arc::new(Mutex::new(Some(input))), stop, reaped, changed, history, attachments:None };
         let owner = instance.clone();
         tokio::spawn(async move {
+            // Own the private provider settings for exactly this process lifetime.
+            let _overlay=overlay;
             let mut line = Vec::new();
             let reason = loop {
                 line.clear();
@@ -383,9 +426,12 @@ impl Instance {
             let result = terminate(&mut child).await;
             drain.abort();
             owner.writer.lock().await.take();
+            drop(_overlay);
             if let Ok(status) = result {
-                owner.stream.lock().await.exit_code = status.code();
-                done.send_replace(true);
+                let mut stream=owner.stream.lock().await;
+                stream.exit_code=status.code();
+                if status.code().is_some_and(|code|code!=125) { done.send_replace(true); }
+                else { stream.reason=Some("cleanup_unconfirmed"); }
             } else {
                 owner.stream.lock().await.reason = Some("cleanup_unconfirmed");
             }
@@ -410,13 +456,47 @@ impl Instance {
         self.stream.lock().await.admit(&frame)?;
         self.notify();
         match timeout(Duration::from_secs(10), pipe.write_all(&bytes)).await {
-            Ok(Ok(())) => Ok(()),
+            Ok(Ok(())) => {
+                if frame["type"]=="user" {
+                    if let Some(path)=self.history.as_ref().and_then(|h|h.rewind_marker.as_ref()) {
+                        match std::fs::remove_file(path) {
+                            Ok(())=>{},Err(e) if e.kind()==io::ErrorKind::NotFound=>{},Err(_)=>{
+                                self.stop.send_replace(true);
+                                return Err(invalid("Claude prompt written but rewind marker cleanup failed; do not retry automatically"));
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            },
             _ => {
                 // An incomplete write has unknown outcome. Never retry a prompt or approval.
                 self.stop.send_replace(true);
                 Err(invalid("Claude write outcome unknown; generation stopping"))
             }
         }
+    }
+
+    // Existing frontend's bridge_config model reference is metadata only.
+    // The real model change is the preceding native set_model control.
+    fn remember_model(&self,frame:&Value)->io::Result<()> {
+        if frame.as_object().is_none_or(|o|o.keys().any(|k|k!="type"&&k!="model")){
+            return Err(invalid("Rebind required to change Claude launch options"));
+        }
+        let requested=frame["model"].as_str().ok_or_else(||invalid("Missing Claude model reference"))?;
+        let Some((provider,model))=requested.strip_prefix('@').and_then(|v|v.split_once('/')) else {
+            return Err(invalid("Custom Claude model reference required"));
+        };
+        if provider.is_empty()||model.is_empty()||model.len()>512||model.chars().any(|c|c.is_whitespace()||c.is_control()){
+            return Err(invalid("Invalid Claude model reference"));
+        }
+        let h=self.history.as_ref().ok_or_else(||invalid("Claude transcript mapping missing"))?;
+        let root=h.dir.parent().and_then(FsPath::parent).ok_or_else(||invalid("Claude configuration mapping missing"))?;
+        let current=native_storage::session_model(root,&h.id)?;
+        if current.strip_prefix('@').and_then(|v|v.split_once('/')).map(|(p,_)|p)!=Some(provider){
+            return Err(invalid("Rebind required to switch Claude provider"));
+        }
+        native_storage::set_session_model(root,&h.id,requested)
     }
 
     async fn restart_idle(&self) -> io::Result<()> {
@@ -447,6 +527,8 @@ impl Instance {
 struct Host {
     core: Arc<PathBuf>,
     sessions: Arc<Mutex<BTreeMap<String, Instance>>>,
+    sealed: Arc<AtomicBool>,
+    cleanup_unknown: Arc<AtomicBool>,
     shutdown: watch::Receiver<bool>,
 }
 
@@ -468,27 +550,92 @@ fn fail(status: StatusCode, message: &str) -> Response {
     response(status,json!({"success":false,"error":message}))
 }
 impl Host {
-    async fn instance(&self, id: &str, gen: u64) -> Option<Instance> {
-        self.sessions.lock().await.get(id).filter(|i| i.generation == gen).cloned()
+    fn new(core: PathBuf, shutdown: watch::Receiver<bool>) -> Self {
+        Self { core:Arc::new(core), sessions:Arc::new(Mutex::new(BTreeMap::new())), sealed:Arc::new(AtomicBool::new(false)), cleanup_unknown:Arc::new(AtomicBool::new(false)), shutdown }
+    }
+
+    async fn instance(&self, id: &str, generation: u64) -> Option<Instance> {
+        self.sessions.lock().await.get(id).filter(|i| i.generation == generation).cloned()
     }
     async fn bind(&self, id: String, plan: Launch) -> io::Result<Value> {
         let mut sessions = self.sessions.lock().await;
-        if *self.shutdown.borrow() { return Err(invalid("Bridge stopping")); }
+        if *self.shutdown.borrow() || self.sealed.load(Ordering::Acquire) { return Err(invalid("Claude host stopping")); }
         if let Some(old) = sessions.get(&id) {
             if !*old.reaped.borrow() { return Err(invalid("Previous Claude generation not reaped")); }
         } else if sessions.len() >= MAX_SESSIONS {
-            return Err(invalid("Claude preview session capacity reached"));
+            // Only evict completed generations whose native transcript is present.
+            let candidate=sessions.iter().find(|(_,i)| *i.reaped.borrow() && i.history.as_ref().is_some_and(|h|h.open().is_ok())).map(|(id,_)|id.clone());
+            if let Some(id)=candidate {sessions.remove(&id);} else {return Err(invalid("Claude active session capacity reached"));}
         }
         if let Some(source)=plan.fork_from.as_ref() {
             if sessions.get(source).is_some_and(|i| !*i.reaped.borrow()) {
                 return Err(invalid("Stop the source Claude session before forking"));
             }
         }
-        let instance = Instance::start(&self.core,&id,plan).await?;
-        let snapshot = instance.stream.lock().await.snapshot(instance.generation,*instance.reaped.borrow());
+        let instance = match Instance::start(&self.core,&id,plan).await {
+            Ok(instance)=>instance,
+            Err(error)=>{self.cleanup_unknown.store(true,Ordering::Release);return Err(error);}
+        };
+        let mut snapshot = instance.stream.lock().await.snapshot(instance.generation,*instance.reaped.borrow());
+        snapshot["success"]=json!(true);
+        snapshot["historyOffset"]=json!(instance.history_offset());
         sessions.insert(id,instance);
         Ok(snapshot)
     }
+}
+
+/// Seal the chat owner before draining so a concurrent bind cannot invalidate the receipt.
+async fn quiesce(State(host): State<Host>) -> Response {
+    let result=tokio::spawn(async move {
+        let sessions={
+            let sessions=host.sessions.lock().await;
+            host.sealed.store(true,Ordering::Release);
+            sessions.values().cloned().collect::<Vec<_>>()
+        };
+        for instance in &sessions {instance.stop.send_replace(true);}
+        let stopped=futures_util::future::join_all(sessions.iter().map(Instance::stop)).await;
+        !host.cleanup_unknown.load(Ordering::Acquire) && stopped.iter().all(Result::is_ok)
+    }).await;
+    match result {
+        Ok(true)=>response(StatusCode::OK,json!({"success":true,"sealed":true,"reaped":true})),
+        _=>fail(StatusCode::CONFLICT,"Claude supervisor cleanup not confirmed"),
+    }
+}
+
+/// Metadata only: no prompt, stream replay, configuration, or credentials.
+async fn inventory(State(host): State<Host>) -> Response {
+    let Ok(sessions) = host.sessions.try_lock() else {
+        return fail(StatusCode::SERVICE_UNAVAILABLE, "Claude session inventory is changing");
+    };
+    let mut entries = Vec::with_capacity(sessions.len());
+    for (id, instance) in sessions.iter() {
+        let Ok(stream) = instance.stream.try_lock() else {
+            return fail(StatusCode::SERVICE_UNAVAILABLE, "Claude session state is changing");
+        };
+        let reaped = *instance.reaped.borrow();
+        entries.push(json!({
+            "id": id, "generation": instance.generation,
+            "live": stream.live, "reaped": reaped,
+            "stopping": *instance.stop.borrow(),
+            "nativeInitialized": stream.initialized,
+            "pendingTurns": stream.pending_turns(),
+            "exitCode": stream.exit_code,
+        }));
+    }
+    response(StatusCode::OK, json!({"success":true,"sessions":entries}))
+}
+
+// Read-only recovery after an ambiguous HTTP bind outcome. Never starts a CLI.
+async fn binding(State(host): State<Host>, Path(id): Path<String>) -> Response {
+    if !valid_session(&id) {return fail(StatusCode::BAD_REQUEST,"Invalid Claude session id");}
+    let instance=host.sessions.lock().await.get(&id).cloned();
+    let Some(instance)=instance else {return response(StatusCode::OK,json!({"success":true,"exists":false}));};
+    let s=instance.stream.lock().await;
+    let mut snapshot=s.snapshot(instance.generation,*instance.reaped.borrow());
+    snapshot["success"]=json!(true);
+    snapshot["historyOffset"]=json!(instance.history_offset());
+    snapshot["exists"]=json!(true);
+    response(StatusCode::OK,snapshot)
 }
 
 async fn bind(State(host): State<Host>, Path(id): Path<String>, Json(plan): Json<Launch>) -> Response {
@@ -597,7 +744,8 @@ async fn serve_socket(socket: WebSocket, instance: Instance, mut cursor:u64) {
             let sent=tokio::spawn(async move {
                 match frame["type"].as_str() {
                     Some("bridge_kill")=>owner.stop().await,
-                    Some("bridge_restart")|Some("bridge_config")=>Err(invalid("Rebind required to change Claude launch options")),
+                    Some("bridge_restart")=>Err(invalid("Rebind required to change Claude launch options")),
+                    Some("bridge_config")=>owner.remember_model(&frame),
                     _=>owner.send(frame).await,
                 }
             }).await;
@@ -614,6 +762,7 @@ async fn serve_socket(socket: WebSocket, instance: Instance, mut cursor:u64) {
         let frame=json!({"type":"bridge_error","error":error});
         let _=timeout(Duration::from_secs(10),output.send(Message::Text(frame.to_string().into()))).await;
     }
+    let _=timeout(Duration::from_secs(2),output.send(Message::Close(None))).await;
 }
 
 async fn history(State(host): State<Host>, Path(id): Path<String>, Query(req): Query<HistoryQuery>) -> Response {
@@ -628,8 +777,9 @@ async fn history(State(host): State<Host>, Path(id): Path<String>, Query(req): Q
         let live=s.live || !*instance.reaped.borrow();
         (if live && !req.full { Some(history.offset) } else { None },s.bridge_state(history.offset))
     };
+    let model_ref=history.dir.parent().and_then(FsPath::parent).and_then(|root|native_storage::session_model(root,&id).ok()).unwrap_or_default();
     match tokio::task::spawn_blocking(move || history.read(limit)).await {
-        Ok(Ok(entries))=>response(StatusCode::OK,json!({"success":true,"entries":entries,"state":state})),
+        Ok(Ok(entries))=>response(StatusCode::OK,json!({"success":true,"entries":entries,"state":state,"model_ref":model_ref})),
         _=>fail(StatusCode::CONFLICT,"Claude native transcript unreadable or exceeds preview limits"),
     }
 }
@@ -657,7 +807,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
 ) -> io::Result<Router<S>> {
     if !core.is_absolute() || !core.is_file() { return Err(invalid("Invalid Runtime Core")); }
     let controls = control::routes(core.clone(),shutdown.clone());
-    let host = Host { core:Arc::new(core), sessions:Arc::new(Mutex::new(BTreeMap::new())), shutdown };
+    let host = Host::new(core, shutdown);
     let owner = host.clone();
     tokio::spawn(async move {
         crate::wait_for_shutdown(owner.shutdown.clone()).await;
@@ -665,7 +815,10 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         for instance in sessions.values() { instance.stop.send_replace(true); }
     });
     Ok(Router::new()
+        .route("/api/local/claude/inventory",get(inventory))
+        .route("/api/local/claude/quiesce",post(quiesce))
         .route("/api/local/claude/{id}/bind",post(bind))
+        .route("/api/local/claude/{id}/binding",get(binding))
         .route("/api/local/claude/{id}/send",post(send))
         .route("/api/local/claude/{id}/events",get(events))
         .route("/api/local/claude/{id}/stop",post(stop))
@@ -676,6 +829,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         .layer(DefaultBodyLimit::max(MAX_FRAME+256*1024))
         .merge(native_history::routes())
         .merge(feedback::routes())
+        .merge(native_storage::routes())
         .with_state(host)
         .merge(controls))
 }
@@ -683,13 +837,13 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
 
 const MAX_HISTORY: u64 = 64 * 1024 * 1024;
 #[derive(Clone)]
-struct Transcript { dir:PathBuf, id:String, offset:u64 }
+struct Transcript { dir:PathBuf, id:String, offset:u64, cut:Option<String>, rewind_marker:Option<PathBuf> }
 impl Transcript {
     fn bind(dir:&FsPath,id:&str,resume:bool)->io::Result<Self> {
         if !dir.is_absolute() || !valid_session(id) { return Err(invalid("Invalid transcript mapping")); }
         let dir=std::fs::canonicalize(dir)?;
         if !dir.is_dir() { return Err(invalid("Claude transcript directory missing")); }
-        let mut h=Self{dir,id:id.into(),offset:0};
+        let mut h=Self{dir,id:id.into(),offset:0,cut:None,rewind_marker:None};
         match h.open() {
             Ok(file) if resume=>h.offset=file.metadata()?.len(),
             Ok(_)=>return Err(invalid("Claude session already has a transcript; resume required")),
@@ -715,11 +869,12 @@ impl Transcript {
             Err(e) if e.kind()==io::ErrorKind::NotFound && self.offset==0=>return Ok(Vec::new()),
             Err(e)=>return Err(e),
         };
-        read_transcript(file,limit,false)
+        let cut=if limit.is_some(){self.cut.as_deref()}else if self.rewind_marker.as_ref().is_some_and(|p|p.exists()){self.cut.as_deref()}else{None};
+        read_transcript_cut(file,limit,false,cut)
     }
 }
 
-fn read_transcript(file:std::fs::File,limit:Option<u64>,sidechain:bool)->io::Result<Vec<Value>> {
+fn read_transcript_cut(file:std::fs::File,limit:Option<u64>,sidechain:bool,cut:Option<&str>)->io::Result<Vec<Value>> {
         let size=limit.unwrap_or(file.metadata()?.len());
         if size>MAX_HISTORY { return Err(invalid("Claude transcript exceeds preview limit")); }
         if file.metadata()?.len()<size { return Err(invalid("Claude transcript truncated")); }
@@ -731,13 +886,16 @@ fn read_transcript(file:std::fs::File,limit:Option<u64>,sidechain:bool)->io::Res
         if bytes.last()!=Some(&b'\n') {
             bytes.truncate(bytes.iter().rposition(|b| *b==b'\n').map_or(0,|i|i+1));
         }
-        transcript_chain_mode(&bytes,sidechain)
+        transcript_chain_cut(&bytes,sidechain,cut)
 }
 
 #[cfg(test)]
 fn transcript_chain(bytes:&[u8])->io::Result<Vec<Value>> { transcript_chain_mode(bytes,false) }
 
 fn transcript_chain_mode(bytes:&[u8],sidechain:bool)->io::Result<Vec<Value>> {
+    transcript_chain_cut(bytes,sidechain,None)
+}
+fn transcript_chain_cut(bytes:&[u8],sidechain:bool,cut:Option<&str>)->io::Result<Vec<Value>> {
     struct Entry { parent:Option<String>, raw:Option<Value>, tool_result:bool }
     let mut by_id=BTreeMap::<String,Entry>::new();
     let mut order=Vec::new();
@@ -755,6 +913,11 @@ fn transcript_chain_mode(bytes:&[u8],sidechain:bool)->io::Result<Vec<Value>> {
         let tool_result=kind=="user" && v["message"]["content"].as_array().is_some_and(|a|a.iter().any(|e|e["type"]=="tool_result"));
         if !by_id.contains_key(&id) { order.push(id.clone()); }
         by_id.insert(id,Entry{parent,raw:wanted.then_some(v),tool_result});
+    }
+    if let Some(cut)=cut {
+        if cut.is_empty(){return Ok(Vec::new());}
+        if !by_id.contains_key(cut){return Err(invalid("Claude rewind checkpoint missing"));}
+        leaf=Some(cut.to_owned());
     }
     let mut ids=Vec::new();
     let mut visited=BTreeSet::new();
@@ -828,6 +991,17 @@ mod tests {
 "#;
         let history=transcript_chain(bytes).unwrap();
         assert_eq!(history.iter().map(|v|v["uuid"].as_str().unwrap()).collect::<Vec<_>>(),vec!["u","a","s","t","b"]);
+    }
+    #[test]
+    fn rewind_cut_preserves_native_parent_chain() {
+        let bytes=br#"{"uuid":"u","type":"user"}
+{"uuid":"a","parentUuid":"u","type":"assistant"}
+{"uuid":"b","parentUuid":"a","type":"user"}
+"#;
+        let cut=transcript_chain_cut(bytes,false,Some("a")).unwrap();
+        assert_eq!(cut.len(),2);
+        assert!(transcript_chain_cut(bytes,false,Some("")).unwrap().is_empty());
+        assert!(transcript_chain_cut(bytes,false,Some("missing")).is_err());
     }
     #[test]
     fn replay_window_does_not_reset_cursor() {

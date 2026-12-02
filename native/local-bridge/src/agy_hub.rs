@@ -3,7 +3,7 @@
 //! is involved. A launch frame is not proof of AGY readiness or identity.
 use crate::agy_hub_image::{HubLease, PrivateHubImage};
 use crate::agy_hub_feedback::{self, Diagnostic, Feedback};
-use crate::agy_hub_owner::{Identity, owned_listeners};
+use crate::agy_hub_owner::{Discovery, Identity, owned_listeners, private_discovery};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, atomic::{AtomicU64, Ordering}},
-    time::Duration,
+    time::{Duration, Instant, SystemTime},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -24,12 +24,12 @@ use tokio::{
 
 const MAX_FRAME: usize = 256 * 1024;
 const MAX_CSRF_BODY: usize = 128 * 1024;
-const START_TIMEOUT: Duration = Duration::from_secs(3);
+const START_TIMEOUT: Duration = Duration::from_secs(10);
 const STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A future Android binding supplies the existing RuntimeEnvironment's
 /// complete launch prefix and environment, not a host PATH lookup.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct HubLaunchPlan {
     pub argv: Vec<String>,
@@ -73,12 +73,20 @@ pub(crate) struct HubStatus {
     pub generation: u64,
     pub port: u16,
     pub phase: HubPhase,
+    pub owner_pid: u32,
+    pub core_handshake_ms: u64,
+    pub image_cache_hit: bool,
 }
 
 struct Instance {
     generation: u64,
     port: u16,
     owner: Identity,
+    home: PathBuf,
+    launched: SystemTime,
+    core_handshake_ms: u64,
+    image_cache_hit: bool,
+    verified_discovery: Arc<Mutex<Option<Discovery>>>,
     feedback: Arc<Mutex<Feedback>>,
     stop: watch::Sender<bool>,
     done: watch::Receiver<Option<HubPhase>>,
@@ -94,7 +102,14 @@ impl Instance {
                 HubPhase::Starting
             }
         });
-        HubStatus { generation: self.generation, port: self.port, phase }
+        HubStatus {
+            generation: self.generation,
+            port: self.port,
+            phase,
+            owner_pid: self.owner.pid,
+            core_handshake_ms: self.core_handshake_ms,
+            image_cache_hit: self.image_cache_hit,
+        }
     }
 }
 
@@ -109,7 +124,12 @@ impl HubManager {
         if !core.is_absolute() || !core.is_file() {
             return Err(io::Error::other("Invalid runtime core path"));
         }
-        Ok(Self { core, active: Mutex::new(None), next: AtomicU64::new(1) })
+        // Do not reuse generation 1 after a service restart: remote clients
+        // retain stream and account bindings across bridge reconnects.
+        let seed=SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)
+            .map_err(io::Error::other)?.as_micros();
+        let seed=u64::try_from(seed).map_err(io::Error::other)?;
+        Ok(Self { core, active: Mutex::new(None), next: AtomicU64::new(seed.max(1)) })
     }
 
     pub(crate) async fn shutdown(&self) -> io::Result<()> {
@@ -130,25 +150,67 @@ impl HubManager {
     /// Staged internal entry point. The eventual caller must first complete
     /// security-header preparation and acquire the exclusive Hub owner lease.
     /// Never adopt or kill an already listening external process.
-    pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease, image: PrivateHubImage) -> io::Result<HubStatus> {
+    /// Verify real process exit and port availability before clearing a Failed
+    /// instance and releasing its exclusive HubLease. Never clears an active
+    /// process or occupied port.
+    pub(crate) async fn recover_failed(&self) -> io::Result<()> {
+        let mut active = self.active.lock().await;
+        let Some(previous) = active.as_ref() else { return Ok(()) };
+        if *previous.done.borrow() != Some(HubPhase::Failed) {
+            return Ok(());
+        }
+        let owner = previous.owner;
+        let port = previous.port;
+        let still_alive = tokio::task::spawn_blocking(move || {
+            Identity::capture(owner.pid).is_ok_and(|current| current == owner)
+        })
+        .await
+        .map_err(|_| io::Error::other("Hub process verification aborted"))?;
+        if still_alive {
+            return Err(io::Error::other("Previous AGY Hub supervisor process is still alive"));
+        }
+        TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+            .map_err(|_| io::Error::other(format!("Previous AGY Hub port {port} is still occupied")))?;
+        // Real supervisor process is dead and Hub port is free: release the
+        // retained HubLease and clear the failed slot so rebinding can proceed.
+        *previous._failed_owner.lock().await = None;
+        *active = None;
+        Ok(())
+    }
+
+    pub(crate) async fn start(&self, plan: HubLaunchPlan, lease: HubLease, mut image: PrivateHubImage, guest: Option<(&str, &Path)>, native_record: Option<&Path>, home: PathBuf) -> io::Result<HubStatus> {
+        self.recover_failed().await?;
         let mut active = self.active.lock().await;
         if let Some(previous) = active.as_ref() {
             if !matches!(*previous.done.borrow(), Some(HubPhase::Stopped | HubPhase::Exited(_))) {
                 return Err(io::Error::other("Previous AGY Hub has not been reaped"));
             }
         }
-        if plan.argv.first().map(|arg| Path::new(arg)) != Some(image.path()) {
-            return Err(io::Error::other("Hub launch does not use the prepared image"));
-        }
+        let record = if let Some((guest_path, record)) = guest {
+            if plan.argv.iter().filter(|arg| arg.as_str() == guest_path).count() != 1 {
+                return Err(io::Error::other("Hub guest launch does not use the prepared image"));
+            }
+            Some(record.to_owned())
+        } else {
+            if plan.argv.iter().filter(|arg| Path::new(arg.as_str()) == image.path()).count() != 1 ||
+                (plan.argv.first().map(|arg| Path::new(arg)) != Some(image.path()) &&
+                 !(plan.argv.get(1).is_some_and(|arg| arg == "--library-path") &&
+                   plan.argv.get(3).map(|arg| Path::new(arg)) == Some(image.path()))) {
+                return Err(io::Error::other("Hub launch does not use the prepared image"));
+            }
+            native_record.map(Path::to_owned)
+        };
         let frame = plan.frame()?;
-        // This is only an occupancy check, not proof that a later listener
-        // belongs to this child. Readiness/CSRF promotion needs owner evidence.
-        drop(TcpListener::bind((Ipv4Addr::LOCALHOST, plan.port))?);
         let generation = self.next.fetch_add(1, Ordering::Relaxed);
         let parent = std::process::id();
         let nonce = format!("{parent:032x}");
-        let mut child = Command::new(&self.core)
-            .args(["stdio-v1", &nonce, &parent.to_string()])
+        let mut command = Command::new(&self.core);
+        command.args(["stdio-v1", &nonce, &parent.to_string()]);
+        if let Some(directory) = &record { command.arg(directory); }
+        let image_cache_hit = image.cache_hit();
+        let handshake_start = Instant::now();
+        let launched = SystemTime::now();
+        let mut child = command
             .current_dir(&plan.cwd)
             .env_clear()
             .stdin(Stdio::piped())
@@ -162,6 +224,8 @@ impl HubManager {
             Err(error) => {
                 terminate(&mut child);
                 let _ = child.wait().await;
+                // A record may be armed already, and cleanup is not attested.
+                if record.is_some() { image.preserve_on_failure(); }
                 return Err(error);
             }
         };
@@ -183,8 +247,10 @@ impl HubManager {
             drop(input);
             terminate(&mut child);
             let _ = child.wait().await;
+            if record.is_some() { image.preserve_on_failure(); }
             return Err(io::Error::other("AGY Hub runtime startup failed"));
         }
+        let core_handshake_ms = handshake_start.elapsed().as_millis() as u64;
         // Drain both native output streams without exposing raw credentials.
         drop(input);
         let feedback = Arc::new(Mutex::new(Feedback::default()));
@@ -195,11 +261,12 @@ impl HubManager {
         let (done_tx, done) = watch::channel(None);
         let failed_owner = Arc::new(Mutex::new(None));
         let failure_guard = failed_owner.clone();
+        let core = self.core.clone();
         tokio::spawn(async move {
             // Hold the cross-host lease until the shared supervisor is reaped.
             let _lease = lease;
             let mut image = image;
-            let phase = tokio::select! {
+            let mut phase = tokio::select! {
                 result = child.wait() => match result {
                     Ok(status) if status.code() == Some(125) || status.code().is_none() => HubPhase::Failed,
                     Ok(status) => HubPhase::Exited(status.code().unwrap_or(-1)),
@@ -215,6 +282,18 @@ impl HubManager {
                     }
                 }
             };
+            // Linux environment tickets rely on the same native durable
+            // stdio cleanup record as other guest executions.
+            if let Some(directory) = &record {
+                let code = match phase {
+                    HubPhase::Stopped => Some(143),
+                    HubPhase::Exited(code) => Some(code),
+                    _ => None,
+                };
+                if !record_cleanup_confirmed(&core, directory, code).await {
+                    phase = HubPhase::Failed;
+                }
+            }
             out_task.abort();
             err_task.abort();
             final_feedback.lock().await.clear_login();
@@ -228,7 +307,20 @@ impl HubManager {
             }
             done_tx.send_replace(Some(phase));
         });
-        let instance = Instance { generation, port: plan.port, owner, feedback, stop, done, _failed_owner: failed_owner };
+        let instance = Instance {
+            generation,
+            port: plan.port,
+            owner,
+            home,
+            launched,
+            core_handshake_ms,
+            image_cache_hit,
+            verified_discovery: Arc::new(Mutex::new(None)),
+            feedback,
+            stop,
+            done,
+            _failed_owner: failed_owner,
+        };
         let status = instance.status();
         *active = Some(instance);
         Ok(status)
@@ -237,7 +329,18 @@ impl HubManager {
     /// Consume native login URL only while the requested instance is live.
     /// The Android adapter still must associate it with an explicit login
     /// request; never navigate automatically from unrelated output.
-    pub(crate) async fn take_login_url(&self, generation: u64) -> io::Result<Option<String>> {
+    pub(crate) async fn begin_login(&self, generation: u64) -> io::Result<u64> {
+        let active = self.active.lock().await;
+        let instance = active.as_ref().filter(|v| v.generation == generation)
+            .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
+        if instance.done.borrow().is_some() || *instance.stop.borrow() {
+            return Err(io::Error::other("AGY Hub is not running"));
+        }
+        let attempt = instance.feedback.lock().await.begin_login();
+        Ok(attempt)
+    }
+
+    pub(crate) async fn take_login_url(&self, generation: u64, attempt: u64) -> io::Result<Option<String>> {
         let active = self.active.lock().await;
         let instance = active.as_ref().filter(|v| v.generation == generation)
             .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
@@ -245,7 +348,7 @@ impl HubManager {
             return Ok(None);
         }
         let mut feedback = instance.feedback.lock().await;
-        Ok(feedback.take_login())
+        Ok(feedback.take_login(attempt))
     }
 
     pub(crate) async fn diagnostics(&self, generation: u64) -> io::Result<(Option<Diagnostic>, u64, u64)> {
@@ -257,47 +360,148 @@ impl HubManager {
     }
 
     /// A fresh credential candidate for this exact generation only. A TCP
-    /// port alone is never accepted. Proc snapshots are best-effort and
-    /// cannot prove atomic ownership of the HTTP connection on every kernel.
-    /// Do not publish this candidate to production RPC until the caller
-    /// also validates the native framed-header RPC contract.
-    pub(crate) async fn probe(&self, generation: u64) -> io::Result<Option<String>> {
-        let active = self.active.lock().await;
-        let instance = active.as_ref().filter(|v| v.generation == generation)
-            .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
-        if instance.done.borrow().is_some() || *instance.stop.borrow() {
+    /// port alone is never accepted. Reuses verified native discovery records
+    /// and O(depth) parent-PID ownership checks without repeated full `/proc`
+    /// table scans.
+    pub(crate) async fn probe(&self, generation: u64) -> io::Result<Option<(String, Option<String>)>> {
+        let (owner, port, home, launched, done, stop, cached_slot) = {
+            let active = self.active.lock().await;
+            let instance = active.as_ref().filter(|v| v.generation == generation)
+                .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
+            if instance.done.borrow().is_some() || *instance.stop.borrow() {
+                return Ok(None);
+            }
+            (instance.owner, instance.port, instance.home.clone(), instance.launched,
+                instance.done.clone(), instance.stop.clone(), instance.verified_discovery.clone())
+        };
+        // Fast path: reuse an already-verified native discovery record if both
+        // supervisor and child identities and the discovery file metadata match.
+        let cached = cached_slot.lock().await.clone();
+        if let Some(record) = cached {
+            let valid = tokio::task::spawn_blocking(move || record.is_still_valid(owner))
+                .await.map_err(|_| io::Error::other("Hub discovery check stopped"))?;
+            if valid {
+                if done.borrow().is_some() || *stop.borrow() {
+                    return Ok(None);
+                }
+                let active = self.active.lock().await;
+                if !active.as_ref().is_some_and(|instance| instance.generation == generation) {
+                    return Err(io::Error::other("AGY Hub generation changed"));
+                }
+                let record = cached_slot.lock().await.clone();
+                if let Some(r) = record {
+                    return Ok(Some((r.token, Some(r.version))));
+                }
+            } else {
+                *cached_slot.lock().await = None;
+            }
+        }
+
+        // Primary path: native private discovery (works on both Android and
+        // Linux with O(depth) parent-PID verification, zero full `/proc` scan).
+        let home_for_discovery = home.clone();
+        let discovery = tokio::task::spawn_blocking(move || {
+            private_discovery(owner, &home_for_discovery, port, launched)
+        }).await.map_err(|_| io::Error::other("Hub discovery check stopped"))?;
+
+        let candidate = match discovery {
+            Ok(record) => {
+                let result = Some((record.token.clone(), Some(record.version.clone())));
+                *cached_slot.lock().await = Some(record);
+                result
+            }
+            Err(discovery_err) => {
+                if cfg!(target_os = "android") {
+                    return Err(discovery_err);
+                }
+                // Fallback for desktop Linux setups where discovery file is not
+                // yet written or unavailable: check `/proc/<pid>/net/tcp*` first
+                // (immediately returns PermissionDenied on Android without scan).
+                let network = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
+                    .await.map_err(|_| io::Error::other("Hub ownership check stopped"))?;
+                match network {
+                    Ok(before) => {
+                        let candidate = fetch_csrf_candidate(port).await?;
+                        let after = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
+                            .await.map_err(|_| io::Error::other("Hub ownership check stopped"))??;
+                        if before != after { return Ok(None); }
+                        if let Some(token) = candidate {
+                            let observed = tokio::task::spawn_blocking(move || private_discovery(owner, &home, port, launched))
+                                .await.ok().and_then(Result::ok);
+                            let version = observed.as_ref().filter(|record| record.token == token).map(|record| record.version.clone());
+                            if let Some(rec) = observed.filter(|record| record.token == token) {
+                                *cached_slot.lock().await = Some(rec);
+                            }
+                            Some((token, version))
+                        } else { None }
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                        return Err(discovery_err);
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        };
+        if done.borrow().is_some() || *stop.borrow() {
             return Ok(None);
         }
-        let owner = instance.owner;
-        let port = instance.port;
-        let before = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
-            .await.map_err(|_| io::Error::other("Hub ownership check stopped"))??;
-        let candidate = fetch_csrf_candidate(port).await?;
-        let after = tokio::task::spawn_blocking(move || owned_listeners(owner, port))
-            .await.map_err(|_| io::Error::other("Hub ownership check stopped"))??;
-        if before != after || instance.done.borrow().is_some() || *instance.stop.borrow() {
-            return Ok(None);
+        let active = self.active.lock().await;
+        if !active.as_ref().is_some_and(|instance| instance.generation == generation) {
+            return Err(io::Error::other("AGY Hub generation changed"));
         }
         Ok(candidate)
     }
 
-    /// Retain ownership until the shared supervisor confirms exit. Timeout
-    /// is not success; do not admit another launch over an unreaped instance.
+    /// Wait for the shared supervisor to exit. If it entered Failed, verify
+    /// real supervisor process exit and port release before releasing ownership.
     pub(crate) async fn stop(&self, generation: u64) -> io::Result<HubStatus> {
-        let active = self.active.lock().await;
-        let instance = active.as_ref().filter(|v| v.generation == generation)
-            .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
-        instance.stop.send_replace(true);
-        let mut done = instance.done.clone();
+        let (done, port, owner_pid, core_handshake_ms, image_cache_hit) = {
+            let active = self.active.lock().await;
+            let instance = active.as_ref().filter(|v| v.generation == generation)
+                .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
+            instance.stop.send_replace(true);
+            (instance.done.clone(), instance.port, instance.owner.pid,
+                instance.core_handshake_ms, instance.image_cache_hit)
+        };
+        let mut done = done;
         timeout(STOP_TIMEOUT, done.wait_for(|value| value.is_some())).await
             .map_err(|_| io::Error::other("AGY Hub stop timed out"))?
             .map_err(|_| io::Error::other("AGY Hub supervisor lost"))?;
-        let status = instance.status();
+        let status = {
+            let active = self.active.lock().await;
+            active.as_ref().filter(|v| v.generation == generation)
+                .map(Instance::status)
+                .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?
+        };
         if status.phase == HubPhase::Failed {
-            return Err(io::Error::other("AGY Hub cleanup unconfirmed"));
+            self.recover_failed().await?;
+            return Ok(HubStatus {
+                generation,
+                port,
+                phase: HubPhase::Stopped,
+                owner_pid,
+                core_handshake_ms,
+                image_cache_hit,
+            });
         }
         Ok(status)
     }
+}
+
+async fn record_cleanup_confirmed(core: &Path, directory: &Path, code: Option<i32>) -> bool {
+    let Some(code) = code.filter(|v| *v != 125) else { return false };
+    let mut command = Command::new(core);
+    command.arg("session-status-v1").arg(directory).env_clear().kill_on_drop(true);
+    let Ok(Ok(result)) = timeout(Duration::from_secs(2), command.output()).await else { return false };
+    if !result.status.success() || result.stdout.len() > 4096 { return false; }
+    let Ok(status) = serde_json::from_slice::<serde_json::Value>(&result.stdout) else { return false; };
+    status["id"].as_str() == directory.file_name().and_then(|v| v.to_str())
+        && status["transport"] == "stdio-v1"
+        && status["revision"].as_u64().is_some_and(|v| v >= 3)
+        && status["exit_code"].as_i64() == Some(i64::from(code))
+        && ((status["phase"] == "cancelled" && code == 143)
+            || (status["phase"] == "exited" && (0..=255).contains(&code) && code != 125))
+        && status["cleanup_confirmed"] == true && status["lease_inactive"] == true
 }
 
 fn terminate(child: &mut Child) {
@@ -328,10 +532,13 @@ fn is_framed_header(value: &[u8]) -> bool {
 /// mutation occurs here; the integration must exclusively own the executable,
 /// confirm its version and preserve executable permissions before publishing it.
 /// Refuse mixed anchors instead of choosing an arbitrary previous header.
+/// Performs a single pass over the buffer to collect and patch anchor offsets.
 pub(crate) fn prepare_framed_header(image: &mut [u8], token: &str) -> io::Result<usize> {
     let desired = framed_header(token)?;
     let mut old: Option<[u8; 20]> = None;
-    for candidate in image.windows(20) {
+    let mut offsets: Vec<usize> = Vec::new();
+    for offset in memchr::memmem::find_iter(image, b"x-") {
+        let Some(candidate) = image.get(offset..offset + 20) else { continue; };
         if candidate == DEFAULT_CSRF_HEADER || is_framed_header(candidate) {
             let current: [u8; 20] = candidate.try_into().expect("fixed-size header");
             match old {
@@ -341,24 +548,19 @@ pub(crate) fn prepare_framed_header(image: &mut [u8], token: &str) -> io::Result
                 None => old = Some(current),
                 _ => {}
             }
+            if offsets.last().is_none_or(|&prev| offset >= prev + 20) {
+                offsets.push(offset);
+            }
         }
     }
     let old = old.ok_or_else(|| io::Error::other("Hub CSRF header anchor not found"))?;
     if old == desired {
         return Ok(0);
     }
-    let mut count = 0;
-    let mut offset = 0;
-    while offset + 20 <= image.len() {
-        if image[offset..offset + 20] == old {
-            image[offset..offset + 20].copy_from_slice(&desired);
-            count += 1;
-            offset += 20;
-        } else {
-            offset += 1;
-        }
+    for &start in &offsets {
+        image[start..start + 20].copy_from_slice(&desired);
     }
-    Ok(count)
+    Ok(offsets.len())
 }
 
 /// Match the existing Go discovery formats without trusting arbitrary
@@ -451,5 +653,53 @@ mod tests {
         assert!(plan.frame().is_ok());
         plan.port = 0;
         assert!(plan.frame().is_err());
+    }
+
+    #[tokio::test]
+    async fn recover_failed_releases_lease_only_when_process_dead_and_port_free() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let lease = HubLease::acquire(dir.path()).unwrap();
+        // Hold a real loopback port to verify occupied port blocks recovery.
+        let occupied = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = occupied.local_addr().unwrap().port();
+        // Spawn and immediately reap a short-lived child to obtain a dead Identity.
+        let mut short = std::process::Command::new("/system/bin/sh")
+            .args(["-c", "exit 0"])
+            .spawn()
+            .or_else(|_| std::process::Command::new("/bin/sh").args(["-c", "exit 0"]).spawn())
+            .unwrap();
+        let dead_owner = Identity::capture(short.id()).unwrap();
+        let _ = short.wait();
+
+        let manager = HubManager::new(std::env::current_exe().unwrap()).unwrap();
+        let (stop, _) = watch::channel(false);
+        let (_, done) = watch::channel(Some(HubPhase::Failed));
+        *manager.active.lock().await = Some(Instance {
+            generation: 1,
+            port,
+            owner: dead_owner,
+            home: dir.path().to_path_buf(),
+            launched: SystemTime::now(),
+            core_handshake_ms: 0,
+            image_cache_hit: false,
+            verified_discovery: Arc::new(Mutex::new(None)),
+            feedback: Arc::new(Mutex::new(Feedback::default())),
+            stop,
+            done,
+            _failed_owner: Arc::new(Mutex::new(Some(lease))),
+        });
+
+        // Port still occupied: must refuse recovery and keep HubLease held.
+        assert!(manager.recover_failed().await.is_err());
+        assert!(HubLease::acquire(dir.path()).is_err());
+
+        // Free port: dead supervisor + free port -> recovery succeeds and releases HubLease.
+        drop(occupied);
+        manager.recover_failed().await.unwrap();
+        assert!(manager.status().await.is_none());
+        let reacquired = HubLease::acquire(dir.path()).unwrap();
+        drop(reacquired);
     }
 }

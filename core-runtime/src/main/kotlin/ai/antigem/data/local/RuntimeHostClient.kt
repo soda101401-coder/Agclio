@@ -166,36 +166,76 @@ object RuntimeHostClient {
         dnsCall(app, distro, "unregister")
     }
 
+    /** Report platform refusal before returning a request ID. No retry or fallback. */
+    private fun requestForegroundStart(context: Context, intent: Intent) {
+        val component = try {
+            context.startForegroundService(intent)
+        } catch (failure: RuntimeException) {
+            throw IOException("Runtime foreground start rejected (${failure.javaClass.simpleName}): " +
+                failure.message.orEmpty().take(512), failure)
+        }
+        if (component == null) throw IOException("Runtime foreground service unavailable")
+    }
+
     /** Invoke only from a visible user action, after connect. No automatic replay. */
     fun start(context: Context, command: String, distro: LinuxTerminalRuntime? = null,
-        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT): String {
+        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT): String =
+        startCommand(context, command, distro, policy, null, "", null)
+
+    internal fun startPackage(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
+        action: LinuxSystemManagement.Action, value: String, targetIdentity: String): String =
+        startCommand(context, LinuxSystemManagement.packageCommand(distro, action, value), distro, policy, action, value, targetIdentity)
+
+    private fun startCommand(context: Context, command: String, distro: LinuxTerminalRuntime?,
+        policy: LinuxExecPolicy, packageAction: LinuxSystemManagement.Action?, packageName: String, targetIdentity: String?): String {
         require(command.isNotBlank() && command.toByteArray().size <= RuntimeHostProtocol.MAX_COMMAND && '\u0000' !in command)
         val current = checkNotNull(snapshot.value) { "Connect to runtime service first" }
         check(synchronized(lock) { connection?.remote != null }) { "Runtime service disconnected" }
         val id = UUID.randomUUID().toString()
-        context.startForegroundService(Intent(context, RuntimeHostService::class.java).apply {
+        requestForegroundStart(context, Intent(context, RuntimeHostService::class.java).apply {
             action = RuntimeHostProtocol.START
             putExtra("version", RuntimeHostProtocol.VERSION)
             putExtra("generation", current.generation)
             putExtra("requestId", id)
             putExtra("command", command)
+            putExtra("packageAction", packageAction?.name)
+            putExtra("packageName", packageName)
+            putExtra("packageTargetIdentity", targetIdentity)
             putExtra("distro", distro?.name)
             putExtra("policy", policy.name)
         })
         return id
     }
 
-    /** New foreground PTY only after explicit user action; no retries after an uncertain start. */
-    internal fun startPty(context: Context, distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy,
-        cwd: String?, rows: Int, cols: Int): String {
+    /** Start only the app's fixed tmux server, never an arbitrary shell command.
+     * The foreground runtime owns its lifetime across UI detaches. */
+    internal fun startTermuxTmux(context: Context): String {
         val current = connect(context)
         val id = UUID.randomUUID().toString()
-        context.startForegroundService(Intent(context, RuntimeHostService::class.java).apply {
+        requestForegroundStart(context, Intent(context, RuntimeHostService::class.java).apply {
+            action = RuntimeHostProtocol.START
+            putExtra("version", RuntimeHostProtocol.VERSION)
+            putExtra("generation", current.generation)
+            putExtra("requestId", id)
+            putExtra("termuxTmux", true)
+            putExtra("policy", LinuxExecPolicy.DEFAULT.name)
+        })
+        return id
+    }
+
+    /** New foreground PTY only after explicit user action; no retries after an uncertain start. */
+    internal fun startPty(context: Context, distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy,
+        cwd: String?, rows: Int, cols: Int, termux: Boolean = false): String {
+        require(!termux || distro == null)
+        val current = connect(context)
+        val id = UUID.randomUUID().toString()
+        requestForegroundStart(context, Intent(context, RuntimeHostService::class.java).apply {
             action = RuntimeHostProtocol.START
             putExtra("version", RuntimeHostProtocol.VERSION)
             putExtra("generation", current.generation)
             putExtra("requestId", id)
             putExtra("pty", true)
+            putExtra("termuxPty", termux)
             putExtra("distro", distro?.name)
             putExtra("policy", policy.name)
             putExtra("cwd", cwd)
@@ -254,6 +294,11 @@ object RuntimeHostClient {
         }
     }
 
+    internal fun termuxHttpsProxy(context: Context): String? =
+        call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {
+            putString("operation", "prepare-termux-launch")
+        }).getString("https_proxy")
+
     internal fun dnsCall(context: Context, distro: LinuxTerminalRuntime, operation: String,
         servers: List<String>? = null, policy: LinuxExecPolicy? = null): Bundle =
         call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {
@@ -261,5 +306,5 @@ object RuntimeHostClient {
             putString("operation", operation)
             putStringArrayList("servers", servers?.let { ArrayList(it) })
             putString("policy", policy?.name)
-        }, if (operation == "inspect") 90 else 20)
+        }, if (operation == "inspect") 120 else 20)
 }

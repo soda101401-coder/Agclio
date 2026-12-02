@@ -436,7 +436,7 @@ object ChrootInstaller {
         set(ChrootInstallStep.CONFIGURE, "正在挂载并设置 DNS…")
         val draft = ChrootInstall(req.path, req.name, "installing", ChrootManager.defaultArch(), userOf(req),
             android.os.Process.myUid(), sourceLabel(req.source), System.currentTimeMillis(), false)
-        val s = ChrootManager.start(context, draft, withBridge = false, onLine = { log(it) })
+        val s = ChrootManager.start(context, draft, onLine = { log(it) })
         if (!s.ok) throw InstallError("无法启动 chroot：${s.message}")
         set(ChrootInstallStep.CONFIGURE, "正在配置网络组与用户 ${userOf(req)}…")
         val r = ChrootManager.execAsRoot(context, req.path,
@@ -479,8 +479,8 @@ object ChrootInstaller {
             .let { if (!it.ok) throw InstallError("无法写入清单文件：${it.message()}") }
         ChrootManager.runCtl(context, listOf("register", "--root", install.path))
         ChrootManager.addOrUpdate(context, install)
-        set(ChrootInstallStep.FINISH, "正在将桥接写入 chroot…")
-        val s = ChrootManager.start(context, install, withBridge = true, onLine = { log(it) })
+        set(ChrootInstallStep.FINISH, "正在启动 chroot 系统…")
+        val s = ChrootManager.start(context, install, onLine = { log(it) })
         if (!s.ok) log("⚠️ ${s.message}")
         if (req.activate) ChrootManager.activate(context, install)
         createdPath = null

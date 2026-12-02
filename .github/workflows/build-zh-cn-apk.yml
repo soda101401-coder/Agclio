@@ -34,49 +34,87 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: 'agy_ide_bridge/go.mod'
-
       - name: Install Android SDK platforms
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Check Gradle configuration
+        run: ./gradlew :app:help
+
+      - name: Restore Rust compilation cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}
+          restore-keys: |
+            core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-
       - name: Build and test Rust execution core
         run: |
           set -euo pipefail
-          rustup toolchain install 1.92.0 --profile minimal --target aarch64-linux-android
-          export RUSTUP_TOOLCHAIN=1.92.0
-          cargo build --locked --manifest-path native/runtime-core/Cargo.toml
-          python3 native/runtime-core/smoke.py native/runtime-core/target/debug/agclio-runtime-core
+          rustup target add aarch64-linux-android
+          target_dir=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path native/Cargo.toml | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
+          cargo build --locked --manifest-path native/Cargo.toml --workspace
+          python3 native/runtime-core/smoke.py "$target_dir/debug/agclio-runtime-core"
+          python3 native/local-bridge/smoke.py "$target_dir/debug/agclio-local-bridge" "$target_dir/debug/agclio-runtime-core"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdkmanager" "ndk;28.2.13676358"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           rustc --version
-          bash native/runtime-core/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
-          cargo build --locked --manifest-path native/local-bridge/Cargo.toml
-          python3 native/local-bridge/smoke.py native/local-bridge/target/debug/agclio-local-bridge native/runtime-core/target/debug/agclio-runtime-core
-          cp version.json agy_ide_bridge/pkg/buildinfo/version.json
-          (cd agy_ide_bridge && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/agclio-go-bridge-parity" main.go)
-          python3 native/local-bridge/go_parity.py native/local-bridge/target/debug/agclio-local-bridge "$RUNNER_TEMP/agclio-go-bridge-parity"
-          bash native/local-bridge/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+          bash scripts/build-rust-android.sh core "$RUNNER_TEMP/agclio-rust-jni"
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build pinned Crest-Chroot launcher
+      - name: Resolve Crest compiler identity
+        id: crest-toolchain
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu patchelf
-          crest="$RUNNER_TEMP/crest-chroot"
-          git init "$crest"
-          git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
-          git -C "$crest" checkout --detach FETCH_HEAD
-          bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
-          bash scripts/build-proot-executor.sh "$PWD/app/build/proot"
+          if ! command -v aarch64-linux-gnu-gcc >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y gcc-aarch64-linux-gnu
+          fi
+          digest=$({ aarch64-linux-gnu-gcc --version; aarch64-linux-gnu-gcc -dumpmachine; aarch64-linux-gnu-ld --version; make --version; } | sha256sum)
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - name: Restore Crest launcher cache
+        id: crest-cache
+        uses: actions/cache@v4
+        with:
+          path: app/build/crest
+          key: crest-arm64-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.crest-toolchain.outputs.digest }}-${{ hashFiles('scripts/build-crest-executor.sh', 'native/runtime-core/verify_elf.py') }}
+      - name: Build or verify pinned Crest-Chroot launcher
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.crest-cache.outputs.cache-hit }}" != true ]]; then
+            crest="$RUNNER_TEMP/crest-chroot"
+            git init "$crest"
+            git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
+            git -C "$crest" checkout --detach FETCH_HEAD
+            bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
+          fi
+          bash scripts/build-crest-executor.sh --verify "$PWD/app/build/crest"
+      - name: Restore locked PRoot source bundle
+        id: proot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/agclio-proot-source
+            ${{ runner.temp }}/proot-provenance.sha256
+          key: proot-enhanced-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('native/proot/source-lock.json', 'native/proot/talloc-cross-answers.txt', 'native/proot/patches/**', 'scripts/build-proot-source.py', 'scripts/verify-proot-bundle.py', 'scripts/proot_source_identity.py', 'native/runtime-core/verify_elf.py') }}
+      - name: Build or verify locked PRoot source bundle
+        run: |
+          set -euo pipefail
+          proot="$RUNNER_TEMP/agclio-proot-source"
+          if [[ "${{ steps.proot-cache.outputs.cache-hit }}" != true ]]; then
+            python3 scripts/build-proot-source.py "$proot" --profile enhanced --ndk "$ANDROID_HOME/ndk/28.2.13676358" --jobs "${AGCLIO_NATIVE_JOBS:-$(nproc)}"
+            (cd "$proot" && sha256sum assets/proot/provenance.json) > "$RUNNER_TEMP/proot-provenance.sha256"
+          fi
+          read -r digest _ < "$RUNNER_TEMP/proot-provenance.sha256"
+          python3 scripts/verify-proot-bundle.py "$proot" --profile enhanced --provenance-sha256 "$digest"
+          printf 'AGCLIO_PROOT_DIR=%s\nAGCLIO_PROOT_SHA256=%s\n' "$proot" "$digest" >> "$GITHUB_ENV"
 
       - name: Upload Crest-Chroot bundle and checksums
         uses: actions/upload-artifact@v4
@@ -84,6 +122,7 @@ jobs:
           name: crest-chroot-arm64
           path: |
             app/build/crest/jniLibs/
+            app/build/crest/assets/
             app/build/crest/LICENSE
             app/build/crest/NOTICE
             app/build/crest/source.txt
@@ -100,12 +139,20 @@ jobs:
             extra+=(-PisolatedRuntimePreview=true)
             application_id=ai.antexec
           fi
-          ./gradlew :app:assembleDebug -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" "${extra[@]}"
+          ./gradlew :app:assembleDebug -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256" "${extra[@]}"
           apk=app/build/outputs/apk/debug/antiGem-debug.apk
+          python3 - "$apk" <<'PY'
+          import sys, zipfile
+          retired = {"agy_ide_bridge", "agy_ide_bridge.xz", "agy_ide_bridge.sha256",
+                     "agy_ide_bridge_linux", "agy_ide_bridge_linux.xz"}
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              found = retired.intersection(name.removeprefix("assets/bin/") for name in apk.namelist()
+                                           if name.startswith("assets/bin/"))
+          if found:
+              raise SystemExit(f"Retired Go Bridge assets: {sorted(found)}")
+          PY
           unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so
-          for elf in app/build/proot/jniLibs/arm64-v8a/*.so; do
-            unzip -p "$apk" "lib/arm64-v8a/$(basename "$elf")" | cmp - "$elf"
-          done
+          python3 scripts/verify-proot-bundle.py "$AGCLIO_PROOT_DIR" --profile enhanced --provenance-sha256 "$AGCLIO_PROOT_SHA256" --apk "$apk"
           python3 native/runtime-core/verify_elf.py \
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
           python3 native/runtime-core/verify_elf.py \
@@ -127,7 +174,7 @@ jobs:
         run: |
           ./gradlew :core-runtime:testDebugUnitTest :protocol-acp:testDebugUnitTest \
             :agent-providers:testDebugUnitTest :agent-paseo:testDebugUnitTest :app:testDebugUnitTest \
-            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
+            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
 
       - name: Upload Test Evidence
         if: always()

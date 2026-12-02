@@ -1,6 +1,8 @@
 package ai.antigem.data.agent.claude
 
 import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.StructuredBlock
+import ai.antigem.domain.model.ToolType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -32,5 +34,24 @@ class ClaudeSubagentTranscriptTest {
         entries.forEach { t.applyHistory(it) }
         t.finishHistory()
         assertTrue(t.toChatMessages().isEmpty())
+    }
+    @Test
+    fun nativeMessagePartsKeepTheirOrderAndToolIdentity() {
+        val t = ClaudeTranscript().apply { reset("11111111-2222-3333-4444-555555555555") }
+        val entries = listOf(
+            """{"type":"user","uuid":"u1","message":{"role":"user","content":"read"}}""",
+            """{"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"thinking","thinking":"inspect first"},{"type":"text","text":"Reading"},{"type":"tool_use","id":"tool_1","name":"Read","input":{"file_path":"src/a.kt"}}]}}""",
+            """{"type":"user","uuid":"u2","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_1","content":"file contents"}]}}""",
+            """{"type":"assistant","uuid":"a2","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"Done"}]}}"""
+        )
+        entries.forEach { t.applyHistory(Json.parseToJsonElement(it).jsonObject) }
+        t.finishHistory()
+        val blocks = t.toChatMessages().flatMap { it.structuredBlocks }
+        val tool = blocks.filterIsInstance<StructuredBlock.ToolExecution>().single()
+        assertEquals("tool_1", tool.toolCallId)
+        assertEquals(ToolType.VIEW_FILE, tool.toolCall.toolType)
+        assertTrue(tool.toolCall.output.contains("file contents"))
+        assertTrue(blocks.filterIsInstance<StructuredBlock.Thinking>().any { it.text.contains("inspect first") })
+        assertTrue(blocks.filterIsInstance<StructuredBlock.Text>().any { it.markdown == "Done" })
     }
 }

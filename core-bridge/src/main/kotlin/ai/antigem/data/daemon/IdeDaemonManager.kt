@@ -41,7 +41,9 @@ data class OpenTab(
     val diskConflict: Boolean = false,
     val diskContentOnConflict: String = "",
     val isExternal: Boolean = false,
-    val agentEventId: String? = null
+    val agentEventId: String? = null,
+    val homeMarker: String? = null,
+    val editorScope: String? = null
 )
 
 enum class TabDiskUpdateResult {
@@ -100,8 +102,11 @@ object IdeDaemonManager {
         merged
     }
 
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private var autoReconnectJob: Job? = null
+    private val scope = CoroutineScope(
+        Dispatchers.IO + SupervisorJob() + CoroutineExceptionHandler { _, throwable ->
+            Log.w(TAG, "Unhandled IdeDaemonManager error", throwable)
+        }
+    )
 
     private val _serverReconnectedEvent = MutableSharedFlow<Unit>(replay = 0, extraBufferCapacity = 1)
     val serverReconnectedEvent: SharedFlow<Unit> = _serverReconnectedEvent.asSharedFlow()
@@ -273,17 +278,23 @@ object IdeDaemonManager {
     }
 
     fun renameTab(oldPath: String, newPath: String, newName: String) {
+        fun remap(path: String): String? = when {
+            path == oldPath -> newPath
+            path.startsWith(oldPath.trimEnd('/') + "/") -> newPath.trimEnd('/') + path.removePrefix(oldPath.trimEnd('/'))
+            else -> null
+        }
         _openTabs.value = _openTabs.value.map { tab ->
-            if (tab.path == oldPath) {
-                tab.copy(path = newPath, name = newName)
+            val mapped = remap(tab.path)
+            if (mapped != null && !tab.isDiff) {
+                tab.copy(path = mapped, name = if (tab.path == oldPath) newName else tab.name)
             } else tab
         }
-        if (_activeTabPath.value == oldPath) {
-            _activeTabPath.value = newPath
+        _activeTabPath.value?.let { active ->
+            remap(active)?.let { _activeTabPath.value = it }
         }
     }
 
-    fun openOrSelectTab(path: String, name: String, content: String, hash: String = "", isReadOnly: Boolean = false, isExternal: Boolean = false) {
+    fun openOrSelectTab(path: String, name: String, content: String, hash: String = "", isReadOnly: Boolean = false, isExternal: Boolean = false, homeMarker: String? = null, editorScope: String? = null) {
         val existing = _openTabs.value.find { it.path == path }
         val finalHash = hash.ifBlank { computeSha256(content) }
         val resolvedIsExternal = isExternal || path.startsWith("content://") || path.startsWith("android.resource://") || path.startsWith("file://")
@@ -294,8 +305,10 @@ object IdeDaemonManager {
                 content = content,
                 originalContent = content,
                 originalHash = finalHash,
-                isReadOnly = isReadOnly,
-                isExternal = resolvedIsExternal
+                isReadOnly = isReadOnly || (path.startsWith("/@agclio-guest/") && path.split('/').getOrNull(4) == "system"),
+                isExternal = resolvedIsExternal,
+                homeMarker = if (resolvedIsExternal) null else homeMarker ?: RustPublicServices.homeMutationMarker(listOf(path).filter { it != "~" && !it.startsWith("~/") }),
+                editorScope = if (resolvedIsExternal) null else editorScope ?: RustPublicServices.editorConnectionScope()
             )
         }
         _activeTabPath.value = path
@@ -351,21 +364,27 @@ object IdeDaemonManager {
     suspend fun checkHealthAndReconnect(isSilent: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         val previousStatus = _status.value
         val isHealthy = IdeApiClient.checkHealth()
+        val rustActive = RustPublicServices.active()
+        val displayEndpoint = if (rustActive) {
+            LocalServerManager.rustHostConnection().baseUrl
+                ?.removePrefix("http://")?.removePrefix("https://")
+                ?: "本地 Rust 宿主"
+        } else {
+            AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
+        }
         if (isHealthy) {
             _status.value = DaemonStatus.RUNNING
-            val ep = AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
-            _statusMessage.value = if (RustPublicServices.active()) "本地 Rust 公共服务运行中" else "运行于 $ep"
+            _statusMessage.value = if (rustActive) "本地 Rust 公共服务运行中" else "运行于 $displayEndpoint"
             if (previousStatus != DaemonStatus.RUNNING) {
-                log("✅ Unified Bridge & IDE Daemon is online on ${AuthPreferences.currentBridgeHttpUrl}!")
+                log("✅ Unified Bridge & IDE Daemon is online on $displayEndpoint!")
                 _serverReconnectedEvent.tryEmit(Unit)
             }
             true
         } else {
             _status.value = DaemonStatus.ERROR
-            val ep = AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
-            _statusMessage.value = "服务器离线（$ep）"
+            _statusMessage.value = if (rustActive) "本地 Rust 公共服务离线" else "服务器离线（$displayEndpoint）"
             if (!isSilent || previousStatus == DaemonStatus.RUNNING) {
-                log("❌ Server is offline on ${AuthPreferences.currentBridgeHttpUrl}/api/health")
+                log("❌ Server is offline on $displayEndpoint")
             }
             false
         }
@@ -379,9 +398,15 @@ object IdeDaemonManager {
         pass: String = ""
     ): Boolean = withContext(Dispatchers.IO) {
         _status.value = DaemonStatus.STARTING
-        val ep = AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
+        val ep = if (RustPublicServices.active()) {
+            LocalServerManager.rustHostConnection().baseUrl
+                ?.removePrefix("http://")?.removePrefix("https://")
+                ?: "本地 Rust 宿主"
+        } else {
+            AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
+        }
         _statusMessage.value = "Checking $ep..."
-        log("Checking HTTP healthcheck at ${AuthPreferences.currentBridgeHttpUrl}/api/health...")
+        log("Checking HTTP healthcheck at $ep...")
         checkHealthAndReconnect(isSilent = false)
     }
 }

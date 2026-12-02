@@ -243,6 +243,27 @@ where
     L: FnMut(&str),
 {
     let work = ToolWorkspace::open(store, name).map_err(|e| e.to_string())?;
+    if !requested.is_empty() {
+        let key = Key {
+            name: name.to_owned(),
+            target: store.target_for(name).to_owned(),
+            version: requested.to_owned(),
+        };
+        let release = store.release_dir(&key).map_err(|e| e.to_string())?;
+        match fs::symlink_metadata(&release) {
+            Ok(_) => {
+                if is_cli_tool(name) {
+                    let entry = store.path(&key).map_err(|e| e.to_string())?;
+                    validate_cli_elf(&entry, &key.target).map_err(|e| e.to_string())?;
+                }
+                store.activate(&key).map_err(|e| e.to_string())?;
+                log(&format!("Reusing {name} {requested}"));
+                return Ok(key.version);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.to_string()),
+        }
+    }
     let client = build_http_client()?;
 
     let releases = if !requested.is_empty() {
@@ -256,7 +277,7 @@ where
     } else if is_sdk_package(name) {
         vec![google_sdk_release(&client, name).await?]
     } else {
-        vec![latest_tool(&client, name).await?]
+        vec![latest_tool(&client, name, store.target_for(name)).await?]
     };
     if releases.is_empty() {
         return Err("empty release".to_owned());
@@ -278,7 +299,7 @@ where
 
     let key = Key {
         name: name.to_owned(),
-        target: TOOL_TARGET.to_owned(),
+        target: store.target_for(name).to_owned(),
         version: releases[0].version.clone(),
     };
     let dir = store.release_dir(&key).map_err(|e| e.to_string())?;
@@ -287,7 +308,7 @@ where
     if let Ok(marker) = fs::read_to_string(dir.join(".agclio-source-sha256")) {
         if marker.trim() == source_hash
             && require_component(name, &bin).is_ok()
-            && (!is_cli_tool(name) || validate_cli_elf(&bin).is_ok())
+            && (!is_cli_tool(name) || validate_cli_elf(&bin, &key.target).is_ok())
         {
             log(&format!("Reusing {name} {}", key.version));
             store.activate(&key).map_err(|e| e.to_string())?;
@@ -301,7 +322,7 @@ where
     let mut legacy_opencode = false;
     match fs::symlink_metadata(&dir) {
         Ok(_) => {
-            if name == "opencode" && validate_cli_elf(&bin).is_ok() {
+            if name == "opencode" && validate_cli_elf(&bin, &key.target).is_ok() {
                 legacy_opencode = true;
             } else {
                 return Err("existing unverified release; refusing overwrite".to_owned());
@@ -316,7 +337,7 @@ where
         for rel in &releases {
             download_and_extract(&client, &work, rel, &mut log, |archive| {
                 let res = if is_cli_tool(name) {
-                    extract_cli(name, rel, archive, &stage)
+                    extract_cli(name, rel, archive, &stage, &key.target)
                 } else if name == "rust" {
                     extract_rust(rel, archive, &stage)
                 } else if name == "android-build-tools" {
@@ -387,15 +408,24 @@ where
     Ok(key.version)
 }
 
-fn select_release(store: &Store, tool: &str, version: Option<&str>) -> io::Result<()> {
+fn select_release(
+    store: &Store,
+    tool: &str,
+    version: Option<&str>,
+    target: Option<&str>,
+) -> io::Result<()> {
     let _lock = ToolWorkspace::open(store, tool)?;
+    let resolved_target = target.unwrap_or_else(|| store.target_for(tool));
+    if !is_valid_segment(resolved_target) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid component target"));
+    }
     match version {
         Some(version) => store.activate(&Key {
             name: tool.to_owned(),
-            target: TOOL_TARGET.to_owned(),
+            target: resolved_target.to_owned(),
             version: version.to_owned(),
         }),
-        None => store.deactivate(tool, TOOL_TARGET),
+        None => store.deactivate(tool, resolved_target),
     }
 }
 
@@ -407,6 +437,7 @@ fn inventory_payload(store: &Store) -> serde_json::Value {
         "success": true,
         "storeRoot": store.root.to_string_lossy(),
         "target": TOOL_TARGET,
+        "cliTarget": store.target_for("codex"),
         "components": components,
     })
 }
@@ -414,18 +445,45 @@ fn inventory_payload(store: &Store) -> serde_json::Value {
 /// App-owned one-shot component operations; no daemon, guest or Agent required.
 /// Existing Go-compatible install flags retain their behavior.
 pub async fn tool_main(args: &[String]) -> i32 {
+    let server_managed = args.first().is_some_and(|v| v == "--server-managed");
+    let args = if server_managed { &args[1..] } else { args };
+    let make_store = |root: &str| {
+        if server_managed { Store::for_server(root) } else { Store::new(root) }
+    };
     if args.len() == 2 && args[1] == "--inventory" && Path::new(&args[0]).is_absolute() {
-        println!("{}", inventory_payload(&Store::new(&args[0])));
+        println!("{}", inventory_payload(&make_store(&args[0])));
         return 0;
     }
     if args.len() < 2 || args.len() > 3 || !known_tool(&args[1]) || !Path::new(&args[0]).is_absolute() {
         eprintln!(
-            "usage: component-tool <absolute-store> <tool> [--accept-android-sdk-license|--clear-cache|--list-versions|--version=VERSION|--select=VERSION|--deactivate] or component-tool <absolute-store> --inventory"
+            "usage: component-tool [--server-managed] <absolute-store> <tool> [--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate] or component-tool [--server-managed] <absolute-store> --inventory"
         );
         return 2;
     }
-    let store = Store::new(&args[0]);
+    let store = make_store(&args[0]);
     let tool = &args[1];
+
+    if args.get(2).is_some_and(|v| v == "--active-path") {
+        if !is_cli_tool(tool) {
+            eprintln!("active path is only supported for Agent CLI components");
+            return 2;
+        }
+        let target = store.target_for(tool);
+        let marker = store.root.join(tool).join(target).join("active");
+        // Distinguish no selection from a broken or unverified installation.
+        match fs::symlink_metadata(&marker) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return 3,
+            Err(e) => { eprintln!("{e}"); return 1; }
+            Ok(_) => {}
+        }
+        return match store.active(tool, target).and_then(|path| {
+            validate_cli_elf(&path, target)?;
+            Ok(path)
+        }) {
+            Ok(path) => { println!("{}", path.display()); 0 }
+            Err(e) => { eprintln!("{e}"); 1 }
+        };
+    }
 
     if let Some(flag) = args.get(2) {
         if flag == "--deactivate" || flag.starts_with("--select=") {
@@ -434,7 +492,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
                 eprintln!("invalid tool version");
                 return 2;
             }
-            return match select_release(&store, tool, version) {
+            return match select_release(&store, tool, version, None) {
                 Ok(()) => 0,
                 Err(e) => {
                     eprintln!("{e}");
@@ -455,6 +513,31 @@ pub async fn tool_main(args: &[String]) -> i32 {
                 return 1;
             }
         }
+    }
+
+    // Query the same publisher metadata used by installation, without downloading or changing the store.
+    if args.len() == 3 && args[2] == "--latest-version" {
+        if !is_cli_tool(tool) {
+            eprintln!("latest-version is only supported for Agent CLI components");
+            return 2;
+        }
+        let client = match build_http_client() {
+            Ok(client) => client,
+            Err(error) => {
+                eprintln!("{error}");
+                return 1;
+            }
+        };
+        return match latest_tool(&client, tool, store.target_for(tool)).await {
+            Ok(release) => {
+                println!("AGCLIO_TOOL_VERSION {}", release.version);
+                0
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                1
+            }
+        };
     }
 
     if args.len() == 3 && args[2] == "--list-versions" {
@@ -544,9 +627,9 @@ pub struct ComponentsState {
 }
 
 impl ComponentsState {
-    pub fn new(root: PathBuf) -> Self {
+    pub fn new(root: PathBuf, server_managed: bool) -> Self {
         Self {
-            store: Store::new(root),
+            store: if server_managed { Store::for_server(root) } else { Store::new(root) },
             jobs: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -626,6 +709,8 @@ async fn http_versions(Query(q): Query<VersionsQuery>) -> Response {
 struct SelectRequest {
     tool: String,
     version: serde_json::Value,
+    #[serde(default)]
+    target: Option<String>,
 }
 
 fn invalid_body(error: JsonRejection) -> Response {
@@ -652,8 +737,8 @@ async fn http_select(
             .into_response();
     }
     let res = match &req.version {
-        serde_json::Value::Null => select_release(&state.store, &req.tool, None),
-        serde_json::Value::String(v) => select_release(&state.store, &req.tool, Some(v.as_str())),
+        serde_json::Value::Null => select_release(&state.store, &req.tool, None, req.target.as_deref()),
+        serde_json::Value::String(v) => select_release(&state.store, &req.tool, Some(v.as_str()), req.target.as_deref()),
         _ => Err(io::Error::other("version must be a string or null")),
     };
     match res {
@@ -709,6 +794,8 @@ async fn http_clear_cache(
 struct InstallRequest {
     tool: String,
     #[serde(default)]
+    action: Option<String>,
+    #[serde(default)]
     version: Option<String>,
     #[serde(default)]
     accept_sdk_license: bool,
@@ -728,6 +815,11 @@ async fn http_install(
             Json(serde_json::json!({"success": false, "error": "unknown tool"})),
         )
             .into_response();
+    }
+    let action = req.action.as_deref().unwrap_or("install");
+    if !matches!(action, "install" | "update") {
+        return (StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"success": false, "error": "invalid component action"}))).into_response();
     }
     if is_sdk_package(&req.tool) && !req.accept_sdk_license {
         return (
@@ -766,7 +858,7 @@ async fn http_install(
         }
         let job = ComponentJob {
             tool: req.tool.clone(),
-            action: "install".to_owned(),
+            action: action.to_owned(),
             running: true,
             exit_code: None,
             downloaded_bytes: None,

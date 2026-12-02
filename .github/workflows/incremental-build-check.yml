@@ -1,0 +1,133 @@
+name: Incremental build configuration and compilation check
+
+on:
+  workflow_dispatch:
+    inputs:
+      chat_previews:
+        description: Run only the four chat style previews on the host
+        type: boolean
+        default: false
+  push:
+    branches: [staging/go-free-apk-packaging]
+    paths:
+      - '.github/workflows/incremental-build-check.yml'
+      - 'gradle.properties'
+      - 'settings.gradle.kts'
+      - '**/build.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - 'scripts/build-rust-android.sh'
+      - 'scripts/build_all_apks.sh'
+      - 'core-ui-components/src/**'
+      - 'feature-chat/src/**'
+      - 'feature-settings/src/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agclio-incremental-build-check-${{ inputs.chat_previews && github.sha || 'push' }}
+  cancel-in-progress: true
+
+jobs:
+  kotlin-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Verify integrated checkout & scripts
+        run: |
+          set -euo pipefail
+          test -f native/Cargo.toml
+          test -f native/Cargo.lock
+          test ! -e agy_ide_bridge
+          git submodule update --init --depth 1 termux-am
+          for script in scripts/build-rust-android.sh scripts/build-crest-executor.sh scripts/build_all_apks.sh; do bash -n "$script"; done
+          python3 -m py_compile scripts/verify-proot-bundle.py
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Prepare Android SDK
+        run: |
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
+      - name: Compile Kotlin (parallel)
+        id: compile
+        if: ${{ !inputs.chat_previews }}
+        run: ./gradlew :app:compileDebugKotlin --parallel --max-workers=4 --console=plain
+
+      - name: Run Markdown regression tests
+        if: ${{ !cancelled() && !inputs.chat_previews }}
+        run: >-
+          ./gradlew :core-ui-components:testDebugUnitTest
+          --parallel --max-workers=4 --console=plain
+      - name: Run chat display regression tests
+        if: steps.compile.outcome == 'success'
+        run: >-
+          ./gradlew :feature-chat:testDebugUnitTest
+          --parallel --max-workers=4 --console=plain
+      - name: Render chat style previews
+        id: chat-previews
+        if: ${{ !cancelled() && inputs.chat_previews }}
+        run: >-
+          ./gradlew :core-ui-components:updateDebugChatStylesDefaultTestSuite
+          -Pandroid.experimental.enableScreenshotTest=true
+          -Pandroid.experimental.testSuiteSupport=true
+          --parallel --max-workers=4 --console=plain --info
+      - name: Upload preview rendering report
+        if: ${{ !cancelled() && steps.chat-previews.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-style-rendering-report
+          path: core-ui-components/build/reports/tests/updateDebugChatStylesDefaultTestSuite/
+      - name: Upload chat style previews
+        if: ${{ !cancelled() && steps.chat-previews.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-style-previews
+          path: |
+            src/chatStylesDefaultDebug/reference/**/*.png
+            core-ui-components/src/chatStylesDefaultDebug/reference/**/*.png
+          if-no-files-found: error
+
+  rust-check:
+    if: ${{ !inputs.chat_previews }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Restore Rust cache
+        id: rust-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: ${{ runner.os }}-${{ runner.arch }}-incremental-check-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/src/**') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-incremental-check-
+      - name: Rust workspace check & unit tests
+        run: |
+          set -euo pipefail
+          cargo check --locked --workspace --manifest-path native/Cargo.toml --jobs 4
+          cargo test --locked --workspace --manifest-path native/Cargo.toml --jobs 4
+      - name: Save Rust cache
+        if: ${{ steps.rust-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}

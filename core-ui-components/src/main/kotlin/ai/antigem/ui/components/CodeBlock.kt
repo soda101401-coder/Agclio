@@ -170,6 +170,9 @@ fun CodeBlock(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val chatStyle = LocalChatVisualStyle.current.tokens()
+    val shape = RoundedCornerShape(AntiGemDesign.radii.md)
+    val borderAlpha = chatStyle?.codeBorder ?: 0.10f
     var isCopied by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(0) } // 0 = Code, 1 = Preview
     var reloadKey by remember { mutableStateOf(0) }
@@ -214,9 +217,9 @@ fun CodeBlock(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = AntiGemDesign.spacing.sm)
-            .clip(RoundedCornerShape(AntiGemDesign.radii.md))
+            .clip(shape)
             .background(AppColors.codeBg)
-            .border(AntiGemDesign.borders.hairline, AppColors.codeText.copy(alpha = 0.10f), RoundedCornerShape(AntiGemDesign.radii.md))
+            .then(if (borderAlpha > 0f) Modifier.border(AntiGemDesign.borders.hairline, AppColors.codeText.copy(alpha = borderAlpha), shape) else Modifier)
     ) {
         // Header Bar
         Row(
@@ -368,10 +371,26 @@ fun CodeBlock(
             val displayText = if (isExpanded || !isLongCode) cachedCode.fullText else cachedCode.previewText
             val horizontalScroll = rememberScrollState()
 
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                // Line numbers are presentation only, outside the code selection and clipboard.
+                if (chatStyle?.technicalGrid == true) {
+                    val numbers = remember(displayText) {
+                        (1..(displayText.text.count { it == '\n' } + 1)).joinToString("\n")
+                    }
+                    Text(
+                        text = numbers,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.5.sp,
+                        lineHeight = 19.sp,
+                        textAlign = TextAlign.End,
+                        softWrap = false,
+                        color = AppColors.codeText.copy(alpha = 0.45f),
+                        modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
+                    )
+                }
                 // Rebuilt on expand/collapse so a live selection can't point at swapped-out text
                 key(isExpanded) {
-                    androidx.compose.foundation.text.selection.SelectionContainer {
+                    androidx.compose.foundation.text.selection.SelectionContainer(modifier = Modifier.weight(1f)) {
                         Text(
                             text = displayText,
                             fontFamily = FontFamily.Monospace,

@@ -40,7 +40,6 @@
     <string name="chat_input_bar_dictation_paused_tap_resume_to_speak">"听写暂停（点击继续说话）"</string>
     <string name="chat_input_bar_listening_speak_now">"正在听……现在说话"</string>
     <string name="chat_input_bar_stop">"停止"</string>
-    <string name="chat_input_bar_transcribing_audio_via_agy_hub">"正在通过 AGY Hub 转录音频…"</string>
     <string name="chat_input_bar_reply_to">"回复 %1$s …"</string>
     <string name="chat_input_bar_preparing_attachment">"正在准备附件…"</string>
     <string name="chat_input_bar_copying">"复制 %1$s%%"</string>
@@ -79,13 +78,7 @@
     <string name="code_block_preview">"预览：%1$s"</string>
     <string name="code_block_interactive_artifact">"互动神器"</string>
     <string name="code_block_lines_2">"%1$s 线"</string>
-    <string name="connection_status_badge_bridge_status">"桥接服务状态"</string>
-    <string name="connection_status_badge_status">"状态：%1$s"</string>
-    <string name="connection_status_badge_endpoint">"端点：%1$s"</string>
-    <string name="connection_status_badge_active_worker_instances">"活动工作线程实例（%1$s）："</string>
-    <string name="connection_status_badge_no_active_warm_processes_in_ram">"RAM 中没有活动的热进程。"</string>
     <string name="connection_status_badge_pid">"PID：%1$s"</string>
-    <string name="connection_status_badge_chat_uptime_s">"聊天：%1$s … |正常运行时间：%2$s 秒"</string>
     <string name="context_summary_card_context_memory">"上下文记忆"</string>
     <string name="context_summary_card_active_summary">"主动总结"</string>
     <string name="context_summary_card_tap_to_collapse">"点击折叠"</string>
@@ -228,9 +221,9 @@
     <string name="project_picker_bottom_sheet_selected">"已选择"</string>
     <string name="project_picker_bottom_sheet_use_git_repository">"使用 Git 仓库…"</string>
     <string name="project_picker_bottom_sheet_browse_or_open_other_folder">"浏览或打开其他文件夹…"</string>
-    <string name="queued_messages_card_1_queued_message">"1 条排队消息"</string>
-    <string name="queued_messages_card_queued_messages">"%1$s 排队消息"</string>
-    <string name="queued_messages_card_sends_when_the_agent_is_done">"智能体完成时发送"</string>
+    <string name="queued_messages_card_1_queued_message">"1 条待发送"</string>
+    <string name="queued_messages_card_queued_messages">"%1$s 条待发送"</string>
+    <string name="queued_messages_card_sends_when_the_agent_is_done">"任务结束后发送"</string>
     <string name="queued_messages_card_send_now">"立即发送：%1$s"</string>
     <string name="queued_messages_card_delete">"删除：%1$s"</string>
     <string name="raw_payload_dialog_raw_request_payload">"原始请求负载"</string>
@@ -244,14 +237,8 @@
     <string name="shared_chat_viewer_modal_opening_shared_chat">"打开共享聊天"</string>
     <string name="shared_chat_viewer_modal_reading_trajectory_steps_and_conversation_messages">"读取轨迹步骤和对话消息…"</string>
     <string name="shared_chat_viewer_modal_don_t_open">"不要打开"</string>
-    <string name="speech_to_text_mode_dialog_speech_to_text">"语音转文字"</string>
-    <string name="speech_to_text_mode_dialog_select_speech_recognition_method">"选择语音识别方式"</string>
     <string name="stem_blocks_couldn_t_compile_this_tikz_picture">"无法编译这张 TikZ 图片"</string>
     <string name="stem_blocks_the_picture_is_still_compiling">"图片仍在编译中。"</string>
-    <string name="summary_model_picker_dialog_summarize_conversation">"总结对话"</string>
-    <string name="summary_model_picker_dialog_select_model_for_summarization">"选择模型进行汇总："</string>
-    <string name="summary_model_picker_dialog_failed">"失败：%1$s"</string>
-    <string name="summary_model_picker_dialog_start_summarize">"开始总结"</string>
     <string name="thinking_accordion_thinking">"思考中…"</string>
     <string name="thinking_accordion_thought_for">"思考 %1$s"</string>
     <string name="token_usage_details_sheet_reply_details">"回复详情"</string>
@@ -276,91 +263,7 @@
     <string name="workspace_folder_browser_dialog_create_folder_inside">"在 %1$s 中创建文件夹"</string>
     <string name="workspace_folder_browser_dialog_create">"创建"</string>
     <string name="agent_working_spinner_compacting">"正在压缩"</string>
-    <string-array name="agent_working_spinner_verbs">
-        <item>"思考中"</item>
-        <item>"推敲中"</item>
-        <item>"酝酿中"</item>
-        <item>"构思中"</item>
-        <item>"演算中"</item>
-        <item>"梳理中"</item>
-        <item>"琢磨中"</item>
-        <item>"分析中"</item>
-        <item>"编织中"</item>
-        <item>"打磨中"</item>
-        <item>"雕琢中"</item>
-        <item>"凝聚中"</item>
-        <item>"推理中"</item>
-        <item>"计算中"</item>
-        <item>"拼装中"</item>
-        <item>"调配中"</item>
-        <item>"权衡中"</item>
-        <item>"沉思中"</item>
-        <item>"烹制中"</item>
-        <item>"锻造中"</item>
-        <item>"生成中"</item>
-        <item>"解码中"</item>
-        <item>"思索中"</item>
-        <item>"探寻中"</item>
-        <item>"阐释中"</item>
-        <item>"萌芽中"</item>
-        <item>"孵化中"</item>
-        <item>"汇聚中"</item>
-        <item>"研读中"</item>
-        <item>"沉淀中"</item>
-        <item>"处理中"</item>
-        <item>"整合中"</item>
-        <item>"展开中"</item>
-        <item>"理顺中"</item>
-        <item>"运转中"</item>
-        <item>"冥思中"</item>
-        <item>"发酵中"</item>
-        <item>"搅拌中"</item>
-        <item>"翻炒中"</item>
-        <item>"推演中"</item>
-        <item>"校验中"</item>
-        <item>"测绘中"</item>
-        <item>"勘探中"</item>
-        <item>"溯源中"</item>
-        <item>"归纳中"</item>
-        <item>"演绎中"</item>
-        <item>"拆解中"</item>
-        <item>"组装中"</item>
-        <item>"焊接中"</item>
-        <item>"铸模中"</item>
-        <item>"雕版中"</item>
-        <item>"拓印中"</item>
-        <item>"修补中"</item>
-        <item>"缝合中"</item>
-        <item>"织造中"</item>
-        <item>"淬火中"</item>
-        <item>"熔炼中"</item>
-        <item>"提纯中"</item>
-        <item>"萃取中"</item>
-        <item>"蒸馏中"</item>
-        <item>"结晶中"</item>
-        <item>"凝固中"</item>
-        <item>"解构中"</item>
-        <item>"重组中"</item>
-        <item>"校准中"</item>
-        <item>"对标中"</item>
-        <item>"建模中"</item>
-        <item>"仿真中"</item>
-        <item>"试算中"</item>
-        <item>"比选中"</item>
-        <item>"遴选中"</item>
-        <item>"排布中"</item>
-        <item>"编排中"</item>
-        <item>"串联中"</item>
-        <item>"并联中"</item>
-        <item>"分流中"</item>
-        <item>"归并中"</item>
-        <item>"摘录中"</item>
-        <item>"标注中"</item>
-        <item>"注解中"</item>
-        <item>"校订中"</item>
-        <item>"排版中"</item>
-        <item>"印制中"</item>
-    </string-array>
+    <string name="agent_working_spinner_running">运行中</string>
     <string name="artifact_download_no_file">"没有可下载的产物文件"</string>
     <string name="artifact_download_saved">"已将 %1$s 保存到 Downloads/AntiGem"</string>
     <string name="artifact_download_open">"打开"</string>
@@ -418,10 +321,6 @@
     <string name="attachment_selector_document_subtitle">"从手机复制到 Agent 所在环境。大文件不建议走此方式（耗时且占空间），请改用“从文件选择”。"</string>
     <string name="attachment_selector_from_files_title">"从文件选择"</string>
     <string name="attachment_selector_from_files_subtitle">"可附加任意大小的文件且不产生副本。Agent 会直接打开原文件（已被告知不要修改，通常不会改动）。"</string>
-    <string name="speech_mode_auto_transcribe_title">"自动转写"</string>
-    <string name="speech_mode_auto_transcribe_subtitle">"录制语音并通过 AGY 转写服务转为文字"</string>
-    <string name="speech_mode_live_dictation_title">"实时听写"</string>
-    <string name="speech_mode_live_dictation_subtitle">"边说边实时将语音流式输入到聊天框中"</string>
     <string name="message_bubble_copied_prompt">"已复制提示词"</string>
     <string name="message_bubble_copied_response">"已复制回复"</string>
     <string name="message_bubble_image_preview">"图片预览"</string>
@@ -436,6 +335,7 @@
     <string name="shared_chat_viewer_modal_title">分享的对话</string>
     <string name="shared_chat_viewer_modal_read_only">只读</string>
     <string name="file_details_dialog_path_copied">路径已复制</string>
+    <string name="queued_messages_card_send_early">提前发送</string>
     <string name="queued_messages_card_pending">待确认</string>
     <string name="agclio_reader_formatted">格式化</string>
     <string name="agclio_reader_read">阅读</string>

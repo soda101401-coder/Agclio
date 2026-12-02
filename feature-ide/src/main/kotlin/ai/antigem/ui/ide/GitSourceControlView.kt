@@ -55,6 +55,9 @@ import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,6 +66,19 @@ fun GitSourceControlView(
     activeProject: ProjectItem?,
     onOpenFileDiff: (filePath: String, isStaged: Boolean) -> Unit,
     modifier: Modifier = Modifier
+) {
+    // Reset pending confirmations, commit details and async work on a project
+    // change instead of applying an old repository's paths to the new one.
+    key(activeProject?.path, ai.antigem.data.local.RustPublicServices.gitConnectionScope()) {
+        GitSourceControlContent(activeProject, onOpenFileDiff, modifier)
+    }
+}
+
+@Composable
+private fun GitSourceControlContent(
+    activeProject: ProjectItem?,
+    onOpenFileDiff: (filePath: String, isStaged: Boolean) -> Unit,
+    modifier: Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -112,18 +128,71 @@ fun GitSourceControlView(
 
     // Error / Detailed Output Modal State
     var executionError by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var lastStatusError by remember { mutableStateOf<String?>(null) }
+    var remoteJob by remember { mutableStateOf<Job?>(null) }
+    var remoteLog by remember { mutableStateOf("") }
+    var remoteTitle by remember { mutableStateOf("") }
 
     fun refreshGitData() {
         val projPath = activeProject?.path ?: return
         scope.launch {
             val s = GitApiClient.getStatus(projPath)
             status = s
-            if (s != null && s.isGitRepo) {
+            if (!s?.error.isNullOrBlank()) {
+                val error = s?.error ?: "Git status read failed"
+                if (lastStatusError != error && executionError == null) {
+                    executionError = Pair("Git status read failed", error)
+                }
+                lastStatusError = error
+                branches = emptyList()
+                commitLogs = emptyList()
+            } else if (s != null && s.isGitRepo) {
+                lastStatusError = null
                 branches = GitApiClient.getBranches(projPath)
                 commitLogs = GitApiClient.getLog(projPath, 20)
             } else {
+                lastStatusError = null
                 branches = emptyList()
                 commitLogs = emptyList()
+            }
+        }
+    }
+
+    fun runRemote(project: String, push: Boolean) {
+        if (isOperating) return
+        val live = GitApiClient.supportsLiveRemote()
+        isOperating = true
+        scope.launch {
+            val job = currentCoroutineContext()[Job]
+            if (live) {
+                remoteTitle = if (push) context.getString(R.string.git_source_control_view_git_push) else context.getString(R.string.git_source_control_view_git_pull)
+                remoteLog = ""
+                remoteJob = job
+            }
+            val output: ((String) -> Unit)? = if (live) { line ->
+                scope.launch {
+                    if (remoteJob === job && job?.isActive == true) {
+                        remoteLog = (remoteLog + line + "\n").takeLast(24_000)
+                    }
+                }
+            } else null
+            try {
+                val result = if (push) GitApiClient.pushDetailed(project, output) else GitApiClient.pullDetailed(project, output)
+                if (result.success) {
+                    AppToastHelper.showToast(context.getString(if (push) R.string.git_sc_push_success else R.string.git_sc_pull_success), ChatToastType.SUCCESS)
+                } else {
+                    executionError = Pair(if (push) "推送失败" else "拉取失败", result.error.ifBlank { result.output }.ifBlank { "Git 操作失败。" })
+                }
+            } catch (cancelled: CancellationException) {
+                if (live && remoteJob === job) {
+                    executionError = Pair("Git 操作已请求取消", "远程操作可能已经生效，请刷新仓库确认。")
+                }
+                throw cancelled
+            } finally {
+                remoteJob = null
+                remoteLog = ""
+                isOperating = false
+                refreshGitData()
             }
         }
     }
@@ -868,8 +937,13 @@ fun GitSourceControlView(
     }
 
     // 2. Execution Error / Output Dialog
-    if (executionError != null) {
-        Dialog(onDismissRequest = { executionError = null }) {
+    if (remoteJob != null || executionError != null) {
+        val running = remoteJob != null
+        val outputScroll = rememberScrollState()
+        LaunchedEffect(remoteLog, running) {
+            if (running) outputScroll.scrollTo(outputScroll.maxValue)
+        }
+        Dialog(onDismissRequest = { if (!running) executionError = null }) {
             Surface(
                 shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
                 color = dsGroupedCardColor(),
@@ -880,8 +954,12 @@ fun GitSourceControlView(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(DsRoundedIcons.Error, contentDescription = null, tint = ai.antigem.theme.AppColors.danger)
-                        Text(executionError!!.first, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                        if (running) {
+                            DsActivityIndicator(modifier = Modifier.size(20.dp))
+                        } else {
+                            Icon(DsRoundedIcons.Error, contentDescription = null, tint = ai.antigem.theme.AppColors.danger)
+                        }
+                        Text(if (running) remoteTitle else executionError?.first.orEmpty(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                     }
                     Surface(
                         shape = RoundedCornerShape(AntiGemDesign.radii.sm),
@@ -891,18 +969,18 @@ fun GitSourceControlView(
                             .heightIn(max = 260.dp)
                     ) {
                         Text(
-                            text = executionError!!.second,
+                            text = if (running) remoteLog.ifBlank { "等待 Git 输出…" } else executionError?.second.orEmpty(),
                             fontSize = 11.5.sp,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .padding(10.dp)
-                                .verticalScroll(rememberScrollState())
+                                .verticalScroll(outputScroll)
                         )
                     }
                     DsButton(
-                        text = stringResource(R.string.browser_screen_dismiss),
-                        onClick = { executionError = null },
+                        text = stringResource(if (running) R.string.accounts_ui_cancel else R.string.browser_screen_dismiss),
+                        onClick = { if (running) remoteJob?.cancel() else executionError = null },
                         kind = DsButtonKind.SECONDARY,
                         modifier = Modifier.align(Alignment.End)
                     )
@@ -997,7 +1075,8 @@ fun GitSourceControlView(
                 val projPath = activeProject?.path ?: return@DsConfirmDialog
                 scope.launch {
                     isOperating = true
-                    GitApiClient.discard(projPath, listOf(filePath))
+                    if (!GitApiClient.discard(projPath, listOf(filePath)))
+                        executionError = Pair("丢弃失败", "无法丢弃选中的文件改动，请刷新仓库。")
                     refreshGitData()
                     isOperating = false
                 }
@@ -1019,7 +1098,8 @@ fun GitSourceControlView(
                 val projPath = activeProject?.path ?: return@DsConfirmDialog
                 scope.launch {
                     isOperating = true
-                    GitApiClient.discard(projPath, emptyList())
+                    if (!GitApiClient.discard(projPath, emptyList()))
+                        executionError = Pair("丢弃失败", "无法丢弃未暂存改动，请刷新仓库。")
                     refreshGitData()
                     isOperating = false
                 }
@@ -1042,7 +1122,8 @@ fun GitSourceControlView(
                 val untrackedPaths = status?.untrackedFiles?.map { it.path } ?: emptyList()
                 scope.launch {
                     isOperating = true
-                    GitApiClient.discard(projPath, untrackedPaths)
+                    if (untrackedPaths.isNotEmpty() && !GitApiClient.discard(projPath, untrackedPaths))
+                        executionError = Pair("删除失败", "部分未跟踪文件可能未删除，请刷新仓库。")
                     refreshGitData()
                     isOperating = false
                 }
@@ -1083,17 +1164,7 @@ fun GitSourceControlView(
             onConfirm = {
                 showPullDialog = false
                 val projPath = activeProject?.path ?: return@DsConfirmDialog
-                scope.launch {
-                    isOperating = true
-                    val res = GitApiClient.pullDetailed(projPath)
-                    refreshGitData()
-                    if (res.success) {
-                        AppToastHelper.showToast(context.getString(R.string.git_sc_pull_success), ChatToastType.SUCCESS)
-                    } else {
-                        executionError = Pair("拉取失败", (res.error.ifBlank { res.output }).ifBlank { "Git 拉取失败。" })
-                    }
-                    isOperating = false
-                }
+                runRemote(projPath, false)
             },
             onDismiss = { showPullDialog = false }
         )
@@ -1114,17 +1185,7 @@ fun GitSourceControlView(
             onConfirm = {
                 showPushDialog = false
                 val projPath = activeProject?.path ?: return@DsConfirmDialog
-                scope.launch {
-                    isOperating = true
-                    val res = GitApiClient.pushDetailed(projPath)
-                    refreshGitData()
-                    if (res.success) {
-                        AppToastHelper.showToast(context.getString(R.string.git_sc_push_success), ChatToastType.SUCCESS)
-                    } else {
-                        executionError = Pair("推送失败", (res.error.ifBlank { res.output }).ifBlank { "Git 推送失败。" })
-                    }
-                    isOperating = false
-                }
+                runRemote(projPath, true)
             },
             onDismiss = { showPushDialog = false }
         )

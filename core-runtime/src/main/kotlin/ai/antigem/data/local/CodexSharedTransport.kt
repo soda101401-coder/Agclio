@@ -5,11 +5,6 @@ package ai.antigem.data.local
  * process tree. No detached daemon, updater, TCP listener or custom protocol.
  */
 internal object CodexSharedTransport {
-    fun supported(server: LocalCommandResult, proxy: LocalCommandResult, tui: LocalCommandResult): Boolean =
-        server.exitCode == 0 && proxy.exitCode == 0 && tui.exitCode == 0 &&
-            server.output.contains("--listen") && server.output.contains("unix://") &&
-            proxy.output.contains("--sock") && tui.output.contains("--remote")
-
     fun socketPath(temp: String, id: String): String {
         require(temp.startsWith("/") && id.matches(Regex("[a-f0-9-]{36}")))
         val socket = temp.trimEnd('/') + "/agc-" + id.replace("-", "").take(16) + "/c.sock"

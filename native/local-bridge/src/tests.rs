@@ -21,8 +21,8 @@ use zip::{write::SimpleFileOptions, ZipWriter};
 const SAMPLE_SHA256: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const SAMPLE_SHA256_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-#[test]
-fn store_publish_activate_inventory_and_deactivate() {
+#[tokio::test]
+async fn store_publish_activate_inventory_and_deactivate() {
     let tmp = TempDir::new().unwrap();
     let store = Store::new(tmp.path());
     let stage = tmp.path().join(".stage-test-node");
@@ -35,15 +35,15 @@ fn store_publish_activate_inventory_and_deactivate() {
     let key = Key {
         name: "node".to_owned(),
         target: TOOL_TARGET.to_owned(),
-        version: "v22.14.0".to_owned(),
+        version: "local-fixture".to_owned(),
     };
     store.publish(&key, &stage).unwrap();
 
     let active_path = store.active("node", TOOL_TARGET).unwrap();
-    assert!(active_path.ends_with("node/linux-arm64/v22.14.0/bin/node"));
+    assert!(active_path.ends_with("node/linux-arm64/local-fixture/bin/node"));
 
     let inv = store.inventory_tool("node");
-    assert_eq!(inv.active.as_deref(), Some("v22.14.0"));
+    assert_eq!(inv.active.as_deref(), Some("local-fixture"));
     assert_eq!(inv.releases.len(), 1);
     assert!(inv.bytes > 0);
 
@@ -51,6 +51,14 @@ fn store_publish_activate_inventory_and_deactivate() {
     let inv2 = store.inventory_tool("node");
     assert_eq!(inv2.active, None);
     assert_eq!(inv2.releases.len(), 1);
+
+    let version = crate::components::install_tool_version(&store, "node", &key.version, |line| {
+        assert_eq!(line, format!("Reusing node {}", key.version));
+    })
+    .await
+    .unwrap();
+    assert_eq!(version, key.version);
+    assert_eq!(store.active("node", TOOL_TARGET).unwrap(), active_path);
 }
 
 #[test]
@@ -201,7 +209,7 @@ fn elf_validation_rejects_non_elf_and_accepts_aarch64_static_elf() {
     let bad = tmp.path().join("not-elf");
     fs::write(&bad, b"#!/bin/sh\n").unwrap();
     fs::set_permissions(&bad, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(validate_cli_elf(&bad).is_err());
+    assert!(validate_cli_elf(&bad, TOOL_TARGET).is_err());
 
     // Minimal valid ELF64 LE AArch64 ET_DYN with 0 program headers
     let mut elf = [0u8; 64];
@@ -215,7 +223,28 @@ fn elf_validation_rejects_non_elf_and_accepts_aarch64_static_elf() {
     let good = tmp.path().join("aarch64-elf");
     fs::write(&good, &elf).unwrap();
     fs::set_permissions(&good, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(validate_cli_elf(&good).is_ok());
+    assert!(validate_cli_elf(&good, TOOL_TARGET).is_ok());
+    use crate::components::store::X64_CLI_TARGET;
+    assert!(validate_cli_elf(&good, X64_CLI_TARGET).is_err());
+    elf[18..20].copy_from_slice(&62u16.to_le_bytes()); // EM_X86_64
+    let x64 = tmp.path().join("x64-elf");
+    fs::write(&x64, &elf).unwrap();
+    fs::set_permissions(&x64, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(validate_cli_elf(&x64, X64_CLI_TARGET).is_ok());
+    assert!(validate_cli_elf(&x64, TOOL_TARGET).is_err());
+}
+
+#[test]
+fn server_cli_target_does_not_change_android_component_target() {
+    use crate::components::store::X64_CLI_TARGET;
+    let tmp = TempDir::new().unwrap();
+    let android = Store::new(tmp.path());
+    let server = Store::for_server(tmp.path());
+    for tool in ["codex", "claude", "opencode", "agy"] {
+        assert_eq!(android.target_for(tool), TOOL_TARGET);
+        assert_eq!(server.target_for(tool), if cfg!(all(target_os = "linux", target_arch = "x86_64")) { X64_CLI_TARGET } else { TOOL_TARGET });
+    }
+    assert_eq!(server.target_for("android-ndk-28"), TOOL_TARGET);
 }
 
 #[test]
@@ -253,4 +282,37 @@ fn ndk_build_adaptation_replaces_exact_anchors() {
     adapt_ndk_build(tmp.path()).unwrap();
     let alias = fs::read_link(root.join("toolchains/llvm/prebuilt/linux-x86_64")).unwrap();
     assert_eq!(alias.to_string_lossy(), "linux-aarch64");
+}
+
+#[test]
+fn multi_target_inventory_keeps_targets_independent() {
+    let tmp = TempDir::new().unwrap();
+    let store = Store::new(tmp.path());
+    for (target, ver) in [("linux-arm64", "1.0.0"), ("linux-arm64-musl", "2.0.0")] {
+        let stage = tmp.path().join(format!(".stage-{target}"));
+        fs::create_dir_all(&stage).unwrap();
+        let bin = stage.join("agy");
+        fs::write(&bin, b"\x7fELF").unwrap();
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(stage.join(".agclio-source-sha256"), format!("{}\n", "a".repeat(64))).unwrap();
+        let key = Key {
+            name: "agy".to_owned(),
+            target: target.to_owned(),
+            version: ver.to_owned(),
+        };
+        store.publish(&key, &stage).unwrap();
+    }
+    let inv = store.inventory_tool("agy");
+    assert_eq!(inv.active.as_deref(), Some("1.0.0"));
+    assert_eq!(inv.targets.len(), 2);
+    assert_eq!(inv.targets[0].target, "linux-arm64");
+    assert_eq!(inv.targets[0].active.as_deref(), Some("1.0.0"));
+    assert_eq!(inv.targets[1].target, "linux-arm64-musl");
+    assert_eq!(inv.targets[1].active.as_deref(), Some("2.0.0"));
+    // Deactivating one target leaves the other target intact.
+    store.deactivate("agy", "linux-arm64").unwrap();
+    let after = store.inventory_tool("agy");
+    assert_eq!(after.active, None);
+    let musl = after.targets.iter().find(|t| t.target == "linux-arm64-musl").unwrap();
+    assert_eq!(musl.active.as_deref(), Some("2.0.0"));
 }

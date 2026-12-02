@@ -1,6 +1,8 @@
 mod auth;
-mod codex_account;
+mod auth_summary;
 mod codex_attachment;
+mod codex_cloud;
+mod runtime_stdio;
 mod codex_stdio;
 mod codex_host;
 mod claude_stdio;
@@ -9,10 +11,9 @@ mod agy_hub_owner;
 mod agy_hub_image;
 mod agy_hub_feedback;
 mod agy_hub_host;
+mod agy_hub_accounts;
 mod codex_turn_meta;
 mod components;
-mod legacy_go;
-mod legacy_ws;
 mod loopback_proxy;
 mod opencode_proxy;
 mod opencode_config;
@@ -84,6 +85,7 @@ async fn status(State(state): State<BridgeState>) -> Json<serde_json::Value> {
         "backend": "rust",
         "mode": "standalone",
         "uptime": state.started.elapsed().as_secs_f64(),
+        "pid": std::process::id(),
         "timestamp": timestamp(),
         "version": state.version,
         "capabilities": state.capabilities,
@@ -117,8 +119,6 @@ struct Ready {
     pid: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     nonce: Option<String>,
-    #[serde(rename = "upstreamPid", skip_serializing_if = "Option::is_none")]
-    upstream_pid: Option<u32>,
     capabilities: Vec<&'static str>,
     #[serde(rename = "codexError", skip_serializing_if = "Option::is_none")]
     codex_error: Option<String>,
@@ -127,6 +127,18 @@ struct Ready {
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("paseo-config") {
+        match services::paseo_config::run(&args[1..]) {
+            Ok(true) => return Ok(()),
+            Ok(false) => std::process::exit(1),
+            Err(error) => {
+                eprintln!("Paseo config failed: {error}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+
 
     // Standalone component downloader / CLI installer / version repository subcommand.
     // Compatible with the legacy Go `component-tool` CLI contract.
@@ -135,14 +147,48 @@ async fn main() -> Result<(), Box<dyn Error>> {
         std::process::exit(code);
     }
 
+    if args.first().map(String::as_str) == Some("bootstrap-backup") {
+        if let Err(error) = services::project_backup::run_bootstrap(&args[1..]) {
+            eprintln!("Termux environment backup failed: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
+    if matches!(args.first().map(String::as_str), Some("chat-backup" | "chat-restore")) {
+        if let Err(error) = services::project_backup::run_chats(&args[1..], args[0] == "chat-restore") {
+            eprintln!("AGY archive operation failed: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
+    if args.first().map(String::as_str) == Some("project-restore") {
+        if let Err(error) = services::project_backup::run_restore(&args[1..]) {
+            eprintln!("Project restore failed: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
+    if args.first().map(String::as_str) == Some("project-backup") {
+        if let Err(error) = services::project_backup::run(&args[1..]) {
+            eprintln!("Project backup failed: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
+    let mut server_managed = false;
     let mut port_arg: Option<String> = None;
     let mut token_file: Option<PathBuf> = None;
-    let mut legacy_go_port: Option<u16> = None;
-    let mut legacy_go_token: Option<PathBuf> = None;
     let mut opencode_endpoint_file: Option<PathBuf> = None;
     let mut opencode_port: Option<u16> = None;
     let mut opencode_password_file: Option<PathBuf> = None;
+    let mut opencode_stdio_arg: Option<(String,String)> = None;
+    let mut agy_hub_arg: Option<(String,String,u16)> = None;
     let mut codex_stdio_arg: Option<(String, String)> = None;
+    let mut claude_stdio_arg: Option<(String, String)> = None;
     let mut codex_plan_arg: Option<(String, String)> = None;
     let mut components_dir_arg: Option<PathBuf> = None;
     let mut projects_dir_arg: Option<PathBuf> = None;
@@ -152,20 +198,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--server-managed" => {
+                server_managed = true;
+                i += 1;
+            }
             "--port" if i + 1 < args.len() => {
                 port_arg = Some(args[i + 1].clone());
                 i += 2;
             }
             "--token-file" if i + 1 < args.len() => {
                 token_file = Some(PathBuf::from(&args[i + 1]));
-                i += 2;
-            }
-            "--legacy-go-port" if i + 1 < args.len() => {
-                legacy_go_port = Some(args[i + 1].parse()?);
-                i += 2;
-            }
-            "--legacy-go-token-file" if i + 1 < args.len() => {
-                legacy_go_token = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             "--opencode-endpoint-file" if i + 1 < args.len() => {
@@ -179,6 +221,18 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "--opencode-password-file" if i + 1 < args.len() => {
                 opencode_password_file = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
+            }
+            "--agy-hub" if i + 3 < args.len() => {
+                agy_hub_arg=Some((args[i+1].clone(),args[i+2].clone(),args[i+3].parse()?));
+                i+=4;
+            }
+            "--opencode-stdio" if i + 2 < args.len() => {
+                opencode_stdio_arg = Some((args[i+1].clone(),args[i+2].clone()));
+                i += 3;
+            }
+            "--claude-stdio" if i + 2 < args.len() => {
+                claude_stdio_arg = Some((args[i + 1].clone(), args[i + 2].clone()));
+                i += 3;
             }
             "--codex-stdio" if i + 2 < args.len() => {
                 codex_stdio_arg = Some((args[i + 1].clone(), args[i + 2].clone()));
@@ -206,7 +260,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             }
             _ => {
                 return Err(format!(
-                    "usage: agclio-local-bridge (component-tool <store> <tool> [...] | --port PORT [--token-file PATH] [--home-dir PATH] [--workspace-dir PATH] [--projects-dir PATH] [--components-dir PATH] [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH] [--legacy-go-port PORT --legacy-go-token-file PATH] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE]) (unexpected arg: {})",
+                    "usage: agclio-local-bridge (component-tool <store> <tool> [...] | --port PORT [--server-managed] [--token-file PATH] [--home-dir PATH] [--workspace-dir PATH] [--projects-dir PATH] [--components-dir PATH] [--opencode-endpoint-file PATH | --opencode-port PORT --opencode-password-file PATH | --opencode-stdio RUNTIME_CORE OPENCODE] [--codex-stdio RUNTIME_CORE CODEX | --codex-launch-plan RUNTIME_CORE FILE] [--claude-stdio RUNTIME_CORE CLAUDE] [--agy-hub RUNTIME_CORE AGY PORT]) (unexpected arg: {})",
                     args[i]
                 )
                 .into());
@@ -217,14 +271,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let Some(port) = port_arg else {
         return Err("missing required --port argument".into());
     };
+    // An externally supervised server must never expose unauthenticated business routes.
+    if server_managed && token_file.is_none() {
+        return Err("--server-managed requires --token-file".into());
+    }
     let auth = match token_file {
         Some(path) => Some(auth::Auth::from_file(&path)?),
         None => None,
-    };
-    let mut legacy_go = match (legacy_go_port, legacy_go_token) {
-        (Some(p), Some(t)) => Some(legacy_go::LegacyGo::new(p, &t)?),
-        (None, None) => None,
-        _ => return Err("--legacy-go-port and --legacy-go-token-file must be paired".into()),
     };
     let mut opencode = match (opencode_endpoint_file, opencode_port, opencode_password_file) {
         (Some(file), None, None) => Some(opencode_proxy::OpenCodeProxy::published(file)?),
@@ -232,6 +285,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         (None, None, None) => None,
         _ => return Err("invalid OpenCode upstream arguments".into()),
     };
+    // Only the explicitly configured server binary may run Cloud commands.
+    let cloud_direct = if server_managed { codex_stdio_arg.clone() } else { None };
     let direct_codex = match (codex_stdio_arg, codex_plan_arg) {
         (Some((core, exe)), None) => Some((core, codex_stdio::LaunchPlan::direct(&exe))),
         (None, Some((core, plan))) => Some((core, codex_stdio::LaunchPlan::read(&plan))),
@@ -240,21 +295,32 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let host_core = env::var_os("AGCLIO_RUNTIME_CORE");
-    let claude_preview = env::var_os("AGCLIO_CLAUDE_PREVIEW").as_deref() == Some(std::ffi::OsStr::new("1"));
-    if claude_preview && host_core.is_none() {
+    if opencode_stdio_arg.is_some() && (!server_managed || auth.is_none() || host_core.is_some() || opencode.is_some()) {
+        return Err("owned OpenCode requires exclusive authenticated server-managed mode".into());
+    }
+    if agy_hub_arg.is_some() && (!server_managed || auth.is_none() || host_core.is_some()) {
+        return Err("fixed AGY Hub requires authenticated server-managed mode".into());
+    }
+    if claude_stdio_arg.is_some() && (!server_managed || auth.is_none() || host_core.is_some()) {
+        return Err("fixed Claude requires authenticated server-managed mode, not Android host mode".into());
+    }
+    let claude_preview_flag = env::var_os("AGCLIO_CLAUDE_PREVIEW");
+    if claude_preview_flag.as_deref() == Some(std::ffi::OsStr::new("1")) && host_core.is_none() {
         return Err("Claude preview requires the authenticated Rust host".into());
     }
+    let claude_enabled = host_core.is_some()
+        && claude_preview_flag.as_deref() != Some(std::ffi::OsStr::new("0"));
     // Explicit staging opt-in. The production Android host does not set this yet.
     let agy_hub_preview = env::var_os("AGCLIO_AGY_HUB_PREVIEW_DIR").map(PathBuf::from);
     if agy_hub_preview.is_some() && host_core.is_none() {
         return Err("AGY Hub preview requires the authenticated Rust host".into());
     }
-    if host_core.is_some() && (auth.is_none() || legacy_go.is_some() || direct_codex.is_some()) {
-        return Err("host mode requires authentication and cannot share legacy or sidecar routes".into());
+    if host_core.is_some() && (auth.is_none() || direct_codex.is_some()) {
+        return Err("host mode requires authentication and cannot share direct sidecar routes".into());
     }
-    if direct_codex.is_some() && (auth.is_none() || legacy_go.is_some()) {
+    if direct_codex.is_some() && auth.is_none() {
         return Err(
-            "direct Codex requires bridge authentication and cannot share its routes with Go"
+            "direct Codex requires bridge authentication"
                 .into(),
         );
     }
@@ -264,31 +330,23 @@ async fn main() -> Result<(), Box<dyn Error>> {
     if let Some(upstream) = &mut opencode {
         upstream.bind_listener(address.port())?;
     }
-    if legacy_go
-        .as_ref()
-        .is_some_and(|go| go.port() == address.port())
-    {
-        return Err("Go upstream cannot be the Rust bridge itself".into());
-    }
-    let upstream_pid = if let Some(go) = &mut legacy_go {
-        Some(go.bind_owner().await?)
-    } else {
-        None
-    };
-
     let nonce = env::var("AGCLIO_BRIDGE_READY_NONCE")
         .ok()
         .filter(|value| value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit()));
     let (shutdown_requested, shutdown) = watch::channel(false);
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
-    let parent_closed = shutdown_requested.clone();
-    std::thread::Builder::new()
-        .name("parent-pipe".to_owned())
-        .spawn(move || {
-            let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
-            parent_closed.send_replace(true);
-        })?;
+    // Android owns the stdin pipe. A Linux service manager instead owns the
+    // foreground process and may provide /dev/null as stdin.
+    if !server_managed {
+        let parent_closed = shutdown_requested.clone();
+        std::thread::Builder::new()
+            .name("parent-pipe".to_owned())
+            .spawn(move || {
+                let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+                parent_closed.send_replace(true);
+            })?;
+    }
     let signals = shutdown_requested.clone();
     tokio::spawn(async move {
         tokio::select! {
@@ -308,11 +366,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let projects_dir = projects_dir_arg
         .or_else(|| env::var("AGCLIO_PROJECTS_DIR").ok().filter(|v| !v.is_empty()).map(PathBuf::from))
         .unwrap_or_else(|| home_dir.join("projects"));
+    if server_managed { std::fs::create_dir_all(&projects_dir)?; }
     let components_dir = components_dir_arg
         .or_else(|| env::var("AGCLIO_COMPONENTS_DIR").ok().filter(|v| !v.is_empty()).map(PathBuf::from))
         .unwrap_or_else(|| home_dir.join("components"));
 
-    let standalone = legacy_go.is_none();
+    let mut remote_opencode_cleanup = None;
+    let mut remote_opencode_config=None;
+    let owns_opencode = opencode_stdio_arg.is_some();
+    if let Some((core,binary)) = opencode_stdio_arg {
+        let config=opencode_config::RemoteConfig::prepare(&home_dir)?;
+        let (mut proxy,cleanup) = opencode_proxy::start_owned(PathBuf::from(core).as_path(),PathBuf::from(binary).as_path(),&home_dir,config.clone(),shutdown.clone()).await?;
+        remote_opencode_config=Some(config);
+        proxy.bind_listener(address.port())?;
+        opencode = Some(proxy);
+        remote_opencode_cleanup = Some(cleanup);
+    }
     let mut capabilities = vec![
         "health",
         "status",
@@ -322,57 +391,80 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "component-tool",
         "version-repo",
     ];
-    if standalone {
-        capabilities.extend([
-            "projects",
-            "files",
-            "fs-explorer",
-            "git",
-            "mcp-config",
-            "memory-list",
-            "checkpoint-settings-read",
-            "agent-skills",
-            "ws-hub",
-        ]);
+    if server_managed {
+        capabilities.push("server-managed-v1");
     }
+    capabilities.extend([
+        "projects",
+        "files",
+        "fs-explorer",
+        "git",
+        "mcp-config",
+        "memory-list",
+        "checkpoint-settings-read",
+        "agent-skills",
+        "ws-hub",
+        "auth-summary-v1",
+    ]);
     if host_core.is_some() {
-        if env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some() { capabilities.push("memory-runtime-scope-v1"); }
-        capabilities.extend(["codex-stdio", "codex-dynamic-binding", "git-runtime-binding", "opencode-config-v1"]);
+        if env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some() { capabilities.extend(["memory-runtime-scope-v1","checkpoint-runtime-scope-v1","checkpoint-restore-idle-v1","termux-persistence-scope-v1","archive-restore-idle-v1"]); }
+        capabilities.extend(["codex-stdio", "codex-dynamic-binding", "codex-instances-v1", "git-runtime-binding", "opencode-config-v1", "opencode-termux-config-v1", "opencode-termux-owner-v2"]);
         if env::var_os("AGCLIO_SHARED_MCP_CATALOG").is_some() {
-            capabilities.extend(["shared-mcp-catalog-v1", "guest-skills-catalog-v1"]);
+            capabilities.extend(["shared-mcp-catalog-v1", "shared-mcp-credentials-v1", "guest-skills-catalog-v1", "guest-skills-scope-v1"]);
         }
         if agy_hub_preview.is_some() { capabilities.push("agy-hub-preview"); }
-        if claude_preview { capabilities.push("claude-stream-preview"); }
+        if claude_enabled { capabilities.push("claude-stream-preview"); }
     }
     if opencode.is_some() {
         capabilities.push("opencode-proxy");
+        if opencode.as_ref().is_some_and(opencode_proxy::OpenCodeProxy::manages_instances) {
+            capabilities.push("opencode-instances-v1");
+        }
+        if owns_opencode {capabilities.extend(["opencode-owned-v1","opencode-remote-config-v1"]);}
     }
     if auth.is_none() {
         capabilities.retain(|cap| *cap == "health");
     }
 
     let mut codex_error = None;
+    let mut direct_codex_cleanup = None;
+    let mut remote_claude_cleanup = None;
+    let mut cloud_cleanup = None;
     let mut agy_hub_cleanup = None;
     let mut app = Router::new().route("/api/health", any(health));
     if let Some(auth) = auth {
         let mut protected = Router::new()
             .route("/api/shutdown", any(request_shutdown))
-            .merge(components::ComponentsState::new(components_dir).routes());
+            .merge(components::ComponentsState::new(components_dir, server_managed).routes());
         if let Some(upstream) = opencode {
             protected = protected.merge(opencode_proxy::routes(upstream));
         }
         if host_core.is_some() {
             protected = protected.merge(opencode_config::routes(home_dir.clone()));
         }
-        if let Some(go) = legacy_go {
-            protected = protected.merge(go.routes());
-        } else {
-            protected = protected
-                .route("/api/server/info", any(server_info::info))
-                .route("/api/status", any(status))
-                .merge(
-                    services::PublicServices::new(home_dir, workspace_dir, projects_dir).routes(),
-                );
+        if let Some(config)=remote_opencode_config {protected=protected.merge(config.routes());}
+        protected = protected
+            .route("/api/server/info", any(server_info::info))
+            .route("/api/status", any(status))
+            .merge(auth_summary::routes(if host_core.is_some() { home_dir.join("home") } else { home_dir.clone() }))
+            .merge(
+                services::PublicServices::new(home_dir.clone(), workspace_dir, projects_dir.clone()).routes(),
+            );
+        if let Some((core,binary,hub_port))=agy_hub_arg {
+            if hub_port==address.port() {return Err("Hub port cannot be bridge port".into());}
+            let (routes,cleanup)=agy_hub_host::remote_routes(PathBuf::from(core),PathBuf::from(binary),
+                home_dir.clone(),projects_dir.clone(),hub_port,auth.hub_token().to_owned(),shutdown.clone()).await?;
+            protected=protected.merge(routes);
+            agy_hub_cleanup=Some(cleanup);
+            capabilities.push("agy-hub-remote-v1");
+        }
+        if let Some((core, binary)) = claude_stdio_arg {
+            let (routes, cleanup) = claude_stdio::remote_routes(
+                PathBuf::from(core), PathBuf::from(binary), home_dir, projects_dir.clone(), shutdown.clone(),
+            )?;
+            protected = protected.merge(routes);
+            remote_claude_cleanup = Some(cleanup);
+            capabilities.push("claude-remote-v1");
         }
         if let Some((core, plan)) = direct_codex {
             let (stop_codex, codex_exited) = watch::channel(false);
@@ -383,7 +475,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
             match started {
                 Ok(codex) => {
                     capabilities.push("codex-stdio");
+                    direct_codex_cleanup = Some(codex.clone());
                     protected = protected.merge(codex.routes());
+                    if let Some((core, binary)) = cloud_direct {
+                        let cloud = codex_cloud::Cloud::new(core, binary, shutdown.clone())?;
+                        protected = protected.merge(cloud.clone().routes());
+                        cloud_cleanup = Some(cloud);
+                        capabilities.push("codex-cloud-cli-v1");
+                    }
                     let stop_bridge = shutdown_requested.clone();
                     let bridge_exited = shutdown.clone();
                     tokio::spawn(async move {
@@ -403,7 +502,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         } else if let Some(core) = host_core {
             let core = PathBuf::from(core);
             protected = protected.merge(codex_host::routes(core.clone(), shutdown_requested.subscribe())?);
-            if claude_preview {
+            if claude_enabled {
                 protected = protected.merge(claude_stdio::routes(core.clone(), shutdown_requested.subscribe())?);
             }
             if let Some(directory) = agy_hub_preview {
@@ -425,11 +524,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let ready = Ready {
         protocol: "agclio-bridge-v1",
         backend: "rust",
-        mode: if standalone { "standalone" } else { "relay" },
+        mode: "standalone",
         port: address.port(),
         pid: std::process::id(),
         nonce,
-        upstream_pid,
         capabilities,
         codex_error,
     };
@@ -455,6 +553,26 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // HTTP stream teardown is independent of an owned Hub tree's cleanup.
     // A fast server exit must not abort the supervisor's stop task.
     shutdown_requested.send_replace(true);
+    if let Some(cloud) = cloud_cleanup {
+        cloud.wait_idle().await;
+    }
+    if let Some(codex) = direct_codex_cleanup {
+        // The fixed-plan Linux service must wait for the Runtime supervisor,
+        // not just the HTTP listener, before reporting process exit.
+        codex.stop().await?;
+    }
+    if let Some(cleanup) = remote_opencode_cleanup {
+        match tokio::time::timeout(Duration::from_secs(12),cleanup).await {
+            Ok(Ok(Ok(()))) => {},
+            _ => return Err("Remote OpenCode cleanup not confirmed".into()),
+        }
+    }
+    if let Some(cleanup) = remote_claude_cleanup {
+        match tokio::time::timeout(Duration::from_secs(12), cleanup).await {
+            Ok(Ok(Ok(()))) => {},
+            _ => return Err("Remote Claude cleanup not confirmed".into()),
+        }
+    }
     if let Some(cleanup) = agy_hub_cleanup {
         match tokio::time::timeout(Duration::from_secs(6), cleanup).await {
             Ok(Ok(Ok(()))) => {},

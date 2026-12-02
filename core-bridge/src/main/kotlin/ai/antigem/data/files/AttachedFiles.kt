@@ -16,6 +16,10 @@ import ai.antigem.domain.model.ChatAttachment
 object AttachedFiles {
     /** Where files from Android's picker are copied on the bridge machine, one folder per file: `<id>/<name>`. */
     const val UPLOADS_DIR = "~/.antigem/uploads"
+
+    /** Legacy servers retain their HOME path; Rust uses the shared mount. */
+    fun newUploadFolder(id: String): String =
+        ai.antigem.data.local.RustPublicServices.chatUploadFolder(id) ?: "$UPLOADS_DIR/$id"
     private const val UPLOADS_MARK = "/.antigem/uploads/"
     private const val OCTET = "application/octet-stream"
     private const val ORIGINAL_NOTE = "full-size original of an image attached above"

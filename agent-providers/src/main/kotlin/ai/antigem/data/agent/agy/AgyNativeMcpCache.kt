@@ -17,7 +17,7 @@ class AgyNativeMcpCache(context: Context) {
     private val app = context.applicationContext
     suspend fun read(expected: AgyNativeConfigSnapshot, server: String): AgyCachedMcpDefinitions = withContext(Dispatchers.IO) {
         require(expected.kind == AgyNativeConfigKind.MCP && AgyNativeConfigTarget.validName(server))
-        val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app))
+        val runtime = RuntimeEnvironments.current(app)
         fun verify() {
             check(!AuthPreferences.currentRemoteMode && RuntimeEnvironments.current(app).id == expected.runtimeId &&
                 runtime.id == expected.runtimeId && runtime.supportsStdio)

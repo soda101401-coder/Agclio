@@ -46,7 +46,7 @@ fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit,
                         choose { backend.selectModel(model.id) }
                     }, leading = {
                         ModelBrandLogo(modelId = model.id, displayName = model.displayName,
-                            size = 24.dp, tone = BrandLogoTone.BrandColor)
+                            size = ai.antigem.ui.components.BrandLogoSizes.Menu, tone = BrandLogoTone.BrandColor)
                     })
                 }
             }

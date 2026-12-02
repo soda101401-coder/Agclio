@@ -49,9 +49,14 @@ class AcpPreferences private constructor(context: Context) {
         mutableProviders.value = providers
     }
 
+    private val mutableAgyFullAccess = MutableStateFlow(prefs.getBoolean("agy_full_access", false))
+    val agyFullAccessState = mutableAgyFullAccess.asStateFlow()
     var agyFullAccess: Boolean
-        get() = prefs.getBoolean("agy_full_access", false)
-        set(value) { prefs.edit().putBoolean("agy_full_access", value).apply() }
+        get() = mutableAgyFullAccess.value
+        set(value) {
+            prefs.edit().putBoolean("agy_full_access", value).apply()
+            mutableAgyFullAccess.value = value
+        }
 
     fun agyDisabledTools(runtimeId: String): Set<String> =
         prefs.getStringSet("agy_disabled_tools:" + runtimeId, emptySet()).orEmpty().toSet()

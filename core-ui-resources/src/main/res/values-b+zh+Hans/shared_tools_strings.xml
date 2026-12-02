@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="shared_tools_title">工具管理</string>
+    <string name="shared_tools_title">组件与工具</string>
     <string name="shared_tools_description">独立安装和更新开发工具；兼容 Linux 会话启动时挂载已安装版本。</string>
     <string name="shared_tools_install">安装</string>
     <string name="shared_tools_update">%1$s · 检查更新</string>
@@ -40,5 +40,4 @@
     <string name="shared_tools_online_note">近期兼容的官方发行版本。旧版本可能已停止安全更新。</string>
     <string name="shared_tools_online_installed">已安装</string>
     <string name="shared_tools_no_online_versions">未返回兼容版本</string>
-    <string name="shared_tools_retry">重新读取</string>
 </resources>

@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.ComponentTasks
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
@@ -51,36 +52,53 @@ class PaseoChatBackend(
 ) {
     private val client = PaseoDaemonClient(app)
     private val localDaemon = PaseoLocalDaemonAccess(app)
-    private val _localService = MutableStateFlow(PaseoLocalServiceStatus())
+    private val _localService = PaseoManagedInstallation.status
     val localService = _localService.asStateFlow()
 
     fun refreshLocalService() {
         scope.launch(Dispatchers.IO) {
-            if (_localService.value.installing) return@launch
-            val status = localDaemon.installationStatus()
-            _localService.update { if (it.installing) it else status.copy(error = it.error) }
+            val before = _localService.value
+            if (before.installing) return@launch
+            try {
+                val status = localDaemon.installationStatus()
+                _localService.compareAndSet(before, status.copy(error = before.error))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _localService.compareAndSet(before, before.copy(prerequisitesReady = false,
+                    error = failure.message ?: "Paseo installation status unavailable."))
+            }
         }
     }
 
-    fun installLocalService() {
+    suspend fun localServiceVersions(): List<String> = PaseoManagedInstallation.onlineVersions()
+    suspend fun installedLocalServiceVersions(): List<String> = withContext(Dispatchers.IO) {
+        localDaemon.installedVersions()
+    }
+
+    fun installLocalService(requestedVersion: String = PaseoManagedInstallation.COMPATIBLE_VERSION) {
         val before = _localService.value
-        if (before.installing || !before.prerequisitesReady ||
-            !_localService.compareAndSet(before, before.copy(installing = true, error = null, progress = ""))) return
-        scope.launch(Dispatchers.IO) {
-            var failure: String? = null
-            try {
-                localDaemon.installManaged { line ->
-                    _localService.update { it.copy(progress = line.takeLast(240)) }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                failure = error.message ?: "Paseo installation failed."
-            } finally {
-                _localService.update { it.copy(installing = false, progress = "", error = failure) }
+        if (before.installing || !before.prerequisitesReady) return
+        val origin = RuntimeEnvironments.current(app).identity
+        val started = ComponentTasks.start(
+            id = "paseo", exclusiveGroup = "agent-cli",
+            onStart = { _localService.update { it.copy(installing = true, error = null, progress = "") } },
+            onComplete = { failure ->
+                _localService.update { it.copy(installing = false, progress = "", error = when (failure) {
+                    null -> null
+                    is CancellationException -> "Paseo installation cancelled."
+                    else -> failure.message ?: "Paseo installation failed."
+                }) }
             }
-            refreshLocalService()
+        ) {
+            localDaemon.installManaged(origin, requestedVersion) { line ->
+                _localService.update { it.copy(progress = line.takeLast(240)) }
+            }
+            val status = localDaemon.installationStatus()
+            _localService.update { status.copy(installing = true, progress = it.progress) }
         }
+        if (!started) _localService.update { if (it.installing) it else
+            it.copy(error = "Another CLI component operation is in progress.") }
     }
     private val connectionPreferences = PaseoConnectionPreferences(app)
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
@@ -91,9 +109,6 @@ class PaseoChatBackend(
     val workspaces = _workspaces.asStateFlow()
     private val _hosts = MutableStateFlow<List<PaseoHost>>(emptyList())
     val hosts = _hosts.asStateFlow()
-    private val _runningAgentIds = MutableStateFlow<Set<String>>(emptySet())
-    val isStreaming = combine(store.currentConversation, _runningAgentIds) { conv, running -> conv?.id in running }
-        .stateIn(scope, SharingStarted.Eagerly, false)
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
     private val _submissions = MutableStateFlow<Map<String, PaseoSubmission>>(emptyMap())
@@ -131,6 +146,11 @@ class PaseoChatBackend(
     val permissions = _permissions.asStateFlow()
     private val submittedPermissions = java.util.concurrent.ConcurrentHashMap<String, Any>()
     private val turnPhases = MutableStateFlow<Map<String, AgentRunPhase>>(emptyMap())
+    val isStreaming = combine(store.currentConversation, conversations, turnPhases) { conv, listed, phases ->
+        conv?.takeIf { it.paseo }?.id?.let { id ->
+            listed.firstOrNull { it.id == id }?.isRunning ?: (phases[id]?.isActive == true)
+        } ?: false
+    }.stateIn(scope, SharingStarted.Eagerly, false)
     val runStates = combine(conversations, permissions, turnPhases, connected) { conversations, permissions, phases, connected ->
         val awaitingPermission = permissions.values.mapTo(HashSet()) { it.agentId }
         conversations.associate { conversation ->
@@ -176,13 +196,13 @@ class PaseoChatBackend(
     private var slashCommandsJob: Job? = null
     private val selection get() = _connectionConfig.value.selection
     private var currentId: String? = null
-    private val timelineById = ConcurrentHashMap<String, List<ChatMessage>>()
     private class TimelineReplica {
         var position: PaseoTimelinePosition? = null
         var generation = 0L
         var recovering = false
         var revision = 0L
         var publishedRevision = -1L
+        @Volatile var publishedMessages: List<ChatMessage> = emptyList()
         val messages = mutableListOf<ChatMessage>()
         val pending = ArrayDeque<PaseoTimelineRow>()
     }
@@ -371,8 +391,6 @@ class PaseoChatBackend(
             submittedPermissions.clear()
             turnPhases.value = emptyMap()
             _activities.value = emptyMap()
-            _runningAgentIds.value = emptySet()
-            timelineById.clear()
             timelineReplicas.clear()
             currentId = null
             if (store.currentConversation.value?.paseo == true) {
@@ -602,6 +620,22 @@ class PaseoChatBackend(
             .also { _toolsInjected.value = it }
     }
 
+    /** New root agents use the selected local execution environment. Child agents
+     * continue to use the parent daemon, and manual connections are explicit. */
+    private fun requireNewAgentRuntime(connection: PaseoLocalDaemonAccess.Connection) {
+        if (_connectionConfig.value.mode != PaseoConnectionMode.AUTO) return
+        check(connection.discoveredLocally) { "Paseo 本机 Daemon 归属未确认。" }
+        val owner = connection.linuxRuntime?.let { selection ->
+            val distro = checkNotNull(RuntimeEnvironments.independentDistro(selection)) {
+                "Paseo 原有 Linux 环境不可识别。"
+            }
+            RuntimeEnvironments.independentLinux(app, distro)
+        } ?: RuntimeEnvironments.appRuntime(app)
+        check(owner.identity == RuntimeEnvironments.current(app).identity) {
+            "Paseo Daemon 尚未连接所选运行环境；不会在其他环境创建新任务。"
+        }
+    }
+
     suspend fun createAgent(
         title: String,
         cwd: String,
@@ -622,8 +656,13 @@ class PaseoChatBackend(
             require(!requestedWorkspaceId.isNullOrBlank()) { "请为 Paseo 子 Agent 选择工作区。" }
         }
         val serverId = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
+        val connection = checkNotNull(client.activeConnection) { "Paseo 连接未确认。" }
+        if (parentId == null) requireNewAgentRuntime(connection)
         val resolvedWorkspace = resolveWorkspace(cwd, requestedWorkspaceId)
-        check(client.connected && client.serverId == serverId) { "Paseo 连接已变化，请重新选择工作区。" }
+        check(client.connected && client.serverId == serverId && client.activeConnection == connection) {
+            "Paseo 连接已变化，请重新选择工作区。"
+        }
+        if (parentId == null) requireNewAgentRuntime(connection)
         val actualCwd = resolvedWorkspace.workspaceDirectory.takeIf(String::isNotBlank)
             ?: resolvedWorkspace.projectRootPath.takeIf(String::isNotBlank)
             ?: throw IllegalStateException("Paseo Daemon 没有可用工作区，请先在 Paseo 中添加工作区。")
@@ -745,7 +784,7 @@ class PaseoChatBackend(
         val conv = _conversations.value.firstOrNull { it.id == id } ?: return
         currentId = id
         store.currentConversation.value = conv
-        store.messages.value = timelineById[id].orEmpty()
+        store.messages.value = timelineReplicas[id]?.publishedMessages.orEmpty()
         scope.launch {
             try {
                 client.request("agent.timeline.set_subscription.request", JSONObject().put("agentIds", JSONArray(listOf(id))))
@@ -754,9 +793,17 @@ class PaseoChatBackend(
         }
     }
 
-    fun sendMessage(text: String, activeTurnBehavior: String? = null, attachments: List<ChatAttachment> = emptyList()) {
+    fun sendMessage(
+        text: String,
+        activeTurnBehavior: String? = null,
+        attachments: List<ChatAttachment> = emptyList(),
+        prepareContext: ((serverId: String, conversationId: String) -> Pair<String, (String) -> Unit>)? = null
+    ) {
         val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
         if (text.isBlank() && attachments.isEmpty()) return
+        val originServer = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
+        val originConnection = checkNotNull(client.activeConnection) { "Paseo 连接未确认。" }
+        if (conv.id.startsWith("paseo-draft:")) requireNewAgentRuntime(originConnection)
         if (conv.id.startsWith("paseo-draft:") && paseoAgentKind(conv.paseoProvider)?.let(::teamProviderId) != null) {
             require(conv.modelId.isNotBlank()) { "请先选择 Paseo 服务支持的模型。" }
         }
@@ -769,7 +816,7 @@ class PaseoChatBackend(
             id = UUID.randomUUID().toString(),
             conversationId = conv.id,
             text = text,
-            serverId = client.serverId,
+            serverId = originServer,
             attachments = attachments
         )
         _submissions.update { it + (submission.id to submission) }
@@ -777,9 +824,20 @@ class PaseoChatBackend(
             var agentId = conv.id
             try {
                 _error.value = null
-                val server = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
+                val server = originServer
+                fun requireOrigin() {
+                    check(client.connected && client.serverId == server && client.activeConnection == originConnection) {
+                        "Paseo 连接已切换，请重新发送。"
+                    }
+                    if (conv.id.startsWith("paseo-draft:")) requireNewAgentRuntime(originConnection)
+                }
+                requireOrigin()
                 val uploaded = files.map { uploadAttachment(it, server) }
-                check(client.connected && client.serverId == server) { "Paseo 连接已切换，请重新发送。" }
+                requireOrigin()
+                // Do not change native slash commands or active-turn steering.
+                val context = if (activeTurnBehavior == null && text.isNotBlank() && !text.trimStart().startsWith("/"))
+                    prepareContext?.invoke(server, conv.id) else null
+                val wireText = context?.first ?: text
                 if (conv.id.startsWith("paseo-draft:")) {
                     if (paseoAgentKind(conv.paseoProvider)?.let(::teamProviderId) != null) {
                         check(orchestrationEnabled()) { "Paseo 协作工具未启用，请在设置中开启后重试。" }
@@ -792,10 +850,11 @@ class PaseoChatBackend(
                     val profile = selection.profileId?.let { id -> _profiles.value.firstOrNull {
                         it.id == id && it.provider == conv.paseoProvider && it.model.orEmpty() == conv.modelId
                     } }
+                    requireOrigin()
                     createAgent(
                         title = "Paseo Agent",
                         cwd = conv.workspaceUri.removePrefix("file://"),
-                        prompt = text,
+                        prompt = wireText,
                         settings = profile?.toAgentSettings() ?: selectedSettings(conv.paseoProvider, conv.modelId),
                         requestedWorkspaceId = conv.paseoWorkspaceId,
                         idempotencyKey = conv.id,
@@ -804,6 +863,8 @@ class PaseoChatBackend(
                         attachments = uploaded,
                         onCreated = { created ->
                             agentId = created.id
+                            // Agent creation alone does not prove the initial prompt was delivered.
+                            // Keep first-context delivery unconfirmed until a native prompt receipt exists.
                             onDraftPromoted?.invoke(conv.id, agentId)
                             _submissions.update { current ->
                                 if (submission.id in current) {
@@ -813,12 +874,14 @@ class PaseoChatBackend(
                         }
                     )
                 } else {
-                    val response = client.sendPrompt(agentId, text, messageId = submission.id, activeTurnBehavior = activeTurnBehavior, images = images, attachments = uploaded)
+                    requireOrigin()
+                    val response = client.sendPrompt(agentId, wireText, messageId = submission.id, activeTurnBehavior = activeTurnBehavior, images = images, attachments = uploaded)
                     val payload = response.optJSONObject("payload") ?: response
                     check(payload.optBoolean("accepted", false)) {
                         payload.optString("error").ifBlank { "Paseo 未接受消息" }
                     }
                     val isQueued = payload.optString("deliveryStatus") == "queued"
+                    if (!isQueued) context?.second?.invoke(agentId)
                     _submissions.update { current ->
                         val pending = current[submission.id] ?: return@update current
                         current + (submission.id to pending.copy(serverId = server, accepted = true, queued = isQueued))
@@ -1119,7 +1182,7 @@ class PaseoChatBackend(
 
     suspend fun loadMessages(id: String): List<ChatMessage> {
         refreshTimeline(id)
-        return timelineById[id].orEmpty()
+        return timelineReplicas[id]?.publishedMessages.orEmpty()
     }
 
     fun rename(id: String, title: String) {
@@ -1290,7 +1353,11 @@ class PaseoChatBackend(
                 val loaded = if (hasMore) entries.values + _conversations.value.filterNot { it.id in entries }
                     else entries.values
                 _conversations.value = loaded.sortedByDescending { it.updatedAt }
-                _runningAgentIds.value = loaded.filter { it.isRunning }.mapTo(HashSet()) { it.id }
+                turnPhases.update { phases -> phases.filter { (id, phase) ->
+                    val listed = entries[id]
+                    if (listed != null) !listed.isRunning && !phase.isActive && listed.runStatus !in setOf("error", "closed")
+                    else hasMore
+                } }
             }
             _teamDirectoryReady.value = true
             val mapped = _conversations.value
@@ -1540,7 +1607,7 @@ class PaseoChatBackend(
             val text = row.item.optString("text")
             _submissions.value.values.firstOrNull {
                 it.conversationId == id && (it.id == clientId || (clientId.isBlank() && it.initial && it.text == text))
-            }?.attachments ?: timelineById[id]?.firstOrNull { it.id == clientId || it.id == messageId }?.attachments.orEmpty()
+            }?.attachments ?: timelineReplicas[id]?.publishedMessages?.firstOrNull { it.id == clientId || it.id == messageId }?.attachments.orEmpty()
         } else emptyList()
         projectPaseoRow(messages, id, row, live, attachments)
     }
@@ -1552,7 +1619,7 @@ class PaseoChatBackend(
             if (replica.publishedRevision == replica.revision) return
             replica.publishedRevision = replica.revision
             val messages = replica.messages.toList()
-            timelineById[id] = messages
+            replica.publishedMessages = messages
             if (store.currentConversation.value?.id == id) store.messages.value = messages
             if (_submissions.value.values.any { it.conversationId == id }) {
                 val echoed = messages.asSequence().filter { it.role == MessageRole.USER }.map { it.id }.toSet()
@@ -1629,7 +1696,7 @@ class PaseoChatBackend(
                 replica.messages.clear()
                 replica.messages.addAll(messages)
                 replica.revision++
-                if (id in _runningAgentIds.value && replica.messages.lastOrNull()?.role == MessageRole.ASSISTANT) {
+                if (isAgentRunning(id) && replica.messages.lastOrNull()?.role == MessageRole.ASSISTANT) {
                     val last = replica.messages.lastIndex
                     replica.messages[last] = replica.messages[last].copy(isStreaming = true)
                 }
@@ -1639,7 +1706,7 @@ class PaseoChatBackend(
                 for (row in pending) {
                     when (replica.position?.classify(row.position)) {
                         TimelineDelivery.APPLY -> {
-                            applyTimelineRow(id, replica.messages, row, live = id in _runningAgentIds.value)
+                            applyTimelineRow(id, replica.messages, row, live = isAgentRunning(id))
                             replica.position = row.position
                         }
                         TimelineDelivery.RECOVER -> if (row.position.epoch == epoch) {
@@ -1686,7 +1753,6 @@ class PaseoChatBackend(
                 else -> phases
             }
         }
-        setAgentRunning(conv.id, conv.isRunning)
         val pending = agent.optJSONArray("pendingPermissions")
         val server = client.serverId
         if (pending != null && server != null) {
@@ -1732,8 +1798,18 @@ class PaseoChatBackend(
         }
     }
 
+    private fun isAgentRunning(id: String): Boolean =
+        _conversations.value.firstOrNull { it.id == id }?.isRunning ?: (turnPhases.value[id]?.isActive == true)
+
     private fun setAgentRunning(id: String, running: Boolean) {
-        _runningAgentIds.value = if (running) _runningAgentIds.value + id else _runningAgentIds.value - id
+        _conversations.update { list ->
+            if (list.none { it.id == id && it.isRunning != running }) list
+            else list.map { if (it.id == id) it.copy(isRunning = running) else it }
+        }
+        store.currentConversation.update { current ->
+            if (current?.paseo == true && current.id == id && current.isRunning != running)
+                current.copy(isRunning = running) else current
+        }
     }
 
     private fun descendants(root: String): List<String> {

@@ -276,6 +276,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     showRawPayloadDialog: String?,
     onDismissRawPayload: () -> Unit,
     showAttachmentSelector: Boolean,
+    attachmentAnchor: androidx.compose.ui.unit.IntRect?,
     onDismissAttachmentSelector: () -> Unit,
     showAttachFromFiles: Boolean,
     onOpenAttachFromFiles: () -> Unit,
@@ -310,7 +311,9 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onOpenSkills: (() -> Unit)? = null,
     onOpenMcp: (() -> Unit)? = null,
     onOpenNativeCli: (() -> Unit)? = null,
-    onOpenNativeChildren: (() -> Unit)? = null
+    onOpenNativeChildren: (() -> Unit)? = null,
+    onOpenCodexGoal: (() -> Unit)? = null,
+    onOpenCodexBackgroundTerminals: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -438,18 +441,22 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     }
 
     // Attachment Selector Anchored Floating Popover
-    if (showAttachmentSelector) {
+    if (showAttachmentSelector && attachmentAnchor != null) {
         AttachmentSelectorBottomSheet(
             onPickImage = { photoPickerLauncher.launch("image/*") },
             onTakePhoto = onTakePhotoClick,
             onPickFile = { filePickerLauncher.launch("*/*") },
             onPickFromFiles = { onOpenAttachFromFiles() },
+            showWorkspace = currentConv?.siwcAccountId == null,
             onDismiss = { onDismissAttachmentSelector() },
             onOpenWorkspace = { onOpenAttachFromFiles() },
             onOpenSkills = onOpenSkills,
             onOpenMcp = onOpenMcp,
             onOpenNativeCli = onOpenNativeCli,
-            onOpenNativeChildren = onOpenNativeChildren
+            onOpenNativeChildren = onOpenNativeChildren,
+            onOpenCodexGoal = onOpenCodexGoal,
+            onOpenCodexBackgroundTerminals = onOpenCodexBackgroundTerminals,
+            anchor = attachmentAnchor
         )
     }
 
@@ -666,6 +673,12 @@ internal fun ChatWorkspacePicker(
     var showCodexCloud by remember { mutableStateOf(false) }
     val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = if (nativeCodex) {
         {
+            item(key = "cloud_header") {
+                ai.antigem.ui.designsystem.DsSectionHeader(
+                    title = stringResource(R.string.agy_cloud_ui_cloud),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
             item(key = "codex_native_cloud") {
                 ai.antigem.ui.components.WorkspacePickerRow(
                     title = stringResource(R.string.codex_cloud_title),
@@ -728,7 +741,11 @@ internal fun ChatWorkspacePicker(
             onDismiss = onDismissProjectPicker
         )
     }
-    if (showCodexCloud) ai.antigem.ui.codex.CodexCloudWorkspaceDialog(viewModel.codexBackend) { showCodexCloud = false }
+    if (showCodexCloud) ai.antigem.ui.codex.CodexCloudWorkspaceDialog(
+        backend = viewModel.codexBackend,
+        workspacePath = currentConvPath.takeIf { it.isNotBlank() },
+        onDismiss = { showCodexCloud = false }
+    )
 
 }
 

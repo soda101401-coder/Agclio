@@ -7,28 +7,11 @@ import ai.antigem.data.local.LocalEnvironmentManager.getHomeDir
 import ai.antigem.data.local.LocalEnvironmentManager.getPrefixDir
 import ai.antigem.data.local.LocalEnvironmentManager.getTmpDir
 import android.content.Context
-import android.system.Os
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-
-private class TermuxStdioProcess(override val process: Process, private val groupFile: File) : RuntimeStdioProcess {
-    private val terminated = java.util.concurrent.atomic.AtomicBoolean()
-    override fun terminateTree() {
-        if (!terminated.compareAndSet(false, true)) return
-        val group = runCatching { groupFile.readText().trim().toIntOrNull() }.getOrNull()
-        try {
-            if (group != null && group > 1) Os.kill(-group, android.system.OsConstants.SIGKILL)
-        } catch (failure: android.system.ErrnoException) {
-            if (failure.errno != android.system.OsConstants.ESRCH) Log.w("StdioProcess", "Could not stop process group", failure)
-        } finally {
-            if (process.isAlive) process.destroyForcibly()
-            groupFile.delete()
-        }
-    }
-}
 
 internal object TermuxProcessEnvironment {
     private const val TAG = "TermuxProcessEnvironment"
@@ -50,10 +33,45 @@ internal object TermuxProcessEnvironment {
         put("LC_ALL", "en_US.UTF-8")
     }
 
+    /** Runtime-only networking: never persist a proxy port or its credentials in profiles. */
+    internal fun needsLinuxResolver(elf: RuntimeElf?): Boolean = elf != null && elf.libc != RuntimeLibc.BIONIC
+
+    internal fun networkEnvironment(context: Context, explicit: Map<String, String>,
+        needsLinuxResolver: Boolean = false): Map<String, String> {
+        if (!LocalEnvironmentManager.isTermuxInstalled(context)) return emptyMap()
+        return buildMap {
+            // Native Bionic programs use Android DNS. Static Linux/Go and glibc
+            // binaries can instead look for /etc/resolv.conf and fall back to ::1:53.
+            // Scope the existing Android DNS-backed tunnel to those launches.
+            if (needsLinuxResolver && !LinuxHttpsProxy.hasExplicitProxy(explicit)) {
+                try {
+                    val endpoint = if (RuntimeHostService.isRuntimeProcess(context))
+                        LinuxGuestDns.prepareTermuxLaunchProxy(context)
+                    else RuntimeHostClient.termuxHttpsProxy(context)
+                    putAll(LinuxHttpsProxy.environment(endpoint, explicit))
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Android HTTPS transport unavailable: " + failure.javaClass.simpleName)
+                }
+            }
+            try {
+                putAll(LinuxGuestCertificates.termuxEnvironment(getPrefixDir(context), explicit))
+            } catch (failure: Exception) {
+                Log.w(TAG, "Termux CA bundle unavailable: " + failure.javaClass.simpleName)
+            }
+        }
+    }
+
+    // A persisted login profile must not contain the PID of the installer.
+    fun profileExports(context: Context): String = variables(context)
+        .filterKeys { it != "TERMUX_APP_PID" }
+        .entries.joinToString("\n") { (name, value) ->
+            "export $name='" + value.replace("'", "'\"'\"'") + "'"
+        }
+
     private fun stdioPath(context: Context): String {
         val home = getHomeDir(context).absolutePath
         val bin = getBinDir(context).absolutePath
-        return "$home/.local/bin:$bin:$bin/applets:/system/bin:/system/xbin"
+        return "${SharedTools.cliHomePath(home)}:$bin:$bin/applets:/system/bin:/system/xbin"
     }
 
     fun resolveStdioExecutable(context: Context, name: String, workingDir: File, overrides: Map<String, String>): File {
@@ -66,10 +84,91 @@ internal object TermuxProcessEnvironment {
             path.split(':').asSequence()
                 .map { File(if (File(it).isAbsolute) File(it) else File(workingDir, it), name) }
                 .firstOrNull { it.isFile && it.canExecute() }
-                ?: throw java.io.IOException("Executable not found: $name")
+                ?: throw RuntimeExecutableNotFound(name)
         }
         require(executable.isFile && executable.canExecute()) { "Executable not accessible: $executable" }
-        return executable.absoluteFile
+        return SharedTools.termuxManagedPayload(context, executable) ?: executable.absoluteFile
+    }
+
+    /**
+     * The bundled glibc loader is a launch detail, not a separate supervisor.
+     * Use the validated argv and libc-specific environment for execution.
+     */
+    internal data class GlibcStdioPlan(val argv: List<String>, val audit: String?) {
+        fun sanitize(environment: MutableMap<String, String>) {
+            // Apply after caller overrides so Bionic termux-exec cannot leak back in.
+            environment.remove("LD_PRELOAD")
+            environment.remove("LD_AUDIT")
+            audit?.let { environment["LD_AUDIT"] = it }
+        }
+
+        fun shellExec(forwardArguments: Boolean = false): String {
+            fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
+            return buildString {
+                append("unset LD_PRELOAD LD_AUDIT; ")
+                audit?.let { append("export LD_AUDIT=").append(quote(it)).append("; ") }
+                append("exec ").append(argv.joinToString(" ", transform = ::quote))
+                if (forwardArguments) append(" \"${'$'}@\"")
+            }
+        }
+    }
+
+    internal fun glibcStdioPlan(
+        context: Context,
+        executable: File,
+        arguments: List<String>,
+        preReadElf: RuntimeElf? = null,
+    ): GlibcStdioPlan? {
+        val elf = preReadElf ?: runCatching { RuntimeElf.read(executable) }.getOrNull()
+        if (elf?.libc != RuntimeLibc.GLIBC) {
+            // Preserve the previous conservative rejection of ambiguous glibc launchers;
+            // never feed a shell script or malformed ELF directly to ld-linux.
+            if (isGlibcExecutable(executable)) throw java.io.IOException("Cannot validate glibc executable")
+            return null
+        }
+        check(elf.abi in android.os.Build.SUPPORTED_ABIS) { "glibc executable ABI is incompatible" }
+        val lib = File(getPrefixDir(context), "glibc/lib")
+        val loader = File(lib, GLIBC_LOADER)
+        check(loader.isFile && loader.canExecute() && loader.canonicalFile.parentFile == lib.canonicalFile) {
+            "Local glibc loader unavailable or redirected"
+        }
+        val loaderElf = RuntimeElf.read(loader)
+        check(loaderElf != null && loaderElf.abi == elf.abi && loaderElf.interpreter == null) {
+            "Local glibc loader ABI is incompatible"
+        }
+        val audit = GLIBC_SIGSYS_SHIM?.let { name ->
+            val shim = File(lib, name)
+            check(shim.isFile && shim.canonicalFile.parentFile == lib.canonicalFile &&
+                RuntimeElf.read(shim)?.abi == elf.abi) { "Local glibc syscall compatibility shim unavailable" }
+            shim.absolutePath
+        }
+        return GlibcStdioPlan(
+            listOf(loader.absolutePath, "--library-path", lib.absolutePath, executable.absolutePath) + arguments, audit
+        )
+    }
+
+    /** Single unified Termux launch-plan builder for Agents, stdio, and background tasks. */
+    internal fun launchPlan(context: Context, request: RuntimeLaunchRequest): LocalPtyLaunch {
+        val cwd = File(request.workingDirectory ?: getHomeDir(context).absolutePath)
+        val defaults = buildMap {
+            val loader = File(LocalEnvironmentManager.getLibDir(context), "libtermux-exec.so")
+            if (loader.isFile) put("LD_PRELOAD", loader.absolutePath)
+            put("PATH", stdioPath(context))
+        }
+        val mergedOverrides = defaults + request.environment
+        val binary = resolveStdioExecutable(context, request.argv.first(), cwd, mergedOverrides)
+        val binaryElf = runCatching { RuntimeElf.read(binary) }.getOrNull()
+        val glibc = glibcStdioPlan(context, binary, request.argv.drop(1), preReadElf = binaryElf)
+        val args = glibc?.argv ?: (listOf(binary.absolutePath) + request.argv.drop(1))
+        val env = (variables(context) + networkEnvironment(context, mergedOverrides,
+            needsLinuxResolver(binaryElf)) + mergedOverrides).toMutableMap()
+        glibc?.sanitize(env)
+        return LocalPtyLaunch(
+            args.first(),
+            cwd.absolutePath,
+            args.toTypedArray(),
+            env.map { "${it.key}=${it.value}" }.toTypedArray()
+        )
     }
 
     /** Launch a protocol process with the local runtime environment and separate stdio streams. */
@@ -80,60 +179,34 @@ internal object TermuxProcessEnvironment {
         overrides: Map<String, String>,
         redirectErrorStream: Boolean
     ): RuntimeExecutionHandle = RuntimeExecutions.start(runtimeId = "app:termux") {
-        TermuxStdioBackends.selected(context).start(context, argv, workingDir, overrides, redirectErrorStream)
+        startSupervised(context, argv, workingDir, overrides, redirectErrorStream)
     }
 
-    fun startLegacyStdioProcess(
+    internal fun startSupervised(
         context: Context, argv: List<String>, workingDir: File,
         overrides: Map<String, String>, redirectErrorStream: Boolean
     ): RuntimeStdioProcess {
-        val executable = resolveStdioExecutable(context, argv.first(), workingDir, overrides)
-        val prefix = getPrefixDir(context).absolutePath
-        val home = getHomeDir(context).absolutePath
-        val bin = getBinDir(context).absolutePath
-        val resolvedArgs = listOf(executable.absolutePath) + argv.drop(1)
-        val glibc = isGlibcExecutable(executable)
-        val glibcLib = File(prefix, "glibc/lib")
-        val processArgs = if (glibc) {
-            val loader = File(glibcLib, GLIBC_LOADER)
-            check(loader.canExecute()) { "Local glibc loader unavailable: $loader" }
-            listOf(loader.absolutePath, "--library-path", glibcLib.absolutePath) + resolvedArgs
-        } else resolvedArgs
-        val groupFile = File.createTempFile("runtime-group-", null, context.cacheDir)
-        val script = """printf '%s\n' "${'$'}$" > "${'$'}1" || exit 1; shift; exec "${'$'}@" """
-        val builder = ProcessBuilder(listOf("/system/bin/setsid", "$bin/bash", "-c", script, "antigem-stdio", groupFile.absolutePath) + processArgs)
-            .directory(workingDir)
-            .redirectErrorStream(redirectErrorStream)
-        builder.environment().apply {
-            if (glibc) {
-                remove("LD_PRELOAD")
-                GLIBC_SIGSYS_SHIM?.let { put("LD_AUDIT", File(glibcLib, it).absolutePath) }
-            }
-            put("PREFIX", prefix)
-            put("HOME", home)
-            put("PATH", stdioPath(context))
-            put("TMPDIR", getTmpDir(context).absolutePath)
-            putAll(overrides)
-        }
-        return try {
-            TermuxStdioProcess(builder.start(), groupFile)
-        } catch (failure: Exception) {
-            groupFile.delete()
-            throw failure
-        }
+        val plan = launchPlan(context, RuntimeLaunchRequest(
+            argv = argv, workingDirectory = workingDir.absolutePath, environment = overrides))
+        val environment = plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') }
+        return RustProcessRuntime.startTermuxOwned(context, plan.args.toList(), File(plan.cwd), environment,
+            redirectErrorStream, RustTerminalRuntime.newId())
     }
 
     private fun startCommand(
         context: Context?,
         argv: List<String>,
         directory: File?,
-        environment: Map<String, String>,
-        backendOwned: Boolean
+        environment: Map<String, String>
     ): RuntimeExecutionHandle {
-        if (backendOwned && context != null && directory != null &&
-            LocalEnvironmentManager.isTermuxInstalled(context) && TermuxStdioBackends.rustSelected(context)
-        ) {
-            return startStdioProcess(context, argv, directory, environment, redirectErrorStream = true)
+        // Bootstrap commands need process-tree cleanup and the shared Termux
+        // execution lease even before HOME/PREFIX has been fully installed.
+        // Only context-free bootstrap calls use a direct process launcher.
+        if (context != null) {
+            val cwd = directory ?: context.filesDir.takeUnless {
+                LocalEnvironmentManager.isTermuxInstalled(context)
+            } ?: throw java.io.IOException("Termux working directory is unavailable")
+            return startStdioProcess(context, argv, cwd, environment, redirectErrorStream = true)
         }
         return RuntimeExecutions.start {
             val builder = ProcessBuilder(argv).directory(directory).redirectErrorStream(true)
@@ -167,22 +240,7 @@ internal object TermuxProcessEnvironment {
             env.putAll(customEnv)
         }
 
-        val shellBinary = if (context != null) {
-            val localBash = File(getBinDir(context), "bash")
-            val localDash = File(getBinDir(context), "dash")
-            val localSh = File(getBinDir(context), "sh")
-            when {
-                localBash.exists() && localBash.canExecute() -> localBash.absolutePath
-                localDash.exists() && localDash.canExecute() -> localDash.absolutePath
-                localSh.exists() && localSh.canExecute() -> localSh.absolutePath
-                localDash.exists() -> localDash.absolutePath
-                localBash.exists() -> localBash.absolutePath
-                localSh.exists() -> localSh.absolutePath
-                else -> "/system/bin/sh"
-            }
-        } else {
-            "/system/bin/sh"
-        }
+        val shellBinary = commandShell(context)
 
         val directory = resolvedWorkingDir?.let(::File)?.takeIf { it.isDirectory && it.canExecute() }
         if (directory == null && workingDir != null) {
@@ -191,7 +249,7 @@ internal object TermuxProcessEnvironment {
 
         return@withContext try {
             require(timeoutSeconds > 0) { "Process timeout must be positive" }
-            val execution = startCommand(context, listOf(shellBinary, "-c", command), directory, env, backendOwned = true)
+            val execution = startCommand(context, listOf(shellBinary, "-c", command), directory, env)
             collectRuntimeCommand(execution, startTime, timeoutSeconds, trimOutput = true) { onOutputLine?.invoke(it) }
         } catch (failure: CancellationException) {
             throw failure
@@ -212,29 +270,32 @@ internal object TermuxProcessEnvironment {
         onLogLine: (String) -> Unit
     ): LocalCommandResult = withContext(Dispatchers.IO) {
         val startTime = System.nanoTime()
-        val binDir = getBinDir(context)
-        val prefixDir = getPrefixDir(context)
-
-        // Find script binary
-        var scriptFile = File(binDir, scriptName)
-        if (!scriptFile.exists() || !scriptFile.canExecute()) {
-            val usrBinFile = File(prefixDir, "bin/$scriptName")
-            if (usrBinFile.exists() && usrBinFile.canExecute()) {
-                scriptFile = usrBinFile
+        try {
+            // Keep preparation and execution under the same lifetime lease.
+            // The supervised subprocess adds its own durable execution ticket.
+            LinuxEnvironmentLease.useTermux(context).use {
+                val scriptFile = TermuxBridgeAssets.prepareBundledHelper(context, scriptName)
+                    ?: File(getBinDir(context), scriptName)
+                if (!scriptFile.isFile) {
+                    val msg = "❌ Error: Script '$scriptName' not found at ${scriptFile.absolutePath}!"
+                    withContext(Dispatchers.Main) { onLogLine(msg) }
+                    return@withContext LocalCommandResult(1, msg, elapsedRuntimeMillis(startTime))
+                }
+                check(scriptFile.canExecute() || scriptFile.setExecutable(true, false)) {
+                    "Cannot execute helper: ${scriptFile.absolutePath}"
+                }
+                runLiveCommand(
+                    context, listOf(commandShell(context), scriptFile.absolutePath) + args, startTime,
+                    onLogLine = onLogLine
+                )
             }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            val message = "Could not run script '$scriptName': ${failure.message}"
+            withContext(Dispatchers.Main) { onLogLine(message) }
+            LocalCommandResult(1, message, elapsedRuntimeMillis(startTime))
         }
-
-        if (!scriptFile.exists()) {
-            val msg = "❌ Error: Script '$scriptName' not found at ${scriptFile.absolutePath}!"
-            withContext(Dispatchers.Main) { onLogLine(msg) }
-            return@withContext LocalCommandResult(1, msg, elapsedRuntimeMillis(startTime))
-        }
-        scriptFile.setExecutable(true, false)
-
-        runLiveCommand(
-            context, listOf(liveShell(context), scriptFile.absolutePath) + args, startTime,
-            backendOwned = true, onLogLine = onLogLine
-        )
     }
 
     suspend fun executeCommandLive(
@@ -242,40 +303,33 @@ internal object TermuxProcessEnvironment {
         command: String,
         onLogLine: (String) -> Unit
     ): LocalCommandResult = withContext(Dispatchers.IO) {
-        // This entry point also starts caller-owned services such as the Paseo daemon.
-        // Preserve their process ownership while sharing the command lifecycle.
-        runLiveCommand(context, listOf(liveShell(context), "-c", command), System.nanoTime(),
-            backendOwned = false, onLogLine = onLogLine)
+        // Long-lived services use their explicit foreground Runtime owner.
+        // Ordinary live commands may not detach an untracked child tree.
+        runLiveCommand(context, listOf(commandShell(context), "-c", command), System.nanoTime(),
+            onLogLine = onLogLine)
     }
 
-    private fun liveShell(context: Context): String {
-        val prefix = getPrefixDir(context)
-        val bin = getBinDir(context)
-        return listOf(File(bin, "bash"), File(prefix, "bin/bash"), File(bin, "sh"))
-            .firstOrNull(File::exists)?.absolutePath ?: "sh"
+    // Keep the normal and streaming launchers on the same shell selection.
+    // A broken local shell is reported by the launcher rather than hidden
+    // by switching to the Android shell; the latter is for bootstrap only.
+    private fun commandShell(context: Context?): String {
+        val bin = context?.let(::getBinDir) ?: return "/system/bin/sh"
+        val candidates = listOf("bash", "dash", "sh").map { File(bin, it) }
+        return (candidates.firstOrNull { it.isFile && it.canExecute() }
+            ?: listOf("dash", "bash", "sh").map { File(bin, it) }.firstOrNull(File::exists))
+            ?.absolutePath ?: "/system/bin/sh"
     }
 
     private suspend fun runLiveCommand(
         context: Context,
         argv: List<String>,
         startNanos: Long,
-        backendOwned: Boolean,
         onLogLine: (String) -> Unit
     ): LocalCommandResult {
         val home = getHomeDir(context)
-        val bin = getBinDir(context)
-        val prefix = getPrefixDir(context)
-        val environment = mapOf(
-            "PREFIX" to prefix.absolutePath,
-            "HOME" to home.absolutePath,
-            "TMPDIR" to getTmpDir(context).absolutePath,
-            "PATH" to "${home.absolutePath}/.local/bin:${bin.absolutePath}:${prefix.absolutePath}/bin:/system/bin:/system/xbin",
-            "TERM" to "xterm-256color",
-            "COLORTERM" to "truecolor",
-            "LANG" to "en_US.UTF-8"
-        ).let { if (backendOwned) it else it + ("DEBIAN_FRONTEND" to "noninteractive") }
+        val environment = variables(context)
         return try {
-            val execution = startCommand(context, argv, home, environment, backendOwned)
+            val execution = startCommand(context, argv, home, environment)
             collectRuntimeCommand(execution, startNanos, timeoutSeconds = null, trimOutput = false) {
                 withContext(Dispatchers.Main) { onLogLine(it) }
             }

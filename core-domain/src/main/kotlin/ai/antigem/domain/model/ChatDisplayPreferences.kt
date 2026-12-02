@@ -7,8 +7,8 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 enum class ChatDisplayMode(val label: String, val description: String) {
-    CONCISE("简洁", "历史对话以用户消息、最终回答与交付成果为主"),
-    STANDARD("标准", "历史执行过程自动按轮次聚合折叠，可按需展开"),
+    CONCISE("简洁", "以正文和交付成果为主，执行记录折叠为摘要"),
+    STANDARD("标准", "实时及历史执行过程聚合折叠，可按需展开"),
     DETAILED("详细", "展开显示完整思考过程、工具参数、结果与技术详情")
 }
 
@@ -24,9 +24,9 @@ data class ChatDisplayPolicy(
         fun forMode(mode: ChatDisplayMode): ChatDisplayPolicy = when (mode) {
             ChatDisplayMode.CONCISE -> ChatDisplayPolicy(
                 mode = ChatDisplayMode.CONCISE,
-                showThinking = false,
-                showToolCalls = false,
-                showToolResults = false,
+                showThinking = true,
+                showToolCalls = true,
+                showToolResults = true,
                 showIntermediateText = false
             )
             ChatDisplayMode.STANDARD -> ChatDisplayPolicy(

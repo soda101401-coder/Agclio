@@ -240,7 +240,7 @@ fun ProvidersPage(deps: ClaudeSettingsDeps) {
                     leadingContent = {
                         ai.antigem.ui.components.BrandLogo(
                             spec = providerMark,
-                            size = 15.dp,
+                            size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
                             tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
                         )
                     }

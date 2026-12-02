@@ -125,7 +125,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
         var local = false
     }
 
-    class Permission(
+    data class Permission(
         val id: String,
         val sessionId: String,
         val action: String,
@@ -476,10 +476,20 @@ class OpenCodeTranscript(var sessionId: String = "") {
             "session.retry.scheduled" -> {
                 // "attempt" is the attempt about to run: attempt 2 is the first retry
                 retries = d.long("attempt")?.let { (it - 1).toInt() } ?: (retries + 1)
-                val why = d.o("error").str("message").orEmpty().take(160)
-                retryNotice = "提供商繁忙 —— 第 $retries/$MAX_RETRIES 次重试" + if (why.isNotBlank()) ": $why" else ""
+                val error = d.o("error")
+                val why = error.str("message").orEmpty().take(160)
+                val status = error.long("status")
+                val kind = error.str("type").orEmpty()
+                isRateLimited = status == 429L || kind.contains("rate-limit", ignoreCase = true) || isRateLimitText(why)
+                val reason = when {
+                    status == 401L || status == 403L || kind.contains("auth", ignoreCase = true) -> "提供商认证失败"
+                    isRateLimited -> "提供商限流或繁忙"
+                    status != null -> "提供商 HTTP $status"
+                    else -> "模型请求失败"
+                }
+                retryStatusActive = true
+                retryNotice = "$reason —— 第 $retries 次重试" + if (why.isNotBlank()) ": $why" else kind.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
                 lastRetryError = why
-                isRateLimited = d.o("error").str("type")?.contains("rate-limit", ignoreCase = true) == true || isRateLimitText(why)
             }
             "session.compaction.started" -> {
                 compacting = true
@@ -1041,7 +1051,6 @@ class OpenCodeTranscript(var sessionId: String = "") {
             activeSubagentCount = activeSubagents,
             operationCounts = opCounts,
             retryAttempt = retries,
-            maxRetries = MAX_RETRIES,
             notice = noticeText
         )
     }
@@ -1286,7 +1295,6 @@ class OpenCodeTranscript(var sessionId: String = "") {
 
     companion object {
         /** Retries of a busy / rate-limited provider before the app stops the turn (OpenCode itself keeps going). */
-        const val MAX_RETRIES = 3
 
         private val UNSAFE_ID = Regex("[^A-Za-z0-9_-]")
 

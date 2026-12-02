@@ -54,4 +54,16 @@
     <string name="open_code_settings_screen_fetch_from_endpoint">"Fetch from endpoint"</string>
     <string name="open_code_settings_screen_of_found_are_added">"%1$s of %2$s found are added:"</string>
     <string name="open_code_settings_screen_select_none">"Select none"</string>
+    <string name="open_code_pty_title">Native PTY sessions</string>
+    <string name="open_code_pty_boundary">Refresh the existing local server for one directory. These terminals belong to OpenCode, not the Android terminal service.</string>
+    <string name="open_code_pty_directory">Directory (blank for server default)</string>
+    <string name="open_code_pty_empty">No PTY sessions in this location</string>
+    <string name="open_code_pty_rename">Rename</string>
+    <string name="open_code_pty_remove">Terminate and remove</string>
+    <string name="open_code_pty_remove_hint">OpenCode will terminate and remove this specific terminal, including its retained history.</string>
+    <string name="open_code_pty_unconfirmed">PTY state or operation outcome could not be confirmed. Refresh before taking further action.</string>
+    <string name="open_code_pty_create">New native terminal</string>
+    <string name="open_code_pty_open">Open terminal</string>
+    <string name="open_code_pty_detach">Detach</string>
+    <string name="open_code_pty_attached">Native terminal connected</string>
 </resources>

@@ -26,15 +26,28 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private data class CloudReview(val task: CodexCloudTask, val attempt: Int, val result: CodexCloudResult)
 
+/** Workspace and Settings share the same CLI-backed Cloud task manager. */
 @Composable
-internal fun LegacyCodexCloudSettings(backend: CodexChatBackend) {
+fun CodexCloudWorkspaceDialog(
+    backend: CodexChatBackend,
+    workspacePath: String? = null,
+    onDismiss: () -> Unit
+) {
+    SettingsSubPage(title = stringResource(R.string.codex_cloud_title), onBack = onDismiss,
+        scrollContent = false) { CodexCloudSettings(backend, workspacePath) }
+}
+
+@Composable
+internal fun CodexCloudSettings(backend: CodexChatBackend, workspacePath: String? = null) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val cloud = remember(context, backend) { CodexCloud(context, backend.client) }
     val enabled by cloud.enabled.collectAsState()
     val activeProject by IdeDaemonManager.activeProject.collectAsState()
@@ -74,7 +87,7 @@ internal fun LegacyCodexCloudSettings(backend: CodexChatBackend) {
             finally { busy = false }
         }
     }
-    val workspace = activeProject?.path.orEmpty().removePrefix("file://")
+    val workspace = (workspacePath ?: activeProject?.path).orEmpty().removePrefix("file://")
     LaunchedEffect(enabled) {
         if (enabled && !loaded && !busy) run { refresh() }
     }
@@ -89,6 +102,10 @@ internal fun LegacyCodexCloudSettings(backend: CodexChatBackend) {
                         tasks = emptyList(); cursor = null; loaded = false; selected = null; review = null; receipt = null
                     }
                 }, enabled = !busy) })
+        }
+        DsSettingsGroup(1) {
+            DsSettingsRow(title = stringResource(R.string.codex_cloud_web), icon = DsRoundedIcons.Cloud,
+                enabled = !busy, onClick = { run { uriHandler.openUri(CodexCloud.WEB_URL) } })
         }
         if (enabled) DsSettingsGroup(2) { index ->
             if (index == 0) DsSettingsRow(title = stringResource(R.string.codex_cloud_new),

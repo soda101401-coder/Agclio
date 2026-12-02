@@ -4,6 +4,9 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
+import ai.antigem.ui.designsystem.DsSegmentOption
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
@@ -33,14 +36,28 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     val snapshot by RuntimeHostClient.snapshot.collectAsState()
     val connected by RuntimeHostClient.connected.collectAsState()
     var busy by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var target by remember { mutableStateOf<BackgroundTarget?>(null) }
     var command by remember { mutableStateOf("") }
     var requested by remember { mutableStateOf<String?>(null) }
     var stoppingAll by remember { mutableStateOf<String?>(null) }
     var stoppingSession by remember { mutableStateOf<RuntimeHostSession?>(null) }
+    var detailId by remember { mutableStateOf<String?>(null) }
     var localExecutions by remember { mutableStateOf<List<RuntimeExecutionStatus>>(emptyList()) }
     val app = context.applicationContext
+    val rustHostStatus by LocalServerManager.rustHostStatus.collectAsState()
+    val hostGeneration = remember(rustHostStatus) { LocalServerManager.rustHostConnection().generation }
+    val hubStatus by LocalServerManager.agyHubPreviewStatus.collectAsState()
+    var nativeInventory by remember(hostGeneration) { mutableStateOf<NativeServiceInventory?>(null) }
+    LaunchedEffect(hostGeneration) {
+        if (hostGeneration == null) return@LaunchedEffect
+        while (true) {
+            val observed = LocalServerManager.nativeServiceInventory()
+            nativeInventory = observed.takeIf { it.hostGeneration == hostGeneration }
+            delay(5000)
+        }
+    }
 
     fun control(block: () -> Unit) {
         if (busy) return
@@ -81,8 +98,6 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         }
     }
 
-    Text(stringResource(R.string.runtime_host_title), style = AntiGemDesign.typography.rowSubtitle)
-    DsHintBanner(text = stringResource(R.string.runtime_host_boundary), tone = DsStatusTone.WARNING)
     val status = snapshot
     if (status != null && connected) {
         Text(stringResource(R.string.runtime_host_status, status.servicePid, status.activeCount,
@@ -101,23 +116,39 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             }
         }
     }
-    DsSettingsGroup(2 + targets.size, containerColor = cardBg) { index ->
+    DsSettingsGroup(3, containerColor = cardBg) { index ->
         when (index) {
-            0 -> DsSettingsRow(title = stringResource(R.string.runtime_host_refresh), icon = DsRoundedIcons.Terminal,
+            0 -> DsSettingsRow(title = stringResource(R.string.runtime_host_refresh), icon = DsRoundedIcons.Refresh,
                 enabled = !busy, showChevron = false, onClick = { control { RuntimeHostClient.connect(app) } })
-            1 -> DsSettingsRow(title = stringResource(R.string.runtime_host_stop_all), icon = DsRoundedIcons.Stop,
-                enabled = connected && !busy && (status?.activeCount ?: 0) > 0, showChevron = false,
+            1 -> DsSettingsRow(title = stringResource(R.string.runtime_host_stop_all), icon = DsRoundedIcons.Stop, destructive = true,
+                enabled = connected && !busy && status?.sessions?.any { it.phase.active && it.packageAction == null && it.generation == status?.generation } == true, showChevron = false,
                 onClick = { stoppingAll = status?.generation })
             else -> {
-                val choice = targets[index - 2]
-                DsSettingsRow(title = choice.title, subtitle = stringResource(R.string.runtime_host_start),
-                    icon = DsRoundedIcons.Terminal, enabled = connected && !busy && requested == null &&
-                        (status?.activeCount ?: 0) < 4, showChevron = true, onClick = { command = ""; target = choice })
+                DsSettingsRow(title = stringResource(R.string.runtime_host_start),
+                    icon = DsRoundedIcons.Play, enabled = targets.isNotEmpty() && connected && !busy && requested == null &&
+                        (status?.activeCount ?: 0) < 4, showChevron = true, onClick = { command = ""; target = targets.firstOrNull() })
             }
         }
     }
-    status?.sessions?.forEach { session ->
-        key(session.requestId) {
+    FeatureGuideRow(title = stringResource(R.string.linux_guide_host_title),
+        subtitle = stringResource(R.string.linux_guide_host_subtitle), onClick = { showGuide = true })
+    if (showGuide) FeatureGuideDialog(title = stringResource(R.string.linux_guide_host_title),
+        onDismiss = { showGuide = false }) {
+        FeatureGuideSection(stringResource(R.string.linux_settings_background_tasks),
+            stringResource(R.string.runtime_host_boundary),
+            stringResource(R.string.runtime_host_command_hint),
+            stringResource(R.string.runtime_host_stop_hint))
+        FeatureGuideSection(stringResource(R.string.runtime_local_executions_title),
+            stringResource(R.string.runtime_local_executions_boundary))
+        FeatureGuideSection(stringResource(R.string.runtime_native_inventory_title),
+            stringResource(R.string.runtime_native_inventory_boundary),
+            stringResource(R.string.linux_guide_services))
+    }
+    val sessions = status?.sessions.orEmpty()
+    if (sessions.isNotEmpty()) {
+        DsSectionHeader(stringResource(R.string.linux_settings_background_tasks))
+        DsSettingsGroup(sessions.size, containerColor = cardBg) { index ->
+            val session = sessions[index]
             val label = stringResource(when (session.phase) {
                 RuntimeHostPhase.STARTING -> R.string.runtime_host_starting
                 RuntimeHostPhase.RUNNING -> R.string.runtime_host_running
@@ -130,25 +161,19 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             })
             val kind = stringResource(when (session.kind) {
                 RuntimeHostKind.COMMAND -> R.string.runtime_host_kind_command
-                RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY -> R.string.runtime_host_kind_pty
+                RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY, RuntimeHostKind.TERMUX_PTY -> R.string.runtime_host_kind_pty
                 RuntimeHostKind.TERMUX -> R.string.runtime_host_kind_termux
                 RuntimeHostKind.SSH -> R.string.runtime_host_kind_ssh
             })
-            DsSettingsGroup(1, containerColor = cardBg) {
-                DsSettingsRow(title = session.environment + " · " + session.executor,
-                    subtitle = "$kind · $label" + (session.exitCode?.let { " · exit=$it" } ?: ""),
-                    icon = if (session.phase.active) DsRoundedIcons.Stop else DsRoundedIcons.Terminal,
-                    enabled = connected && !busy && session.phase.active &&
-                        session.phase != RuntimeHostPhase.STOPPING && session.generation == status.generation,
-                    showChevron = false, onClick = { stoppingSession = session })
-            }
-            session.executionId?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
-            session.detail?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
-            if (session.outputTail.isNotEmpty()) Text(session.outputTail, style = AntiGemDesign.typography.rowSubtitle)
+            DsSettingsRow(title = session.environment + " · " + session.executor,
+                subtitle = listOfNotNull(kind, if (!connected && session.phase.active)
+                    stringResource(R.string.runtime_host_unknown) else label, session.packageAction, session.packageName?.takeIf { it.isNotBlank() },
+                    session.exitCode?.let { "exit=$it" }).joinToString(" · "),
+                icon = DsRoundedIcons.Terminal,
+                showChevron = true, onClick = { detailId = session.requestId })
         }
     }
-    Text(stringResource(R.string.runtime_local_executions_title), style = AntiGemDesign.typography.rowSubtitle)
-    Text(stringResource(R.string.runtime_local_executions_boundary), style = AntiGemDesign.typography.rowSubtitle)
+    DsSectionHeader(stringResource(R.string.runtime_local_executions_title))
     val activeLocal = localExecutions.filter { it.phase in setOf(RuntimeExecutionPhase.LAUNCHING,
         RuntimeExecutionPhase.RUNNING, RuntimeExecutionPhase.STOPPING) }
     val recentLocal = localExecutions.filterNot { it in activeLocal }.take(8)
@@ -166,16 +191,81 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             RuntimeExecutionPhase.FAILED -> R.string.runtime_host_failed
             RuntimeExecutionPhase.LOST -> R.string.runtime_host_unknown
         })
-        DsSettingsRow(title = item.runtimeId ?: stringResource(R.string.runtime_local_execution_unspecified),
-            subtitle = "$phase · " + item.id.toString().take(8) +
-                (item.exitCode?.let { " · exit=$it" } ?: ""),
-            icon = DsRoundedIcons.Terminal, showChevron = false, enabled = false, onClick = {})
+        val role = stringResource(when (item.owner.role) {
+            RuntimeExecutionRole.UNSPECIFIED -> R.string.runtime_local_role_unspecified
+            RuntimeExecutionRole.COMMAND -> R.string.runtime_host_kind_command
+            RuntimeExecutionRole.ACP_SESSION -> R.string.runtime_local_role_acp_session
+            RuntimeExecutionRole.ACP_PROBE -> R.string.runtime_local_role_acp_probe
+            RuntimeExecutionRole.ACP_TERMINAL -> R.string.runtime_local_role_acp_terminal
+            RuntimeExecutionRole.OPENCODE_SERVER -> R.string.runtime_local_role_opencode
+            RuntimeExecutionRole.SHARED_BRIDGE -> R.string.runtime_local_role_bridge
+            RuntimeExecutionRole.HOST_PTY -> R.string.runtime_host_kind_pty
+        })
+        val agent = when (item.owner.agent) {
+            RuntimeExecutionAgent.AGY -> "AGY"
+            RuntimeExecutionAgent.CODEX -> "Codex"
+            RuntimeExecutionAgent.CLAUDE -> "Claude Code"
+            RuntimeExecutionAgent.OPENCODE -> "OpenCode"
+            RuntimeExecutionAgent.OTHER -> stringResource(R.string.runtime_local_agent_other)
+            null -> null
+        }
+        val environment = item.runtimeId ?: stringResource(R.string.runtime_local_execution_unspecified)
+        val identity = item.owner.conversationId?.let {
+            stringResource(R.string.runtime_local_conversation_id, it.take(8))
+        }
+        DsSettingsRow(title = listOfNotNull(agent?.takeUnless { item.owner.role == RuntimeExecutionRole.OPENCODE_SERVER }, role).joinToString(" · "),
+            subtitle = listOfNotNull(environment, phase, identity, item.id.toString().take(8),
+                item.exitCode?.let { "exit=$it" }).joinToString(" · "),
+            icon = DsRoundedIcons.Terminal, showChevron = false)
+    }
+    DsSectionHeader(stringResource(R.string.runtime_native_inventory_title))
+    val nativeRows = nativeInventory?.entries
+    if (hostGeneration == null) Text(stringResource(R.string.runtime_native_host_unavailable),
+        style = AntiGemDesign.typography.rowSubtitle)
+    else if (nativeRows == null) Text(stringResource(R.string.runtime_host_unknown),
+        style = AntiGemDesign.typography.rowSubtitle)
+    else if (nativeRows.isNotEmpty()) DsSettingsGroup(nativeRows.size, containerColor = cardBg) { index ->
+        val row = nativeRows[index]
+        val name = when (row.agent) {
+            RuntimeExecutionAgent.CODEX -> "Codex App Server"
+            RuntimeExecutionAgent.CLAUDE -> "Claude Code"
+            RuntimeExecutionAgent.AGY -> "AGY Hub"
+            RuntimeExecutionAgent.OPENCODE -> "OpenCode"
+            RuntimeExecutionAgent.OTHER -> stringResource(R.string.runtime_local_agent_other)
+        }
+        val phase = if (row.agent == RuntimeExecutionAgent.AGY &&
+            row.phase == NativeServicePhase.STARTING && row.generation == hubStatus.generation) {
+            when (hubStatus.phase) {
+                LocalServerManager.AgyHubPreviewPhase.READY -> NativeServicePhase.LIVE
+                LocalServerManager.AgyHubPreviewPhase.UNREACHABLE -> NativeServicePhase.UNKNOWN
+                else -> row.phase
+            }
+        } else row.phase
+        val label = stringResource(when (phase) {
+            NativeServicePhase.UNSUPPORTED -> R.string.runtime_native_unsupported
+            NativeServicePhase.UNBOUND -> R.string.runtime_native_unbound
+            NativeServicePhase.STARTING -> R.string.runtime_host_starting
+            NativeServicePhase.LIVE -> R.string.runtime_native_live
+            NativeServicePhase.STOPPING -> R.string.runtime_host_stopping
+            NativeServicePhase.REAPED -> R.string.runtime_native_reaped
+            NativeServicePhase.FAILED -> R.string.runtime_host_failed
+            NativeServicePhase.UNKNOWN -> R.string.runtime_host_unknown
+        })
+        DsSettingsRow(title = name,
+            subtitle = listOfNotNull(
+                if (row.agent == RuntimeExecutionAgent.AGY && row.generation == hubStatus.generation) hubStatus.runtimeLabel else null,
+                label,
+                row.sessionId?.take(8),
+                row.pendingTurns?.let { stringResource(R.string.runtime_native_pending_turns, it) },
+                row.exitCode?.let { "exit=$it" }
+            ).joinToString(" · "),
+            icon = DsRoundedIcons.Terminal, showChevron = false)
     }
     target?.let { choice ->
-        DsConfirmDialog(title = choice.title, confirmLabel = stringResource(R.string.runtime_host_start),
+        DsConfirmDialog(title = stringResource(R.string.runtime_host_start), confirmLabel = stringResource(R.string.runtime_host_start),
             dismissLabel = stringResource(R.string.linux_dns_cancel),
             message = stringResource(R.string.runtime_host_command_hint),
-            confirmEnabled = connected && command.isNotBlank() && command.toByteArray().size <= 8192,
+            confirmEnabled = connected && choice in targets && command.isNotBlank() && command.toByteArray().size <= 8192,
             onDismiss = { target = null },
             onConfirm = {
                 target = null
@@ -185,9 +275,32 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                     requested = RuntimeHostClient.start(context, command, choice.distro, choice.policy)
                 } catch (failure: Exception) { error = failure.message.orEmpty() }
             }, content = {
+                DsAnchoredChoiceRow(title = stringResource(R.string.linux_settings_distribution),
+                    options = targets.map { DsSegmentOption(it, it.title) },
+                    selected = choice, onSelect = { target = it })
                 DsTextField(value = command, onValueChange = { command = it },
                     label = stringResource(R.string.runtime_host_command), singleLine = false, minLines = 2, maxLines = 6)
             })
+    }
+    detailId?.let { id ->
+        val session = status?.sessions?.firstOrNull { it.requestId == id }
+        SettingsSubPage(title = session?.environment ?: id, onBack = { detailId = null }) {
+            if (session != null) {
+                DsSettingsGroup(1, containerColor = cardBg) {
+                    DsSettingsRow(title = session.executor, subtitle = session.phase.name, icon = DsRoundedIcons.Terminal)
+                }
+                session.executionId?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+                session.detail?.let { Hint(it) }
+                if (session.outputTail.isNotEmpty()) LogBox(session.outputTail.lines())
+                if (connected && !busy && session.phase.active && session.packageAction == null &&
+                    session.phase != RuntimeHostPhase.STOPPING && session.generation == status?.generation) {
+                    DsSettingsGroup(1, containerColor = cardBg) {
+                        DsSettingsRow(title = stringResource(R.string.runtime_host_stop_one),
+                            icon = DsRoundedIcons.Stop, destructive = true, onClick = { detailId = null; stoppingSession = session })
+                    }
+                }
+            } else Hint(stringResource(R.string.runtime_host_unknown))
+        }
     }
     stoppingSession?.let { session ->
         DsConfirmDialog(title = stringResource(R.string.runtime_host_stop_one),
@@ -195,7 +308,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
             confirmLabel = stringResource(R.string.runtime_host_stop_one),
             dismissLabel = stringResource(R.string.linux_dns_cancel), destructive = true,
             confirmEnabled = connected && !busy && status != null && status.generation == session.generation &&
-                status.sessions.any { it.requestId == session.requestId && it.phase.active },
+                status.sessions.any { it.requestId == session.requestId && it.phase.active && it.packageAction == null },
             onDismiss = { stoppingSession = null }, onConfirm = {
                 stoppingSession = null
                 control { RuntimeHostClient.stop(app, session.requestId, session.generation) }
@@ -205,7 +318,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
         DsConfirmDialog(title = stringResource(R.string.runtime_host_stop_all),
             confirmLabel = stringResource(R.string.runtime_host_stop_all), dismissLabel = stringResource(R.string.linux_dns_cancel),
             message = stringResource(R.string.runtime_host_stop_hint), destructive = true,
-            confirmEnabled = connected && !busy && status != null && status.generation == generation && status.activeCount > 0,
+            confirmEnabled = connected && !busy && status != null && status.generation == generation && status.sessions.any { it.phase.active && it.packageAction == null && it.generation == generation },
             onDismiss = { stoppingAll = null }, onConfirm = {
                 stoppingAll = null
                 control { RuntimeHostClient.stopAll(app, generation) }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -44,8 +45,6 @@ object TermuxRelocation {
     private val KEPT_SUFFIXES: List<ByteArray> = listOf(".termuxam", ".x11.").map { it.toByteArray(Charsets.US_ASCII) }
     private val LOOKAHEAD = KEPT_SUFFIXES.maxOf { it.size }
     private const val CHUNK = 256 * 1024
-    /** The bridge's relocate-debs marker (Capability in agy_ide_bridge/pkg/relocate): the hook runs it only when found. */
-    private const val FAST_RELOCATOR_MARKER = "antigem-relocate-debs/1"
     private const val SLASH = '/'.code.toByte()
 
     data class Stats(var files: Int = 0, var patchedFiles: Int = 0, var links: Int = 0)
@@ -236,13 +235,6 @@ object TermuxRelocation {
         val prefix = "/data/data/$pkg/files/usr"
         val relocator = "$prefix/libexec/antigem/relocate-debs"
         try {
-            // the bridge holds the fast .deb relocator (relocate-debs) these hooks run: unpacked here too, so it always
-            // comes from the same app version as them
-            TermuxBridgeAssets.ensureBridgeBinary(context)
-        } catch (e: Exception) {
-            Log.w(TAG, "bridge unpack failed (the shell relocator is used): ${e.message}")
-        }
-        try {
             writeIfChanged(File(prefixDir, "libexec/antigem/relocate-debs"), relocateScript(prefix, pkg), executable = true)
             writeIfChanged(
                 File(prefixDir, "etc/apt/apt.conf.d/99antigem-relocate"),
@@ -257,7 +249,7 @@ object TermuxRelocation {
             Log.w(TAG, "apt relocation hook setup failed: ${e.message}")
         }
         try {
-            ensureDpkgWrapper(prefixDir, prefix, relocator)
+            ensureDpkgWrapper(context, prefixDir, prefix, relocator)
         } catch (e: Exception) {
             Log.w(TAG, "dpkg wrapper setup failed: ${e.message}")
         }
@@ -268,11 +260,11 @@ object TermuxRelocation {
         }
     }
 
-    private fun ensureDpkgWrapper(prefixDir: File, prefix: String, relocator: String) {
+    private fun ensureDpkgWrapper(context: Context, prefixDir: File, prefix: String, relocator: String) {
         val dpkg = File(prefixDir, "bin/dpkg")
         // only the real dpkg is ever diverted, never a wrapper left without its target
         if (!File(prefixDir, "bin/dpkg.distrib").isFile && isScript(dpkg)) return
-        if (!ensureDiverted(prefixDir, prefix, "bin/dpkg")) return
+        if (!ensureDiverted(context, prefixDir, prefix, "bin/dpkg")) return
         writeIfChanged(dpkg, dpkgWrapper(prefix, relocator), executable = true)
     }
 
@@ -293,7 +285,7 @@ object TermuxRelocation {
             return
         }
         if (target.isFile && target.length() == ours.size.toLong() && target.readBytes().contentEquals(ours)) return
-        if (!ensureDiverted(prefixDir, prefix, path)) return
+        if (!ensureDiverted(context, prefixDir, prefix, path)) return
         // Android 14+ refuses to load a writable dex file: it is written read-only (0400), as the am script does too
         val tmp = File(target.parentFile, ".am.apk.tmp")
         tmp.delete()
@@ -318,7 +310,7 @@ object TermuxRelocation {
         val current = File(prefixDir, path)
         val isLink = try { OsConstants.S_ISLNK(Os.lstat(current.absolutePath).st_mode) } catch (_: Exception) { false }
         // a symlink there is the package's (moved aside); a plain file is AntiGem's own dispatcher (stays)
-        return ensureDiverted(prefixDir, "/data/data/$pkg/files/usr", path, rename = isLink)
+        return ensureDiverted(context, prefixDir, "/data/data/$pkg/files/usr", path, rename = isLink)
     }
 
     /** Whether dpkg diverts [prefix]/[path] (var/lib/dpkg/diversions: three lines per diversion, the path first). */
@@ -333,7 +325,7 @@ object TermuxRelocation {
      * (it must exist). True when it is diverted (now or before); false when it couldn't be (e.g. apt is running and
      * holds the lock: tried again at the next start).
      */
-    private fun ensureDiverted(prefixDir: File, prefix: String, path: String, rename: Boolean = true): Boolean {
+    private fun ensureDiverted(context: Context, prefixDir: File, prefix: String, path: String, rename: Boolean = true): Boolean {
         if (isDiverted(prefixDir, prefix, path)) return true
         if (rename && runCatching { Os.lstat(File(prefixDir, path).absolutePath) }.isFailure) return false
         val divert = File(prefixDir, "bin/dpkg-divert")
@@ -341,19 +333,19 @@ object TermuxRelocation {
         val args = mutableListOf(divert.absolutePath, "--add")
         if (rename) args += "--rename"
         args += listOf("--divert", "$prefix/$path.distrib", "$prefix/$path")
-        val pb = ProcessBuilder(args).redirectErrorStream(true)
-        pb.environment().apply {
-            put("PREFIX", prefix)
-            put("TMPDIR", "$prefix/tmp")
-            put("PATH", "$prefix/bin:/system/bin")
-            remove("LD_PRELOAD")
+        val result = runBlocking {
+            val started = System.nanoTime()
+            val execution = TermuxProcessEnvironment.startStdioProcess(
+                context, args, prefixDir,
+                mapOf("PREFIX" to prefix, "TMPDIR" to "$prefix/tmp",
+                    "PATH" to "$prefix/bin:/system/bin", "LD_PRELOAD" to ""),
+                redirectErrorStream = true
+            )
+            collectRuntimeCommand(execution, started, timeoutSeconds = 30,
+                trimOutput = true, maxOutputBytes = 64 * 1024) {}
         }
-        val proc = pb.start()
-        val output = proc.inputStream.bufferedReader().readText()
-        val done = proc.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)
-        if (!done) proc.destroyForcibly()
-        val ok = done && proc.exitValue() == 0 && isDiverted(prefixDir, prefix, path)
-        if (!ok) Log.w(TAG, "dpkg-divert $path failed: ${output.trim()}")
+        val ok = result.exitCode == 0 && isDiverted(prefixDir, prefix, path)
+        if (!ok) Log.w(TAG, "dpkg-divert $path failed: ${result.output}")
         return ok
     }
 
@@ -377,8 +369,6 @@ object TermuxRelocation {
     /** relocate-debs: rewrites the .debs whose paths it reads on stdin, in place (used by the apt hook and the dpkg wrapper). */
     fun relocateScript(prefix: String, pkg: String): String {
         val skipped = SKIPPED_EXTENSIONS.joinToString("|") { "*.$it" }
-        val fastKeep = KEPT_SUFFIXES.joinToString(" ") { "--keep '${String(it, Charsets.US_ASCII)}'" }
-        val fastSkip = SKIPPED_EXTENSIONS.joinToString(",")
         val oldRegex = TERMUX_PACKAGE.replace(".", "\\.")
         // [KEPT_SUFFIXES] become "\x01om.termux<suffix>" (same length) first, and back after the rewrite
         val placeholder = "\\x01" + TERMUX_PACKAGE.drop(1)
@@ -400,35 +390,39 @@ object TermuxRelocation {
             |umask 022
             |TMP="${'$'}{TMPDIR:-$prefix/tmp}"
             |SED_PROG='$sedProg'
-            |# The fast relocator (the IDE bridge's relocate-debs: one pass per package, several packages at once) when this
-            |# bridge has it: its marker text is in the file (an older bridge is never run, it would start its server).
-            |# This script's own code below is the fallback.
-            |FAST='$prefix/bin/agy_ide_bridge'
-            |if [ -x "${'$'}FAST" ] && grep -qa '$FAST_RELOCATOR_MARKER' "${'$'}FAST" 2>/dev/null; then
-            |    exec "${'$'}FAST" relocate-debs --from "${'$'}OLD" --to "${'$'}NEW" $fastKeep --skip-ext '$fastSkip' "${'$'}@"
-            |fi
             |APT_MODE=0
             |[ "${'$'}{1:-}" = "--apt" ] && APT_MODE=1
             |
             |relocate_deb() {
             |    work=${'$'}(mktemp -d "${'$'}TMP/antigem-deb.XXXXXX") || return 1
             |    if ! dpkg-deb -R "${'$'}1" "${'$'}work/pkg"; then rm -rf "${'$'}work"; return 1; fi
-            |    # already for ${'$'}NEW (or nothing of ${'$'}OLD in it): left as it is
-            |    if [ ! -d "${'$'}work/pkg/data/data/${'$'}OLD" ] && ! grep -rqF "${'$'}OLD" "${'$'}work/pkg" 2>/dev/null; then
-            |        rm -rf "${'$'}work"; return 0
+            |    # A package may need adaptation only in symlink targets.
+            |    find "${'$'}work/pkg" -type l > "${'$'}work/links" || { rm -rf "${'$'}work"; return 1; }
+            |    link_change=0
+            |    while IFS= read -r l; do
+            |        t=${'$'}(readlink "${'$'}l") || { rm -rf "${'$'}work"; return 1; }
+            |        case "${'$'}t" in *"${'$'}OLD"*) link_change=1; break ;; esac
+            |    done < "${'$'}work/links"
+            |    if [ "${'$'}link_change" = 0 ] && [ ! -d "${'$'}work/pkg/data/data/${'$'}OLD" ]; then
+            |        grep -rqF "${'$'}OLD" "${'$'}work/pkg" 2>/dev/null
+            |        case "${'$'}?" in 1) rm -rf "${'$'}work"; return 0 ;; 0) ;; *) rm -rf "${'$'}work"; return 1 ;; esac
             |    fi
             |    echo "AntiGem: adapting ${'$'}{1##*/} for ${'$'}NEW"
             |    if [ -d "${'$'}work/pkg/data/data/${'$'}OLD" ]; then
             |        mv "${'$'}work/pkg/data/data/${'$'}OLD" "${'$'}work/pkg/data/data/${'$'}NEW" || { rm -rf "${'$'}work"; return 1; }
             |    fi
-            |    grep -rlF "${'$'}OLD" "${'$'}work/pkg" 2>/dev/null > "${'$'}work/files"
+            |    grep -rlF "${'$'}OLD" "${'$'}work/pkg" > "${'$'}work/files"
+            |    case "${'$'}?" in 0|1) ;; *) rm -rf "${'$'}work"; return 1 ;; esac
             |    while IFS= read -r f; do
             |        case "${'$'}f" in $skipped) continue ;; esac
             |        [ -L "${'$'}f" ] && continue
-            |        [ -w "${'$'}f" ] || chmod u+w "${'$'}f"
-            |        sed -i "${'$'}SED_PROG" "${'$'}f" || { rm -rf "${'$'}work"; return 1; }
+            |        # Keep the extracted inode (including hardlinks) and restore its original permissions.
+            |        mode=${'$'}(stat -c '%a' "${'$'}f") || { rm -rf "${'$'}work"; return 1; }
+            |        sed "${'$'}SED_PROG" "${'$'}f" > "${'$'}work/rewritten" &&
+            |            chmod u+w "${'$'}f" && cat "${'$'}work/rewritten" > "${'$'}f" &&
+            |            chmod "${'$'}mode" "${'$'}f" || { rm -rf "${'$'}work"; return 1; }
             |    done < "${'$'}work/files"
-            |    find "${'$'}work/pkg" -type l > "${'$'}work/links"
+            |    find "${'$'}work/pkg" -type l > "${'$'}work/links" || { rm -rf "${'$'}work"; return 1; }
             |    while IFS= read -r l; do
             |        t=${'$'}(readlink "${'$'}l")
             |        case "${'$'}t" in
@@ -437,8 +431,9 @@ object TermuxRelocation {
             |    done < "${'$'}work/links"
             |    # md5sums (dpkg --verify, debsums) describe the rewritten files
             |    if [ -f "${'$'}work/pkg/DEBIAN/md5sums" ]; then
-            |        ( cd "${'$'}work/pkg" && cut -c35- DEBIAN/md5sums | xargs -r -d '\n' md5sum ) > "${'$'}work/md5sums" &&
-            |            mv -f "${'$'}work/md5sums" "${'$'}work/pkg/DEBIAN/md5sums"
+            |        cut -c35- "${'$'}work/pkg/DEBIAN/md5sums" > "${'$'}work/checksum-paths" &&
+            |            ( cd "${'$'}work/pkg" && xargs -r -d '\n' md5sum -- < "${'$'}work/checksum-paths" ) > "${'$'}work/md5sums" &&
+            |            mv -f "${'$'}work/md5sums" "${'$'}work/pkg/DEBIAN/md5sums" || { rm -rf "${'$'}work"; return 1; }
             |    fi
             |    chmod 0755 "${'$'}work/pkg/DEBIAN"
             |    for s in preinst postinst prerm postrm config; do

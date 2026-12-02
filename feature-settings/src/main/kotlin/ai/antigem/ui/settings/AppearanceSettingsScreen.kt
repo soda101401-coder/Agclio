@@ -8,6 +8,10 @@ package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.data.preferences.ChatInlineAccent
+import ai.antigem.data.preferences.ChatVisualStyle
+import ai.antigem.ui.components.MarkdownContent
+import ai.antigem.ui.components.LocalChatVisualStyle
+import androidx.compose.runtime.CompositionLocalProvider
 import ai.antigem.data.preferences.ChatDisplayPrefs
 import androidx.annotation.StringRes
 import ai.antigem.theme.AppColors
@@ -140,15 +144,16 @@ internal fun ThemesSettingsScreen(
 internal fun AppearanceSettingsScreen(
     authPrefs: AuthPreferences,
     cardBg: Color,
-    cardBorder: BorderStroke
+    cardBorder: BorderStroke,
+    onOpenThemes: () -> Unit
 ) {
     val chatFontScale by authPrefs.chatFontScale.collectAsState(initial = 1.0f)
 
     AppearanceSubScreen(
-        authPrefs = authPrefs,
         chatFontScale = chatFontScale,
         cardBg = cardBg,
         cardBorder = cardBorder,
+        onOpenThemes = onOpenThemes,
         onSetChatFontScale = { scale ->
             settingsWriteScope.launch { authPrefs.saveChatFontScale(scale) }
         }
@@ -203,45 +208,35 @@ private fun ThemesSubScreen(
 // ==========================================
 @Composable
 private fun AppearanceSubScreen(
-    authPrefs: AuthPreferences,
     chatFontScale: Float,
     cardBg: Color,
     cardBorder: BorderStroke,
+    onOpenThemes: () -> Unit,
     onSetChatFontScale: (Float) -> Unit
 ) {
     val navCtx = LocalContext.current
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(navCtx) }
     val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
     val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsState()
+    val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
     val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsState()
-    val displayPolicy by ai.antigem.data.preferences.ChatDisplayPrefs.policy.collectAsState()
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ComposerGlowPrefs.init(navCtx) }
     val glow by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     fun toggle(id: String) { opened = if (opened == id) null else id }
-    val context = LocalContext.current
-    var isTerminalLauncherEnabled by remember(context) {
-        mutableStateOf(ai.antigem.data.preferences.TerminalLauncherManager.isLauncherEnabled(context))
-    }
-    var terminalLauncherStyle by remember(context) {
-        mutableStateOf(ai.antigem.data.preferences.TerminalLauncherManager.getLauncherStyle(context))
-    }
-    val coroutineScope = rememberCoroutineScope()
-    fun setTerminalStyle(style: String) {
-        terminalLauncherStyle = style
-        ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(context = context, enabled = true, style = style)
-        coroutineScope.launch { authPrefs.setTerminalLauncherStyle(style) }
-    }
-
     Column(
         modifier = Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState())
             .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = AntiGemDesign.spacing.md),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
     ) {
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(stringResource(SettingsSection.THEMES.titleRes), showChevron = true,
+                trailingText = ai.antigem.theme.ThemeManager.current.name, onClick = onOpenThemes)
+        }
         DsSectionHeader(stringResource(R.string.agclio_ui_general))
-        DsSettingsGroup(4, containerColor = cardBg) { index ->
+        DsSettingsGroup(3, containerColor = cardBg) { index ->
             when (index) {
-                3 -> AppearanceInlineControl(stringResource(R.string.agclio_material_title)) {
+                2 -> AppearanceInlineControl(stringResource(R.string.agclio_material_title)) {
                     val manager = ai.antigem.theme.ThemeManager
                     val blur = if (manager.frostedGlassEnabled) manager.glassBlurRadius else 0
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -293,6 +288,15 @@ private fun AppearanceSubScreen(
                     Text(stringResource(R.string.agclio_context_position), style = AntiGemDesign.typography.rowTitle)
                     SettingsSegments(positions, effectivePosition, { ai.antigem.data.preferences.ChatNavStylePrefs.setContextPosition(navCtx, it) })
                     if (capsuleAvailable) {
+                        Text(stringResource(R.string.agclio_workspace_layout), style = AntiGemDesign.typography.rowTitle)
+                        SettingsSegments(
+                            listOf(
+                                ai.antigem.data.preferences.ComposerWorkspaceLayout.COMPACT to stringResource(R.string.agclio_workspace_layout_compact),
+                                ai.antigem.data.preferences.ComposerWorkspaceLayout.SEPARATE to stringResource(R.string.agclio_workspace_layout_separate)
+                            ),
+                            workspaceLayout,
+                            { ai.antigem.data.preferences.ChatNavStylePrefs.setWorkspaceLayout(navCtx, it) }
+                        )
                         Text(stringResource(R.string.agclio_capsule_long_press), style = AntiGemDesign.typography.rowTitle)
                         SettingsSegments(
                             listOf(
@@ -307,19 +311,7 @@ private fun AppearanceSubScreen(
                         }
                     }
                 }
-                1 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_message_display)) {
-                    val displayModeOptions = listOf(
-                            ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.CONCISE, stringResource(R.string.agclio_ui_display_concise)),
-                            ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.STANDARD, stringResource(R.string.agclio_ui_display_standard)),
-                            ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.DETAILED, stringResource(R.string.agclio_ui_display_detailed))
-                        )
-                    SettingsSegments(displayModeOptions.map { it.value to it.label }, displayPolicy.mode, { mode -> ChatDisplayPrefs.setMode(mode) })
-                    DsSettingsRow(stringResource(R.string.agclio_display_thinking), trailing = { DsSwitch(displayPolicy.showThinking, ChatDisplayPrefs::setShowThinking) })
-                    DsSettingsRow(stringResource(R.string.agclio_display_tool_calls), trailing = { DsSwitch(displayPolicy.showToolCalls, ChatDisplayPrefs::setShowToolCalls) })
-                    DsSettingsRow(stringResource(R.string.agclio_display_tool_results), trailing = { DsSwitch(displayPolicy.showToolResults, ChatDisplayPrefs::setShowToolResults) })
-                    DsSettingsRow(stringResource(R.string.agclio_display_intermediate), trailing = { DsSwitch(displayPolicy.showIntermediateText, ChatDisplayPrefs::setShowIntermediateText) })
-                }
-                2 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(chatFontScale * 100).toInt()}%") {
+                1 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_chat_font), "${(chatFontScale * 100).toInt()}%") {
                     DsSlider(
                         value = chatFontScale.coerceIn(0.75f, 1.60f),
                         onValueChange = { value ->
@@ -357,7 +349,7 @@ private fun AppearanceSubScreen(
         }
 
         DsSectionHeader(stringResource(R.string.agclio_ui_chat))
-        DsSettingsGroup(2, containerColor = cardBg) { index ->
+        DsSettingsGroup(3, containerColor = cardBg) { index ->
             when (index) {
                 0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_running_glow)) {
                     ComposerGlowSettingsSection(glow)
@@ -365,24 +357,74 @@ private fun AppearanceSubScreen(
                 1 -> AppearanceInlineControl(stringResource(R.string.agclio_inline_accent)) {
                     ChatInlineAccentSettings()
                 }
+                2 -> AppearanceInlineControl(stringResource(R.string.agclio_chat_style)) {
+                    val style by ChatDisplayPrefs.visualStyle.collectAsState()
+                    val options = listOf(
+                        ChatVisualStyle.MINIMAL to stringResource(R.string.agclio_chat_style_minimal),
+                        ChatVisualStyle.STANDARD to stringResource(R.string.agclio_chat_style_standard),
+                        ChatVisualStyle.ENGINEERING to stringResource(R.string.agclio_chat_style_engineering)
+                    )
+                    SettingsSegments(options, style, ChatDisplayPrefs::setVisualStyle)
+                    CompositionLocalProvider(LocalChatVisualStyle provides style) {
+                        MarkdownContent(stringResource(R.string.agclio_chat_style_preview))
+                    }
+                }
             }
         }
 
-        DsSectionHeader(stringResource(R.string.agclio_ui_terminal))
-        DsSettingsGroup(if (isTerminalLauncherEnabled) 2 else 1, containerColor = cardBg) { index ->
-            when (index) {
-                0 -> DsSettingsRow(stringResource(R.string.settings_dialog_separate_terminal_app_icon),
-                    trailing = { DsSwitch(isTerminalLauncherEnabled, { enable ->
-                        isTerminalLauncherEnabled = enable
-                        ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(
-                            context = context, enabled = enable, style = terminalLauncherStyle)
-                        coroutineScope.launch { authPrefs.setTerminalLauncherEnabled(enable) }
-                    }) })
-                1 -> DsAnchoredChoiceRow(stringResource(R.string.agclio_ui_icon_style), listOf(
-                    DsSegmentOption(ai.antigem.data.preferences.TerminalLauncherManager.STYLE_ANTITERM, "AntiTerm"),
-                    DsSegmentOption(ai.antigem.data.preferences.TerminalLauncherManager.STYLE_TERMUX, "Termux")
-                ), terminalLauncherStyle, ::setTerminalStyle)
-            }
+    }
+}
+
+/** Chat content visibility is independent of theme styling. */
+@Composable
+internal fun ChatMessageDisplaySettings(cardBg: Color) {
+    val displayPolicy by ChatDisplayPrefs.policy.collectAsState()
+    DsSettingsGroup(1, containerColor = cardBg) {
+        AppearanceInlineControl(stringResource(R.string.agclio_ui_message_display)) {
+            val displayModeOptions = listOf(
+                    ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.CONCISE, stringResource(R.string.agclio_ui_display_concise)),
+                    ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.STANDARD, stringResource(R.string.agclio_ui_display_standard)),
+                    ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.DETAILED, stringResource(R.string.agclio_ui_display_detailed))
+                )
+            SettingsSegments(displayModeOptions.map { it.value to it.label }, displayPolicy.mode, { mode -> ChatDisplayPrefs.setMode(mode) })
+            DsSettingsRow(stringResource(R.string.agclio_display_thinking), trailing = { DsSwitch(displayPolicy.showThinking, ChatDisplayPrefs::setShowThinking) })
+            DsSettingsRow(stringResource(R.string.agclio_display_tool_calls), trailing = { DsSwitch(displayPolicy.showToolCalls, ChatDisplayPrefs::setShowToolCalls) })
+            DsSettingsRow(stringResource(R.string.agclio_display_tool_results), trailing = { DsSwitch(displayPolicy.showToolResults, ChatDisplayPrefs::setShowToolResults) })
+            DsSettingsRow(stringResource(R.string.agclio_display_intermediate), trailing = { DsSwitch(displayPolicy.showIntermediateText, ChatDisplayPrefs::setShowIntermediateText) })
+        }
+    }
+}
+
+/** Terminal launcher preferences belong to terminal settings. */
+@Composable
+internal fun TerminalLauncherSettings(authPrefs: AuthPreferences, cardBg: Color) {
+    val context = LocalContext.current
+    var isTerminalLauncherEnabled by remember(context) {
+        mutableStateOf(ai.antigem.data.preferences.TerminalLauncherManager.isLauncherEnabled(context))
+    }
+    var terminalLauncherStyle by remember(context) {
+        mutableStateOf(ai.antigem.data.preferences.TerminalLauncherManager.getLauncherStyle(context))
+    }
+    val coroutineScope = rememberCoroutineScope()
+    fun setTerminalStyle(style: String) {
+        terminalLauncherStyle = style
+        ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(context = context, enabled = true, style = style)
+        coroutineScope.launch { authPrefs.setTerminalLauncherStyle(style) }
+    }
+    DsSectionHeader(stringResource(R.string.agclio_ui_terminal))
+    DsSettingsGroup(if (isTerminalLauncherEnabled) 2 else 1, containerColor = cardBg) { index ->
+        when (index) {
+            0 -> DsSettingsRow(stringResource(R.string.settings_dialog_separate_terminal_app_icon),
+                trailing = { DsSwitch(isTerminalLauncherEnabled, { enable ->
+                    isTerminalLauncherEnabled = enable
+                    ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(
+                        context = context, enabled = enable, style = terminalLauncherStyle)
+                    coroutineScope.launch { authPrefs.setTerminalLauncherEnabled(enable) }
+                }) })
+            1 -> DsAnchoredChoiceRow(stringResource(R.string.agclio_ui_icon_style), listOf(
+                DsSegmentOption(ai.antigem.data.preferences.TerminalLauncherManager.STYLE_ANTITERM, "AntiTerm"),
+                DsSegmentOption(ai.antigem.data.preferences.TerminalLauncherManager.STYLE_TERMUX, "Termux")
+            ), terminalLauncherStyle, ::setTerminalStyle)
         }
     }
 }

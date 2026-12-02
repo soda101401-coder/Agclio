@@ -246,7 +246,7 @@ fun ModelChoiceRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (leading != null) leading()
-            else ModelBrandLogo(modelId = title, displayName = title, size = 24.dp, tone = BrandLogoTone.BrandColor)
+            else ModelBrandLogo(modelId = title, displayName = title, size = ai.antigem.ui.components.BrandLogoSizes.Menu, tone = BrandLogoTone.BrandColor)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, color = colors.onSurface, fontSize = 15.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, lineHeight = 20.sp)
                 if (description.isNotBlank()) Text(

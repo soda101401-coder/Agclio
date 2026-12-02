@@ -14,6 +14,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         val client = okhttp3.OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val req = chain.request()
+                ai.antigem.data.local.RustPublicServices.route(req)?.let { return@addInterceptor chain.proceed(it) }
                 val bridge = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.toHttpUrlOrNull()
                 val sameServer = bridge != null && req.url.host == bridge.host && req.url.port == bridge.port
                 chain.proceed(
@@ -62,6 +63,11 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         )
         ai.antigem.data.local.RuntimeBridgeHooks.apply {
             verifyAgyHubRpc = ai.antigem.data.remote.services.AgyHubPreviewVerification::verify
+            agyTasksRunning = { ai.antigem.data.remote.AgyAccounts.replyRunning() || ai.antigem.data.remote.AgyAccounts.busy.value }
+            applyAgyRelease = { _, origin, startIfStopped ->
+                ai.antigem.data.agent.acp.AcpChatBackend.get(this@AntiGemApplication)
+                    .applySelectedAgyRelease(origin, startIfStopped)
+            }
             fastHttpClient = { ai.antigem.data.remote.AgyBridgeService.instance.fastClient }
             isBridgeOffline = { ai.antigem.data.remote.AgyBridgeService.instance.systemConnectionState.value is ai.antigem.data.remote.SystemConnectionState.Offline }
             notifyLocalStopped = { ai.antigem.data.remote.AgyBridgeService.instance.notifyLocalStopped() }
@@ -77,11 +83,13 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         }
         // loads the saved server addresses, Remote mode and the SSH key into memory before anything connects
         ai.antigem.data.preferences.AuthPreferences.getInstance(this)
+        runStartupStep("LinuxMaintenanceRecovery") {
+            ai.antigem.data.local.LinuxEnvironmentManager.recoverInterruptedOnStartup(this)
+        }
         ai.antigem.data.local.LocalCliJobs.initialize(this)
         ai.antigem.data.local.RustPublicServices.initialize(this)
         ai.antigem.data.local.LocalSkillsService.initialize(this)
         ai.antigem.data.local.RustCodexRuntime.configure(BuildConfig.RUST_CODEX_PACKAGED)
-        ai.antigem.data.local.LocalServerManager.initializeRustHost(this)
         ai.antigem.data.remote.DataUiBridge.showToast = { message, isError, isSuccess ->
             val type = when {
                 isError -> ai.antigem.ui.components.ChatToastType.ERROR
@@ -146,7 +154,6 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         runStartupStep("AdbConnectManager") { AdbConnectManager.init(this) }
         // the rooted Ubuntu chroot runtime: its installs and which one is in use (no root call here)
         runStartupStep("RuntimeEnvironments") { ai.antigem.data.local.RuntimeEnvironments.initialize(this) }
-        ai.antigem.data.local.RustBridgeRelay.configurePreview(BuildConfig.RUST_BRIDGE_RELAY_PREVIEW)
         runStartupStep("SshSessionFactory") { ai.antigem.data.ssh.SshSessionFactory.init(this) }
         // the cloud project new Antigravity chats start in (Remote Agents), before the first chat is created
         runStartupStep("AgyCloud") { ai.antigem.data.agent.agy.AgyCloud.init(this) }

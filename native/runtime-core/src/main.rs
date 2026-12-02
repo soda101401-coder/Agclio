@@ -117,6 +117,24 @@ fn install_signals() -> io::Result<()> {
     Ok(())
 }
 
+fn publish_noreplace(source: &Path, target: &Path) -> io::Result<bool> {
+    let source = std::ffi::CString::new(source.as_os_str().as_encoded_bytes())?;
+    let target = std::ffi::CString::new(target.as_os_str().as_encoded_bytes())?;
+    // Android untrusted apps can rename their own files but cannot hard-link them.
+    let result = unsafe {
+        libc::syscall(libc::SYS_renameat2, libc::AT_FDCWD, source.as_ptr(),
+            libc::AT_FDCWD, target.as_ptr(), libc::RENAME_NOREPLACE)
+    };
+    if result == 0 {
+        return Ok(true);
+    }
+    let failure = io::Error::last_os_error();
+    if failure.kind() == io::ErrorKind::AlreadyExists { Ok(false) } else { Err(failure) }
+}
+
+#[cfg(test)]
+mod publish_tests;
+
 fn run() -> io::Result<i32> {
     let args: Vec<_> = env::args().skip(1).collect();
     if args.first().is_some_and(|mode| mode == "native-feedback-v1") {
@@ -125,7 +143,20 @@ fn run() -> io::Result<i32> {
     if args.first().is_some_and(|mode| mode == "terminal-v1") {
         return terminal::run(&args[1..]);
     }
+    if let [query, directory, mode] = args.as_slice() {
+        if query == "publish-noreplace-v1" {
+            return Ok(if publish_noreplace(Path::new(directory), Path::new(mode))? { 0 } else { 3 });
+        }
+        if query == "session-seal-unstarted-v1" {
+            session::seal_unstarted(Path::new(directory), mode)?;
+            return Ok(0);
+        }
+    }
     if let [query, directory] = args.as_slice() {
+        if query == "tmux-recover-socket-v1" {
+            session::recover_tmux_socket(Path::new(directory))?;
+            return Ok(0);
+        }
         if query == "session-status-v1" {
             println!(
                 "{}",
@@ -153,6 +184,14 @@ fn run() -> io::Result<i32> {
         ));
     }
 
+    // The bridge holds the same shared admission lock. Runtime Core takes
+    // its own OFD read lock before the handshake and keeps it through fork,
+    // worker exit, and descendant reaping, including bridge death.
+    let _shared_admission = if mode == "stdio-v1" {
+        session::shared_admission_from_env()?
+    } else {
+        None
+    };
     install_signals()?;
     let mut registration = rest
         .first()
@@ -174,13 +213,26 @@ fn execute(
     }
     let request = match read_launch(parent) {
         Ok(Some(request)) => request,
-        Ok(None) => return session::complete(registration, Ok((Phase::Exited, 0))),
+        Ok(None) => return complete_unlaunched(registration, Phase::Exited, 0),
         Err(_) if stopped(parent) => {
-            return session::complete(registration, Ok((Phase::Cancelled, 143)));
+            return complete_unlaunched(registration, Phase::Cancelled, 143);
         }
-        Err(error) => return session::complete(registration, Err(error)),
+        // The admission deadline elapsed before a complete frame was accepted.
+        // No CLI was started, so this is a confirmed prelaunch cancellation.
+        Err(error) if error.kind() == io::ErrorKind::TimedOut =>
+            return complete_unlaunched(registration, Phase::Cancelled, 143),
+        Err(error) => {
+            // No complete launch frame was accepted; this is a failed
+            // admission, not an unknown child cleanup or successful command.
+            eprintln!("Agclio runtime launch rejected: {error}");
+            return complete_unlaunched(registration, Phase::Cancelled, 143);
+        }
     };
     let owned = request.owned_tree;
+    if !owned && registration.as_deref().is_some_and(Registration::environment_bound) {
+        eprintln!("Environment-bound execution requires owned-tree supervision");
+        return complete_unlaunched(registration, Phase::Cancelled, 143);
+    }
     let cleanup_directory = registration.as_deref().map(|r| r.directory().to_owned());
     let run = |parent| {
         let result = run_request(mode, parent, request, registration.as_deref_mut());
@@ -195,6 +247,16 @@ fn execute(
     } else {
         run(parent)
     }
+}
+
+// No launch frame was accepted, so no CLI or descendant exists to reap.
+fn complete_unlaunched(registration: Option<&mut Registration>, phase: Phase, code: i32) -> io::Result<i32> {
+    let directory = registration.as_deref().map(|r| r.directory().to_owned());
+    let result = session::complete(registration, Ok((phase, code)))?;
+    if let Some(directory) = directory {
+        session::confirm_owned_cleanup(&directory, result)?;
+    }
+    Ok(result)
 }
 
 fn run_request(

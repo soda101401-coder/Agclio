@@ -20,7 +20,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
@@ -49,6 +48,7 @@ import coil.request.ImageRequest
 import ai.antigem.data.remote.HubMediaResolver
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.ToolCall
+import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.ToolType
 import ai.antigem.theme.*
 import ai.antigem.ui.designsystem.dsGroupedCardColor
@@ -86,7 +86,7 @@ fun AgentToolCallCard(
     val context = LocalContext.current
     val links = LocalFileLinkHandler.current
     val quoteHandler = LocalAgentQuoteHandler.current
-    val isExpanded = ToolCallExpansionCache.isExpanded(toolCall, default = false)
+    val isExpanded = ToolCallExpansionCache.isExpanded(toolCall, default = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED)
 
     val isSearch = toolCall.toolType == ToolType.SEARCH_WEB
     val isReader = toolCall.toolType == ToolType.READ_URL
@@ -128,14 +128,22 @@ fun AgentToolCallCard(
         }
     }
 
-    val isPendingApproval = toolCall.status == "PENDING_APPROVAL"
-    val isRunning = toolCall.status == "RUNNING"
-    val isTerminated = toolCall.status == "TERMINATED"
-    val isRejected = toolCall.status == "REJECTED"
-    val isSuccess = toolCall.status == "SUCCESS" || (toolCall.status != "FAILED" && !isTerminated && !isRejected && !isPendingApproval && toolCall.exitCode == 0)
-    val isFailed = toolCall.status == "FAILED" || (toolCall.exitCode != null && toolCall.exitCode != 0 && !isTerminated && !isRejected)
+    val state = ExecutionState.fromLegacyStatus(toolCall.status)
+    val isPendingApproval = state == ExecutionState.WAITING_APPROVAL
+    val isWaitingInput = state == ExecutionState.WAITING_INPUT
+    val isQueued = state == ExecutionState.QUEUED
+    val isRunning = state == ExecutionState.RUNNING
+    val isCanceled = state == ExecutionState.CANCELED
+    val isTerminated = state == ExecutionState.TERMINATED
+    val isRejected = state == ExecutionState.REJECTED
+    val isFailed = state == ExecutionState.FAILED ||
+        ((state == ExecutionState.SUCCESS || state == ExecutionState.UNKNOWN) && toolCall.exitCode?.let { it != 0 } == true)
+    val isSuccess = !isFailed && (state == ExecutionState.SUCCESS ||
+        (state == ExecutionState.UNKNOWN && toolCall.exitCode == 0))
 
     val actionPrefix = when {
+        isQueued -> "等待执行"
+        isWaitingInput -> "等待回复"
         isPendingApproval && isMcp -> "批准 MCP："
         isPendingApproval -> "批准命令："
         isRunning && isSearch -> "正在搜索网页…"
@@ -148,9 +156,10 @@ fun AgentToolCallCard(
         isRunning && isGenImg -> "正在生成图片…"
         isRunning && isMcp -> "正在执行 MCP 工具…"
         isRunning && isSystemNotice -> "系统事件…"
-        isRunning -> "正在 Termux 中执行…"
+        isRunning && isBash -> "执行命令"
+        isRunning -> "执行工具"
 
-        isSuccess && isSystemNotice -> "系统："
+        isSuccess && isSystemNotice -> "通知"
         isSuccess && isSearch -> "网页搜索"
         isSuccess && isReader -> "读取页面"
         isSuccess && isMath -> "已计算数学"
@@ -160,8 +169,10 @@ fun AgentToolCallCard(
         isSuccess && (isFind || isGrep) -> "已搜索代码"
         isSuccess && isGenImg -> "已生成图片"
         isSuccess && isMcp -> "MCP 工具"
-        isSuccess -> "已运行 bash"
+        isSuccess && isBash -> "已执行命令"
+        isSuccess -> "已执行工具"
 
+        isCanceled -> "已取消"
         isTerminated -> "已停止："
         isRejected -> "已拒绝："
         isFailed -> "失败："
@@ -169,7 +180,7 @@ fun AgentToolCallCard(
     }
 
     val actionColor = when {
-        isPendingApproval -> AppColors.warning
+        isPendingApproval || isWaitingInput -> AppColors.warning
         isRunning -> MaterialTheme.colorScheme.onSurfaceVariant
         isSuccess -> MaterialTheme.colorScheme.onSurface
         isTerminated || isFailed -> AppColors.danger
@@ -184,30 +195,44 @@ fun AgentToolCallCard(
         label = "tool_chevron_rotation"
     )
 
-    val dotColor = when {
-        isPendingApproval -> AppColors.warning
+    val statusColor = when {
+        isPendingApproval || isWaitingInput -> AppColors.warning
         isRunning -> MaterialTheme.colorScheme.onSurface
         isTerminated || isFailed -> AppColors.danger
         isRejected -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     }
 
-    ai.antigem.ui.designsystem.DsGroupedCard(
-        modifier = modifier.padding(vertical = AntiGemDesign.spacing.xxs)
-    ) {
+    val attention = isPendingApproval || isWaitingInput || isFailed || isTerminated || isRejected || isImageOutput
+    val highlighted = attention
+    val container = if (highlighted) modifier
+        .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
+        .background(dsGroupedCardColor()) else modifier
+    Column(container.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
                     .clickable { ToolCallExpansionCache.setExpanded(toolCall, !isExpanded) }
-                    .padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm),
+                    .heightIn(min = if (highlighted) AntiGemDesign.sizes.touchTarget else 30.dp)
+                    .padding(horizontal = AntiGemDesign.spacing.sm, vertical = if (attention) AntiGemDesign.spacing.xxs else 0.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                )
+                val statusIcon = when {
+                    isPendingApproval || isWaitingInput || isQueued || isRunning -> DsRoundedIcons.Clock
+                    isCanceled -> DsRoundedIcons.Close
+                    isTerminated -> DsRoundedIcons.Stop
+                    isRejected -> DsRoundedIcons.Close
+                    isFailed -> DsRoundedIcons.Warning
+                    isSuccess -> DsRoundedIcons.Check
+                    else -> null
+                }
+                Box(Modifier.size(AntiGemDesign.iconSizes.sm), contentAlignment = Alignment.Center) {
+                    if (isRunning) AgentWorkingGlyph()
+                    else if (statusIcon != null) {
+                        Icon(statusIcon, contentDescription = null, tint = statusColor)
+                    }
+                }
 
                 Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
 
@@ -215,11 +240,20 @@ fun AgentToolCallCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = actionPrefix,
-                            style = AntiGemDesign.typography.sectionTitle,
-                            color = if (isFailed || isTerminated) ai.antigem.theme.AppColors.danger else MaterialTheme.colorScheme.onSurface,
+                            style = if (attention) AntiGemDesign.typography.sectionTitle else AntiGemDesign.typography.rowSubtitle,
+                            color = when {
+                                isRunning -> agentThinkingForeground(true)
+                                attention -> actionColor
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (isRunning && toolCall.output.isNotBlank() && !isImageOutput) {
+                            Spacer(Modifier.width(AntiGemDesign.spacing.xs))
+                            Text("实时输出", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         val cardDurationMs = toolCall.durationMs
                         if (cardDurationMs != null && cardDurationMs > 0) {
                             Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
@@ -237,7 +271,7 @@ fun AgentToolCallCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ai.antigem.theme.AppColors.danger
                             )
-                        } else if (toolCall.exitCode != null && toolCall.exitCode != 0 && !isRunning && !isPendingApproval && !isRejected) {
+                        } else if (toolCall.exitCode != null && toolCall.exitCode != 0 && !state.isActive && !isRejected && !isCanceled) {
                             Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
                             Text(
                                 text = stringResource(R.string.agent_tool_call_card_exit, toolCall.exitCode.toString()),
@@ -247,10 +281,10 @@ fun AgentToolCallCard(
                         }
                     }
 
-                    if (toolCall.command.isNotBlank()) {
+                    if ((attention || isSystemNotice) && (toolCall.command.isNotBlank() || (isSystemNotice && toolCall.output.isNotBlank()))) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = toolCall.command,
+                            text = if (isSystemNotice) toolCall.output.ifBlank { toolCall.command } else toolCall.command,
                             fontFamily = if (isBash || isMcp || isViewFile || isEditFile) FontFamily.Monospace else FontFamily.Default,
                             style = AntiGemDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -511,22 +545,15 @@ fun AgentToolCallCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (toolCall.output.isEmpty()) {
                         val emptyMessage = when {
-                            isRunning && isViewFile -> "正在读取文件内容…"
-                            isRunning && isEditFile -> "正在应用文件修改…"
-                            isRunning && isListDir -> "正在扫描目录…"
-                            isRunning && (isFind || isGrep) -> "Searching..."
-                            isRunning && isGenImg -> "正在生成图片…"
-                            isRunning && isMcp -> "正在执行 MCP 工具…"
-                            isRunning && isBash -> "正在 Termux 中运行…"
-                            isRunning -> "Processing..."
-                            isPendingApproval -> "(Waiting for approval)"
-                            isViewFile -> "(File inspected by model)"
-                            isEditFile -> "(File modification completed)"
-                            isListDir -> "(Directory contents scanned)"
-                            isFind || isGrep -> "(Search completed - no output)"
-                            isGenImg -> "(Image generation completed)"
-                            isMcp -> "(MCP tool executed - no output)"
-                            else -> "(No output returned)"
+                            isQueued -> "等待执行"
+                            isPendingApproval -> "等待审批"
+                            isWaitingInput -> "等待回复"
+                            isRunning -> "等待工具返回输出…"
+                            isCanceled -> "已取消，未返回输出"
+                            isTerminated -> "已停止，未返回输出"
+                            isRejected -> "已拒绝，未返回输出"
+                            isFailed -> "执行失败，未返回输出"
+                            else -> "未返回输出"
                         }
                         Text(
                             text = emptyMessage,
@@ -534,14 +561,16 @@ fun AgentToolCallCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        Text(
-                            text = toolCall.output,
-                            style = AntiGemDesign.typography.codeBlock,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                        )
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(
+                                text = toolCall.output,
+                                style = AntiGemDesign.typography.codeBlock,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                            )
+                        }
                     }
                 }
             }

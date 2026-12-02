@@ -62,6 +62,7 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,20 +108,26 @@ private fun stringsOf(o: kotlinx.serialization.json.JsonObject?, key: String): M
 fun CodexMcpPage(backend: CodexChatBackend) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var servers by remember { mutableStateOf<List<CodexChatBackend.McpServer>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var draft by remember { mutableStateOf<McpDraft?>(null) }
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
+    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+    val target = remember(runtime.id, remote, endpoint) { backend.mcpSettingsTarget() }
+    var servers by remember(target) { mutableStateOf<List<CodexChatBackend.McpServer>>(emptyList()) }
+    var loading by remember(target) { mutableStateOf(false) }
+    var error by remember(target) { mutableStateOf<String?>(null) }
+    var draft by remember(target) { mutableStateOf<McpDraft?>(null) }
 
     suspend fun reload() {
         loading = true
-        backend.mcpList().onSuccess { servers = it; error = null }.onFailure { error = it.message }
+        backend.mcpList(expectedTarget = target).onSuccess { servers = it; error = null }.onFailure { servers = emptyList(); error = it.message }
         loading = false
     }
-    LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(target) { reload() }
     // Completion is a native event; always query the actual auth/connection
     // state again rather than inferring success from opening a browser.
-    LaunchedEffect(backend) { backend.mcpAuthEvents.collect { reload() } }
+    LaunchedEffect(backend, target) { backend.mcpAuthEvents.collect { reload() } }
 
     val deviceId = remember(context) {
         runCatching { android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) }.getOrNull().orEmpty()
@@ -194,7 +201,7 @@ fun CodexMcpPage(backend: CodexChatBackend) {
                         tint = MaterialTheme.colorScheme.error,
                         onClick = {
                             scope.launch {
-                                backend.removeMcp(srv.name)
+                                backend.removeMcp(srv.name, expectedTarget = target)
                                     .onSuccess { AppToastHelper.showToast("${srv.name} 已移除", ChatToastType.SUCCESS) }
                                     .onFailure { AppToastHelper.showToast("无法移除：${it.message}", ChatToastType.ERROR) }
                                 reload()
@@ -208,7 +215,7 @@ fun CodexMcpPage(backend: CodexChatBackend) {
                     DsSettingsRow(title = "授权", trailing = {
                         DsButton(text = "打开浏览器", kind = DsButtonKind.TEXT, onClick = {
                             scope.launch {
-                                backend.startMcpOAuth(srv.name).onSuccess { url ->
+                                backend.startMcpOAuth(srv.name, expectedTarget = target).onSuccess { url ->
                                     runCatching {
                                         context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
                                             android.net.Uri.parse(url)))
@@ -240,8 +247,8 @@ fun CodexMcpPage(backend: CodexChatBackend) {
     draft?.let { d ->
         AgentMcpServerEditor(d, serverHint = stringResource(R.string.codex_mcp_page_it_runs_on_the_server_in_codex), onDismiss = { draft = null }) { saved, done ->
             scope.launch {
-                val r = if (saved.remote) backend.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'))
-                else backend.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='))
+                val r = if (saved.remote) backend.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'), expectedTarget = target)
+                else backend.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='), expectedTarget = target)
                 r.onSuccess {
                     AppToastHelper.showToast("${saved.name.trim()} 已保存", ChatToastType.SUCCESS)
                     draft = null

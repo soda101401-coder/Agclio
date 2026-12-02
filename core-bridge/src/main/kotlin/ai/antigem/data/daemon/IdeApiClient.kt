@@ -77,7 +77,10 @@ data class FileNode(
 data class FileReadResult(
     val content: String,
     val category: String = "text", // "text", "image", "binary"
-    val mimeType: String = "text/plain"
+    val mimeType: String = "text/plain",
+    val homeMarker: String? = null,
+    val hash: String = "",
+    val editorScope: String? = null
 )
 
 data class SearchMatch(
@@ -289,13 +292,16 @@ object IdeApiClient {
         }
     }
 
-    suspend fun createDirectory(path: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun createDirectory(path: String): Boolean {
+        val marker = ideHomeMarker(listOf(path))
+        return withContext(Dispatchers.IO) {
         try {
             val payload = JSONObject().apply {
                 put("path", path)
             }.toString()
             val request = Request.Builder()
                 .url("$baseUrl/api/fs/mkdir")
+                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(request).execute().use { response ->
@@ -304,6 +310,7 @@ object IdeApiClient {
         } catch (e: Exception) {
             Log.e(TAG, "createDirectory failed: ${e.message}")
             false
+        }
         }
     }
 
@@ -346,34 +353,57 @@ object IdeApiClient {
         return list
     }
 
-    suspend fun readFileDetailed(path: String): FileReadResult? = withContext(Dispatchers.IO) {
+    suspend fun readFileDetailed(path: String): FileReadResult? {
+        val tab = IdeDaemonManager.openTabs.value.firstOrNull { it.path == path }
+        val marker = tab?.homeMarker ?: ideHomeMarker(listOf(path))
+        val editorScope = tab?.editorScope ?: ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+        return withContext(Dispatchers.IO) {
         try {
             val url = "$baseUrl/api/file/read?path=${java.net.URLEncoder.encode(path, "UTF-8")}"
-            val request = Request.Builder().url(url).get().build()
+            val request = Request.Builder().url(url).apply {
+                if (marker != null) header("X-Agclio-Home-Mutation", marker)
+                tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                    ai.antigem.data.local.RustPublicServices.EditorRequest(editorScope))
+            }.get().build()
             client.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
-                    val bodyStr = response.body?.string() ?: ""
+                    val hash = response.header("X-Agclio-Text-Sha256").orEmpty()
+                    // OkHttp.string() strips a UTF-8 BOM. Rust text responses
+                    // carry a hash of the original bytes, so decode UTF-8
+                    // without consuming the BOM for lossless round trips.
+                    val bodyStr = if (hash.isNotEmpty()) {
+                        response.body?.bytes()?.toString(Charsets.UTF_8).orEmpty()
+                    } else response.body?.string().orEmpty()
                     val category = response.header("X-File-Category") ?: run {
                         if (bodyStr.contains('\u0000')) "binary" else "text"
                     }
                     val mime = response.header("X-File-Mime") ?: response.header("Content-Type") ?: "text/plain"
-                    FileReadResult(content = bodyStr, category = category, mimeType = mime)
+                    FileReadResult(content = bodyStr, category = category, mimeType = mime, homeMarker = marker, hash = hash, editorScope = editorScope)
                 } else null
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error reading file: $path", e)
             null
         }
+        }
     }
 
     suspend fun readFile(path: String): String? = readFileDetailed(path)?.content
+
+    private fun ideHomeMarker(paths: List<String>): String? =
+        ai.antigem.data.local.RustPublicServices.homeMutationMarker(paths.filter { it != "~" && !it.startsWith("~/") })
 
     suspend fun saveFileDetailed(
         path: String,
         content: String,
         expectedHash: String? = null,
         force: Boolean = false
-    ): FileSaveResult = withContext(Dispatchers.IO) {
+    ): FileSaveResult {
+        val tab = IdeDaemonManager.openTabs.value.firstOrNull { it.path == path }
+        if (tab?.isReadOnly == true) return FileSaveResult.Error("此文件为只读。")
+        val marker = tab?.homeMarker ?: ideHomeMarker(listOf(path))
+        val editorScope = tab?.editorScope ?: ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+        return withContext(Dispatchers.IO) {
         try {
             val payload = kotlinx.serialization.json.buildJsonObject {
                 put("path", kotlinx.serialization.json.JsonPrimitive(path))
@@ -388,6 +418,11 @@ object IdeApiClient {
             Log.d(TAG, "[saveFileDetailed] Sending save request: url=$baseUrl/api/file/save, path='$path', contentLength=${content.length}, force=$force, expectedHash=$expectedHash")
             val request = Request.Builder()
                 .url("$baseUrl/api/file/save")
+                .apply {
+                    if (marker != null) header("X-Agclio-Home-Mutation", marker)
+                    tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                        ai.antigem.data.local.RustPublicServices.EditorRequest(editorScope))
+                }
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(request).execute().use { response ->
@@ -411,6 +446,7 @@ object IdeApiClient {
             Log.e(TAG, "Error saving file: $path", e)
             FileSaveResult.Error(e.message ?: "Network error saving file")
         }
+        }
     }
 
     suspend fun saveFile(
@@ -422,7 +458,12 @@ object IdeApiClient {
         return saveFileDetailed(path, content, expectedHash, force) is FileSaveResult.Success
     }
 
-    suspend fun patchFile(path: String, startLine: Int, endLine: Int, replacement: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun patchFile(path: String, startLine: Int, endLine: Int, replacement: String): Boolean {
+        val tab = IdeDaemonManager.openTabs.value.firstOrNull { it.path == path }
+        if (tab?.isReadOnly == true) return false
+        val marker = tab?.homeMarker ?: ideHomeMarker(listOf(path))
+        val editorScope = tab?.editorScope ?: ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+        return withContext(Dispatchers.IO) {
         ai.antigem.data.remote.HubMediaResolver.invalidateDocument(path)
         try {
             val payload = JSONObject().apply {
@@ -433,6 +474,11 @@ object IdeApiClient {
             }.toString()
             val request = Request.Builder()
                 .url("$baseUrl/api/file/patch")
+                .apply {
+                    if (marker != null) header("X-Agclio-Home-Mutation", marker)
+                    tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                        ai.antigem.data.local.RustPublicServices.EditorRequest(editorScope))
+                }
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(request).execute().use { it.isSuccessful }
@@ -440,9 +486,12 @@ object IdeApiClient {
             Log.e(TAG, "Error patching file: $path", e)
             false
         }
+        }
     }
 
-    suspend fun createFileOrDir(path: String, isDir: Boolean): Boolean = withContext(Dispatchers.IO) {
+    suspend fun createFileOrDir(path: String, isDir: Boolean): Boolean {
+        val marker = ideHomeMarker(listOf(path))
+        return withContext(Dispatchers.IO) {
         ai.antigem.data.remote.HubMediaResolver.invalidateDocument(path)
         try {
             val payload = JSONObject().apply {
@@ -451,15 +500,19 @@ object IdeApiClient {
             }.toString()
             val request = Request.Builder()
                 .url("$baseUrl/api/file/create")
+                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(request).execute().use { it.isSuccessful }
         } catch (e: Exception) {
             false
         }
+        }
     }
 
-    suspend fun deleteFileOrDir(path: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun deleteFileOrDir(path: String): Boolean {
+        val marker = ideHomeMarker(listOf(path))
+        return withContext(Dispatchers.IO) {
         ai.antigem.data.remote.HubMediaResolver.invalidateDocument(path)
         try {
             val payload = JSONObject().apply {
@@ -467,15 +520,19 @@ object IdeApiClient {
             }.toString()
             val request = Request.Builder()
                 .url("$baseUrl/api/file/delete")
+                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(request).execute().use { it.isSuccessful }
         } catch (e: Exception) {
             false
         }
+        }
     }
 
-    suspend fun renameFileOrDir(path: String, newPath: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun renameFileOrDir(path: String, newPath: String): Boolean {
+        val marker = ideHomeMarker(listOf(path, newPath))
+        return withContext(Dispatchers.IO) {
         ai.antigem.data.remote.HubMediaResolver.invalidateDocument(path)
         ai.antigem.data.remote.HubMediaResolver.invalidateDocument(newPath)
         try {
@@ -485,15 +542,19 @@ object IdeApiClient {
             }.toString()
             val request = Request.Builder()
                 .url("$baseUrl/api/file/rename")
+                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(request).execute().use { it.isSuccessful }
         } catch (e: Exception) {
             false
         }
+        }
     }
 
-    suspend fun copyFileOrDir(sourcePath: String, targetPath: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun copyFileOrDir(sourcePath: String, targetPath: String): Boolean {
+        val marker = ideHomeMarker(listOf(sourcePath, targetPath))
+        return withContext(Dispatchers.IO) {
         try {
             val payload = JSONObject().apply {
                 put("sourcePath", sourcePath)
@@ -501,12 +562,14 @@ object IdeApiClient {
             }.toString()
             val request = Request.Builder()
                 .url("$baseUrl/api/file/copy")
+                .apply { if (marker != null) header("X-Agclio-Home-Mutation", marker) }
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(request).execute().use { it.isSuccessful }
         } catch (e: Exception) {
             Log.e(TAG, "copyFileOrDir failed: ${e.message}")
             false
+        }
         }
     }
 
@@ -548,7 +611,9 @@ object IdeApiClient {
 
     suspend fun getMcpConfig(): String? = withContext(Dispatchers.IO) {
         try {
-            val req = Request.Builder().url("$baseUrl/api/mcp/config").get().build()
+            val req = Request.Builder().url("$baseUrl/api/mcp/config")
+                .tag(ai.antigem.data.local.RustPublicServices.IdeRequest::class.java, ai.antigem.data.local.RustPublicServices.IdeRequest)
+                .get().build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
                     val body = resp.body?.string() ?: return@use null
@@ -582,6 +647,7 @@ object IdeApiClient {
             }.toString()
             val req = Request.Builder()
                 .url("$baseUrl/api/mcp/config")
+                .tag(ai.antigem.data.local.RustPublicServices.IdeRequest::class.java, ai.antigem.data.local.RustPublicServices.IdeRequest)
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             client.newCall(req).execute().use { resp ->

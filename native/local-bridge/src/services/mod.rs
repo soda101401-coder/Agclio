@@ -1,7 +1,11 @@
 pub mod fs;
 mod fs_stream;
 mod fs_actions;
-mod fs_archive;
+pub(crate) use fs_actions::rename_entry;
+pub(crate) mod fs_archive;
+pub(crate) mod project_backup;
+pub(crate) mod paseo_config;
+mod fs_guest;
 pub mod git;
 mod git_runtime;
 pub mod mcp_memory;
@@ -61,8 +65,8 @@ impl PublicServices {
         let fs_router = Router::new()
             .route("/api/tree", get(fs::file_tree))
             .route("/api/file/read", get(fs::file_read))
-            .route("/api/file/save", post(fs::file_save))
-            .route("/api/file/patch", post(fs::file_patch))
+            .route("/api/file/save", post(fs::file_save).layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
+            .route("/api/file/patch", post(fs::file_patch).layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
             .route("/api/file/create", post(fs::file_create))
             .route("/api/file/delete", post(fs::file_delete))
             .route("/api/file/rename", post(fs::file_rename))
@@ -70,6 +74,14 @@ impl PublicServices {
             .route("/api/search", get(fs::content_search))
             .route("/api/upload", post(fs::upload_base64).layer(axum::extract::DefaultBodyLimit::max(24 * 1024 * 1024)))
             .route("/api/fs/roots", get(fs::fs_roots))
+            .route("/api/fs/guest/{operation}", get(fs_guest::read).post(fs_guest::write))
+            .route("/api/fs/termux/{operation}", get(fs_guest::read_termux).post(fs_guest::write_termux))
+            .route("/api/fs/guest/upload", post(fs_guest::upload))
+            .route("/api/fs/termux/upload", post(fs_guest::upload_termux))
+            .route("/api/fs/guest/ide-save", post(fs_guest::save_ide).layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
+            .route("/api/fs/guest/ide-patch", post(fs_guest::patch_ide).layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
+            .route("/api/fs/termux/ide-save", post(fs_guest::save_ide_termux).layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
+            .route("/api/fs/termux/ide-patch", post(fs_guest::patch_ide_termux).layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
             .route("/api/fs/browse", get(fs::fs_browse))
             .route("/api/fs/stat", get(fs::fs_stat))
             .route("/api/fs/mkdir", post(fs::fs_mkdir))
@@ -83,6 +95,7 @@ impl PublicServices {
             .route("/api/fs/archive/list", get(fs_archive::list))
             .route("/api/fs/search", get(fs::file_search))
             .route("/api/fs/raw", get(fs_stream::download))
+            .route("/api/claude/attachments/raw", get(fs_stream::download_claude_attachment))
             .route("/api/fs/upload", post(fs_stream::upload))
             .route("/attachments/{*path}", get(fs::serve_attachment))
             .route("/artifacts/{*path}", get(fs::serve_artifact))
@@ -118,14 +131,19 @@ impl PublicServices {
             .route("/api/local/git/bind", post(git_runtime::GitRuntime::bind))
             .with_state(git_runtime);
 
+        let checkpoint_runtime=git_runtime::GitRuntime::new(self.projects_dir.clone());
+        checkpoint_runtime.start_checkpoint_maintenance(shared_state.clone());
+        let checkpoint_router=Router::new()
+            .route("/api/checkpoints/{*route}",any(mcp_memory::checkpoints_dispatch))
+            .route_layer(axum::middleware::from_fn_with_state(checkpoint_runtime.clone(),git_runtime::GitRuntime::checkpoint_route))
+            .with_state(shared_state.clone());
+        let checkpoint_binding_router=Router::new()
+            .route("/api/local/checkpoint/git/bind",post(git_runtime::GitRuntime::bind_checkpoint)).with_state(checkpoint_runtime);
         let shared_router = Router::new()
+            .route("/api/local/archive/restore", post(mcp_memory::archive_restore))
             .route("/api/mcp/config", any(mcp_memory::mcp_config))
             .route("/api/memory/{*route}", any(mcp_memory::memory_dispatch)
                 .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
-            .route(
-                "/api/checkpoints/{*route}",
-                any(mcp_memory::checkpoints_dispatch),
-            )
             .route(
                 "/api/agent-skills/{*route}",
                 any(mcp_memory::skills_dispatch),
@@ -142,6 +160,8 @@ impl PublicServices {
             .merge(git_router)
             .merge(git_binding_router)
             .merge(shared_router)
+            .merge(checkpoint_router)
+            .merge(checkpoint_binding_router)
             .merge(shared_mcp::routes())
             .merge(skills_catalog::routes(self.home_dir))
             .merge(ws_router)

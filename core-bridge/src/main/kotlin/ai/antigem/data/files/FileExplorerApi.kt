@@ -71,7 +71,9 @@ data class ExplorerStat(
 data class ArchiveEntry(val name: String, val size: Long, val isDir: Boolean)
 
 /** The result of an action: ok, with an optional path it produced and a message for the user when it failed. */
-data class FsResult(val ok: Boolean, val path: String? = null, val error: String? = null, val failed: Int = 0, val count: Int = 0)
+data class FsResult(val ok: Boolean, val path: String? = null, val error: String? = null, val failed: Int = 0, val count: Int = 0, val completedPaths: Set<String> = emptySet())
+
+data class FsTransferProgress(val processed: Int, val total: Int, val bytesCopied: Long)
 
 enum class ConflictPolicy(val wire: String) { RENAME("rename"), OVERWRITE("overwrite"), SKIP("skip") }
 
@@ -102,11 +104,20 @@ object FileExplorerApi {
             .readTimeout(10, TimeUnit.MINUTES)
             .writeTimeout(10, TimeUnit.MINUTES)
             .retryOnConnectionFailure(false)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .addInterceptor { chain ->
                 val request = chain.request().newBuilder().tag(
                     ai.antigem.data.local.RustPublicServices.ExplorerRequest::class.java,
                     ai.antigem.data.local.RustPublicServices.ExplorerRequest).build()
                 ai.antigem.data.local.RustPublicServices.route(request)?.let { return@addInterceptor chain.proceed(it) }
+                if (request.url.encodedPath in setOf("/api/fs/transfer", "/api/fs/compress", "/api/fs/extract") &&
+                    request.header("Accept") == "application/x-ndjson") {
+                    throw java.io.IOException("运行环境已切换，取消本地文件传输。")
+                }
+                // Public media URLs may be external. Never send bridge credentials
+                // to an unrelated origin (or let an external redirect inherit them).
+                if (!AuthPreferences.isBridgeUrl(request.url.toString())) return@addInterceptor chain.proceed(request)
                 val b = request.newBuilder().header(AuthPreferences.currentFramedHeader, "true")
                 AuthPreferences.edgeHeader()?.let { (n, v) -> b.header(n, v) }
                 chain.proceed(b.build())
@@ -121,7 +132,9 @@ object FileExplorerApi {
 
     /** True when the bridge runs on this phone and the app can read the file itself (no download needed). */
     fun isLocallyReadable(path: String): Boolean =
-        !AuthPreferences.isRemoteEndpoint() && runCatching { File(path).let { it.isFile && it.canRead() } }.getOrDefault(false)
+        ai.antigem.data.local.RustPublicServices.sharedReadableFile(path)?.let { shared ->
+            runCatching { File(path).canonicalFile == shared.canonicalFile }.getOrDefault(false)
+        } == true
 
     private fun errorOf(code: Int, body: String?): String {
         val msg = runCatching { JSONObject(body ?: "").optString("error") }.getOrNull().orEmpty()
@@ -133,25 +146,53 @@ object FileExplorerApi {
         }
     }
 
-    private suspend fun post(path: String, body: JSONObject): Pair<Int, JSONObject?> = withContext(Dispatchers.IO) {
+    private fun mutationMarker(path: String, body: JSONObject): String? {
+        fun array(key: String) = body.optJSONArray(key)?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }.orEmpty()
+        val inputs = when (path) {
+            "/api/fs/new" -> listOf(body.optString("dir"))
+            "/api/fs/rename", "/api/fs/chmod" -> listOf(body.optString("path"))
+            "/api/fs/delete" -> array("paths")
+            "/api/fs/transfer" -> array("sources") + body.optString("targetDir")
+            "/api/fs/compress" -> array("sources") + body.optString("target")
+            "/api/fs/extract" -> listOf(body.optString("path"), body.optString("targetDir")).filter { it.isNotBlank() }
+            else -> emptyList()
+        }
+        return ai.antigem.data.local.RustPublicServices.homeMutationMarker(inputs)
+    }
+
+    private suspend fun post(path: String, body: JSONObject, scope: String? = null, marker: String? = mutationMarker(path, body)): Pair<Int, JSONObject?> {
+        return withContext(Dispatchers.IO) {
         try {
-            val req = Request.Builder().url("$base$path").post(body.toString().toRequestBody(JSON)).build()
+            val req = Request.Builder().url("$base$path").apply {
+                if (marker != null) header("X-Agclio-Home-Mutation", marker)
+                if (scope != null) tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                    ai.antigem.data.local.RustPublicServices.EditorRequest(scope))
+            }.post(body.toString().toRequestBody(JSON)).build()
             client.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string()
                 resp.code to (runCatching { JSONObject(raw ?: "") }.getOrNull() ?: JSONObject().put("error", errorOf(resp.code, raw)))
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "POST $path failed: ${e.message}")
-            0 to JSONObject().put("error", "IDE 桥接不可达。请确认它正在运行。")
+            0 to JSONObject().put("error", if (marker != null) e.message ?: "HOME 文件操作失败" else "IDE 桥接不可达。请确认它正在运行。")
+        }
         }
     }
 
-    private suspend fun get(path: String, c: OkHttpClient = client): Pair<Int, JSONObject?> = withContext(Dispatchers.IO) {
+    private suspend fun get(path: String, c: OkHttpClient = client, scope: String? = null, marker: String? = null): Pair<Int, JSONObject?> = withContext(Dispatchers.IO) {
         try {
-            c.newCall(Request.Builder().url("$base$path").get().build()).execute().use { resp ->
+            c.newCall(Request.Builder().url("$base$path").apply {
+                if (marker != null) header("X-Agclio-Home-Mutation", marker)
+                if (scope != null) tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                    ai.antigem.data.local.RustPublicServices.EditorRequest(scope))
+            }.get().build()).execute().use { resp ->
                 val raw = resp.body?.string()
                 resp.code to (runCatching { JSONObject(raw ?: "") }.getOrNull() ?: JSONObject().put("error", errorOf(resp.code, raw)))
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.w(TAG, "GET $path failed: ${e.message}")
             0 to JSONObject().put("error", "IDE 桥接不可达。请确认它正在运行。")
@@ -174,9 +215,11 @@ object FileExplorerApi {
     )
 
     /** Lists a folder. Returns the error text on failure. */
-    suspend fun list(dir: String): Result<ExplorerListing> {
+    suspend fun list(dir: String): Result<ExplorerListing> = listScoped(dir, null, null)
+
+    suspend fun listScoped(dir: String, scope: String?, marker: String?): Result<ExplorerListing> {
         val q = if (dir.isBlank()) "" else "?dir=${enc(dir)}"
-        val (code, o) = get("/api/fs/browse$q")
+        val (code, o) = get("/api/fs/browse$q", scope = scope, marker = marker)
         if (code != 200 || o == null || !o.has("currentPath")) {
             return Result.failure(Exception(o?.err(code) ?: "无法打开文件夹"))
         }
@@ -217,6 +260,9 @@ object FileExplorerApi {
     suspend fun create(dir: String, name: String, isDir: Boolean): FsResult =
         post("/api/fs/new", JSONObject().put("dir", dir).put("name", name).put("isDir", isDir)).let { (c, o) -> simple(c, o) }
 
+    suspend fun createScoped(dir: String, name: String, isDir: Boolean, scope: String, marker: String?): FsResult =
+        post("/api/fs/new", JSONObject().put("dir", dir).put("name", name).put("isDir", isDir), scope, marker).let { (c, o) -> simple(c, o) }
+
     suspend fun rename(path: String, newName: String): FsResult =
         post("/api/fs/rename", JSONObject().put("path", path).put("newName", newName)).let { (c, o) -> simple(c, o) }
 
@@ -230,25 +276,96 @@ object FileExplorerApi {
             .firstOrNull { it.optString("error").isNotBlank() }
             ?.let { "${File(it.optString("source")).name}: ${it.optString("error")}" }
         val failed = o.optInt("failed")
-        return FsResult(failed == 0, error = firstError, failed = failed, count = results.length() - failed)
+        val completed = (0 until results.length()).map { results.getJSONObject(it) }
+            .filter { it.optString("error").isBlank() && it.optBoolean("success", true) && !it.optBoolean("skipped") }
+            .mapNotNull { it.optString("source").takeIf(String::isNotBlank) }.toSet()
+        return FsResult(code in 200..299 && o.optBoolean("success", failed == 0) && failed == 0, error = firstError, failed = failed, count = results.length() - failed, completedPaths = completed)
     }
 
-    suspend fun transfer(sources: List<String>, targetDir: String, move: Boolean, conflict: ConflictPolicy): FsResult =
-        post(
-            "/api/fs/transfer",
-            JSONObject().put("sources", JSONArray(sources)).put("targetDir", targetDir).put("move", move).put("conflict", conflict.wire)
-        ).let { (c, o) -> batch(c, o, sources.size) }
+    suspend fun transfer(
+        sources: List<String>, targetDir: String, move: Boolean, conflict: ConflictPolicy,
+        onProgress: ((FsTransferProgress) -> Unit)? = null
+    ): FsResult {
+        val payload = JSONObject().put("sources", JSONArray(sources)).put("targetDir", targetDir)
+            .put("move", move).put("conflict", conflict.wire)
+        if (onProgress == null) {
+            return post("/api/fs/transfer", payload).let { (c, o) -> batch(c, o, sources.size) }
+        }
+        return progressOperation("/api/fs/transfer", payload, onProgress) { c, o -> batch(c, o, sources.size) }
+    }
+
+    private suspend fun progressOperation(
+        path: String, payload: JSONObject, onProgress: (FsTransferProgress) -> Unit,
+        decode: (Int, JSONObject?) -> FsResult
+    ): FsResult {
+        if (!ai.antigem.data.local.RustPublicServices.active() || AuthPreferences.isRemoteEndpoint()) {
+            return FsResult(false, error = "运行环境已切换，请重新发起操作。")
+        }
+        val marker = mutationMarker(path, payload)
+        val request = Request.Builder().url(base + path).apply {
+            if (marker != null) header("X-Agclio-Home-Mutation", marker)
+        }.header("Accept", "application/x-ndjson").post(payload.toString().toRequestBody(JSON)).build()
+        val call = transferClient.newCall(request)
+        return suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (cont.isActive) cont.resume(FsResult(false, error = e.message ?: "文件传输失败"))
+                }
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    val result = try {
+                        response.use { resp ->
+                            val body = resp.body ?: throw java.io.IOException("文件传输未返回结果")
+                            if (!resp.isSuccessful || body.contentType()?.subtype != "x-ndjson") {
+                                val raw = body.string()
+                                decode(resp.code, runCatching { JSONObject(raw) }.getOrElse {
+                                    JSONObject().put("error", errorOf(resp.code, raw))
+                                })
+                            } else {
+                                val stream = body.source()
+                                var finalResult: FsResult? = null
+                                while (cont.isActive) {
+                                    val line = stream.readUtf8Line() ?: break
+                                    val event = JSONObject(line)
+                                    when (event.optString("type")) {
+                                        "progress" -> onProgress(FsTransferProgress(
+                                            event.getInt("processed"), event.getInt("total"), event.getLong("bytesCopied")))
+                                        "result" -> {
+                                            finalResult = decode(resp.code, event.getJSONObject("result"))
+                                            break
+                                        }
+                                    }
+                                }
+                                finalResult ?: FsResult(false, error = "传输连接已中断，部分文件可能已完成，请刷新目录确认。")
+                            }
+                        }
+                    } catch (e: Exception) {
+                        FsResult(false, error = e.message ?: "文件传输失败")
+                    }
+                    if (cont.isActive) cont.resume(result)
+                }
+            })
+        }
+    }
 
     suspend fun delete(paths: List<String>): FsResult =
         post("/api/fs/delete", JSONObject().put("paths", JSONArray(paths))).let { (c, o) -> batch(c, o, paths.size) }
 
-    suspend fun compress(sources: List<String>, target: String): FsResult =
-        post("/api/fs/compress", JSONObject().put("sources", JSONArray(sources)).put("target", target)).let { (c, o) -> simple(c, o) }
+    suspend fun compress(sources: List<String>, target: String,
+        onProgress: ((FsTransferProgress) -> Unit)? = null): FsResult {
+        val payload = JSONObject().put("sources", JSONArray(sources)).put("target", target)
+        return if (onProgress != null) progressOperation("/api/fs/compress", payload, onProgress, ::simple)
+        else post("/api/fs/compress", payload).let { (c, o) -> simple(c, o) }
+    }
 
-    suspend fun extract(path: String, targetDir: String? = null): FsResult {
-        val (c, o) = post("/api/fs/extract", JSONObject().put("path", path).put("targetDir", targetDir ?: ""))
-        return if (c == 200 && o?.optBoolean("success") == true) FsResult(true, o.optString("targetDir"), count = o.optInt("files"))
-        else FsResult(false, error = o?.err(c) ?: "解压失败")
+    suspend fun extract(path: String, targetDir: String? = null,
+        onProgress: ((FsTransferProgress) -> Unit)? = null): FsResult {
+        val payload = JSONObject().put("path", path).put("targetDir", targetDir ?: "")
+        fun decode(c: Int, o: JSONObject?): FsResult =
+            if (c == 200 && o?.optBoolean("success") == true) FsResult(true, o.optString("targetDir"), count = o.optInt("files"))
+            else FsResult(false, error = o?.err(c) ?: "解压失败")
+        return if (onProgress != null) progressOperation("/api/fs/extract", payload, onProgress, ::decode)
+        else post("/api/fs/extract", payload).let { (c, o) -> decode(c, o) }
     }
 
     suspend fun archiveEntries(path: String): Result<Pair<List<ArchiveEntry>, Boolean>> {
@@ -261,8 +378,11 @@ object FileExplorerApi {
         )
     }
 
-    suspend fun search(dir: String, query: String, includeHidden: Boolean): Result<Pair<List<ExplorerEntry>, Boolean>> {
-        val (code, o) = get("/api/fs/search?dir=${enc(dir)}&q=${enc(query)}&hidden=${if (includeHidden) 1 else 0}", transferClient)
+    suspend fun search(dir: String, query: String, includeHidden: Boolean): Result<Pair<List<ExplorerEntry>, Boolean>> =
+        searchScoped(dir, query, includeHidden, null, null)
+
+    suspend fun searchScoped(dir: String, query: String, includeHidden: Boolean, scope: String?, marker: String?): Result<Pair<List<ExplorerEntry>, Boolean>> {
+        val (code, o) = get("/api/fs/search?dir=${enc(dir)}&q=${enc(query)}&hidden=${if (includeHidden) 1 else 0}", transferClient, scope, marker)
         if (code != 200 || o == null || !o.optBoolean("success")) return Result.failure(Exception(o?.err(code) ?: "搜索失败"))
         val arr = o.optJSONArray("items") ?: JSONArray()
         return Result.success((0 until arr.length()).map { parseEntry(arr.getJSONObject(it)) } to o.optBoolean("truncated"))
@@ -315,11 +435,17 @@ object FileExplorerApi {
         targetPath: String,
         conflict: String = "rename",
         onProgress: (Long) -> Unit = {}
-    ): FsResult = withContext(Dispatchers.IO) {
+    ): FsResult = uploadScoped(input, length, targetPath, conflict, null,
+        ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(targetPath)), onProgress)
+
+    suspend fun uploadScoped(input: () -> InputStream, length: Long, targetPath: String, conflict: String,
+        scope: String?, marker: String?, onProgress: (Long) -> Unit = {}): FsResult {
+        return withContext(Dispatchers.IO) {
         val job = coroutineContext[kotlinx.coroutines.Job]
         val body = object : RequestBody() {
             override fun contentType() = OCTET
-            override fun contentLength() = if (length > 0) length else -1
+            override fun contentLength() = if (length >= 0) length else -1
+            override fun isOneShot() = true
             override fun writeTo(sink: BufferedSink) {
                 input().use { stream ->
                     val src = stream.source()
@@ -336,23 +462,55 @@ object FileExplorerApi {
             }
         }
         try {
-            val req = Request.Builder().url("$base/api/fs/upload?path=${enc(targetPath)}&conflict=$conflict").post(body).build()
-            transferClient.newCall(req).execute().use { resp ->
-                val raw = resp.body?.string()
-                val o = runCatching { JSONObject(raw ?: "") }.getOrNull()
-                if (resp.code == 200 && o?.optBoolean("success") == true) FsResult(true, o.optString("path"))
-                else FsResult(false, error = o?.optString("error")?.ifBlank { null } ?: errorOf(resp.code, raw))
+            val req = Request.Builder().url("$base/api/fs/upload?path=${enc(targetPath)}&conflict=$conflict")
+                .apply {
+                    if (marker != null) header("X-Agclio-Home-Mutation", marker)
+                    if (scope != null) tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                        ai.antigem.data.local.RustPublicServices.EditorRequest(scope))
+                }.post(body).build()
+            val call = transferClient.newCall(req)
+            suspendCancellableCoroutine { cont ->
+                cont.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : okhttp3.Callback {
+                    override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                        if (cont.isActive) cont.resume(FsResult(false, error = e.message ?: "上传失败"))
+                    }
+                    override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                        val result = try {
+                            response.use { resp ->
+                                val raw = resp.body?.string()
+                                val o = runCatching { JSONObject(raw ?: "") }.getOrNull()
+                                if (resp.code == 200 && o?.optBoolean("success") == true) FsResult(true, o.optString("path"))
+                                else FsResult(false, error = o?.optString("error")?.ifBlank { null } ?: errorOf(resp.code, raw))
+                            }
+                        } catch (e: Exception) { FsResult(false, error = e.message ?: "上传失败") }
+                        if (cont.isActive) cont.resume(result)
+                    }
+                })
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             FsResult(false, error = e.message ?: "上传失败")
+        }
         }
     }
 
     /** Downloads a bridge file into [dest] (used to hand files to other apps when the bridge is not on this phone). */
-    suspend fun download(path: String, dest: File, onProgress: (Long, Long) -> Unit = { _, _ -> }): FsResult = withContext(Dispatchers.IO) {
+    suspend fun download(path: String, dest: File, onProgress: (Long, Long) -> Unit = { _, _ -> }): FsResult =
+        downloadScoped(path, dest, ai.antigem.data.local.RustPublicServices.homeMutationMarker(listOf(path)), onProgress = onProgress)
+
+    suspend fun downloadScoped(path: String, dest: File, homeMarker: String?, editorScope: String? = null, overwrite: Boolean = true, onProgress: (Long, Long) -> Unit = { _, _ -> }): FsResult {
+        val url = rawUrl(path)
+        return withContext(Dispatchers.IO) {
         var temporary: File? = null
         try {
-            transferClient.newCall(Request.Builder().url(rawUrl(path)).get().build()).execute().use { resp ->
+            val request = Request.Builder().url(url).apply {
+                if (homeMarker != null) header("X-Agclio-Home-Mutation", homeMarker)
+                if (editorScope != null) tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                    ai.antigem.data.local.RustPublicServices.EditorRequest(editorScope))
+            }.get().build()
+            transferClient.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext FsResult(false, error = errorOf(resp.code, resp.body?.string()))
                 val body = resp.body ?: return@withContext FsResult(false, error = "响应为空")
                 val total = body.contentLength()
@@ -378,7 +536,8 @@ object FileExplorerApi {
                 }
                 if (coroutineContext[kotlinx.coroutines.Job]?.isActive == false)
                     throw kotlinx.coroutines.CancellationException("下载已取消")
-                android.system.Os.rename(tmp.absolutePath, dest.absolutePath)
+                if (overwrite) android.system.Os.rename(tmp.absolutePath, dest.absolutePath)
+                else java.nio.file.Files.move(tmp.toPath(), dest.toPath())
                 FsResult(true, dest.absolutePath)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -387,6 +546,7 @@ object FileExplorerApi {
             FsResult(false, error = e.message ?: "下载失败")
         } finally {
             temporary?.delete()
+        }
         }
     }
 }

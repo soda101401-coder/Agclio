@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="codex_cloud_title">Cloud Codex</string>
-    <string name="codex_cloud_scope">Manage saved environments and conversations from your signed-in Codex account. The native Cloud component must be installed in the selected local runtime.</string>
+    <string name="codex_cloud_scope">Manage cloud tasks using the installed Codex CLI and its existing sign-in.</string>
     <string name="codex_cloud_web">Open Codex Cloud</string>
     <string name="codex_cloud_new">New cloud task</string>
     <string name="codex_cloud_refresh">Refresh tasks</string>
@@ -43,7 +43,7 @@
     <string name="codex_native_cloud_files">Files changed</string>
     <string name="codex_native_cloud_other_item">Other cloud event</string>
     <string name="codex_native_cloud_more_history">Load older history</string>
-    <string name="codex_native_cloud_workspace_entry">Open native cloud environments and conversations</string>
+    <string name="codex_native_cloud_workspace_entry">Open Codex Cloud tasks</string>
     <string name="codex_native_cloud_start_unknown">Cloud conversation preparation failed or its outcome is unknown. Refresh before starting again.</string>
     <string name="codex_native_cloud_live">Live connection</string>
     <string name="codex_native_cloud_detached">Live connection detached</string>

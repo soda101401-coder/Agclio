@@ -15,6 +15,14 @@ class LinuxGuestDnsFilesTest {
         } finally { base.deleteRecursively() }
     }
 
+    @Test fun explicitAutoPolicyDoesNotInheritLegacyPreference() = withRoot { root ->
+        assertEquals("guest", LinuxGuestDnsFiles.readPolicy(root) { "guest" })
+        LinuxGuestDnsFiles.writePolicy(root, null)
+        assertNull(LinuxGuestDnsFiles.readPolicy(root) { error("must not read legacy preference") })
+        LinuxGuestDnsFiles.writePolicy(root, "192.0.2.53")
+        assertEquals("192.0.2.53", LinuxGuestDnsFiles.readPolicy(root) { "guest" })
+    }
+
     @Test fun managedResolverRefreshReopensNewFileByGuestPath() = withRoot { root ->
         val resolver = root.resolve("etc/resolv.conf")
         assertEquals(LinuxGuestDnsFiles.Result.MANAGED, LinuxGuestDnsFiles.update(root, listOf("192.0.2.53")))

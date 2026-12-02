@@ -79,4 +79,5 @@
     <string name="siwc_project_delete_hint">A project can be deleted only when it has no saved conversations and is not active. Shared source copies will be deleted.</string>
     <string name="siwc_project_remove_source">Remove shared source</string>
     <string name="siwc_project_remove_hint">Remove this source from future project tool access? Previously sent copies in chat history are not erased.</string>
+    <string name="siwc_project_unavailable">Project data unavailable. Existing project files are preserved; you can start an independent conversation.</string>
 </resources>

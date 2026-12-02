@@ -67,6 +67,12 @@ pub fn run(args: &[String]) -> io::Result<i32> {
     };
     crate::install_signals()?;
     let mut record = Registration::claim(Path::new(directory), "terminal-v1")?;
+    if record.environment_bound() && !owned {
+        eprintln!("Environment-bound terminal requires owned-tree supervision");
+        let code = crate::session::complete(Some(&mut record), Ok((Phase::Cancelled, 143)))?;
+        crate::session::confirm_owned_cleanup(record.directory(), code)?;
+        return Ok(code);
+    }
     let run = |parent| {
         let result = (|| {
             let size = pty::Size::from_tty()?;

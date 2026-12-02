@@ -106,7 +106,8 @@ internal fun AgyNativeMcpUsePanel(snapshot: AgyNativeConfigSnapshot, server: Str
     DsSectionHeader(if (server == null) "其他来源或归属未确认的 MCP 调用" else "实际工具调用观测",
         subtitle = "按账号、环境及会话区分 · 连接和当前可调用状态未知")
     if (records.isEmpty()) {
-        Text("暂无可确认的调用记录，不代表工具未使用或服务器未连接。", style = MaterialTheme.typography.bodySmall)
+        DsEmptyState(icon = DsRoundedIcons.Mcp, title = "暂无可确认的调用记录",
+            subtitle = "不代表工具未使用或服务器未连接。", kind = DsEmptyStateKind.INLINE)
         return
     }
     DsSettingsGroup(records.size) { index ->
@@ -120,17 +121,30 @@ internal fun AgyNativeMcpUsePanel(snapshot: AgyNativeConfigSnapshot, server: Str
             "cancelled", "canceled" -> "原生取消"
             else -> "状态未知"
         }
-        Column(Modifier.fillMaxWidth()) {
-            DsSettingsRow(title = if (server == null && call.server != null && call.tool != null)
-                call.server + "/" + call.tool else call.tool ?: call.nativeName,
-                subtitle = listOf(status, call.source, java.time.Instant.ofEpochMilli(call.observedAtMs).toString()).joinToString(" · "))
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(observation.conversationTitle + " · " + call.nativeSessionId,
-                    style = MaterialTheme.typography.bodySmall)
-                Text(listOfNotNull(call.toolId, call.stepIdx?.let { "step $it" },
-                    if (observation.connected) "所属 ACP 连接有效" else "已断开 · 仅历史").joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall)
-                call.diagnostic?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        key(observation.rootSessionId, call.nativeSessionId, call.toolId, call.stepIdx, call.nativeName,
+            call.observedAtMs.takeIf { call.toolId == null }, call.source) {
+            var expanded by remember { mutableStateOf(false) }
+            Column(Modifier.fillMaxWidth()) {
+                DsSettingsRow(title = if (server == null && call.server != null && call.tool != null)
+                    call.server + "/" + call.tool else call.tool ?: call.nativeName,
+                    subtitle = listOf(status, call.source).joinToString(" · "),
+                    expanded = expanded, onClick = { expanded = !expanded })
+                DsExpandableContent(expanded = expanded) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SelectionContainer {
+                            Text(listOfNotNull(observation.conversationTitle,
+                                "原生会话：${call.nativeSessionId}", call.toolId?.let { "工具 ID：$it" },
+                                call.stepIdx?.let { "step $it" },
+                                "观测时间：${java.time.Instant.ofEpochMilli(call.observedAtMs)}",
+                                if (observation.connected) "所属 ACP 连接有效" else "已断开 · 仅历史")
+                                .joinToString("\n"), style = MaterialTheme.typography.bodySmall)
+                        }
+                        call.diagnostic?.let {
+                            DsHintBanner(text = it, tone = if (call.status == "failed") DsStatusTone.DANGER else DsStatusTone.NEUTRAL)
+                        }
+                    }
+                }
             }
         }
     }

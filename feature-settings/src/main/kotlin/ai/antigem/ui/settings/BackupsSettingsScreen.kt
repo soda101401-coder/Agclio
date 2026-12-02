@@ -1196,13 +1196,10 @@ private fun ProjectsBackupRestorePage(
                                     ScriptExecutionInfo(
                                         title = context.getString(R.string.settings_projects_restore_script),
                                         scriptName = "restore_projects",
-                                        args = listOf(zipPath, conflictStrategy, if (useCustomRestoreDir) customRestoreDir.trim() else "")
+                                        args = listOf(zipPath, conflictStrategy, if (useCustomRestoreDir) customRestoreDir.trim() else "") +
+                                            validProjects.map { normalizeProjectPath(it.path, homeDir) }
                                     )
                                 )
-                                scope.launch(Dispatchers.IO) {
-                                    delay(1500)
-                                    IdeDaemonManager.loadProjects()
-                                }
                             },
                             modifier = Modifier.fillMaxWidth(),
                             kind = if (conflictStrategy == "overwrite") DsButtonKind.DANGER else DsButtonKind.PRIMARY,
@@ -1249,10 +1246,7 @@ private fun ScriptExecutionDialog(
             isRunning = true
             logs.clear()
             logs.add("⚡ Initializing ${info.scriptName}...")
-            val result = RuntimeEnvironments.appRuntime(context).executeScriptLive(
-                scriptName = info.scriptName,
-                args = info.args
-            ) { line ->
+            val onLine: (String) -> Unit = { line ->
                 val trimmed = line.trim()
                 val isProgressBar = (trimmed.startsWith("[") || trimmed.contains("%")) && trimmed.contains("/")
                 val prevIsProgressBar = logs.isNotEmpty() && logs.last().let { (it.trim().startsWith("[") || it.contains("%")) && it.contains("/") }
@@ -1262,9 +1256,47 @@ private fun ScriptExecutionDialog(
                     logs.add(line)
                 }
             }
+            val result = try {
+                val command = when (info.scriptName) {
+                    "backup_bootstrap" -> "bootstrap-backup"
+                    "backup_projects" -> "project-backup"
+                    "restore_projects" -> "project-restore"
+                    "backup_chats" -> "chat-backup"
+                    "restore_chats" -> "chat-restore"
+                    else -> null
+                }
+                if (command == "project-restore" || command == "chat-restore") {
+                    onLine("Waiting for exclusive restore admission...")
+                    ai.antigem.data.local.RustPublicServices.restoreArchive(context,
+                        if (command == "project-restore") "project" else "chat", info.args).also { restored ->
+                        restored.output.lineSequence().filter { it.isNotBlank() }.forEach(onLine)
+                    }
+                } else if (command != null) {
+                    val runtime = RuntimeEnvironments.appRuntime(context)
+                    runtime.executeArgvLive(
+                        listOf(ai.antigem.data.local.RustLocalBridge.componentExecutable(context).absolutePath,
+                            command) + info.args,
+                        onLine = { line -> kotlinx.coroutines.withContext(Dispatchers.Main.immediate) { onLine(line) } },
+                    )
+                } else RuntimeEnvironments.appRuntime(context).executeScriptLive(info.scriptName, info.args, onLine)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val message = failure.message ?: "Execution failed"
+                onLine(message)
+                ai.antigem.data.local.LocalCommandResult(1, message, 0L)
+            } finally {
+                if (info.scriptName == "backup_projects" && info.args.size == 4 && info.args[2] == "--paths-file") {
+                    val targets = File(info.args[3])
+                    if (targets.parentFile == context.cacheDir && targets.name.startsWith("backup_targets_")) targets.delete()
+                }
+            }
             exitCode = result.exitCode
             durationMs = result.durationMs
             isRunning = false
+            if (info.scriptName == "restore_projects") {
+                withContext(Dispatchers.IO) { IdeDaemonManager.loadProjects() }
+            }
         }
     }
 
@@ -1277,6 +1309,7 @@ private fun ScriptExecutionDialog(
         exitCode = exitCode,
         logs = logs,
         onDismiss = onDismiss,
+        canStop = info.scriptName !in setOf("restore_projects", "restore_chats"),
         onStop = {
             executionJob?.cancel()
             isRunning = false
@@ -1363,7 +1396,8 @@ private fun ExecutionStatusDialog(
     exitCode: Int?,
     logs: List<String>,
     onDismiss: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    canStop: Boolean = true,
 ) {
     var logsExpanded by remember { mutableStateOf(false) }
     DsContentDialog(
@@ -1427,6 +1461,7 @@ private fun ExecutionStatusDialog(
                 DsButton(
                     text = stringResource(if (isRunning) R.string.settings_dialog_stop_execution else R.string.browser_screen_done),
                     onClick = if (isRunning) onStop else onDismiss,
+                    enabled = !isRunning || canStop,
                     modifier = Modifier.fillMaxWidth(),
                     kind = if (isRunning) DsButtonKind.DANGER else DsButtonKind.PRIMARY
                 )

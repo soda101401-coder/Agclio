@@ -183,7 +183,9 @@ internal data class ChatTimelineUiState(
     val isAtTop: Boolean,
     val showScrollButton: Boolean,
     val showWorkingRow: Boolean,
-    val scrollDirection: ScrollDirection
+    val scrollDirection: ScrollDirection,
+    val backgroundTaskCount: Int? = null,
+    val visibleRunSnapshot: ai.antigem.domain.model.AgentRunSnapshot? = null
 )
 
 @Stable
@@ -200,13 +202,13 @@ internal class ChatTimelineCallbacks(
     val onHideScrollButton: () -> Unit,
     val onPauseFollowTail: () -> Unit,
     val onQuote: (String) -> Unit,
-    val onOpenAgyNativeChild: (String) -> Unit = {}
+    val onOpenAgyNativeChild: (String) -> Unit = {},
+    val onOpenBackgroundTasks: (() -> Unit)? = null
 )
 
 /**
  * Chat message timeline, empty/welcome state, connection/agent banners, and scroll-to-bottom control.
- * Subscribes directly to timeline-only flows ([ChatViewModel.claudeBackend].isCompacting,
- * [ChatViewModel.bridgeStatusMessage], [ChatViewModel.isReconnecting],
+ * Subscribes directly to timeline-only flows ([ChatViewModel.bridgeStatusMessage], [ChatViewModel.isReconnecting],
  * [ChatViewModel.summarizingModelName], [ChatViewModel.pendingQueuedUserMessage],
  * [ChatViewModel.chatFontScale]) so [ChatScreen] does not capture them.
  */
@@ -218,7 +220,8 @@ internal fun ChatTimeline(
     emptyScrollState: ScrollState,
     inputState: androidx.compose.foundation.text.input.TextFieldState,
     state: ChatTimelineUiState,
-    callbacks: ChatTimelineCallbacks
+    callbacks: ChatTimelineCallbacks,
+    bottomOverlayPadding: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     val context = LocalContext.current
     val fileLinkHandler = LocalFileLinkHandler.current
@@ -231,7 +234,6 @@ internal fun ChatTimeline(
     val codexBackend = viewModel.codexBackend
     val nativeAcp by viewModel.activeAcp.collectAsState()
 
-    val claudeCompacting by claudeBackend.isCompacting.collectAsState()
     val bridgeStatusMessage by viewModel.bridgeStatusMessage.collectAsState()
     val isReconnecting by viewModel.isReconnecting.collectAsState()
     val summarizingModelName by viewModel.summarizingModelName.collectAsState()
@@ -270,6 +272,23 @@ internal fun ChatTimeline(
     val isAtTop = state.isAtTop
     val showScrollButton = state.showScrollButton
     val showWorkingRow = state.showWorkingRow
+    // The existing fold projection keeps expanded children directly after their header.
+    val groupedStepKeys = remember(feedItems) {
+        buildSet {
+            feedItems.forEachIndexed { index, item ->
+                if (item is ChatFeedItem.CompletedTools && item.expanded) {
+                    for (childIndex in index + 1 until minOf(feedItems.size, index + 1 + item.count)) {
+                        add(feedItems[childIndex].key)
+                    }
+                }
+            }
+        }
+    }
+    // Do not add another running row when the active execution group's star is already visible.
+    val activeExecutionGroupKey = remember(feedItems) {
+        feedItems.asReversed().asSequence().takeWhile { it !is ChatFeedItem.User }
+            .filterIsInstance<ChatFeedItem.CompletedTools>().firstOrNull { it.isRunning }?.key
+    }
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
     val scrollDirection = state.scrollDirection
 
@@ -301,17 +320,16 @@ internal fun ChatTimeline(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                AppIconImage(
-                                    contentDescription = null,
-                                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(AntiGemDesign.radii.md))
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    text = stringResource(R.string.app_name),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
+                                val showGreeting = engineStatus == null && loadError == null && !state.connectingAcp
+                                if (showGreeting) {
+                                    ChatWelcome()
+                                } else {
+                                    AppIconImage(
+                                        contentDescription = null,
+                                        modifier = Modifier.size(64.dp),
+                                        showBackground = false
+                                    )
+                                }
                                 Spacer(Modifier.height(AntiGemDesign.spacing.lg))
 
                                 if (!isNetworkConnected) {
@@ -345,19 +363,6 @@ internal fun ChatTimeline(
                                         icon = DsRoundedIcons.Refresh,
                                         title = stringResource(R.string.notification_connecting)
                                     )
-                                } else if (engineStatus == null) {
-                                    Text(
-                                        text = stringResource(R.string.chat_screen_how_can_i_help_you_today),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        text = stringResource(R.string.chat_screen_ask_a_question_brainstorm_ideas_or_start),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center
-                                    )
                                 }
                             }
                         }
@@ -389,7 +394,7 @@ internal fun ChatTimeline(
                                 LazyColumn(
                                     state = listState,
                                     modifier = Modifier.fillMaxSize().then(chatBounce.modifier),
-                                    contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp),
+                                    contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp + bottomOverlayPadding),
                                     userScrollEnabled = chatBounce.userScrollEnabled,
                                     overscrollEffect = chatBounce.overscrollEffect
                                 ) {
@@ -429,7 +434,7 @@ internal fun ChatTimeline(
                                                 message = feedItem.message,
                                                 isLastUserMessage = true,
                                                 isDevModeEnabled = isDevModeEnabled,
-                                                canEdit = !isReadOnlyChat && submission == null,
+                                                canEdit = !isReadOnlyChat && state.currentConv?.siwcAccountId == null && submission == null,
                                                 onEdit = { targetMsg ->
                                                     if (willDeleteOutput) {
                                                         callbacks.onPendingMessageAction(PendingMessageAction(MessageActionType.EDIT, targetMsg))
@@ -459,7 +464,7 @@ internal fun ChatTimeline(
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                                                    .padding(start = if (feedItem.key in groupedStepKeys) 24.dp else 16.dp, end = 16.dp)
                                             ) {
                                                 ThinkingAccordion(
                                                     thoughtText = feedItem.thoughtText,
@@ -472,14 +477,17 @@ internal fun ChatTimeline(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 3.dp)
+                                                    .padding(horizontal = 16.dp, vertical = 0.dp)
                                             ) {
                                                 ai.antigem.ui.components.TurnExecutionSummaryCard(
                                                     summaryText = "",
                                                     stepCount = feedItem.count,
                                                     categoryCounts = feedItem.categoryCounts,
+                                                    thinkingCount = feedItem.thinkingCount,
+                                                    noticeCount = feedItem.noticeCount,
                                                     expanded = feedItem.expanded,
                                                     isRunning = feedItem.isRunning,
+                                                    activePhase = state.visibleRunSnapshot?.phase?.takeIf { feedItem.key == activeExecutionGroupKey },
                                                     onToggle = {
                                                         callbacks.onSetExpandedToolRuns(
                                                             if (feedItem.expanded) expandedToolRuns - feedItem.firstBlockKey
@@ -493,7 +501,7 @@ internal fun ChatTimeline(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 3.dp)
+                                                    .padding(start = if (feedItem.key in groupedStepKeys) 24.dp else 16.dp, end = 16.dp, top = if (feedItem.key in groupedStepKeys) 0.dp else 3.dp, bottom = if (feedItem.key in groupedStepKeys) 0.dp else 3.dp)
                                             ) {
                                                 when (val sb = feedItem.block) {
                                                     is ai.antigem.domain.model.StructuredBlock.PlanProgress ->
@@ -538,7 +546,7 @@ internal fun ChatTimeline(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                                                    .padding(start = if (feedItem.key in groupedStepKeys) 24.dp else 16.dp, end = 16.dp, top = if (feedItem.block is MarkdownBlock.AgentTool || feedItem.block is MarkdownBlock.AgentThought) 0.dp else 2.dp, bottom = if (feedItem.block is MarkdownBlock.AgentTool || feedItem.block is MarkdownBlock.AgentThought) 0.dp else 2.dp)
                                             ) {
                                                 val isTool = feedItem.block is MarkdownBlock.AgentTool
                                                 val blockView: @Composable () -> Unit = {
@@ -560,7 +568,13 @@ internal fun ChatTimeline(
                                                     is MarkdownBlock.Alert, is MarkdownBlock.Table -> true
                                                     else -> false
                                                 }
-                                                CompositionLocalProvider(ai.antigem.ui.components.LocalWebViewSlot provides feedItem.key) {
+                                                val replyStyle = ai.antigem.ui.components.LocalChatVisualStyle.current
+                                                val isProcess = feedItem.isIntermediate || isTool ||
+                                                    feedItem.block is MarkdownBlock.AgentThought || feedItem.block is MarkdownBlock.AgentError
+                                                CompositionLocalProvider(
+                                                    ai.antigem.ui.components.LocalWebViewSlot provides feedItem.key,
+                                                    ai.antigem.ui.components.LocalChatVisualStyle provides if (isProcess) null else replyStyle
+                                                ) {
                                                     val quote = when (val block = feedItem.block) {
                                                         is MarkdownBlock.Paragraph -> block.text
                                                         is MarkdownBlock.Header -> block.text
@@ -584,8 +598,8 @@ internal fun ChatTimeline(
                                             AssistantMessageFooter(
                                                 message = feedItem.message,
                                                 // fades in where the working row fades out (no pop-in at the end of a turn)
-                                                modifier = Modifier.animateItem(fadeInSpec = AppMotion.standardTween(reducedMotion = reducedMotion), placementSpec = null, fadeOutSpec = null),
-                                                canRetry = !isReadOnlyChat,
+                                                modifier = Modifier.animateItem(fadeInSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion), placementSpec = null, fadeOutSpec = null),
+                                                canRetry = !isReadOnlyChat && state.currentConv?.siwcAccountId == null,
                                                 onRetry = { targetMsg ->
                                                     viewModel.retryMessage(targetMsg.id)
                                                     callbacks.onUserSentMessage()
@@ -628,12 +642,23 @@ internal fun ChatTimeline(
                                         }
                                     }
 
-                                    if (showWorkingRow) {
+                                    if (showWorkingRow && activeExecutionGroupKey == null) {
                                         item(key = "working_spinner", contentType = "working_spinner") {
                                             ai.antigem.ui.components.AgentWorkingSpinner(
-                                                compacting = isClaudeChat && claudeCompacting,
+                                                snapshot = state.visibleRunSnapshot,
                                                 // leaves in the frame the reply's footer arrives, which fades in in its place
                                                 modifier = Modifier.animateItem(fadeInSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion), placementSpec = null, fadeOutSpec = null)
+                                            )
+                                        }
+                                    }
+
+                                    val backgroundCount = state.backgroundTaskCount
+                                    if (backgroundCount != null && backgroundCount > 0) {
+                                        item(key = "background_task_status", contentType = "background_task_status") {
+                                            ai.antigem.ui.components.BackgroundTaskStatusCard(
+                                                count = backgroundCount,
+                                                onOpen = callbacks.onOpenBackgroundTasks,
+                                                modifier = Modifier.padding(horizontal = 16.dp)
                                             )
                                         }
                                     }
@@ -671,7 +696,7 @@ internal fun ChatTimeline(
                         exit = AppMotion.Transitions.modalExit(reducedMotion),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 12.dp)
+                            .padding(bottom = 12.dp + bottomOverlayPadding)
                     ) {
                         Surface(
                             modifier = Modifier
@@ -714,8 +739,8 @@ internal fun ChatTimeline(
                     val slashQuery = slash?.query ?: ""
 
                     // opening the "/" menu reads the agent's skills again (at most every 10 s), so ones added meanwhile show
-                    var lastSlashRefresh by remember { mutableStateOf(0L) }
-                    LaunchedEffect(isSlashActive) {
+                    var lastSlashRefresh by remember(currentConv?.id, currentConv?.workspaceUri, currentConv?.cloudProjectId) { mutableStateOf(0L) }
+                    LaunchedEffect(isSlashActive, currentConv?.id, currentConv?.workspaceUri, currentConv?.cloudProjectId) {
                         if (!isSlashActive) return@LaunchedEffect
                         val now = System.currentTimeMillis()
                         if (now - lastSlashRefresh < 10_000) return@LaunchedEffect
@@ -724,7 +749,17 @@ internal fun ChatTimeline(
                             isClaudeChat -> claudeBackend.refreshInfoForChat()
                             isCodexChat -> codexBackend.refreshSkills()
                             isOpenCodeChat -> openCodeBackend.refreshSlashCommands()
-                            systemConnectionState.isHubOnline -> SlashCommandsCache.refresh(agyHubUrl)
+                            isAgyChat && systemConnectionState.isHubOnline -> SlashCommandsCache.refresh(agyHubUrl,
+                                scope = SlashCommandsCache.Scope(
+                                    agyHubUrl,
+                                    currentConv?.id.orEmpty().takeIf {
+                                        currentConv?.title != "New Chat" && conversations.any { conv -> conv.id == it }
+                                    }.orEmpty(),
+                                    currentConv?.workspaceUri.orEmpty().let {
+                                        if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
+                                    },
+                                    currentConv?.cloudProjectId.orEmpty()
+                                ))
                         }
                     }
 

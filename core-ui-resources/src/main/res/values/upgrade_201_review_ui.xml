@@ -16,16 +16,16 @@
     <string name="review_ui_mcp_command_required">Command is required</string>
     <string name="review_ui_mcp_url_required">Server URL is required</string>
     <string name="review_ui_backup_secrets_warning">Never share this backup with anyone: whoever has it can sign in to your accounts and servers. Delete it once you have restored it.</string>
-    <string name="review_ui_mode_default_title">🛡️ Default Mode</string>
+    <string name="review_ui_mode_default_title">Default Mode</string>
     <string name="review_ui_mode_default_description">Terminal commands require confirmation. Files outside workspace require confirmation.</string>
     <string name="review_ui_badge_recommended">Recommended</string>
-    <string name="review_ui_mode_full_machine_title">💻 Full Machine Mode</string>
+    <string name="review_ui_mode_full_machine_title">Full Machine Mode</string>
     <string name="review_ui_mode_full_machine_description">Terminal commands require confirmation. Full read/write access to all files on device.</string>
     <string name="review_ui_badge_open_files">Open Files</string>
-    <string name="review_ui_mode_turbo_title">⚡ Turbo Mode</string>
+    <string name="review_ui_mode_turbo_title">Turbo Mode</string>
     <string name="review_ui_mode_turbo_description">Full auto-run: terminal commands execute immediately and all files can be accessed.</string>
     <string name="review_ui_badge_full_auto">Full Auto</string>
-    <string name="review_ui_mode_custom_title">⚙️ Custom Granular Mode</string>
+    <string name="review_ui_mode_custom_title">Custom Granular Mode</string>
     <string name="review_ui_mode_custom_description">Configure terminal command execution and external filesystem permissions separately.</string>
     <string name="review_ui_badge_custom">Custom</string>
     <string name="review_ui_scope_once">Run Once</string>
@@ -56,4 +56,7 @@
     <string name="review_ui_stem_matter_summary">```matter blocks: interactive 2D rigid-body simulation</string>
     <string name="review_ui_stem_tikz_summary">```tikz blocks: TikZ, circuitikz, pgfplots, chemfig, tikz-cd (TeX compiled and cached)</string>
     <string name="review_ui_stem_mermaid_summary">Mermaid diagrams use a bundled copy; no network access</string>
+    <string name="chat_history_drawer_collapse_all">Collapse all conversations</string>
+    <string name="chat_history_drawer_collapse_group">Collapse workspace</string>
+    <string name="chat_history_drawer_expand_group">Expand workspace</string>
 </resources>

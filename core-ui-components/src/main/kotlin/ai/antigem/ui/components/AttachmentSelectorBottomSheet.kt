@@ -7,6 +7,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import ai.antigem.ui.designsystem.ApplyPlainPopoverWindow
+import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,7 +58,10 @@ fun AttachmentSelectorBottomSheet(
     onOpenNativeCli: (() -> Unit)? = null,
     onOpenNativeChildren: (() -> Unit)? = null,
     showCamera: Boolean = true,
-    showWorkspace: Boolean = true
+    showWorkspace: Boolean = true,
+    onOpenCodexGoal: (() -> Unit)? = null,
+    onOpenCodexBackgroundTerminals: (() -> Unit)? = null,
+    anchor: IntRect? = null
 ) {
     val reducedMotion = AntiGemDesign.reducedMotion
     val menuPadding = AntiGemDesign.spacing.sm
@@ -82,53 +91,64 @@ fun AttachmentSelectorBottomSheet(
         }
     }
 
-    Dialog(
-        onDismissRequest = { close() },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = true
-        )
-    ) {
-        ApplyPlainPopoverWindow(
-            gravity = Gravity.BOTTOM or Gravity.START,
-            xOffsetDp = 8.dp,
-            yOffsetDp = 76.dp
-        )
-        // Animate the padded parent, so the surface and its shadow share one layer.
+    val menu: @Composable () -> Unit = {
         Box(
             Modifier.graphicsLayer {
                 val progress = visibility.value
                 alpha = progress
                 translationY = if (reducedMotion) 0f else AppMotion.PopoverRevealOffsetDp.dp.toPx() * (1f - progress)
-            }.padding(menuPadding)
+            }
         ) {
             DsFloatingPopover(
                 modifier = Modifier.widthIn(min = minOf(132.dp, maxWidth), max = maxWidth).width(IntrinsicSize.Max),
                 contentPadding = PaddingValues(horizontal = AntiGemDesign.spacing.xs, vertical = AntiGemDesign.spacing.xs),
                 backdrop = true
             ) {
-                if (showCamera) AttachmentAction(stringResource(R.string.agclio_attachment_menu_camera), DsRoundedIcons.Camera, afterClose == null) { close { onTakePhoto() } }
-                AttachmentAction(stringResource(R.string.agclio_attachment_menu_gallery), DsRoundedIcons.Image, afterClose == null) { close { onPickImage() } }
-                AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
-                if (showWorkspace) AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
-                if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null) {
-                    DsHairlineDivider(modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs))
-                }
-                if (onOpenSkills != null) {
-                    AttachmentAction(stringResource(R.string.agclio_attachment_menu_skills), DsRoundedIcons.Skills, afterClose == null) { close { onOpenSkills() } }
-                }
-                if (onOpenMcp != null) {
-                    AttachmentAction("MCP", DsRoundedIcons.Mcp, afterClose == null) { close { onOpenMcp() } }
-                }
-                if (onOpenNativeChildren != null) {
-                    AttachmentAction("子 Agent", DsRoundedIcons.Hub, afterClose == null) { close { onOpenNativeChildren() } }
-                }
-                if (onOpenNativeCli != null) {
-                    AttachmentAction(stringResource(R.string.agclio_session_native_cli), DsRoundedIcons.Terminal, afterClose == null) {
-                        close { onOpenNativeCli() }
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (showCamera) AttachmentAction(stringResource(R.string.agclio_attachment_menu_camera), DsRoundedIcons.Camera, afterClose == null) { close { onTakePhoto() } }
+                    AttachmentAction(stringResource(R.string.agclio_attachment_menu_gallery), DsRoundedIcons.Image, afterClose == null) { close { onPickImage() } }
+                    AttachmentAction(stringResource(R.string.agclio_attachment_menu_file), DsRoundedIcons.File, afterClose == null) { close { onPickFile() } }
+                    if (showWorkspace) AttachmentAction(stringResource(R.string.agclio_attachment_menu_workspace), DsRoundedIcons.Folder, afterClose == null) { close { (onOpenWorkspace ?: onPickFromFiles).invoke() } }
+                    if (onOpenSkills != null || onOpenMcp != null || onOpenNativeCli != null || onOpenNativeChildren != null ||
+                        onOpenCodexGoal != null || onOpenCodexBackgroundTerminals != null) {
+                        DsHairlineDivider(modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xs))
+                    }
+                    if (onOpenSkills != null) {
+                        AttachmentAction(stringResource(R.string.agclio_attachment_menu_skills), DsRoundedIcons.Skills, afterClose == null) { close { onOpenSkills() } }
+                    }
+                    if (onOpenMcp != null) {
+                        AttachmentAction("MCP", DsRoundedIcons.Mcp, afterClose == null) { close { onOpenMcp() } }
+                    }
+                    if (onOpenCodexGoal != null) {
+                        AttachmentAction("持续目标", DsRoundedIcons.Lightbulb, afterClose == null) { close { onOpenCodexGoal() } }
+                    }
+                    if (onOpenCodexBackgroundTerminals != null) {
+                        AttachmentAction("后台终端", DsRoundedIcons.Terminal, afterClose == null) { close { onOpenCodexBackgroundTerminals() } }
+                    }
+                    if (onOpenNativeChildren != null) {
+                        AttachmentAction("子 Agent", DsRoundedIcons.Hub, afterClose == null) { close { onOpenNativeChildren() } }
+                    }
+                    if (onOpenNativeCli != null) {
+                        AttachmentAction(stringResource(R.string.agclio_session_native_cli), DsRoundedIcons.Terminal, afterClose == null) {
+                            close { onOpenNativeCli() }
+                        }
                     }
                 }
             }
+        }
+    }
+    if (anchor != null) {
+        DsButtonAnchoredPopup(anchor, onDismissRequest = { close() }, horizontalAlignment = Alignment.Start) {
+            menu()
+        }
+    } else {
+        // Other screens without a composer trigger retain their existing presentation.
+        Dialog(
+            onDismissRequest = { close() },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
+        ) {
+            ApplyPlainPopoverWindow(gravity = Gravity.BOTTOM or Gravity.START, xOffsetDp = 8.dp, yOffsetDp = 76.dp)
+            Box(Modifier.padding(menuPadding)) { menu() }
         }
     }
 }

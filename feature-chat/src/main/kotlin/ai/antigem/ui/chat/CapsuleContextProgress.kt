@@ -18,7 +18,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 
-/** A passive context meter follows the lower capsule outline; the whole capsule owns the gesture. */
+/** A passive context meter follows the entire capsule outline; the whole capsule owns the gesture. */
 @Composable
 internal fun Modifier.capsuleContextProgress(state: ContextWindowState): Modifier {
     val current = state.currentTokens.value
@@ -46,6 +46,10 @@ internal fun Modifier.capsuleContextProgress(state: ContextWindowState): Modifie
             arcTo(Rect(inset, inset, inset + h, y), 180f, -90f, true)
             lineTo(inset + w - r, y)
             arcTo(Rect(inset + w - h, inset, inset + w, y), 90f, -90f, false)
+            arcTo(Rect(inset + w - h, inset, inset + w, y), 0f, -90f, false)
+            lineTo(inset + r, inset)
+            arcTo(Rect(inset, inset, inset + h, y), 270f, -90f, false)
+            close()
         }
         val measure = PathMeasure().apply { setPath(path, false) }
         val part = Path()

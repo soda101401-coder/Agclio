@@ -5,6 +5,10 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
+import ai.antigem.ui.designsystem.dsReportButtonAnchor
+import androidx.compose.ui.unit.IntRect
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -97,7 +101,6 @@ internal data class ChatComposerUiState(
     val isReadOnlyChat: Boolean,
     val isActivelyRunning: Boolean,
     val isBackgroundActive: Boolean,
-    val isAtBottom: Boolean,
     val serverRestarting: Boolean,
     val agyNotInstalled: Boolean,
     val activeRunState: ai.antigem.domain.model.AgentRunSnapshot = ai.antigem.domain.model.AgentRunSnapshot.IDLE,
@@ -121,6 +124,7 @@ internal class ChatComposerCallbacks(
     val onOpenCloudPreview: () -> Unit,
     val onOpenCloudRunCommand: () -> Unit,
     val onOpenModelSelector: () -> Unit,
+    val onPickSiwc: () -> Unit,
     val onSetModelPopoverOpen: (Boolean) -> Unit = {},
     val onOpenAttachmentSelector: () -> Unit,
     val onOpenStopConfirm: () -> Unit,
@@ -130,14 +134,16 @@ internal class ChatComposerCallbacks(
     val onSetPaseoTurnBehavior: (String) -> Unit,
     val onSetExpandedToolRuns: (Set<String>) -> Unit,
     val onUserSentMessage: () -> Unit,
-    val onOpenChatTelemetry: () -> Unit = {}
+    val onOpenChatTelemetry: () -> Unit = {},
+    val onOpenAgyPermissions: (Boolean) -> Unit = {},
+    val onOpenCodexPermissions: () -> Unit = {}
 )
 
 /**
  * Chat composer area: agent approval & question panels, agent-specific control strips,
- * voice call pill, turn status pill, and [ChatInputBar].
- * Subscribes directly to composer-only flows ([ChatViewModel.isTranscribingAudio],
- * [ChatViewModel.isUploadingAttachment], [ChatViewModel.attachmentProgress]).
+ * turn status pill, and [ChatInputBar].
+ * Subscribes directly to composer-only flows
+ * ([ChatViewModel.isUploadingAttachment], [ChatViewModel.attachmentProgress]).
  */
 @Composable
 internal fun ChatComposerArea(
@@ -149,6 +155,8 @@ internal fun ChatComposerArea(
     callbacks: ChatComposerCallbacks,
     composerWidthPx: Int,
     onComposerWidthChanged: (Int) -> Unit,
+    onAttachmentAnchorChanged: (IntRect) -> Unit,
+    onTurnStatusChanged: (AgentRunSnapshot?, Boolean) -> Unit,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
@@ -156,6 +164,10 @@ internal fun ChatComposerArea(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var workspaceExpanded by remember { mutableStateOf(false) }
+    var workspaceAnchor by remember { mutableStateOf<IntRect?>(null) }
+    var modelAnchor by remember { mutableStateOf<IntRect?>(null) }
+    val workspaceTransition = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+    workspaceTransition.targetState = workspaceExpanded
     LaunchedEffect(state.activeConversationKey, state.isModelPopoverOpen, state.isAttachmentMenuOpen, state.isReadOnlyChat, state.isActivelyRunning) {
         workspaceExpanded = false
     }
@@ -164,7 +176,6 @@ internal fun ChatComposerArea(
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
 
-    val isTranscribingAudio by viewModel.isTranscribingAudio.collectAsState()
     val isUploadingAttachment by viewModel.isUploadingAttachment.collectAsState()
     val attachmentProgress by viewModel.attachmentProgress.collectAsState()
 
@@ -174,7 +185,8 @@ internal fun ChatComposerArea(
     val activeAcp by viewModel.activeAcp.collectAsState()
     val acpQuestion = activeAcp?.takeIf { it.transcript.conversation.id == currentConv?.id }
         ?.elicitations?.firstOrNull()
-    val hasBackendControls = activeControls != null || currentConv?.acpProvider != null
+    val isSiwc = currentConv?.siwcAccountId != null
+    val hasBackendControls = isSiwc || activeControls != null || currentConv?.acpProvider != null
     val draftAgent by viewModel.newChatAgent.collectAsState()
     val registeredAgents by viewModel.acpProviders.collectAsState()
     val chatControlQuota by viewModel.activeChatQuota.collectAsState()
@@ -213,7 +225,6 @@ internal fun ChatComposerArea(
     val isReadOnlyChat = state.isReadOnlyChat
     val isActivelyRunning = state.isActivelyRunning
     val isBackgroundActive = state.isBackgroundActive
-    val isAtBottom = state.isAtBottom
     val serverRestarting = state.serverRestarting
     val agyNotInstalled = state.agyNotInstalled
     val modelControlsReady = !serverRestarting && when {
@@ -229,17 +240,20 @@ internal fun ChatComposerArea(
         isOpenCodeChat -> !openCodeState.isBlocking
         else -> !agyNotInstalled && systemConnectionState.canSend
     }
-    // Signed-out Claude can still choose an already configured custom provider.
-    val claudeCanPickProvider = isClaudeChat && !serverRestarting &&
-        claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT
-    val primaryAgent = if (isPaseoChat) ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
-        else currentConv?.agent ?: draftAgent
+    // SIWC has no native CLI. Returning to a native mode uses the remembered Agent.
+    val primaryAgent = when {
+        isSiwc -> draftAgent
+        isPaseoChat -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
+        else -> currentConv?.agent ?: draftAgent
+    }
     val teamSupported = primaryAgent?.let { ai.antigem.data.agent.paseo.teamProviderId(it) } != null
-    val teamEntryAvailable = !isPaseoChat && teamSupported && currentConv?.isCloud != true
-    val modelPanelAvailable = modelControlsReady || teamEntryAvailable
-    val showModelEntry = modelPanelAvailable || claudeCanPickProvider
-    LaunchedEffect(modelPanelAvailable, state.activeConversationKey) {
-        if (!modelPanelAvailable) callbacks.onSetModelPopoverOpen(false)
+    val isAgyAcp = currentConv?.acpProvider == "agy" ||
+        (currentConv == null && primaryAgent == AgentKind.AGY &&
+            !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
+            ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp")
+    // Cloud inference is selectable independently of local CLI connectivity.
+    LaunchedEffect(isReadOnlyChat) {
+        if (isReadOnlyChat) callbacks.onSetModelPopoverOpen(false)
     }
 
     val openClaudeSetup = callbacks.openClaudeSetup
@@ -337,6 +351,11 @@ internal fun ChatComposerArea(
                     }
                 }
 
+                if (isOpenCodeChat && !isReadOnlyChat) {
+                    ai.antigem.ui.opencode.OpenCodeInboxPanel(openCodeBackend, currentConv?.id)
+                    ai.antigem.ui.opencode.OpenCodeNativeRevertPanel(openCodeBackend, currentConv?.id, isActivelyRunning)
+                }
+
                 // Claude startup/status and live subagent navigation; model options live in the shared popover.
                 if (isClaudeChat) {
                     androidx.compose.animation.AnimatedVisibility(
@@ -370,7 +389,16 @@ internal fun ChatComposerArea(
                 }
                 // Only surface ACP connection/install strip above composer when disconnected or connecting;
                 // reasoning tiers & execution permissions live in the clean Level-1 ComposerModelCardPopover.
-                if (hasBackendControls && !isReadOnlyChat) {
+                if (isSiwc && !isReadOnlyChat) {
+                    val directError by viewModel.siwcProvider.error.collectAsState()
+                    when (activeControls?.connection) {
+                        ai.antigem.data.agent.AgentConnection.READY -> Unit
+                        ai.antigem.data.agent.AgentConnection.CONNECTING -> ai.antigem.ui.designsystem.DsLoadingRow("ChatGPT…")
+                        else -> ai.antigem.ui.designsystem.DsConnectionNotice(
+                            title = "ChatGPT", detail = directError ?: "Account or model unavailable",
+                            actionLabel = stringResource(R.string.agclio_connection_retry), onAction = viewModel::reconnectChatControls)
+                    }
+                } else if (hasBackendControls && !isReadOnlyChat) {
                     val acpSessions by viewModel.acpBackend.sessions.collectAsState()
                     val acpError = currentConv?.id?.let { acpSessions[it]?.error }
                     activeControls?.takeIf { it.connection != ai.antigem.data.agent.AgentConnection.READY }?.let { controls ->
@@ -402,7 +430,17 @@ internal fun ChatComposerArea(
                     ai.antigem.ui.claude.ReadOnlySubagentNote(currentConv?.subagentTypeName)
                 }
 
-                if (!isReadOnlyChat) {
+                // Workspace placement is a display preference; the picker and current conversation stay shared.
+                LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
+                val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
+                val showBottomWorkspace = !isSiwc && navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
+                val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
+                val hasWorkspace = if (currentConv?.isCloud == true) currentConv.cloudProjectId != null
+                    else !currentConv?.workspaceUri.isNullOrBlank()
+                val separateWorkspace = showBottomWorkspace && hasWorkspace &&
+                    workspaceLayout == ai.antigem.data.preferences.ComposerWorkspaceLayout.SEPARATE
+
+                val visibleRunSnapshot = if (!isReadOnlyChat) {
                     val conversationId = currentConv?.id
                     val runSnapshot = state.activeRunState.takeIf { it.conversationId == conversationId }
                     val fallbackPhase = when {
@@ -432,24 +470,12 @@ internal fun ChatComposerArea(
                             showTerminal = false
                         }
                     }
-                    if (snapshot.isActive || (snapshot.phase.isTerminal && (sawActive || showTerminal))) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            ai.antigem.ui.components.TurnStatusPill(
-                                snapshot = snapshot,
-                                onClick = callbacks.onOpenChatTelemetry
-                            )
-                        }
+                    snapshot.takeIf {
+                        it.isActive || (it.phase.isTerminal && (sawActive || showTerminal))
                     }
+                } else null
+                SideEffect { onTurnStatusChanged(visibleRunSnapshot, separateWorkspace) }
 
-                }
-
-                // Workspace shares the composer's action row rather than reserving another row.
-                LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
-                val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
-                val showBottomWorkspace = navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
                 val workspaceLabel = stringResource(R.string.project_sidebar_select_project)
                 val cloudLabel = stringResource(R.string.main_ui_cloud)
                 val bottomWorkspaceName = when {
@@ -465,7 +491,8 @@ internal fun ChatComposerArea(
                 // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
                 if (!isReadOnlyChat) ChatInputBar(
                     onComposerWidthChanged = onComposerWidthChanged,
-                    showTopFade = !isAtBottom && messages.isNotEmpty(),
+                    onAttachmentAnchorChanged = onAttachmentAnchorChanged,
+                    onModelAnchorChanged = { modelAnchor = it },
                     isAttachmentMenuOpen = state.isAttachmentMenuOpen,
                     contextState = if (state.showContextUsage) state.activeContextState else null,
                     contextAtTop = state.contextAtComposerTop,
@@ -489,48 +516,77 @@ internal fun ChatComposerArea(
                     else stringResource(R.string.chat_screen_server_is_offline_start_the_server_to),
                     selectedModel = currentModel,
                     quota = if (state.showModelQuota) currentQuota else null,
-                    showModelSelector = showModelEntry,
+                    showModelSelector = true,
+                    separateWorkspace = separateWorkspace,
+                    workspaceStatus = if (separateWorkspace && visibleRunSnapshot != null) {
+                        {
+                            ai.antigem.ui.components.TurnStatusPill(
+                                snapshot = visibleRunSnapshot,
+                                modifier = Modifier.width(104.dp),
+                                onClick = callbacks.onOpenChatTelemetry,
+                                floatingBackdrop = true,
+                                compact = true
+                            )
+                        }
+                    } else null,
                     workspaceAction = if (showBottomWorkspace) {
                         {
-                            BoxWithConstraints {
-                                val showLabel = maxWidth >= 88.dp
+                            Box(Modifier.fillMaxWidth()) {
                                 Surface(
                                     onClick = {
                                         focusManager.clearFocus(force = true)
                                         keyboardController?.hide()
                                         workspaceExpanded = !workspaceExpanded
                                     },
+                                    modifier = Modifier.fillMaxWidth().dsReportButtonAnchor { workspaceAnchor = it },
                                     shape = RoundedCornerShape(AntiGemDesign.radii.pill),
                                     color = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
-                                        else MaterialTheme.colorScheme.surfaceVariant,
-                                    border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                        else androidx.compose.ui.graphics.Color.Transparent,
                                 ) {
                                     Row(
-                                        modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp, vertical = 5.dp),
+                                        modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 4.dp, vertical = 4.dp),
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(DsRoundedIcons.Folder, bottomWorkspaceName, Modifier.size(18.dp),
                                             tint = MaterialTheme.colorScheme.onSurface)
-                                        if (showLabel) {
-                                            Text(bottomWorkspaceName, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                                            Icon(if (workspaceExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                                                contentDescription = null, modifier = Modifier.size(12.dp),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(bottomWorkspaceName, fontSize = if (separateWorkspace) 14.sp else 12.sp,
+                                            fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = if (separateWorkspace) 2 else 1, overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = separateWorkspace))
+                                        Icon(if (workspaceExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                                            contentDescription = null, modifier = Modifier.size(12.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (separateWorkspace && visibleRunSnapshot == null && currentConv?.isCloud == true) {
+                                            Text(cloudLabel, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                 }
-                                ai.antigem.ui.designsystem.DsAnchoredPopup(
-                                    expanded = workspaceExpanded,
-                                    onDismissRequest = { workspaceExpanded = false },
-                                    maxMenuWidth = panelWidth,
-                                    preferAbove = true,
-                                    scrollContent = false
-                                ) {
-                                    Box(Modifier.width(panelWidth).heightIn(max = panelHeight)) {
-                                        workspacePicker { workspaceExpanded = false }
+                                val anchor = workspaceAnchor
+                                if (anchor != null && (workspaceExpanded || workspaceTransition.currentState || !workspaceTransition.isIdle)) {
+                                    DsButtonAnchoredPopup(
+                                        anchor = anchor,
+                                        onDismissRequest = { workspaceExpanded = false },
+                                        horizontalAlignment = Alignment.End
+                                    ) {
+                                        AnimatedVisibility(
+                                            visibleState = workspaceTransition,
+                                            enter = AppMotion.Transitions.popoverEnter(
+                                                reducedMotion, androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                                            ),
+                                            exit = AppMotion.Transitions.popoverExit(
+                                                reducedMotion, androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                                            )
+                                        ) {
+                                            ai.antigem.ui.designsystem.DsFloatingPopover(
+                                                modifier = Modifier.width(panelWidth).heightIn(max = panelHeight),
+                                                contentPadding = PaddingValues(0.dp),
+                                                cornerRadius = AntiGemDesign.radii.composer,
+                                                backdrop = true
+                                            ) {
+                                                workspacePicker { workspaceExpanded = false }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -560,11 +616,7 @@ internal fun ChatComposerArea(
                     onOpenModelSelector = {
                         focusManager.clearFocus(force = true)
                         keyboardController?.hide()
-                        if (modelPanelAvailable) {
-                            callbacks.onSetModelPopoverOpen(true)
-                        } else if (claudeCanPickProvider) {
-                            callbacks.onOpenModelSelector()
-                        }
+                        callbacks.onSetModelPopoverOpen(true)
                     },
                     isStreaming = isActivelyRunning,
                     isBackgroundActive = isBackgroundActive,
@@ -624,10 +676,6 @@ internal fun ChatComposerArea(
                     attachmentProgress = attachmentProgress,
                     onRemoveAttachment = { viewModel.removeAttachment(it) },
                     onAttachClick = { callbacks.onOpenAttachmentSelector() },
-                    onTranscribeAudioFile = { file, onDone, onError ->
-                        viewModel.transcribeAudioFile(file, onDone, onError)
-                    },
-                    isTranscribingAudio = isTranscribingAudio,
                     focusRequester = chatInputFocusRequester,
                     queuedMessages = queuedMessages,
                     onSendQueuedNow = { viewModel.sendQueuedNow(it) },
@@ -635,7 +683,8 @@ internal fun ChatComposerArea(
                 )
 
                 // Compact floating model, quota, reasoning-tier & execution-permission popover card
-                if (state.isModelPopoverOpen && !isReadOnlyChat && modelPanelAvailable && composerWidthPx > 0) {
+                val activeModelAnchor = modelAnchor
+                if (state.isModelPopoverOpen && !isReadOnlyChat && composerWidthPx > 0 && activeModelAnchor != null) {
                     val quotaWindows: List<ai.antigem.domain.model.QuotaWindowUi>
                     var quotaSections: List<Pair<String, List<ai.antigem.domain.model.QuotaWindowUi>>> = emptyList()
                     val workModes: List<ComposerTierOption>
@@ -643,10 +692,9 @@ internal fun ChatComposerArea(
                     val permissionOptions: List<ComposerPermissionOption>
                     var permissionTitle: String? = null
                     var additionalOptions: List<ComposerOptionGroup> = emptyList()
-                    var details: List<ComposerDetail> = emptyList()
 
                     when {
-                        !modelControlsReady -> {
+                        !modelControlsReady && !(isAgyAcp && activeControls?.connection == ai.antigem.data.agent.AgentConnection.READY) -> {
                             quotaWindows = emptyList()
                             workModes = emptyList()
                             tierOptions = emptyList()
@@ -695,25 +743,6 @@ internal fun ChatComposerArea(
                                         }
                                         windows.takeIf { it.isNotEmpty() }?.let { group to it }
                                     } else emptyList()
-                                details = buildList {
-                                    if (observed != null) add(ComposerDetail("额度有效性", if (recent) "近期采集 · 非实时" else "历史快照 · 待刷新"))
-                                    report?.observedAtMs?.let { observed ->
-                                        add(ComposerDetail("额度采集时间", java.time.Instant.ofEpochMilli(observed).toString()))
-                                        add(ComposerDetail("额度来源", report.nativeSource ?: "CLI 历史快照"))
-                                    }
-                                    report?.nativeBuckets.orEmpty().forEach { bucket ->
-                                        add(ComposerDetail(bucket.group + " · " + bucket.label, bucket.detail(report?.observedAtMs, quotaNow)))
-                                    }
-                                    report?.nativeGroupNames.orEmpty().filter { group ->
-                                        report?.nativeBuckets.orEmpty().none { it.group == group }
-                                    }.forEach { add(ComposerDetail(it, "未返回额度窗口")) }
-                                    add(ComposerDetail("AI Credits 配置", when (report?.creditsEnabled) {
-                                        true -> "允许使用"
-                                        false -> "不允许使用"
-                                        null -> "未知"
-                                    }))
-                                    add(ComposerDetail("官方额度", "独立原生终端 /usage、/credits"))
-                                }
                             }
                             val effortControl = controls.options.firstOrNull { opt ->
                                 val id = opt.id.lowercase()
@@ -721,18 +750,25 @@ internal fun ChatComposerArea(
                                 "effort" in id || "thinking" in id || "reasoning" in id || "推理" in lbl
                             }
                             val workMode = controls.options.firstOrNull { opt ->
-                                opt.choices.any { it.id.equals("build", true) } && opt.choices.any { it.id.equals("plan", true) }
+                                val category = opt.category.orEmpty().lowercase()
+                                val id = opt.id.lowercase()
+                                opt != effortControl && !id.contains("permission") && !id.contains("approval") &&
+                                    (category == "mode" || opt.choices.any { it.id.equals("plan", true) || it.id.endsWith("-plan", true) })
                             }
                             workModes = workMode?.choices?.map { choice ->
                                 ComposerTierOption(choice.id, choice.label, choice.id == workMode.selectedId) {
                                     viewModel.selectChatOption(workMode.id, choice.id)
                                 }
                             }.orEmpty()
-                            val modeControl = controls.options.firstOrNull { opt ->
-                                if (opt == workMode || opt == effortControl) return@firstOrNull false
+                            val modeCandidates = controls.options.filterNot { it == workMode || it == effortControl }
+                            val modeControl = modeCandidates.firstOrNull { opt ->
+                                val category = opt.category.orEmpty().lowercase()
+                                val id = opt.id.lowercase()
+                                category == "permission" || "permission" in id || "approval" in id
+                            } ?: modeCandidates.firstOrNull { opt ->
                                 val id = opt.id.lowercase()
                                 val lbl = opt.label.lowercase()
-                                "mode" in id || "permission" in id || "approval" in id || "模式" in lbl || "权限" in lbl
+                                opt.category == "mode" || "mode" in id || "模式" in lbl || "权限" in lbl
                             }
                             tierOptions = effortControl?.choices?.map { c ->
                                 ComposerTierOption(
@@ -744,7 +780,7 @@ internal fun ChatComposerArea(
                                     }
                                 )
                             }.orEmpty()
-                            permissionTitle = modeControl?.label
+                            permissionTitle = "权限"
                             permissionOptions = modeControl?.choices?.map { c ->
                                 ComposerPermissionOption(
                                     id = c.id,
@@ -757,7 +793,10 @@ internal fun ChatComposerArea(
                             }.orEmpty()
                             additionalOptions = controls.options
                                 .filterNot { it == workMode || it == effortControl || it == modeControl }
-                                .filter { it.choices.isNotEmpty() }
+                                .filter { option ->
+                                    val id = option.id.lowercase()
+                                    option.choices.isNotEmpty() && (id.contains("permission") || id.contains("approval") || id.contains("review") || id.contains("speed") || id.contains("service_tier"))
+                                }
                                 .map { option ->
                                     ComposerOptionGroup(option.label, option.choices.map { choice ->
                                         ComposerTierOption(choice.id, choice.label, choice.id == option.selectedId) {
@@ -775,10 +814,8 @@ internal fun ChatComposerArea(
                             val thinking by claudeBackend.thinkingEnabled.collectAsState()
                             val mode by claudeBackend.permissionMode.collectAsState()
                             val limits by claudeBackend.rateLimits.collectAsState()
-                            val usage by viewModel.claudeAccount.usage.collectAsState()
+                            val usage by viewModel.claudeChatUsage.collectAsState()
                             val providers by claudeBackend.providers.collectAsState()
-                            val cache by claudeBackend.cacheInfo.collectAsState()
-                            val fast by claudeBackend.fastModeState.collectAsState()
                             val providerId = ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(selected)
                             val custom = providerId.isNotEmpty()
                             val info = models.firstOrNull { it.value == selected }.takeUnless { custom }
@@ -811,7 +848,7 @@ internal fun ChatComposerArea(
                                         claudeBackend.setPermissionMode(value)
                                     }
                                 }
-                            if (!custom || customThinking > 0) {
+                            if (levels.isEmpty() && (!custom || customThinking > 0)) {
                                 additionalOptions = listOf(ComposerOptionGroup(
                                     title = stringResource(R.string.claude_chat_controls_thinking),
                                     options = listOf(
@@ -820,25 +857,8 @@ internal fun ChatComposerArea(
                                     )
                                 ))
                             }
-                            var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                            LaunchedEffect(cache) {
-                                if (cache != null) while (true) { now = System.currentTimeMillis(); delay(30_000) }
-                            }
-                            details = buildList {
-                                if (info?.supportsFastMode == true) {
-                                    add(ComposerDetail(stringResource(R.string.claude_chat_controls_fast_mode, fast.replaceFirstChar { it.uppercase() }),
-                                        stringResource(R.string.claude_chat_controls_send_fast_in_the_chat_to_toggle)))
-                                }
-                                cache?.let { value ->
-                                    val left = value.anchorMs + value.ttlMs - now
-                                    val label = if (!value.compacted && left > 0 && value.ttlMs > 0)
-                                        stringResource(R.string.claude_chat_controls_cache_m, ((left + 59_999) / 60_000).toString())
-                                    else stringResource(R.string.claude_chat_controls_cache_cold)
-                                    add(ComposerDetail(stringResource(R.string.claude_chat_controls_prompt_cache), label))
-                                }
-                            }
                             LaunchedEffect(custom) {
-                                if (!custom) viewModel.claudeAccount.refreshUsage(force = false)
+                                if (!custom) viewModel.refreshClaudeChatAccount()
                             }
                         }
                         isPaseoChat -> {
@@ -865,13 +885,19 @@ internal fun ChatComposerArea(
                         }
                         isCodexChat -> {
                             val codexModels by codexBackend.availableModels.collectAsState()
-                            val codexLimits by codexBackend.rateLimits.collectAsState()
+                            val codexLimits by codexBackend.chatRateLimits.collectAsState()
                             val efforts by codexBackend.efforts.collectAsState()
                             val effort by codexBackend.effort.collectAsState()
                             val mode by codexBackend.permissionMode.collectAsState()
+                            val codexSelected by codexBackend.selectedModelId.collectAsState()
+                            val tierCatalog by codexBackend.nativeServiceTiers.collectAsState()
+                            val tierChoice by codexBackend.nativeServiceTierChoice.collectAsState()
                             LaunchedEffect(Unit) {
                                 if (codexModels.isEmpty()) codexBackend.refreshModels()
-                                codexBackend.refreshRateLimits()
+                                val id = currentConv?.id
+                                if (id != null && codexBackend.nativeRuntimeId(id) != null)
+                                    codexBackend.refreshFocusedNativeAccount(id)
+                                else codexBackend.refreshRateLimits()
                             }
                             val plan by codexBackend.planMode.collectAsState()
                             workModes = listOf(
@@ -884,37 +910,94 @@ internal fun ChatComposerArea(
                             tierOptions = efforts.map { e ->
                                 ComposerTierOption(
                                     id = e,
-                                    label = e.replaceFirstChar { it.uppercase() },
+                                    label = if (e.equals("medium", true)) "Med" else if (e.equals("xhigh", true)) "XHigh" else e.replaceFirstChar { it.uppercase() },
                                     selected = e == effort,
                                     onSelect = { codexBackend.selectEffort(e) }
                                 )
                             }
                             val nativeMode = ai.antigem.data.agent.codex.CodexPreferences.nativeProfileId(mode)
-                            permissionOptions = (ai.antigem.data.agent.codex.CodexPreferences.MODES +
-                                listOfNotNull(mode.takeIf { nativeMode != null })).map { m ->
-                                val label = when (m) {
-                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_READ_ONLY -> "只读"
-                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_ASK -> "手动"
-                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_AUTO -> "自动"
-                                    ai.antigem.data.agent.codex.CodexPreferences.MODE_FULL -> "完全授权"
-                                    else -> ai.antigem.data.agent.codex.CodexPreferences.nativeProfileId(m) ?: m
-                                }
-                                ComposerPermissionOption(
-                                    id = m,
-                                    label = label,
-                                    selected = m == mode,
-                                    onSelect = { if (m != mode) codexBackend.setPermissionMode(m) }
-                                )
+                            val nativeNeedsReview = nativeMode != null && codexBackend.nativePermissionNeedsReview()
+                            val selectedTier = tierChoice?.takeIf {
+                                it.conversationId == currentConv?.id && it.modelId == codexSelected
+                            }?.tierId.orEmpty()
+                            val speedOptions = ai.antigem.ui.codex.codexServiceTierOptions(tierCatalog[codexSelected])
+                            if (currentConv != null && speedOptions.isNotEmpty()) {
+                                additionalOptions = listOf(ComposerOptionGroup("速度",
+                                    speedOptions.map { option ->
+                                        val speedLabel = when (option.name) {
+                                        "跟随会话" -> "跟随"
+                                        "标准速度" -> "标准"
+                                        else -> option.name
+                                    }
+                                    ComposerTierOption(option.id, speedLabel, option.id == selectedTier) {
+                                            codexBackend.selectNativeServiceTier(option.id.ifBlank { null })
+                                        }
+                                    }))
                             }
+                            permissionTitle = "权限"
+                            val policyScope = rememberCoroutineScope()
+                            var nativePolicy by remember(currentConv?.id, currentConv?.workingDirectory) {
+                                mutableStateOf<ai.antigem.data.agent.codex.CodexChatBackend.NativePolicy?>(null)
+                            }
+                            LaunchedEffect(currentConv?.id, currentConv?.workingDirectory, codexState) {
+                                nativePolicy = codexBackend.nativePolicy().getOrNull()
+                            }
+                            val profiles = nativePolicy?.profiles
+                            permissionOptions = if (profiles != null) {
+                                profiles.filter { it.allowed }.map { profile ->
+                                    val label = when (profile.id.removePrefix(":").lowercase()) {
+                                        "read-only" -> "只读"
+                                        "default", "workspace-write" -> "默认"
+                                        "full-access", "danger-full-access" -> "全访问"
+                                        else -> profile.id
+                                    }
+                                    ComposerPermissionOption(
+                                        id = profile.id, label = label,
+                                        selected = nativeMode == profile.id && !nativeNeedsReview,
+                                        onSelect = {
+                                            policyScope.launch {
+                                                codexBackend.setNativePermissionProfile(profile.id).onFailure {
+                                                    showToast(it.message ?: "权限切换失败", ChatToastType.ERROR)
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            } else if (nativePolicy?.diagnostics?.any {
+                                it.startsWith("permissionProfile/list:") &&
+                                    (it.contains("method not found", true) || it.contains("unknown method", true) ||
+                                        it.contains("unsupported", true) || it.contains("-32601"))
+                            } == true) {
+                                // Older server: reuse the legacy contract only after an explicit unsupported-method response.
+                                val prefs = ai.antigem.data.agent.codex.CodexPreferences
+                                val allowedApproval = nativePolicy?.restrictions?.get("allowedApprovalPolicies")
+                                val allowedSandbox = nativePolicy?.restrictions?.get("allowedSandboxModes")
+                                val legacy = listOf(prefs.MODE_READ_ONLY, prefs.MODE_AUTO, prefs.MODE_FULL) +
+                                    listOfNotNull(mode.takeIf { it == prefs.MODE_ASK || nativeMode != null })
+                                legacy.distinct().filter { m ->
+                                    prefs.nativeProfileId(m) == null &&
+                                        (allowedApproval == null || allowedApproval.contains("\"${prefs.approvalPolicy(m)}\"")) &&
+                                        (allowedSandbox == null || allowedSandbox.contains("\"${prefs.sandboxMode(m)}\""))
+                                }.map { m ->
+                                    val label = when (m) {
+                                        prefs.MODE_READ_ONLY -> "只读"
+                                        prefs.MODE_ASK -> "手动"
+                                        prefs.MODE_AUTO -> "默认"
+                                        prefs.MODE_FULL -> "完全授权"
+                                        else -> m
+                                    }
+                                    ComposerPermissionOption(m, label, m == mode) { codexBackend.setPermissionMode(m) }
+                                }
+                            } else emptyList()
                         }
                         isOpenCodeChat -> {
                             val ocSelected by openCodeBackend.selectedModelId.collectAsState()
-                            val variantsByModel by openCodeBackend.modelVariants.collectAsState()
+                            val variantsByModel by openCodeBackend.chatModelVariants.collectAsState()
                             val variant by openCodeBackend.variant.collectAsState()
                             val mode by openCodeBackend.permissionMode.collectAsState()
                             val variants = variantsByModel[ocSelected].orEmpty()
                             val activeWorkMode by openCodeBackend.agent.collectAsState()
-                            val liveModes by openCodeBackend.agents.collectAsState()
+                            val liveModes by openCodeBackend.chatAgents.collectAsState()
                             val availableModes = liveModes.map { it.id to it.name }.ifEmpty { listOf("build" to "Build", "plan" to "Plan") }
                             workModes = availableModes.map { (id, name) ->
                                 ComposerTierOption(id, name.replaceFirstChar { it.uppercase() }, id == activeWorkMode) {
@@ -951,13 +1034,21 @@ internal fun ChatComposerArea(
                                 )
                             }
                         }
+                        isAgyAcp -> {
+                            // An ACP draft has no native session options yet. Do not show Hub controls.
+                            quotaWindows = emptyList()
+                            workModes = emptyList()
+                            tierOptions = emptyList()
+                            permissionOptions = emptyList()
+                        }
                         else -> {
                             // Native Antigravity (AGY)
                             val agyModels by viewModel.agyBackend.enabledModels.collectAsState()
                             val quotaSummary by viewModel.quotaSummary.collectAsState()
-                            val policy by viewModel.authPreferences.commandAutoExecutionPolicy.collectAsState(
-                                initial = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
-                            )
+                            val hubSettings by viewModel.securityManager.globalSecuritySettings.collectAsState()
+                            val hubProjects by viewModel.securityManager.projectsList.collectAsState()
+                            val project = remember(hubProjects, hubSettings, currentConv?.id) { viewModel.securityManager.projectFor(currentConv) }
+                            LaunchedEffect(currentConv?.id) { viewModel.securityManager.loadSecurityAndProjectSettings() }
                             val families = remember(agyModels) { ai.antigem.ui.models.groupModelsByBaseName(agyModels) }
                             val activeFamily = remember(families, selectedModelId) {
                                 families.firstOrNull { f -> f.variants.any { it.model.id == selectedModelId } }
@@ -1014,75 +1105,116 @@ internal fun ChatComposerArea(
                                     )
                                 }
                             } else emptyList()
-                            val isEager = policy.contains("EAGER", ignoreCase = true)
-                            val isAuto = !isEager && policy.contains("AUTO", ignoreCase = true)
-                            permissionOptions = listOf(
-                                Triple("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", "手动确认", !isEager && !isAuto),
-                                Triple("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "智能安全", isAuto),
-                                Triple("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", "自动执行", isEager)
-                            ).map { (id, label, sel) ->
-                                ComposerPermissionOption(
-                                    id = id,
-                                    label = label,
-                                    selected = sel,
-                                    onSelect = { viewModel.securityManager.setCommandAutoExecutionPolicy(id) }
-                                )
+                            val global = hubSettings
+                            val manager = viewModel.securityManager
+                            val command = project?.autoExecutionPolicy ?: global?.autoExecutionPolicy
+                            val fileAccess = project?.fileAccessPolicy ?: global?.nonWorkspaceFileAccessPolicy
+                            val review = project?.artifactReviewMode ?: global?.artifactReviewMode
+                            val off = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"
+                            val eager = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER"
+                            val ask = "AGENT_SETTING_POLICY_ASK"
+                            val allow = "AGENT_SETTING_POLICY_ALLOW"
+                            val inherited = project?.isInheritingGlobal == true
+                            val presets = listOf(
+                                Triple("默认", off, ask),
+                                Triple("全机", off, allow),
+                                Triple("Turbo", eager, allow)
+                            )
+                            val customPreset = !inherited && presets.none { (_, auto, file) -> command == auto && fileAccess == file }
+                            permissionTitle = if (project != null) {
+                                if (customPreset) "权限 · 自定义" else "权限"
+                            } else {
+                                if (customPreset) "权限 · 全局自定义" else "权限 · 全局"
+                            }
+                            permissionOptions = if (global == null) emptyList() else buildList {
+                                project?.let { p ->
+                                    add(ComposerPermissionOption("inherit", "继承", inherited) { manager.setProjectInheritGlobal(p) })
+                                }
+                                presets.forEach { (label, auto, file) ->
+                                    add(ComposerPermissionOption(label, label, !inherited && command == auto && fileAccess == file) {
+                                        if (project != null) manager.updateProjectPreset(project, auto, file)
+                                        else manager.updateGlobalSecurityPreset(auto, file)
+                                    })
+                                }
+                            }
+                            if (global != null && review != null) {
+                                additionalOptions = listOf(ComposerOptionGroup("审阅", listOf(
+                                    "ARTIFACT_REVIEW_MODE_ALWAYS" to "询问",
+                                    "ARTIFACT_REVIEW_MODE_AUTO" to "智能",
+                                    "ARTIFACT_REVIEW_MODE_TURBO" to "自动"
+                                ).map { (id, label) ->
+                                    ComposerTierOption(id, label, review == id) {
+                                        if (project != null) manager.updateProjectReview(project, id)
+                                        else manager.updateGlobalArtifactReviewMode(id)
+                                    }
+                                }))
                             }
                             LaunchedEffect(Unit) { viewModel.refreshQuotas(force = true, showToastFeedback = false) }
                         }
                     }
 
-                    // Team selects a different execution owner, not a model or native CLI flag.
+                    // Execution owner is distinct from native Build/Plan and other Agent modes.
                     val teamSwitchScope = rememberCoroutineScope()
                     var switchingTeam by remember(activeConversationKey) { mutableStateOf(false) }
-                    val switchTeam: (Boolean?) -> Unit = { plan ->
-                        if (!switchingTeam) {
-                            if (inputState.text.isNotBlank() || attachments.isNotEmpty()) {
-                                showToast("请先清空或发送当前草稿，再切换工作模式。", ChatToastType.INFO)
-                            } else if (isPaseoChat) {
-                                if (viewModel.leaveTeamMode(currentConv?.id, plan)) callbacks.onSetModelPopoverOpen(false)
-                            } else if (primaryAgent != null) {
-                                switchingTeam = true
-                                teamSwitchScope.launch {
-                                    try {
-                                        if (viewModel.enterTeamMode(currentConv?.id, primaryAgent, selectedModelId)) {
-                                            callbacks.onSetModelPopoverOpen(false)
-                                        }
-                                    } finally {
-                                        switchingTeam = false
+                    fun canSwitchOwner(): Boolean {
+                        if (inputState.text.isNotBlank() || attachments.isNotEmpty() || isUploadingAttachment) {
+                            showToast("请先清空或发送当前草稿，再切换运行方式。", ChatToastType.INFO)
+                            return false
+                        }
+                        return !switchingTeam
+                    }
+                    val executionModes = buildList {
+                        if (!isPaseoChat || primaryAgent != null) {
+                            add(ComposerTierOption("native-solo", "Solo", !isPaseoChat && !isSiwc) {
+                                if (canSwitchOwner()) {
+                                    if (isPaseoChat) {
+                                        if (viewModel.leaveTeamMode(currentConv?.id)) callbacks.onSetModelPopoverOpen(false)
+                                    } else if (isSiwc && primaryAgent != null) {
+                                        viewModel.startNewChat(primaryAgent)
+                                        callbacks.onSetModelPopoverOpen(false)
                                     }
                                 }
+                            })
+                        }
+                        if (isPaseoChat || teamSupported && currentConv?.isCloud != true) {
+                            add(ComposerTierOption("paseo-team", if (switchingTeam) "Team…" else "Team", isPaseoChat) {
+                                if (canSwitchOwner() && primaryAgent != null) {
+                                    switchingTeam = true
+                                    teamSwitchScope.launch {
+                                        try {
+                                            if (viewModel.enterTeamMode(currentConv?.id, primaryAgent,
+                                                    if (isSiwc) "" else selectedModelId)) {
+                                                callbacks.onSetModelPopoverOpen(false)
+                                            }
+                                        } finally {
+                                            switchingTeam = false
+                                        }
+                                    }
+                                }
+                            })
+                        }
+                        add(ComposerTierOption("siwc-chat", "ChatGPT", isSiwc) {
+                            if (canSwitchOwner()) {
+                                callbacks.onSetModelPopoverOpen(false)
+                                callbacks.onPickSiwc()
                             }
-                        }
-                    }
-                    val displayedWorkModes = when {
-                        isPaseoChat && teamSupported -> {
-                            val solo = if (primaryAgent == AgentKind.CODEX) listOf(
-                                ComposerTierOption("native-build", "Build", false) { switchTeam(false) },
-                                ComposerTierOption("native-plan", "Plan", false) { switchTeam(true) }
-                            ) else listOf(ComposerTierOption("native-solo", "Solo", false) { switchTeam(null) })
-                            solo + ComposerTierOption("paseo-team", "Team", true) {}
-                        }
-                        !isPaseoChat && teamSupported && currentConv?.isCloud != true -> {
-                            val native = workModes.ifEmpty { listOf(ComposerTierOption("native-solo", "Solo", true) {}) }
-                            native + ComposerTierOption("paseo-team", if (switchingTeam) "Team…" else "Team", false) { switchTeam(null) }
-                        }
-                        else -> workModes
+                        })
                     }
 
                     ComposerModelCardPopover(
                         currentModel = currentModel,
                         composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },
+                        anchor = activeModelAnchor,
                         quotaWindows = quotaWindows.takeIf { state.showModelQuota }.orEmpty(),
                         quotaSections = quotaSections.takeIf { state.showModelQuota }.orEmpty(),
                         quotaLoading = state.showModelQuota && hasBackendControls && chatControlQuota?.loading == true,
                         quotaError = chatControlQuota?.error.takeIf { state.showModelQuota && hasBackendControls },
-                        workModes = displayedWorkModes,
+                        executionModes = executionModes,
+                        workModes = if (isPaseoChat || isSiwc) emptyList() else workModes,
                         tierOptions = tierOptions,
                         permissionOptions = permissionOptions,
                         permissionTitle = permissionTitle,
                         additionalOptions = additionalOptions,
-                        details = details,
                         onOpenFullPicker = { callbacks.onOpenModelSelector() },
                         onDismiss = { callbacks.onSetModelPopoverOpen(false) },
                     )

@@ -6,13 +6,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Event, Thread
 from pathlib import Path
 import base64
-import hashlib
 import json
 import os
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
+
+
+def write_cli_elf_fixture(path, target, interpreter):
+    """A parser fixture for --active-path, which validates but never executes it."""
+    machine = {"linux-x64": 62, "linux-arm64": 183}[target]
+    ident = b"\x7fELF\x02\x01\x01".ljust(16, b"\0")
+    loader = interpreter.encode("ascii") + b"\0"
+    header = struct.pack("<16sHHIQQQIHHHHHH", ident, 3, machine, 1,
+                         0, 64, 0, 0, 64, 56, 1, 0, 0, 0)
+    segment = struct.pack("<IIQQQQQQ", 3, 4, 120, 0, 0, len(loader), len(loader), 1)
+    path.write_bytes(header + segment + loader)
+    path.chmod(0o700)
 
 
 @contextmanager
@@ -26,8 +38,7 @@ def start(binary, *args, env=None):
         assert ready["pid"] == process.pid
         if env and "AGCLIO_BRIDGE_READY_NONCE" in env:
             assert ready["nonce"] == env["AGCLIO_BRIDGE_READY_NONCE"]
-        if "--legacy-go-port" in args:
-            assert ready["upstreamPid"] > 1
+        assert ready["mode"] == "standalone"
         yield ready["port"], process
         process.stdin.close()
         assert process.wait(timeout=3) == 0
@@ -39,8 +50,8 @@ def start(binary, *args, env=None):
         process.stdout.close()
 
 
-def request(port, path, headers=None, method="GET", body=None):
-    connection = HTTPConnection("127.0.0.1", port, timeout=3)
+def request(port, path, headers=None, method="GET", body=None, timeout=3):
+    connection = HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         connection.request(method, path, body=body, headers=headers or {})
         response = connection.getresponse()
@@ -96,6 +107,7 @@ def opencode_proxy(binary, token):
     args = ["--token-file", str(token)]
     password = token.with_name("opencode-password")
     password.write_text("fixture-password\n")
+    password.chmod(0o600)
     headers = {"X-AgABCD01234567_9QX": "1"}
     with ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as upstream:
         worker = Thread(target=upstream.serve_forever)
@@ -165,223 +177,6 @@ def opencode_proxy(binary, token):
             worker.join(timeout=3)
 
 
-def legacy_go_transport(binary, token):
-    go_token = token.with_name("go-token")
-    go_token.write_text("go0000000001")
-    rust_header = {"X-AgABCD01234567_9QX": "1"}
-    seen = []
-    upstream_pid = [401]
-    generation = ["a" * 32]
-    hub_active = [False]
-
-    class GoFixture(BaseHTTPRequestHandler):
-        def log_message(self, *_):
-            pass
-
-        def do_GET(self):
-            if self.path == "/api/server/info":
-                self.send_identity()
-                return
-            self.reply()
-
-        def send_identity(self):
-            authenticated = self.headers.get("X-AgGo0000000001_9QX") == "1"
-            self.send_response(200 if authenticated else 401)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({
-                "pid": upstream_pid[0], "port": str(self.server.server_port),
-                "generation": generation[0], "version": "go-fixture", "os": "linux",
-                "arch": "arm64", "hostname": "guest", "home": "/root",
-                "workspaceDir": "/workspace", "bind": "127.0.0.1", "hubPort": "",
-                "uptime": 10.5
-            }).encode())
-
-        def do_POST(self):
-            self.reply()
-
-        def reply(self):
-            if self.headers.get("X-Agclio-Bridge-Generation") != generation[0]:
-                self.send_response(409)
-                self.end_headers()
-                self.wfile.write(b'{"code":"bridge_generation_changed"}')
-                return
-            if self.path == "/api/status":
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({
-                    "status": "ok", "version": "go-fixture", "uptime": 12.75,
-                    "timestamp": "2000-01-01T00:00:00Z",
-                    "hub": {"active": hub_active[0], "logs": ["fixture"]},
-                    "pool": {"activeSessions": int(hub_active[0]), "instances": []},
-                }).encode())
-                return
-            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-            actual_token = self.headers.get("X-AgGo0000000001_9QX")
-            leaked_token = self.headers.get("X-AgABCD01234567_9QX")
-            seen.append((self.command, self.path, body))
-            self.send_response(200 if actual_token == "1" and leaked_token is None else 401)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(b'{"success":true}')
-
-    with ThreadingHTTPServer(("127.0.0.1", 0), GoFixture) as upstream:
-        worker = Thread(target=upstream.serve_forever)
-        worker.start()
-        try:
-            args = ["--token-file", str(token), "--legacy-go-port", str(upstream.server_port),
-                    "--legacy-go-token-file", str(go_token)]
-            bad_token = token.with_name("wrong-go-token")
-            bad_token.write_text("bad000000001")
-            bad = subprocess.run([binary, "--port", "0", *args[:-1], str(bad_token)],
-                                 input=b"", capture_output=True, timeout=4)
-            assert bad.returncode != 0 and not bad.stdout
-            env = dict(os.environ, AGCLIO_BRIDGE_READY_NONCE="0123456789abcdef0123456789abcdef")
-            with start(binary, *args, env=env) as (port, _):
-                cases = [
-                    ("GET", "/api/agy/accounts", None),
-                    ("POST", "/api/auth/start-login", b'{}'),
-                    ("POST", "/api/codex/rpc", b'{"method":"account/read"}'),
-                    ("GET", "/api/codex/turns-meta?thread=fixture", None),
-                    ("GET", "/api/claude/sessions", None),
-                    ("POST", "/api/claude/auth/login", b'{"method":"claudeai"}'),
-                ]
-                for method, path, body in cases:
-                    assert request(port, path, method=method, body=body)[0] == 401
-                    assert request(port, path, rust_header, method=method, body=body)[0] == 200
-                assert seen == [(method, path, body or b"") for method, path, body in cases]
-                assert request(port, "/api/status")[0] == 401
-                for value in (False, True):
-                    hub_active[0] = value
-                    status, _, payload = request(port, "/api/status", rust_header)
-                    report = json.loads(payload)
-                    assert status == 200 and report["hub"]["active"] is value
-                    assert report["pool"]["activeSessions"] == int(value)
-                    assert report["timestamp"] != "2000-01-01T00:00:00Z"
-                assert request(port, "/api/bridge/upstream")[0] == 401
-                status, _, payload = request(port, "/api/bridge/upstream", rust_header)
-                assert status == 200 and json.loads(payload)["state"] == "ready"
-                generation[0] = "b" * 32
-                status, _, payload = request(port, "/api/status", rust_header)
-                assert status == 503 and json.loads(payload)["status"] == "unavailable"
-                status, _, payload = request(port, "/api/bridge/upstream", rust_header)
-                assert status == 503 and json.loads(payload)["state"] == "changed"
-                before = len(seen)
-                status, _, payload = request(port, "/api/codex/rpc",
-                    {**rust_header, "X-Agclio-Bridge-Generation": generation[0]}, "POST", b"once")
-                assert status == 409 and json.loads(payload)["code"] == "bridge_generation_changed"
-                assert len(seen) == before
-                with start(binary, *args, env=env) as (replacement, _):
-                    assert request(replacement, "/api/codex/rpc", rust_header, "POST", b"new")[0] == 200
-                assert seen[-1] == ("POST", "/api/codex/rpc", b"new") and len(seen) == before + 1
-                assert request(port, "/api/agy/accounts/%2e%2e%2fcli", rust_header)[0] == 400
-                assert request(port, "/api/codex/cli/install", rust_header, "POST")[0] == 404
-                assert request(port, "/api/claude/session?id=fixture", rust_header)[0] == 400
-                upstream.shutdown()
-                upstream.server_close()
-                assert request(port, "/api/codex/status", rust_header)[0] == 502
-                status, _, payload = request(port, "/api/status", rust_header)
-                assert status == 503 and "hub" not in json.loads(payload)
-                status, _, body = request(port, "/api/server/info", {
-                    **rust_header, "Host": f"127.0.0.1:{upstream.server_port}"
-                })
-                snapshot = json.loads(body)
-                assert status == 200 and snapshot["workspaceDir"] == "/workspace"
-                assert snapshot["pid"] == upstream_pid[0] and snapshot["uptime"] >= 10.5
-                assert snapshot["generation"] == "a" * 32
-                assert snapshot["publicBase"] == f"http://127.0.0.1:{upstream.server_port}"
-        finally:
-            if worker.is_alive():
-                upstream.shutdown()
-            worker.join(timeout=3)
-
-
-def legacy_websockets(binary, token):
-    go_token = token.with_name("ws-go-token")
-    go_token.write_text("go0000000001")
-    observed = []
-    key = base64.b64encode(b"agclio-ws-smoke!").decode()
-    accept = base64.b64encode(hashlib.sha1(
-        (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()
-    ).digest()).decode()
-    masked_call = bytes([0x82, 0x83]) + b"mask" + bytes(byte ^ mask for byte, mask in zip(b"req", b"mas"))
-    incoming = b"\x81\x0a{\"seq\":42}"
-    returned = b"\x82\x03ack"
-
-    class Upstream(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-
-        def log_message(self, *_):
-            pass
-
-        def do_GET(self):
-            if self.path == "/api/server/info":
-                reply = json.dumps({"pid": 410, "port": str(self.server.server_port)}).encode()
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(reply)))
-                self.end_headers()
-                self.wfile.write(reply)
-                return
-            observed.append(self.path)
-            if (self.headers.get("X-AgGo0000000001_9QX") != "1"
-                    or self.headers.get("X-AgABCD01234567_9QX") is not None
-                    or self.headers.get("Sec-WebSocket-Key") != key
-                    or self.headers.get("Sec-WebSocket-Protocol") != "fixture"):
-                self.send_error(401)
-                return
-            self.send_response(101)
-            self.send_header("Upgrade", "websocket")
-            self.send_header("Connection", "Upgrade")
-            self.send_header("Sec-WebSocket-Accept", accept)
-            self.send_header("Sec-WebSocket-Protocol", "fixture")
-            self.end_headers()
-            self.wfile.write(incoming)
-            if self.rfile.read(len(masked_call)) == masked_call:
-                self.wfile.write(returned)
-            self.close_connection = True
-
-    routes = [
-        "/ws",
-        "/api/codex/ws?since=41",
-        "/api/claude/session?id=fixture&since=7",
-        "/api/claude/voice?language=en",
-    ]
-    with ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as upstream:
-        thread = Thread(target=upstream.serve_forever)
-        thread.start()
-        try:
-            with start(binary, "--token-file", str(token), "--legacy-go-port", str(upstream.server_port),
-                       "--legacy-go-token-file", str(go_token)) as (port, _):
-                headers = {
-                    "Connection": "keep-alive, Upgrade", "Upgrade": "websocket",
-                    "Sec-WebSocket-Key": key, "Sec-WebSocket-Version": "13",
-                    "Sec-WebSocket-Protocol": "fixture",
-                }
-                for route in routes:
-                    assert request(port, route, headers)[0] == 401
-                    with socket.create_connection(("127.0.0.1", port), timeout=3) as connection:
-                        opening = f"GET {route} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
-                        authenticated = {**headers, "X-AgABCD01234567_9QX": "1"}
-                        opening += "".join(f"{name}: {value}\r\n" for name, value in authenticated.items())
-                        connection.sendall((opening + "\r\n").encode())
-                        with connection.makefile("rb") as stream:
-                            assert stream.readline().split()[1] == b"101"
-                            response_headers = {}
-                            while (line := stream.readline()) not in (b"\r\n", b""):
-                                name, value = line.split(b":", 1)
-                                response_headers[name.lower()] = value.strip()
-                            assert response_headers[b"sec-websocket-accept"] == accept.encode()
-                            assert response_headers[b"sec-websocket-protocol"] == b"fixture"
-                            assert stream.read(len(incoming)) == incoming
-                            connection.sendall(masked_call)
-                            assert stream.read(len(returned)) == returned
-                assert observed == routes
-        finally:
-            upstream.shutdown()
-            thread.join(timeout=3)
-
-
 def shutdown_during_stream(binary, token):
     event_started = Event()
     stop_stream = Event()
@@ -401,6 +196,7 @@ def shutdown_during_stream(binary, token):
 
     password = token.with_name("idle-stream-password")
     password.write_text("fixture-password")
+    password.chmod(0o600)
     auth = {"X-AgABCD01234567_9QX": "1"}
     with ThreadingHTTPServer(("127.0.0.1", 0), IdleStream) as upstream:
         worker = Thread(target=upstream.serve_forever)
@@ -430,99 +226,6 @@ def shutdown_during_stream(binary, token):
         process.terminate()
         assert process.wait(timeout=2) == 0
 
-
-def codex_account(binary, token):
-    go_token = token.with_name("account-go-token")
-    go_token.write_text("go0000000001")
-    auth = {"X-AgABCD01234567_9QX": "1"}
-    seen = []
-    pending = Event()
-    release = Event()
-    result = {}
-
-    class CodexFixture(BaseHTTPRequestHandler):
-        def log_message(self, *_):
-            pass
-
-        def respond(self, body, status=200):
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(body).encode())
-
-        def do_GET(self):
-            assert self.path == "/api/server/info"
-            self.respond({"pid": 413, "port": str(self.server.server_port)})
-
-        def do_POST(self):
-            assert self.path == "/api/codex/rpc"
-            assert self.headers.get("X-AgGo0000000001_9QX") == "1"
-            envelope = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            seen.append(envelope)
-            if len(seen) == 8:
-                self.respond({"success": False, "error": "login failed", "code": -32602})
-            elif envelope["method"] == "account/login/start":
-                if envelope["params"]["type"] == "chatgpt":
-                    pending.set()
-                    release.wait(3)
-                    data = {"type": "chatgpt", "loginId": "browser-id", "authUrl": "https://auth.example.invalid/signin"}
-                else:
-                    data = {"type": "chatgptDeviceCode", "loginId": "device-id", "verificationUrl": "https://auth.example.invalid/device",
-                            "userCode": "FIXTURE"}
-                if len(seen) == 5:
-                    data["authUrl"] = "http://unsafe.example.invalid"
-                if len(seen) == 6:
-                    data.pop("userCode")
-                if len(seen) == 7:
-                    data["type"] = "chatgpt"
-                self.respond({"success": True, "result": data})
-            elif envelope["method"] == "account/login/cancel":
-                self.respond({"success": True, "result": {"status": "canceled"}})
-            else:
-                self.respond({"success": True, "result": {}})
-
-    def call(port, method, params, headers=auth):
-        return request(port, "/api/codex/account/rpc", headers, "POST",
-                       json.dumps({"method": method, "params": params}).encode())
-
-    with ThreadingHTTPServer(("127.0.0.1", 0), CodexFixture) as upstream:
-        worker = Thread(target=upstream.serve_forever)
-        worker.start()
-        try:
-            with start(binary, "--token-file", str(token), "--legacy-go-port", str(upstream.server_port),
-                       "--legacy-go-token-file", str(go_token)) as (port, _):
-                assert call(port, "account/login/start", {"type": "chatgpt"}, {})[0] == 401
-                assert call(port, "account/login/start", {"type": "apiKey"})[0] == 400
-                assert call(port, "account/login/cancel", {"loginId": " "})[0] == 400
-                assert not seen
-                browser = Thread(target=lambda: result.update(answer=call(
-                    port, "account/login/start", {"type": "chatgpt"}
-                )))
-                browser.start()
-                try:
-                    assert pending.wait(2)
-                    assert call(port, "account/login/start", {"type": "chatgpt"})[0] == 409
-                finally:
-                    release.set()
-                    browser.join(timeout=3)
-                status, _, body = result["answer"]
-                assert status == 200 and json.loads(body)["result"]["loginId"] == "browser-id"
-                status, _, body = call(port, "account/login/start", {"type": "chatgptDeviceCode"})
-                assert status == 200 and json.loads(body)["result"]["userCode"] == "FIXTURE"
-                status, _, body = call(port, "account/login/cancel", {"loginId": "device-id"})
-                assert status == 200 and json.loads(body)["result"]["status"] == "canceled"
-                assert call(port, "account/logout", {})[0] == 200
-                assert call(port, "account/login/start", {"type": "chatgpt"})[0] == 502
-                assert call(port, "account/login/start", {"type": "chatgptDeviceCode"})[0] == 502
-                assert call(port, "account/login/start", {"type": "chatgptDeviceCode"})[0] == 502
-                status, _, body = call(port, "account/login/start", {"type": "chatgpt"})
-                assert status == 200 and json.loads(body) == {
-                    "success": False, "error": "login failed", "code": -32602,
-                }
-                assert len(seen) == 8 and seen[0]["params"]["type"] == "chatgpt"
-        finally:
-            upstream.shutdown()
-            worker.join(timeout=3)
 
 def direct_codex(binary, core, cli):
     """Exercise a real, signed-out Codex app-server without a Go upstream."""
@@ -710,6 +413,33 @@ for line in sys.stdin:
                 return next(item for item in json.loads(component_command("--inventory").stdout)["components"]
                             if item["tool"] == "node")
             assert cli_inventory() == inventory()
+            # Native server one-shot installation uses the same architecture as HTTP.
+            import platform
+            server_inventory = subprocess.run(
+                [binary, "component-tool", "--server-managed", str(root), "--inventory"],
+                capture_output=True, text=True, check=True, timeout=20)
+            native_target = "linux-x64" if platform.machine() == "x86_64" else "linux-arm64"
+            assert json.loads(server_inventory.stdout)["cliTarget"] == native_target
+            native_command = [binary, "component-tool", "--server-managed", str(root), "codex", "--active-path"]
+            assert subprocess.run(native_command, capture_output=True, timeout=20).returncode == 3
+            # A corrupt active selection is not mistaken for an uninstalled CLI.
+            cli_target = root / "codex" / native_target
+            cli_target.mkdir(parents=True)
+            (cli_target / "active").write_text("../invalid\n")
+            assert subprocess.run(native_command, capture_output=True, timeout=20).returncode == 1
+            fixture_cli = cli_target / "fixture" / "bin" / "codex"
+            fixture_cli.parent.mkdir(parents=True)
+            (fixture_cli.parent.parent / ".agclio-source-sha256").write_text("a" * 64 + "\n")
+            (cli_target / "active").write_text("fixture\n")
+            write_cli_elf_fixture(fixture_cli, native_target, "/system/bin/linker64")
+            result = subprocess.run(native_command, capture_output=True, text=True, timeout=20)
+            assert result.returncode == 1 and "not compatible with glibc Linux" in result.stderr, result
+            loader = {"linux-x64": "/lib64/ld-linux-x86-64.so.2",
+                      "linux-arm64": "/lib/ld-linux-aarch64.so.1"}[native_target]
+            write_cli_elf_fixture(fixture_cli, native_target, loader)
+            result = subprocess.run(native_command, capture_output=True, text=True, check=True, timeout=20)
+            assert Path(result.stdout.strip()) == fixture_cli
+            assert post("/api/components/install", {"tool": "codex", "action": "invalid"})[0] == 400
             assert component_command("node", "--select=../bad", check=False).returncode != 0
             assert cli_inventory()["active"] == "v1.0.0"
             component_command("node", "--select=v2.0.0")
@@ -739,7 +469,11 @@ for line in sys.stdin:
             healthy()
             assert post("/api/codex/rpc", {"method": "account/read"})[0] == 503
             bad = dict(plan, argv=["/nonexistent-agclio-cli"])
-            assert post("/api/local/codex/bind", bad)[0] == 503
+            code, error = post("/api/local/codex/bind", bad)
+            assert code == 503 and "process exited before protocol initialization" in error["error"], error
+            invalid = dict(plan, argv=[sys.executable, "-u", "-c", "print('invalid protocol')"])
+            code, error = post("/api/local/codex/bind", invalid)
+            assert code == 503 and "protocol initialization failed" in error["error"], error
             healthy()
             assert post("/api/local/codex/bind", plan)[1]["success"]
             assert status()["running"]
@@ -753,12 +487,125 @@ for line in sys.stdin:
             healthy()
             assert post("/api/local/codex/bind", plan)[1]["success"]
             assert status()["running"]
-            assert post("/api/local/codex/stop", {})[1]["success"]
+            generation = status()["generation"]
+            assert post("/api/local/codex/stop", {"generation": generation - 1})[0] == 409
+            assert status()["running"]
+            assert post("/api/local/codex/stop", {"generation": generation})[1]["success"]
             assert status()["bound"] is False
             healthy()
             assert post("/api/local/codex/bind", plan)[1]["success"]
             assert status()["running"]
     print("Host Codex binding lifecycle passed without Go")
+
+
+def host_codex_instances(binary, core):
+    with tempfile.TemporaryDirectory() as work:
+        token = Path(work) / "token"
+        token.write_text("Abcd01234567\n")
+        auth = {"X-AgABCD01234567_9QX": "1", "Content-Type": "application/json"}
+        cli = """import json, sys
+for line in sys.stdin:
+    call = json.loads(line)
+    if "id" in call:
+        print(json.dumps({"id": call["id"], "result": {"fixture": sys.argv[1]}}), flush=True)
+"""
+        def plan(instance):
+            return {"argv": [sys.executable, "-u", "-c", cli, instance],
+                    "cwd": work, "env": dict(os.environ), "label": instance, "instance_id": instance}
+
+        with start(binary, "--token-file", str(token),
+                   env=dict(os.environ, AGCLIO_RUNTIME_CORE=core, HOME=work)) as (port, _):
+            def post(path, payload, generation=None):
+                headers = dict(auth)
+                if generation is not None:
+                    headers["x-agclio-codex-generation"] = str(generation)
+                status, _, body = request(port, path, headers, "POST", json.dumps(payload))
+                return status, json.loads(body)
+
+            bind = "/api/local/codex/bind"
+            stop = "/api/local/codex/stop"
+            rpc = "/api/codex/rpc"
+            a = post(bind, plan("environment-a"))[1]["generation"]
+            b = post(bind, plan("environment-b"))[1]["generation"]
+            assert a != b
+            for name, generation in [("environment-a", a), ("environment-b", b)]:
+                status, value = post(rpc, {"method": "account/read"}, generation)
+                assert status == 200 and value["result"]["fixture"] == name, (status, value)
+            assert post(rpc, {"method": "account/read"})[0] == 503
+            inventory = "/api/local/codex/inventory"
+            status, _, body = request(port, inventory, auth)
+            assert status == 200 and {row["instanceId"]: row["generation"]
+                                      for row in json.loads(body)["instances"]} == {"environment-a": a, "environment-b": b}
+            assert post(stop, {"generation": a})[0] == 200
+            assert post(rpc, {"method": "account/read"}, a)[0] == 409
+            assert post(rpc, {"method": "account/read"}, b)[1]["result"]["fixture"] == "environment-b"
+            broken = dict(plan("environment-a"), argv=["/nonexistent-agclio-cli"])
+            assert post(bind, broken)[0] == 503
+            assert post(rpc, {"method": "account/read"}, b)[1]["result"]["fixture"] == "environment-b"
+            assert request(port, "/api/health")[0] == 200
+    print("Independent Codex instances and generation routing passed")
+
+
+def host_opencode_instances(binary):
+    class Upstream(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            if self.headers.get("Authorization") != self.server.authorization:
+                self.send_error(401)
+                return
+            self.send_response(200)
+            self.end_headers()
+            body = (json.dumps({"version": "2.4.2", "pid": os.getpid(), "urls": [], "paths": {}})
+                    if self.path == "/api/info" else str(self.server.server_port))
+            self.wfile.write(body.encode())
+
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        token = root / "token"
+        token.write_text("Abcd01234567")
+        directory = root / "endpoints"
+        directory.mkdir(mode=0o700)
+        auth = {"X-AgABCD01234567_9QX": "1"}
+        with ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as first, \
+                ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as second:
+            servers = {}
+            workers = []
+            try:
+                for index, upstream in enumerate((first, second)):
+                    generation = f"00000000-0000-4000-8000-{index:012d}"
+                    password = f"fixture-{index}"
+                    upstream.authorization = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
+                    endpoint = directory / f"{generation}.json"
+                    endpoint.write_text(json.dumps(dict(generation=generation, port=upstream.server_port, password=password)))
+                    endpoint.chmod(0o600)
+                    servers[generation] = (upstream, endpoint)
+                    worker = Thread(target=upstream.serve_forever)
+                    worker.start()
+                    workers.append(worker)
+                with start(binary, "--token-file", str(token), "--opencode-endpoint-file", str(directory)) as (port, _):
+                    route = "/api/opencode/x/session"
+                    inventory = "/api/local/opencode/inventory"
+                    assert request(port, inventory)[0] == 401
+                    status, _, body = request(port, inventory, auth)
+                    assert status == 200 and {row["generation"] for row in json.loads(body)["instances"] if row["running"]} == set(servers)
+                    assert request(port, route, auth)[0] == 503
+                    for generation, (upstream, _) in servers.items():
+                        headers = {**auth, "x-agclio-opencode-generation": generation}
+                        status, _, body = request(port, route, headers)
+                        assert status == 200 and int(body) == upstream.server_port
+                    retired, remaining = servers
+                    servers[retired][1].unlink()
+                    assert request(port, route, {**auth, "x-agclio-opencode-generation": retired})[0] == 409
+                    assert request(port, route, {**auth, "x-agclio-opencode-generation": remaining})[0] == 200
+                    assert [row["generation"] for row in json.loads(request(port, inventory, auth)[2])["instances"]] == [remaining]
+            finally:
+                for upstream in (first, second)[:len(workers)]:
+                    upstream.shutdown()
+                for worker in workers:
+                    worker.join()
+    print("Independent OpenCode upstream routing passed")
 
 
 def main(binary):
@@ -834,17 +681,442 @@ def main(binary):
             }
             assert process.wait(timeout=3) == 0
         opencode_proxy(binary, token)
-        legacy_go_transport(binary, token)
-        legacy_websockets(binary, token)
         shutdown_during_stream(binary, token)
-        codex_account(binary, token)
     print("Rust bridge smoke checks passed")
+
+
+def server_managed_lifecycle(binary):
+    """Linux service ownership is independent of Android's stdin parent pipe."""
+    with tempfile.TemporaryDirectory() as directory:
+        token = Path(directory) / "token"
+        token.write_text("Abcd01234567")
+        token.chmod(0o600)
+        auth = {"X-AgABCD01234567_9QX": "1"}
+        with start(binary, "--server-managed", "--token-file", str(token),
+                   "--home-dir", directory) as (port, process):
+            process.stdin.close()
+            assert request(port, "/api/status")[0] == 401
+            status, _, body = request(port, "/api/status", auth)
+            info = json.loads(body)
+            assert status == 200 and info["backend"] == "rust"
+            assert info["pid"] == process.pid and "server-managed-v1" in info["capabilities"]
+            status, _, body = request(port, "/api/components/inventory", auth)
+            assert status == 200 and json.loads(body)["success"]
+            assert request(port, "/api/shutdown", method="POST")[0] == 401
+            assert process.poll() is None
+            status, _, body = request(port, "/api/shutdown", auth, method="POST")
+            assert status == 200 and json.loads(body)["success"]
+            assert process.wait(timeout=3) == 0
+    print("Native server-managed lifecycle passed")
+
+
+def remote_claude_lifecycle(binary, core):
+    """Exercise the fixed server deployment and native login/stop routes."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        token = root / "token"
+        token.write_text("Abcd01234567")
+        token.chmod(0o600)
+        cli = root / "claude"
+        cli.write_text("#!" + sys.executable + "\n" + '''import json, sys
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("fixture Claude")
+elif args == ["auth", "status"]:
+    print(json.dumps({"loggedIn": False}))
+elif args == ["auth", "logout"]:
+    sys.exit(0)
+elif args[:2] == ["mcp", "add-json"]:
+    assert args[3] == "-"
+    assert json.load(sys.stdin)["type"] == "stdio"
+elif args[:2] == ["mcp", "remove"]:
+    pass
+elif args == ["plugin", "list", "--json", "--available"]:
+    print(json.dumps({"installed":[],"available":[]}))
+elif args == ["plugin", "marketplace", "list", "--json"]:
+    print("[]")
+else:
+    for line in sys.stdin:
+        frame = json.loads(line)
+        if frame.get("type") == "control_request":
+            print(json.dumps({"type": "control_response", "response": {
+                "subtype": "success", "request_id": frame["request_id"], "response": {}}}), flush=True)
+''')
+        cli.chmod(0o700)
+        auth = {"X-AgABCD01234567_9QX": "1", "Content-Type": "application/json"}
+        session = "/api/claude/sessions/12345678-1234-1234-1234-123456789abc"
+        with start(binary, "--server-managed", "--token-file", str(token),
+                   "--home-dir", directory, "--claude-stdio", core, str(cli),
+                   env=dict(os.environ, HOME=directory)) as (port, process):
+            def post(path, body):
+                status, _, raw = request(port, path, auth, "POST", json.dumps(body))
+                return status, json.loads(raw)
+            def get(path):
+                status, _, raw = request(port, path, auth)
+                return status, json.loads(raw)
+            assert request(port, "/api/claude/status")[0] == 401
+            assert "claude-remote-v1" in get("/api/status")[1]["capabilities"]
+            status, info = get("/api/claude/status")
+            assert status == 200 and info["installed"] and info["version"] == "fixture Claude"
+            assert post("/api/claude/auth/login", {"method": "invalid"})[0] == 409
+            assert post("/api/claude/auth/logout", {})[1]["success"]
+            config = "/api/claude/manage/config/"
+            storage = "/api/claude/manage/storage/"
+            def manage(path, args=None, cwd=None):
+                return post(path, {"cwd":cwd,"args":args or {}})
+            status, settings = manage(config + "settings")
+            assert status == 200 and settings["revision"] == "missing"
+            assert manage(config + "save-settings", {"expected_revision":settings["revision"],
+                "patch":{"model":"sonnet","permissions":{"defaultMode":"default"}}})[1]["success"]
+            assert manage(config + "save-settings", {"expected_revision":"missing","patch":{"model":"opus"}})[0] == 409
+            assert manage(config + "settings")[1]["settings"]["model"] == "sonnet"
+            assert request(port, config + "settings", auth, "POST", json.dumps({"args":{},"config_dir":"/etc"}))[0] == 422
+            assert manage(config + "mcp-add", {"name":"fixture","scope":"user","command":"/bin/true"})[1]["success"]
+            assert manage(config + "mcp-remove", {"name":"fixture","scope":"user"})[1]["success"]
+            assert manage(config + "plugins")[1]["marketplaces"] == []
+            catalog = manage(storage + "providers")[1]
+            provider = {"id":"fixture","name":"Fixture","base_url":"https://example.invalid","api_key":"private-fixture","models":[]}
+            status, saved = manage(storage + "save-provider", {"id":"fixture","provider":provider,
+                "expected_revision":catalog["revision"]})
+            assert status == 200 and saved["success"] and "private-fixture" not in json.dumps(saved)
+            assert manage(storage + "delete-provider", {"id":"fixture","expected_revision":catalog["revision"]})[0] == 409
+            current = manage(storage + "providers")[1]
+            assert current["providers"][0]["id"] == "fixture" and "private-fixture" not in json.dumps(current)
+            assert manage(storage + "delete-provider", {"id":"fixture","expected_revision":current["revision"]})[1]["success"]
+            memory = manage(storage + "memory", {"scope":"user"})[1]
+            assert manage(storage + "save-memory", {"scope":"user","content":"native fixture",
+                "expected_revision":memory["revision"]})[1]["success"]
+            assert manage(storage + "memory", {"scope":"user"})[1]["content"] == "native fixture"
+            assert manage(storage + "save-memory", {"scope":"user","content":"stale","expected_revision":memory["revision"]})[0] == 409
+            from urllib.parse import quote
+            upload_path = "~/.antigem/uploads/0123456789abcdef/note.txt"
+            status, _, payload = request(port, "/api/fs/upload?path=" + quote(upload_path) + "&conflict=fail",
+                {"X-AgABCD01234567_9QX":"1","Content-Type":"application/octet-stream"}, "POST", b"attachment fixture")
+            uploaded = Path(json.loads(payload)["path"])
+            assert status == 200 and uploaded == root / "projects/.antigem/uploads/0123456789abcdef/note.txt"
+            assert uploaded.read_bytes() == b"attachment fixture"
+            assert request(port, "/api/fs/raw?path=" + quote(str(uploaded)), auth)[2] == b"attachment fixture"
+            old_attachment = root / ".antigem/claude-attachments/12345678-1234-1234-1234-123456789abc/old.txt"
+            old_attachment.parent.mkdir(parents=True, exist_ok=True)
+            old_attachment.write_text("legacy fixture")
+            assert request(port, "/api/claude/attachments/raw?path=" + quote(str(old_attachment)), auth)[2] == b"legacy fixture"
+            assert request(port, "/api/fs/raw?path=" + quote(str(old_attachment)), auth)[2] == b"legacy fixture"
+            (old_attachment.parent / "bad.txt").symlink_to(token)
+            assert request(port, "/api/claude/attachments/raw?path=" + quote(str(old_attachment.parent / "bad.txt")), auth)[0] == 404
+            assert request(port, "/api/claude/attachments/raw?path=" + quote(str(token)), auth)[0] == 403
+            project_key = "".join(ch if ch.isascii() and ch.isalnum() else "-" for ch in directory)
+            auto_dir = root / ".claude/projects" / project_key / "memory"
+            auto_dir.mkdir(parents=True)
+            note = auto_dir / "test.md"
+            note.write_text("native memory")
+            auto = manage(storage + "auto-memory")[1]
+            assert auto["files"][0]["content"] == "native memory"
+            assert manage(storage + "delete-auto-memory", {"name":"test.md","expected_revision":"stale"})[0] == 409
+            assert manage(storage + "delete-auto-memory", {"name":"test.md","expected_revision":auto["files"][0]["revision"]})[1]["success"]
+            assert not note.exists()
+            assert not get(session + "/binding")[1]["exists"]
+            status, bound = post(session + "/prepare", {"model": "default"})
+            assert status == 200 and bound["success"] and bound["newGeneration"]
+            generation = bound["generation"]
+            status, bound = post(session + "/prepare", {"model": "default"})
+            assert status == 200 and not bound["newGeneration"] and bound["generation"] == generation
+            assert post(session + "/stop", {"generation": generation + 1})[0] == 409
+            assert post(session + "/stop", {"generation": generation})[1]["reaped"]
+            assert get(session + "/binding")[1]["reaped"]
+            project = next((root / ".claude/projects").iterdir())
+            session_id = session.rsplit("/", 1)[1]
+            transcript = project / (session_id + ".jsonl")
+            transcript.write_text(json.dumps({"type":"user","uuid":"22222222-2222-2222-2222-222222222222",
+                "sessionId":session_id,"cwd":directory,"message":{"role":"user","content":"fixture"}}) + "\n")
+            assert post(session + "/mutate/rename", {"title":"Native title"})[1]["success"]
+            assert "Native title" in transcript.read_text()
+            assert post(session + "/mutate/archive", {"archived":True})[1]["success"]
+            assert session_id in json.loads((root / ".claude/agy_archived.json").read_text())["sessions"]
+            fork = "33333333-3333-3333-3333-333333333333"
+            assert post(session + "/mutate/fork", {"new_id":fork,"title":"Fork title"})[1]["success"]
+            assert (project / (fork + ".jsonl")).is_file()
+            assert post("/api/claude/sessions/" + fork + "/mutate/delete", {})[1]["success"]
+            assert not (project / (fork + ".jsonl")).exists()
+            assert post(session + "/mutate/rewind", {"before":"22222222-2222-2222-2222-222222222222"})[1]["success"]
+            assert post(session + "/mutate/delete", {})[1]["success"]
+            assert not transcript.exists()
+            assert post("/api/shutdown", {})[1]["success"]
+            assert process.wait(timeout=3) == 0
+    print("Native remote Claude lifecycle passed")
+
+
+def remote_opencode_lifecycle(binary, core):
+    """Real Runtime-owned native server transport with a deterministic CLI fixture."""
+    import time
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        token = root / "token"
+        token.write_text("Abcd01234567")
+        token.chmod(0o600)
+        cli = root / "opencode"
+        cli.write_text("#!" + sys.executable + "\n" + '''import base64, json, os, sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+assert sys.argv[1:4] == ["serve", "--hostname", "127.0.0.1"]
+port = int(sys.argv[5])
+secret = os.environ["OPENCODE_PASSWORD"]
+assert secret == os.environ["OPENCODE_SERVER_PASSWORD"]
+assert os.environ["OPENCODE_DISABLE_AUTOUPDATE"] == "1"
+from pathlib import Path
+assert Path(os.environ["OPENCODE_CONFIG"]) == Path.home() / ".antigem_bridge/opencode/opencode.json"
+assert Path(os.environ["OPENCODE_CONFIG"]).is_file()
+expected = "Basic " + base64.b64encode(("opencode:" + secret).encode()).decode()
+class API(BaseHTTPRequestHandler):
+    def log_message(self, *_): pass
+    def do_GET(self):
+        if self.headers.get("Authorization") != expected:
+            self.send_response(401)
+            self.end_headers()
+            return
+        if self.path == "/api/fixture/exit":
+            os._exit(0)
+        if self.path == "/api/credential":
+            result = json.dumps({"data":[{"id":"fixture","integrationID":"test","label":"Test","active":True,
+                "value":{"type":"oauth","accessToken":"private-fixture"}}]}).encode()
+        else:
+            result = json.dumps({"version":"2.1.3","pid":os.getpid(),"urls":[],"paths":{}}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(result)))
+        self.end_headers()
+        self.wfile.write(result)
+ThreadingHTTPServer(("127.0.0.1", port), API).serve_forever()
+''')
+        cli.chmod(0o700)
+        auth = {"X-AgABCD01234567_9QX": "1"}
+        for unexpected_exit in (False, True):
+            with start(binary, "--server-managed", "--token-file", str(token),
+                       "--home-dir", directory, "--opencode-stdio", core, str(cli),
+                       env=dict(os.environ, HOME=directory)) as (port, process):
+                assert request(port, "/api/opencode/status")[0] == 401
+                caps = json.loads(request(port, "/api/status", auth)[2])["capabilities"]
+                assert "opencode-owned-v1" in caps and "opencode-remote-config-v1" in caps
+                from fcntl import flock, LOCK_EX, LOCK_NB
+                with (root / ".antigem_bridge/.opencode-owner.lock").open("r+") as owner:
+                    try:
+                        flock(owner, LOCK_EX | LOCK_NB)
+                    except BlockingIOError:
+                        pass
+                    else:
+                        raise AssertionError("OpenCode config ownership not held")
+                def config(action, id="", value=None, **scope):
+                    code, _, raw = request(port, "/api/opencode/config", {**auth,"Content-Type":"application/json"},
+                        "POST", json.dumps({"action":action,"id":id,"value":value,**scope}))
+                    return code, json.loads(raw)
+                assert config("providers.list")[0] == 200
+                assert config("providers.list", distro="ubuntu")[0] == 400
+                assert config("owner.release")[0] == 400
+                code, saved = config("providers.add", value={"id":"fixture","name":"Fixture","base_url":"https://example.invalid/v1",
+                    "kind":"openai","api_key":"private-fixture","models":[{"id":"demo"}]})
+                assert code == 200 and "private-fixture" not in json.dumps(saved)
+                provider_id = saved["provider"]["id"]
+                overlay = root / ".antigem_bridge/opencode/opencode.json"
+                assert json.loads(overlay.read_text())["providers"][provider_id]["settings"]["apiKey"] == "private-fixture"
+                assert config("mcp.put", "fixture", {"type":"local","command":["/bin/true"]})[0] == 200
+                assert "fixture" in config("mcp.list")[1]["servers"]
+                assert config("mcp.delete", "fixture")[0] == 200
+                assert config("providers.delete", provider_id)[0] == 200
+                code, _, raw = request(port, "/api/opencode/credentials", auth)
+                assert code == 200 and "private-fixture" not in raw.decode() and json.loads(raw)["credentials"][0]["type"] == "oauth"
+                code, _, raw = request(port, "/api/opencode/oauth-callback", {**auth,"Content-Type":"application/json"},
+                    "POST", json.dumps({"url":f"http://127.0.0.1:{port}/callback?code=fixture"}))
+                assert code == 409
+                code, _, raw = request(port, "/api/opencode/status", auth)
+                assert code == 200 and json.loads(raw)["running"]
+                code, _, raw = request(port, "/api/opencode/x/info", auth)
+                assert code == 200
+                pid = json.loads(raw)["pid"]
+                if unexpected_exit:
+                    assert request(port, "/api/opencode/x/fixture/exit", auth)[0] == 502
+                    for _ in range(40):
+                        if request(port, "/api/opencode/status", auth)[0] == 503:
+                            break
+                        time.sleep(0.1)
+                    else:
+                        raise AssertionError("OpenCode proxy did not retire")
+                    assert process.poll() is None
+                assert request(port, "/api/shutdown", auth, "POST")[0] == 200
+                assert process.wait(timeout=5) == 0
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    pass
+                else:
+                    raise AssertionError("OpenCode child was not reaped")
+    print("Native remote OpenCode lifecycle passed")
+
+
+def remote_agy_rejects_invalid_deployment(binary, core):
+    """The remote launch adapter must never run arbitrary non-ELF launchers."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        token = root / "token"
+        token.write_text("abcd01234567")
+        token.chmod(0o600)
+        cli = root / "agy"
+        marker = root / "launched"
+        source = "#!/bin/sh\ntouch " + str(marker) + "\n"
+        cli.write_text(source)
+        cli.chmod(0o700)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            hub_port = str(sock.getsockname()[1])
+        args = [binary, "--port", "0", "--home-dir", directory,
+                "--agy-hub", core, str(cli), hub_port]
+        for flags in ([], ["--server-managed", "--token-file", str(token)]):
+            result = subprocess.run(args + flags, input=b"", capture_output=True, timeout=10)
+            assert result.returncode != 0
+            assert not marker.exists()
+            assert cli.read_text() == source
+            assert not (root / ".antigem/rust-hub/agy-hub").exists()
+    print("Native remote Hub invalid deployment rejected")
+
+
+def remote_agy_accounts(binary, core):
+    """Native ELF fixture tests the actual Hub supervisor and account store.
+    The fixture implements discovery, not Google's real account RPC."""
+    import hashlib
+    import time
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        token = root / "token"
+        token.write_text("abcd01234567")
+        token.chmod(0o600)
+        source = root / "fixture.rs"
+        cli = root / "agy"
+        source.write_text(r'''
+use std::{io::{Read,Write},net::TcpListener};
+fn main() {
+    let anchor=std::hint::black_box("x-codeium-csrf-token");
+    assert_eq!(anchor.len(),20);
+    let port:u16=std::env::args().find_map(|a|a.strip_prefix("--hub-port=").map(str::to_owned)).unwrap().parse().unwrap();
+    let listener=TcpListener::bind(("127.0.0.1",port)).unwrap();
+    for mut stream in listener.incoming().flatten() {
+        let mut buf=[0u8;8192];
+        let _=stream.read(&mut buf);
+        let body=format!(r#"{{"csrfToken":"fixture-{}"}}"#,std::process::id());
+        let _=write!(stream,"HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body);
+    }
+}
+''')
+        subprocess.run(["rustc", "--edition=2024", str(source), "-o", str(cli)], check=True, timeout=60)
+        original = hashlib.sha256(cli.read_bytes()).hexdigest()
+        account_dir = root / ".gemini"
+        account_dir.mkdir(mode=0o700)
+        live = account_dir / "jetski-standalone-oauth-token"
+        def login(email, secret):
+            return {"id_token_email":email,"auth_method":"oauth","token":{"refresh_token":secret}}
+        def write_live(value):
+            live.write_text(json.dumps(value))
+            live.chmod(0o600)
+        write_live(login("first@example.invalid", "first-secret"))
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            hub_port = str(sock.getsockname()[1])
+        auth = {"X-Agabcd01234567_9qx":"1","Content-Type":"application/json"}
+        with start(binary, "--server-managed", "--token-file", str(token),
+                   "--home-dir", directory, "--agy-hub", core, str(cli), hub_port,
+                   env=dict(os.environ, HOME=directory)) as (port, process):
+            def post(path, body):
+                code, _, raw = request(port, path, auth, "POST", json.dumps(body), timeout=20)
+                assert "first-secret" not in raw.decode() and "second-secret" not in raw.decode()
+                return code, json.loads(raw)
+            def binding():
+                for _ in range(50):
+                    status = json.loads(request(port, "/api/agy/hub/status", auth)[2])
+                    gen = status["generation"]
+                    code, probe = post("/api/agy/hub/probe", {"generation":gen})
+                    if code == 200 and probe["csrfCandidate"]:
+                        return gen, probe["csrfCandidate"]
+                    time.sleep(0.1)
+                raise AssertionError("Hub owned listener not ready")
+            def accounts(bind, action, observed_email=None, **kwargs):
+                gen, csrf = bind
+                req = {"generation":gen,"action":action,**kwargs}
+                if observed_email:
+                    req["expectedAccount"] = hashlib.sha256(observed_email.encode()).hexdigest()
+                    req["nativeSignedIn"] = True
+                return post("/api/agy/hub/accounts", {"csrf":csrf,"request":req})
+            assert request(port, "/api/agy/hub/status")[0] == 401
+            first = binding()
+            code, state = accounts(first, "state", "first@example.invalid")
+            assert code == 200 and state["result"]["current"]["email"] == "first@example.invalid"
+            assert accounts(first, "save", "wrong@example.invalid")[1]["result"]["error"] == "native_account_unconfirmed"
+            assert accounts((first[0], "wrong-csrf"), "save", "first@example.invalid")[0] == 409
+            assert accounts(first, "clear", "first@example.invalid")[1]["result"]["error"] == "current_not_saved"
+            assert binding() == first
+            assert accounts(first, "save", "first@example.invalid")[1]["result"]["current"]["saved"]
+            # Seed a second compatible saved account without returning credentials.
+            saved = account_dir / "antigem-accounts" / "second.json"
+            saved.write_text(json.dumps({"email":"second@example.invalid","name":"Second",
+                                        "token":login("second@example.invalid","second-secret")}))
+            saved.chmod(0o600)
+            code, switched = accounts(first, "switch", "first@example.invalid", email="second@example.invalid")
+            assert code == 200 and switched["result"]["current"]["email"] == "second@example.invalid"
+            second = binding()
+            assert second[0] == switched["generation"] and second[0] != first[0]
+            assert accounts(first, "clear", "first@example.invalid", force=True)[0] == 409
+            assert json.loads(live.read_text())["id_token_email"] == "second@example.invalid"
+            code, cleared = accounts(second, "clear", "second@example.invalid", force=True)
+            assert code == 200 and not cleared["result"]["current"]["signedIn"]
+            assert not live.exists()
+            last = binding()
+            assert last[0] != second[0]
+            assert request(port, "/api/shutdown", auth, "POST")[0] == 200
+            assert process.wait(timeout=8) == 0
+        with start(binary, "--server-managed", "--token-file", str(token),
+                   "--home-dir", directory, "--agy-hub", core, str(cli), hub_port,
+                   env=dict(os.environ, HOME=directory)) as (port, process):
+            restarted = binding()
+            assert restarted[0] not in {first[0], second[0], last[0]}, "Hub generation reused across service restart"
+            assert post("/api/agy/hub/probe", {"generation":last[0]})[0] == 409
+            assert accounts(last, "state")[0] == 409
+            # Real archive service must preserve native files and resume the
+            # existing Hub owner, not invoke a retired Go download handler.
+            import io
+            import zipfile
+            native = root / ".gemini/antigravity-cli"
+            (native / "conversations").mkdir(parents=True, exist_ok=True)
+            (native / "brain/fixture-chat").mkdir(parents=True, exist_ok=True)
+            transcript = native / "conversations/fixture-chat.db"
+            transcript.write_bytes(b"fixture transcript")
+            (native / "brain/fixture-chat/custom_title.txt").write_text("Fixture title")
+            payload = {"generation":restarted[0],"csrf":restarted[1],"id":"fixture-chat"}
+            code, _, _ = request(port, "/api/agy/hub/archive/export", auth, "POST",
+                                 json.dumps({**payload,"id":"../token"}), timeout=20)
+            assert code == 409 and binding() == restarted
+            code, _, archived = request(port, "/api/agy/hub/archive/export", auth, "POST",
+                                        json.dumps(payload), timeout=20)
+            assert code == 200
+            with zipfile.ZipFile(io.BytesIO(archived)) as archive:
+                manifest = json.loads(archive.read("manifest.json"))
+                assert manifest["conversation_id"] == "fixture-chat" and manifest["title"] == "Fixture title"
+                assert archive.read("conversations/fixture-chat.db") == b"fixture transcript"
+            assert transcript.read_bytes() == b"fixture transcript"
+            assert binding()[0] != restarted[0]
+            assert post("/api/agy/hub/probe", {"generation":restarted[0]})[0] == 409
+            assert request(port, "/api/shutdown", auth, "POST")[0] == 200
+            assert process.wait(timeout=8) == 0
+        assert hashlib.sha256(cli.read_bytes()).hexdigest() == original
+        assert not (root / ".antigem/rust-hub/hub-active.marker").exists()
+    print("Native remote AGY account lifecycle passed")
 
 
 if __name__ == "__main__":
     main(sys.argv[1])
+    host_opencode_instances(sys.argv[1])
+    server_managed_lifecycle(sys.argv[1])
     if len(sys.argv) >= 3:
+        host_codex_instances(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         host_codex_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
+        remote_claude_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
+        remote_opencode_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
+        remote_agy_rejects_invalid_deployment(sys.argv[1], str(Path(sys.argv[2]).resolve()))
+        remote_agy_accounts(sys.argv[1], str(Path(sys.argv[2]).resolve()))
     if len(sys.argv) == 4:
         direct_codex(sys.argv[1], sys.argv[2], sys.argv[3])
         direct_codex_exit(sys.argv[1], sys.argv[2])

@@ -45,7 +45,7 @@ class AgyPluginService(
             search_query = searchQuery,
             metadata = Metadata()
         )
-        AgyLanguageService.GetAvailableCascadePlugins().executeSafely(req).map { res ->
+        withAgyHubAccount(hubUrl) { it.GetAvailableCascadePlugins().execute(req) }.map { res ->
             res.plugins.map { p ->
                 val localDto = p.local?.let { loc ->
                     CascadePluginLocalDto(
@@ -88,12 +88,7 @@ class AgyPluginService(
         }
     }
 
-    // Cached dynamically discovered global config URI (e.g. from GetAllPlugins or GetAllSkills)
-    @Volatile
-    private var cachedGlobalConfigUri: String? = null
-
     private fun getCandidateConfigUris(runtimeHomePath: String?): List<String> = buildList {
-        cachedGlobalConfigUri?.let(::add)
         val home = runtimeHomePath?.trimEnd('/')?.takeIf { it.isNotBlank() }
         if (home != null) {
             add("file://$home/.gemini/config/mcp_config.json")
@@ -112,13 +107,35 @@ class AgyPluginService(
         runtimeHomePath: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
+            val initialHub = AuthPreferences.currentHubUrl
+            val initialBridge = AuthPreferences.currentBridgeHttpUrl
+            val initialAccount = ai.antigem.data.remote.AgyAccounts.executionGeneration
+            val initialStatus = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value
+            val initialRust = ai.antigem.data.local.LocalServerManager.ownsAgyHub()
+            val initialBinding = ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding()
+            val useIde = !initialRust && !AuthPreferences.isRemoteEndpoint()
+            fun verify() {
+                val current = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value
+                check(hubUrl == initialHub && AuthPreferences.currentHubUrl == initialHub &&
+                    AuthPreferences.currentBridgeHttpUrl == initialBridge &&
+                    ai.antigem.data.remote.AgyAccounts.executionGeneration == initialAccount &&
+                    current.accountRevision == initialStatus.accountRevision &&
+                    current.hostGeneration == initialStatus.hostGeneration &&
+                    current.generation == initialStatus.generation &&
+                    ai.antigem.data.local.LocalServerManager.ownsAgyHub() == initialRust &&
+                    (!initialRust || (initialBinding != null &&
+                        ai.antigem.data.local.LocalServerManager.isCurrentAgyHubRpcBinding(initialBinding)))) {
+                    "Hub 连接或账户已变化，请重新读取配置。"
+                }
+            }
+            verify()
             val candidateUris = getCandidateConfigUris(runtimeHomePath)
             var currentJsonStr = ""
             var targetWriteUri: String? = null
 
             // 1. Try reading via IdeApiClient (works on local Termux / daemon)
             try {
-                val ideConfig = ai.antigem.data.daemon.IdeApiClient.getMcpConfig()
+                val ideConfig = if (useIde) ai.antigem.data.daemon.IdeApiClient.getMcpConfig() else null
                 if (!ideConfig.isNullOrBlank() && ideConfig.trim().startsWith("{")) {
                     currentJsonStr = ideConfig
                 }
@@ -138,7 +155,6 @@ class AgyPluginService(
                                 if (decoded.trim().startsWith("{")) {
                                     currentJsonStr = decoded
                                     targetWriteUri = uri
-                                    cachedGlobalConfigUri = uri
                                     break
                                 }
                             } catch (e: Exception) {
@@ -149,7 +165,9 @@ class AgyPluginService(
                 }
             }
 
-            val rootObj = if (currentJsonStr.trim().startsWith("{")) JSONObject(currentJsonStr) else JSONObject()
+            verify()
+            check(currentJsonStr.trim().startsWith("{")) { "无法确认原生 MCP 配置，请使用原生配置管理或 CLI。" }
+            val rootObj = JSONObject(currentJsonStr)
             val mcpServersObj = rootObj.optJSONObject("mcpServers") ?: JSONObject().also { rootObj.put("mcpServers", it) }
 
             val serverKey = plugin.id.ifBlank { plugin.title.lowercase().replace("\\s+".toRegex(), "-") }
@@ -190,22 +208,21 @@ class AgyPluginService(
 
             // Try IdeApiClient save
             try {
-                saveSucceeded = ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(updatedJsonStr)
+                verify()
+                if (useIde && targetWriteUri == null) {
+                    saveSucceeded = ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(updatedJsonStr)
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "IdeApiClient.saveMcpConfig error: ${e.message}")
             }
 
-            // Also try WriteFile RPC to candidate URIs
-            val updatedB64 = Base64.encodeToString(updatedJsonStr.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-            val writeUris = if (!targetWriteUri.isNullOrBlank()) listOf(targetWriteUri) else candidateUris
-
-            for (wUri in writeUris) {
-                val writeRes = writeFile(wUri, updatedB64, overwrite = true, hubUrl = hubUrl)
-                if (writeRes.isSuccess) {
-                    saveSucceeded = true
-                    cachedGlobalConfigUri = wUri
-                    break
-                }
+            // Do not write again after a successful IDE save. If the file was
+            // read through native RPC, only that exact URI is eligible.
+            verify()
+            if (!saveSucceeded && targetWriteUri != null) {
+                val updatedB64 = Base64.encodeToString(updatedJsonStr.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                val writeRes = writeFile(targetWriteUri, updatedB64, overwrite = true, hubUrl = hubUrl)
+                saveSucceeded = writeRes.isSuccess
             }
 
             if (!saveSucceeded) {
@@ -213,10 +230,14 @@ class AgyPluginService(
             }
 
             // 5. Trigger RefreshMcpServers
-            mcpService.refreshMcpServers(hubUrl)
+            verify()
+            mcpService.refreshMcpServers(hubUrl).getOrThrow()
+            verify()
             Result.success(Unit)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
-            Log.e(TAG, "installCascadePlugin failed: ${e.message}", e)
+            Log.e(TAG, "installCascadePlugin failed: ${e.javaClass.simpleName}")
             Result.failure(e)
         }
     }
@@ -228,7 +249,7 @@ class AgyPluginService(
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<List<BuildWithGooglePluginItemDto>> = withContext(Dispatchers.IO) {
         val req = GetBuildWithGooglePluginsRequest()
-        AgyLanguageService.GetBuildWithGooglePlugins().executeSafely(req).map { res ->
+        withAgyHubAccount(hubUrl) { it.GetBuildWithGooglePlugins().execute(req) }.map { res ->
             res.plugins.map { item ->
                 val pluginDto = item.plugin?.let { p ->
                     val localDto = p.local?.let { loc ->
@@ -290,13 +311,13 @@ class AgyPluginService(
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<String> = withContext(Dispatchers.IO) {
         val req = DownloadBuildWithGooglePluginRequest(plugin_id = pluginId)
-        AgyLanguageService.DownloadBuildWithGooglePlugin().executeSafely(req).map { res ->
-            if (res.success) {
-                mcpService.refreshMcpServers(hubUrl)
-                res.message.ifBlank { "Plugin installed successfully" }
-            } else {
-                throw Exception(res.message.ifBlank { "Download failed" })
-            }
+        withAgyHubAccount(hubUrl) { client ->
+            val res = client.DownloadBuildWithGooglePlugin().execute(req)
+            check(res.success) { res.message.ifBlank { "Download failed" } }
+            // The mutation is already confirmed; refresh is a separate native
+            // read/refresh concern, never repeat the installation or deletion.
+            client.RefreshMcpServers().execute(exa.language_server_pb.RefreshMcpServersRequest())
+            res.message.ifBlank { "Plugin installed successfully" }
         }
     }
 
@@ -308,13 +329,13 @@ class AgyPluginService(
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<String> = withContext(Dispatchers.IO) {
         val req = DeletePluginRequest(plugin_id = pluginId)
-        AgyLanguageService.DeletePlugin().executeSafely(req).map { res ->
-            if (res.success) {
-                mcpService.refreshMcpServers(hubUrl)
-                res.message.ifBlank { "Plugin deleted successfully" }
-            } else {
-                throw Exception(res.message.ifBlank { "Delete failed" })
-            }
+        withAgyHubAccount(hubUrl) { client ->
+            val res = client.DeletePlugin().execute(req)
+            check(res.success) { res.message.ifBlank { "Delete failed" } }
+            // The mutation is already confirmed; refresh is a separate native
+            // read/refresh concern, never repeat the installation or deletion.
+            client.RefreshMcpServers().execute(exa.language_server_pb.RefreshMcpServersRequest())
+            res.message.ifBlank { "Plugin deleted successfully" }
         }
     }
 
@@ -325,7 +346,7 @@ class AgyPluginService(
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<List<InstalledPluginDto>> = withContext(Dispatchers.IO) {
         val req = GetAllPluginsRequest()
-        AgyLanguageService.GetAllPlugins().executeSafely(req).map { res ->
+        withAgyHubAccount(hubUrl) { it.GetAllPlugins().execute(req) }.map { res ->
             val list = res.plugins.map { p ->
                 val skillsList = p.skills.map { s ->
                     InstalledSkillDto(
@@ -347,17 +368,6 @@ class AgyPluginService(
                 )
             }
 
-            val globalPlugin = list.firstOrNull { it.isGlobal && it.path.isNotBlank() }
-            if (globalPlugin != null) {
-                val p = globalPlugin.path
-                val idx = p.indexOf("/plugins/")
-                if (idx != -1) {
-                    val root = p.substring(0, idx)
-                    val formatted = if (root.startsWith("file://")) root else "file://$root"
-                    cachedGlobalConfigUri = "$formatted/mcp_config.json"
-                }
-            }
-
             list
         }
     }
@@ -370,7 +380,7 @@ class AgyPluginService(
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<List<SkillDefinitionDto>> = withContext(Dispatchers.IO) {
         val req = GetAllSkillsRequest(workspace_uris = workspaceUris)
-        AgyLanguageService.GetAllSkills().executeSafely(req).map { res ->
+        withAgyHubAccount(hubUrl) { it.GetAllSkills().execute(req) }.map { res ->
             val list = res.skills.map { s ->
                 SkillDefinitionDto(
                     path = s.path,
@@ -385,17 +395,6 @@ class AgyPluginService(
                     discoveredIn = s.discovered_in,
                     discoveryCategory = s.discovery_category.name
                 )
-            }
-
-            val globalSkill = list.firstOrNull { it.path.contains("/.gemini/") }
-            if (globalSkill != null && cachedGlobalConfigUri == null) {
-                val p = globalSkill.path
-                val idx = p.indexOf("/.gemini/")
-                if (idx != -1) {
-                    val root = p.substring(0, idx + "/.gemini".length)
-                    val formatted = if (root.startsWith("file://")) root else "file://$root"
-                    cachedGlobalConfigUri = "$formatted/config/mcp_config.json"
-                }
             }
 
             list
@@ -422,6 +421,6 @@ class AgyPluginService(
             content = bytes,
             overwrite = overwrite
         )
-        AgyLanguageService.WriteFile().executeSafely(req).map { }
+        withAgyHubAccount(hubUrl) { it.WriteFile().execute(req); Unit }
     }
 }

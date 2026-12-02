@@ -303,7 +303,9 @@ class AuthPreferences(context: Context) {
             val b = runCatching { java.net.URI(currentBridgeHttpUrl) }.getOrNull() ?: return false
             val portA = if (a.port > 0) a.port else if (a.scheme == "https") 443 else 80
             val portB = if (b.port > 0) b.port else if (b.scheme == "https") 443 else 80
-            return a.host.equals(b.host, ignoreCase = true) && portA == portB
+            return a.host != null && b.host != null &&
+                a.scheme in setOf("http", "https") && a.scheme == b.scheme &&
+                a.host.equals(b.host, ignoreCase = true) && portA == portB
         }
 
         /** The bridge is on another machine (Remote mode, or any non-loopback address): use network-grade timeouts. */

@@ -13,7 +13,7 @@ umask 077
 root="${PASEO_TEAM_ROOT:-$HOME/.local/share/antigem-paseo-team}"
 team_home="${PASEO_TEAM_HOME:-$root/state}"
 manual_stop_file="$team_home/antigem-manual-stop"
-version="${PASEO_TEAM_VERSION:-0.17.0-beta.1}"
+version="${PASEO_TEAM_VERSION:-0.18.2}"
 pty_version="${PASEO_TEAM_PTY_VERSION:-1.1.2}"
 port="${PASEO_TEAM_PORT:-6799}"
 tmpd="${TMPDIR:-$root}"
@@ -27,7 +27,12 @@ warn() { printf '警告: %s\n' "$*" >&2; }
 mkdir -p -m 700 "$root"
 mkdir -p "$tmpd" 2>/dev/null || tmpd="$root"
 diagnostics="$(mktemp -d "$tmpd/paseo-team.XXXXXXXX")"
-trap 'rm -rf "$diagnostics"' EXIT
+install_stage=""
+cleanup() {
+  if [[ -n "$install_stage" ]]; then rm -rf -- "$install_stage"; fi
+  rm -rf -- "$diagnostics"
+}
+trap cleanup EXIT
 pty_out="$diagnostics/pty-out"
 pty_reason="$diagnostics/pty-reason"
 
@@ -51,7 +56,7 @@ usage() {
 Paseo 团队运行时（Termux 适配版）
 
   安装与切换
-    install [版本]      安装固定版本（默认 $version），PTY 失败不阻塞
+    install [版本]      安装固定版本（默认 $version），PASEO_TEAM_REQUIRE_PTY=1 时严格验证 PTY
     update  [版本]      新版本独立安装并切换；已装版本不覆盖
     rollback            切回上一次正在使用的运行时
     versions            列出已安装运行时
@@ -84,13 +89,19 @@ require_paseo() {
 run_paseo() { node --disable-warning=DEP0040 "$paseo" "$@"; }
 
 core_check() {
-  node - "$runtime" <<\JS
+  node - "$runtime" "${1:-}" <<\JS
 const { createRequire } = require("node:module");
 const path = require("node:path");
 const fs = require("node:fs");
 const runtime = process.argv[2];
 const cliPkg = path.join(runtime, "node_modules", "@getpaseo", "cli", "package.json");
 if (!fs.existsSync(cliPkg)) { console.error("缺少 @getpaseo/cli"); process.exit(1); }
+const expected = process.argv[3];
+const actual = JSON.parse(fs.readFileSync(cliPkg, "utf8")).version;
+if (expected && actual !== expected) {
+  console.error("Paseo 版本不匹配: " + actual + " != " + expected);
+  process.exit(1);
+}
 const cliRequire = createRequire(cliPkg);
 const serverEntry = cliRequire.resolve("@getpaseo/server");
 const load = createRequire(serverEntry);
@@ -105,37 +116,17 @@ pty_check() {
   node - "$runtime" >"$pty_out" 2>&1 <<\JS
 const { createRequire } = require("node:module");
 const path = require("node:path");
-const fs = require("node:fs");
-const os = require("node:os");
 const runtime = process.argv[2];
 const cliPkg = path.join(runtime, "node_modules", "@getpaseo", "cli", "package.json");
 const cliRequire = createRequire(cliPkg);
 const server = cliRequire.resolve("@getpaseo/server");
 const load = createRequire(server);
 const meta = load("node-pty/package.json");
-const source = path.dirname(load.resolve("node-pty/package.json"));
-const platformDir = "prebuilds/" + process.platform + "-" + process.arch;
-const native = ["build/Release", platformDir].filter(p => fs.existsSync(path.join(source, p)));
-if (!native.length) {
-  const have = fs.existsSync(path.join(source, "prebuilds"))
-    ? fs.readdirSync(path.join(source, "prebuilds")).join(",") : "(none)";
-  console.error("NO_NATIVE_BUILD: 缺少 " + platformDir + "；现有: " + have);
-  process.exit(1);
-}
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), "paseo-pty-"));
-process.on("exit", () => fs.rmSync(temp, { recursive: true, force: true }));
-const dest = path.join(temp, "node_modules", "node-pty");
-fs.mkdirSync(dest, { recursive: true });
-for (const part of ["package.json", "lib"]) {
-  fs.cpSync(path.join(source, part), path.join(dest, part), { recursive: true });
-}
-for (const part of native) {
-  fs.mkdirSync(path.dirname(path.join(dest, part)), { recursive: true });
-  fs.cpSync(path.join(source, part), path.join(dest, part), { recursive: true });
-}
-const copied = createRequire(path.join(temp, "worker.cjs"))("node-pty");
+// Probe the exact module the installed daemon resolves, including its
+// actual native loader and runtime dependency tree. No cross-ABI copy.
+const installedPty = load("node-pty");
 const shell = path.join(process.env.PREFIX || "/usr", "bin", "bash");
-const child = copied.spawn(shell, ["-c", "printf PASEO_PTY_OK"],
+const child = installedPty.spawn(shell, ["-c", "printf PASEO_PTY_OK"],
   { name: "xterm", cols: 80, rows: 24, cwd: process.env.HOME, env: process.env });
 let out = "";
 const timer = setTimeout(() => {
@@ -251,41 +242,15 @@ print_providers() {
   done < <(detect_providers)
 }
 
-init_config() {
-  mkdir -p "$team_home"
-  node - "$team_home/config.json" "$port" <<\JS
-const fs = require("node:fs");
-const file = process.argv[2];
-const listen = "127.0.0.1:" + process.argv[3];
-const config = {
-  version: 1,
-  daemon: { listen, relay: { enabled: false }, mcp: { enabled: true, injectIntoAgents: true } },
-  features: { webUi: { enabled: true }, voiceMode: { enabled: false } },
-};
-try {
-  fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-} catch (e) {
-  if (e.code !== "EEXIST") throw e;
-}
-const actual = JSON.parse(fs.readFileSync(file, "utf8"));
-if (actual.daemon?.listen !== listen || actual.daemon?.relay?.enabled !== false || actual.features?.webUi?.enabled !== true) {
-  console.error("监听地址、Relay 或 Web UI 配置不符合独立本地模式；请检查 " + file);
-  process.exit(1);
-}
-JS
+paseo_config() {
+  local bridge="${AGCLIO_PASEO_BRIDGE:-}"
+  if [[ -z "$bridge" ]]; then bridge="$(command -v agclio-local-bridge || true)"; fi
+  [[ -n "$bridge" && -x "$bridge" ]] || fail "缺少 Agclio Rust Bridge；请指定 AGCLIO_PASEO_BRIDGE"
+  "$bridge" paseo-config "$team_home" "$@"
 }
 
-has_password() {
-  node - "$team_home/config.json" <<\JS
-const fs = require("node:fs");
-let ok = false;
-try {
-  const c = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-  ok = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(c?.daemon?.auth?.password ?? "");
-} catch {}
-process.exit(ok ? 0 : 1);
-JS
-}
+init_config() { paseo_config init "$port"; }
+has_password() { paseo_config has-password; }
 
 daemon_running() {
   run_paseo daemon status --home "$team_home" 2>/dev/null | grep -Fxq 'localDaemon: running'
@@ -312,23 +277,41 @@ do_install() {
   local target="${1:-$version}" dest stage
   [[ "$target" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9][a-zA-Z0-9.-]*)?$ ]] || fail "非法 Paseo 版本：$target"
   require_node
+  local fingerprint="${PASEO_TEAM_ABI_FINGERPRINT:-}"
+  [[ -z "$fingerprint" || "$fingerprint" =~ ^[a-f0-9]{64}$ ]] || fail "非法 npm ABI 指纹"
   dest="$root/runtimes/$target"
   # A manual install must not silently replace the runtime of a live daemon.
   if [[ "$runtime" != "$dest" && -f "$paseo" ]] && daemon_running; then
     fail "Paseo 正在运行；请先 paseo-team stop，再切换运行时"
   fi
   mkdir -p -m 700 "$root/runtimes"
-  if [[ -f "$dest/.verified-install" ]]; then
+  if [[ -f "$dest/.verified-install" && ! -L "$dest" && ! -L "$dest/.verified-install" ]]; then
     runtime="$dest"
     paseo="$runtime/node_modules/@getpaseo/cli/bin/paseo"
-    core_check || fail "现有版本核心检查未通过，不会覆盖，请先查看 doctor 日志"
+    core_check "$target" || fail "现有版本核心检查未通过，不会覆盖，请先查看 doctor 日志"
     run_paseo --version || fail "现有版本 CLI 已损坏"
+    if [[ "${PASEO_TEAM_REQUIRE_PTY:-0}" == 1 ]]; then
+      pty_check || fail "现有发行包 PTY 验证失败：$(cat "$pty_reason" 2>/dev/null)"
+    fi
     info "已安装 $target，复用现有目录"
   else
-    [[ ! -e "$dest" ]] || fail "$dest 已有未完成目录，拒绝覆盖。请先检查并手工处理。"
-    stage="$root/runtimes/.stage-$target-$$"
-    mkdir -p -m 700 "$stage"
-    node - "$stage/package.json" "$target" "$pty_version" <<\JS
+    [[ ! -e "$dest" && ! -L "$dest" ]] || fail "$dest 已有未完成目录，拒绝覆盖。请先检查并手工处理。"
+    if [[ -n "${PASEO_TEAM_IMPORT_DIR:-}" ]]; then
+      # Android already copied and verified the complete dependency tree.
+      # Only consume a private, unpublished candidate in this service root.
+      stage="$PASEO_TEAM_IMPORT_DIR"
+      [[ "$(dirname "$stage")" == "$root/runtimes" && "$(basename "$stage")" =~ ^\.restore-[a-f0-9-]{36}$ &&
+         -d "$stage" && ! -L "$stage" && -f "$stage/package-lock.json" && ! -L "$stage/package-lock.json" &&
+         -f "$stage/.verified-install" && ! -L "$stage/.verified-install" ]] ||
+        fail "非法或不完整的 Paseo 导入候选目录"
+      [[ -n "$fingerprint" && -f "$stage/.agclio-npm-abi" && ! -L "$stage/.agclio-npm-abi" &&
+         "$(cat "$stage/.agclio-npm-abi")" == "$fingerprint" ]] || fail "导入发行包的 npm ABI 不匹配"
+      install_stage="$stage"
+      info "验证软件仓库中的完整 Paseo $target 发行包"
+    else
+      install_stage="$(mktemp -d "$root/runtimes/.stage-$target.XXXXXXXX")"
+      stage="$install_stage"
+      node - "$stage/package.json" "$target" "$pty_version" <<\JS
 const fs = require("node:fs");
 const [file, version, ptyVersion] = process.argv.slice(2);
 const manifest = { name: "antigem-paseo-runtime", private: true, version: "1.0.0", dependencies: { "@getpaseo/cli": version } };
@@ -339,21 +322,30 @@ if (process.platform === "android") {
 fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600 });
 JS
     info "安装 Paseo $target → 临时独立目录"
-    npm install --prefix "$stage" --no-audit --no-fund || fail "npm 安装失败，旧运行时未更改；请检查原始 npm 错误"
+    npm install --prefix "$stage" --no-audit --no-fund || { local npm_rc=$?; printf 'npm 安装失败（exit=%s），旧运行时未更改；请检查原始 npm 错误\n' "$npm_rc" >&2; exit "$npm_rc"; }
+    fi
     runtime="$stage"
     paseo="$runtime/node_modules/@getpaseo/cli/bin/paseo"
-    core_check || fail "核心模块检查失败，旧运行时未更改"
+    core_check "$target" || fail "核心模块检查失败，旧运行时未更改"
     run_paseo --version || fail "CLI 启动检查失败，旧运行时未更改"
     if pty_check; then
       printf 'PTY_OK %s\n' "$(cat "$pty_out")" > "$stage/.pty-status"
       info "PTY 可用"
     else
       cp "$pty_reason" "$stage/.pty-status" 2>/dev/null || true
+      if [[ "${PASEO_TEAM_REQUIRE_PTY:-0}" == 1 ]]; then
+        fail "PTY 验证失败，旧运行时未更改：$(cat "$pty_reason" 2>/dev/null)"
+      fi
       warn "PTY 不可用，不阻断团队服务：$(cat "$pty_reason" 2>/dev/null)"
+    fi
+    if [[ -n "$fingerprint" && "${PASEO_TEAM_REQUIRE_PTY:-0}" == 1 ]]; then
+      printf '%s\n' "$fingerprint" > "$stage/.agclio-npm-abi"
     fi
     touch "$stage/.verified-install"
     chmod 600 "$stage/.verified-install"
-    mv "$stage" "$dest" || fail "运行时安装移动失败"
+    # Never nest a candidate inside an existing published version.
+    mv -T "$stage" "$dest" || fail "运行时安装移动失败"
+    install_stage=""
   fi
   activate_runtime "$dest"
 }
@@ -388,18 +380,15 @@ cmd_password() {
   if [[ -z "$pw" ]]; then
     fail "密码不能为空"
   fi
-  ( cd "$runtime" && PASEO_TEAM_PW="$pw" node --input-type=module -e '
+  printf '%s' "$pw" | (
+    cd "$runtime"
+    node --input-type=module -e '
 import fs from "node:fs";
 const auth = await import("@getpaseo/server/auth");
-const file = process.env.PASEO_HOME + "/config.json";
-const cfg = JSON.parse(fs.readFileSync(file, "utf8"));
-cfg.daemon = cfg.daemon || {};
-cfg.daemon.auth = Object.assign({}, cfg.daemon.auth, { password: await auth.hashDaemonPassword(process.env.PASEO_TEAM_PW) });
-const tmp = file + "." + process.pid + ".tmp";
-fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2) + "\n", { mode: 0o600 });
-fs.renameSync(tmp, file);
-console.log("密码哈希已写入");
-' ) || fail "写入密码失败"
+const password = fs.readFileSync(0, "utf8");
+process.stdout.write(await auth.hashDaemonPassword(password));
+'
+  ) | paseo_config password-hash || fail "写入密码失败"
   info "密码已设置（绕过 set-password 的 TTY 要求）。若服务在跑，执行 paseo-team restart 生效。"
 }
 
@@ -467,24 +456,7 @@ cmd_providers() {
     if daemon_running; then fail "写入 provider 前请先 paseo-team stop"; fi
     init_config
     detect_providers >"$diagnostics/providers"
-    node - "$team_home/config.json" "$diagnostics/providers" <<\JS
-const fs = require("node:fs");
-const file = process.argv[2];
-const table = fs.readFileSync(process.argv[3], "utf8");
-const cfg = JSON.parse(fs.readFileSync(file, "utf8"));
-cfg.agents = cfg.agents || {};
-cfg.agents.providers = cfg.agents.providers || {};
-let n = 0;
-for (const line of table.split("\n")) {
-  const cols = line.split("\t");
-  if (cols.length < 3) continue;
-  if (cols[2] !== "found") continue;
-  cfg.agents.providers[cols[0]] = Object.assign({}, cfg.agents.providers[cols[0]], { command: [cols[1]] });
-  n++;
-}
-fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + "\n");
-console.log("已写入 " + n + " 条路径覆盖 → agents.providers.<id>.command");
-JS
+    paseo_config providers "$diagnostics/providers"
     info "执行 paseo-team start 后生效"
   else
     info "未写入。加 --write 可固定写入 agents.providers.<id>.command"
@@ -495,38 +467,13 @@ JS
 cmd_profiles() {
   init_config
   if [[ "${1:-}" != "--write" ]]; then
-    node - "$team_home/config.json" <<\JS
-const fs = require("node:fs");
-const config = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-for (const p of config.daemon?.agentProfiles || []) {
-  console.log([p.id, p.name, p.provider, p.model || "(default)"].join("  |  "));
-}
-JS
+    paseo_config profiles
     info "导入岗位：paseo-team profiles --write /path/to/profiles.json（JSON 数组，模型须真实存在）"
     return
   fi
   [[ $# -eq 2 && -f "$2" ]] || fail "请指定 JSON 文件：paseo-team profiles --write 文件.json"
   if daemon_running; then fail "导入岗位前请先 paseo-team stop"; fi
-  node - "$team_home/config.json" "$2" <<\JS
-const fs = require("node:fs");
-const [file, source] = process.argv.slice(2);
-const data = JSON.parse(fs.readFileSync(source, "utf8"));
-if (!Array.isArray(data) || !data.length || data.length > 100) throw Error("Expected a nonempty JSON array (max 100)");
-const config = JSON.parse(fs.readFileSync(file, "utf8"));
-const existing = config.daemon?.agentProfiles || [];
-const used = new Set(existing.map(p=>p.id));
-for (const p of data) {
- if (!p || typeof p !== "object" || !["id", "name", "provider"].every(k=>typeof p[k]==="string" && p[k].trim()) || used.has(p.id)) throw Error("Invalid/duplicate profile: " + p?.id);
- if (p.model !== undefined && typeof p.model !== "string") throw Error("model must be a string");
- used.add(p.id);
-}
-config.daemon = config.daemon || {};
-config.daemon.agentProfiles = existing.concat(data);
-const tmp = file + "." + process.pid + ".tmp";
-fs.writeFileSync(tmp, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
-fs.renameSync(tmp, file);
-console.log("已添加岗位数：" + data.length);
-JS
+  paseo_config profiles "$2"
 }
 
 cmd_patch_terminal() {

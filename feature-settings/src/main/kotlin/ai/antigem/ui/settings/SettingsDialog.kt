@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import ai.antigem.ui.designsystem.SettingsRowItem
+
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AppColors
@@ -18,9 +20,10 @@ import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import ai.antigem.navigation.AppPageNavDisplay
+import ai.antigem.navigation.rememberAppPredictiveBackProgress
+import ai.antigem.navigation.appPredictiveBackForeground
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -105,8 +108,8 @@ enum class SettingsSection(
     CODEX_PAGE("Codex", "Account & CLI, usage limits, permissions, MCP", R.string.settings_section_codex_title, R.string.settings_section_codex_subtitle),
     PASEO("Paseo", "Daemon connection, workspaces, providers, models and execution", R.string.settings_section_paseo_title, R.string.settings_section_paseo_subtitle),
     AGENTS("Agents", "Run Antigravity, Claude Code, OpenCode, Codex or several", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
-    AGENTS_ENABLE("启用与停用", "", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
     AGENTS_ACP("ACP 管理", "", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
+    CONTEXT_MEMORY("Context & memory", "Shared instructions, memory and history", R.string.settings_section_context_memory_title, R.string.settings_section_context_memory_subtitle),
     GLOBAL_CONTEXT("Global context", "What every chat is told about this app, and your own instructions", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
     AGENT_MEMORY("Agent memory & history", "Preserved historical memories and saved chats (legacy auto-sync paused)", R.string.settings_section_agent_memory_title, R.string.settings_section_agent_memory_subtitle),
     AGENT_HISTORY("Saved chats", "Preserved historical chats: read, edit or remove", R.string.settings_section_agent_history_title, R.string.settings_section_agent_history_subtitle),
@@ -121,18 +124,20 @@ enum class SettingsSection(
 
     /** Where Back goes from this section. */
     val parent: SettingsSection get() = when (this) {
-        STEM_RENDERING, SLASH_COMMANDS, GLOBAL_CONTEXT, AGENT_MEMORY -> CHAT
+        THEMES -> APPEARANCE
+        STEM_RENDERING -> CHAT
+        SLASH_COMMANDS -> EXTENSIONS
+        GLOBAL_CONTEXT, AGENT_MEMORY -> CONTEXT_MEMORY
         AGENT_HISTORY -> AGENT_MEMORY
-        ANTIGRAVITY, CLAUDE, OPENCODE, CODEX, PASEO, AGENTS_ENABLE, AGENTS_ACP -> AGENTS
+        ANTIGRAVITY, CLAUDE, OPENCODE, CODEX, PASEO, AGENTS_ACP -> AGENTS
         AGY_CLI, AGY_CLOUD, COMMANDS -> ANTIGRAVITY
-        MCP, SKILLS_PLUGINS -> EXTENSIONS
+        MCP, SKILLS_PLUGINS -> ANTIGRAVITY
         CLAUDE_PAGE -> CLAUDE
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
         UBUNTU_CHROOT -> SERVERS
-        SHARED_TOOLS, GITHUB, ADB_CONNECT, ANDROID_AUTOMATION, TERMUX_API -> DEV_TOOLS
-        BACKUPS, PROJECT_CHECKPOINTS, DATA_SECURITY -> MAIN
-        DATA_PROTECTION -> DATA_SECURITY
+        GITHUB, ADB_CONNECT, ANDROID_AUTOMATION, TERMUX_API -> DEV_TOOLS
+        BACKUPS, PROJECT_CHECKPOINTS, DATA_PROTECTION -> DATA_SECURITY
         CHANGELOG -> ABOUT
         else -> MAIN
     }
@@ -194,7 +199,9 @@ fun SettingsDialog(
     /** Opens a project cloned from Settings → GitHub (the dialog closes itself). */
     onOpenProject: (ProjectItem) -> Unit = {},
     onDismiss: () -> Unit,
-    isActive: Boolean = true
+    isActive: Boolean = true,
+    agyPermissionsUseAcp: Boolean? = null,
+    onPredictiveDismiss: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val entrySection = when {
@@ -239,7 +246,12 @@ fun SettingsDialog(
             section.parent.takeUnless { section == SettingsSection.MAIN }
         }.toList().asReversed()
     }
-    BackHandler(enabled = isActive && currentSection == SettingsSection.MAIN) { onDismiss() }
+    val rootBackProgress by rememberAppPredictiveBackProgress(
+        enabled = isActive && currentSection == SettingsSection.MAIN
+    ) { previewed ->
+        if (previewed && onPredictiveDismiss != null) onPredictiveDismiss()
+        else onDismiss()
+    }
 
     val canvasBg = dsGroupedCanvasColor()
     val cardBg = dsGroupedCardColor()
@@ -252,7 +264,7 @@ fun SettingsDialog(
     // every list in settings bounces at its ends like iOS instead of Android's stretch
     ai.antigem.ui.components.ProvideBouncyOverscroll {
         Surface(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().appPredictiveBackForeground(rootBackProgress),
             color = canvasBg
         ) {
             AppPageNavDisplay(
@@ -270,7 +282,8 @@ fun SettingsDialog(
                         .fillMaxSize()
                         .background(canvasBg)
                         .statusBarsPadding()
-                        .navigationBarsPadding()
+                        // The main menu draws through the gesture area; its scroll content owns the safe end inset.
+                        .then(if (section == SettingsSection.MAIN) Modifier else Modifier.navigationBarsPadding())
                         .windowInsetsPadding(WindowInsets.imeAnimationTarget)
                 ) {
                     val isRoot = section == SettingsSection.MAIN
@@ -281,13 +294,21 @@ fun SettingsDialog(
                         isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
                         isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
                         isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
-                        section == SettingsSection.AGENTS_ENABLE -> stringResource(SettingsSection.AGENTS.titleRes)
                         section == SettingsSection.AGENTS_ACP -> "ACP 管理"
                         else -> stringResource(section.titleRes)
                     }
                     val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
                         (section == SettingsSection.GITHUB && !chrootRunsPhone())
                     if (!hasOwnHeader) {
+                        val brandAgent = when (section) {
+                            SettingsSection.ANTIGRAVITY, SettingsSection.AGY_CLI, SettingsSection.AGY_CLOUD,
+                            SettingsSection.COMMANDS, SettingsSection.MCP, SettingsSection.SKILLS_PLUGINS ->
+                                ai.antigem.domain.model.AgentKind.AGY
+                            SettingsSection.CODEX, SettingsSection.CODEX_PAGE -> ai.antigem.domain.model.AgentKind.CODEX
+                            SettingsSection.OPENCODE, SettingsSection.OPENCODE_PAGE -> ai.antigem.domain.model.AgentKind.OPENCODE
+                            SettingsSection.CLAUDE, SettingsSection.CLAUDE_PAGE -> ai.antigem.domain.model.AgentKind.CLAUDE
+                            else -> null
+                        }
                         SettingsTopBar(
                             title = headerTitle,
                             onBack = {
@@ -295,7 +316,12 @@ fun SettingsDialog(
                                 else if (section == SettingsSection.SERVERS) runtimeBackRequest++
                                 else currentSection = section.parent
                             },
-                            close = isRoot
+                            close = isRoot,
+                            titleLeading = brandAgent?.let { agent ->
+                                @Composable {
+                                    ai.antigem.ui.components.AgentBrandLogo(agent, size = 24.dp)
+                                }
+                            }
                         )
                     }
     
@@ -330,14 +356,8 @@ fun SettingsDialog(
 
                         SettingsSection.MAIN -> MainSettingsMenuScreen(
                             authPrefs = authPreferences,
-                            agyBackend = agyBackend,
-                            mcpManager = mcpManager,
                             cardBg = cardBg,
                             scrollState = mainMenuScrollState,
-                            claude = claude,
-                            openCode = openCode,
-                            codex = codex,
-                            paseo = paseo,
                             enabledAgents = enabledAgents,
                             onNavigate = { currentSection = it }
                         )
@@ -353,7 +373,8 @@ fun SettingsDialog(
                         SettingsSection.APPEARANCE -> AppearanceSettingsScreen(
                             authPrefs = authPreferences,
                             cardBg = cardBg,
-                            cardBorder = cardBorder
+                            cardBorder = cardBorder,
+                            onOpenThemes = { currentSection = SettingsSection.THEMES }
                         )
 
                         SettingsSection.CHAT -> ChatSettingsScreen(
@@ -404,7 +425,7 @@ fun SettingsDialog(
                         SettingsSection.SLASH_COMMANDS -> CustomSlashCommandsScreen()
 
                         SettingsSection.PROJECT_CHECKPOINTS -> ai.antigem.ui.checkpoint.ProjectCheckpointsScreen(
-                            onBack = { currentSection = SettingsSection.MAIN }
+                            onBack = { currentSection = SettingsSection.PROJECT_CHECKPOINTS.parent }
                         )
 
                         SettingsSection.MCP -> McpSettingsScreen(
@@ -421,8 +442,7 @@ fun SettingsDialog(
 
                         SettingsSection.TERMINAL -> TerminalSettingsScreen(
                             authPrefs = authPreferences,
-                            onOpenLocalTerminal = onOpenLocalTerminal,
-                            onOpenRuntime = { currentSection = SettingsSection.SERVERS }
+                            onOpenLocalTerminal = onOpenLocalTerminal
                         )
 
                         SettingsSection.BACKUPS -> BackupsSettingsScreen(
@@ -436,7 +456,7 @@ fun SettingsDialog(
                             cardBorder = cardBorder
                         )
 
-                        SettingsSection.COMMANDS -> if (usesNativeAgySettings()) {
+                        SettingsSection.COMMANDS -> if (agyPermissionsUseAcp ?: usesNativeAgySettings()) {
                             AgyNativeConfigScreen(ai.antigem.data.agent.agy.AgyNativeConfigKind.SETTINGS)
                         } else CommandsSettingsScreen(
                             authPrefs = authPreferences,
@@ -445,7 +465,7 @@ fun SettingsDialog(
                             cardBorder = cardBorder
                         )
 
-                        SettingsSection.AGENTS, SettingsSection.AGENTS_ENABLE -> ai.antigem.ui.agents.AgentsSettingsPage(
+                        SettingsSection.AGENTS -> ai.antigem.ui.agents.AgentsSettingsPage(
                             enabled = enabledAgents,
                             selected = selectedAgents,
                             onSelectionChange = { selectedAgents = it },
@@ -481,6 +501,7 @@ fun SettingsDialog(
                             ai.antigem.ui.agents.AcpSettings(enabledAgents)
                         }
 
+                        SettingsSection.CONTEXT_MEMORY -> ContextMemoryMenuScreen(cardBg) { currentSection = it }
                         SettingsSection.GLOBAL_CONTEXT -> GlobalContextScreen()
                         SettingsSection.AGENT_MEMORY -> AgentMemoryScreen(
                             onOpenHistory = { currentSection = SettingsSection.AGENT_HISTORY }
@@ -489,7 +510,7 @@ fun SettingsDialog(
                         SettingsSection.STEM_RENDERING -> StemRenderingScreen()
 
                         SettingsSection.ANTIGRAVITY -> AntigravitySettingsMenu(
-                            authPrefs = authPreferences,
+                            securityManager = securityManager,
                             mcpManager = mcpManager,
                             pluginsManager = pluginsManager,
                             cardBg = cardBg,

@@ -80,25 +80,40 @@ fun AppNotificationHost(content: @Composable () -> Unit) {
 /** Shared renderer for a separate modal window's actionable notices. */
 @Composable
 fun AppNotificationSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier, backdrop: Boolean = false) {
-    SnackbarHost(hostState = state, modifier = modifier) { data ->
-        val reduced = AntiGemDesign.reducedMotion
-        val appear = remember(data) { MutableTransitionState(false).apply { targetState = true } }
-        val visuals = data.visuals
-        val type = (visuals as? NoticeVisuals)?.type ?: ChatToastType.INFO
+    val reduced = AntiGemDesign.reducedMotion
+    val active = state.currentSnackbarData
+    var retained by remember { mutableStateOf<SnackbarData?>(null) }
+    SideEffect { if (active != null) retained = active }
+    val transition = remember { MutableTransitionState(false) }
+    transition.targetState = active != null
+
+    Box(modifier) {
+        // Preserve Material's queue, timeout and accessibility duration without stacking
+        // its visual transition on top of the shared M08 notification motion.
+        SnackbarHost(hostState = state) { }
         AnimatedVisibility(
-            visibleState = appear,
-            enter = AppMotion.Transitions.notificationEnter(reduced)
+            visibleState = transition,
+            enter = AppMotion.Transitions.notificationEnter(reduced),
+            exit = AppMotion.Transitions.notificationExit(reduced)
         ) {
-            DsNotificationCard(
-                message = visuals.message,
-                type = type,
-                actionLabel = visuals.actionLabel,
-                onAction = { data.performAction() },
-                onDismiss = { data.dismiss() },
-                showDismiss = visuals.withDismissAction,
-                backdrop = backdrop,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-            )
+            val data = active ?: retained
+            if (data != null) {
+                val visuals = data.visuals
+                val type = (visuals as? NoticeVisuals)?.type ?: ChatToastType.INFO
+                DsNotificationCard(
+                    message = visuals.message,
+                    type = type,
+                    actionLabel = visuals.actionLabel,
+                    onAction = { if (state.currentSnackbarData === data) data.performAction() },
+                    onDismiss = { if (state.currentSnackbarData === data) data.dismiss() },
+                    showDismiss = visuals.withDismissAction,
+                    backdrop = backdrop,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
         }
+    }
+    LaunchedEffect(active, transition.currentState, transition.isIdle) {
+        if (active == null && transition.isIdle && !transition.currentState) retained = null
     }
 }

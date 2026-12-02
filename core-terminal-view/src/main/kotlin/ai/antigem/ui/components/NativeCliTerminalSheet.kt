@@ -23,6 +23,7 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -85,7 +86,8 @@ fun NativeCliTerminalDialog(
     onStopFrontendTurn: () -> Unit,
     onDismissAndRefresh: () -> Unit,
     binaryOverride: String? = null,
-    verifySameSessionHandoff: (suspend (String) -> Result<Unit>)? = null
+    verifySameSessionHandoff: (suspend (String) -> Result<Unit>)? = null,
+    sessionRuntimeId: String? = null,
 ) = ai.antigem.theme.DarkWorkspaceTheme {
     val context = LocalContext.current
     val capability = remember(agent) { NativeCliTuiLauncher.capabilityFor(agent) }
@@ -116,17 +118,30 @@ fun NativeCliTerminalDialog(
     val latestTurnActive by rememberUpdatedState(isFrontendTurnActive)
     val scope = rememberCoroutineScope()
 
+    var cleanupError by remember { mutableStateOf<String?>(null) }
     val cleanupAndDismiss: () -> Unit = {
         if (!dismissed) {
-            dismissed = true
             val closing = ptySession
-            scope.launch {
-                closing?.close()
-                if (closing != null) {
-                    withTimeoutOrNull(8_000) { closing.isExited.first { it } }
+            val sameSession = attachSameSession && canResumeSameSession
+            if (stage == HandoffStage.RUNNING_TERMINAL && closing == null && !launchFailed) {
+                // Do not return while launch/ownership transfer is still in flight.
+                cleanupError = "终端正在启动，请等待启动结果后返回。"
+            } else {
+                dismissed = true
+                cleanupError = null
+                scope.launch {
+                    closing?.close()
+                    if (closing != null) {
+                        val exited = withTimeoutOrNull(8_000) { closing.isExited.first { it } } == true
+                        if (sameSession && (!exited || !closing.dedicatedExitConfirmed())) {
+                            cleanupError = "原生终端退出尚未获得进程监管确认，请稍后重试返回。"
+                            dismissed = false
+                            return@launch
+                        }
+                    }
+                    ptySession = null
+                    onDismissAndRefresh()
                 }
-                ptySession = null
-                onDismissAndRefresh()
             }
         }
     }
@@ -147,10 +162,11 @@ fun NativeCliTerminalDialog(
         }
 
         val targetSessionId = if (attachSameSession && canResumeSameSession) conversationId else null
+        val targetRuntimeId = sessionRuntimeId.takeIf { targetSessionId != null }
         val expectedCodexBindingId = if (targetSessionId != null &&
             agent == AgentKind.CODEX && ai.antigem.data.local.RustCodexRuntime.managesLocal(context)) {
             try {
-                ai.antigem.data.local.RustCodexRuntime.withExistingBinding(context) { it.bindingId }
+                ai.antigem.data.local.RustCodexRuntime.withExistingBinding(context, targetRuntimeId) { it.bindingId }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -158,6 +174,16 @@ fun NativeCliTerminalDialog(
                 launchFailed = true
                 return@LaunchedEffect
             }
+        } else null
+        val expectedOpenCodeGeneration = if (targetSessionId != null && agent == AgentKind.OPENCODE &&
+            ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(context)) {
+            val connection = ai.antigem.data.local.RustOpenCodeRuntime.activeConnection(context, targetRuntimeId)
+            if (connection == null) {
+                launchError = "OpenCode 服务实例已失效，请返回聊天重新连接后重试。"
+                launchFailed = true
+                return@LaunchedEffect
+            }
+            connection.generation
         } else null
         if (targetSessionId != null && verifySameSessionHandoff != null) {
             val result = verifySameSessionHandoff(targetSessionId)
@@ -174,6 +200,8 @@ fun NativeCliTerminalDialog(
             workingDir = workingDir,
             binaryOverride = binaryOverride,
             expectedCodexBindingId = expectedCodexBindingId,
+            sessionRuntimeId = targetRuntimeId,
+            expectedOpenCodeGeneration = expectedOpenCodeGeneration,
             observeAgyStatusline = observeAgyStatusline,
         )
         if (created != null) {
@@ -289,6 +317,7 @@ fun NativeCliTerminalDialog(
             }
         }
         val statusText = when {
+            dismissed -> "正在确认终端退出"
             launchFailed -> "启动失败"
             isExited && exitCode == 0 -> "正常退出"
             isExited && exitCode != null -> "退出码：$exitCode"
@@ -414,6 +443,9 @@ fun NativeCliTerminalDialog(
             }
 
             DsHairlineDivider()
+            cleanupError?.let {
+                DsHintBanner(text = it, tone = DsStatusTone.DANGER)
+            }
 
             Box(
                 modifier = Modifier

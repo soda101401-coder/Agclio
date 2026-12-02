@@ -2,5 +2,5 @@
     <string name="runtime_host_notification_channel">Independent runtime commands</string>
     <string name="runtime_host_notification_title">Agclio Runtime</string>
     <string name="runtime_host_notification_count">Active commands: %1$d</string>
-    <string name="runtime_host_notification_stop">Stop all</string>
+    <string name="runtime_host_notification_stop">Stop other tasks</string>
 </resources>

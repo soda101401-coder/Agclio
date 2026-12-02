@@ -2,17 +2,134 @@ name: Publish Agclio ARM64 APK
 
 on:
   workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Build an exact ancestor commit for an Actions artifact
+        type: string
+      publish:
+        description: Publish the verified APK as a public GitHub Release
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: agclio-apk-release
   cancel-in-progress: false
 
 jobs:
+  rust-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+      - name: Restore Rust compilation cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}
+          restore-keys: |
+            core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-
+      - name: Build and test Rust execution core
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$(git rev-parse --show-toplevel)/rust-toolchain.toml")" --profile minimal --target aarch64-linux-android
+          target_dir=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path native/Cargo.toml | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
+          cargo test --locked --manifest-path native/Cargo.toml --workspace
+          cargo build --locked --manifest-path native/Cargo.toml --workspace
+          python3 native/runtime-core/smoke.py "$target_dir/debug/agclio-runtime-core"
+          python3 native/local-bridge/smoke.py "$target_dir/debug/agclio-local-bridge" "$target_dir/debug/agclio-runtime-core"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" "ndk;28.2.13676358"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          rustc --version
+          bash scripts/build-rust-android.sh core "$RUNNER_TEMP/agclio-rust-jni"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-runtime-jni
+          path: ${{ runner.temp }}/agclio-rust-jni/
+          if-no-files-found: error
+
+  executors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+      - name: Install pinned Android NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+
+      - name: Resolve Crest compiler identity
+        id: crest-toolchain
+        run: |
+          set -euo pipefail
+          if ! command -v aarch64-linux-gnu-gcc >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y gcc-aarch64-linux-gnu
+          fi
+          digest=$({ aarch64-linux-gnu-gcc --version; aarch64-linux-gnu-gcc -dumpmachine; aarch64-linux-gnu-ld --version; make --version; } | sha256sum)
+          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - name: Restore Crest launcher cache
+        id: crest-cache
+        uses: actions/cache@v4
+        with:
+          path: app/build/crest
+          key: crest-arm64-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.crest-toolchain.outputs.digest }}-${{ hashFiles('scripts/build-crest-executor.sh', 'native/runtime-core/verify_elf.py') }}
+      - name: Build or verify pinned Crest-Chroot launcher
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.crest-cache.outputs.cache-hit }}" != true ]]; then
+            crest="$RUNNER_TEMP/crest-chroot"
+            git init "$crest"
+            git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
+            git -C "$crest" checkout --detach FETCH_HEAD
+            bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
+          fi
+          bash scripts/build-crest-executor.sh --verify "$PWD/app/build/crest"
+      - name: Restore locked PRoot source bundle
+        id: proot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/agclio-proot-source
+            ${{ runner.temp }}/proot-provenance.sha256
+          key: proot-enhanced-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('native/proot/source-lock.json', 'native/proot/talloc-cross-answers.txt', 'native/proot/patches/**', 'scripts/build-proot-source.py', 'scripts/verify-proot-bundle.py', 'scripts/proot_source_identity.py', 'native/runtime-core/verify_elf.py') }}
+      - name: Build or verify locked PRoot source bundle
+        run: |
+          set -euo pipefail
+          proot="$RUNNER_TEMP/agclio-proot-source"
+          if [[ "${{ steps.proot-cache.outputs.cache-hit }}" != true ]]; then
+            python3 scripts/build-proot-source.py "$proot" --profile enhanced --ndk "$ANDROID_HOME/ndk/28.2.13676358" --jobs "${AGCLIO_NATIVE_JOBS:-$(nproc)}"
+            (cd "$proot" && sha256sum assets/proot/provenance.json) > "$RUNNER_TEMP/proot-provenance.sha256"
+          fi
+          read -r digest _ < "$RUNNER_TEMP/proot-provenance.sha256"
+          python3 scripts/verify-proot-bundle.py "$proot" --profile enhanced --provenance-sha256 "$digest"
+          tar -czf "$RUNNER_TEMP/crest.tar.gz" -C app/build crest
+          tar -czf "$RUNNER_TEMP/proot.tar.gz" -C "$RUNNER_TEMP" agclio-proot-source
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crest-proot-inputs
+          path: |
+            ${{ runner.temp }}/crest.tar.gz
+            ${{ runner.temp }}/proot.tar.gz
+            ${{ runner.temp }}/proot-provenance.sha256
+          if-no-files-found: error
+
   release:
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
+    needs: [rust-runtime, executors]
+    permissions:
+      contents: write
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || (!inputs.publish && contains(fromJSON('["refactor/rust-local-backend","staging/go-free-apk-packaging","integrate/build-source-closure"]'), github.ref_name))
     runs-on: ubuntu-latest
 
     steps:
@@ -20,11 +137,22 @@ jobs:
         with:
           # In-app release notes are generated from version.json history.
           fetch-depth: 0
+          ref: ${{ inputs.source_sha || github.sha }}
 
-      - name: Verify release candidate is based on the current main
+      - name: Verify source commit and main ancestry
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          if [[ "$PUBLISH" == true ]]; then
+            [[ "$SOURCE_SHA" == "$GITHUB_SHA" ]]
+          fi
+          git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"
           git fetch --no-tags origin refs/heads/main
-          git merge-base --is-ancestor FETCH_HEAD "$GITHUB_SHA"
+          git merge-base --is-ancestor FETCH_HEAD "$SOURCE_SHA"
 
       - name: Read APK release metadata
         id: version
@@ -61,44 +189,41 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: agy_ide_bridge/go.mod
-
       - name: Install Android SDK platforms
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
 
-      - name: Build and test Rust execution core
+      - name: Install pinned Android NDK
         run: |
-          set -euo pipefail
-          rustup toolchain install 1.92.0 --profile minimal --target aarch64-linux-android
-          export RUSTUP_TOOLCHAIN=1.92.0
-          cargo build --locked --manifest-path native/runtime-core/Cargo.toml
-          python3 native/runtime-core/smoke.py native/runtime-core/target/debug/agclio-runtime-core
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          "$sdkmanager" "ndk;28.2.13676358"
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          rustc --version
-          bash native/runtime-core/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
-          cargo build --locked --manifest-path native/local-bridge/Cargo.toml
-          python3 native/local-bridge/smoke.py native/local-bridge/target/debug/agclio-local-bridge
-          bash native/local-bridge/build-android.sh "$RUNNER_TEMP/agclio-rust-jni"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
 
-      - name: Build pinned Crest-Chroot launcher
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-runtime-jni
+          path: ${{ runner.temp }}/agclio-rust-jni/
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: crest-proot-inputs
+          path: ${{ runner.temp }}/executor-inputs/
+
+      - name: Restore executor build inputs
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu patchelf
-          crest="$RUNNER_TEMP/crest-chroot"
-          git init "$crest"
-          git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
-          git -C "$crest" checkout --detach FETCH_HEAD
-          bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
-          bash scripts/build-proot-executor.sh "$PWD/app/build/proot"
+          mkdir -p app/build
+          tar -xzf "$RUNNER_TEMP/executor-inputs/crest.tar.gz" -C app/build
+          tar -xzf "$RUNNER_TEMP/executor-inputs/proot.tar.gz" -C "$RUNNER_TEMP"
+          proot="$RUNNER_TEMP/agclio-proot-source"
+          (cd app/build/crest && sha256sum -c SHA256SUMS)
+          (cd "$proot" && sha256sum -c "$RUNNER_TEMP/executor-inputs/proot-provenance.sha256")
+          read -r digest _ < "$RUNNER_TEMP/executor-inputs/proot-provenance.sha256"
+          printf 'AGCLIO_PROOT_DIR=%s\nAGCLIO_PROOT_SHA256=%s\n' "$proot" "$digest" >> "$GITHUB_ENV"
 
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: Check Gradle configuration
+        run: ./gradlew :app:help
 
       - name: Build and verify the signed ARM64 APK
         env:
@@ -125,29 +250,93 @@ jobs:
             echo "::error::Signing key does not match the installed Agclio release certificate"
             exit 1
           }
-          ./gradlew :app:assembleRelease -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni"
+          bash scripts/build-termux-jni.sh "$ANDROID_HOME/ndk/28.2.13676358" "$PWD/app/build/termux-jni"
+          ./gradlew :app:assembleRelease -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
 
           mkdir -p output
           apk="output/AntiGem-v$APK_VERSION-zh-CN-arm64.apk"
           cp app/build/outputs/apk/release/antiGem-release.apk "$apk"
-          unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so
-          for elf in app/build/proot/jniLibs/arm64-v8a/*.so; do
-            unzip -p "$apk" "lib/arm64-v8a/$(basename "$elf")" | cmp - "$elf"
+          unzip -Z1 "$apk" > output/apk-entries.txt
+          grep -Fxq classes.dex output/apk-entries.txt
+          grep -Fxq assets/bin/am.apk output/apk-entries.txt
+          for name in LICENSE NOTICE source.txt; do
+            unzip -p "$apk" "assets/crest/$name" | cmp - "app/build/crest/assets/crest/$name"
           done
+          unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so
+          unzip -p "$apk" lib/arm64-v8a/libtermux.so | cmp - app/build/termux-jni/jniLibs/arm64-v8a/libtermux.so
+          python3 scripts/verify-proot-bundle.py "$AGCLIO_PROOT_DIR" --profile enhanced --provenance-sha256 "$AGCLIO_PROOT_SHA256" --apk "$apk"
           python3 native/runtime-core/verify_elf.py \
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so" "$apk"
           python3 native/runtime-core/verify_elf.py \
             "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_local_bridge.so" "$apk"
+          native_status=0
+          python3 native/runtime-core/verify_apk_native.py "$apk" --ndk "$ANDROID_HOME/ndk/28.2.13676358" --api 35 > output/native-inventory.json || native_status=$?
+          if (( native_status != 0 )); then
+            python3 -c 'import json; print("\n".join(json.load(open("output/native-inventory.json"))["static_failures"]))'
+          fi
+          tar -czf "output/Agclio-$RELEASE_TAG-proot-source.tar.gz" -C "$AGCLIO_PROOT_DIR" sources assets/proot
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          cert_info=$("$tools/apksigner" verify --print-certs "$apk")
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          cert_info=$("$tools/apksigner" verify --verbose --print-certs "$apk")
+          printf '%s\n' "$cert_info" > output/apk-signature.txt
           actual_cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$cert_info")
           [[ "${actual_cert,,}" == "${EXPECTED_CERT,,}" ]]
           badging=$("$tools/aapt2" dump badging "$apk")
+          printf '%s\n' "$badging" > output/apk-badging.txt
           grep -Fq "package: name='ai.antigcn' versionCode='$APK_CODE' versionName='$APK_VERSION'" <<< "$badging"
           grep -Fxq "native-code: 'arm64-v8a'" <<< "$badging"
           zip -j "output/Agclio-$RELEASE_TAG-mapping.zip" app/build/outputs/mapping/release/mapping.txt
+          exit "$native_status"
+
+      - name: Retain failed APK verification evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-verification-failure
+          path: output/
+          if-no-files-found: ignore
+
+      - name: Retain exact PRoot corresponding source and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: proot-enhanced-corresponding-source
+          path: |
+            ${{ env.AGCLIO_PROOT_DIR }}/sources/
+            ${{ env.AGCLIO_PROOT_DIR }}/assets/proot/
+          if-no-files-found: error
+
+      - name: Record signed build provenance
+        env:
+          APK_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          printf 'commit=%s\nbranch=%s\nversionCode=%s\n' "$(git rev-parse HEAD)" "$GITHUB_REF_NAME" "$APK_CODE" > output/build-info.txt
+          git status --porcelain >> output/build-info.txt
+          (cd output && sha256sum ./*.apk > SHA256SUMS)
+
+      - name: Upload verified signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: agclio-signed-arm64
+          path: output/
+          if-no-files-found: error
+
+      - name: Run unit tests
+        run: |
+          ./gradlew --continue :core-runtime:testDebugUnitTest :protocol-acp:testDebugUnitTest \
+            :agent-providers:testDebugUnitTest :agent-paseo:testDebugUnitTest :app:testReleaseUnitTest \
+            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
+
+      - name: Retain unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-unit-tests
+          path: |
+            **/build/test-results/testReleaseUnitTest/
+            **/build/test-results/testDebugUnitTest/
 
       - name: Publish APK release
+        if: success() && inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           APK_VERSION: ${{ steps.version.outputs.name }}
@@ -160,17 +349,18 @@ jobs:
             exit 1
           fi
           apk="output/AntiGem-v$APK_VERSION-zh-CN-arm64.apk"
-          gh release create "$RELEASE_TAG" "$apk" "output/Agclio-$RELEASE_TAG-mapping.zip" \
+          gh release create "$RELEASE_TAG" "$apk" "output/Agclio-$RELEASE_TAG-mapping.zip" "output/Agclio-$RELEASE_TAG-proot-source.tar.gz" \
             --target "$GITHUB_SHA" --draft --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/apk-release-notes.md"
           gh release view "$RELEASE_TAG" --json isDraft,targetCommitish,assets > "$RUNNER_TEMP/agclio-draft.json"
-          python3 - "$RUNNER_TEMP/agclio-draft.json" "$apk" <<'PY'
+          python3 - "$RUNNER_TEMP/agclio-draft.json" "$apk" "output/Agclio-$RELEASE_TAG-proot-source.tar.gz" <<'PY'
           import json, os, sys
           from pathlib import Path
           metadata = json.loads(Path(sys.argv[1]).read_text())
           apk = Path(sys.argv[2])
           if not metadata["isDraft"] or metadata["targetCommitish"] != os.environ["GITHUB_SHA"]:
               raise SystemExit("Draft does not target the verified source commit")
-          if not any(asset["name"] == apk.name and asset["size"] == apk.stat().st_size for asset in metadata["assets"]):
-              raise SystemExit("Draft is missing the verified APK attachment")
+          for file in (apk, Path(sys.argv[3])):
+              if not any(asset["name"] == file.name and asset["size"] == file.stat().st_size for asset in metadata["assets"]):
+                  raise SystemExit("Draft is missing required attachment: " + file.name)
           PY
           gh release edit "$RELEASE_TAG" --draft=false --latest

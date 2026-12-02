@@ -32,6 +32,7 @@ class SiwcDirectChat private constructor(
     private val context: Context,
 ) {
     init { require(account.connected && account.planUsage) }
+    private var closed = false
     private val store = ChatSessionStore()
     val messages = store.messages.asStateFlow()
     val attachments = store.attachments.asStateFlow()
@@ -45,10 +46,12 @@ class SiwcDirectChat private constructor(
     private var decision: CompletableDeferred<Boolean>? = null
 
     fun refreshMcp() {
-        if (_streaming.value) return
+        if (closed || !_ready.value || _streaming.value || _historyBusy.value) return
+        val chatId = conversation.id
         scope.launch {
             try {
                 val options = SiwcMcpSession.options(context)
+                if (closed || conversation.id != chatId || _streaming.value) return@launch
                 _mcpOptions.value = options
                 _mcpSelected.value = _mcpSelected.value.intersect(options.map { it.id }.toSet())
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -56,7 +59,7 @@ class SiwcDirectChat private constructor(
         }
     }
     fun selectMcp(id: String, enabled: Boolean) {
-        if (_streaming.value || _mcpOptions.value.none { it.id == id }) return
+        if (closed || !_ready.value || _historyBusy.value || _streaming.value || _mcpOptions.value.none { it.id == id }) return
         val next = if (enabled) _mcpSelected.value + id else _mcpSelected.value - id
         if (next.size > SiwcMcpSession.MAX_SERVERS) { _error.value = "mcp_server_limit"; return }
         _mcpSelected.value = next
@@ -90,7 +93,13 @@ class SiwcDirectChat private constructor(
     @kotlinx.serialization.Serializable
     enum class Notice { STOPPED, INCOMPLETE }
 
-    private var conversation = Conversation(agent = AgentKind.CODEX)
+    private val _conversation = MutableStateFlow(Conversation(agent = AgentKind.CODEX, sessionId = "", siwcAccountId = account.id))
+    val currentConversation = _conversation.asStateFlow()
+    private var conversation: Conversation
+        get() = _conversation.value
+        set(value) { _conversation.value = value.copy(sessionId = "", siwcAccountId = account.id) }
+    private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
+    val conversations = _conversations.asStateFlow()
     private val completed = mutableListOf<SiwcMessage>()
     private var turn: Job? = null
     private val disk = SiwcWorkStore(context, account.id)
@@ -153,7 +162,8 @@ class SiwcDirectChat private constructor(
         }
     }
     fun startProjectChat(id: String?) {
-        if (!canChangeProject() || (id != null && _projects.value.none { it.id == id })) return
+        if (closed || !_ready.value || _streaming.value || _historyBusy.value || _loading.value) return
+        if (id != null && (!_projectsAvailable.value || _projects.value.none { it.id == id })) return
         resetConversation(id)
     }
     fun promoteArtifact(artifactId: String) {
@@ -204,23 +214,39 @@ class SiwcDirectChat private constructor(
         private val accountsById = mutableMapOf<String, SiwcDirectChat>()
         @Synchronized fun get(context: Context, account: SiwcAccount): SiwcDirectChat =
             accountsById.getOrPut(account.id) { SiwcDirectChat(SiwcAccounts.get(context), account,
-                processScope, context.applicationContext).also { it.initialize() } }
+                CoroutineScope(SupervisorJob(processScope.coroutineContext[Job]) + Dispatchers.Main.immediate),
+                context.applicationContext).also { it.initialize() } }
+        suspend fun savedConversations(context: Context, accountId: String): List<Conversation> =
+            SiwcWorkStore(context, accountId).conversations().map { it.copy(sessionId = "", siwcAccountId = accountId) }
+
+        suspend fun savedMessages(context: Context, accountId: String, id: String): List<ChatMessage> =
+            SiwcWorkStore(context, accountId).load(id).withPreviewBytes()
+
         internal suspend fun stopAccount(id: String) = withContext(Dispatchers.Main.immediate) {
             val chat = synchronized(Companion) { accountsById[id] }
             chat?.let {
-                it.stop()
+                it.closed = true
+                it._ready.value = false
+                it._models.value = emptyList()
+                // Cancel and drain refresh, persistence and inference; turn finalizers finish their snapshot.
+                it.scope.coroutineContext[Job]?.cancelAndJoin()
+                it._ready.value = false
                 it._mcpSelected.value = emptySet()
                 it._webSearch.value = false
                 it._workTools.value = false
                 it._models.value = emptyList()
                 it.catalog = emptyList()
                 it.updateEfforts()
+                it.resetConversation(null)
+                synchronized(Companion) {
+                    if (accountsById[id] === it) accountsById.remove(id)
+                }
             }
         }
     }
 
     private fun initialize() {
-        if (_historyBusy.value || _ready.value) return
+        if (closed || _historyBusy.value || _ready.value) return
         _historyBusy.value = true
         scope.launch {
             try {
@@ -228,7 +254,10 @@ class SiwcDirectChat private constructor(
                 _projectsAvailable.value = true
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { _historyError.value = "project_restore_failed" }
-            try { disk.latest()?.let(::restore) }
+            try {
+                _conversations.value = savedConversations(context, account.id)
+                disk.latest()?.let(::restore)
+            }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { _historyError.value = "history_restore_failed" }
             finally { _historyBusy.value = false }
@@ -274,7 +303,7 @@ class SiwcDirectChat private constructor(
         }
     }
     fun openHistory(id: String) {
-        if (!_ready.value || _historyBusy.value || _streaming.value || _loading.value || id == conversation.id) return
+        if (!_ready.value || _historyBusy.value || _streaming.value || id == conversation.id) return
         _historyBusy.value = true
         scope.launch {
             try { restore(disk.load(id)); _historyError.value = null }
@@ -284,11 +313,12 @@ class SiwcDirectChat private constructor(
         }
     }
     fun deleteHistory(id: String) {
-        if (!_ready.value || _historyBusy.value || _streaming.value || _loading.value) return
+        if (!_ready.value || _historyBusy.value || _streaming.value) return
         _historyBusy.value = true
         scope.launch {
             try {
                 disk.delete(id)
+                _conversations.value = _conversations.value.filterNot { it.id == id }
                 _history.value = _history.value.filterNot { it.id == id }
                 if (id == conversation.id) resetConversation()
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -296,6 +326,30 @@ class SiwcDirectChat private constructor(
             finally { _historyBusy.value = false }
         }
     }
+    fun updateHistory(id: String, title: String? = null, archived: Boolean? = null) {
+        if (!_ready.value || _historyBusy.value || _streaming.value) return
+        _historyBusy.value = true
+        scope.launch {
+            try {
+                fun update(old: Conversation) = old.copy(title = title ?: old.title,
+                    archived = archived ?: old.archived, updatedAt = System.currentTimeMillis())
+                if (id == conversation.id) {
+                    val previous = conversation
+                    conversation = update(previous)
+                    try { checkpoint() } catch (failure: Exception) { conversation = previous; throw failure }
+                } else {
+                    val snapshot = disk.load(id)
+                    val updated = update(snapshot.conversation).copy(sessionId = "", siwcAccountId = account.id)
+                    disk.save(snapshot.copy(conversation = updated))
+                    _conversations.value = (_conversations.value.filterNot { it.id == id } + updated)
+                        .sortedByDescending { it.updatedAt }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { _historyError.value = "history_save_failed" }
+            finally { _historyBusy.value = false }
+        }
+    }
+
     fun selectBudget(value: SiwcWorkBudget) { if (!_streaming.value) _budget.value = value }
     fun setWebSearch(enabled: Boolean) {
         if (_streaming.value) return
@@ -317,13 +371,15 @@ class SiwcDirectChat private constructor(
         try {
             disk.save(SiwcWorkSnapshot(conversation, store.messages.value, completed.toList(), _runState.value,
                 _modelId.value, _effort.value, _budget.value, _notice.value, _plan.value, _artifacts.value, _projectId.value))
+            _conversations.value = (listOf(conversation) + _conversations.value.filterNot { it.id == conversation.id })
+                .sortedByDescending { it.updatedAt }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { throw SiwcException("history_save_failed") }
     }
 
 
     fun refreshModels() {
-        if (!_ready.value || _loading.value || _streaming.value || _historyBusy.value) return
+        if (closed || !_ready.value || _loading.value || _streaming.value || _historyBusy.value) return
         _loading.value = true
         _error.value = null
         scope.launch {
@@ -331,7 +387,10 @@ class SiwcDirectChat private constructor(
                 val state = accounts.state()
                 if (state.accounts.none { it.id == account.id && it.connected && it.planUsage })
                     throw SiwcException("plan_usage_not_enabled")
-                catalog = accounts.models(account.id)
+                val loadedCatalog = accounts.models(account.id)
+                ensureActive()
+                if (closed) return@launch
+                catalog = loadedCatalog
                 val list = catalog.map {
                     AiModel(id = it.slug, displayName = it.displayName, family = ModelFamily.OTHER,
                         supportsThinking = it.reasoningEfforts.isNotEmpty(), key = it.slug,
@@ -385,11 +444,12 @@ class SiwcDirectChat private constructor(
     fun attachmentError(code: String) { _error.value = code }
 
     fun newConversation() {
-        if (!_ready.value || _streaming.value || _historyBusy.value || _loading.value) return
-        resetConversation()
+        if (!_ready.value || _streaming.value || _historyBusy.value) return
+        val project = _projectId.value?.takeIf { id -> _projectsAvailable.value && _projects.value.any { it.id == id } }
+        resetConversation(project)
     }
     private fun resetConversation(project: String? = _projectId.value) {
-        conversation = Conversation(agent = AgentKind.CODEX)
+        conversation = Conversation(agent = AgentKind.CODEX, sessionId = "", siwcAccountId = account.id)
         _projectId.value = project
         _conversationId.value = conversation.id
         _runState.value = AgentRunSnapshot.IDLE
@@ -400,19 +460,27 @@ class SiwcDirectChat private constructor(
         _workInstructions.value = ""
         completed.clear()
         _mcpSelected.value = emptySet()
+        _mcpOptions.value = emptyList()
         store.attachments.value = emptyList()
         store.messages.value = emptyList()
         _error.value = null
         _notice.value = null
     }
 
-    fun send(content: String): Boolean {
+    fun send(content: String, suppliedAttachments: List<ChatAttachment>? = null): Boolean {
         val text = content.trim()
         val model = _modelId.value
-        val pending = store.attachments.value
-        if (!_ready.value || _historyBusy.value || (text.isBlank() && pending.isEmpty()) || _streaming.value || _loading.value ||
+        val pending = suppliedAttachments ?: store.attachments.value
+        if (closed || !_ready.value || _historyBusy.value || (text.isBlank() && pending.isEmpty()) || _streaming.value || _loading.value ||
             _models.value.none { it.id == model }) return false
         val selected = catalog.firstOrNull { it.slug == model } ?: return false
+        if (pending.size > SiwcInputLimits.MAX_ATTACHMENTS_PER_TURN ||
+            completed.sumOf { item -> item.attachments.sumOf { it.size } } +
+            pending.sumOf { it.size } > SiwcInputLimits.MAX_HISTORY_ATTACHMENT_BYTES ||
+            pending.any { it.base64 == null || it.size !in 1L..SiwcInputLimits.MAX_ATTACHMENT_BYTES.toLong() }) {
+            _error.value = "unsupported_attachment"; return false
+        }
+        conversation = conversation.copy(modelId = model)
         val userInput = SiwcMessage("user", text, pending)
         val input = (completed.toList() + userInput).toMutableList()
         val selectedMcp = _mcpSelected.value
@@ -575,7 +643,7 @@ class SiwcDirectChat private constructor(
             } catch (failure: SiwcException) {
                 _error.value = failure.code
                 _notice.value = Notice.INCOMPLETE
-                if (failure.code in setOf("signed_out", "reauthorization_required", "plan_usage_not_enabled")) {
+                if (failure.code in setOf("signed_out", "sign_out_in_progress", "reauthorization_required", "plan_usage_not_enabled")) {
                     _models.value = emptyList()
                     _modelId.value = ""
                     catalog = emptyList()

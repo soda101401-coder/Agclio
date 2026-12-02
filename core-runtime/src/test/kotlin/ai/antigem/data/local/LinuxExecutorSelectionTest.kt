@@ -105,6 +105,19 @@ class LinuxExecutorSelectionTest {
         } catch (_: IllegalArgumentException) { }
     }
 
+    @Test fun sharedComponentPreflightMatchesExecutorMapping() {
+        val node = LinuxExecutorRequirements(sharedTools = setOf(SharedTool.NODE))
+        val python = LinuxExecutorRequirements(sharedTools = setOf(SharedTool.PYTHON))
+        val sdk = LinuxExecutorRequirements(sharedSdk = true)
+        assertNull(SharedTools.componentMappingFailure(RuntimeLibc.GLIBC, LinuxExecPolicy.KERNEL_EXEC, node))
+        assertNull(SharedTools.componentMappingFailure(RuntimeLibc.GLIBC, LinuxExecPolicy.DEFAULT, python))
+        assertNotNull(SharedTools.componentMappingFailure(RuntimeLibc.GLIBC, LinuxExecPolicy.KERNEL_EXEC, python))
+        assertNotNull(SharedTools.componentMappingFailure(RuntimeLibc.MUSL, LinuxExecPolicy.DEFAULT, node))
+        assertNotNull(SharedTools.componentMappingFailure(RuntimeLibc.GLIBC, LinuxExecPolicy.KERNEL_EXEC, sdk))
+        assertNull(SharedTools.componentMappingFailure(RuntimeLibc.GLIBC, LinuxExecPolicy.DEFAULT, sdk))
+        assertNull(SharedTools.componentMappingFailure(RuntimeLibc.MUSL, LinuxExecPolicy.KERNEL_EXEC, LinuxExecutorRequirements()))
+    }
+
     @Test fun fileStampChangesWhenArtifactReplaced() {
         val file = temp.newFile("loader")
         file.writeText("first")

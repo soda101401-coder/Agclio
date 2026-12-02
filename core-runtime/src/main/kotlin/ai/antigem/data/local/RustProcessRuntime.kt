@@ -47,11 +47,14 @@ internal object RustProcessRuntime {
         redirectErrorStream: Boolean,
         ownedTree: Boolean,
         recordId: String? = null,
-        terminalSize: Pair<Int, Int>? = null
+        terminalSize: Pair<Int, Int>? = null,
+        environmentLock: File? = null,
+        beforeLaunch: (() -> Unit)? = null
     ): RuntimeStdioProcess {
+        require(beforeLaunch == null || (ownedTree && recordId != null))
+        require(environmentLock == null || (ownedTree && recordId != null))
         require(argv.isNotEmpty() && File(argv.first()).isAbsolute) { "An absolute host executable is required" }
-        require(workingDir.isAbsolute && workingDir.isDirectory) { "Missing host working directory" }
-        require(File(argv.first()).canExecute()) { "Host executable is unavailable" }
+        require(workingDir.isAbsolute) { "Absolute host working directory required" }
         val request = JSONObject()
             .put("argv", JSONArray(argv))
             .put("env", JSONObject(environment))
@@ -66,13 +69,15 @@ internal object RustProcessRuntime {
         require(request.size <= MAX_REQUEST_BYTES) { "Rust runtime launch request is too large" }
 
         val record = recordId?.let {
-            if (terminalSize == null) RustTerminalRuntime.createStdioRecord(context, it)
-            else RustTerminalRuntime.createPtyRecord(context, it)
+            if (terminalSize == null) RustTerminalRuntime.createStdioRecord(context, it, environmentLock)
+            else RustTerminalRuntime.createPtyRecord(context, it, environmentLock)
         }
         val process = startSupervisor(context, workingDir, redirectErrorStream, record,
             if (terminalSize == null) "stdio-v1" else "pty-v1")
-        val handle = RustStdioProcess(process)
+        val handle = RustStdioProcess(process, recordId)
         try {
+            // Admission happens after the supervisor handshake, before any CLI can launch.
+            beforeLaunch?.invoke()
             // The launch frame is consumed once; subsequent traffic follows the selected transport.
             DataOutputStream(process.outputStream).apply {
                 writeInt(request.size)
@@ -81,7 +86,39 @@ internal object RustProcessRuntime {
             }
             return handle
         } catch (failure: Exception) {
+            // Close the frame pipe first: an incomplete launch cannot create
+            // a child. Wait for the actual supervisor before releasing any ticket.
+            runCatching { process.outputStream.close() }
             handle.terminateTree()
+            runCatching { process.waitFor(4, TimeUnit.SECONDS) }
+            throw failure
+        }
+    }
+
+    /** Termux launchers share the same durable ownership regardless of whether
+     * the caller is a normal stdio client or a native service handoff. */
+    fun startTermuxOwned(
+        context: Context, argv: List<String>, workingDir: File,
+        environment: Map<String, String>, redirectErrorStream: Boolean,
+        recordId: String, beforeLaunch: (() -> Unit)? = null
+    ): RuntimeStdioProcess {
+        val lease = LinuxEnvironmentLease.useTermux(context)
+        try {
+            val execution = start(context, argv, workingDir, environment, redirectErrorStream,
+                ownedTree = true, recordId = recordId, environmentLock = lease.supervisorUseLock(),
+                beforeLaunch = {
+                    lease.arm("stdio", recordId, "termux")
+                    beforeLaunch?.invoke()
+                })
+            Thread({
+                try {
+                    val code = execution.process.waitFor()
+                    lease.complete(LinuxEnvironmentLease.confirmed(context, recordId, code, true))
+                } catch (_: Exception) { lease.close() }
+            }, "termux-stdio-lease").apply { isDaemon = true; start() }
+            return execution
+        } catch (failure: Exception) {
+            lease.finishFromRecord(context, recordId, true)
             throw failure
         }
     }
@@ -95,7 +132,7 @@ internal object RustProcessRuntime {
             listOfNotNull(record?.absolutePath))
             .directory(workingDir)
             .redirectErrorStream(mergeStreams)
-        if (mode == "pty-v1") builder.redirectError(ProcessBuilder.Redirect.DISCARD)
+        if (mode == "pty-v1") builder.redirectError(File("/dev/null"))
         builder.environment().clear()
         val process = builder.start()
         try {
@@ -120,7 +157,7 @@ internal object RustProcessRuntime {
     }
 }
 
-private class RustStdioProcess(override val process: Process) : RuntimeStdioProcess {
+private class RustStdioProcess(override val process: Process, override val persistedId: String?) : RuntimeStdioProcess {
     private val terminated = AtomicBoolean()
 
     override fun terminateTree() {

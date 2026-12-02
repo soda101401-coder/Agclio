@@ -124,6 +124,8 @@
 
 缓动由 AppMotion.Easings 提供：Standard（0.2,0,0,1）、EmphasizedDecelerate（0.05,0.7,0.1,1）、EmphasizedAccelerate（0.3,0,0.8,0.15）。弹簧由 Springs.snappy、gentle、pressFeedback 提供；手势进度、物理回弹和连续循环按各自契约，不能套用固定时间替代跟手行为。循环加载的目标周期由[反馈与执行规范](#反馈加载折叠与-agent-执行-v1)定义，现有代码偏差见第 5 节。
 
+循环节奏继续按用途保留，统一由 AppMotion.Durations 提供：刷新图标 800ms/圈，状态圆点 850ms/单程（完整呼吸 1700ms），版本标记 1600ms/圈，输入框流光 3200ms/圈、呼吸 2200ms/单程，运行胶囊弧线旋转 1000ms、呼吸 1600ms、完成变形 640ms（520−110+230ms）。状态圆点及刷新图标分别使用 AppMotion.statusPulseAlpha / refreshRotation，减少动效时静态显示。滚动边缘回弹复用 Springs.overscrollReturn，保留原物理参数。自定义预测返回取消使用 FAST（160ms），系统原生手势与 Navigation 3 的收尾仍由宿主管理。M07 原生与 Compose 窗口同步使用 Standard 淡入及退出曲线、EmphasizedDecelerate 进入缩放曲线。
+
 ### 2. 基础交互动效（14 类）
 
 以下列出当前公共实现的参数和引用入口；尚需校准的动效不视为已通过真机确认。选中反馈包含颜色、勾选和出现/消失。
@@ -136,8 +138,8 @@
 | M04 | 胶囊内容切换 | capsuleContent；淡入 FAST、0.96 起始缩放、snappy、淡出 MICRO |
 | M05 | 锚点菜单 | DsAnchoredPopup / popoverEnter、popoverExit；以真实锚点为中心从 0.82 缩放，淡入 FAST、淡出 MICRO；阴影与位移同步 |
 | M06 | 紧凑浮层 | DsFloatingPopover 等现有公共宿主 / popoverReveal；8dp 位移，入 FAST、出 MICRO |
-| M07 | 模态确认与内容弹窗 | DsConfirmDialog / DsContentDialog；目标轻微缩放及淡入淡出，modalEnter/Exit 为公共候选；实际原生 Dialog 窗口生命周期保留 |
-| M08 | 顶部通知 | DsToastNotice / notificationEnter；从上方进入（高度 1/4），位移 NORMAL、淡入 FAST；退出生命周期待验证 |
+| M07 | 模态确认与内容弹窗 | DsConfirmDialog / DsContentDialog；目标轻微缩放及淡入淡出，modalEnter/Exit 定义公共参数；原生窗口由 DsModalDialog、DsConfirmDialog 与 DsContentDialog 复用对应 M07 窗口资源，保留原生 Dialog 生命周期 |
+| M08 | 顶部通知 | DsToastNotice / notificationEnter、notificationExit；从上方进入（高度 1/4），位移 NORMAL、淡入 FAST；向上退出同等位移并淡出 FAST（160ms） |
 | M09 | 页面切换 | pageSwitch；淡入 FAST、0.985 起始缩放 NORMAL、淡出 MICRO |
 | M10 | 页面推进与翻页 | horizontalPush；方向随前进/后退，入 NORMAL、出 FAST，配合透明度 |
 | M11 | 预测返回 | AppPageNavDisplay / predictivePop；系统手势驱动前景 1→0.92 并淡出，取消可逆 |
@@ -145,7 +147,7 @@
 | M13 | 侧栏及浮层遮罩 | sidePanelScrimEnter/Exit；与所属侧栏进入退出同步，宿主保留至退出完成 |
 | M14 | 多选操作栏 | DsSelectionToolbar / selectionBarEnter/Exit；半高度位移，入 NORMAL、出 FAST，配合透明度 |
 
-浮层锚点、布局、材质、遮罩、关闭规则及 Tooltip 见[操作浮层](#操作浮层与底部操作面板)；表单、确认和按钮见[基础控件](#基础控件-v1设计定稿)。Tooltip 复用 M05/M06 的公共能力，当前公共契约待补齐，不另定义动画家族。
+浮层锚点、布局、材质、遮罩、关闭规则及 Tooltip 见[操作浮层](#操作浮层与底部操作面板)；表单、确认和按钮见[基础控件](#基础控件-v1设计定稿)。Tooltip 复用 M05 锚点缩放与透明度动效，公共实现及业务引用待补齐，不另定义动画家族。
 
 ### 3. 公共组件动效（6 类）
 
@@ -162,7 +164,7 @@
 
 | 编号 | 用途 | 归属与行为 |
 | --- | --- | --- |
-| S01 | Agent 回复星形动画 | 聊天执行卡；保留确认的专用渲染 |
+| S01 | Agent 思考与执行星芒 | `AgentWorkingGlyph`；A 型纤细四角星，16dp、1750ms 连续旋转与尖角伸缩 |
 | S02 | Agent 运行胶囊 | TurnStatusPill / AgentRunSnapshot；呼吸弧线、完成勾选变形，由真实阶段驱动 |
 | S03 | 输入框流光 | 聊天输入组件；保留主题与现有执行状态契约 |
 | S04 | 滚动边缘回弹 | BouncyOverscroll；由真实滚动和物理参数驱动 |
@@ -185,8 +187,19 @@
 | M17 圆形加载 | 1750ms、四种尺寸、普通加载延迟 150ms | 公共实现已调整为 1750ms、默认 20dp 与 150ms 延迟；既有自定义尺寸、不可见生命周期和实机待核验 |
 | M18 横向未知进度 | 约 1750ms 往复式 | DsIndeterminateTrack 已实现 1750ms 往返圆端条，减少动效静态；待构建与实机核验 |
 | M19 确定圆环 | 统一公共绘制 | DsProgressRing 已提供公共绘制，聊天额度圆环已引用；其余调用与实机待核验 |
-| M20 骨架屏 | 1400ms | SKELETON_CYCLE 为 1100ms |
+| M20 骨架屏 | 1400ms | SKELETON_CYCLE 已为 1400ms；实机核验待完成 |
 | M07/M08/M11/M13 | 完整退出、预测返回与遮罩生命周期 | 原生窗口、通知退出、主工作区及相关浮层需继续实机核验 |
+
+#### 浮层补充动效（已确认）
+
+| 场景 | 定稿规格 |
+| --- | --- |
+| 顶部通知退出（A） | 逆向收回顶部，位移为卡片高度的 1/4，同时淡出，FAST（160ms）；保留原有进入及通知队列 |
+| Tooltip（B） | 复用 M05，以靠近触发对象的锚点为缩放中心，0.82→1 并淡入，退出逆向缩回并淡出 |
+| 小型浮窗预测返回（A） | 系统手势进度驱动向实际触发锚点缩回，缩放 1→0.82、透明度 1→0；取消恢复原态，确认后仅关闭浮层，不重播退出动画 |
+| 全屏图片预览预测返回（B） | 图片从当前显示区域随手势连续缩放、位移至真实来源缩略图，背景与工具栏同步淡出；取消恢复原始查看状态。无可见来源缩略图时使用已有 M11；普通全屏阅读和视频不改变现有交互契约 |
+
+以上为设计定稿。顶部通知的公共退出已接入；Tooltip、小型浮窗系统手势和图片归位需要接入实际宿主及来源坐标，未完成编译和真机验证。会话历史、独立设置子窗口等沿用已有 M11。
 
 ### 6. 验收
 
@@ -213,7 +226,7 @@
 
 ### 页面级预测返回
 
-`core-navigation` 的 `AppPageNavDisplay` 使用 Navigation 3 的 `predictivePopTransitionSpec`，由系统手势驱动上一级页面预览、确认和取消。`AppMotion.Transitions.predictivePop` 定义前景页面由 100% 缩小至 92% 并淡出，上一级页面在下方显现。设置分区首先接入，标题与正文同层过渡，继续沿用原有 `SettingsSection.parent` 返回语义；减少动态效果时禁用缩放及淡出。主工作区、设置根页退出和浮层的返回策略仍须单独验证与迁移，不改变其现有关闭行为。
+`core-navigation` 的 `AppPageNavDisplay` 使用 Navigation 3 的 `predictivePopTransitionSpec`，由系统手势驱动上一级页面预览、确认和取消。`AppMotion.Transitions.predictivePop` 定义前景页面由 100% 缩小至 92% 并淡出，上一级页面在下方显现。设置分区首先接入，标题与正文同层过渡，继续沿用原有 `SettingsSection.parent` 返回语义；减少动态效果时禁用缩放及淡出。主工作区和设置根页使用 core-navigation 的 `rememberAppPredictiveBackProgress` 与同一 M11 缩放令牌；主工作区仅预览上一常驻页面，确认后才提交返回，设置根页确认后不重复播放覆盖层退出动画。聊天与 IDE 的 Material 3 侧栏使用同一个 `drawerState` 接入原生预测返回。Manifest 显式启用系统预测返回，不改变 targetSdk。会话历史、独立全屏窗口及其他浮层的手势优先级与预览仍需逐项验证。
 
 真机检查：左右边缘拖动、停留与反向撤销、快速确认、连续返回、页面标题同步、父级滚动状态、系统返回键、减少动效、弹窗优先级。
 
@@ -231,13 +244,13 @@
 
 全屏右侧覆盖层与产物侧栏使用 AppMotion 的 sidePanelEnter/Exit；覆盖层淡入与淡出分别与侧栏进入和退出等时，避免外层先卸载造成动画截断。其他场景按全局动效索引引用公共组件。
 
-SettingsSubPage 仍是独立全屏 Dialog，沿用平台窗口与返回生命周期；其与 AppPageNavDisplay 的预测返回整合需要单独验证导航栈、保存、取消、IME 和长任务，不能仅替换动画曲线视作完成。SnackbarHost 的原生退出生命周期继续保留。专用媒体手势、文件刷新跟手进度、终端和 Agent 执行动画仍属各自渲染契约。
+SettingsSubPage 仍是独立全屏 Dialog，沿用平台窗口与返回生命周期；其与 AppPageNavDisplay 的预测返回整合需要单独验证导航栈、保存、取消、IME 和长任务，不能仅替换动画曲线视作完成。SnackbarHost 保留通知队列、超时及无障碍时长；视觉进出由 M08 公共宿主负责。专用媒体手势、文件刷新跟手进度、终端和 Agent 执行动画仍属各自渲染契约。
 
 静态审查脚本同时报告动效候选位置与共享/减少动效引用；命中不等于违规，需结合调用语义核查。
 
 ### Tooltip 与统一交互反馈（已确认）
 
-无文字图标的简短操作说明采用公共 Tooltip：紧凑圆角实体浮层、主题可读前景、轻微阴影、不带尖角，靠近触发对象并按可用空间调整位置。长按、鼠标悬停及键盘焦点按平台能力触发；离开、取消或执行操作后关闭。存在长按菜单、文本选择或拖拽时优先保留原有业务手势，Tooltip 不抢占其所有权。复用现有浮层与 AppMotion 能力，在公共层统一补齐 Tooltip 契约；说明较复杂时使用既有详情或指南入口。
+无文字图标的简短操作说明采用公共 Tooltip：紧凑圆角实体浮层、主题可读前景、轻微阴影、不带尖角，靠近触发对象并按可用空间调整位置。长按、鼠标悬停及键盘焦点按平台能力触发；离开、取消或执行操作后关闭。存在长按菜单、文本选择或拖拽时优先保留原有业务手势，Tooltip 不抢占其所有权。复用 M05 的锚点缩放和淡入淡出，在公共层统一补齐 Tooltip 契约；说明较复杂时使用既有详情或指南入口。
 
 普通点击使用轻微背景变化，胶囊按钮复用公共按压缩放。长按、拖拽拾取与跨越有效位置、滑动选择器实际切换选项时使用系统轻触觉反馈，同一次状态变化不重复振动；任务完成仅在重要任务及用户已启用的反馈设置下触发。危险操作不额外以振动代替明确确认。禁用状态无按压动效及触觉反馈。统一遵循系统触觉设置、减少动效及既有通知反馈开关，复用公共交互能力，不在业务页面定义独立振动参数。
 
@@ -333,7 +346,7 @@ IDE、终端及其他可关闭的对象标签采用圆角矩形选中块：中�
 
 ### Agclio Icon System V2
 
-Agent、模型及 Provider 的品牌标识默认使用已有品牌彩色 SVG，包括聊天顶部当前 Agent、切换列表及滑块、历史对话筛选及条目、模型选择和提供商页面。选中状态仅改变背景与普通文字/功能图标，品牌彩色图稿不受 tint 覆盖；仅有单色资源的品牌按当前背景采用可读前景色。普通功能图标与「全部」筛选仍遵循黑白语义，不为单色品牌自行添加强调色。
+Agent、模型、Provider 及 Linux 发行版的品牌标识统一使用 `BrandMarks` 和 `BrandLogo`，默认使用已有品牌彩色 SVG，包括聊天顶部当前 Agent、切换列表及滑块、历史对话筛选及条目、模型选择和提供商页面。选中状态仅改变背景与普通文字/功能图标，品牌彩色图稿不受 tint 覆盖；仅有单色资源的品牌按当前背景采用可读前景色。普通功能图标与「全部」筛选仍遵循黑白语义，不为单色品牌自行添加强调色。`BrandLogoSizes` 统一场景规格：紧凑胶囊 16dp、标题 18dp、弹出菜单 20dp、设置列表 23dp、详情标识 32dp；Linux 发行版使用现有 Simple Icons 单色资源及 `LinuxDistroBrandLogo`，独立 Linux 与 Ubuntu chroot 共用映射和渲染，不增加独立底板。
 
 所有应用自有功能图标统一通过 `DsIconKind` / `DsRoundedIcons` 引用公共原生矢量。设置 B 使用严格八齿旋转对称轮廓及同心圆；MCP 使用已确认的插接结构；账号、模型、Skills、记忆、上下文及通用操作沿用已确认 V2 预览。设置首页保留既有设计语言，扩展图标采用确认后的均匀模块间距。标准画布 24×24、线宽 1.9、圆端圆角、空心结构；更多菜单使用三个半径 1.65 的实心圆点，区分横向和纵向。文件夹保留已确认的 30×28、2.0 线宽原矢量。设置行 23dp，工具栏 22–24dp，浮层 20dp，消息操作 18–20dp，文件树 18–20dp，文件列表 28–29dp；沿用现有触控尺寸和布局。浅色 #111111、深色 #F7F7F7；实心按钮内部随前景色，状态、危险、禁用、选择、品牌标识和文件类型识别色保留其语义。
 
@@ -427,7 +440,7 @@ Agent、模型及 Provider 的品牌标识默认使用已有品牌彩色 SVG，�
 | 下拉刷新 | DsPullToRefresh（原生 Material3） |
 | 折叠区域 | DsDisclosureHeader + DsExpandableContent |
 | Agent 思考摘要 | AgentThinkingDisclosure |
-| 连续工具记录 | AgentExecutionGroup + AgentExecutionStepRow / 原有详细工具卡 |
+| 连续工具记录 | AgentExecutionGroup + AgentToolCallCard |
 | Agent 当前状态与耗时 | 保留 TurnStatusPill(AgentRunSnapshot)，原有呼吸弧线及完成勾选变形 |
 
 ### 交互与动效
@@ -477,7 +490,7 @@ Agent、模型及 Provider 的品牌标识默认使用已有品牌彩色 SVG，�
 
 ### Agent 执行展示（已确认）
 
-聊天正文承载实际输出；思考、工具调用、子 Agent 是按原事件顺序排列的可折叠执行记录；输入框上方的紧凑状态胶囊展示当前阶段、真实耗时及已有统计，点击沿用现有详情入口。连续工具调用可聚合为一个卡片，展开后显示操作名称、状态和结果摘要，点击进入现有详细工具记录。审批、提问、错误、正文与工具输出的时间顺序不能因聚合而改变；权限操作仍显式可达。思考折叠与聊天正文末尾的运行状态统一使用公共 `DsGroupedCard` 容器，与连续工具记录对齐；折叠头复用 `AgentExecutionGroup`，默认收起，展开内容留在同一卡片内。思考折叠头的图标、标题、展开箭头及运行卡的星形图标与状态文字共用中性灰前景（浅色 #696969，深色 #A6A6A6），卡片沿用公共材质，展开正文和工具状态保持原有语义色。运行卡保留既有文字及星形动效，输入框上方的实时统计胶囊仍作为独立快捷入口。保留用户手动展开覆盖自动展开的行为；思考正文复用内联 Markdown 格式，应用生成的思考、耗时、工具及设置标签使用普通文本或公共矢量图标，不内嵌 Emoji；模型正文、工具原始输入输出及用户内容保持原样。会话链接使用纯文字链接，应用不得自行添加 Emoji；旧错误消息的 Emoji 解析仅为历史兼容，新错误使用结构化错误块。单个工具记录的标题、预览与展开详情共用 `DsGroupedCard`，详情由 `DsExpandableContent` 控制，保留停止、复制、引用及真实输出。连接恢复统一复用 `DsConnectionNotice`：A 型圆润断链矢量 `DsRoundedIcons.Disconnected`，无具体原因显示胶囊，有原因或安装辅助操作时自动扩展为圆角卡片；图标、状态文字、主操作始终横向居中对齐，普通断开使用中性色。重连沿用实际回调，缺少服务时保留安装方式，连接中使用公共加载行。
+聊天正文承载实际输出；思考、工具调用、子 Agent 是按原事件顺序排列的可折叠执行记录；输入框上方的紧凑状态胶囊展示当前阶段、真实耗时及已有统计，点击沿用现有详情入口。连续工具调用可聚合为一个卡片，展开后显示操作名称、状态和结果摘要，点击进入现有详细工具记录。审批、提问、错误、正文与工具输出的时间顺序不能因聚合而改变；权限操作仍显式可达。思考折叠、连续执行记录与正文末尾备用运行提示共用 `AgentExecutionSurface`，基于公共 `DsCard` 材质、细边框与圆角；运行中使用更明显的中性表面及正文前景，历史记录保持中性灰前景（浅色 #696969，深色 #A6A6A6）。折叠头复用 `AgentExecutionGroup`，默认收起。当前执行组及备用提示与底部运行胶囊共享同一个会话的展示快照，当前动作使用简短阶段标签，不复制工具目标或详细输出。展开记录保持原事件顺序和工具语义色。思考折叠头、运行中的执行记录头及备用运行提示复用 A 型纤细四角星 `AgentWorkingGlyph`：16dp、中性灰、1750ms 循环旋转 180°，尖角连续伸缩、中心保持纤细（保留原 A 型几何：横轴固定，纵轴连续伸缩），无粒子、光晕或背景。已结束的思考与减少动效模式显示静态星标；运行胶囊保留独立的弧线与真实状态入口。保留用户手动展开覆盖自动展开的行为；思考正文复用内联 Markdown 格式，应用生成的思考、耗时、工具及设置标签使用普通文本或公共矢量图标，不内嵌 Emoji；模型正文、工具原始输入输出及用户内容保持原样。会话链接使用纯文字链接，应用不得自行添加 Emoji；旧错误消息的 Emoji 解析仅为历史兼容，新错误使用结构化错误块。单个工具记录的标题、预览与展开详情共用 `DsGroupedCard`，详情由 `DsExpandableContent` 控制，保留停止、复制、引用及真实输出。连接恢复统一复用 `DsConnectionNotice`：A 型圆润断链矢量 `DsRoundedIcons.Disconnected`，无具体原因显示胶囊，有原因或安装辅助操作时自动扩展为圆角卡片；图标、状态文字、主操作始终横向居中对齐，普通断开使用中性色。重连沿用实际回调，缺少服务时保留安装方式，连接中使用公共加载行。
 
 执行状态使用现有 AgentRunSnapshot/AgentRunPhase：等待、思考、工具、生成、后台、审批/提问、完成、失败、中断。运行胶囊保留现有呼吸弧线、完成勾选变形和状态色，不替换为通用 spinner，不伪造阶段或进度。保留输入框流光主题及已有原生 CLI 展示；后台不可见的动画应停止绘制。普通成功反馈、执行失败以及需用户操作的状态有明确区分。
 
@@ -485,7 +498,7 @@ FeedbackControlsPreview 与 AgentExecutionPreview 提供浅色、深色和交互
 
 ### 正式聊天接入与可选编辑器
 
-结构化事件及历史 Markdown 思考统一进入 ThinkingAccordion → AgentThinkingDisclosure，默认折叠，用户可展开并选择文本。已完成工具组保持原 LazyColumn 顺序及展开后的普通工具卡，组头复用 AgentExecutionGroup；不在预览层虚构执行进度。工具卡默认保留，按需展开显示协议实际报告的输入、输出及明确文件路径；缺失参数不从命令摘要或输出推测。Codex、Claude、OpenCode 转录补充原生参数/路径（其余 Provider 尚需核验）。Codex 已报告的 FileDiff 可从原卡片打开 IDE 的事件快照 Diff 标签，区别于 Git 工作树/提交 Diff；不提供虚假的 HEAD 历史版本，不自动修改文件。点击打开文件复用已有文件处理及编辑链路。跨环境文件访问仍受既有桥接与权限约束，构建及真机待验证。
+最终回复视觉样式（极简、阅读、工程）只改变回复正文：极简紧凑排版、无引用底色、轻量横向表格；阅读增大标题与段落留白、柔和引用及表格底色；工程使用清晰表格网格、代码边框和独立行号（不进入复制内容）。灵动合并为阅读，既有 STANDARD 配置继续使用阅读，EXPRESSIVE 迁移至 STANDARD；思考、明确的中间叙述和工具执行使用统一公共视觉标准，圆角、材质、语义色及执行动效不受回复样式影响。回复复制与全文选择从结构化 Text 投影提取非中间叙述及明确最终回复，排除思考和工具等执行记录；旧消息移除已知执行标记并保留无法判定用途的正文。原始转录不修改。消息显示策略独立且跨 Agent：简洁隐藏已明确标记的中间叙述，标准保留叙述，两者聚合常规执行记录；详细不聚合且默认展开实际执行详情，手动展开仍可覆盖。思考、工具结果和中间叙述开关统一作用于实时及历史，活跃工具、交付物、失败、审批和提问保留可达。旧记录中无法确定用途的正文保留。Paseo 不再使用会话局部模式覆盖全局设置。结构化执行卡默认单行折叠头（30dp 最低高度），标题、实际状态或计数、公共矢量图标与展开箭头；任务计划的进度和步骤、子 Agent 的原始任务与结果及查看子对话入口在展开内容内。后台任务使用单行公共执行表面，保留实际入口与触控尺寸；压缩与模型切换使用无分隔线的中性内联通知；失败、待审批和待回复保留语义色。工具运行图标复用原 A 型星标，不改变动画几何或周期。结构化事件及历史 Markdown 思考统一进入 ThinkingAccordion → AgentThinkingDisclosure，默认折叠，用户可展开并选择文本。已完成工具组保持原 LazyColumn 顺序及展开后的普通工具卡，组头复用 AgentExecutionGroup；不在预览层虚构执行进度。工具卡默认保留，按需展开显示协议实际报告的输入、输出及明确文件路径；缺失参数不从命令摘要或输出推测。Codex、Claude、OpenCode 转录补充原生参数/路径（其余 Provider 尚需核验）。Codex 已报告的 FileDiff 可从原卡片打开 IDE 的事件快照 Diff 标签，区别于 Git 工作树/提交 Diff；不提供虚假的 HEAD 历史版本，不自动修改文件。点击打开文件复用已有文件处理及编辑链路。跨环境文件访问仍受既有桥接与权限约束，构建及真机待验证。
 
 
 产物卡片打开实际 URI；Markdown 文件引用及工具文件路径统一交给当前会话的文件路由。文件类型识别决定预览、编辑、系统打开或分享。PDF 与单 APK 支持原生预览，安装需用户主动选择系统安装入口；远端文件使用新下载副本，避免同大小旧版本缓存。Office、音频及其他未内置渲染格式使用系统应用。普通卡片始终保留。
@@ -503,7 +516,7 @@ FeedbackControlsPreview 与 AgentExecutionPreview 提供浅色、深色和交互
 | 场景 | 实现归属与迁移入口 |
 | --- | --- |
 | 审批、提问 | AgentRequestFrame + DsActionPair / DsButton；接入 AgentApprovalPanel、AgentQuestionPanel、ChoiceQuestionnaireCard |
-| 任务计划、子 Agent、Diff、产物 | StructuredBlockViews 中现有 PlanProgressCard、SubagentActivityCard、FileDiffCard、ArtifactDeliveryCard；组合 DsGroupedCard、DsDisclosureHeader、DsExpandableContent、DsProgress、DsCompactRow |
+| 任务计划、子 Agent、Diff、产物 | StructuredBlockViews 中现有 PlanProgressCard、SubagentActivityCard、FileDiffCard、ArtifactDeliveryCard；共用 AgentExecutionSurface / AgentExecutionGroup、DsProgress、DsCompactRow |
 | 正文与回复操作 | 现有 MarkdownContent、CodeBlock、MessageBubble、AssistantMessageFooter、SelectTextSheet |
 | 数字与额度 | DsMetricTile、DsMetricBar、DsProgress；数据继续来自 TokenUsageDetailsSheet、ContextUsageStrip、QuotaGroupUi 及 Provider |
 

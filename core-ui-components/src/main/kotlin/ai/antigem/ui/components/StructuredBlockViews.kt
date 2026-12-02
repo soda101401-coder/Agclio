@@ -1,47 +1,26 @@
 package ai.antigem.ui.components
 
-import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Compress
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.PlaylistAddCheck
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,14 +28,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.FileDiffEntry
 import ai.antigem.domain.model.OperationSummaryCount
@@ -71,10 +49,7 @@ import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
-import ai.antigem.ui.designsystem.DsGroupedCard
-import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsProgress
-import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import java.util.Locale
 
@@ -104,124 +79,96 @@ private fun formatCategoryCounts(counts: List<OperationSummaryCount>): String = 
         "$prefix ${op.count}"
     }
 
-@Composable
-private fun ExecutionStateBadge(state: ExecutionState) {
-    val (label, tone) = when (state) {
-        ExecutionState.QUEUED -> "排队中" to DsStatusTone.NEUTRAL
-        ExecutionState.RUNNING -> "运行中" to DsStatusTone.NEUTRAL
-        ExecutionState.WAITING_APPROVAL -> "待审批" to DsStatusTone.WARNING
-        ExecutionState.WAITING_INPUT -> "待回复" to DsStatusTone.WARNING
-        ExecutionState.SUCCESS -> "已完成" to DsStatusTone.SUCCESS
-        ExecutionState.FAILED -> "失败" to DsStatusTone.DANGER
-        ExecutionState.REJECTED -> "已拒绝" to DsStatusTone.DANGER
-        ExecutionState.TERMINATED -> "已终止" to DsStatusTone.WARNING
-        ExecutionState.CANCELED -> "已取消" to DsStatusTone.NEUTRAL
-        ExecutionState.UNKNOWN -> "未知" to DsStatusTone.NEUTRAL
-    }
-    DsStatusPill(label = label, tone = tone)
+private fun executionStateLabel(state: ExecutionState): String = when (state) {
+    ExecutionState.QUEUED -> "排队中"
+    ExecutionState.RUNNING -> "运行中"
+    ExecutionState.WAITING_APPROVAL -> "待审批"
+    ExecutionState.WAITING_INPUT -> "待回复"
+    ExecutionState.SUCCESS -> "已完成"
+    ExecutionState.FAILED -> "失败"
+    ExecutionState.REJECTED -> "已拒绝"
+    ExecutionState.TERMINATED -> "已终止"
+    ExecutionState.CANCELED -> "已取消"
+    ExecutionState.UNKNOWN -> "未知"
 }
 
-/**
- * Displays a structured task plan with progress bar and checklist items (`☑` / `◐` / `☐`).
- */
+@Composable
+private fun executionStateColor(state: ExecutionState): Color = when (state) {
+    ExecutionState.SUCCESS -> AppColors.success
+    ExecutionState.FAILED, ExecutionState.REJECTED -> AppColors.danger
+    ExecutionState.WAITING_APPROVAL, ExecutionState.WAITING_INPUT, ExecutionState.TERMINATED -> AppColors.warning
+    else -> agentThinkingForeground(state == ExecutionState.RUNNING)
+}
+
+@Composable
+private fun ExecutionStateGlyph(state: ExecutionState) {
+    if (state == ExecutionState.RUNNING) {
+        AgentWorkingGlyph()
+    } else {
+        val icon = when (state) {
+            ExecutionState.SUCCESS -> DsRoundedIcons.Check
+            ExecutionState.FAILED -> DsRoundedIcons.Warning
+            ExecutionState.REJECTED, ExecutionState.CANCELED -> DsRoundedIcons.Close
+            ExecutionState.TERMINATED -> DsRoundedIcons.Stop
+            else -> DsRoundedIcons.Clock
+        }
+        Icon(icon, contentDescription = executionStateLabel(state),
+            tint = executionStateColor(state), modifier = Modifier.size(16.dp))
+    }
+}
+
+/** Task plan: a compact disclosure with real progress; full checklist only on expansion. */
 @Composable
 fun PlanProgressCard(
     block: StructuredBlock.PlanProgress,
     modifier: Modifier = Modifier
 ) {
+    val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    var expanded by remember(block.id, detailed) { mutableStateOf(detailed) }
     val total = block.steps.size
     val done = block.completedCount
-    val progress = if (total > 0) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
-
-    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = DsRoundedIcons.List,
-                    contentDescription = null,
-                    tint = DsRoundedIcons.foreground(),
-                    modifier = Modifier.size(DsRoundedIcons.messageSize)
-                )
-                Text(
-                    text = block.title.ifBlank { "任务计划" },
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (total > 0) {
-                    Text(
-                        text = "$done/$total",
-                        fontSize = 11.5.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (done == total) AppColors.success else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+    val active = block.steps.any { it.executionState == ExecutionState.RUNNING }
+    val attention = block.steps.firstOrNull {
+        it.executionState in setOf(ExecutionState.FAILED, ExecutionState.REJECTED,
+            ExecutionState.WAITING_APPROVAL, ExecutionState.WAITING_INPUT)
+    }?.executionState
+    val summary = listOfNotNull(
+        if (total > 0) "$done/$total" else null,
+        attention?.let(::executionStateLabel)
+    ).joinToString(" · ").ifBlank { null }
+    AgentExecutionGroup(
+        title = block.title.ifBlank { "任务计划" },
+        expanded = expanded, onToggle = { expanded = !expanded },
+        modifier = modifier, summary = summary, compact = true, active = active,
+        headerContentColor = attention?.let { executionStateColor(it) } ?: agentThinkingForeground(active),
+        leading = {
+            if (active) AgentWorkingGlyph()
+            else Icon(DsRoundedIcons.List, null, tint = agentThinkingForeground(), modifier = Modifier.size(16.dp))
+        }
+    ) {
+        if (total > 0) {
+            DsProgress(progress = (done.toFloat() / total).coerceIn(0f, 1f),
+                tone = if (done == total) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL)
+            block.steps.forEach { step ->
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                    ExecutionStateGlyph(step.executionState)
+                    Text(step.text, modifier = Modifier.weight(1f),
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = if (step.executionState == ExecutionState.SUCCESS)
+                            MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                 }
             }
-
-            if (total > 0) {
-                Spacer(modifier = Modifier.height(8.dp))
-                DsProgress(
-                    progress = progress,
-                    tone = if (done == total) DsStatusTone.SUCCESS else DsStatusTone.NEUTRAL
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    block.steps.forEach { step ->
-                        val normalized = step.status.lowercase(Locale.US)
-                        val (glyph, glyphColor, isCompleted) = when (normalized) {
-                            "completed", "done", "success" -> Triple("☑", AppColors.success, true)
-                            "in_progress", "running" -> Triple("◐", MaterialTheme.colorScheme.onSurfaceVariant, false)
-                            "failed", "error" -> Triple("✕", AppColors.danger, false)
-                            else -> Triple("☐", MaterialTheme.colorScheme.onSurfaceVariant, false)
-                        }
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            Text(
-                                text = glyph,
-                                fontSize = 13.sp,
-                                color = glyphColor,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = step.text,
-                                fontSize = 12.5.sp,
-                                color = if (isCompleted) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                textDecoration = if (isCompleted) TextDecoration.LineThrough else TextDecoration.None
-                            )
-                        }
-                    }
-                }
-            } else if (block.markdownSummary.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = block.markdownSummary,
-                    fontSize = 12.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        }
+        if (block.markdownSummary.isNotBlank()) {
+            SelectionContainer {
+                Text(block.markdownSummary, style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
 
-/**
- * Displays delegated subagent execution activity with role/type, status badge, prompt, summary, duration,
- * and optional jump-to-child action.
- */
+/** Delegated activity: one header, with original prompt, result and child action in its disclosure. */
 @Composable
 fun SubagentActivityCard(
     block: StructuredBlock.SubagentActivity,
@@ -229,100 +176,35 @@ fun SubagentActivityCard(
     modifier: Modifier = Modifier
 ) {
     val title = block.role.ifBlank { block.agentType.ifBlank { "子智能体任务" } }
-    val subtitleType = block.agentType.takeIf { it.isNotBlank() && it != title }
-
-    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Hub,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (subtitleType != null || block.durationMs != null) {
-                        val meta = buildList {
-                            subtitleType?.let { add(it) }
-                            block.durationMs?.takeIf { it > 0L }?.let { add(formatBlockDuration(it)) }
-                        }.joinToString(" · ")
-                        Text(
-                            text = meta,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                ExecutionStateBadge(state = block.status)
-            }
-
-            if (block.taskPrompt.isNotBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = block.taskPrompt,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            if (block.resultSummary.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Surface(
-                    shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = block.resultSummary,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(8.dp),
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            val childId = block.childConversationId?.takeIf { it.isNotBlank() }
-            if (childId != null && onOpenChild != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    DsButton(
-                        text = "查看子对话",
-                        onClick = { onOpenChild(childId) },
-                        kind = DsButtonKind.TEXT,
-                        leadingIcon = DsRoundedIcons.External,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
+    val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    var expanded by remember(block.id, detailed) { mutableStateOf(detailed) }
+    val active = block.status == ExecutionState.RUNNING
+    val summary = listOfNotNull(executionStateLabel(block.status),
+        block.durationMs?.takeIf { it > 0 }?.let(::formatBlockDuration)).joinToString(" · ")
+    AgentExecutionGroup(
+        title = title, expanded = expanded, onToggle = { expanded = !expanded },
+        modifier = modifier, summary = summary, compact = true, active = active,
+        headerContentColor = executionStateColor(block.status),
+        leading = {
+            if (active) AgentWorkingGlyph()
+            else Icon(DsRoundedIcons.Hub, null, tint = executionStateColor(block.status), modifier = Modifier.size(16.dp))
+        }
+    ) {
+        block.agentType.takeIf { it.isNotBlank() && it != title }?.let {
+            Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (block.taskPrompt.isNotBlank()) SelectionContainer {
+            Text(block.taskPrompt, style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (block.resultSummary.isNotBlank()) SelectionContainer {
+            Text(block.resultSummary, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface)
+        }
+        val childId = block.childConversationId?.takeIf { it.isNotBlank() }
+        if (childId != null && onOpenChild != null) {
+            DsButton(text = "查看子对话", onClick = { onOpenChild(childId) },
+                kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.External)
         }
     }
 }
@@ -335,7 +217,8 @@ fun FileDiffCard(
     block: StructuredBlock.FileDiff,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember(block.id) { mutableStateOf(false) }
+    val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    var expanded by remember(block.id, detailed) { mutableStateOf(detailed) }
     val links = LocalFileLinkHandler.current
     val totalAdded = block.entries.sumOf { it.addedLines ?: 0 }
     val totalRemoved = block.entries.sumOf { it.removedLines ?: 0 }
@@ -344,37 +227,14 @@ fun FileDiffCard(
         if (totalRemoved > 0) add("-$totalRemoved")
     }.joinToString(" ").ifBlank { null }
 
-    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
-        Column {
-            DsDisclosureHeader(
-                title = block.summary.ifBlank { "文件变更（${block.entries.size} 个文件）" },
-                expanded = expanded,
-                onToggle = { expanded = !expanded },
-                summary = diffStatSummary,
-                leading = {
-                    Icon(
-                        imageVector = DsRoundedIcons.Diff,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(DsRoundedIcons.messageSize)
-                    )
-                },
-                modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs)
-            )
-
-            DsExpandableContent(expanded = expanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    DsHairlineDivider()
-                    block.entries.forEach { entry ->
-                        FileDiffEntrySection(entry = entry, eventId = block.id, links = links)
-                    }
-                }
-            }
+    AgentExecutionGroup(
+        title = block.summary.ifBlank { "文件变更（${block.entries.size} 个文件）" },
+        expanded = expanded, onToggle = { expanded = !expanded },
+        modifier = modifier, summary = diffStatSummary, compact = true,
+        leading = { Icon(DsRoundedIcons.Diff, null, tint = agentThinkingForeground(), modifier = Modifier.size(16.dp)) }
+    ) {
+        block.entries.forEach { entry ->
+            FileDiffEntrySection(entry = entry, eventId = block.id, links = links)
         }
     }
 }
@@ -484,7 +344,7 @@ fun ArtifactDeliveryCard(
 ) {
     val canOpen = block.uri.isNotBlank() && onOpenUri != null
     val links = LocalFileLinkHandler.current
-    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
+    AgentExecutionSurface(active = false, modifier = modifier) {
         DsCompactRow(
             title = block.name,
             subtitle = block.summary.ifBlank { block.uri.takeIf { it.isNotBlank() } },
@@ -530,25 +390,21 @@ fun CompactionEventBanner(
 ) {
     val before = block.beforeTokens
     val after = block.afterTokens
-    val delta = if (before != null && after != null) {
-        " · ${formatTelemetryTokens(before)} → ${formatTelemetryTokens(after)}"
-    } else ""
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        DsHairlineDivider(modifier = Modifier.weight(1f))
-        DsStatusPill(
-            label = "${block.summary.ifBlank { "上下文已压缩" }}$delta",
-            tone = DsStatusTone.NEUTRAL,
-            icon = DsRoundedIcons.Context
-        )
-        DsHairlineDivider(modifier = Modifier.weight(1f))
+    val delta = when {
+        before != null && after != null -> " · ${formatTelemetryTokens(before)} → ${formatTelemetryTokens(after)}"
+        before != null -> " · 压缩前 ${formatTelemetryTokens(before)}"
+        after != null -> " · 压缩后 ${formatTelemetryTokens(after)}"
+        else -> ""
     }
+    val label = when (block.status) {
+        ExecutionState.RUNNING, ExecutionState.QUEUED -> "正在压缩上下文"
+        ExecutionState.FAILED -> "上下文压缩失败"
+        ExecutionState.CANCELED, ExecutionState.TERMINATED -> "上下文压缩已中断"
+        else -> block.summary.ifBlank { "上下文压缩" }
+    }
+
+    ExecutionNoticeRow(label = "$label$delta", icon = DsRoundedIcons.Context,
+        modifier = modifier, state = block.status)
 }
 
 /**
@@ -572,20 +428,44 @@ fun ModelSwitchBanner(
         }
     }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        DsHairlineDivider(modifier = Modifier.weight(1f))
-        DsStatusPill(
-            label = label,
-            tone = DsStatusTone.NEUTRAL,
-            icon = DsRoundedIcons.Model
-        )
-        DsHairlineDivider(modifier = Modifier.weight(1f))
+    ExecutionNoticeRow(label = label, icon = DsRoundedIcons.Model, modifier = modifier)
+}
+
+/** Quiet inline notice; event content remains visible without decorative divider lines. */
+@Composable
+private fun ExecutionNoticeRow(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    state: ExecutionState = ExecutionState.UNKNOWN
+) {
+    val color = if (state == ExecutionState.SUCCESS) agentThinkingForeground() else executionStateColor(state)
+    Row(modifier = modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.sm, vertical = AntiGemDesign.spacing.xxs),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        if (state == ExecutionState.RUNNING) AgentWorkingGlyph()
+        else Icon(icon, null, tint = color, modifier = Modifier.size(16.dp))
+        Text(label, style = AntiGemDesign.typography.rowSubtitle, color = color)
+    }
+}
+
+/** Existing background task destination, using the same compact execution surface. */
+@Composable
+fun BackgroundTaskStatusCard(count: Int, onOpen: (() -> Unit)?, modifier: Modifier = Modifier) {
+    AgentExecutionSurface(active = true, modifier = modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
+                .heightIn(min = if (onOpen != null) AntiGemDesign.sizes.touchTarget else 30.dp)
+                .padding(horizontal = AntiGemDesign.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+        ) {
+            AgentWorkingGlyph()
+            Text("后台任务 · $count", style = AntiGemDesign.typography.rowSubtitle,
+                color = agentThinkingForeground(true), modifier = Modifier.weight(1f))
+            if (onOpen != null) Icon(DsRoundedIcons.Right, null,
+                tint = agentThinkingForeground(true), modifier = Modifier.size(16.dp))
+        }
     }
 }
 
@@ -597,9 +477,10 @@ fun RawEventFallbackCard(
     block: StructuredBlock.RawEventFallback,
     modifier: Modifier = Modifier
 ) {
-    var expanded by remember(block.id) { mutableStateOf(false) }
+    val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
+    var expanded by remember(block.id, detailed) { mutableStateOf(detailed) }
 
-    DsGroupedCard(modifier = modifier.fillMaxWidth()) {
+    AgentExecutionSurface(active = false, modifier = modifier) {
         Column {
             DsDisclosureHeader(
                 title = "${block.provider} · ${block.eventType}",
@@ -614,19 +495,8 @@ fun RawEventFallbackCard(
                     )
                 },
                 compact = true,
-                modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.xs)
+                minHeight = 30.dp
             )
-
-            if (block.summary.isNotBlank() && !expanded) {
-                Text(
-                    text = block.summary,
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
-                )
-            }
 
             DsExpandableContent(expanded = expanded) {
                 Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
@@ -676,24 +546,35 @@ fun TurnExecutionSummaryCard(
     expanded: Boolean,
     isRunning: Boolean,
     onToggle: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    thinkingCount: Int = 0,
+    noticeCount: Int = 0,
+    activePhase: AgentRunPhase? = null
 ) {
-    val countsLabel = remember(categoryCounts) { formatCategoryCounts(categoryCounts) }
-    val headline = remember(summaryText, stepCount, countsLabel, isRunning) {
+    val countsLabel = remember(categoryCounts, thinkingCount, noticeCount) {
+        listOfNotNull(
+            if (thinkingCount > 0) "思考 $thinkingCount" else null,
+            formatCategoryCounts(categoryCounts).takeIf { it.isNotBlank() },
+            if (noticeCount > 0) "通知 $noticeCount" else null
+        ).joinToString(" · ")
+    }
+    val headline = remember(summaryText, stepCount, countsLabel, expanded) {
         if (summaryText.isNotBlank()) {
             summaryText
         } else {
-            val lead = if (isRunning) "正在执行 $stepCount 步" else "已执行 $stepCount 步"
-            if (countsLabel.isNotBlank()) "$lead · $countsLabel" else lead
+            if (expanded && countsLabel.isNotBlank()) "执行记录 · $countsLabel" else "执行记录 · $stepCount 项"
         }
     }
 
     AgentExecutionGroup(
         title = headline, expanded = expanded, onToggle = onToggle,
         modifier = modifier, compact = true,
+        active = isRunning,
+        headerContentColor = agentThinkingForeground(isRunning),
+        summary = activePhase?.takeIf { isRunning && it.isActive }?.compactLabel(),
         leading = {
-            if (isRunning && !AntiGemDesign.reducedMotion) {
-                DsActivityIndicator(diameter = 14.dp)
+            if (isRunning) {
+                AgentWorkingGlyph()
             } else {
                 Icon(
                     imageVector = if (!isRunning && stepCount > 0) DsRoundedIcons.Success else DsRoundedIcons.Agent,

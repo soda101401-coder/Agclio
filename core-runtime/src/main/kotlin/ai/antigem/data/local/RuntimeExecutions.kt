@@ -11,13 +11,27 @@ enum class RuntimeExecutionPhase(internal val terminal: Boolean) {
     EXITED(true), CANCELLED(true), FAILED(true), LOST(true)
 }
 
+/** Declared by the launch owner, never inferred from argv or process names. */
+enum class RuntimeExecutionRole { UNSPECIFIED, COMMAND, ACP_SESSION, ACP_PROBE, ACP_TERMINAL, OPENCODE_SERVER, SHARED_BRIDGE, HOST_PTY }
+enum class RuntimeExecutionAgent { AGY, CODEX, CLAUDE, OPENCODE, OTHER }
+
+data class RuntimeExecutionOwner(
+    val role: RuntimeExecutionRole = RuntimeExecutionRole.UNSPECIFIED,
+    val agent: RuntimeExecutionAgent? = null,
+    val conversationId: String? = null
+) {
+    init { require(conversationId == null || conversationId.length in 1..128 && conversationId.none { it.isISOControl() }) }
+}
+
 data class RuntimeExecutionStatus(
     val id: UUID,
     val phase: RuntimeExecutionPhase,
     val exitCode: Int? = null,
     val runtimeId: String? = null,
     val persistedId: String? = null,
-    val stopRequested: Boolean = false
+    val stopRequested: Boolean = false,
+    val owner: RuntimeExecutionOwner = RuntimeExecutionOwner(),
+    val registeredAt: Long? = null
 )
 
 data class PersistedRuntimeExecution(
@@ -28,16 +42,26 @@ data class PersistedRuntimeExecution(
     val transport: String? = null,
     val cleanupConfirmed: Boolean = false,
     val leaseInactive: Boolean = false
-)
+) {
+    /** Outer-supervisor cleanup proof is independent of the guest exit result.
+     * Code 125 remains reserved until the native protocol can distinguish it. */
+    internal fun confirmsCleanup(expectedId: String?, code: Int?, stdio: Boolean): Boolean =
+        expectedId != null && id == expectedId && code != null && exitCode == code &&
+            code in 0..255 && code != 125 && cleanupConfirmed && leaseInactive && revision >= 3 &&
+            (if (stdio) transport == "stdio-v1" else transport in setOf("terminal-v1", "pty-v1")) &&
+            (phase == RuntimeExecutionPhase.EXITED || phase == RuntimeExecutionPhase.CANCELLED && code == 143)
+}
 
 class RuntimeExecutionHandle internal constructor(
     val id: UUID,
     private val handle: RuntimeStdioProcess,
-    val persistedId: String? = null,
-    val runtimeId: String? = null
+    override val persistedId: String? = null,
+    val runtimeId: String? = null,
+    val owner: RuntimeExecutionOwner = RuntimeExecutionOwner()
 ) : RuntimeStdioProcess {
     override val process: Process get() = handle.process
     private val stopping = AtomicBoolean()
+    private val registeredAt = System.currentTimeMillis()
 
     fun status(): RuntimeExecutionStatus {
         val code = try {
@@ -45,11 +69,11 @@ class RuntimeExecutionHandle internal constructor(
         } catch (_: IllegalThreadStateException) {
             val requested = stopping.get()
             return RuntimeExecutionStatus(id, if (requested) RuntimeExecutionPhase.STOPPING else RuntimeExecutionPhase.RUNNING,
-                runtimeId = runtimeId, persistedId = persistedId, stopRequested = requested)
+                runtimeId = runtimeId, persistedId = persistedId, stopRequested = requested, owner = owner, registeredAt = registeredAt)
         }
         // This is the transport process exit, not proof that every descendant
         // was reaped. Native registration remains the source for that phase.
-        return RuntimeExecutionStatus(id, RuntimeExecutionPhase.EXITED, code, runtimeId, persistedId, stopping.get())
+        return RuntimeExecutionStatus(id, RuntimeExecutionPhase.EXITED, code, runtimeId, persistedId, stopping.get(), owner, registeredAt)
     }
 
     override fun terminateTree() {
@@ -83,11 +107,18 @@ internal class RuntimeExecutionRegistry(private val completedLimit: Int = 128) {
         }
     }
 
-    fun start(recordId: String?, runtimeId: String?, launch: () -> RuntimeStdioProcess): RuntimeExecutionHandle {
+    fun start(recordId: String?, runtimeId: String?, owner: RuntimeExecutionOwner = RuntimeExecutionOwner(),
+        launch: () -> RuntimeStdioProcess): RuntimeExecutionHandle {
         synchronized(lock) {
             if (closing) throw IOException("Runtime is shutting down")
         }
-        val handle = RuntimeExecutionHandle(UUID.randomUUID(), launch(), recordId, runtimeId)
+        val process = launch()
+        val nativeId = process.persistedId
+        if (recordId != null && nativeId != null && nativeId != recordId) {
+            process.terminateTree()
+            throw IOException("Runtime registration identity mismatch")
+        }
+        val handle = RuntimeExecutionHandle(UUID.randomUUID(), process, nativeId ?: recordId, runtimeId, owner)
         val accepted = synchronized(lock) {
             if (closing) false else {
                 reapFinished()
@@ -148,8 +179,8 @@ object RuntimeExecutions {
     private val registry = RuntimeExecutionRegistry()
 
     internal fun start(recordId: String? = null, runtimeId: String? = null,
-        launch: () -> RuntimeStdioProcess): RuntimeExecutionHandle =
-        registry.start(recordId, runtimeId, launch)
+        owner: RuntimeExecutionOwner = RuntimeExecutionOwner(), launch: () -> RuntimeStdioProcess): RuntimeExecutionHandle =
+        registry.start(recordId, runtimeId, owner, launch)
 
     fun inspect(id: UUID): RuntimeExecutionStatus? = registry.inspect(id)
     fun snapshot(): List<RuntimeExecutionStatus> = registry.snapshot()

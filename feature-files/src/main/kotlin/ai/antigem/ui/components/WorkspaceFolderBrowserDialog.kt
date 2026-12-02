@@ -26,7 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import ai.antigem.ui.designsystem.DsModalDialog
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.local.LocalEnvironmentManager
@@ -86,7 +86,7 @@ fun WorkspaceFolderBrowserDialog(
         loadDir(startPath)
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    DsModalDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
             color = dsGroupedCardColor(),

@@ -17,7 +17,7 @@ import java.nio.file.FileVisitResult
 import java.nio.file.attribute.BasicFileAttributes
 import kotlin.coroutines.coroutineContext
 
-/** App-owned clone job; the selected guest Git runs through the existing Rust
+/** App-owned clone job; selected local Git runs through the existing Rust
  * stdio supervisor. The public file service publishes the completed checkout. */
 object LocalGitClone {
     fun available(context: Context): Boolean =
@@ -37,6 +37,7 @@ object LocalGitClone {
                 "Invalid repository folder name"
             }
             val runtime = RuntimeEnvironments.current(context)
+            val connection = RustPublicServices.gitConnectionScope()
             check(runtime.isInstalled && runtime.supportsStdio)
             val root = LocalEnvironmentManager.getProjectsDir(context).canonicalFile
             check(root.isDirectory && root == File(context.filesDir.canonicalFile, "home/projects")) {
@@ -48,7 +49,12 @@ object LocalGitClone {
             stage = temporary
             val checkout = temporary.resolve(name).toFile()
             val guest = RuntimeEnvironments.projectPathForRuntime(context, runtime, checkout.absolutePath)
-            check(guest.startsWith(runtime.projectsPath.trimEnd('/') + "/")) { "Guest project mapping is unavailable" }
+            val mapped = when (runtime) {
+                is RuntimeEnvironment.Termux -> File(guest).canonicalFile == checkout.canonicalFile &&
+                    checkout.canonicalFile.toPath().startsWith(root.toPath())
+                else -> guest.startsWith(runtime.projectsPath.trimEnd('/') + "/")
+            }
+            check(mapped) { "Runtime project mapping is unavailable" }
             val git = runtime.resolveExecutable("git", runtime.homePath)
             val result = runtime.executeArgvLive(
                 listOf(git, "-c", "protocol.file.allow=never", "-c", "protocol.ext.allow=never",
@@ -56,16 +62,20 @@ object LocalGitClone {
                 runtime.homePath, mapOf("GIT_TERMINAL_PROMPT" to "0"), onLine)
             if (result.exitCode != 0) return@withContext result
             coroutineContext.ensureActive()
-            check(available(context) && RuntimeEnvironments.current(context).identity == runtime.identity) {
+            check(available(context) && RustPublicServices.gitConnectionScope() == connection &&
+                RuntimeEnvironments.current(context).identity == runtime.identity) {
                 "Runtime changed during clone"
             }
             // Use the existing no-replacement rename operation across directories.
             val host = LocalServerManager.ensureRustHost(context)
+            check(RustPublicServices.gitConnectionScope() == connection) { "Runtime changed before clone publication" }
             val response = host.call("/api/fs/transfer", JSONObject()
                 .put("sources", JSONArray(listOf(checkout.absolutePath)))
                 .put("targetDir", root.absolutePath).put("move", true).put("conflict", "skip"))
             val item = response.getJSONArray("results").getJSONObject(0)
-            check(!item.optBoolean("skipped") && item.optString("target") == destination.absolutePath) {
+            check(response.optBoolean("success") && response.optInt("failed") == 0 &&
+                item.optString("error").isBlank() && !item.optBoolean("skipped") && item.optString("target") == destination.absolutePath &&
+                destination.isDirectory && !checkout.exists()) {
                 "Destination already exists"
             }
             onLine("ANTIGEM_CLONED_PATH=" + destination.absolutePath)

@@ -54,4 +54,16 @@
     <string name="open_code_settings_screen_fetch_from_endpoint">"从端点获取"</string>
     <string name="open_code_settings_screen_of_found_are_added">"找到 %1$s 的 %2$s 添加："</string>
     <string name="open_code_settings_screen_select_none">"不选择"</string>
+    <string name="open_code_pty_title">原生 PTY 会话</string>
+    <string name="open_code_pty_boundary">刷新现有本地服务指定目录下的会话。这些终端由 OpenCode 管理，与 Android 独立终端服务分离。</string>
+    <string name="open_code_pty_directory">目录（留空使用服务默认目录）</string>
+    <string name="open_code_pty_empty">当前目录没有 PTY 会话</string>
+    <string name="open_code_pty_rename">重命名</string>
+    <string name="open_code_pty_remove">终止并删除</string>
+    <string name="open_code_pty_remove_hint">由 OpenCode 终止并删除此终端及保留的历史。</string>
+    <string name="open_code_pty_unconfirmed">无法确认终端状态或操作结果，请刷新后再操作。</string>
+    <string name="open_code_pty_create">新建原生终端</string>
+    <string name="open_code_pty_open">打开终端</string>
+    <string name="open_code_pty_detach">断开连接</string>
+    <string name="open_code_pty_attached">原生终端已连接</string>
 </resources>

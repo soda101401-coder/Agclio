@@ -7,6 +7,7 @@ import java.io.File
 /** Explicit native terminal selection; does not change the global Agent runtime. */
 sealed interface HostTerminalTarget {
     data object Android : HostTerminalTarget
+    data object Termux : HostTerminalTarget
     data class Linux(val distro: LinuxTerminalRuntime, val workspace: File? = null,
         val policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) : HostTerminalTarget
 }
@@ -49,7 +50,7 @@ object AndroidHostRuntime {
         val paths = if ('/' in name) sequenceOf(resolve(cwd, name)) else
             environment["PATH"].orEmpty().split(':').asSequence().map { resolve(resolve(cwd, it), name) }
         return paths.firstOrNull { it.isFile && it.canExecute() }?.absolutePath
-            ?: throw java.io.IOException("Android executable is unavailable: $name")
+            ?: throw RuntimeExecutableNotFound(name)
     }
 
     internal fun plan(context: Context, request: RuntimeLaunchRequest): LocalPtyLaunch {
@@ -68,14 +69,17 @@ object AndroidHostRuntime {
     }
 
     fun startStdio(context: Context, argv: List<String>, workingDir: String = context.filesDir.absolutePath,
-        redirectErrorStream: Boolean = false): RuntimeExecutionHandle = startStdio(context,
-        plan(context, RuntimeLaunchRequest(argv, workingDir)), redirectErrorStream, runtimeId = "app:android")
+        redirectErrorStream: Boolean = false): RuntimeExecutionHandle =
+        RuntimeEnvironments.native(context).start(RuntimeLaunchRequest(argv, workingDir,
+            redirectErrorStream = redirectErrorStream))
 
     internal fun startStdio(context: Context, plan: LocalPtyLaunch,
-        redirectErrorStream: Boolean, recordId: String? = null, runtimeId: String? = null): RuntimeExecutionHandle =
-        RuntimeExecutions.start(recordId, runtimeId) {
+        redirectErrorStream: Boolean, recordId: String? = null, runtimeId: String? = null,
+        owner: RuntimeExecutionOwner = RuntimeExecutionOwner(),
+        environmentLock: File? = null, beforeLaunch: (() -> Unit)? = null): RuntimeExecutionHandle =
+        RuntimeExecutions.start(recordId, runtimeId, owner) {
         RustProcessRuntime.start(context, listOf(plan.executable) + plan.args.drop(1), File(plan.cwd),
             plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') },
-            redirectErrorStream, true, recordId)
+            redirectErrorStream, true, recordId, environmentLock = environmentLock, beforeLaunch = beforeLaunch)
     }
 }

@@ -51,7 +51,7 @@ class AgyStatuslineLease private constructor(
             return withContext(Dispatchers.IO) {
                 var pending: AgyNativeFeedbackLease? = null
                 try {
-                    val runtime = RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app))
+                    val runtime = RuntimeEnvironments.current(app)
                     if (runtime.identity.type != RuntimeEnvironmentType.TERMUX || !runtime.supportsStdio) return@withContext null
                     val home = runtime.homePath
                     // Only the default CLI profile, with the literal settings file.

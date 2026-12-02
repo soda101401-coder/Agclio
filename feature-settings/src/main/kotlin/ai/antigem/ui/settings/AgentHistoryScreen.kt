@@ -32,6 +32,7 @@ import ai.antigem.data.memory.MemoryBridgeClient
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.components.label
+import ai.antigem.ui.components.observedPersistenceStorageScope
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -61,7 +62,14 @@ private const val HISTORY_EDIT_LIMIT = 300_000
  */
 @Composable
 fun AgentHistoryScreen() {
-    val storageScope = remember { MemoryBridgeClient.storageScope() }
+    val storageScope = observedPersistenceStorageScope()
+    key(storageScope) {
+        AgentHistoryScopedScreen(storageScope)
+    }
+}
+
+@Composable
+private fun AgentHistoryScopedScreen(storageScope: String) {
     val changes by AgentMemory.changes.collectAsState()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val scope = rememberCoroutineScope()
@@ -74,16 +82,57 @@ fun AgentHistoryScreen() {
     var filter by remember { mutableStateOf("") }
     var open by remember { mutableStateOf<MemoryBridgeClient.HistoryChat?>(null) }
 
-    var confirmClear by remember { mutableStateOf(false) }
+    var clearTarget by remember { mutableStateOf<List<MemoryBridgeClient.HistoryChat>?>(null) }
+    val confirmClear = clearTarget != null
     var clearing by remember { mutableStateOf(false) }
     var clearError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    var archiveBusy by remember { mutableStateOf(false) }
+    var archivePicking by remember { mutableStateOf(false) }
+    var archiveExportText by remember { mutableStateOf<String?>(null) }
+    var pendingImport by remember { mutableStateOf<android.net.Uri?>(null) }
+    var archiveError by remember { mutableStateOf<String?>(null) }
+    var archiveNotice by remember { mutableStateOf<String?>(null) }
+    val archiveFailure = stringResource(R.string.agclio_history_archive_failed)
+    val archiveDone = stringResource(R.string.agclio_history_export_complete)
+    val archiveLocked = archiveBusy || archivePicking || pendingImport != null || clearing || confirmClear || open != null
+    val historyReady = !loading && loadError == null && storageScope == MemoryBridgeClient.storageScope()
+    val exportArchive = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        archivePicking = false
+        val payload = archiveExportText
+        archiveExportText = null
+        if (uri != null && payload != null && storageScope == MemoryBridgeClient.storageScope()) {
+            archiveBusy = true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val stream = context.contentResolver.openOutputStream(uri, "wt")
+                            ?: throw java.io.IOException(archiveFailure)
+                        stream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                    }
+                    archiveNotice = archiveDone
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { archiveError = e.message ?: archiveFailure }
+                finally { archiveBusy = false }
+            }
+        }
+    }
+    val importArchive = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        archivePicking = false
+        pendingImport = uri.takeIf { storageScope == MemoryBridgeClient.storageScope() }
+    }
 
     LaunchedEffect(changes, reload) {
         loading = true
         val r = MemoryBridgeClient.historyList(storageScope)
         ensureActive()
         r.onSuccess { chats = it; loadError = null }
-            .onFailure { loadError = it.message ?: "连不上桥接服务。" }
+            .onFailure {
+                // A stale inventory is not an authoritative deletion target.
+                chats = emptyList()
+                clearTarget = null
+                loadError = it.message ?: "连不上桥接服务。"
+            }
         loading = false
     }
 
@@ -110,6 +159,51 @@ fun AgentHistoryScreen() {
             tone = DsStatusTone.NEUTRAL
         )
 
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DsButton(
+                text = stringResource(R.string.agclio_history_archive_import),
+                kind = DsButtonKind.OUTLINE,
+                enabled = !archiveLocked && historyReady,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    archiveError = null
+                    archiveNotice = null
+                    archivePicking = true
+                    try { importArchive.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+                    catch (e: Exception) {
+                        archivePicking = false
+                        archiveError = e.message ?: archiveFailure
+                    }
+                }
+            )
+            DsButton(
+                text = stringResource(R.string.agclio_history_archive_export),
+                kind = DsButtonKind.OUTLINE,
+                enabled = !archiveLocked && historyReady && chats.isNotEmpty(),
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    archiveError = null
+                    archiveNotice = null
+                    archiveBusy = true
+                    scope.launch {
+                        try {
+                            archiveExportText = MemoryBridgeClient.historyExport(scope = storageScope).getOrThrow()
+                            archivePicking = true
+                            exportArchive.launch("agclio-history.json")
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) {
+                            archiveExportText = null
+                            archivePicking = false
+                            archiveError = e.message ?: archiveFailure
+                        } finally { archiveBusy = false }
+                    }
+                }
+            )
+        }
+        if (archiveBusy) DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+        archiveError?.let { HistoryErrorText(it) }
+        archiveNotice?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = muted) }
         Spacer(Modifier.height(14.dp))
         DsSearchField(
             value = filter,
@@ -157,7 +251,7 @@ fun AgentHistoryScreen() {
             )
             DsSettingsGroup(group.size) { index ->
                 val c = group[index]
-                HistoryRow(c, onClick = { open = c })
+                HistoryRow(c, onClick = { if (!archiveLocked && historyReady) open = c })
             }
         }
 
@@ -165,9 +259,9 @@ fun AgentHistoryScreen() {
             Spacer(Modifier.height(16.dp))
             DsButton(
                 text = if (clearing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.agent_history_screen_remove_all_saved_chats),
-                onClick = { clearError = null; confirmClear = true },
+                onClick = { if (!archiveLocked && historyReady) { clearError = null; clearTarget = chats.toList() } },
                 kind = DsButtonKind.OUTLINE,
-                enabled = !clearing,
+                enabled = !archiveLocked && historyReady,
                 loading = clearing,
                 contentColor = MaterialTheme.colorScheme.error
             )
@@ -180,25 +274,70 @@ fun AgentHistoryScreen() {
         HistoryViewer(chat = c, storageScope = storageScope, onClose = { open = null })
     }
 
-    if (confirmClear) {
-        val n = chats.size
+    pendingImport?.let { uri ->
+        DsConfirmDialog(
+            title = stringResource(R.string.agclio_history_archive_import),
+            message = stringResource(R.string.agclio_history_archive_confirm),
+            confirmLabel = stringResource(R.string.agclio_history_archive_import),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = {
+                pendingImport = null
+                archiveBusy = true
+                archiveError = null
+                archiveNotice = null
+                scope.launch {
+                    try {
+                        val payload = withContext(Dispatchers.IO) {
+                            val stream = context.contentResolver.openInputStream(uri)
+                                ?: throw java.io.IOException(archiveFailure)
+                            stream.use { input ->
+                                val out = java.io.ByteArrayOutputStream()
+                                val buffer = ByteArray(8192)
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    if (out.size() + count > 16 * 1024 * 1024)
+                                        throw java.io.IOException("History archive exceeds 16 MiB")
+                                    out.write(buffer, 0, count)
+                                }
+                                val bytes = out.toByteArray()
+                                Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+                            }
+                        }
+                        val result = MemoryBridgeClient.historyImport(payload, storageScope).getOrThrow()
+                        archiveNotice = context.getString(R.string.agclio_history_archive_import_result,
+                            result.imported, result.unchanged)
+                        AgentMemory.changed()
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { archiveError = e.message ?: archiveFailure }
+                    finally { archiveBusy = false }
+                }
+            },
+            onDismiss = { pendingImport = null }
+        )
+    }
+
+    clearTarget?.let { target ->
+        val n = target.size
         DsConfirmDialog(
             title = if (n == 1) stringResource(R.string.agent_history_screen_remove_1_saved_chat) else stringResource(R.string.agent_history_screen_remove_all_saved_chats_2, n.toString()),
             message = stringResource(R.string.agent_history_screen_they_are_not_saved_again_new_chats),
             confirmLabel = stringResource(R.string.browser_screen_remove),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            confirmEnabled = historyReady && !archiveBusy && !archivePicking && pendingImport == null && open == null && !clearing && chats == target,
             onConfirm = {
-                confirmClear = false
+                clearTarget = null
+                if (!historyReady || archiveBusy || archivePicking || pendingImport != null || open != null || clearing || chats != target) return@DsConfirmDialog
                 clearing = true
                 clearError = null
                 scope.launch {
-                    MemoryBridgeClient.historyClear(storageScope)
+                    MemoryBridgeClient.historyClear(storageScope, expected = target)
                         .onSuccess { AgentMemory.changed() }
                         .onFailure { clearError = it.message ?: "无法移除已保存的聊天。" }
                     clearing = false
                 }
             },
-            onDismiss = { confirmClear = false },
+            onDismiss = { clearTarget = null },
             destructive = true
         )
     }
@@ -290,7 +429,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
         ensureActive()
         r.onSuccess { (c, t) ->
             // The bridge sends a bare chat (only the id) when it has no details: keep the list's.
-            if (c.title.isNotBlank() || c.updated > 0) info = c
+            if (c.file.isNotBlank()) info = c
             original = t
             text = t
             loadError = null
@@ -307,7 +446,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
             saving = true
             error = null
             scope.launch {
-                MemoryBridgeClient.historySave(chat.chatId, text, storageScope).onSuccess {
+                MemoryBridgeClient.historySave(chat.chatId, text, storageScope, expected = info to original).onSuccess {
                     AgentMemory.changed()
                     onClose()
                 }.onFailure {
@@ -317,7 +456,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
             }
         },
         onBack = { if (!busy) onClose() },
-        canSave = !busy && !loading && failed == null && !tooLarge && text != original
+        canSave = !busy && !loading && failed == null && info.file.isNotBlank() && !tooLarge && text != original
     ) {
         Column(Modifier.fillMaxWidth()) {
             val meta = listOfNotNull(
@@ -381,9 +520,9 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
             Spacer(Modifier.height(8.dp))
             DsButton(
                 text = if (removing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.browser_screen_remove),
-                onClick = { confirmRemove = true },
+                onClick = { if (!busy && !loading && failed == null && info.file.isNotBlank()) confirmRemove = true },
                 kind = DsButtonKind.TEXT,
-                enabled = !busy,
+                enabled = !busy && !loading && failed == null && info.file.isNotBlank(),
                 contentColor = MaterialTheme.colorScheme.error,
                 minHeight = 36.dp
             )
@@ -396,12 +535,14 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
             message = stringResource(R.string.agent_history_screen_the_agents_can_no_longer_look_it),
             confirmLabel = stringResource(R.string.browser_screen_remove),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            confirmEnabled = !busy && !loading && failed == null && info.file.isNotBlank(),
             onConfirm = {
                 confirmRemove = false
+                if (busy || loading || failed != null || info.file.isBlank()) return@DsConfirmDialog
                 removing = true
                 error = null
                 scope.launch {
-                    MemoryBridgeClient.deleteHistory(chat.chatId, storageScope).onSuccess {
+                    MemoryBridgeClient.deleteHistory(chat.chatId, storageScope, expected = info to original).onSuccess {
                         AgentMemory.changed()
                         onClose()
                     }.onFailure {

@@ -1,6 +1,9 @@
 package ai.antigem.data.agent.codex
 
-import ai.antigem.data.local.RustBridgeRelay
+import ai.antigem.data.agent.AgentCliJobResponse
+import ai.antigem.data.agent.remoteComponentJob
+import ai.antigem.data.agent.startLocalAgentCliJob
+import ai.antigem.data.agent.readLocalAgentCliJob
 import ai.antigem.data.local.RustCodexRuntime
 import android.content.Context
 
@@ -11,6 +14,7 @@ import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyBridgeService
+import ai.antigem.data.remote.RemoteServerManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -61,17 +65,7 @@ data class CodexStatus(
     val termux_package: Boolean = false
 )
 
-/** An install / update of Codex running on the bridge (its log grows while it runs). */
-@Serializable
-data class CodexCliJob(
-    val kind: String = "",
-    val running: Boolean = false,
-    val exit_code: Int? = null,
-    val log: String = ""
-)
-
-@Serializable
-private data class CliJobResponse(val success: Boolean = false, val error: String? = null, val job: CodexCliJob? = null)
+typealias CodexCliJob = ai.antigem.data.agent.AgentCliJob
 
 @Serializable
 private data class SimpleResponse(val success: Boolean = false, val error: String? = null)
@@ -93,9 +87,7 @@ sealed class CodexSocketEvent {
 }
 
 /**
- * Talks to the bridge's `/api/codex/` endpoints. The bridge runs one `codex app-server` (OpenAI's JSON-RPC protocol,
- * the one the VSCode extension speaks) for every Codex chat: [rpc] calls one of its methods, [events] follows every
- * notification and request it sends, and [reply] answers a request (approval, question).
+ * Routes Codex App Server calls and events through the public bridge.
  */
 class CodexBridgeClient(
     private val bridge: AgyBridgeService = AgyBridgeService.instance,
@@ -115,30 +107,59 @@ class CodexBridgeClient(
     }
 
     internal suspend fun usesRustRuntime(): Boolean = withContext(Dispatchers.IO) {
-        context?.let(RustCodexRuntime::managesLocal) == true
+        !AuthPreferences.isRemoteEndpoint()
     }
 
     private suspend fun direct(restart: Boolean = false) = withContext(Dispatchers.IO) {
-        context?.let {
-            if (RustCodexRuntime.managesLocal(it)) {
-                if (!RustCodexRuntime.isAgentEnabled(it)) {
-                    throw CodexUnavailableException("Codex 已在智能体设置中停用。", disabled = true)
-                }
-                check(RustCodexRuntime.canRun(it)) {
-                    "当前运行环境不可用，请先安装或选择支持 Codex 的运行环境。"
-                }
+        if (AuthPreferences.isRemoteEndpoint()) return@withContext null
+        checkNotNull(context) { "Codex local runtime is not initialized" }.let {
+            check(RustCodexRuntime.managesLocal(it)) { "Rust Codex 服务不可用，请检查本地运行环境。" }
+            if (!RustCodexRuntime.isAgentEnabled(it)) {
+                throw CodexUnavailableException("Codex 已在智能体设置中停用。", disabled = true)
+            }
+            check(RustCodexRuntime.canRun(it)) {
+                "当前运行环境不可用，请先安装或选择支持 Codex 的运行环境。"
             }
             RustCodexRuntime.binding(it, restart)
         }
     }
 
     private suspend fun directOrRequireInstalled(restart: Boolean = false): RustCodexRuntime.Binding? =
-        direct(restart).also { if (it == null && usesRustRuntime()) error("请先安装 Codex CLI") }
+        direct(restart).also { if (it == null && usesRustRuntime()) error("Codex 本地运行绑定不可用。") }
 
-    internal suspend fun captureLocalBinding(): RustCodexRuntime.Binding? = directOrRequireInstalled()
+    private val threadEnvironments by lazy {
+        context?.applicationContext?.getSharedPreferences("codex_thread_environments", Context.MODE_PRIVATE)
+    }
+
+    internal fun runtimeIdForThread(threadId: String?): String? =
+        if (threadId == null || AuthPreferences.isRemoteEndpoint()) null
+        else threadEnvironments?.getString(threadId, null)
+
+    internal fun rememberThreadBinding(threadId: String, binding: RustCodexRuntime.Binding?) {
+        if (binding == null || AuthPreferences.isRemoteEndpoint()) return
+        if (runtimeIdForThread(threadId) == null) {
+            threadEnvironments?.edit()?.putString(threadId, binding.runtime.identity.id)?.apply()
+        }
+    }
+
+    suspend fun captureLocalBinding(threadId: String? = null): RustCodexRuntime.Binding? {
+        if (!usesRustRuntime()) return null
+        val runtimeId = runtimeIdForThread(threadId)
+        if (threadId == null) return directOrRequireInstalled()
+        checkNotNull(runtimeId) { "Codex 会话所属运行环境尚未确认，请刷新原生会话列表后重试。" }
+        return checkNotNull(RustCodexRuntime.bindForRuntime(checkNotNull(context), runtimeId)) {
+            "此会话所属的 Codex 环境不可用：$runtimeId"
+        }
+    }
+
+    internal suspend fun bindForNewSession(): RustCodexRuntime.Binding? {
+        if (!usesRustRuntime()) return null
+        val app = checkNotNull(context) { "Codex local runtime is not initialized" }
+        return checkNotNull(RustCodexRuntime.bindForNewSession(app)) { "Codex 本地运行绑定不可用。" }
+    }
 
     private fun requirePinnedBinding(binding: RustCodexRuntime.Binding) {
-        check(context?.let { RustCodexRuntime.activeGeneration(it) } == binding.generation) {
+        check(context?.let { RustCodexRuntime.isActiveBinding(it, binding) } == true) {
             "Codex 服务实例已切换，请重新操作。"
         }
     }
@@ -185,7 +206,7 @@ class CodexBridgeClient(
         context?.let { RustCodexRuntime.binding(it) }?.let { binding ->
             return LocalCodexCloud.execute(binding, body)
         }
-        check(!usesRustRuntime()) { "请先安装 Codex CLI" }
+        check(!usesRustRuntime()) { "Codex 本地运行绑定不可用。" }
         val reply = CodexJson.parseToJsonElement(execute(post("/cloud", body), cloudHttp)).obj()
             ?: error("Invalid Codex Cloud response")
         if (reply.bool("success") != true) error(reply.str("error") ?: "Codex Cloud unavailable")
@@ -205,6 +226,16 @@ class CodexBridgeClient(
 
     internal suspend fun rpcEnvelope(method: String, params: JsonElement? = null, timeoutMs: Long? = null,
         binding: RustCodexRuntime.Binding? = null): Result<RpcEnvelope> = runCatching {
+        val threadId = params.obj().str("threadId")
+        val runtimeId = runtimeIdForThread(threadId)
+        check(runtimeId == null || binding == null || binding.runtime.identity.id == runtimeId) {
+            "Codex 会话所属的运行环境与请求绑定不一致。"
+        }
+        val route = binding ?: when {
+            threadId != null -> captureLocalBinding(threadId)
+            method == "thread/start" -> bindForNewSession()
+            else -> null
+        }
         val body = buildJsonObject {
             put("method", method)
             put("params", params ?: JsonObject(emptyMap()))
@@ -213,22 +244,25 @@ class CodexBridgeClient(
         val request = post("/rpc", body)
         val account = method == "account/login/start" || method == "account/login/cancel" || method == "account/logout"
         val reply = if (account) {
-            val marked = request.newBuilder().tag(
-                RustBridgeRelay.CodexAccountRequest::class.java, RustBridgeRelay.CodexAccountRequest
-            ).build()
-            execute(marked, accountHttp, binding = binding)
+            execute(request, accountHttp, binding = route)
         } else {
             // The local bridge accepts up to 600s RPCs. Its own deadline
             // must precede the HTTP read/call deadline, and mutations are not retried.
-            if (binding != null && timeoutMs != null) {
+            if (timeoutMs != null) {
                 val transportMs = timeoutMs.coerceIn(1L, 600_000L) + 5_000L
                 val bounded = directClient.newBuilder().retryOnConnectionFailure(false)
                     .readTimeout(transportMs, TimeUnit.MILLISECONDS)
                     .callTimeout(transportMs, TimeUnit.MILLISECONDS).build()
-                execute(request, localHttp = bounded, binding = binding)
-            } else execute(request, binding = binding)
+                val remote = client.newBuilder().retryOnConnectionFailure(false)
+                    .readTimeout(transportMs, TimeUnit.MILLISECONDS)
+                    .callTimeout(transportMs, TimeUnit.MILLISECONDS).build()
+                execute(request, http = remote, localHttp = bounded, binding = route)
+            } else execute(request, binding = route)
         }
         val result = decodeRpcReply(reply)
+        if (method == "thread/start" || method == "thread/fork") {
+            result.obj().o("thread").str("id")?.let { rememberThreadBinding(it, route) }
+        }
         val envelope = CodexJson.parseToJsonElement(reply).obj()
         RpcEnvelope(result, envelope?.long("event_next_seq")?.takeIf { it >= 0 })
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
@@ -309,8 +343,9 @@ class CodexBridgeClient(
     }
 
     /** Authoritative pending-request snapshot from the current bridge, not replayed UI state. */
-    suspend fun pendingRequests(): Result<List<JsonObject>> = runCatching {
-        val body = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/requests")).get().build(), requestHttp, directRequestHttp)).obj()
+    suspend fun pendingRequests(binding: RustCodexRuntime.Binding? = null): Result<List<JsonObject>> = runCatching {
+        val body = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/requests")).get().build(),
+            requestHttp, directRequestHttp, binding)).obj()
             ?: error("Invalid Codex pending requests response")
         check(body.bool("success") == true) { body.str("error") ?: "Unable to read Codex requests" }
         val entries = body["requests"] as? kotlinx.serialization.json.JsonArray ?: error("Missing Codex requests")
@@ -323,8 +358,8 @@ class CodexBridgeClient(
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     /** Answers a waiting request (approval, question) with [result]. */
-    suspend fun reply(key: String, result: JsonElement): Result<Unit> = runCatching {
-        val o = CodexJson.parseToJsonElement(execute(post("/requests/$key/reply", buildJsonObject { put("result", result) }), requestHttp, directRequestHttp)).obj()
+    suspend fun reply(key: String, result: JsonElement, binding: RustCodexRuntime.Binding? = null): Result<Unit> = runCatching {
+        val o = CodexJson.parseToJsonElement(execute(post("/requests/$key/reply", buildJsonObject { put("result", result) }), requestHttp, directRequestHttp, binding)).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "Codex 没有接受这次回答")
     }
 
@@ -395,8 +430,13 @@ class CodexBridgeClient(
     }.buffer(64)
 
     /** Each turn's model, effort, token use and duration (read by the bridge from the thread's record on disk). */
-    suspend fun turnsMeta(threadId: String): Result<Map<String, CodexTurnMeta>> = runCatching {
-        val o = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/turns-meta?thread=" + java.net.URLEncoder.encode(threadId, "UTF-8"))).get().build())).obj()
+    suspend fun turnsMeta(threadId: String, binding: RustCodexRuntime.Binding? = null): Result<Map<String, CodexTurnMeta>> = runCatching {
+        val pinned = binding ?: captureLocalBinding(threadId)
+        check(pinned == null || runtimeIdForThread(threadId) == pinned.runtime.identity.id) {
+            "Codex 会话所属的运行环境与请求绑定不一致。"
+        }
+        val o = CodexJson.parseToJsonElement(execute(Request.Builder().url(url("/turns-meta?thread=" + java.net.URLEncoder.encode(threadId, "UTF-8"))).get().build(),
+            binding = pinned)).obj()
         if (o.bool("success") != true) error(o.str("error") ?: "no turn data")
         parseTurnsMeta(o)
     }
@@ -432,27 +472,49 @@ class CodexBridgeClient(
     // ---- bridge endpoints
 
     suspend fun status(): Result<CodexStatus> = runCatching {
-        if (usesRustRuntime() && direct() == null) {
+        val binding = try { direct() } catch (_: RustCodexRuntime.CliNotInstalled) {
             return@runCatching CodexStatus(success = true, installed = false)
         }
-        CodexJson.decodeFromString<CodexStatus>(execute(Request.Builder().url(url("/status")).get().build()))
+        CodexJson.decodeFromString<CodexStatus>(execute(Request.Builder().url(url("/status")).get().build(),
+            binding = binding))
     }
 
     suspend fun restart(): Result<Unit> = runCatching {
         if (directOrRequireInstalled(restart = true) != null) return@runCatching
+        if (context != null && RemoteServerManager.usesManagedRustCodex(context)) {
+            RemoteServerManager.restartManagedRustServer(context)
+            return@runCatching
+        }
         val r = CodexJson.decodeFromString<SimpleResponse>(execute(post("/restart", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法重启 Codex")
     }
 
     /** Starts installing ("install") or updating ("update") Codex on the server. */
     suspend fun startCliJob(action: String): Result<CodexCliJob> = runCatching {
-        val r = CodexJson.decodeFromString<CliJobResponse>(execute(post("/cli/$action", JsonObject(emptyMap()))))
+        require(action in setOf("install", "update"))
+        if (!AuthPreferences.isRemoteEndpoint()) return@runCatching startLocalAgentCliJob(context, "codex", action)
+        if (context != null && RemoteServerManager.usesManagedRustCodex(context)) {
+            check(RemoteServerManager.usesManagedRustCodexComponent(context)) { "自定义 Codex 路径由服务器管理员更新。" }
+            return@runCatching checkNotNull(remoteComponentJob("codex", action)) { "服务器未返回组件任务。" }
+        }
+        val r = CodexJson.decodeFromString<AgentCliJobResponse>(execute(post("/cli/$action", JsonObject(emptyMap()))))
         if (!r.success) error(r.error ?: "无法开始 $action")
         r.job ?: CodexCliJob(kind = action, running = true)
     }
 
     suspend fun cliJob(): Result<CodexCliJob?> = runCatching {
-        CodexJson.decodeFromString<CliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build())).job
+        if (!AuthPreferences.isRemoteEndpoint()) return@runCatching readLocalAgentCliJob(context, "codex")
+        if (context != null && RemoteServerManager.usesManagedRustCodex(context)) {
+            if (!RemoteServerManager.usesManagedRustCodexComponent(context)) return@runCatching null
+            return@runCatching remoteComponentJob("codex")?.let { job ->
+                if (!job.running && job.exit_code == 0)
+                    job.copy(log = job.log + "\n已安装到远程组件库；请在任务结束后重启 Codex 服务以启用新版本。")
+                else job
+            }
+        }
+        val r = CodexJson.decodeFromString<AgentCliJobResponse>(execute(Request.Builder().url(url("/cli/job")).get().build()))
+        if (!r.success) error(r.error ?: "无法读取 CLI 任务")
+        r.job
     }
 
     /** Stores the attachment in the active Codex runtime and returns its CLI-visible path. */
@@ -468,6 +530,14 @@ class CodexBridgeClient(
                     .toRequestBody("application/octet-stream".toMediaType())).build()
             val json = CodexJson.parseToJsonElement(execute(request, directClient, binding = local)).obj()
             return@runCatching json.str("path") ?: error(json.str("error") ?: "无法保存 Codex 附件")
+        }
+        if (context != null && RemoteServerManager.usesManagedRustCodex(context)) {
+            val target = url("/attachment").toHttpUrl().newBuilder().addQueryParameter("filename", fileName).build()
+            val request = Request.Builder().url(target)
+                .post(android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                    .toRequestBody("application/octet-stream".toMediaType())).build()
+            val result = CodexJson.parseToJsonElement(execute(request)).obj()
+            return@runCatching result.str("path") ?: error(result.str("error") ?: "无法保存远程 Codex 附件")
         }
         val body = buildJsonObject {
             put("filename", JsonPrimitive(fileName))

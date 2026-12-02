@@ -71,6 +71,7 @@ private val Warn: androidx.compose.ui.graphics.Color get() = ai.antigem.theme.Ap
 /** Asks to update the IDE bridge when its version is not the app's. Shown once per version pair unless "Later". */
 @Composable
 fun BridgeVersionDialog() {
+    if (!AuthPreferences.isRemoteEndpoint()) return
     val context = LocalContext.current
     val bridge by BridgeInfo.version.collectAsState()
     val snoozed by BridgeInfo.snoozedFor.collectAsState()
@@ -106,6 +107,16 @@ fun BridgeVersionDialog() {
 @Composable
 fun BridgeVersionLine(modifier: Modifier = Modifier) {
     val bridge by BridgeInfo.version.collectAsState()
+    val hostStatus by LocalServerManager.rustHostStatus.collectAsState()
+    val remote = AuthPreferences.isRemoteEndpoint()
+    LaunchedEffect(remote, hostStatus) {
+        if (!remote) {
+            if (hostStatus is ai.antigem.data.local.LocalServerStatus.Running) BridgeInfo.refreshVersion()
+            else BridgeInfo.reset()
+        } else {
+            BridgeInfo.refreshVersionIfUnknown()
+        }
+    }
     val b = bridge
     val (text, color) = when {
         b == null -> stringResource(R.string.main_ui_bridge_version_not_connected) to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
@@ -126,18 +137,21 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
     val remote = AuthPreferences.currentRemoteMode
     val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     var showDetails by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { BridgeInfo.refreshAgyCli() }
+    val context = LocalContext.current
+    val preferences = remember(context) { AuthPreferences.getInstance(context) }
+    val environment by remember(preferences) { preferences.observeEnvironmentType() }
+        .collectAsState(initial = preferences.getEnvironmentTypeSync())
+    LaunchedEffect(remote, environment) { BridgeInfo.refreshAgyCli() }
 
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.AGY, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Antigravity")
+                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.AGY, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Antigravity")
                 Spacer(Modifier.width(12.dp))
                 Text("Antigravity CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), loading = checking, onClick = { BridgeInfo.refreshAgyCli() })
             }
             val running = job?.running == true
-            val context = LocalContext.current
             val managed = ai.antigem.data.local.LocalCliJobs.available(context)
             val managedVersion = ai.antigem.ui.settings.managedCliVersion("agy", running)
             when {
@@ -184,6 +198,14 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 onClick = { showDetails = !showDetails })
             DsExpandableContent(expanded = showDetails) {
                 Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.sm)) {
+                    cli?.takeIf { it.installed && it.deployed != null }?.let {
+                        val state = when {
+                            it.executionVerified == true -> "已验证 Hub 运行"
+                            it.deployed == true -> "已绑定当前环境"
+                            else -> "已安装到组件库"
+                        }
+                        Text(state, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
+                    }
                     cli?.path?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = subtle) }
                     Text(
                         if (!remote && ai.antigem.data.preferences.AppBuildConfig.targetAbi == "x86_64") stringResource(R.string.upgrade_201_agy_x64_install_note)

@@ -23,6 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -94,6 +97,58 @@ fun DsActionItem(
                 }
             }
         }
+    }
+}
+
+/** Report the actual trigger's bounds, in the coordinate space used by Popup. */
+fun Modifier.dsReportButtonAnchor(onBounds: ((IntRect) -> Unit)?): Modifier =
+    if (onBounds == null) this else onGloballyPositioned { coordinates ->
+        val position = coordinates.positionInWindow()
+        val left = position.x.roundToInt()
+        val top = position.y.roundToInt()
+        onBounds(IntRect(left, top, left + coordinates.size.width, top + coordinates.size.height))
+    }
+
+/** Composer menu surface: the card's bottom touches its own trigger's top, not the screen bottom.
+ * Shadow padding is outside the card. Limit content to the space above the trigger.
+ */
+@Composable
+fun DsButtonAnchoredPopup(
+    anchor: IntRect,
+    onDismissRequest: () -> Unit,
+    horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
+    content: @Composable () -> Unit
+) {
+    val density = LocalDensity.current
+    val inset = 8.dp
+    val edge = with(density) { inset.roundToPx() }
+    val topSafe = WindowInsets.statusBars.getTop(density)
+    val available = with(density) { (anchor.top - topSafe + edge).coerceAtLeast(edge * 2 + 1).toDp() }
+    val provider = remember(anchor, edge, horizontalAlignment) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val width = popupContentSize.width
+                val height = popupContentSize.height
+                val cardWidth = (width - 2 * edge).coerceAtLeast(0)
+                val x = anchor.left + horizontalAlignment.align(cardWidth, anchor.width, layoutDirection) - edge
+                return IntOffset(
+                    x.coerceIn(0, (windowSize.width - width).coerceAtLeast(0)),
+                    (anchor.top - height + edge).coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
+                )
+            }
+        }
+    }
+    Popup(
+        popupPositionProvider = provider,
+        onDismissRequest = onDismissRequest,
+        properties = PopupProperties(focusable = true)
+    ) {
+        Box(Modifier.heightIn(max = available).padding(inset)) { content() }
     }
 }
 

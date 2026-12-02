@@ -11,7 +11,18 @@ android {
         minSdk = 37
     }
     testOptions {
+        // Compose Preview needs the compiled host-test resource APK.
+        unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.apply {
+            enable = true
+            includeAndroidResources = true
+        }
     }
 }
 
@@ -27,13 +38,15 @@ dependencies {
     val composeBom = platform(libs.androidx.compose.bom)
     api(composeBom)
     api(libs.androidx.compose.ui)
-    api(libs.androidx.compose.ui.tooling.preview)
+    debugImplementation(libs.androidx.compose.ui.tooling.preview)
     api(libs.androidx.compose.material3)
-    api(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.compose.material.icons.extended)
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.haze.core)
     implementation(libs.haze.blur)
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.core)
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil-svg:2.7.0")
     testImplementation(libs.junit)
 }

@@ -12,7 +12,9 @@ if [ -z "${BASH_VERSION:-}" ]; then
 fi
 
 # ==============================================================================
-# Termux Complete Bootstrap Packager (usr + home + dotfiles)
+# Standalone Termux exporter (usr + home + dotfiles).
+# Agclio itself uses the native Rust bootstrap-backup command; this script
+# is retained only for exporting from a separate Termux installation.
 #
 # Usage: backup_bootstrap [--include-secrets] [output.zip]
 #   --include-secrets  also back up SSH keys, sign-ins (agent and GitHub logins) and shell history

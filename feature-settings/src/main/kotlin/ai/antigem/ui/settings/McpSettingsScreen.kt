@@ -19,6 +19,10 @@ import ai.antigem.theme.AppColors
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsActionGroup
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
@@ -82,7 +86,41 @@ internal fun McpSettingsScreen(
         }
         return
     }
-    val mcpServers by mcpManager.mcpServers.collectAsState()
+    val configAndLastFetch by mcpManager.mcpServers.collectAsState()
+    val nativeMcpStreamError by mcpManager.nativeMcpStreamError.collectAsState()
+    val hubStatus by ai.antigem.data.remote.AgyBridgeService.instance.hubStatus.collectAsState()
+    val ownerStatus by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val account by ai.antigem.data.remote.AgyAccounts.state.collectAsState()
+    val accountBusy by ai.antigem.data.remote.AgyAccounts.busy.collectAsState()
+    val loadedOrigin by mcpManager.mcpReadOrigin.collectAsState()
+    val origin = mcpManager.readOrigin()
+    val online = hubStatus.status == "online" && !accountBusy
+    var streamRevision by remember { mutableIntStateOf(0) }
+    var nativeMcp by remember(origin, online, streamRevision, ownerStatus.accountRevision, account?.current?.email) {
+        mutableStateOf<ai.antigem.data.remote.services.AgyMcpService.Snapshot?>(null)
+    }
+    LaunchedEffect(origin, online, streamRevision, ownerStatus.accountRevision, account?.current?.email) {
+        if (online) mcpManager.observeNativeMcp { nativeMcp = it }
+    }
+    val lastFetch = configAndLastFetch.takeIf { loadedOrigin == origin && !accountBusy }.orEmpty()
+    val cached = lastFetch.map {
+        it.copy(status = "MCP_SERVER_STATUS_UNKNOWN", error = null, hasAuthToken = false,
+            oauthAvailable = online && it.oauthAvailable, needsPluginSignIn = online && it.needsPluginSignIn)
+    }
+    val mcpServers = nativeMcp?.let { live ->
+        val liveNames = live.servers.map { it.name }.toSet()
+        (live.servers + cached.filter { it.name !in liveNames }.map {
+            it.copy(tools = emptyList(), instructions = null, oauthAvailable = false,
+                needsPluginSignIn = false, toolErrors = emptyList(), serverVersion = null)
+        }).sortedBy { it.name.lowercase() }
+    } ?: cached
+    val nativeNotice = when {
+        accountBusy -> "正在切换账户，原生 MCP 状态待核验。"
+        !online -> "Hub 未连接；已读取的配置及工具仅供历史参考，连接状态未知。"
+        nativeMcp == null -> (nativeMcpStreamError ?: "等待原生 MCP 状态。") +
+            " 已读取的配置及工具仅供历史参考，连接状态未知。"
+        else -> null
+    }
     val isMcpLoading by mcpManager.isMcpLoading.collectAsState()
     val isMcpRefreshing by mcpManager.isMcpRefreshing.collectAsState()
     val refreshingMcpServer by mcpManager.refreshingMcpServer.collectAsState()
@@ -92,27 +130,34 @@ internal fun McpSettingsScreen(
     val isCascadePluginsLoading by mcpManager.isCascadePluginsLoading.collectAsState()
     val installingCascadePluginId by mcpManager.installingCascadePluginId.collectAsState()
 
-    McpSubScreen(
-        mcpServers = mcpServers,
-        isLoading = isMcpLoading,
-        isRefreshing = isMcpRefreshing,
-        refreshingServerName = refreshingMcpServer,
-        errorMessage = mcpErrorMessage,
-        statusMessage = mcpStatusMessage,
-        onClearStatus = { mcpManager.clearMcpStatus() },
-        cardBg = cardBg,
-        cardBorder = cardBorder,
-        onRefreshAll = { mcpManager.refreshMcpServers() },
-        onRefreshServer = { name -> mcpManager.refreshMcpServers(name) },
-        onToggleServer = { name, enabled -> mcpManager.toggleMcpServer(name, enabled) },
-        onSaveServer = { spec, rawJson -> mcpManager.saveMcpServer(spec, rawJson) },
-        onDeleteServer = { name -> mcpManager.deleteMcpServer(name) },
-        availableCascadePlugins = availableCascadePlugins,
-        isCascadePluginsLoading = isCascadePluginsLoading,
-        installingCascadePluginId = installingCascadePluginId,
-        onSearchCascadePlugins = { q -> mcpManager.loadAvailableCascadePlugins(q) },
-        onInstallCascadePlugin = { p -> mcpManager.installCascadeMcpPlugin(p) }
-    )
+    if (accountBusy) {
+        DsLoadingRow(label = "正在核对 AGY 账户…")
+        return
+    }
+    key(origin, online, account?.current?.email) {
+        McpSubScreen(
+            mcpServers = mcpServers,
+            isLoading = isMcpLoading || nativeMcp?.loading == true,
+            isRefreshing = isMcpRefreshing,
+            nativeStateNotice = nativeNotice,
+            refreshingServerName = refreshingMcpServer,
+            errorMessage = mcpErrorMessage,
+            statusMessage = mcpStatusMessage,
+            onClearStatus = { mcpManager.clearMcpStatus() },
+            cardBg = cardBg,
+            cardBorder = cardBorder,
+            onRefreshAll = { streamRevision++; mcpManager.refreshMcpServers() },
+            onRefreshServer = { name -> mcpManager.refreshMcpServers(name) },
+            onToggleServer = { name, enabled -> mcpManager.toggleMcpServer(name, enabled) },
+            onSaveServer = { spec, rawJson -> mcpManager.saveMcpServer(spec, rawJson) },
+            onDeleteServer = { name -> mcpManager.deleteMcpServer(name) },
+            availableCascadePlugins = availableCascadePlugins,
+            isCascadePluginsLoading = isCascadePluginsLoading,
+            installingCascadePluginId = installingCascadePluginId,
+            onSearchCascadePlugins = { q -> mcpManager.loadAvailableCascadePlugins(q) },
+            onInstallCascadePlugin = { p -> mcpManager.installCascadeMcpPlugin(p) }
+        )
+    }
 }
 
 /**
@@ -232,6 +277,7 @@ private fun McpSubScreen(
     refreshingServerName: String? = null,
     errorMessage: String? = null,
     statusMessage: String? = null,
+    nativeStateNotice: String? = null,
     onClearStatus: () -> Unit = {},
     cardBg: Color,
     @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke,
@@ -250,6 +296,7 @@ private fun McpSubScreen(
     var showCascadeCatalogDialog by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var showPresets by remember { mutableStateOf(false) }
+    var showNativeTemplates by remember { mutableStateOf(false) }
     var expandedServers by remember { mutableStateOf(setOf<String>()) }
     var serverToEdit by remember { mutableStateOf<ai.antigem.domain.model.McpServerSpec?>(null) }
     var serverToDelete by remember { mutableStateOf<String?>(null) }
@@ -276,6 +323,7 @@ private fun McpSubScreen(
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            nativeStateNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
             if (!errorMessage.isNullOrBlank() && mcpServers.isNotEmpty()) {
                 DsHintBanner(
                     text = errorMessage,
@@ -321,6 +369,8 @@ private fun McpSubScreen(
                             )
                         }
                     }
+                } else if (nativeStateNotice != null) {
+                    DsHintBanner(text = "尚未确认 MCP 服务器列表。请刷新后核对。")
                 } else {
                     DsGroupedCard(containerColor = cardBg) {
                         DsEmptyState(
@@ -340,18 +390,19 @@ private fun McpSubScreen(
                 val isSse = server.spec?.serverUrl?.isNotBlank() == true
 
                 val statusTone = when {
-                    !server.isEnabled -> DsStatusTone.NEUTRAL
-                    server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() in setOf("RUNNING", "OK", "CONNECTED") -> DsStatusTone.SUCCESS
+                    !server.isEnabled || server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() == "UNKNOWN" -> DsStatusTone.NEUTRAL
+                    server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() in setOf("READY", "RUNNING", "OK", "CONNECTED") -> DsStatusTone.SUCCESS
                     server.status.contains("ERROR", ignoreCase = true) || !server.error.isNullOrBlank() -> DsStatusTone.DANGER
                     else -> DsStatusTone.WARNING
                 }
                 val statusLabel = when {
                     !server.isEnabled -> "已停用"
-                    server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() in setOf("RUNNING", "OK", "CONNECTED") -> "就绪"
+                    server.status.removePrefix("MCP_SERVER_STATUS_").uppercase() in setOf("READY", "RUNNING", "OK", "CONNECTED") -> "就绪"
                     server.status.contains("ERROR", ignoreCase = true) || !server.error.isNullOrBlank() -> "错误"
                     else -> when (server.status.removePrefix("MCP_SERVER_STATUS_").uppercase()) {
                         "RUNNING" -> "运行中"
-                        "STARTING" -> "启动中"
+                        "STARTING", "PENDING" -> "启动中"
+                        "DISABLED_BY_ADMIN" -> "管理员停用"
                         "STOPPED" -> "已停止"
                         "CONNECTED" -> "已连接"
                         "CONNECTING" -> "连接中"
@@ -376,7 +427,10 @@ private fun McpSubScreen(
                         Column(Modifier.padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
                             verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                             DsStatusPill(label = statusLabel, tone = statusTone)
-                            DsStatusPill(label = if (isSse) "SSE" else stringResource(R.string.claude_settings_screen_stdio), tone = DsStatusTone.NEUTRAL)
+                            DsStatusPill(label = if (isSse) "HTTP" else stringResource(R.string.claude_settings_screen_stdio), tone = DsStatusTone.NEUTRAL)
+                            HubMcpOAuthPanel(server, onRefreshAll)
+                            server.serverVersion?.let { Text("服务器版本：$it", style = AntiGemDesign.typography.rowSubtitle) }
+                            if (server.toolErrors.isNotEmpty()) DsHintBanner(text = "部分工具加载失败（${server.toolErrors.size}）", tone = DsStatusTone.WARNING)
                         val cmdText = if (isSse) {
                             server.spec?.serverUrl ?: ""
                         } else {
@@ -486,11 +540,15 @@ private fun McpSubScreen(
                 }
             }
 
-            DsSettingsGroup(2, containerColor = cardBg) { index ->
-                if (index == 0) DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_market),
-                    icon = DsRoundedIcons.Store, showChevron = true, onClick = { showCascadeCatalogDialog = true })
-                else DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_presets),
-                    icon = DsRoundedIcons.Extensions, showChevron = true, onClick = { showPresets = true })
+            DsSettingsGroup(3, containerColor = cardBg) { index ->
+                when (index) {
+                    0 -> DsSettingsRow(title = "原生 MCP 模板", icon = DsRoundedIcons.Store,
+                        showChevron = true, onClick = { showNativeTemplates = true })
+                    1 -> DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_market),
+                        icon = DsRoundedIcons.Store, showChevron = true, onClick = { showCascadeCatalogDialog = true })
+                    else -> DsSettingsRow(title = stringResource(R.string.agclio_agent_mcp_presets),
+                        icon = DsRoundedIcons.Extensions, showChevron = true, onClick = { showPresets = true })
+                }
             }
             run {
                 val context = LocalContext.current
@@ -576,6 +634,8 @@ private fun McpSubScreen(
             }
         )
     }
+
+    if (showNativeTemplates) AgyHubTemplatesDialog { showNativeTemplates = false }
 
     if (showCascadeCatalogDialog) {
         CascadeMcpCatalogDialog(
@@ -1013,4 +1073,58 @@ private fun AddEditMcpServerDialog(
             }
         }
     }
+}
+
+
+/** Official browser + authorization-code flow; credentials stay with AGY. */
+@Composable
+private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, refresh: () -> Unit) {
+    val service = ai.antigem.data.remote.services.AgyMcpService.instance
+    val scope = rememberCoroutineScope()
+    val browser = androidx.compose.ui.platform.LocalUriHandler.current
+    var attempt by remember(server.name) { mutableStateOf<ai.antigem.data.remote.services.AgyMcpService.OAuthAttempt?>(null) }
+    var code by remember(server.name) { mutableStateOf("") }
+    var busy by remember(server.name) { mutableStateOf(false) }
+    var error by remember(server.name) { mutableStateOf<String?>(null) }
+    if (server.hasAuthToken) Text("原生服务报告已授权", style = AntiGemDesign.typography.rowSubtitle)
+    if (server.needsPluginSignIn) {
+        DsHintBanner(text = "该服务器需要原生插件登录，请通过插件管理或官方终端完成。")
+    }
+    if (server.oauthAvailable && !server.needsPluginSignIn && attempt == null) {
+        DsButton(text = "浏览器授权", kind = DsButtonKind.SECONDARY, enabled = !busy, onClick = {
+            if (busy) return@DsButton
+            busy = true; error = null
+            scope.launch {
+                try {
+                    val challenge = service.prepareOAuth(server.name).getOrThrow()
+                    attempt = challenge
+                    browser.openUri(challenge.authUrl)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { attempt = null; error = "无法打开原生授权，请刷新服务器。" }
+                finally { busy = false }
+            }
+        })
+    }
+    attempt?.let { challenge ->
+        DsHintBanner(text = "在官方授权页面复制授权码，粘贴后提交给当前 AGY 服务。")
+        DsTextField(value = code, onValueChange = { code = it.take(4096) }, label = "授权码",
+            singleLine = true)
+        DsActionGroup(actions = listOf(
+            DsAction("取消", { code = ""; attempt = null }, DsButtonKind.TEXT, enabled = !busy),
+            DsAction("提交", {
+                if (!busy && code.isNotBlank()) {
+                    val submitted = code
+                    code = ""; attempt = null; busy = true; error = null
+                    scope.launch {
+                        try { service.completeOAuth(challenge, submitted).getOrThrow(); refresh() }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { error = "授权未获确认，请刷新状态后重新授权。" }
+                        finally { busy = false }
+                    }
+                }
+            }, DsButtonKind.PRIMARY, enabled = !busy && code.isNotBlank())
+        ))
+    }
+    if (busy) DsLoadingRow(label = "等待原生授权结果…")
+    error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
 }

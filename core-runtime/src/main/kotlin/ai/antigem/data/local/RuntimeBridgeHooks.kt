@@ -13,9 +13,14 @@ object RuntimeBridgeHooks {
     const val DEFAULT_OPENCODE_BIN = "opencode"
     const val DEFAULT_CODEX_BIN = "codex"
 
-    // Read-only, native RPC probe; null is unconfirmed, false is logged out.
-    // Registered by the app layer to avoid a core-runtime -> core-bridge cycle.
-    @Volatile var verifyAgyHubRpc: (String, String, String) -> Boolean? = { _, _, _ -> null }
+    // Read-only native RPC probe. No OAuth tokens or credential files.
+    data class AgyAuthObservation(val loggedIn: Boolean?, val accountIdentity: String?)
+    @Volatile var verifyAgyHubRpc: (String, String, String, Boolean) -> AgyAuthObservation? = { _, _, _, _ -> null }
+
+    @Volatile var agyTasksRunning: () -> Boolean = { true }
+    @Volatile var applyAgyRelease: suspend (Context, RuntimeEnvironmentIdentity, Boolean) -> Unit = { _, _, _ ->
+        error("AGY release activation hook unavailable")
+    }
 
     @Volatile var fastHttpClient: () -> OkHttpClient = { OkHttpClient() }
     @Volatile var isBridgeOffline: () -> Boolean = { true }

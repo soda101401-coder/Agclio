@@ -4,11 +4,11 @@
     <string name="runtime_host_status">Service PID %1$d · Active %2$d · Foreground %3$s · WakeLock %4$s</string>
     <string name="runtime_host_disconnected">Service disconnected; current execution status unknown</string>
     <string name="runtime_host_refresh">Refresh service connection and status</string>
-    <string name="runtime_host_stop_all">Stop all service tasks</string>
+    <string name="runtime_host_stop_all">Stop interruptible service tasks</string>
     <string name="runtime_host_start">Run in background</string>
     <string name="runtime_host_command">Shell command</string>
     <string name="runtime_host_command_hint">The selected environment runs this command once, without interactive stdin. Output is a bounded tail, not terminal history.</string>
-    <string name="runtime_host_stop_hint">Stop all background commands and persistent terminals in this service instance. Other owners are not affected.</string>
+    <string name="runtime_host_stop_hint">Stop interruptible commands and persistent terminals in this service instance. Active package transactions and other owners are not affected.</string>
     <string name="runtime_host_pending">Request submitted, awaiting acknowledgement: %1$s</string>
     <string name="runtime_host_request_unknown">Request outcome unconfirmed; not automatically retried</string>
     <string name="runtime_host_starting">Starting</string>
@@ -30,4 +30,20 @@
     <string name="runtime_local_executions_empty">No registered executions in this process</string>
     <string name="runtime_local_execution_exited">Transport exited</string>
     <string name="runtime_local_execution_unspecified">Unspecified runtime</string>
+    <string name="runtime_local_role_unspecified">Unclassified execution</string>
+    <string name="runtime_local_role_acp_session">ACP session transport</string>
+    <string name="runtime_local_role_acp_probe">ACP management or probe</string>
+    <string name="runtime_local_role_acp_terminal">ACP client terminal</string>
+    <string name="runtime_local_role_opencode">OpenCode service</string>
+    <string name="runtime_local_role_bridge">Shared Rust Bridge</string>
+    <string name="runtime_local_agent_other">Other Agent</string>
+    <string name="runtime_local_conversation_id">Conversation %1$s</string>
+    <string name="runtime_native_inventory_title">Native Agent service state</string>
+    <string name="runtime_native_inventory_boundary">Read-only authenticated host inventory. A live transport does not mean an Agent or its tools are running.</string>
+    <string name="runtime_native_host_unavailable">No current authenticated local Rust host</string>
+    <string name="runtime_native_unsupported">Not available on this host</string>
+    <string name="runtime_native_unbound">No bound instance</string>
+    <string name="runtime_native_live">Transport live</string>
+    <string name="runtime_native_reaped">Process reaped</string>
+    <string name="runtime_native_pending_turns">Pending turns: %1$d</string>
 </resources>

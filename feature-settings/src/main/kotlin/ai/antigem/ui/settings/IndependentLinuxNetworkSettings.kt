@@ -8,6 +8,7 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.material3.MaterialTheme
@@ -24,25 +25,19 @@ import kotlinx.coroutines.withContext
 private enum class DnsAction { AUTO, MANUAL, TAKEOVER, RESTORE }
 
 @Composable
-internal fun IndependentLinuxNetworkSettings(cardBg: Color, installed: List<LinuxTerminalRuntime>) {
-    if (installed.isEmpty()) return
+internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTerminalRuntime) {
     val context = LocalContext.current.applicationContext
     val states by LinuxEnvironmentManager.dnsStates.collectAsState()
     val scope = rememberCoroutineScope()
-    var selected by remember(installed) { mutableStateOf(installed.first()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var action by remember { mutableStateOf<DnsAction?>(null) }
     var manual by remember { mutableStateOf("") }
     var report by remember { mutableStateOf<Pair<String, LinuxNetworkReport>?>(null) }
-    LaunchedEffect(installed) {
-        withContext(Dispatchers.IO) {
-            for (distro in installed) {
-                try { LinuxEnvironmentManager.refreshDns(context, distro) }
-                catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { /* environment may have disappeared */ }
-            }
-        }
+    LaunchedEffect(selected) {
+        try { withContext(Dispatchers.IO) { LinuxEnvironmentManager.refreshDns(context, selected) } }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { error = failure.message.orEmpty() }
     }
     fun apply(block: suspend () -> Unit) {
         if (busy) return
@@ -58,21 +53,6 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, installed: List<Linu
         }
     }
     val state = states[selected]
-    Text(stringResource(R.string.linux_dns_title), style = AntiGemDesign.typography.rowSubtitle,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
-    DsSettingsGroup(installed.size, containerColor = cardBg) { index ->
-        val distro = installed[index]
-        val current = states[distro]
-        DsSettingsRow(title = distro.title, subtitle = current?.mode?.let { mode ->
-            stringResource(when (mode) {
-                LinuxDnsMode.AUTO -> R.string.linux_dns_auto
-                LinuxDnsMode.MANUAL -> R.string.linux_dns_manual
-                LinuxDnsMode.GUEST -> R.string.linux_dns_guest
-                LinuxDnsMode.UNAVAILABLE -> R.string.linux_dns_unknown
-            })
-        } ?: stringResource(R.string.linux_dns_unknown), icon = DsRoundedIcons.Terminal,
-            enabled = !busy, showChevron = true, onClick = { selected = distro; report = null; error = null })
-    }
     if (state == null) {
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(title = stringResource(R.string.runtime_host_refresh), icon = DsRoundedIcons.Terminal,
@@ -101,18 +81,17 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, installed: List<Linu
             text = stringResource(R.string.linux_dns_policy), tone = DsStatusTone.WARNING)
         s.diagnostic?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val policies = LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }
-        DsSettingsGroup(5 + policies.size, containerColor = cardBg) { index ->
+        DsSectionHeader(stringResource(R.string.linux_guide_dns_modes))
+        DsSettingsGroup(5, containerColor = cardBg) { index ->
             val target = selected
             val title = when (index) {
                 0 -> stringResource(R.string.linux_dns_auto)
                 1 -> stringResource(R.string.linux_dns_manual)
                 2 -> stringResource(R.string.linux_dns_guest)
                 3 -> stringResource(R.string.linux_dns_takeover)
-                4 -> stringResource(R.string.linux_dns_restore)
-                else -> stringResource(R.string.linux_dns_inspect) + " · " +
-                    if (policies[index - 5] == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
+                else -> stringResource(R.string.linux_dns_restore)
             }
-            DsSettingsRow(title = title, icon = DsRoundedIcons.Terminal,
+            DsSettingsRow(title = title, icon = DsRoundedIcons.Ethernet,
                 enabled = !busy && (index != 4 || s.originalSaved), showChevron = false, onClick = {
                     when (index) {
                         0 -> action = DnsAction.AUTO
@@ -120,15 +99,18 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, installed: List<Linu
                         2 -> apply { withContext(Dispatchers.IO) { LinuxEnvironmentManager.useGuestDns(context, target) } }
                         3 -> action = DnsAction.TAKEOVER
                         4 -> action = DnsAction.RESTORE
-                        else -> {
-                            val policy = policies[index - 5]
-                            apply {
-                                report = (if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest") to
-                                    LinuxEnvironmentManager.inspectNetwork(context, target, policy)
-                            }
-                        }
                     }
                 })
+        }
+        if (policies.isNotEmpty()) {
+            DsSectionHeader(stringResource(R.string.linux_dns_inspect))
+            DsSettingsGroup(policies.size, containerColor = cardBg) { index ->
+                val policy = policies[index]
+                val backend = if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
+                DsSettingsRow(title = backend, icon = DsRoundedIcons.Search, enabled = !busy, onClick = {
+                    apply { report = backend to LinuxEnvironmentManager.inspectNetwork(context, selected, policy) }
+                })
+            }
         }
     }
     if (busy) Text(stringResource(R.string.linux_tool_probe_running))
@@ -136,7 +118,8 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, installed: List<Linu
     report?.let { (backend, value) ->
         Text(selected.title + " · " + backend + " · " + value.configuration.name)
         val checks = listOf("Android A" to value.systemA, "Android AAAA" to value.systemAAAA,
-            "Guest DNS" to value.guestDns, "HTTPS" to value.https)
+            "Guest DNS" to value.guestDns, "HTTPS" to value.https,
+            "OpenAI OAuth" to value.openAiAuth, "Google OAuth" to value.googleAuth)
         for ((name, observation) in checks) {
             Text(name + " · " + observation.status.name + " · " + observation.detail,
                 style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -3,6 +3,8 @@ package ai.antigem.data.daemon
 import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -104,26 +106,53 @@ object GitApiClient {
                     .tag(ai.antigem.data.local.RustPublicServices.GitRequest::class.java,
                         ai.antigem.data.local.RustPublicServices.GitRequest).build()
                 if (ai.antigem.data.local.RustPublicServices.active()) {
-                    chain.withReadTimeout(110, TimeUnit.SECONDS).proceed(tagged)
+                    val seconds = if (tagged.url.encodedPath in setOf("/api/git/push", "/api/git/pull")) 620 else 110
+                    chain.withReadTimeout(seconds, TimeUnit.SECONDS).proceed(tagged)
                 } else chain.proceed(tagged)
             })
         }.retryOnConnectionFailure(false).build()
     }
+
+    private val liveClient: OkHttpClient by lazy {
+        OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(620, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
+            .addInterceptor { chain ->
+                val request = chain.request().newBuilder()
+                    .tag(ai.antigem.data.local.RustPublicServices.GitRequest::class.java,
+                        ai.antigem.data.local.RustPublicServices.GitRequest).build()
+                val routed = ai.antigem.data.local.RustPublicServices.route(request)
+                    ?: throw java.io.IOException("运行环境已切换，请重新发起 Git 操作。")
+                chain.proceed(routed)
+            }.build()
+    }
+
+    fun supportsLiveRemote(): Boolean =
+        ai.antigem.data.local.RustPublicServices.active() && !AuthPreferences.isRemoteEndpoint()
+
+    private fun gitRequest(): Request.Builder = Request.Builder()
+        .tag(ai.antigem.data.local.RustPublicServices.GitConnection::class.java,
+            ai.antigem.data.local.RustPublicServices.GitConnection(ai.antigem.data.local.RustPublicServices.gitConnectionScope()))
+        .tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+            ai.antigem.data.local.RustPublicServices.EditorRequest(ai.antigem.data.local.RustPublicServices.editorConnectionScope()))
 
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
     suspend fun getStatus(projectPath: String): GitStatusResponse? = withContext(Dispatchers.IO) {
         try {
             val enc = URLEncoder.encode(projectPath, "UTF-8")
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/status?project=$enc")
                 .get()
                 .build()
 
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
                 val bodyStr = response.body?.string() ?: return@withContext null
                 val json = JSONObject(bodyStr)
+                if (!response.isSuccessful || !json.optBoolean("success", true)) {
+                    val error = json.optString("error").ifBlank { "Git status read failed (" + response.code + ")" }
+                    return@withContext GitStatusResponse(isGitRepo = true, error = error)
+                }
 
                 val isGitRepo = json.optBoolean("isGitRepo", true)
                 val staged = parseFileList(json.optJSONArray("stagedFiles"), staged = true)
@@ -159,7 +188,7 @@ object GitApiClient {
                 put("project", projectPath)
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/init")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -182,7 +211,7 @@ object GitApiClient {
     suspend fun getConfig(projectPath: String): GitConfig? = withContext(Dispatchers.IO) {
         try {
             val enc = URLEncoder.encode(projectPath, "UTF-8")
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/config?project=$enc")
                 .get()
                 .build()
@@ -222,7 +251,7 @@ object GitApiClient {
                 put("isGlobal", isGlobal)
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/config")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -262,7 +291,7 @@ object GitApiClient {
     suspend fun getBranches(projectPath: String): List<GitBranchInfo> = withContext(Dispatchers.IO) {
         try {
             val enc = URLEncoder.encode(projectPath, "UTF-8")
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/branches?project=$enc")
                 .get()
                 .build()
@@ -271,6 +300,10 @@ object GitApiClient {
                 if (!response.isSuccessful) return@withContext emptyList()
                 val bodyStr = response.body?.string() ?: return@withContext emptyList()
                 val json = JSONObject(bodyStr)
+                if (!response.isSuccessful || !json.optBoolean("success", true)) {
+                    Log.e(TAG, "getBranches failed: ${json.optString("error").ifBlank { response.code.toString() }}")
+                    return@withContext emptyList()
+                }
                 val arr = json.optJSONArray("branches") ?: return@withContext emptyList()
                 val list = mutableListOf<GitBranchInfo>()
                 for (i in 0 until arr.length()) {
@@ -299,7 +332,7 @@ object GitApiClient {
                 put("create", create)
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/checkout")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -322,7 +355,7 @@ object GitApiClient {
                 put("paths", JSONArray(paths))
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/stage")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -345,7 +378,7 @@ object GitApiClient {
                 put("paths", JSONArray(paths))
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/unstage")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -368,7 +401,7 @@ object GitApiClient {
                 put("paths", JSONArray(paths))
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/discard")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -395,7 +428,7 @@ object GitApiClient {
                 put("message", message)
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/commit")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -421,59 +454,57 @@ object GitApiClient {
         return pushDetailed(projectPath).success
     }
 
-    suspend fun pushDetailed(projectPath: String): GitActionResult = withContext(Dispatchers.IO) {
-        try {
-            val payload = JSONObject().apply {
-                put("project", projectPath)
-            }.toString()
+    suspend fun pushDetailed(projectPath: String, onOutput: ((String) -> Unit)? = null): GitActionResult =
+        remoteAction("push", projectPath, onOutput)
 
-            val request = Request.Builder()
-                .url("$baseUrl/api/git/push")
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
+    suspend fun pull(projectPath: String): Boolean = pullDetailed(projectPath).success
 
-            client.newCall(request).execute().use { response ->
-                val bodyStr = response.body?.string().orEmpty()
-                val json = try { JSONObject(bodyStr) } catch (_: Exception) { JSONObject() }
-                GitActionResult(
-                    success = response.isSuccessful && json.optBoolean("success", true),
-                    output = json.optString("output", ""),
-                    error = json.optString("error", if (!response.isSuccessful) "Push failed with code ${response.code}" else "")
-                )
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "push failed: ${e.message}")
-            GitActionResult(success = false, error = e.message ?: "Push network error")
+    suspend fun pullDetailed(projectPath: String, onOutput: ((String) -> Unit)? = null): GitActionResult =
+        remoteAction("pull", projectPath, onOutput)
+
+    private suspend fun remoteAction(operation: String, projectPath: String, onOutput: ((String) -> Unit)?): GitActionResult {
+        if (onOutput != null && !supportsLiveRemote()) return GitActionResult(false, error = "运行环境已切换。")
+        val request = gitRequest().apply {
+            if (onOutput != null) header("Accept", "application/x-ndjson")
         }
-    }
+            .url("$baseUrl/api/git/$operation")
+            .post(JSONObject().put("project", projectPath).toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        val call = (if (onOutput != null) liveClient else client).newCall(request)
+        return suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (cont.isActive) cont.resume(GitActionResult(success = false, error = e.message ?: "$operation failed"))
+                }
 
-    suspend fun pull(projectPath: String): Boolean {
-        return pullDetailed(projectPath).success
-    }
-
-    suspend fun pullDetailed(projectPath: String): GitActionResult = withContext(Dispatchers.IO) {
-        try {
-            val payload = JSONObject().apply {
-                put("project", projectPath)
-            }.toString()
-
-            val request = Request.Builder()
-                .url("$baseUrl/api/git/pull")
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                val bodyStr = response.body?.string().orEmpty()
-                val json = try { JSONObject(bodyStr) } catch (_: Exception) { JSONObject() }
-                GitActionResult(
-                    success = response.isSuccessful && json.optBoolean("success", true),
-                    output = json.optString("output", ""),
-                    error = json.optString("error", if (!response.isSuccessful) "Pull failed with code ${response.code}" else "")
-                )
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "pull failed: ${e.message}")
-            GitActionResult(success = false, error = e.message ?: "Pull network error")
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    val result = try {
+                        response.use {
+                            val body = it.body ?: throw java.io.IOException("Git 未返回结果")
+                            val json = if (onOutput != null && it.isSuccessful && body.contentType()?.subtype == "x-ndjson") {
+                                val source = body.source()
+                                var result: JSONObject? = null
+                                while (cont.isActive) {
+                                    val line = source.readUtf8Line() ?: break
+                                    val event = JSONObject(line)
+                                    when (event.optString("type")) {
+                                        "output" -> onOutput(event.getString("text"))
+                                        "result" -> { result = event.getJSONObject("result"); break }
+                                    }
+                                }
+                                result ?: throw java.io.IOException("Git 连接中断，操作结果未知，请刷新仓库。")
+                            } else JSONObject(body.string())
+                            val ok = it.isSuccessful && json.optBoolean("success", false)
+                            GitActionResult(success = ok, output = json.optString("output"),
+                                error = json.optString("error").ifBlank { if (ok) "" else "$operation failed (" + it.code + ")" })
+                        }
+                    } catch (e: Exception) {
+                        GitActionResult(success = false, error = e.message ?: "Invalid Git response")
+                    }
+                    if (cont.isActive) cont.resume(result)
+                }
+            })
         }
     }
 
@@ -484,7 +515,7 @@ object GitApiClient {
                 put("message", message)
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/stash")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -506,7 +537,7 @@ object GitApiClient {
                 put("project", projectPath)
             }.toString()
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/stash/pop")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
@@ -528,7 +559,7 @@ object GitApiClient {
             val encFile = URLEncoder.encode(filePath, "UTF-8")
             val url = "$baseUrl/api/git/diff?project=$encProj&file=$encFile&staged=$staged"
 
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url(url)
                 .get()
                 .build()
@@ -555,7 +586,7 @@ object GitApiClient {
     suspend fun getLog(projectPath: String, limit: Int = 20, skip: Int = 0): List<GitCommitLog> = withContext(Dispatchers.IO) {
         try {
             val enc = URLEncoder.encode(projectPath, "UTF-8")
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/log?project=$enc&limit=$limit&skip=$skip")
                 .get()
                 .build()
@@ -564,6 +595,10 @@ object GitApiClient {
                 if (!response.isSuccessful) return@withContext emptyList()
                 val bodyStr = response.body?.string() ?: return@withContext emptyList()
                 val json = JSONObject(bodyStr)
+                if (!response.isSuccessful || !json.optBoolean("success", true)) {
+                    Log.e(TAG, "getLog failed: ${json.optString("error").ifBlank { response.code.toString() }}")
+                    return@withContext emptyList()
+                }
                 val arr = json.optJSONArray("commits") ?: return@withContext emptyList()
                 val list = mutableListOf<GitCommitLog>()
                 for (i in 0 until arr.length()) {
@@ -591,7 +626,7 @@ object GitApiClient {
         try {
             val encProj = URLEncoder.encode(projectPath, "UTF-8")
             val encHash = URLEncoder.encode(hash, "UTF-8")
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/commit/details?project=$encProj&hash=$encHash")
                 .get()
                 .build()
@@ -600,6 +635,7 @@ object GitApiClient {
                 if (!response.isSuccessful) return@withContext null
                 val bodyStr = response.body?.string() ?: return@withContext null
                 val json = JSONObject(bodyStr)
+                if (!response.isSuccessful || !json.optBoolean("success", true)) return@withContext null
                 val filesArr = json.optJSONArray("changedFiles") ?: JSONArray()
                 val changedFiles = mutableListOf<GitCommitFileChange>()
                 for (i in 0 until filesArr.length()) {
@@ -632,7 +668,7 @@ object GitApiClient {
             val encProj = URLEncoder.encode(projectPath, "UTF-8")
             val encHash = URLEncoder.encode(hash, "UTF-8")
             val encFile = URLEncoder.encode(filePath, "UTF-8")
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/commit/diff?project=$encProj&hash=$encHash&file=$encFile")
                 .get()
                 .build()
@@ -654,7 +690,7 @@ object GitApiClient {
             val encProj = URLEncoder.encode(projectPath, "UTF-8")
             val encHash = URLEncoder.encode(hash, "UTF-8")
             val encFile = URLEncoder.encode(filePath, "UTF-8")
-            val request = Request.Builder()
+            val request = gitRequest()
                 .url("$baseUrl/api/git/commit/content?project=$encProj&hash=$encHash&file=$encFile")
                 .get()
                 .build()

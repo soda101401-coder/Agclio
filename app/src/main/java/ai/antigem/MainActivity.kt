@@ -29,6 +29,7 @@ import ai.antigem.ui.chat.ChatScreen
 import ai.antigem.ui.chat.ChatViewModel
 import ai.antigem.ui.chat.ChatViewModelHolder
 import ai.antigem.navigation.AppRoute
+import ai.antigem.navigation.rememberAppPredictiveBackProgress
 import ai.antigem.navigation.toAppRoute
 import ai.antigem.navigation.toViewModeOrNull
 import ai.antigem.theme.AppMotion
@@ -251,9 +252,12 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     } else {
-                        BackHandler(enabled = currentViewMode != AppViewMode.CHAT) {
-                            goBack()
-                        }
+                        val backProgress by rememberAppPredictiveBackProgress(
+                            enabled = currentViewMode != AppViewMode.CHAT && !settingsOpen
+                        ) { goBack() }
+                        val previewMode = previousViewMode.takeIf {
+                            backProgress > 0f && it != currentViewMode
+                        } ?: AppViewMode.CHAT.takeIf { backProgress > 0f }
 
                         val terminalSessions by ai.antigem.data.local.LocalTerminalManager.sessions.collectAsState()
                         var hasEverOpenedTerminal by remember { mutableStateOf(false) }
@@ -284,11 +288,16 @@ class MainActivity : ComponentActivity() {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .placeRouteContent(currentViewMode == AppViewMode.CHAT)
+                                        .placeRouteContent(
+                                            visible = currentViewMode == AppViewMode.CHAT,
+                                            preview = previewMode == AppViewMode.CHAT,
+                                            backProgress = backProgress
+                                        )
                                         .dsMaterialSource(currentViewMode == AppViewMode.CHAT)
                                 ) {
                                     ChatScreen(
                                         viewModel = chatViewModel,
+                                        isVisible = isChatVisible,
                                         onNavigateToIde = {
                                             navigateToRoute(AppRoute.Ide)
                                         },
@@ -308,7 +317,11 @@ class MainActivity : ComponentActivity() {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .placeRouteContent(currentViewMode == AppViewMode.IDE)
+                                        .placeRouteContent(
+                                            visible = currentViewMode == AppViewMode.IDE,
+                                            preview = previewMode == AppViewMode.IDE,
+                                            backProgress = backProgress
+                                        )
                                         .dsMaterialSource(currentViewMode == AppViewMode.IDE)
                                 ) {
                                     if (hasEverOpenedIde) {
@@ -334,10 +347,14 @@ class MainActivity : ComponentActivity() {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .placeRouteContent(currentViewMode == AppViewMode.TERMINAL)
+                                        .placeRouteContent(
+                                            visible = currentViewMode == AppViewMode.TERMINAL,
+                                            preview = previewMode == AppViewMode.TERMINAL,
+                                            backProgress = backProgress
+                                        )
                                         .dsMaterialSource(currentViewMode == AppViewMode.TERMINAL)
                                 ) {
-                                    if (isTerminalVisible || (hasEverOpenedTerminal && terminalSessions.isNotEmpty())) {
+                                    if (isTerminalVisible || previewMode == AppViewMode.TERMINAL || (hasEverOpenedTerminal && terminalSessions.isNotEmpty())) {
                                         ai.antigem.ui.components.LocalTerminalContent(
                                             isVisible = isTerminalVisible,
                                             onClose = {
@@ -354,7 +371,11 @@ class MainActivity : ComponentActivity() {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .placeRouteContent(currentViewMode == AppViewMode.FILES)
+                                        .placeRouteContent(
+                                            visible = currentViewMode == AppViewMode.FILES,
+                                            preview = previewMode == AppViewMode.FILES,
+                                            backProgress = backProgress
+                                        )
                                         .dsMaterialSource(currentViewMode == AppViewMode.FILES)
                                 ) {
                                     if (hasEverOpenedFiles) {
@@ -399,7 +420,11 @@ class MainActivity : ComponentActivity() {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .placeRouteContent(currentViewMode == AppViewMode.RUN)
+                                        .placeRouteContent(
+                                            visible = currentViewMode == AppViewMode.RUN,
+                                            preview = previewMode == AppViewMode.RUN,
+                                            backProgress = backProgress
+                                        )
                                         .dsMaterialSource(currentViewMode == AppViewMode.RUN)
                                 ) {
                                     if (hasEverOpenedRun) {

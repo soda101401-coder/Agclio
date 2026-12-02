@@ -161,19 +161,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
             }
 
             if (AgentKind.AGY in enabled) {
-                var fullAccess by remember { mutableStateOf(preferences.agyFullAccess) }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.agy_acp_full_access), modifier = Modifier.weight(1f))
-                    SettingsSwitch(fullAccess, onCheckedChange = {
-                        preferences.agyFullAccess = it
-                        fullAccess = it
-                        backend.disconnectProvider("agy")
-                    })
-                }
-
+                AgyAcpPermissionControl()
             }
 
             if (enabledList.isNotEmpty()) {
@@ -194,7 +182,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                         val bin = builtIn?.command?.firstOrNull()
                         if (selected == "acp" && bin != null) {
                             value = withContext(Dispatchers.IO) {
-                                val executor = if (agent == AgentKind.AGY) RuntimeEnvironments.requireRustStdio(runtime) else runtime
+                                val executor = runtime
                                 executor.isInstalled && executor.supportsStdio && try {
                                     executor.resolveExecutable(bin, executor.homePath)
                                     true
@@ -219,7 +207,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                         ) {
                             AgentBrandLogo(
                                 agent = agent,
-                                size = 20.dp,
+                                size = ai.antigem.ui.components.BrandLogoSizes.Menu,
                                 tone = BrandLogoTone.BrandColor,
                             )
                             Spacer(Modifier.width(10.dp))
@@ -433,4 +421,45 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
             }
         }
     }
+}
+
+// Shared between the AGY permission page, the ACP transport page and the chat composer.
+@Composable
+fun AgyAcpPermissionControl() {
+    if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return
+    val context = LocalContext.current
+    val preferences = remember(context) { AcpPreferences.get(context) }
+    val backend = remember(context) { AcpChatBackend.get(context.applicationContext as Application) }
+    val fullAccess by preferences.agyFullAccessState.collectAsState()
+    val sessions by backend.sessions.collectAsState()
+    val canChange = sessions.let { backend.canReloadAgyPermissions() }
+    var confirmEnable by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun apply(value: Boolean) {
+        error = if (backend.reloadAgyPermissions(value)) null
+            else "AGY 尚有运行任务或权限请求，请先完成或停止任务，再修改启动权限。"
+    }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("ACP 全权限", style = AntiGemDesign.typography.rowTitle)
+                Text("官方启动参数 · 影响所有本地 AGY ACP 会话", style = AntiGemDesign.typography.rowSubtitle)
+            }
+            SettingsSwitch(fullAccess, onCheckedChange = {
+                if (!canChange) error = "请先完成或停止 AGY 任务。"
+                else if (it) confirmEnable = true else apply(false)
+            })
+        }
+        if (!canChange) Text("任务运行中：权限模式暂不可切换。", style = AntiGemDesign.typography.rowSubtitle)
+        error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+    }
+    if (confirmEnable) ai.antigem.ui.designsystem.DsConfirmDialog(
+        title = "启用 AGY 全权限？",
+        message = "官方 --dangerously-skip-permissions 会自动批准工具权限请求。所有本地 AGY ACP 会话将以此参数重新连接；这不是沙箱隔离。仅在信任代码与工具时启用。",
+        confirmLabel = "启用", dismissLabel = "取消", confirmEnabled = canChange,
+        onDismiss = { confirmEnable = false },
+        onConfirm = { confirmEnable = false; apply(true) }
+    )
 }

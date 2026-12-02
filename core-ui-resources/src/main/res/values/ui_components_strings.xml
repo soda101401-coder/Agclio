@@ -40,7 +40,6 @@
     <string name="chat_input_bar_dictation_paused_tap_resume_to_speak">"Dictation paused (tap resume to speak)"</string>
     <string name="chat_input_bar_listening_speak_now">"Listening... Speak now"</string>
     <string name="chat_input_bar_stop">"Stop"</string>
-    <string name="chat_input_bar_transcribing_audio_via_agy_hub">"Transcribing audio via AGY Hub..."</string>
     <string name="chat_input_bar_reply_to">"Reply to %1$s..."</string>
     <string name="chat_input_bar_preparing_attachment">"Preparing attachment…"</string>
     <string name="chat_input_bar_copying">"Copying %1$s%%"</string>
@@ -79,13 +78,7 @@
     <string name="code_block_preview">"Preview: %1$s"</string>
     <string name="code_block_interactive_artifact">"Interactive Artifact"</string>
     <string name="code_block_lines_2">"%1$s lines"</string>
-    <string name="connection_status_badge_bridge_status">"Bridge Status"</string>
-    <string name="connection_status_badge_status">"Status: %1$s"</string>
-    <string name="connection_status_badge_endpoint">"Endpoint: %1$s"</string>
-    <string name="connection_status_badge_active_worker_instances">"Active Worker Instances (%1$s):"</string>
-    <string name="connection_status_badge_no_active_warm_processes_in_ram">"No active warm processes in RAM."</string>
     <string name="connection_status_badge_pid">"PID: %1$s"</string>
-    <string name="connection_status_badge_chat_uptime_s">"Chat: %1$s... | Uptime: %2$ss"</string>
     <string name="context_summary_card_context_memory">"Context Memory"</string>
     <string name="context_summary_card_active_summary">"Active Summary"</string>
     <string name="context_summary_card_tap_to_collapse">"Tap to collapse"</string>
@@ -244,14 +237,8 @@
     <string name="shared_chat_viewer_modal_opening_shared_chat">"Opening Shared Chat"</string>
     <string name="shared_chat_viewer_modal_reading_trajectory_steps_and_conversation_messages">"Reading trajectory steps and conversation messages..."</string>
     <string name="shared_chat_viewer_modal_don_t_open">"Don't Open"</string>
-    <string name="speech_to_text_mode_dialog_speech_to_text">"Speech to Text"</string>
-    <string name="speech_to_text_mode_dialog_select_speech_recognition_method">"Select speech recognition method"</string>
     <string name="stem_blocks_couldn_t_compile_this_tikz_picture">"Couldn't compile this TikZ picture"</string>
     <string name="stem_blocks_the_picture_is_still_compiling">"The picture is still compiling."</string>
-    <string name="summary_model_picker_dialog_summarize_conversation">"Summarize Conversation"</string>
-    <string name="summary_model_picker_dialog_select_model_for_summarization">"Select model for summarization:"</string>
-    <string name="summary_model_picker_dialog_failed">"Failed: %1$s"</string>
-    <string name="summary_model_picker_dialog_start_summarize">"Start Summarize"</string>
     <string name="thinking_accordion_thinking">"Thinking..."</string>
     <string name="thinking_accordion_thought_for">"Thought for %1$s"</string>
     <string name="token_usage_details_sheet_reply_details">"Reply details"</string>
@@ -276,91 +263,7 @@
     <string name="workspace_folder_browser_dialog_create_folder_inside">"Create folder inside: %1$s"</string>
     <string name="workspace_folder_browser_dialog_create">"Create"</string>
     <string name="agent_working_spinner_compacting">"Compacting"</string>
-    <string-array name="agent_working_spinner_verbs">
-        <item>"Accomplishing"</item>
-        <item>"Actioning"</item>
-        <item>"Actualizing"</item>
-        <item>"Baking"</item>
-        <item>"Booping"</item>
-        <item>"Brewing"</item>
-        <item>"Calculating"</item>
-        <item>"Cerebrating"</item>
-        <item>"Channeling"</item>
-        <item>"Churning"</item>
-        <item>"Clauding"</item>
-        <item>"Coalescing"</item>
-        <item>"Cogitating"</item>
-        <item>"Computing"</item>
-        <item>"Combobulating"</item>
-        <item>"Concocting"</item>
-        <item>"Considering"</item>
-        <item>"Contemplating"</item>
-        <item>"Cooking"</item>
-        <item>"Crafting"</item>
-        <item>"Creating"</item>
-        <item>"Crunching"</item>
-        <item>"Deciphering"</item>
-        <item>"Deliberating"</item>
-        <item>"Determining"</item>
-        <item>"Discombobulating"</item>
-        <item>"Doing"</item>
-        <item>"Effecting"</item>
-        <item>"Elucidating"</item>
-        <item>"Enchanting"</item>
-        <item>"Envisioning"</item>
-        <item>"Finagling"</item>
-        <item>"Flibbertigibbeting"</item>
-        <item>"Forging"</item>
-        <item>"Forming"</item>
-        <item>"Frolicking"</item>
-        <item>"Generating"</item>
-        <item>"Germinating"</item>
-        <item>"Hatching"</item>
-        <item>"Herding"</item>
-        <item>"Honking"</item>
-        <item>"Ideating"</item>
-        <item>"Imagining"</item>
-        <item>"Incubating"</item>
-        <item>"Inferring"</item>
-        <item>"Manifesting"</item>
-        <item>"Marinating"</item>
-        <item>"Meandering"</item>
-        <item>"Moseying"</item>
-        <item>"Mulling"</item>
-        <item>"Mustering"</item>
-        <item>"Musing"</item>
-        <item>"Noodling"</item>
-        <item>"Percolating"</item>
-        <item>"Perusing"</item>
-        <item>"Philosophizing"</item>
-        <item>"Pontificating"</item>
-        <item>"Pondering"</item>
-        <item>"Processing"</item>
-        <item>"Puttering"</item>
-        <item>"Puzzling"</item>
-        <item>"Reticulating"</item>
-        <item>"Ruminating"</item>
-        <item>"Schlepping"</item>
-        <item>"Shimmying"</item>
-        <item>"Simmering"</item>
-        <item>"Smooshing"</item>
-        <item>"Spelunking"</item>
-        <item>"Spinning"</item>
-        <item>"Stewing"</item>
-        <item>"Sussing"</item>
-        <item>"Synthesizing"</item>
-        <item>"Thinking"</item>
-        <item>"Tinkering"</item>
-        <item>"Transmuting"</item>
-        <item>"Unfurling"</item>
-        <item>"Unraveling"</item>
-        <item>"Vibing"</item>
-        <item>"Wandering"</item>
-        <item>"Whirring"</item>
-        <item>"Wibbling"</item>
-        <item>"Working"</item>
-        <item>"Wrangling"</item>
-    </string-array>
+    <string name="agent_working_spinner_running">Working</string>
     <string name="artifact_download_no_file">"No artifact file to download"</string>
     <string name="artifact_download_saved">"%1$s saved to Downloads/AntiGem"</string>
     <string name="artifact_download_open">"Open"</string>
@@ -418,10 +321,6 @@
     <string name="attachment_selector_document_subtitle">"Copied from your phone to the agent's machine. Avoid large files here: copying takes time and storage. Use \"From Files\" for big files."</string>
     <string name="attachment_selector_from_files_title">"From Files"</string>
     <string name="attachment_selector_from_files_subtitle">"Attach any file, any size: nothing is copied. The agent opens the original file, so it could change it (it is told not to, and usually won't)."</string>
-    <string name="speech_mode_auto_transcribe_title">"Auto Transcribe"</string>
-    <string name="speech_mode_auto_transcribe_subtitle">"Record a voice clip and convert it into text using AGY transcription"</string>
-    <string name="speech_mode_live_dictation_title">"Live Dictation"</string>
-    <string name="speech_mode_live_dictation_subtitle">"Stream words in real-time as you speak directly into the chat prompt"</string>
     <string name="message_bubble_copied_prompt">"Copied prompt"</string>
     <string name="message_bubble_copied_response">"Copied response"</string>
     <string name="message_bubble_image_preview">"Image Preview"</string>
@@ -436,6 +335,7 @@
     <string name="shared_chat_viewer_modal_title">Shared chat</string>
     <string name="shared_chat_viewer_modal_read_only">Read-only</string>
     <string name="file_details_dialog_path_copied">Path copied</string>
+    <string name="queued_messages_card_send_early">Send early</string>
     <string name="queued_messages_card_pending">Pending</string>
     <string name="agclio_reader_formatted">Formatted</string>
     <string name="agclio_reader_read">Read</string>

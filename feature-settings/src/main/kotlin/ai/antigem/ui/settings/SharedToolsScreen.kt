@@ -13,15 +13,25 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.local.SharedAndroidSdk
 import ai.antigem.data.local.SharedTool
+import ai.antigem.data.local.SharedToolInventory
 import ai.antigem.data.local.SharedTools
+import ai.antigem.ui.designsystem.DsAction
+import ai.antigem.ui.designsystem.DsActionGroup
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsButton
+import androidx.compose.runtime.mutableStateMapOf
 import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsActionSheet
 import ai.antigem.ui.designsystem.DsActionItem
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalUriHandler
 import ai.antigem.ui.components.bouncyVerticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import android.text.format.Formatter
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +60,8 @@ import androidx.compose.ui.unit.dp
 internal fun SharedToolsScreen(cardBg: Color) {
     val context = LocalContext.current
     val states by SharedTools.states.collectAsState()
+    val runtimeFlow = remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+    val runtime by runtimeFlow.collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     // Completion revisions survive StateFlow conflation for very short version changes.
     val revisions = states.mapValues { it.value.inventoryRevision }
     var inventoryRetry by remember { mutableStateOf(0) }
@@ -65,6 +78,16 @@ internal fun SharedToolsScreen(cardBg: Color) {
     val inventory = inventoryResult?.getOrNull()
     val sdkStatus by produceState<SharedAndroidSdk.SdkStatus?>(null, revisions) {
         value = SharedAndroidSdk.prepare(context)
+    }
+    val currentEnvDevTools by produceState<Map<SharedTool, SharedTools.EnvToolStatus>>(emptyMap(), revisions, inventoryRetry, runtime.id) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val currentId = runtime.id
+            val env = SharedTools.installedEnvironments(context).firstOrNull { it.id == currentId }
+                ?: return@withContext emptyMap()
+            SharedTool.entries.filterNot { it.sdkData }.associateWith { tool ->
+                SharedTools.inspectEnvironmentDevTool(context, env, tool)
+            }
+        }
     }
     var expanded by remember { mutableStateOf<SharedTool?>(null) }
     var licenseTool by remember { mutableStateOf<SharedTool?>(null) }
@@ -146,6 +169,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                 Formatter.formatFileSize(context, cacheBytes)),
                 style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        CliRepositoryImportSection(cardBg = cardBg, runtime = runtime, refreshRevision = inventoryRetry)
         val groups = listOf(
             R.string.shared_tools_languages to listOf(SharedTool.NODE, SharedTool.PYTHON, SharedTool.BUN, SharedTool.GO, SharedTool.RUST, SharedTool.JAVA, SharedTool.UV),
             R.string.shared_tools_commands to listOf(SharedTool.GIT, SharedTool.RIPGREP, SharedTool.JQ, SharedTool.FD, SharedTool.CODEX_ACP),
@@ -183,18 +207,27 @@ internal fun SharedToolsScreen(cardBg: Color) {
                 val busy = state?.running == true
                 val downloadedBytes = state?.downloadedBytes
                 val opened = expanded == tool
+                val envTool = currentEnvDevTools[tool]
                 val status = when {
                     busy && downloadedBytes != null -> stringResource(R.string.shared_tools_downloaded,
                         Formatter.formatFileSize(context, downloadedBytes))
                     busy -> stringResource(R.string.shared_tools_working)
+                    envTool?.installed == true && envTool.compatible ->
+                        envTool.version?.let { "环境：$it" } ?: "环境已装"
                     inventoryResult?.isFailure == true -> "—"
                     inventory == null -> stringResource(R.string.shared_tools_loading)
-                    version != null -> version
+                    version != null -> "仓库：$version"
                     info?.releases?.isNotEmpty() == true -> stringResource(R.string.shared_tools_disabled)
                     else -> stringResource(R.string.shared_tools_not_installed)
                 }
+                val rowSubtitle = if (envTool?.installed == true && !envTool.path.isNullOrBlank()) {
+                    "${tool.source} · 当前环境：${envTool.path}" +
+                        (version?.let { " · 仓库：$it" } ?: "")
+                } else {
+                    tool.source
+                }
                 Column {
-                    DsSettingsRow(title = tool.title, subtitle = tool.source,
+                    DsSettingsRow(title = tool.title, subtitle = rowSubtitle,
                         trailingText = status, expanded = opened,
                         onClick = { expanded = if (opened) null else tool })
                     DsExpandableContent(expanded = opened) {
@@ -223,6 +256,16 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                 else if (tool.sdkData) licenseTool = tool
                                 else SharedTools.install(context, tool, requestedVersion = state?.requestedVersion)
                             })
+                        if (SharedTools.canInstallNative(context, tool)) {
+                            DsSettingsRow(title = "安装到当前环境（原生软件包）",
+                                subtitle = "使用环境的软件源及安装包缓存",
+                                enabled = !busy,
+                                onClick = { SharedTools.installNative(context, tool) })
+                            DsSettingsRow(title = "仅使用原生安装包缓存",
+                                subtitle = "缺少依赖或索引时报告失败，不联网下载",
+                                enabled = !busy,
+                                onClick = { SharedTools.installNative(context, tool, cachedOnly = true) })
+                        }
                         if (tool.onlineVersions) {
                             DsSettingsRow(title = stringResource(R.string.shared_tools_choose_version),
                                 enabled = !busy && SharedTools.supported(context),
@@ -252,5 +295,313 @@ internal fun SharedToolsScreen(cardBg: Color) {
         }
         Text(stringResource(R.string.shared_tools_scope), style = AntiGemDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun CliRepositoryImportSection(
+    cardBg: Color,
+    runtime: ai.antigem.data.local.RuntimeEnvironment,
+    refreshRevision: Int,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val cliJobs by LocalCliJobs.states.collectAsState()
+    var refreshTick by remember { mutableStateOf(0) }
+    val revisions = cliJobs.mapValues { it.value.inventoryRevision }
+    val environments by produceState<List<SharedTools.EnvironmentTarget>>(emptyList(), refreshTick, refreshRevision, runtime) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            SharedTools.installedEnvironments(context)
+        }
+    }
+    val envStatuses by produceState<Map<String, List<SharedTools.EnvToolStatus>>?>(null, environments, runtime, refreshTick, refreshRevision, revisions) {
+        val inspected = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            environments.associate { env -> env.id to SharedTools.cliTools.map { tool ->
+                SharedTools.inspectEnvironmentCli(context, env, tool.id)
+            } }
+        }
+        value = inspected
+        // Only the selected environment needs live version fallback; known releases are immediate.
+        val current = inspected[runtime.id].orEmpty()
+        if (current.any { it.installed && it.compatible && it.version == null }) {
+            val resolved = current.map { SharedTools.readCliVersionForDisplay(runtime, it) }
+            value = inspected + (runtime.id to resolved)
+        }
+    }
+    val cliInventoryResult by produceState<Result<Map<String, SharedToolInventory>>?>(null, refreshTick, refreshRevision, revisions) {
+        value = null
+        try {
+            value = Result.success(SharedTools.cliInventories(context))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            value = Result.failure(failure)
+        }
+    }
+    val cliInventories = cliInventoryResult?.getOrNull().orEmpty()
+    val currentStatuses = envStatuses?.get(runtime.id).orEmpty().associateBy { it.toolId }
+    val checks = remember(runtime.identity, revisions, refreshTick, refreshRevision) {
+        mutableStateMapOf<String, Result<String>>()
+    }
+    val checking = remember(runtime.identity, revisions, refreshTick, refreshRevision) {
+        mutableStateMapOf<String, Boolean>()
+    }
+    val jobBusy = cliJobs.values.any { it.running }
+    var showImportSheet by remember { mutableStateOf(false) }
+    var showCaptureSheet by remember { mutableStateOf(false) }
+    var selectedTools by remember { mutableStateOf(setOf("agy", "codex")) }
+    var selectedEnvs by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var importBusy by remember { mutableStateOf(false) }
+    var importFeedback by remember { mutableStateOf<List<SharedTools.ImportOutcome>>(emptyList()) }
+
+    DsSectionHeader("Agent CLI · ${environments.firstOrNull { it.id == runtime.id }?.title ?: runtime.id}")
+    cliInventoryResult?.exceptionOrNull()?.let {
+        DsHintBanner(text = it.message ?: "CLI 仓库读取失败", tone = DsStatusTone.DANGER)
+        DsSettingsRow(title = "重新读取版本", onClick = { refreshTick++ })
+    }
+    Text(
+        "APP 软件仓库仅负责下载与缓存完整发行包，各运行环境独立安装与运行；导入仅复制二进制组件，不复制账户、认证或 HOME 配置。",
+        style = AntiGemDesign.typography.rowSubtitle,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    DsSettingsGroup(SharedTools.cliTools.size, containerColor = cardBg) { index ->
+        val tool = SharedTools.cliTools[index]
+        val inv = cliInventories[tool.id]
+        val job = cliJobs[tool.id]
+        val running = job?.running == true
+        val cachedVersions = inv?.releases?.map { it.version }.orEmpty()
+        val downloaded = job?.downloadedBytes
+        val installed = currentStatuses[tool.id]
+        val checkResult = checks[tool.id]
+        val latest = checkResult?.getOrNull()
+        val comparison = latest?.let { version ->
+            installed?.version?.let { SharedTools.compareCliVersions(version, it) }
+        }
+        val hasUpdate = comparison != null && comparison > 0
+        val isChecking = checking[tool.id] == true
+        val installedLabel = when {
+            installed?.installed == true -> installed.version ?: "版本未知"
+            envStatuses == null -> "读取中"
+            installed == null -> "环境未就绪"
+            else -> "未安装"
+        }
+        val subtitle = when {
+            running && downloaded != null ->
+                "正在下载：${Formatter.formatFileSize(context, downloaded)}"
+            running -> if (job?.kind == "install") "正在安装…" else "正在更新…"
+            installed?.installed == true && !installed.compatible -> "$installedLabel · 不兼容"
+            isChecking -> "$installedLabel · 检查中…"
+            checkResult?.isFailure == true -> "$installedLabel · 检查失败：${checkResult.exceptionOrNull()?.message.orEmpty()}"
+            hasUpdate -> "$installedLabel → $latest"
+            comparison == 0 -> "$installedLabel · 已是最新版"
+            comparison != null && comparison < 0 -> "$installedLabel · 当前版本较新"
+            latest != null -> "$installedLabel · 最新可用 $latest"
+            else -> installedLabel
+        }
+        val actionLabel = when {
+            running -> "进行中"
+            installed == null -> "读取中"
+            !installed.installed -> "安装"
+            !installed.compatible -> "重新安装"
+            hasUpdate -> "更新"
+            else -> "检查更新"
+        }
+        val mark = ai.antigem.ui.components.BrandMarks.forProvider(tool.id, tool.title)
+        DsSettingsRow(
+            title = tool.title,
+            subtitle = subtitle,
+            leading = {
+                if (mark != null) ai.antigem.ui.components.BrandLogo(mark, size = 24.dp)
+                else androidx.compose.material3.Icon(DsRoundedIcons.Terminal, contentDescription = null,
+                    modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            },
+            trailing = {
+                DsButton(
+                    text = actionLabel,
+                    kind = if (hasUpdate || installed?.installed == false) DsButtonKind.PRIMARY else DsButtonKind.TEXT,
+                    loading = isChecking || running,
+                    enabled = installed != null && runtime.isInstalled && LocalCliJobs.available(context) &&
+                        !jobBusy && !isChecking,
+                    onClick = {
+                        if (installed == null || ai.antigem.data.local.RuntimeEnvironments.current(context).identity != runtime.identity)
+                            return@DsButton
+                        if (!installed.installed || !installed.compatible || hasUpdate) {
+                            LocalCliJobs.start(context, tool.id, if (installed.installed) "update" else "install")
+                        } else {
+                            checking[tool.id] = true
+                            checks.remove(tool.id)
+                            scope.launch {
+                                try {
+                                    checks[tool.id] = Result.success(SharedTools.latestCliVersion(context, tool.id))
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    checks[tool.id] = Result.failure(failure)
+                                } finally {
+                                    checking.remove(tool.id)
+                                }
+                            }
+                        }
+                    }
+                )
+            },
+        )
+    }
+
+    if (environments.isNotEmpty()) {
+        DsSectionHeader("各环境实际安装状态")
+        DsSettingsGroup(environments.size, containerColor = cardBg) { index ->
+            val env = environments[index]
+            val items = envStatuses?.get(env.id).orEmpty()
+            val summary = items.joinToString(" · ") { item ->
+                val ver = item.version ?: "版本未知"
+                when {
+                    item.installed && item.compatible -> "${item.toolId} $ver"
+                    item.installed -> "${item.toolId} $ver（不兼容）"
+                    else -> "${item.toolId}未装"
+                }
+            }.ifBlank { "正在检测…" }
+            DsSettingsRow(
+                title = "${env.title} (${env.libc.name.lowercase()})",
+                subtitle = summary,
+                showChevron = false,
+                enabled = false,
+                onClick = {},
+            )
+        }
+    }
+
+    DsActionGroup(actions = listOf(
+        DsAction(
+            label = "导入到运行环境",
+            onClick = {
+                selectedEnvs = environments.map { it.id }.toSet()
+                showImportSheet = true
+            },
+            kind = DsButtonKind.PRIMARY,
+            enabled = !importBusy && environments.isNotEmpty(),
+        ),
+        DsAction(
+            label = "从环境采集到仓库",
+            onClick = { showCaptureSheet = true },
+            kind = DsButtonKind.SECONDARY,
+            enabled = !importBusy && environments.isNotEmpty(),
+        ),
+    ))
+
+    if (importBusy) {
+        DsLoadingRow("正在离线导入组件到目标环境…")
+    }
+    if (importFeedback.isNotEmpty()) {
+        val failed = importFeedback.filterNot { it.success }
+        val text = importFeedback.joinToString("\n") {
+            val mark = if (it.success) "✓" else "✗"
+            "$mark [${it.environmentTitle}] ${it.toolId}: ${it.message}"
+        }
+        DsHintBanner(
+            text = text,
+            tone = if (failed.isEmpty()) DsStatusTone.SUCCESS else DsStatusTone.WARNING,
+        )
+    }
+
+    if (showImportSheet) {
+        DsActionSheet(onDismiss = { showImportSheet = false }) { launch ->
+            DsSectionHeader("选择要导入的工具")
+            SharedTools.cliTools.forEach { tool ->
+                val checked = tool.id in selectedTools
+                val cached = cliInventories[tool.id]?.releases?.firstOrNull()?.version
+                DsActionItem(
+                    text = {
+                        Column {
+                            Text(tool.title)
+                            Text(
+                                cached?.let { "本地仓库版本：$it" } ?: "本地仓库无缓存（需先下载）",
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    selected = checked,
+                    onClick = {
+                        selectedTools = if (checked) selectedTools - tool.id else selectedTools + tool.id
+                    },
+                )
+            }
+            DsSectionHeader("选择目标运行环境")
+            DsActionItem(
+                text = { Text("全选全部已安装环境 (${environments.size})") },
+                selected = selectedEnvs.size == environments.size && environments.isNotEmpty(),
+                onClick = {
+                    selectedEnvs = if (selectedEnvs.size == environments.size) emptySet()
+                    else environments.map { it.id }.toSet()
+                },
+            )
+            environments.forEach { env ->
+                val checked = env.id in selectedEnvs
+                DsActionItem(
+                    text = { Text("${env.title} (${env.libc.name.lowercase()})") },
+                    selected = checked,
+                    onClick = {
+                        selectedEnvs = if (checked) selectedEnvs - env.id else selectedEnvs + env.id
+                    },
+                )
+            }
+            DsActionItem(
+                text = { Text("开始离线导入（不复制账户与配置）") },
+                enabled = selectedTools.isNotEmpty() && selectedEnvs.isNotEmpty() && !importBusy,
+                onClick = launch {
+                    importBusy = true
+                    importFeedback = emptyList()
+                    val tools = selectedTools.toList()
+                    val envs = selectedEnvs.toList()
+                    scope.launch {
+                        try {
+                            importFeedback = SharedTools.importCliBatch(context, tools, envs)
+                            refreshTick++
+                        } finally {
+                            importBusy = false
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    if (showCaptureSheet) {
+        DsActionSheet(onDismiss = { showCaptureSheet = false }) { launch ->
+            DsSectionHeader("从已有环境采集可复用 CLI 到软件仓库")
+            var anyCandidate = false
+            environments.forEach { env ->
+                val installed = envStatuses?.get(env.id).orEmpty().filter { it.installed && it.compatible }
+                installed.forEach { item ->
+                    anyCandidate = true
+                    DsActionItem(
+                        text = {
+                            Column {
+                                Text("${env.title} · ${item.toolId}")
+                                Text(item.path.orEmpty(), style = AntiGemDesign.typography.rowSubtitle)
+                            }
+                        },
+                        onClick = launch {
+                            importBusy = true
+                            scope.launch {
+                                try {
+                                    importFeedback = listOf(
+                                        SharedTools.importCliFromEnvironmentToStore(context, item.toolId, env)
+                                    )
+                                    refreshTick++
+                                } finally {
+                                    importBusy = false
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+            if (!anyCandidate) {
+                DsEmptyState(icon = DsRoundedIcons.Download, title = "当前各环境中暂无可采集的兼容 CLI")
+            }
+        }
     }
 }

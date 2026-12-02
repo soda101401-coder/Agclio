@@ -278,8 +278,8 @@ class OpenCodeTranscriptTest {
         t.apply("session.execution.started", obj("""{"sessionID":"ses_r"}"""))
         for (attempt in 2..5) t.apply("session.retry.scheduled", obj("""{"sessionID":"ses_r","attempt":$attempt,"error":{"type":"provider.rate-limit","message":"overloaded"}}"""))
         assertEquals(4, t.retries)
-        assertTrue(t.retries > OpenCodeTranscript.MAX_RETRIES)
-        assertTrue(t.retryNotice!!.contains("第 4/3 次重试"))
+        assertEquals(4, t.retries)
+        assertTrue(t.retryNotice!!.contains("第 4 次重试"))
         assertTrue(t.isWaitingOnModel)
         t.addError("Gave up after 3 retries", "The provider kept failing: overloaded")
         t.apply("session.execution.interrupted", obj("""{"sessionID":"ses_r","reason":"user"}"""))
@@ -509,4 +509,17 @@ class OpenCodeTranscriptTest {
     }
 
     private fun obj(json: String) = OpenCodeJson.parseToJsonElement(json).jsonObject
+
+    @Test fun retryReportsHttpFailureInsteadOfGenericProviderBusy() {
+        val t = OpenCodeTranscript("ses_network")
+        t.apply("session.execution.started", obj("""{"sessionID":"ses_network"}"""))
+        t.apply("session.retry.scheduled", obj("""{"sessionID":"ses_network","attempt":2,"error":{"type":"provider.http","status":503,"message":"Service unavailable"}}"""))
+        assertTrue(t.retryNotice.orEmpty().contains("HTTP 503"))
+        assertTrue(t.retryNotice.orEmpty().contains("Service unavailable"))
+        assertEquals(AgentRunPhase.RETRYING, t.buildRunSnapshot("ses_network").phase)
+        t.apply("session.retry.scheduled", obj("""{"sessionID":"ses_network","attempt":3,"error":{"type":"provider.network","message":"DNSResolutionFailed"}}"""))
+        assertTrue(t.retryNotice.orEmpty().contains("DNSResolutionFailed"))
+        assertFalse(t.retryNotice.orEmpty().contains("提供商繁忙"))
+    }
+
 }

@@ -79,4 +79,5 @@
     <string name="siwc_project_delete_hint">仅允许删除没有已保存会话且非当前活动的项目。项目共享资料副本将被删除。</string>
     <string name="siwc_project_remove_source">移除共享资料</string>
     <string name="siwc_project_remove_hint">移除后不再提供给未来的项目工具调用；已经发送到会话历史中的副本不会被删除。</string>
+    <string name="siwc_project_unavailable">项目数据不可用。保留原有项目文件，你可以新建独立会话。</string>
 </resources>

@@ -26,8 +26,6 @@
     <string name="chat_screen_unable_to_load_chat">"Unable to Load Chat"</string>
     <string name="chat_screen_failed_to_load_conversation_messages">"Failed to load conversation messages."</string>
     <string name="chat_screen_retry">"Retry"</string>
-    <string name="chat_screen_how_can_i_help_you_today">"How can I help you today?"</string>
-    <string name="chat_screen_ask_a_question_brainstorm_ideas_or_start">"Ask a question, brainstorm ideas, or start coding"</string>
     <string name="chat_screen_jump_to_top">"Jump to Top"</string>
     <string name="chat_screen_jump_to_bottom">"Jump to Bottom"</string>
     <string name="chat_screen_connecting_to_antigravity">"Connecting to Antigravity..."</string>
@@ -130,4 +128,66 @@
     <string name="agclio_connection_missing_service">Service not found: %1$s</string>
     <string name="agclio_connection_install_guide">Installation</string>
     <string name="agclio_connection_connecting">Connecting…</string>
+    <string-array name="chat_welcome_morning">
+        <item>Today starts with a good idea.</item>
+        <item>Inspiration is online.</item>
+        <item>A fresh start, one idea at a time.</item>
+        <item>What shall we build today?</item>
+    </string-array>
+    <string-array name="chat_welcome_noon">
+        <item>Code can wait. Lunch cannot.</item>
+        <item>New ideas are welcome anyway.</item>
+        <item>Time to refuel.</item>
+        <item>Even good code needs a break.</item>
+    </string-array>
+    <string-array name="chat_welcome_afternoon">
+        <item>Turn ideas into reality.</item>
+        <item>Today is still full of possibilities.</item>
+        <item>One idea closer to something real.</item>
+        <item>Make the afternoon count.</item>
+    </string-array>
+    <string-array name="chat_welcome_evening">
+        <item>The sky grows dark. Ideas light up.</item>
+        <item>What else is worth exploring?</item>
+        <item>A little more room for imagination.</item>
+        <item>Follow the idea, wherever it leads.</item>
+    </string-array>
+    <string-array name="chat_welcome_night">
+        <item>The world sleeps. Ideas do not.</item>
+        <item>Night developer mode, quietly enabled.</item>
+        <item>Still awake? So are the ideas.</item>
+        <item>The next good idea can wait until morning, too.</item>
+    </string-array>
+    <string-array name="chat_welcome_midnight">
+        <item>A new day, a new prompt.</item>
+        <item>The clock just reset.</item>
+    </string-array>
+    <string-array name="chat_welcome_not_found">
+        <item>Sleep Not Found.</item>
+        <item>Error 404: sleep not found.</item>
+    </string-array>
+    <string-array name="chat_welcome_wish">
+        <item>Make a wish. Or write a spec.</item>
+        <item>11:11 — a little symmetry.</item>
+    </string-array>
+    <string-array name="chat_welcome_hacker">
+        <item>Hello, Hacker.</item>
+        <item>13:37 — you found it.</item>
+    </string-array>
+    <string-array name="chat_welcome_friday">
+        <item>A good day to commit, not deploy.</item>
+        <item>Happy Friday.</item>
+    </string-array>
+    <string-array name="chat_welcome_leap_day">
+        <item>This day runs once every four years.</item>
+        <item>Happy leap day.</item>
+    </string-array>
+    <string-array name="chat_welcome_year_end">
+        <item>The last commit of the year?</item>
+        <item>See you in the next iteration.</item>
+    </string-array>
+    <string-array name="chat_welcome_hello_world">
+        <item>Hello, World.</item>
+        <item>You found the little secret.</item>
+    </string-array>
 </resources>

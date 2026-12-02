@@ -15,7 +15,18 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     testOptions {
+        // Compose Preview needs the compiled host-test resource APK.
+        unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.apply {
+            enable = true
+            includeAndroidResources = true
+        }
     }
 }
 
@@ -28,7 +39,7 @@ dependencies {
     api(project(":core-runtime"))
     api("com.github.termux.termux-app:terminal-emulator:v0.118.3")
 
-    implementation(project(":core-ui-components"))
+    implementation(project(":core-designsystem"))
     implementation(project(":core-ui-theme"))
     implementation(project(":core-ui-resources"))
     implementation(project(":core-prefs"))

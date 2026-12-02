@@ -16,13 +16,13 @@ import ai.antigem.core.resources.R
 
 /** Theme-adaptive Agclio brand icon, using the same geometry as the launcher. */
 @Composable
-fun AppIconImage(contentDescription: String?, modifier: Modifier = Modifier) {
+fun AppIconImage(contentDescription: String?, modifier: Modifier = Modifier, showBackground: Boolean = true) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val graphite = Color(0xFF141414)
     val warmWhite = Color(0xFFF5F5F2)
     Box(modifier.clipToBounds()) {
         val layer = Modifier.matchParentSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f }
-        Image(
+        if (showBackground) Image(
             painter = painterResource(id = R.drawable.ic_launcher_background),
             colorFilter = ColorFilter.tint(if (dark) graphite else warmWhite),
             contentDescription = null,

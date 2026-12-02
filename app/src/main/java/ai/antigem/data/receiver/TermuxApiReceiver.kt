@@ -195,7 +195,7 @@ class TermuxApiReceiver : BroadcastReceiver() {
         val notification = NotificationCompat.Builder(context, API_NOTIFICATION_CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(content)
-            .setSmallIcon(ai.antigem.R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_agclio_notification)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()

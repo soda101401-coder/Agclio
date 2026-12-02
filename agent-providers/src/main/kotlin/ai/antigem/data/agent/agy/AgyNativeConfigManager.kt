@@ -22,7 +22,18 @@ enum class AgyNativeConfigKind(val relativePath: String, val title: String, val 
     SKILLS_MANIFEST(".gemini/config/skills.json", "Skills 发现清单"),
     RULES_MANIFEST(".gemini/config/rules.json", "Rules 发现清单"),
     AGENTS_MD(".gemini/AGENTS.md", "AGENTS.md", true),
+    CODEX_USER_AGENTS(".codex/AGENTS.md", "Codex 全局指令", true),
+    CODEX_USER_OVERRIDE(".codex/AGENTS.override.md", "Codex 全局覆盖指令", true),
+    CLAUDE_USER_RULES(".claude/rules/agclio-global-context.md", "Claude 全局规则", true),
+    CLAUDE_USER_MD(".claude/CLAUDE.md", "Claude 用户指令", true),
+    OPENCODE_USER_AGENTS(".config/opencode/AGENTS.md", "OpenCode 全局指令", true),
     GEMINI_MD(".gemini/GEMINI.md", "GEMINI.md", true),
+    CLAUDE_PROJECT_MEMORY(".claude/rules/agclio-project-memory.md", "Claude 项目知识索引", true),
+    OPENCODE_PROJECT_MEMORY(".opencode/agclio-project-memory.md", "OpenCode 项目知识索引", true),
+    OPENCODE_PROJECT_JSON("opencode.json", "OpenCode 项目配置"),
+    OPENCODE_PROJECT_JSONC("opencode.jsonc", "OpenCode 项目配置 JSONC"),
+    OPENCODE_DIR_JSON(".opencode/opencode.json", "OpenCode 目录配置"),
+    OPENCODE_DIR_JSONC(".opencode/opencode.jsonc", "OpenCode 目录配置 JSONC"),
     CONFIG_AGENTS_MD(".gemini/config/AGENTS.md", "config/AGENTS.md", true),
     CONFIG_GEMINI_MD(".gemini/config/GEMINI.md", "config/GEMINI.md", true),
     SKILL(".gemini/config/skills", "共享 Skills", true),
@@ -43,15 +54,17 @@ data class AgyNativeConfigTarget(
 ) {
     init {
         require(if (kind.named) validName(name.orEmpty()) else name == null) { "无效的配置名称。" }
+        require(kind !in projectOnlyKinds || !workspace.isNullOrBlank()) { "项目原生配置必须绑定工作区。" }
         require(workspace == null || kind in setOf(AgyNativeConfigKind.MCP, AgyNativeConfigKind.HOOKS,
             AgyNativeConfigKind.SKILLS_MANIFEST, AgyNativeConfigKind.RULES_MANIFEST,
             AgyNativeConfigKind.AGENTS_MD, AgyNativeConfigKind.GEMINI_MD, AgyNativeConfigKind.SKILL,
-            AgyNativeConfigKind.RULE)) { "该配置仅支持全局作用域。" }
+            AgyNativeConfigKind.RULE) + projectOnlyKinds) { "该配置仅支持全局作用域。" }
     }
     internal fun path(home: String, project: String?): String {
         val relative = if (project == null) kind.relativePath else when (kind) {
             AgyNativeConfigKind.AGENTS_MD -> "AGENTS.md"
             AgyNativeConfigKind.GEMINI_MD -> "GEMINI.md"
+            in projectOnlyKinds -> kind.relativePath
             else -> ".agents/" + kind.relativePath.removePrefix(".gemini/config/")
         }
         val suffix = when {
@@ -62,6 +75,10 @@ data class AgyNativeConfigTarget(
         return (project ?: home).trimEnd('/') + "/" + relative + suffix
     }
     companion object {
+        internal val projectOnlyKinds = setOf(AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY,
+            AgyNativeConfigKind.OPENCODE_PROJECT_MEMORY, AgyNativeConfigKind.OPENCODE_PROJECT_JSON,
+            AgyNativeConfigKind.OPENCODE_PROJECT_JSONC, AgyNativeConfigKind.OPENCODE_DIR_JSON,
+            AgyNativeConfigKind.OPENCODE_DIR_JSONC)
         fun validName(name: String) = name.isNotBlank() && name.length <= 128 &&
             !name.startsWith('.') && name.none { it == '/' || it == '\\' || it.isISOControl() }
     }
@@ -81,13 +98,15 @@ class AgyNativeConfigSnapshot internal constructor(
 class AgyNativeConfigManager(context: Context) {
     private val app = context.applicationContext
     private fun runtime(): RuntimeEnvironment =
-        RuntimeEnvironments.requireRustStdio(RuntimeEnvironments.current(app)).also {
+        RuntimeEnvironments.current(app).also {
             check(!AuthPreferences.currentRemoteMode && it.isInstalled && it.supportsStdio) {
                 "本地 AGY CLI 运行环境不可用。"
             }
         }
-    private fun verify(runtime: RuntimeEnvironment) {
-        check(!AuthPreferences.currentRemoteMode && RuntimeEnvironments.current(app).id == runtime.id) {
+    private fun verify(runtime: RuntimeEnvironment, requireSelection: Boolean = true) {
+        val current = if (requireSelection) RuntimeEnvironments.current(app) else RuntimeEnvironments.byId(app, runtime.id)
+        check(!AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint() &&
+            current != null && current.identity == runtime.identity && current.isInstalled) {
             "运行环境已切换，请刷新配置。"
         }
     }
@@ -104,16 +123,46 @@ class AgyNativeConfigManager(context: Context) {
                 !result.output.contains('\n')) { "当前运行环境无法访问该工作区。" }
             result.output
         }
-        return target.path(runtime.homePath, project)
+        val path = target.path(runtime.homePath, project)
+        if (project == null && target.kind in setOf(AgyNativeConfigKind.AGENTS_MD,
+                AgyNativeConfigKind.CODEX_USER_AGENTS, AgyNativeConfigKind.CODEX_USER_OVERRIDE,
+                AgyNativeConfigKind.CLAUDE_USER_RULES, AgyNativeConfigKind.CLAUDE_USER_MD,
+                AgyNativeConfigKind.OPENCODE_USER_AGENTS)) {
+            val sh = runtime.resolveExecutable("sh", runtime.homePath)
+            val parents = target.kind.relativePath.split('/').dropLast(1).runningFold(runtime.homePath.trimEnd('/')) { p, name -> "$p/$name" }.drop(1)
+            val result = runtime.executeArgv(listOf(sh, "-c",
+                "set -eu; for p do [ ! -L \"\$p\" ] || exit 41; if [ -e \"\$p\" ]; then [ -d \"\$p\" ] || exit 41; fi; done",
+                "agclio-global-config") + parents, timeoutSeconds = 10)
+            check(result.exitCode == 0) { "全局指令目录存在符号链接或不是普通目录，请通过原生终端管理。" }
+        }
+        if (target.kind == AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY) {
+            // Refuse parent-directory redirects, including dangling symlinks, before
+            // reusing the existing native compare-and-write implementation.
+            val sh = runtime.resolveExecutable("sh", runtime.homePath)
+            val result = runtime.executeArgv(listOf(sh, "-c",
+                "set -eu; for p in \"\$1/.claude\" \"\$1/.claude/rules\"; do [ ! -L \"\$p\" ] || exit 41; if [ -e \"\$p\" ]; then [ -d \"\$p\" ] || exit 41; fi; done",
+                "claude-project-memory", requireNotNull(project)), timeoutSeconds = 10)
+            check(result.exitCode == 0) { "Claude 规则目录不是普通目录，或存在符号链接；请在原生终端管理。" }
+        }
+        if (target.kind in setOf(AgyNativeConfigKind.OPENCODE_PROJECT_MEMORY,
+                AgyNativeConfigKind.OPENCODE_DIR_JSON, AgyNativeConfigKind.OPENCODE_DIR_JSONC)) {
+            val sh = runtime.resolveExecutable("sh", runtime.homePath)
+            val result = runtime.executeArgv(listOf(sh, "-c",
+                "set -eu; p=\"\$1/.opencode\"; [ ! -L \"\$p\" ] || exit 41; if [ -e \"\$p\" ]; then [ -d \"\$p\" ] || exit 41; fi",
+                "opencode-project-memory", requireNotNull(project)), timeoutSeconds = 10)
+            check(result.exitCode == 0) { "OpenCode 目录不是普通目录或存在符号链接。" }
+        }
+        return path
     }
 
-    private suspend fun read(runtime: RuntimeEnvironment, target: AgyNativeConfigTarget): AgyNativeConfigSnapshot {
-        verify(runtime)
+    private suspend fun read(runtime: RuntimeEnvironment, target: AgyNativeConfigTarget,
+        requireSelection: Boolean = true): AgyNativeConfigSnapshot {
+        verify(runtime, requireSelection)
         val kind = target.kind
         val path = targetPath(runtime, target)
         val sh = runtime.resolveExecutable("sh", runtime.homePath)
         val result = runtime.executeArgv(listOf(sh, "-c", READ, "agy-config", path), timeoutSeconds = 15)
-        verify(runtime)
+        verify(runtime, requireSelection)
         check(result.exitCode == 0) { "无法读取 AGY 原生配置（退出码 ${result.exitCode}）。符号链接或超限文件请使用终端。" }
         if (result.output == "MISSING") return AgyNativeConfigSnapshot(runtime.id, kind, path,
             when {
@@ -158,6 +207,17 @@ class AgyNativeConfigManager(context: Context) {
     suspend fun inspect(target: AgyNativeConfigTarget): AgyNativeConfigSnapshot = withContext(Dispatchers.IO) {
         gate.withLock { read(runtime(), target) }
     }
+
+    /** Read-only inspection for a verified session, without changing the settings target.
+     * All mutations retain the selected-runtime compare-and-write contract. */
+    suspend fun inspectForRuntime(kind: AgyNativeConfigKind, runtimeId: String): AgyNativeConfigSnapshot =
+        withContext(Dispatchers.IO) {
+            gate.withLock {
+                val runtime = checkNotNull(RuntimeEnvironments.byId(app, runtimeId)) { "原运行环境不可用。" }
+                check(runtime.isInstalled && runtime.supportsStdio) { "原运行环境不可用。" }
+                read(runtime, AgyNativeConfigTarget(kind), requireSelection = false)
+            }
+        }
 
     /** Discover standard direct child files only. Manifests and inherited paths
      * are interpreted by the CLI, not by an alternative discovery engine. */
@@ -235,8 +295,8 @@ class AgyNativeConfigManager(context: Context) {
 @OptIn(ExperimentalSerializationApi::class)
 internal fun validateNativeAgyConfig(kind: AgyNativeConfigKind, text: String): JsonObject {
     val parser = Json {
-        allowComments = kind == AgyNativeConfigKind.MCP
-        allowTrailingComma = kind == AgyNativeConfigKind.MCP
+        allowComments = kind in setOf(AgyNativeConfigKind.MCP, AgyNativeConfigKind.OPENCODE_PROJECT_JSONC, AgyNativeConfigKind.OPENCODE_DIR_JSONC)
+        allowTrailingComma = allowComments
     }
     val root = try { parser.parseToJsonElement(text) as? JsonObject }
         catch (_: Exception) { null }

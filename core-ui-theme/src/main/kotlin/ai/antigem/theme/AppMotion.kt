@@ -1,5 +1,13 @@
 package ai.antigem.theme
 
+import androidx.compose.animation.core.rememberInfiniteTransition
+
+import androidx.compose.animation.core.infiniteRepeatable
+
+import androidx.compose.animation.core.animateFloat
+
+import androidx.compose.animation.core.RepeatMode
+
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
@@ -61,6 +69,19 @@ object AppMotion {
         const val ACTIVITY_DELAY = 150
         const val INDETERMINATE_TRACK_CYCLE = 1750
 
+        // Existing loop rhythms: retain the visual identity of each dedicated effect.
+        const val REFRESH_ROTATION_CYCLE = 800
+        const val STATUS_PULSE_HALF_CYCLE = 850
+        const val RELEASE_MARKER_CYCLE = 1600
+        const val COMPOSER_GLOW_ROTATION_CYCLE = 3200
+        const val COMPOSER_GLOW_BREATH_HALF_CYCLE = 2200
+        const val RUN_ARC_ROTATION_CYCLE = 1000L
+        const val RUN_ARC_BREATH_CYCLE = 1600L
+        const val RUN_COMPLETION_MORPH = 520.0
+        const val RUN_COMPLETION_POP_LEAD = 110.0
+        const val RUN_COMPLETION_POP = 230.0
+        const val PREDICTIVE_BACK_CANCEL = FAST
+
         fun resolve(durationMs: Int, reducedMotion: Boolean): Int =
             if (reducedMotion) INSTANT else durationMs
     }
@@ -80,6 +101,10 @@ object AppMotion {
             if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
             else spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
 
+        /** Preserve the existing critically damped edge-return physics. */
+        fun <T> overscrollReturn(): SpringSpec<T> =
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 200f)
+
         fun <T> pressFeedback(reducedMotion: Boolean = false): SpringSpec<T> =
             if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
             else spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessHigh)
@@ -88,16 +113,45 @@ object AppMotion {
     fun <T> standardTween(durationMs: Int = Durations.NORMAL, reducedMotion: Boolean = false): TweenSpec<T> =
         tween(durationMillis = Durations.resolve(durationMs, reducedMotion), easing = Easings.Standard)
 
+    /** Status dots share a single breathing rhythm; semantic opacity remains caller-owned. */
+    @Composable
+    fun statusPulseAlpha(active: Boolean, minimumAlpha: Float = 0.4f): Float {
+        if (!active || LocalReducedMotion.current) return 1f
+        return rememberInfiniteTransition(label = "status_pulse").animateFloat(
+            1f, minimumAlpha,
+            infiniteRepeatable(tween(Durations.STATUS_PULSE_HALF_CYCLE), RepeatMode.Reverse),
+            label = "status_alpha"
+        ).value
+    }
+
+    @Composable
+    fun refreshRotation(active: Boolean): Float {
+        if (!active || LocalReducedMotion.current) return 0f
+        return rememberInfiniteTransition(label = "refresh_rotation").animateFloat(
+            0f, 360f,
+            infiniteRepeatable(tween(Durations.REFRESH_ROTATION_CYCLE, easing = LinearEasing), RepeatMode.Restart),
+            label = "refresh_angle"
+        ).value
+    }
+
     /** Bottom-anchored compact cards share reveal timing and displacement. */
     const val PopoverRevealOffsetDp = 8
     fun popoverReveal(open: Boolean, reducedMotion: Boolean = false): TweenSpec<Float> =
         standardTween(if (open) Durations.FAST else Durations.MICRO, reducedMotion)
+
+    // Shared by NavDisplay and retained full-screen surfaces driven by system Back progress.
+    const val PredictiveBackTargetScale = 0.92f
 
     object Transitions {
         fun notificationEnter(reducedMotion: Boolean): EnterTransition =
             if (reducedMotion) EnterTransition.None
             else fadeIn(standardTween(Durations.FAST)) +
                 slideInVertically(standardTween(Durations.NORMAL)) { -it / 4 }
+
+        fun notificationExit(reducedMotion: Boolean): ExitTransition =
+            if (reducedMotion) ExitTransition.None
+            else slideOutVertically(standardTween(Durations.FAST)) { -it / 4 } +
+                fadeOut(standardTween(Durations.FAST))
 
         fun capsuleContent(reducedMotion: Boolean): ContentTransform =
             if (reducedMotion) EnterTransition.None togetherWith ExitTransition.None
@@ -156,7 +210,7 @@ object AppMotion {
         fun predictivePop(reducedMotion: Boolean = false): ContentTransform {
             if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
             return EnterTransition.None togetherWith (
-                scaleOut(targetScale = 0.92f, animationSpec = tween(Durations.EMPHASIZED, easing = LinearEasing)) +
+                scaleOut(targetScale = PredictiveBackTargetScale, animationSpec = tween(Durations.EMPHASIZED, easing = LinearEasing)) +
                     fadeOut(animationSpec = tween(Durations.EMPHASIZED, easing = LinearEasing))
                 )
         }
@@ -180,11 +234,11 @@ object AppMotion {
 
         fun modalEnter(reducedMotion: Boolean = false): EnterTransition =
             if (reducedMotion) EnterTransition.None
-            else fadeIn(tween(Durations.FAST)) + scaleIn(initialScale = 0.96f, animationSpec = tween(Durations.NORMAL, easing = Easings.EmphasizedDecelerate))
+            else fadeIn(standardTween(Durations.FAST)) + scaleIn(initialScale = 0.96f, animationSpec = tween(Durations.NORMAL, easing = Easings.EmphasizedDecelerate))
 
         fun modalExit(reducedMotion: Boolean = false): ExitTransition =
             if (reducedMotion) ExitTransition.None
-            else fadeOut(tween(Durations.MICRO)) + scaleOut(targetScale = 0.97f, animationSpec = tween(Durations.MICRO))
+            else fadeOut(standardTween(Durations.MICRO)) + scaleOut(targetScale = 0.97f, animationSpec = standardTween(Durations.MICRO))
 
         fun popoverEnter(reducedMotion: Boolean = false, origin: TransformOrigin = TransformOrigin.Center): EnterTransition =
             if (reducedMotion) EnterTransition.None
@@ -192,7 +246,7 @@ object AppMotion {
                 scaleIn(
                     initialScale = 0.82f,
                     transformOrigin = origin,
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+                    animationSpec = Springs.snappy()
                 )
 
         fun popoverExit(reducedMotion: Boolean = false, origin: TransformOrigin = TransformOrigin.Center): ExitTransition =

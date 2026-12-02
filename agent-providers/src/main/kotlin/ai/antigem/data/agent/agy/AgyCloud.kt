@@ -2,8 +2,11 @@ package ai.antigem.data.agent.agy
 
 import android.content.Context
 import android.content.SharedPreferences
-import ai.antigem.data.remote.services.AgyLanguageService
-import ai.antigem.data.remote.services.executeSafely
+import ai.antigem.data.remote.services.withAgyHubAccount
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.AgyAccounts
+import exa.language_server_pb.ListResourceProvidersRequest
 import exa.language_server_pb.BackendType
 import exa.language_server_pb.CreateProjectRequest
 import exa.language_server_pb.DeleteProjectRequest
@@ -45,6 +48,9 @@ object AgyCloud {
 
     data class CloudProject(val id: String, val name: String, val repos: List<RemoteResource>, val raw: Project)
 
+    data class CloudConnection(val id: String, val account: String, val state: String,
+        val connected: Boolean, val expired: Boolean, val canDisconnect: Boolean)
+
     data class CloudPlugin(
         val id: String,
         val name: String,
@@ -52,7 +58,9 @@ object AgyCloud {
         val logoUrl: String,
         val connected: Boolean,
         val expired: Boolean,
-        val account: String
+        val account: String,
+        val connections: List<CloudConnection> = emptyList(),
+        val origin: ResourceOrigin? = null
     )
 
     /** GitHub is not connected to the account's cloud agents yet (the repo list needs it). */
@@ -130,23 +138,40 @@ object AgyCloud {
 
     suspend fun refreshProjects(): Result<List<CloudProject>> = withContext(Dispatchers.IO) {
         if (!_enabled.value) return@withContext Result.success(emptyList())
+        val origin = resourceOrigin()
         _loading.value = true
         try {
-            // while the hub warms up (about a minute after it starts), try again quietly before showing an error
+            // Retry only the original account's read-only feature-flag probe.
+            // A failed or changed binding is not a warm-up response.
             var tries = 0
-            var res = AgyLanguageService.ListProjects().executeSafely(ListProjectsRequest(backend = BACKEND))
-            while (res.isFailure && isWarmingUp(res.exceptionOrNull()?.message) && tries < 30 && _enabled.value) {
+            suspend fun load() = withAgyHubAccount(origin.endpoint) { client ->
+                checkOrigin(origin)
+                val ids = client.ListProjects().execute(ListProjectsRequest(backend = BACKEND)).project_ids
+                val list = coroutineScope {
+                    ids.map { id -> async {
+                        checkOrigin(origin)
+                        val p = client.ReadProject().execute(ReadProjectRequest(id = id)).project
+                        p?.let { CloudProject(it.id.ifBlank { id }, it.name.ifBlank { "云端项目" }, repos(it), it) }
+                    } }.awaitAll().filterNotNull()
+                }.sortedByDescending { it.raw.updated_at?.seconds ?: 0L }
+                checkOrigin(origin)
+                list
+            }
+            var res = load()
+            while (res.isFailure && isWarmingUp(rpcMessage(res.exceptionOrNull())) &&
+                tries < 30 && _enabled.value && resourceOrigin() == origin) {
                 kotlinx.coroutines.delay(3_000L)
+                if (!_enabled.value || resourceOrigin() != origin) break
                 tries++
-                res = AgyLanguageService.ListProjects().executeSafely(ListProjectsRequest(backend = BACKEND))
+                res = load()
             }
             if (!_enabled.value) return@withContext Result.success(emptyList())
-            val ids = res
-                .getOrElse { e -> _error.value = friendlyError(e.message); return@withContext Result.failure(e) }
-                .project_ids
-            val list = coroutineScope {
-                ids.map { id -> async { read(id) } }.awaitAll().filterNotNull()
-            }.sortedByDescending { it.raw.updated_at?.seconds ?: 0L }
+            if (resourceOrigin() != origin)
+                return@withContext Result.failure(IllegalStateException("云端账户或 Hub 已变化，请重新打开项目。"))
+            val list = res.getOrElse { e ->
+                _error.value = friendlyError(rpcMessage(e))
+                return@withContext Result.failure(e)
+            }
             _projects.value = list
             val wasFailing = _error.value != null
             _error.value = null
@@ -159,11 +184,6 @@ object AgyCloud {
         }
     }
 
-    private suspend fun read(id: String): CloudProject? {
-        val p = AgyLanguageService.ReadProject().executeSafely(ReadProjectRequest(id = id)).getOrNull()?.project ?: return null
-        return CloudProject(p.id.ifBlank { id }, p.name.ifBlank { "云端项目" }, repos(p), p)
-    }
-
     private fun repos(p: Project): List<RemoteResource> =
         p.project_resources?.resources.orEmpty().mapNotNull { it.remote_resource }
 
@@ -171,17 +191,28 @@ object AgyCloud {
      * Creates a cloud project with [repos]; returns its id. The id is made here: the hub refuses a project without one
      * ("project id "" is not a canonical lowercase UUID").
      */
-    suspend fun createProject(name: String, repos: List<RemoteResource>): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun createProject(name: String, repos: List<RemoteResource>,
+        origin: ResourceOrigin = resourceOrigin()): Result<String> = withContext(Dispatchers.IO) {
         val project = Project(
             id = java.util.UUID.randomUUID().toString().lowercase(),
             name = name.trim().ifBlank { "云端项目" },
             backend_type = BACKEND,
             project_resources = Resources(resources = repos.map { Resource(remote_resource = it) })
         )
-        AgyLanguageService.CreateProject().executeSafely(CreateProjectRequest(project = project, backend = BACKEND))
-            .getOrElse { return@withContext Result.failure(Exception(friendlyError(it.message))) }
-        refreshProjects()
-        Result.success(project.id)
+        val created = withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            require(repos.all { it.type.isNotBlank() && it.resource_id.isNotBlank() } &&
+                repos.map(::resourceKey).distinct().size == repos.size)
+            client.CreateProject().execute(CreateProjectRequest(project = project, backend = BACKEND))
+            checkOrigin(origin)
+            val actual = checkNotNull(client.ReadProject().execute(ReadProjectRequest(id = project.id)).project)
+            check(actual.id == project.id && actual.backend_type == BACKEND)
+            val keys = actual.project_resources?.resources.orEmpty().mapNotNull { it.remote_resource }.map(::resourceKey).toSet()
+            check(repos.all { resourceKey(it) in keys }) { "项目资源尚未获原生确认" }
+            project.id
+        }
+        if (created.isSuccess && resourceOrigin() == origin) refreshProjects()
+        created
     }
 
     /** Replaces the project's repos (other resources, like Drive files, stay). */
@@ -193,88 +224,232 @@ object AgyCloud {
     suspend fun rename(projectId: String, name: String): Result<Unit> = updateProject(projectId, rename = true) { it.copy(name = name.trim()) }
 
     private suspend fun updateProject(projectId: String, rename: Boolean = false, change: (Project) -> Project): Result<Unit> = withContext(Dispatchers.IO) {
-        val current = AgyLanguageService.ReadProject().executeSafely(ReadProjectRequest(id = projectId)).getOrNull()?.project
-            ?: return@withContext Result.failure(Exception("找不到这个项目。"))
-        AgyLanguageService.UpdateProject().executeSafely(UpdateProjectRequest(project = change(current), rename = rename))
-            .getOrElse { return@withContext Result.failure(Exception(friendlyError(it.message))) }
+        val origin = resourceOrigin()
+        withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            val current = checkNotNull(client.ReadProject().execute(ReadProjectRequest(id = projectId)).project) { "找不到这个项目。" }
+            check(current.id == projectId && current.backend_type == BACKEND)
+            checkOrigin(origin)
+            client.UpdateProject().execute(UpdateProjectRequest(project = change(current), rename = rename))
+            checkOrigin(origin)
+        }.getOrElse { return@withContext Result.failure(Exception(friendlyError(rpcMessage(it)), it)) }
+        if (!_enabled.value || resourceOrigin() != origin)
+            return@withContext Result.failure(IllegalStateException("云端账户或 Hub 已变化。"))
         refreshProjects()
         Result.success(Unit)
     }
 
     /** Deletes the project with its cloud chats (in Google's cloud). */
     suspend fun deleteProject(projectId: String): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.DeleteProject().executeSafely(DeleteProjectRequest(id = projectId))
-            .getOrElse { return@withContext Result.failure(Exception(friendlyError(it.message))) }
+        val origin = resourceOrigin()
+        withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            val project = checkNotNull(client.ReadProject().execute(ReadProjectRequest(id = projectId)).project)
+            check(project.id == projectId && project.backend_type == BACKEND)
+            checkOrigin(origin)
+            client.DeleteProject().execute(DeleteProjectRequest(id = projectId))
+            checkOrigin(origin)
+        }.getOrElse { return@withContext Result.failure(Exception(friendlyError(rpcMessage(it)), it)) }
+        if (!_enabled.value || resourceOrigin() != origin)
+            return@withContext Result.failure(IllegalStateException("云端账户或 Hub 已变化。"))
         if (_selectedProjectId.value == projectId) select(null)
         refreshProjects()
         Result.success(Unit)
+    }
+
+    // ------------------------------------------------------------------------------------------------ remote resources
+
+    data class ResourceProvider(val type: String, val name: String)
+    data class ResourceKey(val type: String, val id: String)
+    data class ResourceOrigin internal constructor(val endpoint: String, val bridge: String,
+        val rust: Boolean, val host: String?, val generation: Long?, val account: Long, val execution: Long)
+    fun resourceOrigin(): ResourceOrigin {
+        val status = LocalServerManager.agyHubPreviewStatus.value
+        return ResourceOrigin(AuthPreferences.currentHubUrl, AuthPreferences.currentBridgeHttpUrl,
+            LocalServerManager.ownsAgyHub(), status.hostGeneration, status.generation,
+            status.accountRevision, AgyAccounts.executionGeneration)
+    }
+    fun resourceKey(resource: RemoteResource) = ResourceKey(resource.type, resource.resource_id)
+    private fun checkOrigin(origin: ResourceOrigin) {
+        check(_enabled.value && resourceOrigin() == origin) { "云端账户或 Hub 已变化，请重新打开项目。" }
+    }
+
+    suspend fun resourceProviders(origin: ResourceOrigin): Result<List<ResourceProvider>> =
+        withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            val providers = client.ListResourceProviders().execute(ListResourceProvidersRequest(backend = BACKEND))
+                .providers.groupBy { it.type }.values.mapNotNull { entries ->
+                    val provider = entries.singleOrNull() ?: return@mapNotNull null
+                    if (provider.type.isBlank() || provider.type.length > 128) return@mapNotNull null
+                    ResourceProvider(provider.type, provider.display_name.ifBlank { provider.type }.take(256))
+                }.take(64)
+            checkOrigin(origin)
+            providers
+        }
+
+    /** Exposes only resource descriptors. Picker OAuth tokens are deliberately
+     * not passed to the app UI, browser or a separate credential store. */
+    suspend fun resources(origin: ResourceOrigin, provider: ResourceProvider): Result<List<RemoteResource>> =
+        withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            val advertised = client.ListResourceProviders().execute(ListResourceProvidersRequest(backend = BACKEND))
+                .providers.count { it.type == provider.type }
+            check(advertised == 1) { "资源提供方已变化" }
+            val response = client.ListAvailableResources().execute(
+                ListAvailableResourcesRequest(backend = BACKEND, type = provider.type))
+            checkOrigin(origin)
+            // Use the native resource type, which may be more specific than
+            // provider type. Preserve complete descriptors for attachment.
+            val valid = response.resources.filter { it.type.isNotBlank() && it.resource_id.isNotBlank() }
+            check(valid.size == response.resources.size && valid.size <= 2000 &&
+                valid.map(::resourceKey).distinct().size == valid.size) { "资源清单不完整或身份不明确" }
+            valid.sortedBy { it.display_name.lowercase() }
+        }
+
+    /** Update only the resources explicitly added/removed in this editor.
+     * Preserve local folders, existing Resource wrappers and additions from
+     * other clients. An edited/removed baseline resource is a conflict. */
+    suspend fun setRemoteResources(projectId: String, baseline: List<RemoteResource>,
+        selected: List<RemoteResource>, origin: ResourceOrigin): Result<Unit> {
+        val result = withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            require(projectId.isNotBlank())
+            val before = baseline.associateBy(::resourceKey)
+            val desired = selected.associateBy(::resourceKey)
+            check(before.size == baseline.size && desired.size == selected.size &&
+                (baseline + selected).all { it.type.isNotBlank() && it.resource_id.isNotBlank() })
+            val project = checkNotNull(client.ReadProject().execute(ReadProjectRequest(id = projectId)).project)
+            check(project.id == projectId && project.backend_type == BACKEND)
+            val resources = project.project_resources?.resources.orEmpty()
+            val native = resources.mapNotNull { it.remote_resource }.groupBy(::resourceKey)
+            check(native.values.all { it.size == 1 })
+            val removals = before.keys - desired.keys
+            val additions = desired.keys - before.keys
+            // Do not remove a resource whose descriptor changed since the editor opened.
+            check(removals.all { native[it]?.singleOrNull() == before[it] }) { "项目资源已变化，请刷新后重试。" }
+            val retained = resources.filter { it.remote_resource?.let(::resourceKey) !in removals }
+            val added = additions.filterNot { it in native }.map { Resource(remote_resource = desired.getValue(it)) }
+            checkOrigin(origin)
+            val updated = project.copy(project_resources = Resources(resources = retained + added))
+            if (updated != project) client.UpdateProject().execute(UpdateProjectRequest(project = updated))
+            checkOrigin(origin)
+            val confirmed = checkNotNull(client.ReadProject().execute(ReadProjectRequest(id = projectId)).project)
+            check(confirmed.id == projectId && confirmed.backend_type == BACKEND)
+            val actual = confirmed.project_resources?.resources.orEmpty().mapNotNull { it.remote_resource }
+                .map(::resourceKey).toSet()
+            check(removals.none { it in actual } && additions.all { it in actual }) { "资源更新尚未获原生确认" }
+            Unit
+        }
+        if (result.isSuccess && resourceOrigin() == origin) refreshProjects()
+        return result
     }
 
     // ------------------------------------------------------------------------------------------------ GitHub and plugins
 
     /** The GitHub repos the account connected (on antigravity.google.com); [GitHubNotConnected] before that. */
     suspend fun githubRepos(): Result<List<RemoteResource>> = withContext(Dispatchers.IO) {
-        AgyLanguageService.ListAvailableResources().executeSafely(ListAvailableResourcesRequest(backend = BACKEND, type = "github"))
+        val origin = resourceOrigin()
+        withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            client.ListAvailableResources().execute(ListAvailableResourcesRequest(backend = BACKEND, type = "github"))
+                .also { checkOrigin(origin) }
+        }
             .map { r -> r.resources.sortedBy { it.display_name.lowercase() } }
             .recoverCatching { e ->
-                val m = e.message.orEmpty()
+                val m = rpcMessage(e).orEmpty()
                 // "cloud conversations are not enabled" = the hub is still starting, not a missing GitHub connection
                 if (!m.contains("not enabled", true) && (m.contains("FAILED_PRECONDITION", true) || m.contains("Precondition", true))) throw GitHubNotConnected()
                 throw Exception(friendlyError(m))
             }
     }
 
-    suspend fun plugins(): Result<List<CloudPlugin>> = withContext(Dispatchers.IO) {
-        AgyLanguageService.ListRemotePlugins().executeSafely(ListRemotePluginsRequest(backend = BACKEND))
-            .map { r ->
-                r.plugins.map { p ->
-                    val live = p.connections.firstOrNull { it.state == RemoteAgentProxyPluginconnection_State.REMOTEAGENTPROXYPLUGINCONNECTION_STATE_CONNECTED }
-                    CloudPlugin(
-                        id = p.plugin_id,
-                        name = p.display_name.ifBlank { p.plugin_id },
-                        description = p.description,
-                        logoUrl = p.logo_uri,
-                        connected = live != null,
-                        expired = live == null && p.connections.any { it.state == RemoteAgentProxyPluginconnection_State.EXPIRED },
-                        account = (live ?: p.connections.firstOrNull())?.account.orEmpty()
-                    )
-                }
-            }
-            .recoverCatching { throw Exception(friendlyError(it.message)) }
+    private fun isConnected(value: exa.language_server_pb.PluginConnection) =
+        value.state == RemoteAgentProxyPluginconnection_State.REMOTEAGENTPROXYPLUGINCONNECTION_STATE_CONNECTED
+
+    private fun nativeConnections(plugin: exa.language_server_pb.PluginInfo): List<CloudConnection> {
+        val rows = plugin.connections
+        return rows.groupBy { it.connection_id }.values.mapNotNull { matches ->
+            val connection = matches.singleOrNull() ?: return@mapNotNull null
+            val account = connection.account
+            val active = isConnected(connection)
+            CloudConnection(connection.connection_id, account, connection.state.name, active,
+                connection.state == RemoteAgentProxyPluginconnection_State.EXPIRED,
+                active && connection.connection_id.isNotBlank() && account.isNotBlank() &&
+                    rows.count { it.account == account } == 1)
+        }
     }
 
-    /**
-     * Where to connect [pluginId] (e.g. "github"), as the Antigravity app opens it: the plugin's page on
-     * antigravity.google.com (the hub's `connect_uri`) through Google's account chooser with the email agy is signed in
-     * with, so the browser shows the page as that account (another account gets the site's Remote Control setup
-     * instead). Without a page, the service's own sign-in (`authorize_uri`), as the app falls back to.
-     */
-    suspend fun connectUrl(pluginId: String): Result<String> = withContext(Dispatchers.IO) {
-        AgyLanguageService.ListRemotePlugins().executeSafely(ListRemotePluginsRequest(backend = BACKEND))
-            .map { r ->
-                val p = r.plugins.firstOrNull { it.plugin_id == pluginId } ?: error("The hub doesn't list $pluginId for cloud agents.")
-                val page = p.connect_uri.takeIf { it.startsWith("https://") || it.startsWith("http://") }
-                if (page == null) {
-                    p.authorize_uri.ifBlank { error("The hub gave no link to connect ${p.display_name.ifBlank { pluginId }}.") }
-                } else {
-                    val email = AgyLanguageService.GetUserStatus()
-                        .executeSafely(exa.language_server_pb.GetUserStatusRequest(metadata = exa.language_server_pb.Metadata()))
-                        .getOrNull()?.user_status?.email?.takeIf { it.isNotBlank() && it != "null" }
-                    if (email == null) page
-                    else android.net.Uri.parse("https://accounts.google.com/AccountChooser").buildUpon()
-                        .appendQueryParameter("Email", email)
-                        .appendQueryParameter("continue", page)
-                        .build().toString()
-                }
+    suspend fun plugins(): Result<List<CloudPlugin>> {
+        val origin = resourceOrigin()
+        return withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            val response = client.ListRemotePlugins().execute(ListRemotePluginsRequest(backend = BACKEND))
+            checkOrigin(origin)
+            response.plugins.groupBy { it.plugin_id }.values.mapNotNull { group ->
+                val p = group.singleOrNull() ?: return@mapNotNull null
+                if (p.plugin_id.isBlank()) return@mapNotNull null
+                val live = p.connections.firstOrNull(::isConnected)
+                CloudPlugin(p.plugin_id, p.display_name.ifBlank { p.plugin_id }, p.description, p.logo_uri,
+                    live != null,
+                    live == null && p.connections.any { it.state == RemoteAgentProxyPluginconnection_State.EXPIRED },
+                    live?.account.orEmpty(), nativeConnections(p), origin)
             }
-            .recoverCatching { throw Exception(friendlyError(it.message)) }
+        }
     }
 
-    suspend fun disconnectPlugin(plugin: CloudPlugin): Result<Unit> = withContext(Dispatchers.IO) {
-        AgyLanguageService.DisconnectRemotePlugin()
-            .executeSafely(DisconnectRemotePluginRequest(backend = BACKEND, plugin_id = plugin.id, account = plugin.account))
-            .map { }
-            .recoverCatching { throw Exception(friendlyError(it.message)) }
+    private fun httpsUrl(value: String): android.net.Uri? {
+        val url = runCatching { android.net.Uri.parse(value) }.getOrNull() ?: return null
+        return url.takeIf { value.length in 1..8192 && it.scheme == "https" &&
+            !it.host.isNullOrBlank() && it.userInfo == null && (it.port == -1 || it.port == 443) }
+    }
+
+    /** The official Google account chooser is only used for Google's own
+     * Antigravity page. A provider's native HTTPS authorization URL is opened
+     * unchanged, without attaching our signed-in Google email. */
+    suspend fun connectUrl(pluginId: String, origin: ResourceOrigin = resourceOrigin()): Result<String> =
+        withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            val p = client.ListRemotePlugins().execute(ListRemotePluginsRequest(backend = BACKEND))
+                .plugins.singleOrNull { it.plugin_id == pluginId } ?: error("云端插件身份不明确")
+            val page = httpsUrl(p.connect_uri)?.takeIf { it.host == "antigravity.google.com" }
+            val destination = if (page != null) {
+                val email = client.GetUserStatus().execute(
+                    exa.language_server_pb.GetUserStatusRequest(metadata = exa.language_server_pb.Metadata()))
+                    .user_status?.email?.takeIf { it.isNotBlank() && it != "null" }
+                if (email == null) page.toString() else android.net.Uri.parse("https://accounts.google.com/AccountChooser")
+                    .buildUpon().appendQueryParameter("Email", email)
+                    .appendQueryParameter("continue", page.toString()).build().toString()
+            } else httpsUrl(p.authorize_uri)?.toString()
+                ?: error("未返回可确认的原生授权链接，请使用官方云端页面")
+            checkOrigin(origin)
+            destination
+        }
+
+    /** Disconnect one native account, not the first connection or the entire
+     * plugin. The RPC accepts account rather than connection ID, so require
+     * exact uniqueness and re-read the native list before and after mutation. */
+    suspend fun disconnectPlugin(plugin: CloudPlugin, connection: CloudConnection): Result<Unit> {
+        val origin = plugin.origin ?: return Result.failure(IllegalStateException("插件连接来源已失效"))
+        return withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            check(connection in plugin.connections && connection.canDisconnect)
+            val request = ListRemotePluginsRequest(backend = BACKEND)
+            val before = client.ListRemotePlugins().execute(request).plugins
+                .singleOrNull { it.plugin_id == plugin.id } ?: error("插件身份已变化")
+            val matches = before.connections.filter { it.account == connection.account }
+            check(matches.size == 1 && matches.single().connection_id == connection.id && isConnected(matches.single())) {
+                "原生账户连接已变化"
+            }
+            checkOrigin(origin)
+            client.DisconnectRemotePlugin().execute(DisconnectRemotePluginRequest(
+                backend = BACKEND, plugin_id = plugin.id, account = connection.account))
+            checkOrigin(origin)
+            val after = client.ListRemotePlugins().execute(request).plugins
+            check(after.count { it.plugin_id == plugin.id } <= 1)
+            check(after.singleOrNull { it.plugin_id == plugin.id }?.connections.orEmpty()
+                .none { it.account == connection.account && isConnected(it) }) { "断开尚未获原生确认" }
+            checkOrigin(origin)
+        }
     }
 
     // ------------------------------------------------------------------------------------------------ preview
@@ -288,7 +463,10 @@ object AgyCloud {
         headers: Map<String, String> = emptyMap(),
         body: ByteArray? = null
     ): Result<FetchSandboxPortResponse> = withContext(Dispatchers.IO) {
-        AgyLanguageService.FetchSandboxPort().executeSafely(
+        val origin = resourceOrigin()
+        withAgyHubAccount(origin.endpoint) { client ->
+            checkOrigin(origin)
+            client.FetchSandboxPort().execute(
             FetchSandboxPortRequest(
                 conversation_id = conversationId,
                 port = port,
@@ -297,10 +475,14 @@ object AgyCloud {
                 headers = headers.map { (k, v) -> SandboxHttpHeader(name = k, value_ = v) },
                 body = body?.toByteString() ?: okio.ByteString.EMPTY
             )
-        ).recoverCatching { throw Exception(friendlyError(it.message)) }
+            ).also { checkOrigin(origin) }
+        }.recoverCatching { throw Exception(friendlyError(rpcMessage(it)), it) }
     }
 
     // ------------------------------------------------------------------------------------------------ errors
+
+    private fun rpcMessage(error: Throwable?): String? =
+        generateSequence(error) { it.cause }.take(8).mapNotNull { it.message }.joinToString(": ").ifBlank { null }
 
     /** Google's limits and refusals in plain words (the hub passes their reason codes through). */
     fun friendlyError(raw: String?): String {

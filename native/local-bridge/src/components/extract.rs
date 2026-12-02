@@ -323,8 +323,14 @@ pub fn unpack_zip_prefixed(archive: &Path, stage: &Path, prefix: &str) -> io::Re
     Ok(())
 }
 
-/// Static ELF64 AArch64 + glibc `ld-linux` validation without executing the payload.
-pub fn validate_cli_elf(path: &Path) -> io::Result<()> {
+/// Validate ELF64 CPU identity and glibc loader without executing the payload.
+pub fn validate_cli_elf(path: &Path, target: &str) -> io::Result<()> {
+    use crate::components::store::{TOOL_TARGET, X64_CLI_TARGET};
+    let machine = match target {
+        TOOL_TARGET => 183,
+        X64_CLI_TARGET => 62,
+        _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "unsupported CLI target")),
+    };
     crate::components::store::require_executable(path)?;
     let mut f = File::open(path)?;
     let mut ehdr = [0u8; 64];
@@ -339,8 +345,8 @@ pub fn validate_cli_elf(path: &Path) -> io::Result<()> {
     }
     let e_type = u16::from_le_bytes([ehdr[16], ehdr[17]]);
     let e_machine = u16::from_le_bytes([ehdr[18], ehdr[19]]);
-    // ET_EXEC (2) or ET_DYN (3), EM_AARCH64 (183)
-    if (e_type != 2 && e_type != 3) || e_machine != 183 {
+    // ET_EXEC (2) or ET_DYN (3), matching the selected CPU.
+    if (e_type != 2 && e_type != 3) || e_machine != machine {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "incompatible CLI ELF",

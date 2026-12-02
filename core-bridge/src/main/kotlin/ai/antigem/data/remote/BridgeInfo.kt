@@ -1,6 +1,7 @@
 package ai.antigem.data.remote
 
 import android.content.Context
+import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,8 @@ import org.json.JSONObject
  */
 object BridgeInfo {
 
-    data class AgyCli(val installed: Boolean, val path: String, val version: String)
+    data class AgyCli(val installed: Boolean, val path: String, val version: String,
+        val deployed: Boolean? = null, val executionVerified: Boolean? = null)
     data class Job(val kind: String, val running: Boolean, val exitCode: Int?, val log: String)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -47,21 +49,33 @@ object BridgeInfo {
 
     private fun base() = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
 
+    private val versionLock = Any()
+    private var versionRequest = 0L
+
     /** Forget what was learned (the bridge went away or is about to restart). */
-    fun reset() {
+    fun reset() = synchronized(versionLock) {
+        versionRequest++
         _version.value = null
     }
 
-    /** Reads the bridge version (cheap; the health endpoint needs no token). */
     fun refreshVersion() {
+        val remote = AuthPreferences.isRemoteEndpoint()
+        val url = base()
+        val generation = if (remote) null else LocalServerManager.rustHostConnection().generation
+        val request = synchronized(versionLock) { ++versionRequest }
         scope.launch {
-            val v = runCatching {
-                val req = Request.Builder().url("${base()}/api/health").get().build()
+            val v = if (!remote) LocalServerManager.rustHostVersion(generation) else runCatching {
+                val req = Request.Builder().url("$url/api/health").get().build()
                 AgyBridgeService.instance.fastClient.newCall(req).execute().use { r ->
                     if (!r.isSuccessful) null else JSONObject(r.body?.string().orEmpty()).optString("version").takeIf { it.isNotBlank() }
                 }
             }.getOrNull()
-            if (v != null) _version.value = v
+            synchronized(versionLock) {
+                if (request == versionRequest && remote == AuthPreferences.isRemoteEndpoint() &&
+                    (if (remote) url == base() else generation == LocalServerManager.rustHostConnection().generation)) {
+                    _version.value = v
+                }
+            }
         }
     }
 
@@ -88,13 +102,21 @@ object BridgeInfo {
     private fun agyVersionOf(raw: String): String =
         raw.lines().map { it.trim() }.firstOrNull { versionRe.matches(it) } ?: ""
 
-    /** Asks the bridge where `agy` is and which version it is (`agy --version`). */
+    private val agyStatusLock = Any()
+    private var agyStatusRequest = 0L
+
+    /** Reads the selected environment component or the remote server's CLI status. */
     fun refreshAgyCli() {
-        scope.launch {
+        val url = base()
+        val remote = AuthPreferences.isRemoteEndpoint()
+        val request = synchronized(agyStatusLock) {
             _checking.value = true
+            ++agyStatusRequest
+        }
+        scope.launch {
             try {
                 val res = runCatching {
-                    val req = Request.Builder().url("${base()}/api/agy/cli").get().build()
+                    val req = Request.Builder().url("$url/api/agy/cli").get().build()
                     AgyBridgeService.instance.client.newCall(req).execute().use { r ->
                         when {
                             r.code == 404 -> error("桥接比应用旧（不支持 agy）。请更新桥接。")
@@ -103,15 +125,26 @@ object BridgeInfo {
                         }
                     }
                 }
-                res.onSuccess { o ->
-                    _agyCli.value = AgyCli(o.optBoolean("installed"), o.optString("path"), agyVersionOf(o.optString("version")))
-                    _agyError.value = null
-                    parseJob(o.optJSONObject("job"))?.let { if (_job.value?.running != true) _job.value = it }
-                }.onFailure {
-                    _agyError.value = "无法连接桥接服务：${it.message ?: it.javaClass.simpleName}"
+                synchronized(agyStatusLock) {
+                    if (request != agyStatusRequest || remote != AuthPreferences.isRemoteEndpoint() ||
+                        url != base()) return@synchronized
+                    res.onSuccess { o ->
+                        val managed = o.optString("managed_by") == "app"
+                        _agyCli.value = AgyCli(o.optBoolean("installed"), o.optString("path"),
+                            o.optString("version").let { if (managed) it else agyVersionOf(it) },
+                            o.optBoolean("deployed").takeIf { managed },
+                            o.optBoolean("execution_verified").takeIf { managed })
+                        _agyError.value = null
+                        parseJob(o.optJSONObject("job"))?.let { if (_job.value?.running != true) _job.value = it }
+                    }.onFailure {
+                        val reason = it.message ?: it.javaClass.simpleName
+                        _agyError.value = if (remote) "无法连接桥接服务：$reason" else "无法查询本地 AGY CLI：$reason"
+                    }
                 }
             } finally {
-                _checking.value = false
+                synchronized(agyStatusLock) {
+                    if (request == agyStatusRequest) _checking.value = false
+                }
             }
         }
     }

@@ -488,6 +488,18 @@ internal fun FeatureGuideRow(
     }
 }
 
+/** A guide section uses the same surface and typography as other settings pages. */
+@Composable
+internal fun FeatureGuideSection(title: String, vararg paragraphs: String) {
+    DsGroupedCard {
+        Column(Modifier.padding(SettingsDesign.PageGutter),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            DsSectionHeader(title)
+            paragraphs.forEach { Hint(it) }
+        }
+    }
+}
+
 /** Full-screen V1 guide dialog reusing DsPageFrame + DsTopBar + DsGroupedCard. */
 @Composable
 internal fun FeatureGuideDialog(

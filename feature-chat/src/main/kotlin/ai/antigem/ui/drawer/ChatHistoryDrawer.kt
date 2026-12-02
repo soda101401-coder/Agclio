@@ -68,6 +68,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -125,9 +127,54 @@ import java.util.*
 private const val PINNED_GROUP = "\u0000pinned"
 private const val NO_WORKSPACE_GROUP = "\u0000no_workspace"
 
+internal fun historyWorkspaceKey(conv: Conversation, pinnedIds: Set<String>): String = when {
+    conv.id in pinnedIds -> PINNED_GROUP
+    conv.cloudProjectId != null -> "cloud:${conv.cloudProjectId}"
+    conv.paseoWorkspaceId != null -> "paseo:${conv.paseoWorkspaceId}"
+    conv.workspaceUri.isNotBlank() -> "path:" + conv.workspaceUri.removePrefix("file://")
+        .trimEnd('/').ifBlank { "/" }
+    else -> NO_WORKSPACE_GROUP
+}
+
+internal fun historyWorkspaceLabel(key: String, conv: Conversation): String {
+    val path = conv.workspaceUri.removePrefix("file://").trimEnd('/')
+    return when (key) {
+        PINNED_GROUP, NO_WORKSPACE_GROUP -> key
+        "path:/" -> "/"
+        else -> path.substringAfterLast('/').ifBlank { key.substringAfter(':') }
+    }
+}
+
+internal fun historyWorkspaceDescription(key: String, conv: Conversation): String {
+    val path = conv.workspaceUri.removePrefix("file://").trimEnd('/')
+    return if (key.startsWith("path:")) key.removePrefix("path:")
+        else listOf(path.takeIf { it.isNotBlank() }, key).filterNotNull().joinToString(" · ")
+}
+
+internal fun historyAncestorIds(conversations: List<Conversation>, selectedId: String?): List<String> {
+    val byId = conversations.associateBy { it.id }
+    val ancestors = mutableListOf<String>()
+    val visited = mutableSetOf<String>()
+    if (selectedId != null) visited.add(selectedId)
+    var parent = selectedId?.let { byId[it]?.parentConversationId }
+    while (parent != null && visited.add(parent)) {
+        val conversation = byId[parent] ?: break
+        ancestors.add(parent)
+        parent = conversation.parentConversationId
+    }
+    return ancestors
+}
+
+internal fun historyPreviewChats(chats: List<Conversation>, selectedRootId: String?, showAll: Boolean): List<Conversation> {
+    if (showAll) return chats
+    val recent = chats.take(5)
+    return recent + listOfNotNull(chats.drop(5).firstOrNull { it.id == selectedRootId })
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatHistoryDrawer(
+    drawerState: DrawerState,
     conversations: List<Conversation>,
     currentConversationId: String?,
     runStates: Map<String, AgentRunSnapshot> = emptyMap(),
@@ -169,7 +216,8 @@ fun ChatHistoryDrawer(
     onOpenPaseoSettings: () -> Unit = {},
     onNewTeamChat: () -> Unit = {},
     showExitConfirmDialog: Boolean = false,
-    onDismissExit: () -> Unit = {}
+    onDismissExit: () -> Unit = {},
+    onImportOpenCode: (() -> Unit)? = null
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var advancedQuery by remember { mutableStateOf<String?>(null) }
@@ -237,7 +285,7 @@ fun ChatHistoryDrawer(
     val scopedConversations = remember(conversations, agentFilter, showArchived, archivedIds) {
         conversations.filter {
             (it.id in archivedIds) == showArchived &&
-                (agentFilter == null || !it.paseo && it.agent == agentFilter)
+                (agentFilter == null || !it.paseo && it.siwcAccountId == null && it.agent == agentFilter)
         }
     }
     val filtered = remember(scopedConversations, searchQuery) {
@@ -271,48 +319,33 @@ fun ChatHistoryDrawer(
 
     var expandedParentIds by remember { mutableStateOf(setOf<String>()) }
 
-    // Auto expand all ancestor parents if current conversation is a nested subagent or parent with subagents
-    LaunchedEffect(currentConversationId) {
-        if (!currentConversationId.isNullOrBlank()) {
-            val toExpand = mutableSetOf<String>()
-            val curr = conversations.find { it.id == currentConversationId }
-            if (curr != null) {
-                // If current has subagents, expand it
-                if (conversations.any { it.parentConversationId == curr.id }) {
-                    toExpand.add(curr.id)
-                }
-                // Walk up the parent chain to expand all ancestors (nested parent of parent)
-                var pId = curr.parentConversationId
-                while (!pId.isNullOrBlank()) {
-                    val parentConv = conversations.find { it.id == pId }
-                    if (parentConv != null) {
-                        toExpand.add(parentConv.id)
-                        pId = parentConv.parentConversationId
-                    } else {
-                        break
-                    }
-                }
-            }
-            if (toExpand.isNotEmpty()) {
-                expandedParentIds = expandedParentIds + toExpand
-            }
-        }
+    // Selection reveals ancestors, but opening a parent never expands its own children.
+    val selectedAncestors = remember(filtered, currentConversationId) {
+        historyAncestorIds(filtered, currentConversationId)
     }
+    val selectedRootId = selectedAncestors.lastOrNull() ?: currentConversationId
 
-    // grouped by workspace: pinned chats get their own "Pinned" group above the workspaces
+    // Keep the identity separate from the label: different folders may share a basename.
     val grouped = remember(topLevelChats, pinnedIds) {
-        topLevelChats.groupBy { conv ->
-            if (conv.id in pinnedIds) {
-                PINNED_GROUP
-            } else if (conv.workspaceUri.isNotBlank()) {
-                val clean = conv.workspaceUri.removePrefix("file://").trimEnd('/')
-                java.io.File(clean).name.ifBlank { "Workspace" }
-            } else {
-                NO_WORKSPACE_GROUP
-            }
-        }
+        topLevelChats.groupBy { historyWorkspaceKey(it, pinnedIds) }
     }
+    val groupLabels = remember(grouped) {
+        grouped.mapValues { (key, chats) -> historyWorkspaceLabel(key, chats.first()) }
+    }
+    val duplicateLabels = remember(groupLabels) {
+        groupLabels.values.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+    }
+    var collapsedGroups by remember { mutableStateOf(setOf<String>()) }
     var expandedGroups by remember { mutableStateOf(setOf<String>()) }
+    val selectedGroup = grouped.entries.firstOrNull { (_, chats) ->
+        chats.any { it.id == selectedRootId }
+    }?.key
+    LaunchedEffect(currentConversationId, selectedAncestors, selectedGroup) {
+        expandedParentIds = expandedParentIds + selectedAncestors
+        selectedGroup?.let { collapsedGroups = collapsedGroups - it }
+    }
+    val searching = searchQuery.isNotBlank()
+    val visibleExpandedParents = if (searching) expandedParentIds + subagentsByParent.keys else expandedParentIds
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -441,6 +474,7 @@ fun ChatHistoryDrawer(
     val canvas = dsGroupedCanvasColor()
     val card = dsGroupedCardColor()
     ModalDrawerSheet(
+        drawerState = drawerState,
         modifier = modifier.fillMaxWidth(),
         drawerShape = RectangleShape,
         drawerContainerColor = canvas,
@@ -550,6 +584,18 @@ fun ChatHistoryDrawer(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (!teamsOnly && !searching &&
+                                (expandedParentIds.isNotEmpty() || (groupByWorkspace && grouped.keys.any { it !in collapsedGroups }))) {
+                                DsIconButton(DsRoundedIcons.Up, stringResource(R.string.chat_history_drawer_collapse_all), onClick = {
+                                    expandedParentIds = emptySet()
+                                    collapsedGroups = grouped.keys.toSet()
+                                    expandedGroups = emptySet()
+                                })
+                            }
+                            if (!teamsOnly && !showArchived &&
+                                agentFilter == ai.antigem.domain.model.AgentKind.OPENCODE && onImportOpenCode != null) {
+                                DsIconButton(DsRoundedIcons.Add, "导入 OpenCode 会话", onClick = onImportOpenCode)
+                            }
                             if (teamsOnly) {
                                 DsIconButton(DsRoundedIcons.Refresh, stringResource(R.string.agclio_team_refresh), onClick = onRefreshTeams)
                             } else DrawerFilter(
@@ -601,7 +647,7 @@ fun ChatHistoryDrawer(
                             } else {
                                 AgentBrandLogo(
                                     agent = agent,
-                                    size = 20.dp,
+                                    size = ai.antigem.ui.components.BrandLogoSizes.Menu,
                                     tone = BrandLogoTone.BrandColor,
                                     tint = contentColor
                                 )
@@ -721,7 +767,7 @@ fun ChatHistoryDrawer(
                 } else {
                     if (!groupByWorkspace) {
                         val visibleTree =
-                            buildVisibleChatTree(topLevelChats, subagentsByParent, expandedParentIds)
+                            buildVisibleChatTree(topLevelChats, subagentsByParent, visibleExpandedParents)
                         val firstPinnedId = visibleTree.firstOrNull {
                             it.depth == 0 && it.conv.id in pinnedIds
                         }?.conv?.id
@@ -761,9 +807,6 @@ fun ChatHistoryDrawer(
                                     }
                                 } else null,
                                 onSelectConversation = {
-                                    if (item.subagents.isNotEmpty()) {
-                                        expandedParentIds = expandedParentIds + conv.id
-                                    }
                                     Log.d(
                                         "CHAT_OPEN_DEBUG",
                                         "📂 [Drawer] User clicked conversation: id=${conv.id}, title='${conv.title}'"
@@ -771,7 +814,7 @@ fun ChatHistoryDrawer(
                                     onSelectConversation(conv.id)
                                 },
                                 onForkConversation = onForkConversation,
-                                canFork = conv.acpProvider == null || canForkAcp(conv.id),
+                                canFork = conv.siwcAccountId == null && (conv.acpProvider == null || canForkAcp(conv.id)),
                                 onRequestDelete = { conversationToDelete = it },
                                 isPinned = item.depth == 0 && conv.id in pinnedIds,
                                 onTogglePin = if (item.depth == 0) {
@@ -785,70 +828,67 @@ fun ChatHistoryDrawer(
                         }
                     } else {
                         grouped.forEach { (groupName, chats) ->
-                            val isExpanded = expandedGroups.contains(groupName)
-                            val displayChats = if (isExpanded) chats else chats.take(5)
+                            val isOpenGroup = searching || groupName !in collapsedGroups
+                            val showAll = searching || groupName in expandedGroups
+                            val displayChats = historyPreviewChats(chats, selectedRootId, showAll)
+                            val label = groupLabels.getValue(groupName)
+                            val disambiguation = if (label in duplicateLabels) {
+                                historyWorkspaceDescription(groupName, chats.first())
+                            } else null
 
                             item(key = "hdr_$groupName") {
+                                val name = when (groupName) {
+                                    PINNED_GROUP -> stringResource(R.string.upgrade_201_chat_pinned)
+                                    NO_WORKSPACE_GROUP -> stringResource(R.string.chat_history_drawer_no_workspace)
+                                    else -> label
+                                }
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .then(
-                                            if (chats.size > 5) {
-                                                Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .clickable {
-                                                        expandedGroups =
-                                                            if (isExpanded) expandedGroups - groupName else expandedGroups + groupName
-                                                    }
-                                            } else Modifier
-                                        )
-                                        .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(top = 5.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(enabled = !searching) {
+                                            collapsedGroups = if (isOpenGroup) collapsedGroups + groupName
+                                                else collapsedGroups - groupName
+                                        }
+                                        .heightIn(min = 44.dp)
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    Icon(
+                                        if (isOpenGroup) DsRoundedIcons.Down else DsRoundedIcons.Right,
+                                        stringResource(if (isOpenGroup) R.string.chat_history_drawer_collapse_group else R.string.chat_history_drawer_expand_group),
+                                        tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp)
+                                    )
                                     Icon(
                                         imageVector = when (groupName) {
                                             PINNED_GROUP -> DsRoundedIcons.Pin
                                             NO_WORKSPACE_GROUP -> DsRoundedIcons.FolderOff
-                                            else -> DsRoundedIcons.Folder
+                                            else -> DsRoundedIcons.FolderOpen
                                         },
                                         contentDescription = null,
                                         tint = colors.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = when (groupName) {
-                                            PINNED_GROUP -> stringResource(R.string.upgrade_201_chat_pinned)
-                                            NO_WORKSPACE_GROUP -> stringResource(R.string.chat_history_drawer_no_workspace)
-                                            else -> groupName
-                                        },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "${chats.size}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onSurfaceVariant
-                                    )
-                                    if (chats.size > 5) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                        Icon(
-                                            imageVector = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                                            contentDescription = null,
-                                            tint = colors.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(name, style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (disambiguation != null) Text(
+                                            disambiguation, style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSurfaceVariant, maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    Text(chats.size.toString(), style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant)
                                 }
                             }
 
+                            if (!isOpenGroup) return@forEach
+
                             val groupTree =
-                                buildVisibleChatTree(displayChats, subagentsByParent, expandedParentIds)
+                                buildVisibleChatTree(displayChats, subagentsByParent, visibleExpandedParents)
                             items(groupTree, key = { it.conv.id }) { item ->
                                 val conv = item.conv
                                 val isSelected = conv.id == currentConversationId
@@ -867,6 +907,7 @@ fun ChatHistoryDrawer(
                                     isActivelyRunning = isActivelyRunning,
                                     isScheduledOrBackground = isScheduledOrBackground,
                                     depth = item.depth,
+                                    workspaceGrouped = true,
                                     displayName = if (item.depth > 0) conv.subagentRole?.takeIf { it.isNotBlank() }
                                         ?: conv.title else conv.title,
                                     subagents = item.subagents,
@@ -878,9 +919,6 @@ fun ChatHistoryDrawer(
                                         }
                                     } else null,
                                     onSelectConversation = {
-                                        if (item.subagents.isNotEmpty()) {
-                                            expandedParentIds = expandedParentIds + conv.id
-                                        }
                                         Log.d(
                                             "CHAT_OPEN_DEBUG",
                                             "📂 [Drawer Compact] User clicked conversation: id=${conv.id}, title='${conv.title}'"
@@ -888,7 +926,7 @@ fun ChatHistoryDrawer(
                                         onSelectConversation(conv.id)
                                     },
                                     onForkConversation = onForkConversation,
-                                canFork = conv.acpProvider == null || canForkAcp(conv.id),
+                                canFork = conv.siwcAccountId == null && (conv.acpProvider == null || canForkAcp(conv.id)),
                                     onRequestDelete = { conversationToDelete = it },
                                     isPinned = item.depth == 0 && conv.id in pinnedIds,
                                     onTogglePin = if (item.depth == 0) {
@@ -901,31 +939,31 @@ fun ChatHistoryDrawer(
                                 )
                             }
 
-                            if (chats.size > 5) {
+                            val hiddenCount = chats.size - displayChats.size
+                            if (!searching && (hiddenCount > 0 || showAll && chats.size > 5)) {
                                 item(key = "more_$groupName") {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .padding(start = 12.dp, top = 2.dp, bottom = 4.dp)
-                                            .clip(RoundedCornerShape(4.dp))
+                                        modifier = Modifier.fillMaxWidth()
+                                            .padding(start = 24.dp)
+                                            .clip(RoundedCornerShape(8.dp))
                                             .clickable {
-                                                expandedGroups =
-                                                    if (isExpanded) expandedGroups - groupName else expandedGroups + groupName
+                                                expandedGroups = if (showAll) expandedGroups - groupName
+                                                    else expandedGroups + groupName
                                             }
-                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                            .heightIn(min = 36.dp)
+                                            .padding(horizontal = 6.dp)
                                     ) {
-                                        Text(
-                                            text = if (isExpanded) stringResource(R.string.chat_history_drawer_show_less) else stringResource(R.string.chat_history_drawer_show_more, (chats.size - 5).toString()),
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = AppColors.primary
-                                        )
-                                        Spacer(modifier = Modifier.width(2.dp))
                                         Icon(
-                                            imageVector = if (isExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                                            contentDescription = null,
-                                            tint = AppColors.primary,
-                                            modifier = Modifier.size(14.dp)
+                                            if (showAll) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                                            null, tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            if (showAll) stringResource(R.string.chat_history_drawer_show_less)
+                                            else stringResource(R.string.chat_history_drawer_show_more, hiddenCount.toString()),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -1106,14 +1144,14 @@ private fun formatRelativeTime(timestampMillis: Long): String {
     }
 }
 
-private data class VisibleChatTreeItem(
+internal data class VisibleChatTreeItem(
     val conv: Conversation,
     val depth: Int,
     val subagents: List<Conversation>,
     val isExpanded: Boolean
 )
 
-private fun buildVisibleChatTree(
+internal fun buildVisibleChatTree(
     rootChats: List<Conversation>,
     subagentsByParent: Map<String, List<Conversation>>,
     expandedParentIds: Set<String>,
@@ -1153,6 +1191,7 @@ private fun ChatHistoryItemRow(
     isActivelyRunning: Boolean,
     isScheduledOrBackground: Boolean,
     depth: Int = 0,
+    workspaceGrouped: Boolean = false,
     displayName: String = conv.title,
     showAgentLogo: Boolean = true,
     subagents: List<Conversation> = emptyList(),
@@ -1172,7 +1211,9 @@ private fun ChatHistoryItemRow(
     var menuExpanded by remember(conv.id) { mutableStateOf(false) }
     var pendingMenuAction by remember(conv.id) { mutableStateOf<(() -> Unit)?>(null) }
     val isSubagent = depth > 0
-    val startPadding = if (isSubagent) (8 + (depth * 12)).dp else 0.dp
+    val guideLevels = (depth + if (workspaceGrouped) 1 else 0).coerceAtMost(4)
+    val startPadding = (guideLevels * 12).dp
+    val guideColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.18f)
     val statusDotColor = when {
         isActivelyRunning -> MaterialTheme.colorScheme.onSurface
         isScheduledOrBackground -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -1181,12 +1222,14 @@ private fun ChatHistoryItemRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(
-                start = startPadding,
-                end = 0.dp,
-                top = 1.dp,
-                bottom = 1.dp
-            )
+            .drawBehind {
+                repeat(guideLevels) { level ->
+                    val offset = (6 + level * 12).dp.toPx()
+                    val x = if (layoutDirection == LayoutDirection.Ltr) offset else size.width - offset
+                    drawLine(guideColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
+                }
+            }
+            .padding(start = startPadding)
             .clip(RoundedCornerShape(12.dp))
             .background(
                 if (isSelected || menuExpanded) dsSoftSelectedFill()
@@ -1196,98 +1239,70 @@ private fun ChatHistoryItemRow(
                 Log.d("CHAT_OPEN_DEBUG", "📂 [Drawer Row] User clicked: id=${conv.id}, title='${conv.title}'")
                 onSelectConversation(conv.id)
             }
-            .heightIn(min = 64.dp)
-            .padding(horizontal = 8.dp, vertical = 9.dp),
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (isSubagent) {
-            Icon(
-                DsRoundedIcons.Branch,
-                stringResource(R.string.chat_history_drawer_subagent),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-        } else if (conv.isCloud || showAgentLogo) {
-            if (conv.isCloud) {
-                Icon(DsRoundedIcons.Cloud, stringResource(R.string.chat_history_drawer_cloud_chat),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            } else {
-                Box(Modifier.semantics { contentDescription = conv.agent.label() }) {
-                    AgentBrandLogo(conv.agent, size = 18.dp, tone = BrandLogoTone.BrandColor)
-                }
+        // Chevron and title have independent actions. Leaf rows reserve the same leading slot.
+        if (subagents.isNotEmpty() && onToggleSubagents != null) {
+            Box(
+                Modifier.size(width = 30.dp, height = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onToggleSubagents),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (isSubagentsExpanded) DsRoundedIcons.Down else DsRoundedIcons.Right,
+                    stringResource(if (isSubagentsExpanded) R.string.chat_history_drawer_collapse_subagents
+                        else R.string.chat_history_drawer_expand_subagents),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp)
+                )
             }
-            Spacer(Modifier.width(8.dp))
+        } else {
+            Spacer(Modifier.width(30.dp))
         }
 
-        Row(
+        if (isSubagent) {
+            Icon(DsRoundedIcons.Branch, stringResource(R.string.chat_history_drawer_subagent),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(5.dp))
+        } else if (conv.siwcAccountId != null || conv.isCloud || showAgentLogo) {
+            if (conv.siwcAccountId != null) {
+                ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = ai.antigem.ui.components.BrandLogoSizes.Capsule)
+            } else if (conv.isCloud) {
+                Icon(DsRoundedIcons.Cloud, stringResource(R.string.chat_history_drawer_cloud_chat),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            } else {
+                Box(Modifier.semantics { contentDescription = conv.agent.label() }) {
+                    AgentBrandLogo(conv.agent, size = ai.antigem.ui.components.BrandLogoSizes.Capsule, tone = BrandLogoTone.BrandColor)
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+        }
+
+        Text(
+            text = displayName,
             modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier.weight(1f).padding(end = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Text(
-                    text = displayName,
-                    style = if (isSubagent) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (conv.updatedAt > 0L) {
-                    Text(
-                        historyDate(conv.updatedAt),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-            }
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (subagents.isNotEmpty()) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isSubagentsExpanded) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { onToggleSubagents?.invoke() }
-                    ) {
-                        Row(
-                            modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${subagents.size}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Icon(
-                                imageVector = if (isSubagentsExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                                contentDescription = if (isSubagentsExpanded) stringResource(R.string.chat_history_drawer_collapse_subagents) else stringResource(R.string.chat_history_drawer_expand_subagents),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-
-                if (isPinned) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Pin,
-                        contentDescription = stringResource(R.string.upgrade_201_chat_pinned),
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-                        modifier = Modifier.size(12.dp)
-                    )
-                }
-
-            }
+        if (isPinned) {
+            Spacer(Modifier.width(4.dp))
+            Icon(DsRoundedIcons.Pin, stringResource(R.string.upgrade_201_chat_pinned),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
+        }
+        if (subagents.isNotEmpty()) {
+            Spacer(Modifier.width(6.dp))
+            Text(subagents.size.toString(), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (conv.updatedAt > 0L) {
+            Spacer(Modifier.width(6.dp))
+            Text(historyDate(conv.updatedAt), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
 
         Spacer(modifier = Modifier.width(4.dp))
@@ -1341,6 +1356,35 @@ private fun ChatHistoryItemRow(
 
         val scope = rememberCoroutineScope()
         val snackbarHostState = ai.antigem.ui.components.LocalSnackbarHostState.current
+        var nativeExport by remember(conv.id) { mutableStateOf<Boolean?>(null) }
+        var nativeExportBusy by remember(conv.id) { mutableStateOf(false) }
+        nativeExport?.let { sanitize ->
+            DsConfirmDialog(
+                title = if (sanitize) "导出脱敏 OpenCode JSON" else "备份原始 OpenCode JSON",
+                message = if (sanitize) "由 OpenCode 脱敏原生会话内容，原始文本不可通过导入恢复。"
+                    else "原始 JSON 可能包含聊天内容、文件数据和敏感路径。它是原生会话记录，不是工作区文件或快照备份。",
+                confirmLabel = "导出", dismissLabel = "取消",
+                confirmEnabled = !nativeExportBusy,
+                onDismiss = { nativeExport = null },
+                onConfirm = {
+                    nativeExport = null
+                    if (!nativeExportBusy) {
+                        nativeExportBusy = true
+                        scope.launch {
+                            try {
+                                val loader = claudeActions?.exportOpenCode ?: error("原生导出不可用。")
+                                val content = loader(conv.id, sanitize).getOrThrow()
+                                val name = ConversationExportHelper.saveNativeJson(context, conv.title, content, sanitize).getOrThrow()
+                                AppToastHelper.showToast("已保存：$name", ChatToastType.SUCCESS)
+                            } catch (failure: Exception) {
+                                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                                AppToastHelper.showToast("原生导出失败：${failure.message}", ChatToastType.ERROR)
+                            } finally { nativeExportBusy = false }
+                        }
+                    }
+                }
+            )
+        }
 
         if (showRename && claudeActions != null) {
             var newTitle by remember { mutableStateOf(conv.title) }
@@ -1487,6 +1531,7 @@ private fun ChatHistoryItemRow(
                                 conversationId = conv.id,
                                 title = conv.title,
                                 activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
+                                allowAgyFallback = !isAgentConv,
                                 format = ConversationExportHelper.ExportFormat.MARKDOWN,
                                 snackbarHostState = snackbarHostState
                             )
@@ -1510,12 +1555,23 @@ private fun ChatHistoryItemRow(
                                 conversationId = conv.id,
                                 title = conv.title,
                                 activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
+                                allowAgyFallback = !isAgentConv,
                                 format = ConversationExportHelper.ExportFormat.HTML,
                                 snackbarHostState = snackbarHostState
                             )
                         }
                     }
                 )
+                if (conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE && conv.acpProvider == null &&
+                    !conv.paseo && claudeActions?.exportOpenCode != null && !nativeExportBusy) {
+                    DsActionItem(text = { Text("导出脱敏 JSON") }, onClick = dismissThen { nativeExport = true })
+                    DsActionItem(text = { Text("备份原始 JSON") }, onClick = dismissThen { nativeExport = false })
+                }
+                if (conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE && conv.acpProvider == null &&
+                    !conv.paseo && !isSubagent && !isSelected && !isActivelyRunning && claudeActions?.moveOpenCode != null) {
+                    DsActionItem(text = { Text("移动到当前工作区") },
+                        onClick = dismissThen { claudeActions.moveOpenCode?.invoke(conv.id) })
+                }
                 DsActionItem(
                     text = { Text(stringResource(R.string.share_text)) },
                     leadingIcon = {
@@ -1533,6 +1589,7 @@ private fun ChatHistoryItemRow(
                                 conversationId = conv.id,
                                 title = conv.title,
                                 activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
+                                allowAgyFallback = !isAgentConv,
                                 snackbarHostState = snackbarHostState
                             )
                         }
@@ -1976,5 +2033,7 @@ class ClaudeDrawerActions(
     /** Stops the chat's process (when idle) so its next message starts one with the current provider settings; the callback gets a message. */
     val restart: (String, (String) -> Unit) -> Unit,
     /** Archives (true) or unarchives (false) a chat of any agent. */
-    val archive: (String, Boolean) -> Unit = { _, _ -> }
+    val archive: (String, Boolean) -> Unit = { _, _ -> },
+    val exportOpenCode: (suspend (String, Boolean) -> Result<String>)? = null,
+    val moveOpenCode: ((String) -> Unit)? = null
 )

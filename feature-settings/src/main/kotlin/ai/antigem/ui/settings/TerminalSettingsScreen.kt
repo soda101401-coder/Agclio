@@ -58,9 +58,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun TerminalSettingsScreen(
     authPrefs: AuthPreferences,
-    onOpenLocalTerminal: () -> Unit,
-    /** Where agents run (the phone's runtime: install, switch, delete). */
-    onOpenRuntime: () -> Unit = {}
+    onOpenLocalTerminal: () -> Unit
 ) {
     val remoteMode = AuthPreferences.currentRemoteMode
     val coroutineScope = rememberCoroutineScope()
@@ -132,19 +130,14 @@ internal fun TerminalSettingsScreen(
             .padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        val runtimeLabel = when {
-            remoteMode && AuthPreferences.currentRemoteTunnel -> stringResource(R.string.agclio_ui_runtime_tunnel)
-            remoteMode -> stringResource(R.string.agclio_ui_runtime_server)
-            authPrefs.isChrootModeSync() -> "Ubuntu chroot"
-            else -> stringResource(R.string.app_name)
-        }
+        val runtimeLabel = currentSettingsRuntimeLabel()
         GroupedSettingsSurface(2, MaterialTheme.colorScheme.surface) { index ->
             if (index == 0) {
                 SettingsDetailRow(
                     title = stringResource(R.string.settings_terminal_runtime),
                     value = runtimeLabel,
                     icon = DsRoundedIcons.Runtime,
-                    onClick = onOpenRuntime
+                    showChevron = false
                 )
             } else if (remoteMode) {
                 SettingsDetailRow(
@@ -355,5 +348,7 @@ internal fun TerminalSettingsScreen(
                 saveTerminalPreferences(fontSizeState, cursorStyleState, size, themeState)
             }
         }
+
+        TerminalLauncherSettings(authPrefs, MaterialTheme.colorScheme.surface)
     }
 }

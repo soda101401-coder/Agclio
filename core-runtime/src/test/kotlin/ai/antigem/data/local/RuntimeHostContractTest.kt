@@ -66,13 +66,19 @@ class RuntimeHostContractTest {
         LinuxEnvironmentLease.useDirectory(dir).close()
     }
 
-    @Test fun uncertainTicketBlocksMaintenanceAndNewOwner() {
+    @Test fun uncertainTicketBlocksMaintenanceButAllowsNormalExecution() {
         val dir = temporary.newFolder("env")
         val use = LinuxEnvironmentLease.useDirectory(dir)
         use.arm("stdio", "a".repeat(32), "proot")
         use.close()
         assertTrue(runCatching { LinuxEnvironmentLease.maintenanceDirectory(dir).close() }.isFailure)
-        assertTrue(runCatching { LinuxEnvironmentLease.useDirectory(dir).close() }.isFailure)
+        val next = LinuxEnvironmentLease.useDirectory(dir)
+        try {
+            next.arm("stdio", "b".repeat(32), "proot")
+        } finally {
+            next.complete(true)
+        }
+        assertTrue(runCatching { LinuxEnvironmentLease.maintenanceDirectory(dir).close() }.isFailure)
     }
 
     @Test fun confirmedCompletionRemovesOnlyOwnTicket() {

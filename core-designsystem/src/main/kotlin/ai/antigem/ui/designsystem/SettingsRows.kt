@@ -26,24 +26,15 @@ class SettingsRowItem(
     val icon: ImageVector,
     val tint: Color,
     val title: String,
-    val value: String?,
-    val valueColor: Color?,
-    val subtitle: String?,
-    val destructive: Boolean,
-    val useBrandTint: Boolean,
-    val neutralizeUnbranded: Boolean,
-    val leading: (@Composable () -> Unit)?,
+    val value: String? = null,
+    val valueColor: Color? = null,
+    val subtitle: String? = null,
+    val destructive: Boolean = false,
+    val useBrandTint: Boolean = false,
+    val neutralizeUnbranded: Boolean = true,
+    val leading: (@Composable () -> Unit)? = null,
     val onClick: () -> Unit
-) {
-    constructor(
-        icon: ImageVector,
-        tint: Color,
-        title: String,
-        value: String? = null,
-        valueColor: Color? = null,
-        onClick: () -> Unit
-    ) : this(icon, tint, title, value, valueColor, null, false, false, false, null, onClick)
-}
+)
 
 /** One scrollable page of rounded groups. Empty groups are skipped. */
 @Composable
@@ -54,22 +45,31 @@ fun SettingsRowList(
     scrollState: ScrollState = rememberScrollState(),
     horizontalPadding: Dp = AntiGemDesign.spacing.lg,
     verticalPadding: Dp = AntiGemDesign.spacing.lg,
-    groupSpacing: Dp = AntiGemDesign.spacing.xxl
+    groupSpacing: Dp = AntiGemDesign.spacing.xxl,
+    edgeToEdgeBottom: Boolean = false,
+    groupLabels: List<String?> = emptyList()
 ) {
     Column(
         modifier.fillMaxSize()
             .bouncyVerticalScroll(scrollState)
+            .then(if (edgeToEdgeBottom) Modifier.navigationBarsPadding() else Modifier)
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalArrangement = Arrangement.spacedBy(groupSpacing)
     ) {
-        groups.filter { it.isNotEmpty() }.forEach { SettingsRowGroup(it, cardBg) }
+        groups.forEachIndexed { index, items ->
+            if (items.isNotEmpty()) SettingsRowGroup(items, cardBg, groupLabels.getOrNull(index))
+        }
     }
 }
 
 @Composable
-fun SettingsRowGroup(items: List<SettingsRowItem>, cardBg: Color) {
-    DsSettingsGroup(count = items.size, containerColor = cardBg) { index ->
-        SettingsRow(items[index])
+fun SettingsRowGroup(items: List<SettingsRowItem>, cardBg: Color, label: String? = null) {
+    if (items.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        if (!label.isNullOrBlank()) DsSectionHeader(label)
+        DsSettingsGroup(count = items.size, containerColor = cardBg) { index ->
+            SettingsRow(items[index])
+        }
     }
 }
 

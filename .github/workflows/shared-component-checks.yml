@@ -4,20 +4,25 @@ on:
   push:
     branches: [feature/cli-components, feature/unified-runtime-core, main]
     paths:
-      - 'agy_ide_bridge/pkg/components/**'
-      - 'agy_ide_bridge/pkg/plugins/**'
-      - 'agy_ide_bridge/pkg/codex/**'
+      - 'rust-toolchain.toml'
+      - 'scripts/build-rust-android.sh'
+      - 'native/Cargo.toml'
+      - 'native/Cargo.lock'
+      - 'native/local-bridge/**'
+      - 'native/runtime-core/**'
+      - 'core-runtime/src/main/kotlin/ai/antigem/data/local/SharedTools.kt'
+      - 'core-runtime/src/main/kotlin/ai/antigem/data/local/LocalCliJobs.kt'
       - '.github/workflows/shared-component-checks.yml'
   pull_request:
     paths:
+      - 'rust-toolchain.toml'
+      - 'scripts/build-rust-android.sh'
+      - 'native/Cargo.toml'
+      - 'native/Cargo.lock'
       - 'native/local-bridge/**'
+      - 'native/runtime-core/**'
       - 'core-runtime/src/main/kotlin/ai/antigem/data/local/SharedTools.kt'
       - 'core-runtime/src/main/kotlin/ai/antigem/data/local/LocalCliJobs.kt'
-      - 'agy_ide_bridge/pkg/components/**'
-      - 'agy_ide_bridge/pkg/plugins/**'
-      - 'agy_ide_bridge/pkg/codex/**'
-      - 'agy_ide_bridge/pkg/claude/**'
-      - 'agy_ide_bridge/pkg/opencode/**'
       - '.github/workflows/shared-component-checks.yml'
   workflow_dispatch:
 
@@ -29,25 +34,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - name: Restore Rust compilation cache
+        uses: actions/cache@v4
         with:
-          go-version-file: agy_ide_bridge/go.mod
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/runtime-core/target
+            native/local-bridge/target
+            native/target
+            target
+          key: core-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'native/Cargo.lock', 'native/runtime-core/Cargo.lock', 'native/local-bridge/Cargo.lock', '.cargo/**') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}
+          restore-keys: |
+            core-host-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'native/Cargo.lock', 'native/runtime-core/Cargo.lock', 'native/local-bridge/Cargo.lock', '.cargo/**') }}-
       - name: Verify Rust component workspace
         run: |
-          rustup toolchain install 1.92.0 --profile minimal
-          cargo +1.92.0 test --locked --manifest-path native/local-bridge/Cargo.toml
-          cargo +1.92.0 build --locked --manifest-path native/runtime-core/Cargo.toml
-          cargo +1.92.0 build --locked --manifest-path native/local-bridge/Cargo.toml
-          python3 native/local-bridge/smoke.py native/local-bridge/target/debug/agclio-local-bridge native/runtime-core/target/debug/agclio-runtime-core
-      - name: Verify component store and archive handlers
-        working-directory: agy_ide_bridge
-        run: go test ./pkg/components
-      - name: Verify shared skill ownership and existing plugin handlers
-        working-directory: agy_ide_bridge
-        run: go test ./pkg/plugins
-      - name: Verify Codex bridge and cloud command contracts
-        working-directory: agy_ide_bridge
-        run: go test ./pkg/codex
-      - name: Verify Claude and OpenCode integration
-        working-directory: agy_ide_bridge
-        run: go test ./pkg/claude ./pkg/opencode
+          rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' "$(git rev-parse --show-toplevel)/rust-toolchain.toml")" --profile minimal
+          if [[ -f native/Cargo.toml ]]; then
+            cargo test --locked --manifest-path native/Cargo.toml -p agclio-local-bridge
+            cargo build --locked --manifest-path native/Cargo.toml -p agclio-runtime-core -p agclio-local-bridge
+          else
+            cargo test --locked --manifest-path native/local-bridge/Cargo.toml
+            cargo build --locked --manifest-path native/runtime-core/Cargo.toml
+            cargo build --locked --manifest-path native/local-bridge/Cargo.toml
+          fi
+          cargo_target() {
+            cargo metadata --locked --no-deps --format-version 1 --manifest-path "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])'
+          }
+          runtime_target=$(cargo_target native/runtime-core/Cargo.toml)
+          bridge_target=$(cargo_target native/local-bridge/Cargo.toml)
+          python3 native/local-bridge/smoke.py "$bridge_target/debug/agclio-local-bridge" "$runtime_target/debug/agclio-runtime-core"

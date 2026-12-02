@@ -2,7 +2,6 @@ package ai.antigem.data.local
 
 import android.content.Context
 import android.system.Os
-import android.system.OsConstants
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -15,7 +14,7 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.nio.file.StandardOpenOption.WRITE
 import java.util.UUID
 
-enum class LinuxMaintenanceOperation { INSTALL, RESET, DELETE, REPAIR, RECOVER }
+enum class LinuxMaintenanceOperation { INSTALL, RESET, DELETE, REPAIR, RECOVER, RESTORE }
 
 /** Private durable intent, sibling staging and retired directory. Caller owns
  * the exclusive environment and DNS writer gates throughout. Unknown paths
@@ -23,7 +22,8 @@ enum class LinuxMaintenanceOperation { INSTALL, RESET, DELETE, REPAIR, RECOVER }
 internal class LinuxMaintenanceTransaction private constructor(
     private val parent: Path, private val journal: Path, private val distro: LinuxTerminalRuntime,
     private val id: String, private val operation: LinuxMaintenanceOperation,
-    private val oldIdentity: String?, private var candidateIdentity: String?, private var phase: String
+    private val oldIdentity: String?, private var candidateIdentity: String?, private var phase: String,
+    private val recordedImage: String
 ) {
     val destination: Path = parent.resolve(distro.container)
     val stage: Path = parent.resolve(".stage-" + id)
@@ -33,7 +33,8 @@ internal class LinuxMaintenanceTransaction private constructor(
         private fun safeDir(file: File): Path {
             val p = file.absoluteFile.toPath()
             require(file.canonicalFile == file.absoluteFile) { "Unsafe maintenance directory" }
-            if (!Files.exists(p, NOFOLLOW_LINKS)) Files.createDirectory(p)
+            if (!Files.exists(p, NOFOLLOW_LINKS)) try { Files.createDirectory(p) }
+            catch (_: java.nio.file.FileAlreadyExistsException) { /* concurrent distro setup */ }
             require(Files.isDirectory(p, NOFOLLOW_LINKS)) { "Unsafe maintenance directory" }
             return p
         }
@@ -50,6 +51,9 @@ internal class LinuxMaintenanceTransaction private constructor(
                 .getOrDefault("Unreadable maintenance journal; manual recovery required")
         }
 
+        fun environmentIdentity(context: Context, distro: LinuxTerminalRuntime): String? =
+            identity(File(context.filesDir.canonicalFile, "linux-runtimes/${distro.container}").toPath())
+
         private fun identity(path: Path): String? {
             if (Files.notExists(path, NOFOLLOW_LINKS)) return null
             require(Files.isDirectory(path, NOFOLLOW_LINKS) && path.toFile().canonicalFile == path.toFile().absoluteFile) {
@@ -59,22 +63,19 @@ internal class LinuxMaintenanceTransaction private constructor(
             return "${stat.st_dev}:${stat.st_ino}"
         }
 
-        private fun syncDirectory(path: Path) {
-            val fd = Os.open(path.toString(), OsConstants.O_RDONLY or OsConstants.O_DIRECTORY or OsConstants.O_NOFOLLOW, 0)
-            try { Os.fsync(fd) } finally { Os.close(fd) }
-        }
-
-        fun begin(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation): LinuxMaintenanceTransaction {
-            require(operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE))
+        fun begin(context: Context, distro: LinuxTerminalRuntime, operation: LinuxMaintenanceOperation,
+            image: String = distro.image): LinuxMaintenanceTransaction {
+            require(LinuxSystemBindings.validInstalledImage(image, distro.image))
+            require(operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR, LinuxMaintenanceOperation.RESTORE))
             val parent = parent(context)
             val journal = journal(context, distro)
             require(Files.notExists(journal, NOFOLLOW_LINKS)) { "Interrupted maintenance; recover first" }
             val old = identity(parent.resolve(distro.container))
-            require((operation == LinuxMaintenanceOperation.INSTALL) == (old == null)) { "Environment presence changed; inspect first" }
+            require(operation == LinuxMaintenanceOperation.RESTORE || (operation == LinuxMaintenanceOperation.INSTALL) == (old == null)) { "Environment presence changed; inspect first" }
             val txn = LinuxMaintenanceTransaction(parent, journal, distro, UUID.randomUUID().toString(),
-                operation, old, null, "PREPARING")
+                operation, old, null, "PREPARING", image)
             txn.persist()
-            if (operation != LinuxMaintenanceOperation.DELETE) {
+            if (operation in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.RESTORE)) {
                 Files.createDirectory(txn.stage)
                 Os.chmod(txn.stage.toString(), 448)
                 txn.candidateIdentity = identity(txn.stage)
@@ -91,7 +92,7 @@ internal class LinuxMaintenanceTransaction private constructor(
             val id = j.getString("id")
             require(UUID.fromString(id).toString() == id)
             val op = LinuxMaintenanceOperation.valueOf(j.getString("operation"))
-            require(op in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE))
+            require(op in setOf(LinuxMaintenanceOperation.INSTALL, LinuxMaintenanceOperation.RESET, LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR, LinuxMaintenanceOperation.RESTORE))
             val phase = j.getString("phase")
             require(phase in setOf("PREPARING", "READY", "COMMITTED"))
             fun key(name: String): String? = if (j.isNull(name)) null else j.getString(name).also {
@@ -99,16 +100,18 @@ internal class LinuxMaintenanceTransaction private constructor(
             }
             val old = key("old")
             val candidate = key("candidate")
-            require((op == LinuxMaintenanceOperation.INSTALL) == (old == null))
-            require(op != LinuxMaintenanceOperation.DELETE || candidate == null)
-            require(phase == "PREPARING" || op == LinuxMaintenanceOperation.DELETE || candidate != null)
-            return LinuxMaintenanceTransaction(parent(context), journal, distro, id, op, old, candidate, phase)
+            require(op == LinuxMaintenanceOperation.RESTORE || (op == LinuxMaintenanceOperation.INSTALL) == (old == null))
+            require(op !in setOf(LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR) || candidate == null)
+            require(phase == "PREPARING" || op in setOf(LinuxMaintenanceOperation.DELETE, LinuxMaintenanceOperation.REPAIR) || candidate != null)
+            val image = j.getString("image")
+            require(LinuxSystemBindings.validInstalledImage(image, distro.image)) { "Unknown maintenance image" }
+            return LinuxMaintenanceTransaction(parent(context), journal, distro, id, op, old, candidate, phase, image)
         }
     }
 
     private fun persist() {
         val j = JSONObject().put("version", 1).put("environment", distro.container).put("id", id)
-            .put("operation", operation.name).put("phase", phase).put("image", distro.image)
+            .put("operation", operation.name).put("phase", phase).put("image", recordedImage)
             .put("old", oldIdentity ?: JSONObject.NULL).put("candidate", candidateIdentity ?: JSONObject.NULL)
         val temp = Files.createTempFile(journal.parent, ".maintenance-", ".tmp")
         try {
@@ -126,8 +129,15 @@ internal class LinuxMaintenanceTransaction private constructor(
     }
 
     /** Cancellation is checked by the installer before this non-suspending boundary. */
-    fun publish(remove: (Path) -> Unit) {
+    fun publish(remove: (Path) -> Unit, committedCleanup: (LinuxMaintenanceOperation) -> Unit) {
         require(phase == "PREPARING" && identity(destination) == oldIdentity)
+        if (operation == LinuxMaintenanceOperation.REPAIR) {
+            // Idempotent, non-destructive repair never moves the guest.
+            phase = "COMMITTED"
+            persist()
+            recover(remove, committedCleanup)
+            return
+        }
         if (operation != LinuxMaintenanceOperation.DELETE) {
             require(candidateIdentity != null && identity(stage) == candidateIdentity)
         }
@@ -137,13 +147,13 @@ internal class LinuxMaintenanceTransaction private constructor(
         candidateIdentity?.let { move(stage, destination, it) }
         phase = "COMMITTED"
         persist()
-        recover(remove)
+        recover(remove, committedCleanup)
     }
 
     /** Only known directory identities are touched. Before the durable commit
      * point, rollback to the original environment; afterwards finish cleanup.
      * A failed cleanup leaves the journal so future operations fail closed. */
-    fun recover(remove: (Path) -> Unit) {
+    fun recover(remove: (Path) -> Unit, committedCleanup: (LinuxMaintenanceOperation) -> Unit) {
         syncDirectory(journal.parent)
         val live = identity(destination)
         val staged = identity(stage)
@@ -151,16 +161,27 @@ internal class LinuxMaintenanceTransaction private constructor(
         require(live == null || live == oldIdentity || live == candidateIdentity)
         require(staged == null || staged == candidateIdentity && candidateIdentity != null)
         require(saved == null || saved == oldIdentity && oldIdentity != null)
+        if (operation == LinuxMaintenanceOperation.REPAIR) {
+            require(live == oldIdentity && staged == null && saved == null) { "Repair environment identity changed" }
+            Files.delete(journal)
+            syncDirectory(journal.parent)
+            return
+        }
         if (phase == "COMMITTED") {
             require(live == candidateIdentity && staged == null) { "Committed environment identity mismatch" }
             if (live != null) {
                 val marker = destination.resolve("image")
                 require(Files.isRegularFile(marker, NOFOLLOW_LINKS) && Files.size(marker) in 1..256 &&
-                    LinuxSystemBindings.validInstalledImage(Files.readString(marker).trim(), distro.image) &&
+                    Files.readString(marker).trim() == recordedImage &&
+                    (!LinuxInstalledImageReceipt.present(destination) ||
+                        LinuxInstalledImageReceipt.read(destination, distro) == recordedImage) &&
                     LinuxRootfsIdentity.incompatibility(destination.resolve("rootfs").toFile(), distro.libc) == null) {
                     "Committed candidate no longer validates; preserve previous environment"
                 }
             }
+            // Cleanup belongs to the committed transaction, not the preparation
+            // phase; repeat it safely if interrupted before journal removal.
+            committedCleanup(operation)
             if (saved != null) remove(retired)
         } else {
             if (live != null && live == candidateIdentity) {

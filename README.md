@@ -7,7 +7,7 @@
 **面向 Android 的本地 AI 编程工作区：多智能体协同、原生 Linux 终端、代码编辑器、可控浏览器与移动端开发工具链，一站集成。**
 
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://developer.android.com/jetpack/compose)
-[![Go](https://img.shields.io/badge/Bridge-Go-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
+[![Rust](https://img.shields.io/badge/Local%20Backend-Rust-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)](LICENSE)
 [![Releases](https://img.shields.io/github/v/release/Soda14615/Agclio?style=flat-square&label=Releases)](https://github.com/Soda14615/Agclio/releases)
 
@@ -72,12 +72,14 @@
 
 ## 模块化工程结构
 
+自研生产架构以 Kotlin + Rust 为目标：Kotlin 负责 Android UI、系统 API 与宿主生命周期，Rust 负责公共后端、Linux 运行管理、进程监管、协议、持久化和工具服务。本地 APK 与受管 SSH 服务统一使用 Rust Bridge；旧 Go 工程从现行源码树退役，历史实现可通过 Git 历史查阅。保留已部署旧服务器的协议兼容，远程功能与真机验收仍按实际结果记录。第三方原生组件、用户开发工具及必要构建验证脚本独立于自研生产语言约束。
+
 项目采用多模块 Gradle 架构，职责边界清晰：
 
 - **核心层**：`:core-domain`、`:core-prefs`、`:core-network`、`:core-runtime`、`:core-device`、`:core-engine`、`:core-bridge-api`、`:core-bridge`
 - **协议与 Agent 层**：`:protocol-acp`、`:protocol-paseo`、`:protocol-agy-proto`、`:core-agent-api`、`:agent-paseo`、`:agent-providers`
 - **UI 基础层**：`:core-ui-resources`、`:core-ui-theme`、`:core-designsystem`、`:core-navigation`、`:core-ui-components`、`:core-terminal-view`
-- **功能模块层**：`:feature-chat`、`:feature-settings`、`:feature-ide`、`:feature-files`、`:feature-run`、`:feature-notes`、`:feature-web`
+- **功能模块层**：`:feature-chat`、`:feature-settings`、`:feature-ide`、`:feature-files`、`:feature-run`、`:feature-notes`
 - **宿主壳工程**：`:app`
 
 ---

@@ -15,8 +15,10 @@ struct Plan {
     argv_prefix:Vec<String>,
     cwd:PathBuf,
     env:BTreeMap<String,String>,
+    execution_id:Option<String>,
 }
 impl Plan {
+    fn record(&self)->io::Result<Option<PathBuf>>{self.execution_id.as_deref().map(execution_record).transpose()}
     fn frame(&self,args:&[&str])->io::Result<Vec<u8>> {
         if !self.cwd.is_absolute()
             || !self.argv_prefix.first().is_some_and(|p|FsPath::new(p).is_absolute())
@@ -33,7 +35,8 @@ impl Plan {
     async fn control(&self,core:&FsPath)->io::Result<Instance> {
         let frame=self.frame(&["-p","--input-format","stream-json","--output-format","stream-json",
             "--verbose","--no-session-persistence","--setting-sources=user,project,local"])?;
-        Instance::spawn(core,self.cwd.clone(),frame,None,None).await
+        let record=self.record()?;
+        Instance::spawn(core,self.cwd.clone(),frame,None,None,None,record.as_deref()).await
     }
 }
 
@@ -267,7 +270,8 @@ async fn cli(host:&ControlHost,plan:&Plan,args:&[&str],deadline:Duration)->io::R
 }
 async fn cli_with_input(host:&ControlHost,plan:&Plan,args:&[&str],stdin:Option<Vec<u8>>,deadline:Duration)->io::Result<(i32,Vec<u8>)> {
     let frame=plan.frame(args)?;
-    let (mut child,mut input,reader,mut errors)=launch_runtime(&host.core,&plan.cwd,&frame).await?;
+    let record=plan.record()?;
+    let (mut child,mut input,reader,mut errors)=launch_runtime(&host.core,&plan.cwd,&frame,record.as_deref()).await?;
     let drain=tokio::spawn(async move {
         let mut buf=[0u8;4096];
         while let Ok(n)=errors.read(&mut buf).await {if n==0 {break;}}
@@ -299,6 +303,7 @@ async fn cli_with_input(host:&ControlHost,plan:&Plan,args:&[&str],stdin:Option<V
 async fn status_query(host:ControlHost,plan:Plan)->io::Result<Value> {
     let _permit=host.gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
     if *host.shutdown.borrow() {return Err(invalid("Bridge stopping"));}
+    if plan.execution_id.is_some(){return Err(invalid("Use separate supervised status commands for Linux"));}
     let (version,auth)=tokio::join!(
         cli(&host,&plan,&["--version"],Duration::from_secs(15)),
         cli(&host,&plan,&["auth","status"],Duration::from_secs(20)));
@@ -322,21 +327,123 @@ async fn status_route(State(host):State<ControlHost>,Json(plan):Json<Plan>)->Res
 }
 
 async fn logout_route(State(host):State<ControlHost>,Json(plan):Json<Plan>)->Response {
-    // Do not mutate account state until Android explicitly hands off all active
-    // chat/TUI/Go owners. A standalone account query cannot prove that handoff.
-    let _=(host,plan);
-    fail(StatusCode::NOT_IMPLEMENTED,"Claude logout requires account owner handoff")
+    // Same native CLI command as Go. Serialize against the native login and
+    // other management controls; do not terminate existing conversations.
+    let result=tokio::spawn(async move {
+        let _permit=host.gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
+        if *host.shutdown.borrow(){return Err(invalid("Bridge stopping"));}
+        let (code,_)=cli(&host,&plan,&["auth","logout"],Duration::from_secs(30)).await?;
+        if code!=0{return Err(invalid("Native Claude logout failed"));}
+        Ok(json!({"success":true}))
+    }).await;
+    match result {
+        Ok(Ok(v))=>response(StatusCode::OK,v),
+        Ok(Err(e))=>fail(StatusCode::CONFLICT,&e.to_string()),
+        _=>fail(StatusCode::CONFLICT,"Claude logout stopped"),
+    }
+}
+
+// Definitively reject a late start before releasing an unused Android ticket.
+// All control subprocess admission is under the same semaphore. A registered
+// record can never be sealed here; its supervisor must attest actual cleanup.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Unstarted { execution_id:String }
+async fn abandon_record(State(host):State<ControlHost>,Json(req):Json<Unstarted>)->Response {
+    let result=(||{
+        let _permit=host.gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
+        let path=execution_record(&req.execution_id)?;
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut marker=std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600)
+            .open(path.join("claude-unstarted"))?;
+        marker.write_all(req.execution_id.as_bytes())?;
+        marker.sync_all()?;
+        std::fs::File::open(path)?.sync_all()?;
+        Ok::<_,io::Error>(json!({"success":true,"unstarted":true,"execution_id":req.execution_id}))
+    })();
+    match result{Ok(v)=>response(StatusCode::OK,v),Err(e)=>fail(StatusCode::CONFLICT,&e.to_string())}
+}
+// Fixed Linux deployment: the phone supplies only a project path, never an
+// Android execution plan, environment or executable.
+#[derive(Deserialize)]
+struct RemoteQuery { cwd: Option<PathBuf> }
+
+fn remote_plan(config: &super::remote::Config, cwd: Option<PathBuf>) -> io::Result<Plan> {
+    Ok(Plan {
+        argv_prefix: vec![config.binary.to_str().ok_or_else(||invalid("Invalid Claude executable path"))?.into()],
+        cwd: config.directory(cwd.as_deref())?,
+        env: config.env.clone(),
+        execution_id: None,
+    })
+}
+
+async fn remote_status(State(host):State<ControlHost>, axum::Extension(config):axum::Extension<super::remote::Config>) -> Response {
+    let plan = match remote_plan(&config, None) {
+        Ok(plan) => plan, Err(_) => return fail(StatusCode::CONFLICT,"Invalid remote Claude plan"),
+    };
+    status_route(State(host), Json(plan)).await
+}
+
+async fn remote_query(State(host):State<ControlHost>, axum::Extension(config):axum::Extension<super::remote::Config>,
+    Path(kind):Path<String>, Query(req):Query<RemoteQuery>) -> Response {
+    if !matches!(kind.as_str(), "info"|"usage"|"mcp") {
+        return fail(StatusCode::NOT_FOUND,"Unsupported Claude query");
+    }
+    let plan = match remote_plan(&config, req.cwd) {
+        Ok(plan) => plan, Err(_) => return fail(StatusCode::CONFLICT,"Invalid remote Claude workspace"),
+    };
+    query_route(State(host), Path(kind), Json(plan)).await
+}
+
+async fn remote_logout(State(host):State<ControlHost>, axum::Extension(config):axum::Extension<super::remote::Config>) -> Response {
+    let plan = match remote_plan(&config, None) {
+        Ok(plan) => plan, Err(_) => return fail(StatusCode::CONFLICT,"Invalid remote Claude plan"),
+    };
+    logout_route(State(host), Json(plan)).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RemoteLoginStart { method:String }
+
+async fn remote_login_start(State(host):State<ControlHost>, axum::Extension(config):axum::Extension<super::remote::Config>,
+    Json(req):Json<RemoteLoginStart>) -> Response {
+    let plan = match remote_plan(&config, None) {
+        Ok(plan) => plan, Err(_) => return fail(StatusCode::CONFLICT,"Invalid remote Claude plan"),
+    };
+    login_start(State(host), Json(LoginStart {plan, method:req.method})).await
+}
+
+pub(super) fn remote_routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:watch::Receiver<bool>,config:super::remote::Config)
+    -> (Router<S>, Arc<Semaphore>) {
+    let host=ControlHost{core:Arc::new(core),shutdown,gate:Arc::new(Semaphore::new(1)),login:Arc::new(Mutex::new(None))};
+    let gate = host.gate.clone();
+    let router = Router::new()
+        .route("/api/claude/status",get(remote_status))
+        .route("/api/claude/auth/logout",post(remote_logout))
+        .route("/api/claude/auth/login",post(remote_login_start))
+        .route("/api/claude/auth/login/{id}",get(login_state).delete(login_cancel))
+        .route("/api/claude/auth/login/{id}/code",post(login_code))
+        .route("/api/claude/{kind}",get(remote_query))
+        .merge(config::remote_routes())
+        .layer(DefaultBodyLimit::max(256*1024))
+        .layer(axum::Extension(config))
+        .with_state(host);
+    (router, gate)
 }
 
 pub(super) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:watch::Receiver<bool>)->Router<S> {
     let host=ControlHost{core:Arc::new(core),shutdown,gate:Arc::new(Semaphore::new(1)),login:Arc::new(Mutex::new(None))};
     Router::new()
         .route("/api/local/claude/control/query/{kind}",post(query_route))
+        .route("/api/local/claude/control/abandon-record",post(abandon_record))
         .route("/api/local/claude/control/status",post(status_route))
         .route("/api/local/claude/control/logout",post(logout_route))
         .route("/api/local/claude/control/login",post(login_start))
         .route("/api/local/claude/control/login/{id}",get(login_state).delete(login_cancel))
         .route("/api/local/claude/control/login/{id}/code",post(login_code))
+        .route("/api/local/claude/control/login/{id}/cancel",post(login_cancel))
         .merge(config::routes())
         .layer(DefaultBodyLimit::max(256*1024))
         .with_state(host)

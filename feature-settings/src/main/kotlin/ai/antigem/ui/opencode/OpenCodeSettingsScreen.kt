@@ -15,8 +15,8 @@ import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.ui.agents.agentStatusColor
 import ai.antigem.theme.AppColors
-import ai.antigem.ui.settings.SettingsRowItem
-import ai.antigem.ui.settings.SettingsRowList
+import ai.antigem.ui.designsystem.SettingsRowItem
+import ai.antigem.ui.designsystem.SettingsRowList
 
 
 
@@ -144,9 +144,14 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (
     }
     @Composable
     fun row(page: OpenCodeSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
-        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor) { onOpen(page) }
+        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor,
+            leading = if (page == OpenCodeSettingsPage.SERVER) {
+                @Composable { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.OPENCODE, size = ai.antigem.ui.components.BrandLogoSizes.Settings) }
+            } else null
+        ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
+        groupLabels = listOf(stringResource(R.string.settings_group_service), stringResource(R.string.settings_group_models_execution), stringResource(R.string.settings_group_extensions_only)),
         groups = listOf(
             listOf(row(OpenCodeSettingsPage.SERVER, DsRoundedIcons.Server,
                 if (state == OpenCodeState.READY) status?.version ?: state.label else state.label,
@@ -154,7 +159,9 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (
             listOf(
                 row(OpenCodeSettingsPage.DEFAULTS, DsRoundedIcons.Settings, openCodeModeLabel(mode)),
                 row(OpenCodeSettingsPage.PROVIDERS, DsRoundedIcons.Model,
-                    (connected.size + (endpoints ?: 0)).takeIf { it > 0 }?.let { "已连接 $it 个" } ?: if (models.isNotEmpty()) "免费模型" else null),
+                    (connected.size + (endpoints ?: 0)).takeIf { it > 0 }?.let { "已连接 $it 个" } ?: if (models.isNotEmpty()) "免费模型" else null)
+            ),
+            listOf(
                 row(OpenCodeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
                 row(OpenCodeSettingsPage.SKILLS, DsRoundedIcons.Skills)
             )
@@ -173,6 +180,7 @@ fun OpenCodeSettingsScreen(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            OpenCodeNativePluginsPanel(backend)
             ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.OPENCODE, AppColors.primary)
         }
         return
@@ -181,6 +189,8 @@ fun OpenCodeSettingsScreen(
     val state by backend.state.collectAsState()
     val status by backend.status.collectAsState()
     val mode by backend.prefs.permissionMode.collectAsState()
+    val currentConversation by backend.currentConversation.collectAsState()
+    val permissionDirectory = backend.mcpDirectory(currentConversation)
     val defaultAgent by backend.prefs.agent.collectAsState()
     val agents by backend.agents.collectAsState()
     val models by backend.availableModels.collectAsState()
@@ -235,7 +245,7 @@ fun OpenCodeSettingsScreen(
         // ---- server
         if (page == OpenCodeSettingsPage.SERVER) SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.OPENCODE, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "OpenCode")
+                ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.OPENCODE, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "OpenCode")
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("OpenCode", style = AntiGemDesign.typography.rowTitle)
@@ -288,11 +298,16 @@ fun OpenCodeSettingsScreen(
             }
         }
 
+        if (page == OpenCodeSettingsPage.SERVER) {
+            OpenCodeNativePtyPanel(backend.client)
+        }
+
         // ---- defaults
         if (page == OpenCodeSettingsPage.DEFAULTS) {
         SectionTitle(stringResource(R.string.codex_settings_screen_approvals))
         AgentModeSetting(listOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_AUTO, OpenCodePreferences.MODE_DEFAULT),
             mode, { openCodeModeLabel(it) }, { openCodeModeDescription(it) }, { backend.setPermissionMode(it) })
+        OpenCodeSavedPermissionsPanel(backend, permissionDirectory)
         SectionTitle(stringResource(R.string.open_code_settings_screen_agent_for_new_chats))
         SettingsContentCard {
             val agentList = agents.ifEmpty {

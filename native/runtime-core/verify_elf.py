@@ -13,6 +13,10 @@ PAGE = 16384
 SYSTEM = {"libc.so", "libdl.so", "libm.so", "liblog.so", "libandroid.so"}
 TALLOC = "libagclio_proot_talloc.so"
 SHMEM = "libagclio_proot_shmem.so"
+TERMUX_EXEC_HINT = (
+    b"It seems that termux-exec is active and is prepending "
+    b"/data/data/com.termux/... to executable paths\n"
+)
 
 
 def require(condition, message):
@@ -95,7 +99,10 @@ def verify(elf, role="pie", soname=None):
         allowed = SYSTEM | ({TALLOC, SHMEM} if role == "proot" else set())
         require(set(info["needed"]) <= allowed, "Unexpected DT_NEEDED: " + str(info["needed"]))
         require(not info["runtime_paths"], "RPATH/RUNPATH forbidden")
-        require(not re.search(rb"/data/(?:data|user(?:_de)?/[0-9]+)/[A-Za-z0-9_.]+/", elf),
+        # The exact upstream PRoot help text uses an ellipsis as a placeholder.
+        # All other occurrences of app-private paths remain forbidden.
+        path_data = elf.replace(TERMUX_EXEC_HINT, b"\0" * len(TERMUX_EXEC_HINT)) if role == "proot" else elf
+        require(not re.search(rb"/data/(?:data|user(?:_de)?/[0-9]+)/[A-Za-z0-9_.]+/", path_data),
                 "Compiled Android app-private path")
         if role == "proot":
             require({TALLOC, SHMEM} <= set(info["needed"]), "Missing packaged dependency")

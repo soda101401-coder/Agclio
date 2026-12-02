@@ -1,0 +1,387 @@
+package ai.antigem.data.memory
+
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.RustPublicServices
+import ai.antigem.data.remote.AgyBridgeService
+import ai.antigem.domain.model.AgentKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+/** The IDE bridge's /api/memory (its pkg/memory): memory files and chat history, kept next to the agents. */
+object MemoryBridgeClient {
+
+    @Serializable
+    data class Memory(
+        val id: String = "",
+        val file: String = "",
+        /** global | project */
+        val scope: String = "global",
+        val project: String = "",
+        @SerialName("project_dir") val projectDir: String = "",
+        /** always | passive */
+        val mode: String = "passive",
+        val description: String = "",
+        val text: String = "",
+        /** unix ms */
+        val updated: Long = 0,
+        /** Who saved it: claude, codex, opencode, agy or user. */
+        val agent: String = "",
+        val source: String = "",
+        val path: String = ""
+    ) {
+        val nativeOrigin get() = NativeMemoryOrigin.parse(source)
+        val isAlways get() = mode == "always"
+        val isProject get() = scope == "project"
+        val name get() = file.removeSuffix(".md")
+        /** The project's folder name ("" for a global memory). */
+        val projectName get() = project.trimEnd('/').substringAfterLast('/').ifBlank { projectDir.substringBeforeLast('-') }
+    }
+
+    /** What happened to one ```antigem-memory block. */
+    @Serializable
+    data class Applied(
+        val key: String = "",
+        val found: Boolean = false,
+        /** saved | updated | deleted | error */
+        val action: String = "",
+        val id: String = "",
+        val description: String = "",
+        val error: String = "",
+        val undone: Boolean = false,
+        val at: Long = 0
+    )
+
+    @Serializable
+    data class HistoryHit(
+        @SerialName("chat_id") val chatId: String = "",
+        val title: String = "",
+        val agent: String = "",
+        val project: String = "",
+        val file: String = "",
+        val path: String = "",
+        val updated: Long = 0,
+        val snippet: String = "",
+        val score: Int = 0
+    )
+
+    data class SearchResult(val memories: List<Memory>, val history: List<HistoryHit>)
+
+    /** One message of a chat for the bridge: user | assistant | summary. */
+    data class Turn(val role: String, val text: String, val at: Long = 0)
+
+    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+    private val baseUrl get() = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/memory"
+    private val client: OkHttpClient get() = AgyBridgeService.instance.client
+    private val syncClient: OkHttpClient by lazy {
+        AgyBridgeService.instance.client.newBuilder().writeTimeout(60, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    }
+
+    private suspend fun call(request: Request, http: OkHttpClient = client): Result<JsonObject> = withContext(Dispatchers.IO) {
+        runCatching {
+            http.newCall(request).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (!text.trimStart().startsWith("{")) {
+                    if (resp.code == 404) error("The bridge is too old for Agent memory: update it (Settings → About).")
+                    error("HTTP ${resp.code}")
+                }
+                val obj = json.parseToJsonElement(text).jsonObject
+                if (!resp.isSuccessful || obj["success"]?.jsonPrimitive?.booleanOrNull != true) {
+                    error(obj["error"]?.jsonPrimitive?.contentOrNull ?: "The bridge refused")
+                }
+                obj
+            }
+        }
+    }
+
+    fun storageScope(): String = RustPublicServices.memoryScope()
+
+    private fun request(path: String, scope: String): Request.Builder = Request.Builder()
+        .url(baseUrl + path).tag(RustPublicServices.MemoryRequest::class.java, RustPublicServices.MemoryRequest(scope))
+
+    private suspend fun get(path: String, scope: String = storageScope()) = call(request(path, scope).get().build())
+
+    private suspend fun post(path: String, body: JSONObject, http: OkHttpClient = client, scope: String = storageScope()) =
+        call(request(path, scope).post(body.toString().toRequestBody(jsonType)).build(), http)
+
+    private inline fun <reified T> JsonObject.field(name: String): T? =
+        this[name]?.let { el: JsonElement -> runCatching { json.decodeFromJsonElement<T>(el) }.getOrNull() }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    // ------------------------------------------------------------------ chats
+
+    /** The memory text for a chat's first message; the call gives up after [timeoutMs]. */
+    suspend fun context(project: String?, agent: AgentKind, message: String, limit: Int, history: Boolean, timeoutMs: Long): Result<String> {
+        val http = client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
+        val body = JSONObject()
+            .put("project", project.orEmpty()).put("agent", agent.name.lowercase()).put("message", message)
+            .put("limit", limit).put("history", history)
+        return post("/context", body, http).mapCatching { it["text"]?.jsonPrimitive?.contentOrNull.orEmpty() }
+    }
+
+    /** A chat after a turn: the bridge applies its new memory blocks and (with [history]) rewrites its history file. */
+    suspend fun sync(project: String?, agent: AgentKind, chatId: String, title: String, history: Boolean, turns: List<Turn>): Result<List<Applied>> {
+        val arr = JSONArray()
+        turns.forEach { t -> arr.put(JSONObject().put("role", t.role).put("text", t.text).put("at", t.at)) }
+        val body = JSONObject()
+            .put("project", project.orEmpty()).put("agent", agent.name.lowercase()).put("chat_id", chatId)
+            .put("title", title).put("history", history).put("turns", arr)
+        return post("/sync", body, syncClient).mapCatching { it.field<List<Applied>>("applied").orEmpty() }
+    }
+
+    /** Removes a chat's history file; that chat is not saved again (new chats are). */
+    suspend fun deleteHistory(chatId: String, scope: String = storageScope(), expected: Pair<HistoryChat, String>? = null): Result<Unit> =
+        post("/history/delete", historyMutation(chatId, expected), scope = scope).map { }
+
+    // ------------------------------------------------------------------ the history page
+
+    /** One saved chat. */
+    @Serializable
+    data class HistoryChat(
+        @SerialName("chat_id") val chatId: String = "",
+        val title: String = "",
+        /** claude, codex, opencode or agy */
+        val agent: String = "",
+        val project: String = "",
+        val file: String = "",
+        val path: String = "",
+        val started: Long = 0,
+        val updated: Long = 0,
+        /** The user edited it: kept as is, the chat's new messages are added at the end. */
+        val edited: Boolean = false,
+        val size: Long = 0,
+        @SerialName("text_sha256") val textSha256: String? = null
+    ) {
+        val projectName get() = project.trimEnd('/').substringAfterLast('/')
+    }
+
+    private fun historyMutation(chatId: String, expected: Pair<HistoryChat, String>?): JSONObject =
+        JSONObject().put("chat_id", chatId).apply {
+            if (expected != null) {
+                val (record, original) = expected
+                require(record.chatId == chatId && chatId.isNotBlank() && record.file.isNotBlank())
+                put("expected", JSONObject().put("file", record.file).put("updated", record.updated)
+                    .put("text_sha256", MessageDigest.getInstance("SHA-256").digest(original.toByteArray(Charsets.UTF_8))
+                        .joinToString("") { "%02x".format(it.toInt() and 255) }))
+            }
+        }
+
+    /** Every saved chat, newest first. */
+    suspend fun historyList(scope: String = storageScope()): Result<List<HistoryChat>> =
+        get("/history/list", scope).mapCatching {
+            val chats = it.field<List<HistoryChat>>("chats") ?: error("Missing history list")
+            require(chats.all { chat -> chat.chatId.isNotBlank() } && chats.map { chat -> chat.chatId }.toSet().size == chats.size) {
+                "Invalid or duplicate history identity"
+            }
+            chats
+        }
+
+    /** A saved chat and its file's text. */
+    suspend fun historyGet(chatId: String, scope: String = storageScope()): Result<Pair<HistoryChat, String>> =
+        get("/history/get?chat_id=${enc(chatId)}", scope).mapCatching {
+            val record = it.field<HistoryChat>("chat") ?: error("Missing history record")
+            require(chatId.isNotBlank() && record.chatId == chatId) { "History identity mismatch" }
+            record to (it["text"]?.jsonPrimitive?.takeIf { value -> value.isString }?.contentOrNull ?: error("Missing history text"))
+        }
+
+    /** The user's edit of a saved chat (kept from now on). */
+    suspend fun historySave(chatId: String, text: String, scope: String = storageScope(), expected: Pair<HistoryChat, String>? = null): Result<HistoryChat> =
+        post("/history/save", historyMutation(chatId, expected).put("text", text), syncClient, scope)
+            .mapCatching {
+                val record = it.field<HistoryChat>("chat") ?: error("Missing saved history record")
+                require(record.chatId == chatId) { "Saved history identity mismatch" }
+                record
+            }
+
+    /** Removes every saved chat (they are not saved again; new chats are). Returns how many. */
+    suspend fun historyClear(scope: String = storageScope(), expected: List<HistoryChat>? = null): Result<Int> {
+        val local = scope.startsWith("local:")
+        val body = runCatching {
+            JSONObject().apply {
+                if (local) {
+                    val chats = requireNotNull(expected) { "请先核对要清除的历史列表。" }
+                    require(chats.all { it.chatId.isNotBlank() && it.file.isNotBlank() && it.size >= 0 &&
+                        it.textSha256?.matches(Regex("[0-9a-f]{64}")) == true } &&
+                        chats.map { it.chatId }.toSet().size == chats.size) { "Invalid history inventory" }
+                    put("expected", JSONObject().apply {
+                        chats.forEach { chat -> put(chat.chatId, JSONObject()
+                            .put("file", chat.file).put("updated", chat.updated).put("size", chat.size)
+                            .put("text_sha256", chat.textSha256)) }
+                    })
+                }
+            }
+        }.getOrElse { return Result.failure(it) }
+        return post("/history/clear", body, syncClient, scope).mapCatching {
+            val count = it["removed"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: error("Missing deletion count")
+            require(count >= 0 && (!local || count == expected?.size)) { "Unexpected history deletion count" }
+            count
+        }
+    }
+
+    /** Rust owns serialization and import validation. Android only moves the archive bytes. */
+    suspend fun historyExport(chatId: String? = null, scope: String = storageScope()): Result<String> =
+        get("/history/export" + (chatId?.let { "?chat_id=${enc(it)}" } ?: ""), scope)
+            .mapCatching { it["archive"]?.jsonObject?.toString() ?: error("Missing history archive") }
+
+    data class HistoryImportResult(val imported: Int, val unchanged: Int)
+
+    suspend fun historyImport(archive: String, scope: String = storageScope()): Result<HistoryImportResult> {
+        if (archive.toByteArray(Charsets.UTF_8).size > 16 * 1024 * 1024)
+            return Result.failure(IllegalArgumentException("History archive exceeds 16 MiB"))
+        val payload = runCatching { JSONObject().put("archive", JSONObject(archive)) }.getOrElse {
+            return Result.failure(it)
+        }
+        return post("/history/import", payload, syncClient, scope).mapCatching {
+            HistoryImportResult(
+                it["imported"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: error("Missing import count"),
+                it["unchanged"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: error("Missing unchanged count")
+            )
+        }
+    }
+
+    // ------------------------------------------------------------------ the chip
+
+    private fun decodeApplied(response: JsonObject, key: String): Applied {
+        val record = response.field<Applied>("applied") ?: error("Missing applied memory record")
+        require(record.key == key) { "Applied memory identity mismatch" }
+        return record
+    }
+
+    suspend fun applied(key: String, scope: String = storageScope()): Result<Applied> =
+        get("/applied?key=${enc(key)}", scope).mapCatching { decodeApplied(it, key) }
+
+    @Serializable
+    data class UndoFile(val id: String, val current: String?, val previous: String?)
+
+    @Serializable
+    data class UndoPreview(val token: String, val changes: List<UndoFile>)
+
+    fun canUndoLegacyBlock(scope: String): Boolean =
+        scope == storageScope()
+
+    suspend fun previewUndo(key: String, scope: String): Result<UndoPreview> {
+        if (!canUndoLegacyBlock(scope) || !scope.startsWith("local:"))
+            return Result.failure(IllegalStateException("记忆存储环境已切换。"))
+        return post("/undo/preview", JSONObject().put("key", key), syncClient, scope).mapCatching {
+            val raw = (it["preview"] as? JsonObject)?.get("changes") as? kotlinx.serialization.json.JsonArray
+                ?: error("Missing memory undo changes")
+            require(raw.all { row -> row is JsonObject && listOf("current", "previous").all { name ->
+                val value = row[name]
+                value == kotlinx.serialization.json.JsonNull ||
+                    (value as? kotlinx.serialization.json.JsonPrimitive)?.isString == true
+            } }) { "Incomplete memory undo preview" }
+            val preview = it.field<UndoPreview>("preview") ?: error("Missing memory undo preview")
+            require(preview.token.matches(Regex("[0-9a-f]{64}")) &&
+                preview.changes.isNotEmpty() && preview.changes.all { file -> file.id.isNotBlank() } &&
+                preview.changes.map { file -> file.id }.toSet().size == preview.changes.size) {
+                "Invalid memory undo preview"
+            }
+            preview
+        }
+    }
+
+    suspend fun undo(key: String, scope: String = storageScope(), token: String? = null): Result<Applied> {
+        if (!canUndoLegacyBlock(scope) || (scope.startsWith("local:") && token.isNullOrBlank()))
+            return Result.failure(IllegalStateException("请重新预览并确认记忆撤销。"))
+        val body = JSONObject().put("key", key)
+        if (token != null) body.put("token", token)
+        return post("/undo", body, syncClient, scope).mapCatching {
+            decodeApplied(it, key).also { record ->
+                require(record.found && record.undone) { "Memory undo not confirmed" }
+            }
+        }
+    }
+
+    /** The key the bridge files a memory block under: sha1 of its text without \r, trimmed. */
+    fun blockKey(body: String): String =
+        MessageDigest.getInstance("SHA-1").digest(body.replace("\r", "").trim().toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
+    // ------------------------------------------------------------------ settings
+
+    /** Every memory and the folder they are in (on the bridge's machine). */
+    // An unreadable inventory must never become an authoritative empty list.
+    // Both current Rust and legacy Go return an explicit array (including []).
+    internal fun decodeInventory(response: JsonObject): Pair<String, List<Memory>> {
+        val root = response["root"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: error("记忆服务未返回存储目录。")
+        val raw = response["memories"] as? kotlinx.serialization.json.JsonArray
+            ?: error("记忆服务未返回有效的记忆列表。")
+        val notes = raw.map { element ->
+            val record = element as? JsonObject ?: error("记忆列表包含无效记录。")
+            require(listOf("id", "file", "scope", "text").all { key ->
+                (record[key] as? kotlinx.serialization.json.JsonPrimitive)?.isString == true
+            }) { "记忆记录不完整，不能用于索引核验。" }
+            json.decodeFromJsonElement<Memory>(record).also {
+                require(it.id.isNotBlank() && it.file.isNotBlank() && it.scope in setOf("global", "project")) {
+                    "记忆记录身份无效。"
+                }
+            }
+        }
+        require(notes.map { it.id }.toSet().size == notes.size) { "记忆服务返回重复身份，请重新读取。" }
+        return root to notes
+    }
+
+    suspend fun list(scope: String = storageScope()): Result<Pair<String, List<Memory>>> =
+        get("/list", scope).mapCatching(::decodeInventory)
+
+    private fun expectedRevision(memory: Memory): JSONObject = JSONObject()
+        .put("id", memory.id).put("file", memory.file).put("scope", memory.scope)
+        .put("project", memory.project).put("project_dir", memory.projectDir)
+        .put("mode", memory.mode).put("description", memory.description)
+        .put("updated", memory.updated).put("agent", memory.agent).put("source", memory.source)
+        .put("text_sha256", MessageDigest.getInstance("SHA-256").digest(memory.text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) })
+
+    suspend fun save(id: String?, file: String, scope: String, project: String?, mode: String, description: String, text: String, storageScope: String = storageScope(), origin: NativeMemoryOrigin? = null, expected: Memory? = null): Result<Memory> {
+        val body = JSONObject()
+            .put("id", id.orEmpty()).put("file", file).put("scope", scope).put("project", project.orEmpty())
+            .put("mode", mode).put("description", description).put("text", text)
+        if (origin != null) body.put("source", origin.encoded)
+        if (expected != null) {
+            require(expected.id == id && !id.isNullOrBlank())
+            body.put("expected", expectedRevision(expected))
+        }
+        return post("/save", body, scope = storageScope).mapCatching { it.field<Memory>("memory") ?: error("The bridge sent no memory back") }
+    }
+
+    suspend fun delete(id: String, storageScope: String = storageScope(), expected: Memory? = null): Result<Unit> {
+        val body = JSONObject().put("id", id)
+        if (expected != null) {
+            require(expected.id == id)
+            body.put("expected", expectedRevision(expected))
+        }
+        return post("/delete", body, scope = storageScope).map { }
+    }
+
+    suspend fun search(query: String, project: String? = null, scope: String = storageScope()): Result<SearchResult> =
+        get("/search?q=${enc(query)}" + (project?.let { "&project=${enc(it)}" } ?: ""), scope).mapCatching {
+            val memories = it.field<List<Memory>>("memories") ?: error("Missing memory search results")
+            val history = it.field<List<HistoryHit>>("history") ?: error("Missing history search results")
+            require(memories.all { memory -> memory.id.isNotBlank() } &&
+                memories.map { memory -> memory.id }.toSet().size == memories.size) { "Invalid memory search identities" }
+            require(history.all { hit -> hit.chatId.isNotBlank() } &&
+                history.map { hit -> hit.chatId }.toSet().size == history.size) { "Invalid history search identities" }
+            SearchResult(memories, history)
+        }
+}

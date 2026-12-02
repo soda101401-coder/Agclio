@@ -58,6 +58,7 @@ pub(crate) struct Codex {
 #[derive(Default)]
 struct Session {
     running: bool,
+    exit_reason: Option<&'static str>,
     next_id: u64,
     next_seq: u64,
     events: VecDeque<(u64, Arc<str>)>,
@@ -143,9 +144,33 @@ pub(crate) struct LaunchPlan {
     env: BTreeMap<String, String>,
     label: String,
     rollout: Option<RolloutPaths>,
+    execution_id: Option<String>,
 }
 
 impl LaunchPlan {
+    fn execution_record(&self) -> io::Result<Option<std::path::PathBuf>> {
+        use std::os::unix::fs::MetadataExt;
+        let Some(id) = self.execution_id.as_deref() else { return Ok(None); };
+        if id.len()!=32 || !id.bytes().all(|b|b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+            return Err(io::Error::other("invalid Codex execution record ID"));
+        }
+        let leases=std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT")
+            .map(std::path::PathBuf::from).ok_or_else(||io::Error::other("missing environment lease root"))?;
+        let app=leases.parent().and_then(std::path::Path::parent)
+            .ok_or_else(||io::Error::other("invalid environment lease root"))?;
+        let record=app.join("files/runtime-stdio").join(id);
+        let meta=std::fs::symlink_metadata(&record)?;
+        let marker=record.join("environment-use");
+        if !meta.is_dir() || meta.uid()!=unsafe{libc::geteuid()} || meta.mode()&0o077!=0 ||
+            record.canonicalize()?!=record || !std::fs::symlink_metadata(&marker)?.is_file() ||
+            std::fs::read_dir(&record)?.any(|entry|entry.map_or(true,|e|e.file_name()!="environment-use")) {
+            return Err(io::Error::other("Codex execution record is not fresh and scoped"));
+        }
+        // Runtime Core validates the exact marker and takes the OFD lock
+        // before sending its handshake or accepting a launch frame.
+        Ok(Some(record))
+    }
+
     pub(crate) fn direct(binary: &str) -> io::Result<Self> {
         Ok(Self {
             argv: vec![binary.into(), "app-server".into()],
@@ -156,6 +181,7 @@ impl LaunchPlan {
                 })
                 .collect(),
             label: binary.into(),
+            execution_id: None,
             rollout: std::env::var_os("CODEX_HOME")
                 .filter(|home| !home.is_empty())
                 .map(std::path::PathBuf::from)
@@ -230,15 +256,18 @@ impl Codex {
         // The startup pipe is private, and only the child can answer this handshake.
         let parent = std::process::id();
         let nonce = format!("{parent:032x}");
-        let mut child = Command::new(core)
-            .args(["stdio-v1", &nonce, &parent.to_string()])
+        let record = plan.execution_record()?;
+        let mut command = Command::new(core);
+        command.args(["stdio-v1", &nonce, &parent.to_string()]);
+        if let Some(record) = record.as_ref() { command.arg(record); }
+        let mut child = command
             .current_dir(&plan.cwd)
             .env_clear()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .kill_on_drop(true)
-            .spawn()?;
+            .spawn().map_err(|error| io::Error::other(format!("Codex process supervisor could not start: {error}")))?;
         let mut writer = child.stdin.take().expect("piped runtime input");
         let mut reader = BufReader::new(child.stdout.take().expect("piped runtime output"));
         let expected = format!("AGCLIO/1 {nonce} {parent}\n");
@@ -304,6 +333,7 @@ impl Codex {
             {
                 let mut session = receiver.inner.lock().await;
                 session.running = false;
+                session.exit_reason = reason;
                 session.calls.clear();
                 session.pending.clear();
                 session.answered.clear();
@@ -328,7 +358,14 @@ impl Codex {
         }), Duration::from_secs(45)).await;
         if init["success"] != true {
             server.stop().await?;
-            return Err(io::Error::other("Codex app-server initialization failed"));
+            let reason = server.inner.lock().await.exit_reason;
+            let message = match reason {
+                Some("Codex CLI closed its protocol output") =>
+                    "Codex app-server process exited before protocol initialization".to_owned(),
+                Some(reason) => format!("Codex app-server protocol initialization failed: {reason}"),
+                None => "Codex app-server protocol initialization failed".to_owned(),
+            };
+            return Err(io::Error::other(message));
         }
         if let Err(error) = server.write(&json!({"method": "initialized"})).await {
             server.stop().await?;
@@ -407,9 +444,18 @@ impl Codex {
                         None => json!({"success": true, "result": reply["result"],
                             "event_next_seq": reply["_agclio_event_next_seq"]}),
                     },
-                    _ => unknown_outcome("Codex RPC response was not confirmed; inspect native state before retrying"),
+                    Ok(Err(_)) => {
+                        let session = server.inner.lock().await;
+                        let reason = session.exit_reason.unwrap_or("Codex app-server response channel closed");
+                        unknown_outcome(&format!("{}: {reason}", request["method"].as_str().unwrap_or("Codex RPC")))
+                    }
+                    Err(_) => unknown_outcome(&format!(
+                        "{}: Codex RPC response timed out", request["method"].as_str().unwrap_or("Codex RPC")
+                    )),
                 },
-                Err(_) => unknown_outcome("Codex transport write was not confirmed; inspect native state before retrying"),
+                Err(error) => unknown_outcome(&format!(
+                    "{}: {error}", request["method"].as_str().unwrap_or("Codex RPC")
+                )),
             };
             server.inner.lock().await.calls.remove(&id);
             result
@@ -560,10 +606,13 @@ pub(crate) fn protocol_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
 }
 
 async fn status(Extension(codex): Extension<Codex>) -> Json<Value> {
+    Json(codex_status(&codex).await)
+}
+
+pub(crate) async fn codex_status(codex: &Codex) -> Value {
     let session = codex.inner.lock().await;
-    Json(
-        json!({"success": true, "installed": true, "running": session.running, "generation": codex.generation(), "binary": codex.binary.as_ref()}),
-    )
+    json!({"success": true, "installed": true, "running": session.running, "generation": codex.generation(), "binary": codex.binary.as_ref(),
+        "bound": true, "stopping": *codex.stop_requested.borrow(), "reaped": *codex.reaped.borrow()})
 }
 
 #[derive(Deserialize)]

@@ -40,7 +40,7 @@ internal object RuntimeHostProtocol {
     }
 }
 
-enum class RuntimeHostKind { COMMAND, ANDROID_PTY, LINUX_PTY, TERMUX, SSH }
+enum class RuntimeHostKind { COMMAND, ANDROID_PTY, LINUX_PTY, TERMUX, SSH, TERMUX_PTY }
 
 enum class RuntimeHostPhase {
     STARTING, RUNNING, STOPPING, EXITED, NONZERO, CANCELLED, FAILED, LOST, UNKNOWN;
@@ -62,7 +62,9 @@ data class RuntimeHostSession(
     val kind: RuntimeHostKind = RuntimeHostKind.COMMAND,
     val rows: Int = 24,
     val cols: Int = 80,
-    val startedAt: Long = System.currentTimeMillis()
+    val startedAt: Long = System.currentTimeMillis(),
+    val packageAction: String? = null,
+    val packageName: String? = null
 ) : Serializable
 
 data class RuntimeHostSnapshot(

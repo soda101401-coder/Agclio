@@ -38,10 +38,8 @@ UMOUNT=$(tool umount)
 MOUNTPOINT=$(tool mountpoint)
 SETSID=$(tool setsid)
 SLEEP=$(tool sleep)
-TAIL=$(tool tail)
 FIND=$(tool find)
 DU=$(tool du)
-CMP=$(tool cmp)
 BASE64=$(tool base64)
 TAR=$(tool tar)
 ENV=$(tool env)
@@ -56,8 +54,8 @@ NS1=""
 # ---------------------------------------------------------------- arguments
 CMD="$1"
 [ $# -gt 0 ] && shift
-ROOT=""; USER_NAME=""; AS_ROOT=0; CLEAN=0; CWD_B64=""; RUN_B64=""; DNS_ARG=""; TZ_ARG=""; BRIDGE_SRC=""
-TARGET=""; TERM_ARG="xterm-256color"; META_NAME=""; PID_ARG=""; EXTRA_PATH=""; EXEC_FILE=""
+ROOT=""; USER_NAME=""; AS_ROOT=0; CLEAN=0; CWD_B64=""; RUN_B64=""; DNS_ARG=""; TZ_ARG=""
+TARGET=""; TERM_ARG="xterm-256color"; META_NAME=""; PID_ARG=""; EXTRA_PATH=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --root) ROOT="$2"; shift 2;;
@@ -68,13 +66,11 @@ while [ $# -gt 0 ]; do
         --cmd) RUN_B64="$2"; shift 2;;
         --dns) DNS_ARG="$2"; shift 2;;
         --tz) TZ_ARG="$2"; shift 2;;
-        --bridge) BRIDGE_SRC="$2"; shift 2;;
         --path) TARGET="$2"; shift 2;;
         --term) TERM_ARG="$2"; shift 2;;
         --name) META_NAME="$2"; shift 2;;
         --pid) PID_ARG="$2"; shift 2;;
         --extra) EXTRA_PATH="$2"; shift 2;;
-        --file) EXEC_FILE="$2"; shift 2;;
         *) die "unknown option: $1";;
     esac
 done
@@ -204,6 +200,37 @@ is_mp() {
     return 1
 }
 
+# Read-only shares use a single bind so separately mounted descendants of
+# the source cannot leak writable mounts into the guest.
+bind_readonly() {
+    ro_source="$1"
+    ro_target="$2"
+    if is_mp "$ro_target"; then
+        # Reject an old writable or recursive binding rather than accepting
+        # a stale mount as a read-only share.
+        ro_found=0
+        while read -r _ _ _ _ ro_mount ro_options _; do
+            case "$ro_mount" in
+                "$ro_target")
+                    case ",$ro_options," in *,ro,*) ro_found=1;; *) return 1;; esac
+                    ;;
+                "$ro_target"/*) return 1;;
+            esac
+        done < /proc/self/mountinfo
+        [ "$ro_found" = 1 ] || return 1
+        # A mounted target must still expose the selected source after a
+        # component version or shared folder changes.
+        ro_source_id=$(stat -Lc '%d:%i' "$ro_source" 2>/dev/null) || return 1
+        ro_target_id=$(stat -Lc '%d:%i' "$ro_target" 2>/dev/null) || return 1
+        [ -n "$ro_source_id" ] && [ "$ro_source_id" = "$ro_target_id" ]
+        return $?
+    fi
+    $MOUNT -o bind "$ro_source" "$ro_target" || return 1
+    if $MOUNT -o remount,bind,ro "$ro_target"; then return 0; fi
+    $UMOUNT "$ro_target" || echo "ERROR: could not roll back bind at $ro_target" >&2
+    return 1
+}
+
 # mount points under the rootfs in the namespace of process $1, deepest first
 mounts_under() {
     while read -r _ _ _ _ mp _; do
@@ -264,8 +291,10 @@ sdcard_bind() {
     src=$(sdcard_source)
     [ -n "$src" ] || return 0
     safe_target "$t"
-    if ! is_mp "$t"; then
-        $MOUNT -o bind "$src" "$t" && [ "$SDCARD_RO" = 1 ] && $MOUNT -o remount,bind,ro "$t"
+    if [ "$SDCARD_RO" = 1 ]; then
+        bind_readonly "$src" "$t" || die "cannot mount $t read-only; stop the chroot before retrying"
+    elif ! is_mp "$t"; then
+        $MOUNT -o bind "$src" "$t"
     fi
     return 0
 }
@@ -347,13 +376,13 @@ do_mounts() {
             case "$ROOT/" in "${bsrc%/}"/*) echo "skipping bind of $bsrc: the rootfs is inside it" >&2; continue;; esac
             # one bad folder (e.g. a symlink made in the home) skips that bind, not the whole start
             if ! ( safe_target "$ROOT$bdst" ); then continue; fi
-            if ! is_mp "$ROOT$bdst"; then
-                # recursive: a folder with mounts inside it (Android's /apex, a drive folder) comes with them. As a
-                # slave it receives the source's later mounts and never sends the chroot's out (global mode).
-                # Read-only covers the folder's own mount, not other mounts inside it.
+            if [ "$bmode" = ro ]; then
+                bind_readonly "$bsrc" "$ROOT$bdst" ||
+                    die "cannot mount $bdst read-only; stop the chroot before retrying"
+            elif ! is_mp "$ROOT$bdst"; then
+                # Writable shares retain nested mounts and slave propagation.
                 if $MOUNT --rbind "$bsrc" "$ROOT$bdst" 2>/dev/null || $MOUNT -o rbind "$bsrc" "$ROOT$bdst"; then
                     $MOUNT --make-rslave "$ROOT$bdst" 2>/dev/null || $MOUNT -o rslave "$ROOT$bdst" 2>/dev/null
-                    [ "$bmode" = ro ] && $MOUNT -o remount,bind,ro "$ROOT$bdst"
                 fi
             fi
         done
@@ -506,15 +535,6 @@ write_exec_file() {  # $1 = uid, $2 = gid
     echo "/tmp/$name"
 }
 
-install_bridge() {
-    [ -f "$BRIDGE_SRC" ] || die "bridge not found: $BRIDGE_SRC"
-    dst="$ROOT/usr/local/bin/agy_ide_bridge"
-    mkdir -p "$ROOT/usr/local/bin"
-    if [ -f "$dst" ] && [ -n "$CMP" ] && $CMP -s "$BRIDGE_SRC" "$dst"; then echo "bridge=same"; return 0; fi
-    cp "$BRIDGE_SRC" "$dst.new" && chmod 755 "$dst.new" && mv -f "$dst.new" "$dst" || die "cannot install the bridge"
-    echo "bridge=updated"
-}
-
 write_file() {  # $1 path inside the rootfs (replaced, never followed if a symlink), stdin = content
     rm -f "$1"
     cat > "$1"
@@ -543,18 +563,116 @@ ensure_hosts() {
     printf '127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n' | write_file "$ROOT/etc/hosts"
 }
 
+# PID alone is not ownership: it can be reused, including after reboot.
+process_identity() {
+    pi_boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) || return 1
+    read -r pi_stat 2>/dev/null < "/proc/$1/stat" || return 1
+    pi_rest=${pi_stat##*) }
+    set -- $pi_rest
+    [ "$#" -ge 20 ] || return 1
+    case "$1" in Z|X|x) return 1;; esac
+    shift 19
+    case "$1" in ''|*[!0-9]*) return 1;; esac
+    [ -n "$pi_boot" ] || return 1
+    printf '%s:%s\n' "$pi_boot" "$1"
+}
+
 bridge_pid() {
     bp=$(cat "$RUN/bridge.pid" 2>/dev/null)
     case "$bp" in ''|*[!0-9]*) return 1;; esac
-    [ -d "/proc/$bp" ] || return 1
-    case " $(chroot_pids | tr '\n' ' ') " in *" $bp "*) echo "$bp"; return 0;; esac
-    return 1
+    [ "$bp" -gt 1 ] && [ -d "/proc/$bp" ] || return 1
+    case " $(chroot_pids | tr '\n' ' ') " in *" $bp "*) ;; *) return 1;; esac
+    bi=$(process_identity "$bp") || return 1
+    if [ -f "$RUN/bridge.identity" ]; then
+        [ "$(cat "$RUN/bridge.identity" 2>/dev/null)" = "$bi" ] || return 1
+    else
+        # Pre-receipt install: require the managed executable inside this rootfs.
+        found=0
+        for p in $(tree_pids "$bp"); do
+            if [ "/proc/$p/root" -ef "$ROOT" ] &&
+                [ "/proc/$p/exe" -ef "$ROOT/usr/local/bin/agy_ide_bridge" ]; then
+                found=1; break
+            fi
+        done
+        [ "$found" = 1 ] || return 1
+    fi
+    [ "$(process_identity "$bp")" = "$bi" ] || return 1
+    echo "$bp"
+}
+
+# Check the exact old app-managed executable in this rootfs, including
+# an unlinked/replaced inode. No signal is authorized by this scan alone.
+bridge_process_absent() {
+    for p in $(chroot_pids); do
+        [ "/proc/$p/root" -ef "$ROOT" ] || continue
+        [ -d "/proc/$p" ] || continue
+        target=$(readlink "/proc/$p/exe" 2>/dev/null) || {
+            process_identity "$p" >/dev/null && return 1
+            continue
+        }
+        target=${target% (deleted)}
+        case "$target" in
+            "$ROOT/usr/local/bin/agy_ide_bridge"|/usr/local/bin/agy_ide_bridge) return 1;;
+        esac
+        [ "/proc/$p/exe" -ef "$ROOT/usr/local/bin/agy_ide_bridge" ] && return 1
+    done
+    return 0
 }
 
 bridge_stop() {
-    bp=$(bridge_pid) || { rm -f "$RUN/bridge.pid"; return 0; }
-    kill_pids "$(tree_pids "$bp")"
-    rm -f "$RUN/bridge.pid"
+    if [ ! -e "$RUN/bridge.pid" ]; then
+        bridge_process_absent || { echo "Untracked old Bridge; no process was signalled." >&2; return 1; }
+        rm -f "$RUN/bridge.identity"
+        return 0
+    fi
+    bp=$(cat "$RUN/bridge.pid" 2>/dev/null)
+    case "$bp" in ''|*[!0-9]*) return 1;; esac
+    [ "$bp" -gt 1 ] || return 1
+    bi=$(process_identity "$bp")
+    if [ ! -d "/proc/$bp" ] || {
+        [ -n "$bi" ] && [ -f "$RUN/bridge.identity" ] &&
+        [ "$(cat "$RUN/bridge.identity" 2>/dev/null)" != "$bi" ]
+    }; then
+        # Stale/reused PID: don't signal its current owner. Only discard
+        # the stale receipt after an independent scan of this rootfs.
+        bridge_process_absent || return 1
+        rm -f "$RUN/bridge.pid" "$RUN/bridge.identity"
+        return 0
+    fi
+    bp=$(bridge_pid) || { echo "Bridge ownership could not be verified; no process was signalled." >&2; return 1; }
+    bi=$(process_identity "$bp") || return 1
+    owned=""
+    for p in $(tree_pids "$bp"); do
+        pi=$(process_identity "$p") || return 1
+        owned="$owned $p/$pi"
+    done
+    [ "$(bridge_pid)" = "$bp" ] && [ "$(process_identity "$bp")" = "$bi" ] || return 1
+    for entry in $owned; do
+        p=${entry%%/*}; pi=${entry#*/}
+        [ "$(process_identity "$p")" = "$pi" ] && kill -TERM "$p" 2>/dev/null
+    done
+    i=0
+    while [ "$i" -lt 30 ]; do
+        alive=""
+        for entry in $owned; do
+            p=${entry%%/*}; pi=${entry#*/}
+            [ "$(process_identity "$p")" = "$pi" ] && alive="$alive $entry"
+        done
+        [ -z "$alive" ] && break
+        $SLEEP 0.1
+        i=$((i + 1))
+    done
+    for entry in $alive; do
+        p=${entry%%/*}; pi=${entry#*/}
+        [ "$(process_identity "$p")" = "$pi" ] && kill -KILL "$p" 2>/dev/null
+    done
+    $SLEEP 0.2
+    for entry in $owned; do
+        p=${entry%%/*}; pi=${entry#*/}
+        [ "$(process_identity "$p")" = "$pi" ] && return 1
+    done
+    bridge_process_absent || { echo "Old Bridge still present after stop." >&2; return 1; }
+    rm -f "$RUN/bridge.pid" "$RUN/bridge.identity"
 }
 
 # commands that start, enter or read a rootfs: one must be there (never create a folder where one used to be)
@@ -666,7 +784,6 @@ cmd_put_meta() {  # stdin = content of .antigem/manifest or .antigem/chroot.conf
 cmd_start() {
     read_conf
     mkdir -p "$RUN"
-    [ -n "$BRIDGE_SRC" ] && install_bridge
     if [ "$DNS_MODE" = custom ]; then write_resolv "$DNS_CUSTOM"
     elif [ -n "$DNS_ARG" ]; then write_resolv "$DNS_ARG"
     fi
@@ -703,27 +820,6 @@ cmd_exec() {
     # setsid -c only helps when su keeps its session
     [ "$sucmd" = "-c" ] && ctty=""
     exec $ENV -i PATH="$CPATH" TERM="$TERM_ARG" LANG=C.UTF-8 $pre $CHROOT "$ROOT" $ctty /bin/su -l "$USER_NAME" $sucmd ". $f"
-}
-
-cmd_bridge_start() {
-    read_conf
-    start_mounts
-    bridge_stop
-    [ -n "$USER_NAME" ] && plain "$USER_NAME" || die "no --user given"
-    uid=$(user_field "$USER_NAME" 3) || die "there is no user $USER_NAME in the chroot"
-    gid=$(user_field "$USER_NAME" 4)
-    f=$(write_exec_file "$uid" "$gid") || exit 1
-    : > "$RUN/bridge.log"
-    $SETSID /system/bin/sh "$SELF" _bridge_run --root "$ROOT" --user "$USER_NAME" --file "$f" \
-        </dev/null >>"$RUN/bridge.log" 2>&1 &
-    i=0
-    while [ $i -lt 30 ]; do
-        bp=$(bridge_pid) && { echo "bridge=$bp"; return 0; }
-        $SLEEP 0.1
-        i=$((i + 1))
-    done
-    $TAIL -n 30 "$RUN/bridge.log" >&2
-    die "the bridge did not start"
 }
 
 cmd_status() {
@@ -780,6 +876,10 @@ cmd_stop() {
         echo "$left"
         exit 2
     fi
+    # Full environment stop is allowed to retire its entire process tree.
+    # Keep receipts if an executable from that tree still survives.
+    bridge_process_absent || die "old Bridge process remains after environment stop"
+    rm -f "$RUN/bridge.pid" "$RUN/bridge.identity"
     echo "stopped"
 }
 
@@ -891,14 +991,6 @@ cmd__mount() {
     do_mounts
 }
 
-cmd__bridge_run() {
-    echo $$ > "$RUN/bridge.pid"
-    leave_app_cgroup
-    read_conf
-    pre=$(ns_prefix) || exit 1
-    exec $ENV -i PATH="$CPATH" TERM=xterm-256color LANG=C.UTF-8 $pre $CHROOT "$ROOT" /bin/su -l "$USER_NAME" -c ". $EXEC_FILE"
-}
-
 [ "$(id -u)" = 0 ] || die "chrootctl must run as root"
 case "$CMD" in
     probe) cmd_probe;;
@@ -914,9 +1006,7 @@ case "$CMD" in
             put-meta) cmd_put_meta;;
             start) require_rootfs; cmd_start;;
             exec) require_rootfs; cmd_exec;;
-            bridge-start) require_rootfs; cmd_bridge_start;;
-            bridge-stop) read_conf; bridge_stop; echo "bridge stopped";;
-            bridge-log) exec $TAIL -n 400 -f "$RUN/bridge.log";;
+            bridge-stop) read_conf; bridge_stop || die "Bridge retirement not confirmed"; echo "bridge stopped";;
             status) cmd_status;;
             du) require_rootfs; cmd_du;;
             stop) cmd_stop;;
@@ -927,7 +1017,6 @@ case "$CMD" in
             delete) cmd_delete;;
             _holder) cmd__holder;;
             _mount) cmd__mount;;
-            _bridge_run) cmd__bridge_run;;
             *) die "unknown command: $CMD";;
         esac
         ;;

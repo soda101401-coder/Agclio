@@ -24,8 +24,8 @@ import androidx.compose.material.icons.outlined.Logout
 import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.ui.agents.agentStatusColor
-import ai.antigem.ui.settings.SettingsRowItem
-import ai.antigem.ui.settings.SettingsRowList
+import ai.antigem.ui.designsystem.SettingsRowItem
+import ai.antigem.ui.designsystem.SettingsRowList
 
 import ai.antigem.theme.AppColors
 
@@ -180,15 +180,22 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, onOpen: (Claude
     val allowCount = settings?.let { deps.config.rules("allow").size } ?: 0
     @Composable
     fun row(page: ClaudeSettingsPage, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String? = null, valueColor: Color? = null) =
-        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor) { onOpen(page) }
+        SettingsRowItem(icon, AppColors.primary, stringResource(page.titleRes), value, valueColor,
+            leading = if (page == ClaudeSettingsPage.ACCOUNT) {
+                @Composable { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.CLAUDE, size = ai.antigem.ui.components.BrandLogoSizes.Settings) }
+            } else null
+        ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
+        groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_models_execution), stringResource(R.string.settings_group_extensions), stringResource(R.string.settings_group_advanced)),
         groups = listOf(
             listOf(row(ClaudeSettingsPage.ACCOUNT, DsRoundedIcons.Account, accountBadge, accountColor)),
             listOf(
                 row(ClaudeSettingsPage.DEFAULTS, DsRoundedIcons.Settings),
                 row(ClaudeSettingsPage.PROVIDERS, DsRoundedIcons.Model, providers.size.takeIf { it > 0 }?.let { "已添加 $it 个" }),
-                row(ClaudeSettingsPage.PERMISSIONS, DsRoundedIcons.Security, allowCount.takeIf { it > 0 }?.let { "已允许 $it 条" }),
+                row(ClaudeSettingsPage.PERMISSIONS, DsRoundedIcons.Security, allowCount.takeIf { it > 0 }?.let { "已允许 $it 条" })
+            ),
+            listOf(
                 row(ClaudeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp.size.takeIf { it > 0 }?.let { "$it 个服务" }),
                 row(ClaudeSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(ClaudeSettingsPage.SKILLS, DsRoundedIcons.Skills),
@@ -270,7 +277,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
 
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CLAUDE, size = 32.dp, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Claude Code")
+            ai.antigem.ui.components.AgentBrandLogo(agent = ai.antigem.domain.model.AgentKind.CLAUDE, size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = ai.antigem.ui.components.BrandLogoTone.BrandColor, contentDescription = "Claude Code")
             Spacer(Modifier.width(12.dp))
             Text("Claude Code CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
             DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.account.refreshStatus() })
@@ -1142,6 +1149,8 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
     var text by remember { mutableStateOf("") }
     var openNote by remember { mutableStateOf<String?>(null) }
     var noteToDelete by remember { mutableStateOf<String?>(null) }
+    var noteToShare by remember(cwd) { mutableStateOf<Triple<String, ai.antigem.data.agent.claude.ClaudeAutoMemoryFile, String>?>(null) }
+    val storageScope = remember(cwd, auto) { ai.antigem.data.memory.MemoryBridgeClient.storageScope() }
     LaunchedEffect(scope) { deps.config.loadMemory(scope, if (scope == "project") cwd else null) }
     LaunchedEffect(memory) { memory?.let { text = it.content } }
     LaunchedEffect(cwd) { deps.config.loadAutoMemory(cwd) }
@@ -1220,10 +1229,40 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                         Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), modifier = Modifier.fillMaxWidth()) {
                             Text(f.content, style = AntiGemDesign.typography.codeBlock, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(AntiGemDesign.spacing.sm))
                         }
+                        if (cwd != null && cwd.startsWith("/") && cwd != "/" && f.content.isNotBlank() &&
+                            !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                            DsButton(
+                                text = "复制到公共项目记忆",
+                                kind = DsButtonKind.TEXT,
+                                onClick = { noteToShare = Triple(a.dir, f, storageScope) }
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    noteToShare?.let { (sourceDir, note, capturedScope) ->
+        val origin = remember(sourceDir, note) {
+            ai.antigem.data.memory.NativeMemoryOrigin.capture(
+                "claude", "auto-memory", sourceDir + "/" + note.name, note.content, note.content)
+        }
+        val review = ai.antigem.ui.settings.rememberNativeMemoryReview(origin, cwd, note.content, capturedScope)
+        DsConfirmDialog(
+            title = "共享原生记忆",
+            message = "将 ${note.name} 复制为当前项目的公共记忆，保留 Claude 原文。不自动发送给其他 Agent。",
+            confirmLabel = "复制",
+            dismissLabel = "取消",
+            confirmEnabled = review.ready && cwd != null,
+            onConfirm = {
+                val project = cwd
+                if (project != null) deps.config.shareAutoMemory(project, sourceDir, note, capturedScope)
+                noteToShare = null
+            },
+            onDismiss = { noteToShare = null },
+            content = { ai.antigem.ui.settings.NativeMemoryReviewContent(review) }
+        )
     }
 
     noteToDelete?.let { name ->

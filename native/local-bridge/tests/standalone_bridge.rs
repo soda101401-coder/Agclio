@@ -213,14 +213,42 @@ async fn standalone_bridge_end_to_end_lifecycle_and_public_services() {
     assert_eq!(mem["success"], true);
     assert_eq!(mem["memories"][0]["text"], "hello memory");
     assert_eq!(mem["memories"][0]["mode"], "always");
-    for route in ["memory/save", "memory/sync", "memory/history/save", "checkpoints/restore"] {
+    // Native persistence routes validate inputs instead of returning the old
+    // migration placeholder. Keep a positive save/read regression as well.
+    let saved = client.post(format!("{base}/api/memory/save"))
+        .header(&auth_header, "1")
+        .json(&serde_json::json!({"file":"native-note.md","scope":"global","text":"native rust memory","mode":"always"}))
+        .send().await.unwrap();
+    assert_eq!(saved.status(), reqwest::StatusCode::OK);
+    let saved: serde_json::Value = saved.json().await.unwrap();
+    assert_eq!(saved["success"], true);
+    assert_eq!(saved["memory"]["text"], "native rust memory");
+    let listed: serde_json::Value = client.get(format!("{base}/api/memory/list"))
+        .header(&auth_header, "1").send().await.unwrap().json().await.unwrap();
+    assert!(listed["memories"].as_array().unwrap().iter().any(|item|
+        item["id"] == saved["memory"]["id"] && item["text"] == "native rust memory"));
+    for (route, missing) in [
+        ("memory/save", "missing text"),
+        ("memory/history/save", "missing chat_id"),
+        ("checkpoints/restore", "missing project"),
+    ] {
         let response = client.post(format!("{base}/api/{route}"))
             .header(&auth_header, "1").json(&serde_json::json!({}))
             .send().await.unwrap();
-        assert_eq!(response.status(), reqwest::StatusCode::NOT_IMPLEMENTED);
+        assert_eq!(response.status(), reqwest::StatusCode::BAD_REQUEST, "{route}");
         let value: serde_json::Value = response.json().await.unwrap();
-        assert_eq!(value["success"], false);
+        assert_eq!(value["success"], false, "{route}");
+        assert_eq!(value["error"], missing, "{route}");
     }
+    // Sync still has an explicit migration placeholder. Do not silently
+    // represent that route as working; its ownership is with persistence.
+    let sync = client.post(format!("{base}/api/memory/sync"))
+        .header(&auth_header, "1").json(&serde_json::json!({}))
+        .send().await.unwrap();
+    assert_eq!(sync.status(), reqwest::StatusCode::NOT_IMPLEMENTED);
+    let sync: serde_json::Value = sync.json().await.unwrap();
+    assert_eq!(sync["success"], false);
+    assert_eq!(sync["code"], "migration_incomplete");
 
     let cp: serde_json::Value = client
         .get(format!("{base}/api/checkpoints/settings"))
@@ -294,4 +322,59 @@ async fn standalone_public_services_survive_codex_start_failure() {
     drop(child.stdin.take());
     assert!(child.wait().unwrap().success());
     assert!(response.unwrap().status().is_success());
+}
+
+
+#[test]
+fn server_managed_requires_authentication() {
+    let out = Command::new(env!("CARGO_BIN_EXE_agclio-local-bridge"))
+        .args(["--port", "0", "--server-managed"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--server-managed requires --token-file"));
+}
+
+#[tokio::test]
+async fn server_managed_survives_closed_stdin_and_accepts_authenticated_shutdown() {
+    struct Guard(std::process::Child);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let tmp = TempDir::new().unwrap();
+    let token = tmp.path().join("bridge.token");
+    fs::write(&token, "abcdef123456").unwrap();
+    let mut child = Guard(Command::new(env!("CARGO_BIN_EXE_agclio-local-bridge"))
+        .args(["--server-managed", "--port", "0", "--token-file"])
+        .arg(&token)
+        .arg("--home-dir").arg(tmp.path())
+        .arg("--workspace-dir").arg(tmp.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn().unwrap());
+    let mut line = String::new();
+    BufReader::new(child.0.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let ready: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert!(ready["capabilities"].as_array().unwrap().iter().any(|v| v == "server-managed-v1"));
+    let base = format!("http://127.0.0.1:{}", ready["port"].as_u64().unwrap());
+    // Wait past the ordinary stdin-EOF graceful shutdown deadline.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert!(child.0.try_wait().unwrap().is_none());
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(5)).build().unwrap();
+    assert_eq!(client.get(format!("{base}/api/status")).send().await.unwrap().status(), reqwest::StatusCode::UNAUTHORIZED);
+    let status: serde_json::Value = client.get(format!("{base}/api/status"))
+        .header("x-agabcdef123456_9qx", "1").send().await.unwrap().json().await.unwrap();
+    assert_eq!(status["backend"], "rust");
+    assert!(client.post(format!("{base}/api/shutdown"))
+        .header("x-agabcdef123456_9qx", "1").send().await.unwrap().status().is_success());
+    let exit = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            if let Some(status) = child.0.try_wait().unwrap() { break status; }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }).await.expect("server did not exit");
+    assert!(exit.success());
 }

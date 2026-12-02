@@ -1,0 +1,396 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
+package ai.antigem.ui.settings
+
+import ai.antigem.core.resources.R
+import ai.antigem.data.local.*
+import ai.antigem.data.files.ExplorerNav
+import ai.antigem.navigation.AppRoute
+import ai.antigem.navigation.LocalAppNavigator
+import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.designsystem.*
+import android.text.format.Formatter
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.*
+import java.text.DateFormat
+import java.util.Date
+
+private enum class SystemSection(val label: Int) {
+    OVERVIEW(R.string.linux_system_overview), PACKAGES(R.string.linux_system_packages),
+    PROCESSES(R.string.linux_system_processes), STORAGE(R.string.linux_system_storage),
+    PATHS(R.string.linux_system_paths)
+}
+private typealias PackageConfirmation = LinuxSystemManagement.PackagePlan
+
+@Composable
+internal fun LinuxSystemManagementSettings(cardBg: Color, distro: LinuxTerminalRuntime,
+    policy: LinuxExecPolicy?, enabled: Boolean, onOpenTerminal: () -> Unit,
+    onOpenNetwork: () -> Unit) {
+    var section by remember(distro) { mutableStateOf<SystemSection?>(null) }
+    DsSettingsGroup(SystemSection.entries.size + 1, containerColor = cardBg) { index ->
+        if (index == SystemSection.entries.size) {
+            DsSettingsRow(title = stringResource(R.string.linux_dns_title), icon = DsRoundedIcons.Ethernet,
+                enabled = enabled, showChevron = true, onClick = onOpenNetwork)
+        } else {
+            val item = SystemSection.entries[index]
+            val icon = when (item) {
+                SystemSection.OVERVIEW -> DsRoundedIcons.About
+                SystemSection.PACKAGES -> DsRoundedIcons.Extensions
+                SystemSection.PROCESSES -> DsRoundedIcons.Usage
+                SystemSection.STORAGE -> DsRoundedIcons.Archive
+                SystemSection.PATHS -> DsRoundedIcons.Folder
+            }
+            DsSettingsRow(title = stringResource(item.label), icon = icon,
+                enabled = enabled && policy != null, showChevron = true, onClick = { section = item })
+        }
+    }
+    val item = section
+    if (item != null && policy != null) {
+        SettingsSubPage(title = distro.title + " · " + stringResource(item.label), onBack = { section = null }) {
+            LinuxSystemSection(cardBg, distro, policy, item) {
+                section = null
+                onOpenTerminal()
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
+    section: SystemSection, onOpenTerminal: () -> Unit) {
+    val context = LocalContext.current
+    val navigator = LocalAppNavigator.current
+    val scope = rememberCoroutineScope()
+    var work by remember { mutableStateOf<Job?>(null) }
+    var submitting by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var result by remember { mutableStateOf<LinuxSystemManagement.Observation?>(null) }
+    var ports by remember { mutableStateOf<LinuxSystemManagement.PortReport?>(null) }
+    var currentQuery by remember { mutableStateOf<LinuxSystemManagement.Query?>(null) }
+    var overview by remember { mutableStateOf<LinuxSystemManagement.Overview?>(null) }
+    var storage by remember { mutableStateOf<LinuxSystemStorage.Report?>(null) }
+    var term by remember { mutableStateOf("") }
+    var selectedPath by remember { mutableStateOf<String?>(null) }
+    var selectedPackageJob by remember { mutableStateOf<String?>(null) }
+    var confirmation by remember { mutableStateOf<PackageConfirmation?>(null) }
+    var requested by remember { mutableStateOf<String?>(null) }
+    val snapshot by RuntimeHostClient.snapshot.collectAsState()
+    val connected by RuntimeHostClient.connected.collectAsState()
+    var local by remember { mutableStateOf<List<RuntimeExecutionStatus>>(emptyList()) }
+    val tabs by LocalTerminalManager.sessions.collectAsState()
+    val busy = work != null
+    val packageJobs = snapshot?.sessions.orEmpty().filter { it.environment == distro.container && it.packageAction != null }
+    val activePackage = packageJobs.any { it.phase.active && connected }
+
+    fun perform(block: suspend () -> Unit) {
+        if (work != null) return
+        error = null
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            try { block() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { error = failure.message ?: failure.javaClass.simpleName }
+            finally { work = null; submitting = false }
+        }
+        work = job
+        job.start()
+    }
+    fun query(query: LinuxSystemManagement.Query, value: String = "") = perform {
+        result = null
+        currentQuery = query
+        result = LinuxSystemManagement.packages(context, distro, policy, query, value)
+    }
+    fun plan(action: LinuxSystemManagement.Action, value: String = "") = perform {
+        val prepared = LinuxSystemManagement.preparePackage(context, distro, policy, action, value)
+        val preview = prepared.preview
+        if (preview != null && preview.exitCode != 0) {
+            currentQuery = null
+            result = preview
+            error = "APT simulation failed; no transaction started"
+        } else confirmation = prepared
+    }
+
+    LaunchedEffect(section) {
+        when (section) {
+            SystemSection.OVERVIEW -> perform { overview = LinuxSystemManagement.overview(context, distro, policy) }
+            SystemSection.PACKAGES -> {
+                try { withContext(Dispatchers.IO) { RuntimeHostClient.connect(context) } }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) { error = failure.message }
+                query(LinuxSystemManagement.Query.INSTALLED)
+            }
+            SystemSection.STORAGE -> {
+                perform { storage = LinuxSystemStorage.scan(context, distro) }
+                if (LinuxSystemManagement.family(distro) == LinuxSystemManagement.PackageFamily.APT) {
+                    try { withContext(Dispatchers.IO) { RuntimeHostClient.connect(context) } }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: Exception) { error = failure.message }
+                }
+            }
+            SystemSection.PROCESSES -> {
+                try { withContext(Dispatchers.IO) { RuntimeHostClient.connect(context) } }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) { error = failure.message }
+                while (true) {
+                    local = withContext(Dispatchers.IO) { RuntimeExecutions.snapshot().filter { it.runtimeId == "app:linux:" + distro.container } }
+                    delay(1000)
+                }
+            }
+            SystemSection.PATHS -> Unit
+        }
+    }
+    LaunchedEffect(requested, snapshot?.sessions?.any { it.requestId == requested }) {
+        val id = requested ?: return@LaunchedEffect
+        if (snapshot?.sessions?.any { it.requestId == id } != true) {
+            delay(10_000)
+            if (snapshot?.sessions?.any { it.requestId == id } != true) {
+                error = "Package start unconfirmed: " + id + ". Inspect runtime tasks; do not retry automatically."
+                return@LaunchedEffect
+            }
+        }
+        snapshot?.sessions?.firstOrNull { it.requestId == id }?.let { task ->
+            if (task.packageAction == null) error = task.detail ?: "Package request rejected; inspect runtime tasks"
+        }
+        requested = null
+    }
+
+    val actions = mutableListOf<Triple<String, Boolean, () -> Unit>>()
+    val packageQueries = mutableListOf<Triple<String, Boolean, () -> Unit>>()
+    fun action(label: String, available: Boolean = !busy, click: () -> Unit) { actions.add(Triple(label, available, click)) }
+    when (section) {
+        SystemSection.OVERVIEW -> {
+            action(stringResource(R.string.runtime_host_refresh)) { perform { overview = LinuxSystemManagement.overview(context, distro, policy) } }
+            overview?.let { info ->
+                Text("Image: " + (info.image ?: "unknown") + "\nSource: " + (info.source ?: "unknown"),
+                    style = AntiGemDesign.typography.rowSubtitle)
+                Text("Executor: " + (info.executor ?: "unknown") + " · " + (info.mode ?: "unknown") +
+                    "\n" + info.executorDetail, style = AntiGemDesign.typography.rowSubtitle)
+                Text("Executor version: " + (info.executorVersion ?: "unknown"), style = AntiGemDesign.typography.rowSubtitle)
+                if (info.artifacts.isNotEmpty()) LogBox(info.artifacts)
+                Text(stringResource(R.string.linux_system_host_info, info.hostKernel ?: "unknown",
+                    info.hostPageSize?.toString() ?: "unknown", info.hostAbi ?: "unknown"), style = AntiGemDesign.typography.rowSubtitle)
+                Text(stringResource(R.string.linux_system_host_sdk, info.hostApi?.toString() ?: "unknown",
+                    info.targetSdk?.toString() ?: "unknown"), style = AntiGemDesign.typography.rowSubtitle)
+                LogBox(info.guest.output.ifBlank { "exit=" + info.guest.exitCode }.lines())
+            }
+        }
+        SystemSection.PACKAGES -> {
+            val apt = LinuxSystemManagement.family(distro) == LinuxSystemManagement.PackageFamily.APT
+            Hint(stringResource(R.string.linux_system_package_boundary))
+            if (apt) DsTextField(value = term, onValueChange = { term = it.take(128) },
+                label = stringResource(R.string.linux_system_package_name), singleLine = true)
+            LinuxSystemManagement.Query.entries.filter { LinuxSystemManagement.supports(distro, it) }.forEach { q ->
+                val needsTerm = q in setOf(LinuxSystemManagement.Query.SEARCH, LinuxSystemManagement.Query.DETAIL)
+                packageQueries.add(Triple(queryLabel(q), !busy && (!needsTerm || term.isNotBlank())) {
+                    query(q, if (needsTerm) term.trim() else "")
+                })
+            }
+            if (apt) LinuxSystemManagement.Action.entries.filterNot { it == LinuxSystemManagement.Action.CLEAN_CACHE }.forEach { a ->
+                val needsTerm = a in setOf(LinuxSystemManagement.Action.INSTALL, LinuxSystemManagement.Action.REMOVE, LinuxSystemManagement.Action.UPGRADE_ONE)
+                action(actionLabel(a), !busy && !activePackage && requested == null && (!needsTerm || term.isNotBlank())) {
+                    plan(a, if (needsTerm) term.trim() else "")
+                }
+            } else Text(stringResource(R.string.linux_system_package_terminal_only), style = AntiGemDesign.typography.rowSubtitle)
+            if (!apt) action(stringResource(R.string.linux_independent_open)) {
+                LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, policy); onOpenTerminal()
+            }
+            requested?.let { Text(stringResource(R.string.runtime_host_pending, it), style = AntiGemDesign.typography.rowSubtitle) }
+            val jobs = packageJobs.sortedByDescending { it.startedAt }.take(8)
+            if (jobs.isNotEmpty()) {
+                DsSectionHeader(stringResource(R.string.linux_settings_package_history))
+                DsSettingsGroup(jobs.size, containerColor = cardBg) { index ->
+                    val task = jobs[index]
+                    DsSettingsRow(
+                        title = listOfNotNull(task.packageAction, task.packageName?.takeIf { it.isNotBlank() }).joinToString(" "),
+                        subtitle = (if (!connected && task.phase.active) "UNKNOWN" else task.phase.name) +
+                            " · " + DateFormat.getDateTimeInstance().format(Date(task.startedAt)),
+                        icon = DsRoundedIcons.History, showChevron = true,
+                        onClick = { selectedPackageJob = task.requestId }
+                    )
+                }
+            }
+            selectedPackageJob?.let { id ->
+                val task = packageJobs.firstOrNull { it.requestId == id }
+                SettingsSubPage(title = stringResource(R.string.linux_settings_package_history),
+                    onBack = { selectedPackageJob = null }) {
+                    if (task == null) Hint(stringResource(R.string.runtime_host_unknown))
+                    else {
+                        Text(task.requestId + " · " + task.phase.name +
+                            (task.exitCode?.let { " · exit=" + it } ?: ""), style = AntiGemDesign.typography.rowSubtitle)
+                        task.detail?.let { Hint(it) }
+                        if (task.outputTail.isNotBlank()) LogBox(task.outputTail.lines())
+                    }
+                }
+            }
+        }
+        SystemSection.PROCESSES -> {
+            Hint(stringResource(R.string.linux_system_observation_boundary))
+            action(stringResource(R.string.linux_system_guest_ps)) { perform { ports = null; currentQuery = null; result = LinuxSystemManagement.processes(context, distro, policy) } }
+            action(stringResource(R.string.linux_system_ports)) { perform { result = null; currentQuery = null; ports = LinuxSystemManagement.ports(context, distro, policy) } }
+            ports?.let { report ->
+                Text(DateFormat.getDateTimeInstance().format(Date(report.observedAt)), style = AntiGemDesign.typography.rowSubtitle)
+                if (!report.complete) DsHintBanner(text = "Socket visibility incomplete or unavailable", tone = DsStatusTone.WARNING)
+                if (report.sockets.isEmpty()) Text("No visible socket rows; availability is not guaranteed", style = AntiGemDesign.typography.rowSubtitle)
+                report.sockets.take(150).forEach { socket ->
+                    Text(socket.protocol + " · " + (socket.family ?: "unknown") + " · " + socket.address + ":" + socket.port,
+                        style = AntiGemDesign.typography.rowTitle)
+                    Text(socket.binding.name + " · " + (socket.ownerObservation ?: "owner unknown"), style = AntiGemDesign.typography.rowSubtitle)
+                }
+                if (report.sockets.size > 150) Text("Showing first 150 of " + report.sockets.size, style = AntiGemDesign.typography.rowSubtitle)
+                if (report.diagnostics.isNotBlank()) Text(report.diagnostics, style = AntiGemDesign.typography.rowSubtitle)
+            }
+            Text(stringResource(R.string.runtime_local_executions_title), style = AntiGemDesign.typography.rowTitle)
+            local.take(24).forEach { entry ->
+                Text(entry.owner.role.name + " · " + entry.owner.agent?.name.orEmpty() + " · " + entry.phase.name +
+                    "\n" + entry.id + (entry.exitCode?.let { " · exit=" + it } ?: ""), style = AntiGemDesign.typography.rowSubtitle)
+            }
+            snapshot?.sessions.orEmpty().filter { it.environment == distro.container }.take(24).forEach { entry ->
+                Text(entry.kind.name + " · " + entry.executor + " · " +
+                    (if (!connected && entry.phase.active) "UNKNOWN" else entry.phase.name) + "\n" +
+                    entry.requestId + " · " + DateFormat.getDateTimeInstance().format(Date(entry.startedAt)),
+                    style = AntiGemDesign.typography.rowSubtitle)
+            }
+            tabs.filter { tab -> tab.runtime?.let { RuntimeEnvironments.independentDistro(it) } == distro && !tab.serviceOwned }.forEach { tab ->
+                val exited by tab.isExited.collectAsState()
+                Text("PTY · " + tab.id + " · " + if (exited) "EXITED" else "ACTIVE TAB", style = AntiGemDesign.typography.rowSubtitle)
+            }
+        }
+        SystemSection.STORAGE -> {
+            action(stringResource(R.string.runtime_host_refresh)) { perform { storage = LinuxSystemStorage.scan(context, distro) } }
+            if (LinuxSystemManagement.family(distro) == LinuxSystemManagement.PackageFamily.APT)
+                action(actionLabel(LinuxSystemManagement.Action.CLEAN_CACHE), !busy && !activePackage && requested == null) {
+                    plan(LinuxSystemManagement.Action.CLEAN_CACHE)
+                }
+            storage?.let { report ->
+                Text(stringResource(R.string.linux_system_storage_boundary), style = AntiGemDesign.typography.rowSubtitle)
+                report.usage.forEach { (category, usage) ->
+                    Text(storageLabel(category), style = AntiGemDesign.typography.rowTitle)
+                    Text(stringResource(R.string.linux_system_storage_usage,
+                        Formatter.formatFileSize(context, usage.logicalBytes), Formatter.formatFileSize(context, usage.allocatedBytes)),
+                        style = AntiGemDesign.typography.rowSubtitle)
+                }
+                Text(stringResource(R.string.linux_system_available, Formatter.formatFileSize(context, report.availableBytes)), style = AntiGemDesign.typography.rowSubtitle)
+                Text(DateFormat.getDateTimeInstance().format(Date(report.scannedAt)), style = AntiGemDesign.typography.rowSubtitle)
+                if (!report.complete) DsHintBanner(text = report.warnings.joinToString("\n"), tone = DsStatusTone.WARNING)
+            }
+        }
+        SystemSection.PATHS -> {
+            Hint(stringResource(R.string.linux_system_paths_boundary))
+            val paths = LinuxSystemManagement.systemPaths(distro)
+            if (paths.isNotEmpty()) DsSettingsGroup(paths.size, containerColor = cardBg) { index ->
+                val path = paths[index]
+                DsSettingsRow(title = path, icon = DsRoundedIcons.Folder,
+                    enabled = !busy, showChevron = true, onClick = { selectedPath = path })
+            }
+            selectedPath?.let { path ->
+                DsBottomSheet(onDismiss = { selectedPath = null }, skipPartiallyExpanded = true) {
+                    DsSectionHeader(path)
+                    DsSettingsGroup(2, containerColor = cardBg) { index ->
+                        if (index == 0) DsSettingsRow(title = stringResource(R.string.linux_settings_open_files),
+                            icon = DsRoundedIcons.Folder, onClick = {
+                                selectedPath = null
+                                perform {
+                                    val scoped = withContext(Dispatchers.IO) { RustPublicServices.systemExplorerPath(context, distro, path) }
+                                    ExplorerNav.open("screen", scoped)
+                                    navigator.navigateTo(AppRoute.Files)
+                                }
+                            })
+                        else DsSettingsRow(title = stringResource(R.string.linux_independent_open),
+                            icon = DsRoundedIcons.Terminal, onClick = {
+                                selectedPath = null
+                                LocalTerminalManager.openLinuxSystemDirectory(context, distro, policy, path)
+                                onOpenTerminal()
+                            })
+                    }
+                }
+            }
+        }
+    }
+    if (busy) {
+        DsLoadingRow(stringResource(R.string.linux_system_reading))
+        if (!submitting) action(stringResource(R.string.linux_maintenance_cancel), true) { work?.cancel() }
+    }
+    if (packageQueries.isNotEmpty()) {
+        DsSectionHeader(stringResource(R.string.linux_guide_package_queries))
+        DsSettingsGroup(packageQueries.size, containerColor = cardBg) { index ->
+            val item = packageQueries[index]
+            DsSettingsRow(title = item.first, icon = DsRoundedIcons.Search, enabled = item.second, onClick = item.third)
+        }
+    }
+    if (actions.isNotEmpty()) {
+        if (section == SystemSection.PACKAGES) DsSectionHeader(stringResource(R.string.linux_guide_package_actions))
+        DsSettingsGroup(actions.size, containerColor = cardBg) { index ->
+            val item = actions[index]
+            val destructive = section == SystemSection.PACKAGES && item.first == stringResource(R.string.linux_system_remove)
+            DsSettingsRow(title = item.first,
+                icon = if (destructive) DsRoundedIcons.Delete else DsRoundedIcons.Settings,
+                destructive = destructive, enabled = item.second, onClick = item.third)
+        }
+    }
+    result?.let { observed ->
+        Text("exit=" + observed.exitCode, style = AntiGemDesign.typography.rowSubtitle)
+        if (currentQuery == LinuxSystemManagement.Query.INSTALLED && LinuxSystemManagement.family(distro) == LinuxSystemManagement.PackageFamily.APT && observed.exitCode == 0) {
+            val entries = LinuxSystemManagement.parseInstalled(observed.output)
+            val visible = entries.filter { term.isBlank() || it.name.contains(term, ignoreCase = true) }
+            Text(stringResource(R.string.linux_system_list_count, visible.size, entries.size), style = AntiGemDesign.typography.rowSubtitle)
+            val shown = visible.take(150)
+            if (shown.isNotEmpty()) DsSettingsGroup(shown.size, containerColor = cardBg) { i ->
+                val pkg = shown[i]
+                DsSettingsRow(title = pkg.name, subtitle = pkg.version + " · " + pkg.status +
+                    (pkg.installedKiB?.let { " · " + it + " KiB" } ?: "") + if (pkg.protected) " · protected" else "",
+                    icon = DsRoundedIcons.Terminal, showChevron = false, onClick = { term = pkg.name })
+            }
+            if (visible.size > shown.size) Text(stringResource(R.string.linux_system_filter_more), style = AntiGemDesign.typography.rowSubtitle)
+        } else LogBox(observed.output.take(24000).ifBlank {
+            if (observed.exitCode == 0) "No rows reported" else "Unavailable"
+        }.lines())
+    }
+    error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
+    confirmation?.let { request ->
+        val label = actionLabel(request.action)
+        DsConfirmDialog(title = label, message = distro.title + " · " + request.value + "\n" +
+            stringResource(R.string.linux_system_package_confirm),
+            confirmLabel = label, dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            destructive = request.action in setOf(LinuxSystemManagement.Action.REMOVE, LinuxSystemManagement.Action.UPGRADE_SYSTEM),
+            confirmEnabled = !activePackage && !busy && requested == null,
+            onDismiss = { confirmation = null }, onConfirm = {
+                confirmation = null
+                submitting = true
+                perform { requested = LinuxSystemManagement.startPackage(context, distro, policy, request) }
+            }, content = {
+                request.preview?.let { Text(it.output.take(24000), style = AntiGemDesign.typography.rowSubtitle) }
+            })
+    }
+}
+
+@Composable private fun queryLabel(q: LinuxSystemManagement.Query) = stringResource(when (q) {
+    LinuxSystemManagement.Query.INSTALLED -> R.string.linux_system_installed
+    LinuxSystemManagement.Query.DETAIL -> R.string.linux_system_package_detail
+    LinuxSystemManagement.Query.SEARCH -> R.string.linux_system_package_search
+    LinuxSystemManagement.Query.UPDATES -> R.string.linux_system_updates
+    LinuxSystemManagement.Query.SOURCES -> R.string.linux_system_sources
+    LinuxSystemManagement.Query.AUDIT -> R.string.linux_system_audit
+})
+@Composable private fun actionLabel(a: LinuxSystemManagement.Action) = stringResource(when (a) {
+    LinuxSystemManagement.Action.UPDATE_INDEX -> R.string.linux_system_update_index
+    LinuxSystemManagement.Action.INSTALL -> R.string.linux_system_install
+    LinuxSystemManagement.Action.REMOVE -> R.string.linux_system_remove
+    LinuxSystemManagement.Action.UPGRADE_ONE -> R.string.linux_system_upgrade_one
+    LinuxSystemManagement.Action.UPGRADE_SYSTEM -> R.string.linux_system_upgrade_all
+    LinuxSystemManagement.Action.CLEAN_CACHE -> R.string.linux_system_clean_cache
+})
+@Composable private fun storageLabel(category: LinuxSystemStorage.Category) = stringResource(when (category) {
+    LinuxSystemStorage.Category.ROOTFS -> R.string.linux_system_rootfs
+    LinuxSystemStorage.Category.HOME -> R.string.linux_system_home
+    LinuxSystemStorage.Category.PACKAGE_DATABASE -> R.string.linux_system_package_db
+    LinuxSystemStorage.Category.PACKAGE_CACHE -> R.string.linux_system_package_cache
+    LinuxSystemStorage.Category.PROJECTIONS -> R.string.linux_system_projections
+    LinuxSystemStorage.Category.IMAGE_CACHE -> R.string.linux_system_image_cache
+    LinuxSystemStorage.Category.SCRATCH -> R.string.linux_system_scratch
+    LinuxSystemStorage.Category.BACKUPS -> R.string.linux_backup_title
+    LinuxSystemStorage.Category.SHARED_COMPONENTS -> R.string.linux_system_shared_components
+    LinuxSystemStorage.Category.SHARED_PROJECTS -> R.string.linux_system_shared_projects
+})
