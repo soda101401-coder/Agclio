@@ -19,6 +19,7 @@ fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
     val selected = CodexPreferences.nativeProfileId(mode)
     val effective by backend.effectivePermission.collectAsState()
     var profiles by remember { mutableStateOf<List<CodexChatBackend.NativePermissionProfile>?>(null) }
+    var legacyModes by remember { mutableStateOf<List<String>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<CodexChatBackend.NativePermissionProfile?>(null) }
@@ -30,8 +31,17 @@ fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
             backend.nativePolicy().onSuccess {
                 profiles = it.profiles
                 reviewRequired = backend.nativePermissionNeedsReview()
-                if (it.profiles == null) failure = it.diagnostics.joinToString("\n").ifBlank { "此版本未提供原生权限配置" }
-            }.onFailure { profiles = null; failure = it.message ?: "无法读取权限配置" }
+                legacyModes = if (it.profiles != null) emptyList() else {
+                    val context = org.json.JSONObject().put("currentMode", mode)
+                        .put("diagnostics", org.json.JSONArray(it.diagnostics))
+                        .put("restrictions", org.json.JSONObject().apply {
+                            it.restrictions.forEach { (k, v) -> put(k, v) }
+                        })
+                    ai.antigem.data.local.RustPermissionManager.catalog(source = "codex", codexContext = context)
+                        ?.options.orEmpty().filter { option -> option.supported }.map { option -> option.id }
+                }
+                if (it.profiles == null && legacyModes.isEmpty()) failure = "未返回可用权限配置"
+            }.onFailure { profiles = null; legacyModes = emptyList(); failure = it.message ?: "无法读取权限配置" }
         } finally { busy = false }
     }
     LaunchedEffect(backend) { reload() }
@@ -41,8 +51,11 @@ fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
             DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy, loading = busy,
                 onClick = { scope.launch { reload() } })
         }
-        Text("与上方通用模式互斥。选择仅授权当前会话及工作目录；切换会话、工作目录或服务后须重新选择。队列继承当前会话权限。配置由服务端按工作区解析，审批保留按需询问。",
-            style = AntiGemDesign.typography.rowSubtitle)
+        if (legacyModes.isNotEmpty()) {
+            Text("下一轮权限", style = AntiGemDesign.typography.rowTitle)
+            ai.antigem.ui.settings.AgentModeSetting(legacyModes, mode,
+                { codexModeLabel(it) }, { codexModeDescription(it) }, { backend.setPermissionMode(it) })
+        }
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         selected?.let {
             Text("待应用选择：$it" + if (reviewRequired || backend.nativePermissionNeedsReview()) " · 需要重新确认" else "", style = AntiGemDesign.typography.rowSubtitle)
@@ -61,12 +74,11 @@ fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
         }
         if (!busy && profiles?.isEmpty() == true)
             DsEmptyState(icon = DsRoundedIcons.Security, title = "没有可用的原生权限配置", kind = DsEmptyStateKind.INLINE)
-        profiles.orEmpty().forEach { profile ->
+        profiles.orEmpty().filter { it.allowed }.forEach { profile ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(profile.id, style = AntiGemDesign.typography.rowTitle)
                     profile.description?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
-                    if (!profile.allowed) Text("受管理策略限制", style = AntiGemDesign.typography.rowSubtitle)
                 }
                 DsButton(text = if (selected == profile.id && !reviewRequired) "已选择" else "选择",
                     kind = DsButtonKind.OUTLINE, enabled = !busy && profile.allowed,
