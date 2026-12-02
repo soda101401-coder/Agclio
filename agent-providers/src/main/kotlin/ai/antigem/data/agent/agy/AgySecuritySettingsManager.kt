@@ -87,7 +87,6 @@ class AgySecuritySettingsManager(
             if (globalRes.isSuccess) {
                 _globalSecuritySettings.value = globalRes.getOrNull()
                 _globalSettingsError.value = null
-                globalRes.getOrNull()?.autoExecutionPolicy?.let { authPrefs.setCommandAutoExecutionPolicy(it) }
             } else {
                 val err = globalRes.exceptionOrNull()?.message ?: "无法连接 AGY Hub"
                 _globalSettingsError.value = err
@@ -248,8 +247,6 @@ class AgySecuritySettingsManager(
                 _globalSettingsError.value = confirmed.exceptionOrNull()?.message
                 confirmed.getOrNull()?.let {
                     _globalSecuritySettings.value = it
-                    authPrefs.setCommandAutoExecutionPolicy(it.autoExecutionPolicy)
-                    authPrefs.setCommandSandboxEnabled(it.enableTerminalSandbox)
                     applied = (review == null || it.artifactReviewMode == review) &&
                         (autoExec == null || it.autoExecutionPolicy == autoExec) &&
                         (fileAccess == null || it.nonWorkspaceFileAccessPolicy == fileAccess) &&
@@ -264,9 +261,6 @@ class AgySecuritySettingsManager(
 
     fun updateGlobalArtifactReviewMode(mode: String, onComplete: ((Boolean) -> Unit)? = null) =
         updateGlobal(review = mode, onComplete = onComplete)
-
-    fun updateGlobalSecurityPreset(autoExec: String, fileAccess: String) =
-        updateGlobal(autoExec = autoExec, fileAccess = fileAccess)
 
     fun updateGlobalCustomTerminalPolicy(policy: String) = updateGlobal(autoExec = policy)
 
@@ -357,18 +351,5 @@ class AgySecuritySettingsManager(
     }
 
     fun setProjectInheritGlobal(project: AgyHubClient.ProjectItem) = patchProject(project, inherit = true)
-
-    fun updateProjectPreset(
-        project: AgyHubClient.ProjectItem, autoExec: String, fileAccess: String,
-        artifactReview: String? = null
-    ) = patchProject(project, autoExec, fileAccess, artifactReview)
-
-    fun setCommandAutoExecutionPolicy(policy: String) {
-        updateGlobalCustomTerminalPolicy(policy)
-    }
-
-    fun setCommandSandboxEnabled(enabled: Boolean) {
-        updateGlobalTerminalSandbox(enabled)
-    }
 
 }
