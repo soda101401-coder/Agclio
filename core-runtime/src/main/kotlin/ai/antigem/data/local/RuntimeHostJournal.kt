@@ -7,6 +7,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.attribute.BasicFileAttributes
 
 /** Small bounded metadata history. No argv, environment or output is stored.
  * A prior owner generation never establishes a live execution. */
@@ -46,10 +47,15 @@ internal class RuntimeHostJournal(context: Context) {
         }
     }
 
-    private fun records(): List<File> = dir.listFiles()?.filter {
-        it.name.endsWith(".json") && RuntimeHostProtocol.validId(it.name.removeSuffix(".json")) &&
-            Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) && it.length() in 1..8192
-    }?.sortedByDescending { it.lastModified() }.orEmpty()
+    private fun records(): List<File> = dir.listFiles()?.mapNotNull { file ->
+        if (!file.name.endsWith(".json") ||
+            !RuntimeHostProtocol.validId(file.name.removeSuffix(".json"))) return@mapNotNull null
+        val attrs = runCatching {
+            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+        }.getOrNull() ?: return@mapNotNull null
+        if (!attrs.isRegularFile || attrs.size() !in 1L..8192L) return@mapNotNull null
+        file to attrs.lastModifiedTime()
+    }?.sortedByDescending { it.second }?.map { it.first }.orEmpty()
 
     private fun read(file: File): RuntimeHostSession? = runCatching {
         val value = JSONObject(Files.newInputStream(file.toPath(), NOFOLLOW_LINKS).use {

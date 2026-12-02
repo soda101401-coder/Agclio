@@ -526,7 +526,7 @@ impl Codex {
             return;
         };
         let seq = session.next_seq;
-        let mut frame = json!({"type": "bridge_line", "seq": seq, "data": value});
+        let mut frame = json!({"type": "bridge_line", "seq": seq});
         if let Some(id) = value.get("id") {
             let supported = matches!(
                 method,
@@ -567,6 +567,7 @@ impl Codex {
         } else if matches!(method, "thread/closed" | "thread/deleted") {
             if let Some(id) = thread_id(&value["params"]) { session.subscribed.remove(id); }
         }
+        frame["data"] = value;
         session.next_seq += 1;
         let frame: Utf8Bytes = frame.to_string().into();
         session.event_bytes += frame.len();

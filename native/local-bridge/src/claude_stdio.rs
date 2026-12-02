@@ -545,7 +545,7 @@ struct HistoryQuery { generation:u64, #[serde(default)] full:bool }
 #[derive(Deserialize)]
 struct SocketQuery { generation:u64, since:u64 }
 
-fn response(status: StatusCode, value: Value) -> Response {
+fn response(status: StatusCode, value: impl serde::Serialize) -> Response {
     (status, [(header::CACHE_CONTROL,"no-store")], Json(value)).into_response()
 }
 fn fail(status: StatusCode, message: &str) -> Response {
@@ -695,7 +695,7 @@ async fn events(State(host): State<Host>, Path(id): Path<String>, Query(req): Qu
     #[derive(serde::Serialize)]
     struct ReplayResponse<'a> { success: bool, state: Value, events: Vec<ReplayFrame<'a>>, cursor: u64 }
     let events = frames.iter().map(|(seq, v)| ReplayFrame { seq: *seq, line: v.as_ref() }).collect();
-    Json(ReplayResponse { success: true, state: snapshot, events, cursor: next }).into_response()
+    response(StatusCode::OK, ReplayResponse { success: true, state: snapshot, events, cursor: next })
 }
 async fn restart(State(host): State<Host>, Path(id): Path<String>, Json(req): Json<Generation>) -> Response {
     let Some(instance) = host.instance(&id,req.generation).await else {

@@ -983,6 +983,22 @@ mod tests{
         assert!(memory_write(&state,"save",&json!({"id":"global/lesson.md","file":"lesson","text":"lesson","source":source})).is_err());
     }
     #[test]
+    fn unchanged_transaction_preserves_file_and_rejects_stale_preflight(){
+        let tmp=tempfile::tempdir().unwrap();
+        let root=tmp.path();
+        let path=format!("{MEM}/global/lesson.md");
+        write(root,&path,Some("same")).unwrap();
+        let metadata=fs::metadata(root.join(&path)).unwrap();
+        let unchanged=change(root,path.clone(),Some("same".into())).unwrap();
+        commit(root,vec![unchanged]).unwrap();
+        assert_eq!(fs::metadata(root.join(&path)).unwrap().modified().unwrap(),metadata.modified().unwrap());
+        assert!(read(root,JOURNAL).unwrap().is_none());
+        let stale=change(root,path.clone(),Some("same".into())).unwrap();
+        write(root,&path,Some("external")).unwrap();
+        assert!(commit(root,vec![stale]).is_err());
+        assert_eq!(read(root,&path).unwrap().as_deref(),Some("external"));
+    }
+    #[test]
     fn transaction_does_not_replace_a_newly_occupied_destination(){
         let tmp=tempfile::tempdir().unwrap();
         let root=tmp.path();
