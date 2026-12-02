@@ -342,13 +342,16 @@ fun DsCircleIconButton(
     shadowElevation: Dp = if (isAppInDarkTheme()) 0.dp else 1.dp,
     border: BorderStroke? = if (isAppInDarkTheme()) BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)) else null,
     onLongClick: (() -> Unit)? = null,
-    longClickLabel: String? = null
+    longClickLabel: String? = null,
+    separatedSurface: Boolean = false
 ) {
     val foreground = dsReadableForeground(containerColor, contentColor, 3f)
+    val fill = if (separatedSurface) dsMaterialCardColor(containerColor) else containerColor
+    val elevation = if (separatedSurface && fill.alpha < 1f) 0.dp else shadowElevation
     val interaction = remember { MutableInteractionSource() }
     if (onLongClick != null) {
         Surface(
-            shape = CircleShape, color = containerColor, shadowElevation = shadowElevation, border = border,
+            shape = CircleShape, color = fill, shadowElevation = elevation, border = border,
             modifier = modifier.size(size).pressScaleFeedback(interaction)
         ) {
             Box(Modifier.fillMaxSize().combinedClickable(
@@ -364,8 +367,8 @@ fun DsCircleIconButton(
         onClick = onClick,
         interactionSource = interaction,
         shape = CircleShape,
-        color = containerColor,
-        shadowElevation = shadowElevation,
+        color = fill,
+        shadowElevation = elevation,
         border = border,
         modifier = modifier.size(size).pressScaleFeedback(interaction)
     ) {

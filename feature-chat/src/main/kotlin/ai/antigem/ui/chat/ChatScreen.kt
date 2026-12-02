@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1857,12 +1858,17 @@ fun ChatScreen(
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.statusBars
         ) { paddingValues ->
+            val layoutDirection = LocalLayoutDirection.current
             // Synchronized container that moves seamlessly with the IME keyboard
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = if (overlayHeader) 0.dp else paddingValues.calculateTopPadding(),
-                        bottom = paddingValues.calculateBottomPadding())
+                    .padding(
+                        start = paddingValues.calculateStartPadding(layoutDirection),
+                        end = paddingValues.calculateEndPadding(layoutDirection),
+                        top = if (overlayHeader) 0.dp else paddingValues.calculateTopPadding(),
+                        bottom = paddingValues.calculateBottomPadding()
+                    )
                     .navigationBarsPadding()
                     .imePadding()
             ) {

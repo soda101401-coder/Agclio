@@ -252,7 +252,8 @@ fun TurnStatusPill(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     floatingBackdrop: Boolean = false,
-    compact: Boolean = false
+    compact: Boolean = false,
+    sampleBackdrop: Boolean = floatingBackdrop
 ) {
     if (snapshot.phase == AgentRunPhase.IDLE) return
 
@@ -464,7 +465,7 @@ fun TurnStatusPill(
 
     val shape = if (floatingBackdrop) CircleShape else RoundedCornerShape(AntiGemDesign.radii.sm)
     val base = dsGroupedCardColor()
-    val glass = floatingBackdrop && dsMaterialHasBackdrop()
+    val glass = floatingBackdrop && sampleBackdrop && dsMaterialHasBackdrop()
     val surface = when {
         glass -> Modifier.dsMaterialBackdrop(shape, base.copy(alpha = 0.84f))
         floatingBackdrop -> Modifier.background(ai.antigem.ui.designsystem.dsMaterialCardColor(base), shape)

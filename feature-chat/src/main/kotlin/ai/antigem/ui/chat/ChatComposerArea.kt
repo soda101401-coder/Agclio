@@ -547,7 +547,8 @@ internal fun ChatComposerArea(
                                         modifier = Modifier.fillMaxWidth(),
                                         onClick = callbacks.onOpenChatTelemetry,
                                         floatingBackdrop = true,
-                                        compact = true
+                                        compact = true,
+                                        sampleBackdrop = false
                                     )
                                 }
                             }

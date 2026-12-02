@@ -574,8 +574,7 @@ internal fun ChatTopBar(
                             else scope.launch { drawerState.open() }
                         },
                         modifier = Modifier.padding(start = 12.dp, end = 6.dp),
-                        containerColor = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        shadowElevation = if (ThemeManager.cardTransparency > 0 || isDark) 0.dp else 1.dp,
+                        separatedSurface = true,
                         onLongClick = openRecent,
                         longClickLabel = stringResource(R.string.agclio_gesture_recent)
                     )
@@ -598,8 +597,7 @@ internal fun ChatTopBar(
                             onClearConversationBackStack()
                             viewModel.startNewChat()
                         },
-                        containerColor = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        shadowElevation = if (ThemeManager.cardTransparency > 0 || isDark) 0.dp else 1.dp,
+                        separatedSurface = true,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     )
 

@@ -111,6 +111,7 @@ import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.DsPillSearchField
+import ai.antigem.ui.designsystem.dsMaterialCardColor
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
@@ -586,6 +587,7 @@ fun ChatHistoryDrawer(
                                 icon = DsRoundedIcons.Account,
                                 contentDescription = stringResource(R.string.accounts_ui_accounts),
                                 containerColor = card,
+                                separatedSurface = true,
                                 contentColor = colors.onSurface,
                                 onClick = onAccounts
                             )
@@ -596,6 +598,7 @@ fun ChatHistoryDrawer(
                                 icon = DsRoundedIcons.SidebarCollapsed,
                                 contentDescription = stringResource(R.string.chat_history_drawer_back_to_conversation),
                                 containerColor = card,
+                                separatedSurface = true,
                                 contentColor = colors.onSurface,
                                 onClick = onClose
                             )
@@ -1075,7 +1078,7 @@ fun ChatHistoryDrawer(
                     val hint = stringResource(R.string.browser_screen_search)
                     Row(
                         Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
-                            .background(card).clickable(enabled = isOpen) { searchActive = true }
+                            .background(dsMaterialCardColor(card)).clickable(enabled = isOpen) { searchActive = true }
                             .padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
