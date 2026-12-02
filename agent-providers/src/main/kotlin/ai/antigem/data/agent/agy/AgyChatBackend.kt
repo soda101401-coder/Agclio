@@ -97,7 +97,7 @@ class AgyChatBackend(
         msgs.filter { it.role == ai.antigem.domain.model.MessageRole.ASSISTANT }
             .flatMap { msg ->
                 msg.toolCalls.filter { it.status == "PENDING_APPROVAL" && it.toolType != ai.antigem.domain.model.ToolType.ASK_CHOICE }
-                    .distinctBy { it.stepIndex }
+                    .distinctBy { it.trajectoryId to it.stepIndex }
                     .map { PendingToolApproval(it, msg.id) }
             }
     }.stateIn(backendScope, SharingStarted.Eagerly, emptyList())
