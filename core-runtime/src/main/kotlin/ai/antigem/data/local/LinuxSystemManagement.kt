@@ -152,7 +152,7 @@ object LinuxSystemManagement {
     suspend fun overview(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Overview =
         withContext(Dispatchers.IO) {
             LinuxEnvironmentLease.use(context, distro).use {
-                val selection = LinuxEnvironmentManager.selectExecutor(context, distro, LinuxExecutorSelector.preference(policy))
+                val selection = LinuxEnvironmentManager.selectExecutor(context, distro, LinuxExecutorSelector.preference(policy), diagnostics = true)
                 val root = LinuxEnvironmentManager.rootfs(context, distro)
                 val image = selection.availability.image
                 val source = if (image == null) null else if (LinuxInstalledImageReceipt.present(root.parentFile!!.toPath()))
