@@ -74,7 +74,6 @@ class AuthPreferences(context: Context) {
         val TERMINAL_THEME = stringPreferencesKey("terminal_theme")
         val COMMAND_AUTO_EXECUTION_POLICY = stringPreferencesKey("command_auto_execution_policy")
         val COMMAND_SANDBOX_ENABLED = androidx.datastore.preferences.core.booleanPreferencesKey("command_sandbox_enabled")
-        val REQUIRE_APPROVAL_FOR_FILE_EDITS = androidx.datastore.preferences.core.booleanPreferencesKey("require_approval_for_file_edits")
         val DEFAULT_APPROVAL_SCOPE = stringPreferencesKey("default_approval_scope")
         private val COMPLETED_TOOL_FOLD_MIN = androidx.datastore.preferences.core.intPreferencesKey("completed_tool_fold_min")
         val GROUP_CHATS_BY_WORKSPACE = androidx.datastore.preferences.core.booleanPreferencesKey("group_chats_by_workspace")
@@ -491,9 +490,6 @@ class AuthPreferences(context: Context) {
     }
     val commandSandboxEnabled: Flow<Boolean> = context.dataStore.data.map {
         it[COMMAND_SANDBOX_ENABLED] ?: false
-    }
-    val requireApprovalForFileEdits: Flow<Boolean> = context.dataStore.data.map {
-        it[REQUIRE_APPROVAL_FOR_FILE_EDITS] ?: false
     }
     val defaultApprovalScope: Flow<String> = context.dataStore.data.map {
         it[DEFAULT_APPROVAL_SCOPE] ?: "PERMISSION_SCOPE_ONCE"
@@ -976,12 +972,6 @@ class AuthPreferences(context: Context) {
     suspend fun setCommandSandboxEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[COMMAND_SANDBOX_ENABLED] = enabled
-        }
-    }
-
-    suspend fun setRequireApprovalForFileEdits(enabled: Boolean) {
-        context.dataStore.edit { prefs ->
-            prefs[REQUIRE_APPROVAL_FOR_FILE_EDITS] = enabled
         }
     }
 
