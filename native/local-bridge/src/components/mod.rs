@@ -238,12 +238,47 @@ pub async fn install_tool_version<L>(
     store: &Store,
     name: &str,
     requested: &str,
-    mut log: L,
+    log: L,
 ) -> Result<String, String>
 where
     L: FnMut(&str),
 {
     let work = ToolWorkspace::open(store, name).map_err(|e| e.to_string())?;
+    install_with_workspace(store, name, requested, work, log).await
+}
+
+async fn install_cli_worker<L>(store: &Store, name: &str, reuse: bool, mut log: L) -> Result<String, String>
+where
+    L: FnMut(&str),
+{
+    // Recheck after acquiring the repository lock: another environment may
+    // have just downloaded this CLI while this worker was waiting.
+    let work = ToolWorkspace::open_wait(store, name).map_err(|e| e.to_string())?;
+    let target = store.target_for(name);
+    if reuse {
+        if let Ok(path) = store.active(name, target) {
+            if validate_cli_elf(&path, target).is_ok() {
+                if let Some(version) = path.ancestors().nth(entrypoint_for(name).components().count())
+                    .and_then(Path::file_name).and_then(|name| name.to_str()) {
+                    log(&format!("Reusing {name} {version}"));
+                    return Ok(version.to_owned());
+                }
+            }
+        }
+    }
+    install_with_workspace(store, name, "", work, log).await
+}
+
+async fn install_with_workspace<L>(
+    store: &Store,
+    name: &str,
+    requested: &str,
+    work: ToolWorkspace,
+    mut log: L,
+) -> Result<String, String>
+where
+    L: FnMut(&str),
+{
     if !requested.is_empty() {
         let key = Key {
             name: name.to_owned(),
@@ -457,7 +492,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
     }
     if args.len() < 2 || args.len() > 3 || !known_tool(&args[1]) || !Path::new(&args[0]).is_absolute() {
         eprintln!(
-            "usage: component-tool [--server-managed] <absolute-store> <tool> [--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate|--target=linux-arm64-musl] or component-tool [--server-managed] <absolute-store> --inventory"
+            "usage: component-tool [--server-managed] <absolute-store> <tool> [--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate|--target=linux-arm64-musl|--ensure-cli|--ensure-cli-musl] or component-tool [--server-managed] <absolute-store> --inventory"
         );
         return 2;
     }
@@ -480,8 +515,11 @@ pub async fn tool_main(args: &[String]) -> i32 {
             }
         };
     }
+    let cli_flag = args.get(2).map(String::as_str);
+    let ensure_cli = !server_managed && is_cli_tool(tool)
+        && matches!(cli_flag, Some("--ensure-cli" | "--ensure-cli-musl"));
     let musl = !server_managed && is_cli_tool(tool)
-        && args.get(2).is_some_and(|arg| arg == "--target=linux-arm64-musl");
+        && matches!(cli_flag, Some("--target=linux-arm64-musl" | "--ensure-cli-musl"));
     let store = if musl { Store::for_arm64_musl(args[0].as_str()) } else { make_store(&args[0]) };
 
     if args.get(2).is_some_and(|v| v == "--active-path") {
@@ -605,18 +643,22 @@ pub async fn tool_main(args: &[String]) -> i32 {
 
     let sdk = is_sdk_package(tool);
     if (sdk && (args.len() != 3 || args[2] != "--accept-android-sdk-license"))
-        || (!sdk && args.len() != 2 && !musl)
+        || (!sdk && args.len() != 2 && !musl && !ensure_cli)
     {
         eprintln!("explicit Android SDK license acceptance required for Google packages");
         return 2;
     }
 
-    match install_tool_version(&store, tool, "", |line| {
+    let log = |line: &str| {
         println!("{line}");
         let _ = io::stdout().flush();
-    })
-    .await
-    {
+    };
+    let result = if !server_managed && is_cli_tool(tool) {
+        install_cli_worker(&store, tool, ensure_cli, log).await
+    } else {
+        install_tool_version(&store, tool, "", log).await
+    };
+    match result {
         Ok(version) => {
             println!("AGCLIO_TOOL_VERSION {version}");
             0
