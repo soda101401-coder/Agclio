@@ -3241,6 +3241,9 @@ class CodexChatBackend(
                 val bufStart = st.long("buffer_start") ?: 0L
                 when (f.str("event")) {
                     "attached" -> {
+                        st.o("login_completion")?.let { completion ->
+                            completion.str("loginId")?.let { completeLogin(it, completion, binding) }
+                        }
                         val generation = st.long("generation")
                         val changed = stream.generation != null && generation != null && stream.generation != generation
                         val since = stream.lastSeq + 1
@@ -3262,6 +3265,10 @@ class CodexChatBackend(
                         if (controlsDefault(binding) && _state.value != CodexState.READY) backendScope.launch { refreshStatus() }
                     }
                     "exited" -> {
+                        if (_login.value?.binding === binding && _login.value != null) {
+                            _login.value = null
+                            _toasts.tryEmit("Codex 登录服务已停止，请重新登录。")
+                        }
                         // every running turn ended with the process
                         running.removeAll { threadOnBinding(it, binding) }
                         publishConversations()
