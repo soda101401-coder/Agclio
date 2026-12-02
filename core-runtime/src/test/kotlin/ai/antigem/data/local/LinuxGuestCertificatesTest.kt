@@ -41,6 +41,23 @@ class LinuxGuestCertificatesTest {
         } finally { prefix.deleteRecursively() }
     }
 
+    @Test fun normalLaunchUsesOnlyPreparedTrustWithoutExportingAndroidRoots() {
+        val root = Files.createTempDirectory("agclio-launch-ca").toFile()
+        try {
+            root.resolve("etc").mkdir()
+            assertTrue(LinuxGuestCertificates.launchEnvironment(root, emptyMap()).isEmpty())
+            assertTrue(LinuxGuestCertificates.termuxEnvironment(root, emptyMap(), systemBundle = null).isEmpty())
+            LinuxGuestCertificates.environment(root, emptyMap()) { "prepared".toByteArray() }
+            assertTrue(LinuxGuestCertificates.launchEnvironment(root, emptyMap()).containsKey("SSL_CERT_FILE"))
+            assertTrue(LinuxGuestCertificates.launchEnvironment(root, mapOf("SSL_CERT_FILE" to "/custom")).isEmpty())
+            val native = root.resolve("etc/ssl/certs/ca-certificates.crt")
+            native.parentFile.mkdirs()
+            native.writeText("native")
+            assertEquals("/etc/ssl/certs/ca-certificates.crt",
+                LinuxGuestCertificates.launchEnvironment(root, emptyMap()).getValue("SSL_CERT_FILE"))
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun explicitTrustAndSymlinkTargetsAreNotOverwritten() {
         val root = Files.createTempDirectory("agclio-ca").toFile()
         try {
