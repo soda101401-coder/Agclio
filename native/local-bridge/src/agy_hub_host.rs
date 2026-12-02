@@ -815,7 +815,8 @@ impl LocalInventory {
 
     pub(crate) async fn snapshot(&self) -> Value {
         let rows = futures_util::future::join_all(self.hosts.iter().cloned().map(|host| async move {
-            let runtime_id = host.guest_scope.as_deref().unwrap_or("app:termux").to_owned();
+            let runtime_id = host.guest_scope.as_ref().map(|id| format!("app:linux:{id}"))
+                .unwrap_or_else(|| "app:termux".to_owned());
             let mut body = match host.operations.try_lock() {
                 Ok(_operation) => host.manager.status().await.map(snapshot)
                     .unwrap_or_else(|| json!({"success": true, "bound": false, "phase": "stopped", "rpcReady": false})),

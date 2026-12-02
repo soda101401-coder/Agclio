@@ -199,12 +199,9 @@ object RustCodexRuntime {
         }
     }
 
-    private fun nativeInstanceId(runtimeId: String): String =
-        java.util.UUID.nameUUIDFromBytes(runtimeId.toByteArray(Charsets.UTF_8)).toString()
-
     private fun nativeBinding(instance: Instance, runtime: RuntimeEnvironment,
         session: RustLocalBridge.Session): Binding? {
-        val native = session.codexBinding(nativeInstanceId(runtime.id))
+        val native = session.codexBinding(runtime.id)
         if (native == null) {
             if (instance.binding?.session === session) {
                 instance.binding = null
@@ -272,7 +269,6 @@ object RustCodexRuntime {
                 }
                 val runtime = selectedRuntime(context, id)
                     ?: throw java.io.IOException("Codex 原运行环境不可用或不支持受监管 stdio：$id")
-                val instanceId = nativeInstanceId(id)
                 val session = LocalServerManager.ensureRustHost(context)
                 if (!restart) nativeBinding(instance, runtime, session)?.let { return@start it }
                 val environment = runtime.processEnvironmentDefaults()
@@ -331,7 +327,7 @@ object RustCodexRuntime {
                         ticket.arm()
                         val result = try {
                             session.bindCodex(plan, executable, codexHome, hostCodexHome,
-                                instanceId, ticket.executionId, restart,
+                                id, ticket.executionId, restart,
                                 sharedSocket?.let { "unix://$it" }, componentVersion)
                         } catch (failure: IOException) {
                             currentCoroutineContext().ensureActive()
@@ -339,7 +335,7 @@ object RustCodexRuntime {
                             // Replay the same plan and execution ID, even for an
                             // explicit restart whose response was lost.
                             session.bindCodex(plan, executable, codexHome, hostCodexHome,
-                                instanceId, ticket.executionId, restart,
+                                id, ticket.executionId, restart,
                                 sharedSocket?.let { "unix://$it" }, componentVersion)
                         }
                         reused = result.executionId != ticket.executionId

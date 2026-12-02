@@ -12,7 +12,8 @@ data class NativeServiceEntry(
     val generation: Long? = null,
     val sessionId: String? = null,
     val pendingTurns: Int? = null,
-    val exitCode: Int? = null
+    val exitCode: Int? = null,
+    val runtimeId: String? = null
 )
 
 data class NativeServiceInventory(val hostGeneration: String?, val entries: List<NativeServiceEntry>)
@@ -29,6 +30,8 @@ internal object NativeServiceInventoryReader {
     private fun JSONObject.number(name: String): Long? = (opt(name) as? Number)?.toLong()
     private fun JSONObject.generation(): Long? = number("generation")
     private fun JSONObject.exitCode(): Int? = (opt("exitCode") as? Number)?.toInt()
+    private fun JSONObject.runtimeId(name: String = "runtimeId"): String? =
+        optString(name).takeIf { it.isNotBlank() }
 
     fun codex(value: JSONObject): List<NativeServiceEntry> {
         val rows = value.optJSONArray("instances") ?: return listOf(codexEntry(value))
@@ -48,7 +51,7 @@ internal object NativeServiceInventoryReader {
             running -> NativeServicePhase.LIVE
             else -> NativeServicePhase.UNKNOWN
         }
-        return NativeServiceEntry(agent, phase, value.generation())
+        return NativeServiceEntry(agent, phase, value.generation(), runtimeId = value.runtimeId("instanceId"))
     }
 
     fun openCode(value: JSONObject): List<NativeServiceEntry> {
@@ -65,7 +68,7 @@ internal object NativeServiceInventoryReader {
                 "failed" -> NativeServicePhase.FAILED
                 else -> NativeServicePhase.UNKNOWN
             }
-            NativeServiceEntry(agent, phase, sessionId = id)
+            NativeServiceEntry(agent, phase, sessionId = id, runtimeId = row.runtimeId())
         }
     }
 
@@ -95,7 +98,8 @@ internal object NativeServiceInventoryReader {
 
     fun hub(value: JSONObject): List<NativeServiceEntry> {
         val agent = RuntimeExecutionAgent.AGY
-        if (!value.optBoolean("bound")) return listOf(NativeServiceEntry(agent, if (value.has("bound")) NativeServicePhase.UNBOUND else NativeServicePhase.UNKNOWN))
+        if (!value.optBoolean("bound")) return listOf(NativeServiceEntry(agent, if (value.has("bound")) NativeServicePhase.UNBOUND else NativeServicePhase.UNKNOWN,
+            runtimeId = value.runtimeId()))
         // Hub status reports startup and terminal phases. Only its existing
         // authenticated RPC observer can prove readiness; do not probe here.
         val phase = when (value.optString("phase")) {
@@ -104,7 +108,7 @@ internal object NativeServiceInventoryReader {
             "failed" -> NativeServicePhase.FAILED
             else -> NativeServicePhase.UNKNOWN
         }
-        return listOf(NativeServiceEntry(agent, phase, value.generation(), exitCode = value.exitCode()))
+        return listOf(NativeServiceEntry(agent, phase, value.generation(), exitCode = value.exitCode(), runtimeId = value.runtimeId()))
     }
 
     fun paseo(value: JSONObject): List<NativeServiceEntry> {
@@ -118,7 +122,7 @@ internal object NativeServiceInventoryReader {
                 row.optBoolean("reaped") -> NativeServicePhase.REAPED
                 else -> NativeServicePhase.UNKNOWN
             }
-            NativeServiceEntry(RuntimeExecutionAgent.OTHER, phase, sessionId = id)
+            NativeServiceEntry(RuntimeExecutionAgent.OTHER, phase, sessionId = id, runtimeId = row.runtimeId())
         }
     }
 

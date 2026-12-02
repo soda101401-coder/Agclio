@@ -158,7 +158,7 @@ struct BindRequest {
 
 async fn bind(State(host): State<Host>, Json(request): Json<BindRequest>) -> (StatusCode, Json<Value>) {
     if request.instance_id.as_deref().is_some_and(|id| id.is_empty() || id.len() > 96
-        || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')) {
+        || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':'))) {
         return (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": "Invalid Codex instance ID"})));
     }
     // A disconnected Android request must not cancel a partially started process.
