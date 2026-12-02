@@ -785,11 +785,11 @@ with HTTPServer(("127.0.0.1", int(port)), Upstream) as server:
             command = {"distro": "test-0", "action": "mcp.put", "id": "fixture",
                        "value": {"type": "local", "command": ["fixture"]}}
             assert request(port, config, headers(retired), "POST", json.dumps(command))[0] == 200
-            assert fixtures[retired][1].read_text() == "reload\\n"
+            assert fixtures[retired][1].read_text() == "reload\n"
             assert fixtures[remaining][1].read_text() == ""
             assert request(port, config, headers(retired), "POST",
                            json.dumps({"distro": "test-0", "action": "mcp.list"}))[0] == 200
-            assert fixtures[retired][1].read_text() == "reload\\n"
+            assert fixtures[retired][1].read_text() == "reload\n"
 
             retired_plan = plans[retired]
             assert post(stop, {key: retired_plan[key] for key in ("runtime_id", "generation")})[0] == 200
