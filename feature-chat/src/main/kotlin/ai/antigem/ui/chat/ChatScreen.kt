@@ -1362,21 +1362,20 @@ fun ChatScreen(
                     if (rawUrl.startsWith("https://", true) || rawUrl.startsWith("http://", true) || rawUrl.startsWith("content://", true)) {
                         currentUriHandler.openUri(rawUrl)
                     } else {
-                        val decoded = if (rawUrl.startsWith("file://", true)) android.net.Uri.decode(rawUrl.removePrefix("file://").substringBefore("#")) else rawUrl.substringBefore("#")
-                        val cleanPath = resolveChatFileLink(decoded, currentConv?.workspaceUri)
-                        if (cleanPath.isNotBlank()) fileLinkOpener.open(cleanPath)
+                        val reference = parseChatSourceReference(rawUrl)
+                        val cleanPath = resolveChatFileLink(reference.path, currentConv?.workingDirectory?.takeIf { it.isNotBlank() } ?: currentConv?.workspaceUri)
+                        if (cleanPath.isNotBlank()) fileLinkOpener.open(cleanPath, reference.line, reference.column)
                     }
                 } catch (e: Exception) {
                     Log.e("ChatScreen", "Error opening file link $rawUrl", e)
                 }
             },
             onOpenWith = { rawUrl ->
-                val path = resolveChatFileLink(rawUrl.removePrefix("file://").substringBefore("#"), currentConv?.workspaceUri)
+                val path = resolveChatFileLink(parseChatSourceReference(rawUrl).path, currentConv?.workspaceUri)
                 if (path.isNotBlank()) fileLinkOpener.openWith(path)
             },
             onShowDetails = { rawUrl ->
-                val decoded = try { java.net.URLDecoder.decode(rawUrl, "UTF-8") } catch (_: Exception) { rawUrl }
-                val cleanPath = resolveChatFileLink(decoded.removePrefix("file://").substringBefore("#"), currentConv?.workspaceUri)
+                val cleanPath = resolveChatFileLink(parseChatSourceReference(rawUrl).path, currentConv?.workspaceUri)
                 activeFileDetailsPath = cleanPath
             },
             onOpenAgentDiff = { eventId, entry ->
@@ -2295,6 +2294,21 @@ internal data class MentionTrigger(val index: Int, val query: String)
  * A file link from a chat as a full path: a relative one ([Foo.kt](src/Foo.kt), as VS Code chats write them) is a file
  * in the chat's project folder (on the phone, or on the PC / server the bridge runs on).
  */
+internal data class ChatSourceReference(val path: String, val line: Int? = null, val column: Int = 1)
+
+private val SOURCE_LINE_FRAGMENT = Regex("""#L(\d+)(?:-L\d+)?$""", RegexOption.IGNORE_CASE)
+private val SOURCE_LINE_SUFFIX = Regex(""":(\d+)(?::(\d+))?$""")
+
+internal fun parseChatSourceReference(raw: String): ChatSourceReference {
+    val fileUri = raw.startsWith("file://", true)
+    val value = if (fileUri) raw.substring(7) else raw
+    val match = SOURCE_LINE_FRAGMENT.find(value) ?: SOURCE_LINE_SUFFIX.find(value)
+    val path = match?.let { value.substring(0, it.range.first) } ?: value
+    val line = match?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it > 0 }
+    val column = match?.groupValues?.getOrNull(2)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+    return ChatSourceReference(android.net.Uri.decode(path), line, column)
+}
+
 internal fun resolveChatFileLink(path: String, workspaceUri: String?): String {
     if (path.startsWith("/") || path.isBlank()) return path
     val base = workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return path
