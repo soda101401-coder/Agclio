@@ -19,7 +19,7 @@ import java.util.UUID
  * shows it). Two parts, both in Settings → Agents → Global context:
  *
  * - The built-in context, written by the app: where the agent runs and how to
- *   show images, videos and files in this chat. Read-only, on by default, can be turned off.
+ *   show images, videos and files in this chat. Editable template, on by default, can be turned off.
  * - The user's own entries. Each goes either into the first message of a chat or into every message, and is sent to
  *   every message when requested, otherwise only when a chat's first message is sent.
  *
@@ -47,6 +47,9 @@ object GlobalContext {
     private val _builtInEnabled = MutableStateFlow(true)
     val builtInEnabled: StateFlow<Boolean> = _builtInEnabled.asStateFlow()
 
+    private val _builtInTemplate = MutableStateFlow<String?>(null)
+    val builtInTemplate: StateFlow<String?> = _builtInTemplate.asStateFlow()
+
     private val _entries = MutableStateFlow<List<Entry>>(emptyList())
     val entries: StateFlow<List<Entry>> = _entries.asStateFlow()
 
@@ -59,6 +62,7 @@ object GlobalContext {
         appContext = context.applicationContext
         ai.antigem.data.render.RenderBundle.init(context)
         _builtInEnabled.value = p.getBoolean("builtin_enabled", true)
+        _builtInTemplate.value = p.getString("builtin_template", null)
         _entries.value = runCatching {
             val arr = JSONArray(p.getString("entries", "[]"))
             (0 until arr.length()).map { i ->
@@ -85,6 +89,14 @@ object GlobalContext {
     fun setBuiltInEnabled(on: Boolean) {
         _builtInEnabled.value = on
         sp?.edit()?.putBoolean("builtin_enabled", on)?.apply()
+    }
+
+    fun setBuiltInTemplate(text: String?) {
+        val custom = text?.takeUnless { it == defaultBuiltInTemplate() }
+        _builtInTemplate.value = custom
+        sp?.edit()?.apply {
+            if (custom == null) remove("builtin_template") else putString("builtin_template", custom)
+        }?.apply()
     }
 
     fun upsert(entry: Entry) {
@@ -124,8 +136,11 @@ object GlobalContext {
     /** The built-in context for the current setup (Settings shows exactly this). [h]: the heading level of its sections. */
     fun builtInText(h: String = "##"): String = builtInText(h, runtimeFacts)
 
-    private fun builtInText(h: String, facts: RuntimePromptFacts?): String = buildString {
-        facts?.executionNotes?.let { append("$h Where you run\n").append(it).append("\n\n") }
+    private const val RUNTIME_TOKEN = "{{runtime_notes}}"
+
+    fun defaultBuiltInTemplate(): String = buildString {
+        val h = "##"
+        append(RUNTIME_TOKEN).append("\n\n")
         append("$h Showing things in this chat (paths absolute, no spaces, each on its own line)\n")
         append("- Image: `![caption](/abs/path/pic.png)` · Video: `![caption](/abs/path/clip.mp4)` (plays in the chat)\n")
         append("- File: `[name](/abs/path/file.ext)` (the user taps to open)\n")
@@ -135,6 +150,19 @@ object GlobalContext {
         append("$h Node projects\n")
         append("New projects: use pnpm (faster, less disk) unless the user says otherwise. Existing npm projects (package-lock.json) stay on npm.")
     }.trimEnd()
+
+    fun renderBuiltInTemplate(template: String): String = renderBuiltInTemplate(template, "##", runtimeFacts)
+
+    private fun renderBuiltInTemplate(template: String, h: String, facts: RuntimePromptFacts?): String {
+        val runtime = facts?.executionNotes?.let { "## Where you run\n" + it }.orEmpty()
+        val rendered = template.replace(RUNTIME_TOKEN, runtime).trim()
+        return if (h == "##") rendered else rendered.lineSequence().joinToString("\n") {
+            if (it.startsWith("## ")) h + it.removePrefix("##") else it
+        }
+    }
+
+    private fun builtInText(h: String, facts: RuntimePromptFacts?): String =
+        renderBuiltInTemplate(_builtInTemplate.value ?: defaultBuiltInTemplate(), h, facts)
 
     // ------------------------------------------------------------------ what goes where
 
