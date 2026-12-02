@@ -16,14 +16,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import org.json.JSONException
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Proxy
@@ -65,7 +63,7 @@ object RustOpenCodeRuntime {
 
     private class Binding(val runtime: RuntimeEnvironmentIdentity, val componentVersion: String?,
         val executable: String, val connection: Connection, val handle: RuntimeExecutionHandle,
-        val terminal: TerminalTarget, val serverVersion: String, val ownerRecord: String? = null) {
+        val terminal: TerminalTarget, serverVersion: String, val ownerRecord: String? = null) {
         val host get() = connection.host
         @Volatile var retiring = false
         @Volatile var lastHealthCheck = SystemClock.elapsedRealtime()
@@ -80,26 +78,17 @@ object RustOpenCodeRuntime {
     private class PendingOwner(val runtime: RuntimeEnvironment.Termux, val host: RustLocalBridge.Session, val record: String)
     private var pendingOwner: PendingOwner? = null
 
-    /** Validate the authenticated v2 identity, not just an arbitrary HTTP 200.
-     * Do not log response bodies, headers or the private endpoint credential. */
-    private fun probeVersion(url: String, password: String, onRejected: (String) -> Unit = {}): String? {
-        val request = Request.Builder().url("$url/api/info")
-            .header("Authorization", Credentials.basic("opencode", password)).build()
+    private fun probeVersion(connection: Connection): String? {
         return try {
-            healthClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    onRejected("原生 /api/info 返回 HTTP ${response.code}")
-                    return null
-                }
-                val info = JSONObject(response.peekBody(64 * 1024L).string())
-                val version = info.opt("version") as? String
-                version?.takeIf { it.isNotBlank() }
-            }
-        } catch (failure: IOException) {
-            onRejected("原生 /api/info 连接失败：${failure.javaClass.simpleName}")
-            null
-        } catch (_: JSONException) {
-            onRejected("原生 /api/info 返回非预期 JSON")
+            val status = connection.host.call(
+                "/api/opencode/status",
+                timeoutSeconds = 2,
+                headers = mapOf("X-Agclio-OpenCode-Generation" to connection.generation)
+            )
+            status.optString("version").takeIf { status.optBoolean("running") }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
             null
         }
     }
@@ -166,20 +155,8 @@ object RustOpenCodeRuntime {
         ownerRecord: String? = null): JSONObject {
         val body = JSONObject().put("action", action).put("id", id).put("value", value ?: JSONObject.NULL)
         fun request(): JSONObject =
-            if (action != "models.fetch") host.call("/api/local/opencode/config", body)
-            else {
-                val request = Request.Builder().url(host.baseUrl + "/api/local/opencode/config")
-                    .header(host.authHeaderName, "1")
-                    .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-                healthClient.newBuilder().readTimeout(60, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS)
-                    .build().newCall(request).execute().use { response ->
-                        val result = JSONObject(response.body?.string().orEmpty())
-                        check(response.isSuccessful && result.optBoolean("success")) {
-                            result.optString("error").ifBlank { "OpenCode 模型探测失败" }
-                        }
-                        result
-                    }
-            }
+            host.call("/api/local/opencode/config", body,
+                timeoutSeconds = 60L.takeIf { action == "models.fetch" })
         return when (runtime) {
             is RuntimeEnvironment.IndependentLinux -> LinuxEnvironmentLease.use(context, runtime.distro).use {
                 body.put("distro", runtime.distro.container)
@@ -329,8 +306,7 @@ object RustOpenCodeRuntime {
 
     private fun checkedVersion(binding: Binding): String? = synchronized(binding) {
         if (SystemClock.elapsedRealtime() - binding.lastHealthCheck >= 3_000) {
-            binding.reportedVersion = probeVersion(binding.terminal.serverUrl,
-                checkNotNull(binding.terminal.environment["OPENCODE_PASSWORD"]))
+            binding.reportedVersion = probeVersion(binding.connection)
             binding.lastHealthCheck = SystemClock.elapsedRealtime()
         }
         binding.reportedVersion
@@ -341,7 +317,7 @@ object RustOpenCodeRuntime {
     suspend fun connectionHealthy(context: Context, runtimeId: String): Boolean = withContext(Dispatchers.IO) {
         val connection = activeConnection(context, runtimeId) ?: return@withContext false
         val binding = bindings[runtimeId]?.takeIf { it.connection == connection } ?: return@withContext false
-        checkedVersion(binding) == binding.serverVersion && activeConnection(context, runtimeId) == connection
+        checkedVersion(binding) != null && activeConnection(context, runtimeId) == connection
     }
 
     suspend fun status(context: Context): Status = withContext(Dispatchers.IO) {
@@ -356,15 +332,14 @@ object RustOpenCodeRuntime {
             val binary = binding?.executable ?: resolve(runtime)
             val running = binding != null
             val reported = binding?.let(::checkedVersion)
-            val healthy = running && reported != null && reported == binding?.serverVersion
-            Status(binary != null, healthy, binary,
+            Status(binary != null, reported != null, binary,
                 reported ?: version.takeIf {
                     binary != null && (binding != null ||
                         RuntimeEnvironments.resolveManagedCli(runtime, "opencode") == binary)
                 },
                 when {
                     binary == null -> if (version != null) "已选 OpenCode 版本与当前运行环境不兼容。" else "请先安装 OpenCode CLI。"
-                    running && !healthy -> "OpenCode 进程仍在运行，但原生 v2 服务未通过认证健康检查。"
+                    running && reported == null -> "OpenCode 进程仍在运行，但 Rust Host 未收到原生服务状态。"
                     else -> startupErrors[id]
                 })
         }
@@ -458,6 +433,7 @@ object RustOpenCodeRuntime {
                 } else runtime.start(RuntimeLaunchRequest(argv, runtime.homePath, env,
                     redirectErrorStream = true, owner = owner))
                 val generation = java.util.UUID.randomUUID().toString()
+                val connection = Connection(host, generation, runtime.id)
                 try {
                     handle.process.outputStream.close()
                     val feedback = CliStartupFeedback()
@@ -466,10 +442,10 @@ object RustOpenCodeRuntime {
                     }, "opencode-stdio-drain").apply { isDaemon = true; start() }
                     val deadline = SystemClock.elapsedRealtime() + 45_000
                     var serverVersion: String? = null
-                    var readinessFailure = "尚未收到原生服务响应"
+                    host.publishOpenCodeEndpoint(port, password, generation)
                     while (SystemClock.elapsedRealtime() < deadline && handle.process.isAlive && host.isAlive &&
                         LocalServerManager.isCurrentRustHost(host) && isAgentEnabled(app)) {
-                        serverVersion = probeVersion("http://127.0.0.1:$port", password) { readinessFailure = it }
+                        serverVersion = probeVersion(connection)
                         if (serverVersion != null) break
                         delay(300)
                     }
@@ -479,14 +455,12 @@ object RustOpenCodeRuntime {
                             !handle.process.isAlive -> "CLI 已退出（exit=${runCatching { handle.process.exitValue() }.getOrNull() ?: "unknown"}）"
                             !host.isAlive || !LocalServerManager.isCurrentRustHost(host) -> "Rust Host 已退出或切换"
                             !isAgentEnabled(app) -> "OpenCode 已停用"
-                            else -> "等待原生服务超时"
+                            else -> "Rust Host 未在期限内确认 OpenCode 原生服务就绪"
                         }
                         if (!handle.process.isAlive) outputReader.join(100)
                         val detail = feedback.summary()?.let { "；CLI：$it" }.orEmpty()
-                        "OpenCode 启动失败：$reason；$readinessFailure$detail。"
+                        "OpenCode 启动失败：$reason$detail。"
                     }
-                    val connection = Connection(host, generation, runtime.id)
-                    host.publishOpenCodeEndpoint(port, password, connection.generation)
                     val terminal = TerminalTarget(runtime, executable, "http://127.0.0.1:$port",
                         mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password))
                     val binding = Binding(runtime.identity, version, executable, connection, handle, terminal, checkNotNull(serverVersion), record)

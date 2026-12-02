@@ -279,7 +279,7 @@ fn failure(status: StatusCode, error: &str) -> Response {
 }
 
 fn info_version(info: &serde_json::Value) -> Option<&str> {
-    info.get("version")?.as_str().filter(|version| !version.is_empty())
+    info.get("version")?.as_str().filter(|version| !version.trim().is_empty())
 }
 
 async fn status(State(upstream): State<OpenCodeProxy>, headers: HeaderMap) -> Response {
@@ -409,6 +409,7 @@ mod tests {
         assert_eq!(info_version(&json!({"version":"2.1.3-beta.1"})), Some("2.1.3-beta.1"));
         assert_eq!(info_version(&json!({"version":"1.2.3"})), Some("1.2.3"));
         assert_eq!(info_version(&json!({"version":""})), None);
+        assert_eq!(info_version(&json!({"version":" \t"})), None);
         assert_eq!(info_version(&json!({})), None);
     }
 }

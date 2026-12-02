@@ -557,7 +557,7 @@ def host_opencode_instances(binary):
                 return
             self.send_response(200)
             self.end_headers()
-            body = (json.dumps({"version": "2.4.2", "pid": os.getpid(), "urls": [], "paths": {}})
+            body = (json.dumps({"version": self.server.version, "pid": os.getpid(), "urls": [], "paths": {}})
                     if self.path == "/api/info" else str(self.server.server_port))
             self.wfile.write(body.encode())
 
@@ -577,6 +577,7 @@ def host_opencode_instances(binary):
                     generation = f"00000000-0000-4000-8000-{index:012d}"
                     password = f"fixture-{index}"
                     upstream.authorization = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
+                    upstream.version = f"2.4.{index}"
                     endpoint = directory / f"{generation}.json"
                     endpoint.write_text(json.dumps(dict(generation=generation, port=upstream.server_port, password=password)))
                     endpoint.chmod(0o600)
@@ -586,8 +587,11 @@ def host_opencode_instances(binary):
                     workers.append(worker)
                 with start(binary, "--token-file", str(token), "--opencode-endpoint-file", str(directory)) as (port, _):
                     route = "/api/opencode/x/session"
+                    health = "/api/opencode/status"
                     inventory = "/api/local/opencode/inventory"
                     assert request(port, inventory)[0] == 401
+                    assert request(port, health)[0] == 401
+                    assert request(port, health, auth)[0] == 503
                     status, _, body = request(port, inventory, auth)
                     assert status == 200 and {row["generation"] for row in json.loads(body)["instances"] if row["running"]} == set(servers)
                     assert request(port, route, auth)[0] == 503
@@ -595,11 +599,16 @@ def host_opencode_instances(binary):
                         headers = {**auth, "x-agclio-opencode-generation": generation}
                         status, _, body = request(port, route, headers)
                         assert status == 200 and int(body) == upstream.server_port
+                        status, _, body = request(port, health, headers)
+                        assert status == 200 and json.loads(body)["version"] == upstream.version
                     retired, remaining = servers
                     servers[retired][1].unlink()
                     assert request(port, route, {**auth, "x-agclio-opencode-generation": retired})[0] == 409
+                    assert request(port, health, {**auth, "x-agclio-opencode-generation": retired})[0] == 409
                     assert request(port, route, {**auth, "x-agclio-opencode-generation": remaining})[0] == 200
                     assert [row["generation"] for row in json.loads(request(port, inventory, auth)[2])["instances"]] == [remaining]
+                    servers[remaining][0].version = "  "
+                    assert request(port, health, {**auth, "x-agclio-opencode-generation": remaining})[0] == 503
             finally:
                 for upstream in (first, second)[:len(workers)]:
                     upstream.shutdown()

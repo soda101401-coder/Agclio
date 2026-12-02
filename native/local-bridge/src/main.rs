@@ -1,5 +1,5 @@
 mod auth;
-mod auth_summary;
+mod auth_callback;
 mod codex_attachment;
 mod codex_cloud;
 mod runtime_stdio;
@@ -406,7 +406,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "checkpoint-settings-read",
         "agent-skills",
         "ws-hub",
-        "auth-summary-v1",
     ]);
     if host_core.is_some() {
         if env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").is_some() { capabilities.extend(["memory-runtime-scope-v1","checkpoint-runtime-scope-v1","checkpoint-restore-idle-v1","termux-persistence-scope-v1","archive-restore-idle-v1"]); }
@@ -450,7 +449,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         protected = protected
             .route("/api/server/info", any(server_info::info))
             .route("/api/status", any(status))
-            .merge(auth_summary::routes(if host_core.is_some() { home_dir.join("home") } else { home_dir.clone() }))
+            .merge(auth_callback::routes())
             .merge(
                 services::PublicServices::new(home_dir.clone(), workspace_dir, projects_dir.clone()).routes(),
             );
