@@ -173,8 +173,12 @@ internal object LinuxSystemBindings {
             "loadavg" to "0.00 0.00 0.00 0/0 0\n"
         ).filterKeys { !readable(File(hostProc, it)) }
 
+    // Android's proc readability is a host-process capability, not a guest check.
+    private val hostProcFallbacks by lazy { procFallbacks(File("/proc"), bootTimeSeconds) }
+
     fun prepareProcFallbacks(root: File, hostProc: File, bootSeconds: Long): List<String> = synchronized(lock) {
-        val fallbacks = procFallbacks(hostProc, bootSeconds)
+        val fallbacks = if (hostProc.path == "/proc" && bootSeconds == bootTimeSeconds)
+            hostProcFallbacks else procFallbacks(hostProc, bootSeconds)
         if (fallbacks.isEmpty()) return@synchronized emptyList()
         val parent = requireNotNull(root.parentFile).absoluteFile
         // Android may spell app data through /data/user/0 or /data/data.
