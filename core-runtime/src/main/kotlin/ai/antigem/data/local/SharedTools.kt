@@ -630,23 +630,66 @@ object SharedTools {
         }
     }
 
+    internal fun localPortableRelease(root: File, tool: SharedTool): File? = runCatching {
+        if (tool.sdkData || tool == SharedTool.ANDROID_BUILD_TOOLS) return@runCatching null
+        val dir = File(root.canonicalFile, "opt/agclio/kernel-tools/${tool.id}")
+        if (dir.canonicalFile != dir.absoluteFile) return@runCatching null
+        val marker = File(dir, "selected")
+        if (!Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) || marker.length() !in 1L..128L)
+            return@runCatching null
+        val version = marker.readText().trim().takeIf(segment::matches) ?: return@runCatching null
+        verifiedRelease(dir, tool, version)
+    }.getOrNull()
+
     internal fun localPortableTools(root: File): Map<SharedTool, String> =
-        SharedTool.entries.filterNot { it.sdkData || it == SharedTool.ANDROID_BUILD_TOOLS }.mapNotNull { tool ->
-            val path = runCatching {
-                val base = root.canonicalFile
-                val dir = File(base, "opt/agclio/kernel-tools/${tool.id}")
-                val marker = File(dir, "selected")
-                if (dir.canonicalFile != dir.absoluteFile ||
-                    !Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) || marker.length() !in 1L..128L)
-                    return@runCatching null
-                val version = marker.readText().trim().takeIf(segment::matches) ?: return@runCatching null
-                val release = File(dir, version)
-                if (release.canonicalFile != release.absoluteFile || !File(release, tool.entryPath).canExecute())
-                    return@runCatching null
-                "/opt/agclio/kernel-tools/${tool.id}/$version"
-            }.getOrNull() ?: return@mapNotNull null
-            tool to path
+        SharedTool.entries.mapNotNull { tool ->
+            val release = localPortableRelease(root, tool) ?: return@mapNotNull null
+            tool to "/opt/agclio/kernel-tools/${tool.id}/${release.name}"
         }.toMap()
+
+    /** Export the entire independently installed release, never a lone binary
+     * taken out of a distro's package manager. Native packages use their existing archive cache. */
+    fun exportPortableTool(context: Context, tool: SharedTool, runtimeId: String) {
+        val app = context.applicationContext
+        val runtime = RuntimeEnvironments.byId(app, runtimeId) as? RuntimeEnvironment.IndependentLinux ?: return
+        if (runtime.distro.libc != RuntimeLibc.GLIBC || !runtime.isInstalled) return
+        startJob(tool, exclusiveGroup = "native-packages:${runtime.id}") {
+            LinuxEnvironmentLease.use(app, runtime.distro).use {
+                LinuxPreparationGate.withLock(app, runtime.distro) {
+                    val guest = LinuxEnvironmentManager.rootfs(app, runtime.distro)
+                    val source = localPortableRelease(guest, tool) ?: error("当前环境没有完整的离线工具发行包")
+                    val version = capturePortableRelease(root(app), tool, source)
+                    update(tool, SharedToolState(message = "${runtime.distro.title}: 已导出 $version"))
+                }
+            }
+        }
+    }
+
+    internal fun capturePortableRelease(store: File, tool: SharedTool, source: File): String {
+        require(!tool.sdkData && tool != SharedTool.ANDROID_BUILD_TOOLS)
+        require(compatibleTool(source, tool, RuntimeLibc.GLIBC))
+        val target = File(store.canonicalFile, "${tool.id}/$TARGET")
+        Files.createDirectories(target.toPath())
+        require(target.canonicalFile == target.absoluteFile)
+        val stage = Files.createTempDirectory(target.toPath(), ".capture-").toFile()
+        try {
+            val copied = File(stage, "package")
+            copyDirectoryClean(source, copied)
+            val digest = packageDigest(copied)
+            val version = "local-$digest"
+            val dest = File(target, version)
+            val existing = verifiedRelease(target, tool, version)
+            if (existing != null) {
+                check(packageDigest(existing) == digest) { "仓库发行包已损坏" }
+            } else {
+                File(copied, ".agclio-source-sha256").writeText("$digest\n")
+                check(Files.notExists(dest.toPath(), NOFOLLOW_LINKS))
+                Files.move(copied.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            }
+            // Publishing a captured version does not switch the store or any guest.
+            return version
+        } finally { stage.deleteRecursively() }
+    }
 
     internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
         val guestRoot = LinuxEnvironmentManager.rootfs(context, distro)
@@ -867,7 +910,13 @@ object SharedTools {
     fun inspectEnvironmentDevTool(context: Context, env: EnvironmentTarget, tool: SharedTool): EnvToolStatus {
         if (tool.sdkData) return EnvToolStatus(env.id, tool.id, false, null, null, false, false)
         env.distro?.let { distro ->
-            NativeToolPackages.verifiedGuestTool(LinuxEnvironmentManager.rootfs(context, distro), distro, tool)?.let {
+            val root = LinuxEnvironmentManager.rootfs(context, distro)
+            localPortableRelease(root, tool)?.let { release ->
+                return EnvToolStatus(env.id, tool.id, true,
+                    "/opt/agclio/kernel-tools/${tool.id}/${release.name}/${tool.entryPath}",
+                    release.name, true, true)
+            }
+            NativeToolPackages.verifiedGuestTool(root, distro, tool)?.let {
                 return EnvToolStatus(env.id, tool.id, true, it.path, it.version, true, true)
             }
         }
