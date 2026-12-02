@@ -444,9 +444,18 @@ impl Codex {
                         None => json!({"success": true, "result": reply["result"],
                             "event_next_seq": reply["_agclio_event_next_seq"]}),
                     },
-                    _ => unknown_outcome("Codex RPC response was not confirmed; inspect native state before retrying"),
+                    Ok(Err(_)) => {
+                        let session = server.inner.lock().await;
+                        let reason = session.exit_reason.unwrap_or("Codex app-server response channel closed");
+                        unknown_outcome(&format!("{}: {reason}", request["method"].as_str().unwrap_or("Codex RPC")))
+                    }
+                    Err(_) => unknown_outcome(&format!(
+                        "{}: Codex RPC response timed out", request["method"].as_str().unwrap_or("Codex RPC")
+                    )),
                 },
-                Err(_) => unknown_outcome("Codex transport write was not confirmed; inspect native state before retrying"),
+                Err(error) => unknown_outcome(&format!(
+                    "{}: {error}", request["method"].as_str().unwrap_or("Codex RPC")
+                )),
             };
             server.inner.lock().await.calls.remove(&id);
             result
