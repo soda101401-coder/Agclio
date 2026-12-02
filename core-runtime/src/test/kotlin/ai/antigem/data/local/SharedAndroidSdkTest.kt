@@ -55,7 +55,14 @@ class SharedAndroidSdkTest {
         assertNull(SharedAndroidSdk.localLayout(debian))
         release(store, SharedTool.ANDROID_PLATFORM_36, "r2", emptyList())
         assertEquals(view, SharedAndroidSdk.localLayout(ubuntu))
+        val ndk = "ndk/28.2.13676358"
+        release(store, SharedTool.ANDROID_NDK_28, "28.2.13676358-v1.0.0-build2-fixture",
+            listOf("$ndk/ndk-build", "$ndk/build/cmake/android.toolchain.cmake"))
         val updated = SharedAndroidSdk.installFromStore(store, ubuntu)
+        assertEquals("${updated.guestRoot}/$ndk", updated.guestNdkBuild)
+        assertEquals("-DCMAKE_TOOLCHAIN_FILE=${updated.guestNdkBuild}/build/cmake/android.toolchain.cmake",
+            updated.cmakeToolchainArgument())
+        assertEquals(updated, SharedAndroidSdk.localLayout(ubuntu))
         assertNotEquals(view.hostRoot, updated.hostRoot)
         assertTrue(view.hostRoot.isDirectory)
         assertEquals(updated, SharedAndroidSdk.localLayout(ubuntu))
