@@ -12,6 +12,49 @@ import org.junit.Test
 
 class AcpConnectionTest {
     @Test
+    fun oneInitializationCarriesTwoIndependentSessions() = runBlocking {
+        val process = shell("""
+            read -r init
+            case "$init" in *'"method":"initialize"'*) ;; *) exit 11 ;; esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+            read -r first
+            case "$first" in *'"method":"session/new"'*) ;; *) exit 12 ;; esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"a"}}'
+            read -r second
+            case "$second" in *'"method":"session/new"'*) ;; *) exit 13 ;; esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"sessionId":"b"}}'
+            read -r promptA
+            case "$promptA" in *'"method":"session/prompt"'*'"sessionId":"a"'*) ;; *) exit 14 ;; esac
+            read -r promptB
+            case "$promptB" in *'"method":"session/prompt"'*'"sessionId":"b"'*) ;; *) exit 15 ;; esac
+            printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"b"}}'
+            printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"a"}}'
+            printf '%s\n' '{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn","owner":"b"}}'
+            printf '%s\n' '{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn","owner":"a"}}'
+            read -r done
+        """)
+        val notifications = java.util.concurrent.CopyOnWriteArrayList<String>()
+        AcpConnection(process, { envelope ->
+            notifications += ((envelope["params"] as JsonObject)["sessionId"] as JsonPrimitive).content
+        }, { error("Unexpected permission request") }, {}).use { connection ->
+            val client = AcpClient.initialize(connection)
+            assertEquals(JsonPrimitive("a"), client.newSession("/tmp")["sessionId"])
+            assertEquals(JsonPrimitive("b"), client.newSession("/tmp")["sessionId"])
+            val dispatched = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val emptyPrompt = kotlinx.serialization.json.JsonArray(emptyList())
+            kotlinx.coroutines.withTimeout(5_000) {
+                val first = async { client.prompt("a", emptyPrompt) { dispatched.complete(Unit) } }
+                dispatched.await()
+                val second = async { client.prompt("b", emptyPrompt) }
+                assertEquals(JsonPrimitive("a"), first.await()["owner"])
+                assertEquals(JsonPrimitive("b"), second.await()["owner"])
+                assertEquals(listOf("b", "a"), notifications.toList())
+                assertTrue(client.isOpen)
+            }
+        }
+    }
+
+    @Test
     fun retainsExtensionsAndRoutesResponsesById() = runBlocking {
         val process = shell("""
             read -r first
