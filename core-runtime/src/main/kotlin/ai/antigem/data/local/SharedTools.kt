@@ -687,6 +687,7 @@ object SharedTools {
         val version: String? = null,
         val missingInStore: Boolean = false,
         val message: String = "",
+        val executablePath: String? = null,
     )
 
     fun installedEnvironment(context: Context, runtimeId: String): EnvironmentTarget? {
@@ -1069,6 +1070,7 @@ object SharedTools {
                 success = true,
                 version = existing.version,
                 message = "${env.title} 已有兼容安装文件 $toolId ($label)，跳过重复导入",
+                executablePath = existing.path,
             )
         }
         var resolved = preparedRelease?.takeIf {
@@ -1102,12 +1104,11 @@ object SharedTools {
             val generation = java.util.UUID.randomUUID().toString()
             val packageDir = File(versions, "$generation/package")
             val sourceEntry = File(releaseDir, relativeEntry)
-            val sourceElf = checkNotNull(RuntimeElf.read(sourceEntry))
-            val termux = env.id == "app:termux"
+            val sourceElf = if (env.id == "app:termux") checkNotNull(RuntimeElf.read(sourceEntry)) else null
             fun launcher(entry: File): String? {
-                if (!termux) return null
-                val executable = if (sourceElf.libc == RuntimeLibc.GLIBC) entry else sourceEntry
-                val loader = TermuxProcessEnvironment.glibcStdioPlan(app, executable, emptyList(), preReadElf = sourceElf)
+                val elf = sourceElf ?: return null
+                val executable = if (elf.libc == RuntimeLibc.GLIBC) entry else sourceEntry
+                val loader = TermuxProcessEnvironment.glibcStdioPlan(app, executable, emptyList(), preReadElf = elf)
                     ?: return null
                 val shell = File(LocalEnvironmentManager.getBinDir(app), "bash")
                 check(shell.canExecute()) { "Termux shell unavailable" }
@@ -1137,10 +1138,14 @@ object SharedTools {
                 .put("active_package", reusable?.absolutePath)
             val result = ComponentTasks.execute(app, listOf(toolId, "--import-json=$request"), 3600, trimOutput = true)
             check(result.exitCode == 0) { result.output.ifBlank { "CLI 导入失败" } }
-            val reused = JSONObject(result.output).getBoolean("reused")
-            val message = if (reused) "已复用 ${env.title} 中完整且未修改的 $toolId $version"
-                else "已导入 $toolId $version 到 ${env.title}"
-            return ImportOutcome(toolId, env.id, env.title, true, version = version, message = message)
+            val imported = JSONObject(result.output)
+            val importedVersion = imported.getString("version")
+            val payload = imported.getString("payload")
+            val executablePath = if (env.distro != null) "/root/$payload" else File(canonicalHome, payload).absolutePath
+            val message = if (imported.getBoolean("reused")) "已复用 ${env.title} 中完整且未修改的 $toolId $importedVersion"
+                else "已导入 $toolId $importedVersion 到 ${env.title}"
+            return ImportOutcome(toolId, env.id, env.title, true, version = importedVersion,
+                message = message, executablePath = executablePath)
         }
 
         return@withContext try {
