@@ -149,6 +149,21 @@ fn cleanup_proved(state: &ConfigState, id: &str) -> io::Result<()> {
     }
     Ok(())
 }
+// An interrupted acquire may have committed ownership before Android
+// received its response. Reclaim only the exact, durably cleaned owner.
+fn retire_confirmed_termux_owner(state: &ConfigState, owner: &TermuxOwner, identity: &str) -> io::Result<()> {
+    let home = state.base.parent().ok_or_else(|| err("Missing host HOME"))?.join("home");
+    let meta = fs::symlink_metadata(&home)?;
+    if owner.identity != identity || !meta.is_dir() ||
+        format!("{}:{}", meta.dev(), meta.ino()) != identity ||
+        owner.dir.canonicalize()? != owner.dir ||
+        Arc::strong_count(&owner.lease) != 1 ||
+        previous_owner(&owner.dir)?.as_deref() != Some(owner.record.as_str()) {
+        return Err(err("OpenCode service owner changed or configuration operation in progress"));
+    }
+    cleanup_proved(state, &owner.record)?;
+    remove_owner_marker(&owner.dir)
+}
 fn termux_owner_command(state: &ConfigState, c: &Command) -> io::Result<Value> {
     if c.runtime != "termux" || !c.distro.is_empty() || !record_id(&c.owner_record) {
         return Err(err("Invalid OpenCode owner scope"));
@@ -159,7 +174,8 @@ fn termux_owner_command(state: &ConfigState, c: &Command) -> io::Result<Value> {
             if owner.record == c.owner_record && owner.identity == c.home_identity {
                 return Ok(json!({"success":true}));
             }
-            return Err(err("OpenCode service already owns Termux"));
+            retire_confirmed_termux_owner(state, owner, &c.home_identity)?;
+            *current = None;
         }
         let (dir, lease) = termux_directory(&state.base, &c.home_identity)?;
         if let Some(old) = previous_owner(&dir)? {
@@ -172,12 +188,16 @@ fn termux_owner_command(state: &ConfigState, c: &Command) -> io::Result<Value> {
             snapshot["lease_inactive"] != false {
             return Err(err("OpenCode supervisor is not awaiting admission"));
         }
-        let mut config = load(&dir)?;
-        if !dir.join(CONFIG).is_file() {
-            let old_ids: Vec<String> = config.providers.iter().filter_map(|p| p["id"].as_str().map(str::to_owned)).collect();
-            let old_mcp: Vec<String> = config.mcp.keys().cloned().collect();
-            regenerate(&mut config, &old_ids, &old_mcp)?;
-            save(&dir, &config)?;
+        // Android prepares the overlay before starting the supervisor. Only
+        // recover a transaction or initialize missing config during admission.
+        if !dir.join(CONFIG).is_file() || dir.join(JOURNAL).try_exists()? {
+            let mut config = load(&dir)?;
+            if !dir.join(CONFIG).is_file() {
+                let old_ids: Vec<String> = config.providers.iter().filter_map(|p| p["id"].as_str().map(str::to_owned)).collect();
+                let old_mcp: Vec<String> = config.mcp.keys().cloned().collect();
+                regenerate(&mut config, &old_ids, &old_mcp)?;
+                save(&dir, &config)?;
+            }
         }
         let snapshot = execution_snapshot(state, &c.owner_record)?;
         if snapshot["phase"] != "launching" || snapshot["revision"] != 1 ||
@@ -205,11 +225,7 @@ fn termux_owner_command(state: &ConfigState, c: &Command) -> io::Result<Value> {
             Arc::strong_count(&owner.lease) != 1 {
             return Err(err("OpenCode owner changed or configuration operation in progress"));
         }
-        if previous_owner(&owner.dir)?.as_deref() != Some(owner.record.as_str()) {
-            return Err(err("OpenCode owner marker changed"));
-        }
-        cleanup_proved(state, &owner.record)?;
-        remove_owner_marker(&owner.dir)?;
+        retire_confirmed_termux_owner(state, owner, &c.home_identity)?;
         *current = None;
     }
     Ok(json!({"success":true}))
@@ -229,7 +245,13 @@ fn command_directory(state: &ConfigState, c: &Command) -> io::Result<(PathBuf, O
         "" | "linux" if c.home_identity.is_empty() && c.owner_record.is_empty() =>
             Ok((directory(&state.base, &c.distro)?, None)),
         "termux" if c.distro.is_empty() => {
-            let current = state.termux_owner.lock().map_err(|_| err("OpenCode owner unavailable"))?;
+            let mut current = state.termux_owner.lock().map_err(|_| err("OpenCode owner unavailable"))?;
+            if c.action == "prepare" && c.owner_record.is_empty() {
+                if let Some(owner) = current.as_ref() {
+                    retire_confirmed_termux_owner(state, owner, &c.home_identity)?;
+                    *current = None;
+                }
+            }
             if let Some(owner) = current.as_ref() {
                 if owner.record != c.owner_record || owner.identity != c.home_identity ||
                     previous_owner(&owner.dir)?.as_deref() != Some(owner.record.as_str()) {

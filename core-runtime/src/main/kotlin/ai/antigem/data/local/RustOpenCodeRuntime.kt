@@ -393,9 +393,10 @@ object RustOpenCodeRuntime {
                 val host = LocalServerManager.ensureRustHost(app)
                 if (runtime is RuntimeEnvironment.Termux) {
                     recoverPendingOwner(app, host)
-                } else {
-                    configLocked(app, runtime as RuntimeEnvironment.IndependentLinux, host, "prepare")
                 }
+                // Prepare the overlay before the native supervisor's admission
+                // deadline begins, rather than doing filesystem work in its callback.
+                configLocked(app, runtime, host, "prepare")
                 val configPath = "${runtime.homePath}/.antigem_bridge/opencode/opencode.json"
                 val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
                 val password = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 255) }
@@ -418,8 +419,8 @@ object RustOpenCodeRuntime {
                         RuntimeExecutions.start(recordId = record, runtimeId = runtime.id, owner = owner) {
                             RustProcessRuntime.startTermuxOwned(app, launchArgs, java.io.File(launch.cwd), launchEnv,
                                 redirectErrorStream = true, recordId = record, beforeLaunch = {
-                                    pendingOwner = PendingOwner(runtime, host, record)
                                     configLocked(app, runtime, host, "owner.acquire", ownerRecord = record)
+                                    pendingOwner = PendingOwner(runtime, host, record)
                                 })
                         }
                     } catch (failure: Exception) {

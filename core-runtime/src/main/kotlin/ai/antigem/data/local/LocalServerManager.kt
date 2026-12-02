@@ -841,6 +841,7 @@ object LocalServerManager {
             } catch (hubFailure: Exception) {
                 Log.w(TAG, "[ServerManager] AGY Hub operation failed (Rust host remains online)", hubFailure)
             }
+            startEnabledLocalServices(context.applicationContext, runtime)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {
@@ -849,7 +850,44 @@ object LocalServerManager {
         }
     }
 
-    /** On-demand lazy startup for AGY Hub when the user enters AGY chat or AGY settings. */
+    /** Warm the selected environment's persistent services independently. Each
+     * native runtime keeps its existing per-environment startup gate and binding.
+     * Session-scoped CLIs (e.g. Claude) remain on demand. No downloads here. */
+    private fun startEnabledLocalServices(app: Context, runtime: RuntimeEnvironment) {
+        if (!runtime.isInstalled || AuthPreferences.isRemoteEndpoint() ||
+            !ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)) return
+        if (supportsAgyHub(app, runtime)) ensureAgyHubStarted(app, runtime.id)
+        if (!runtime.supportsStdio) return
+        if (RustCodexRuntime.managesLocal(app) && RustCodexRuntime.isAgentEnabled(app)) {
+            managerScope.launch {
+                try {
+                    if (RuntimeEnvironments.current(app).id == runtime.id && rustHost?.let(::isCurrentRustHost) == true)
+                        RustCodexRuntime.bindForRuntime(app, runtime.id)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (missing: RustCodexRuntime.CliNotInstalled) {
+                    Log.d(TAG, "Codex is not installed in ${runtime.id}")
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Codex startup failed in ${runtime.id}", failure)
+                }
+            }
+        }
+        if ((runtime is RuntimeEnvironment.Termux || runtime is RuntimeEnvironment.IndependentLinux) &&
+            RustOpenCodeRuntime.isAgentEnabled(app)) {
+            managerScope.launch {
+                try {
+                    if (RuntimeEnvironments.current(app).id == runtime.id && rustHost?.let(::isCurrentRustHost) == true)
+                        RustOpenCodeRuntime.bindForRuntime(app, runtime.id)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w(TAG, "OpenCode startup failed in ${runtime.id}", failure)
+                }
+            }
+        }
+    }
+
+    /** Reuse a prewarmed Hub or start it on demand when needed. */
     fun ensureAgyHubStarted(context: Context, runtimeId: String = RuntimeEnvironments.current(context).id): Job? {
         if (!localAgyEnabled(context) || !rustHostAvailable(context)) return null
         val app = context.applicationContext
@@ -911,12 +949,17 @@ object LocalServerManager {
     }
 
     /** Select the default for future executions; existing handles keep their runtime. */
-    suspend fun applyLocalRuntimeSelection(apply: suspend () -> Unit) {
+    suspend fun applyLocalRuntimeSelection(context: Context, apply: suspend () -> Unit) {
         check(!AuthPreferences.currentRemoteMode)
         apply()
-        agyHubContext?.let { context ->
-            agyHubLock.withLock { selectHubLocked(RuntimeEnvironments.current(context).id) }
+        val app = context.applicationContext
+        val runtime = RuntimeEnvironments.current(app)
+        managerScope.launch {
+            agyHubLock.withLock {
+                if (RuntimeEnvironments.current(app).id == runtime.id) selectHubLocked(runtime.id)
+            }
         }
+        if (runtime.isInstalled && rustHostAvailable(app)) startServer(app)
     }
 
     suspend fun leaveLocalRuntime(context: Context, apply: suspend () -> Unit) {

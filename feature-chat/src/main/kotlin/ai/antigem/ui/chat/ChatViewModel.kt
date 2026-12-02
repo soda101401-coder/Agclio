@@ -209,22 +209,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val server = ai.antigem.data.local.LocalServerManager
             if (firstChoice) {
                 server.autoStartOnAppLaunch(app)
-            } else if ((AgentKind.AGY in before) != (AgentKind.AGY in agents)) {
-                if (AgentKind.AGY in agents) {
-                    if (ai.antigem.data.local.RuntimeEnvironments.current(app).isInstalled) {
-                        server.startServer(app)
-                    }
-                } else {
-                    viewModelScope.launch {
-                        try {
-                            server.stopSelectedAgyHub()
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            agentUiHooks.onErrorMessage(failure.message ?: "AGY Hub 停止未确认。")
-                        }
-                    }
-                }
+            } else if (before != agents && ai.antigem.data.local.RuntimeEnvironments.current(app).isInstalled) {
+                server.startServer(app)
             }
             return
         }

@@ -1834,7 +1834,7 @@ $builtInCase            |    *)
                 authPreferences.setTerminalToolEnabled(true)
             }
             if (switchingLocalRuntime) {
-                LocalServerManager.applyLocalRuntimeSelection { selectTermux() }
+                LocalServerManager.applyLocalRuntimeSelection(appContext) { selectTermux() }
             } else if (!AuthPreferences.isRemoteEndpoint()) {
                 selectTermux()
             }

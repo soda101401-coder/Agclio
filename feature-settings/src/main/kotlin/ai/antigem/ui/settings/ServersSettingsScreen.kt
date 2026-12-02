@@ -784,7 +784,7 @@ internal fun ServersSubScreen(
                     }
                     when {
                         switchingLocalRuntime && remote -> LocalServerManager.leaveLocalRuntime(context) { applySettings() }
-                        switchingLocalRuntime -> LocalServerManager.applyLocalRuntimeSelection { applySettings() }
+                        switchingLocalRuntime -> LocalServerManager.applyLocalRuntimeSelection(context) { applySettings() }
                         else -> applySettings()
                     }
                     savedSnapshot = snapshot()

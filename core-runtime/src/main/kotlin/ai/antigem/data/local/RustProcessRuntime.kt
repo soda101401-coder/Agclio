@@ -118,7 +118,8 @@ internal object RustProcessRuntime {
             }, "termux-stdio-lease").apply { isDaemon = true; start() }
             return execution
         } catch (failure: Exception) {
-            lease.finishFromRecord(context, recordId, true)
+            try { lease.finishFromRecord(context, recordId, true) }
+            catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
             throw failure
         }
     }
