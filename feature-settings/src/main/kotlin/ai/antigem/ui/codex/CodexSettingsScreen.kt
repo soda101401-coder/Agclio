@@ -415,8 +415,13 @@ fun CodexSettingsScreen(
 
         // ---- approvals for new chats
         if (page == CodexSettingsPage.PERMISSIONS) {
+            val modes = ai.antigem.ui.settings.rememberRustSettingsPermissionModes(
+                source = "codex-legacy",
+                fallbackModes = CodexPreferences.MODES,
+                currentMode = mode
+            )
             Text("选择后续轮次与新会话的默认权限；服务端实际权限见下方。", style = AntiGemDesign.typography.rowSubtitle)
-            AgentModeSetting(CodexPreferences.MODES, mode, { codexModeLabel(it) },
+            AgentModeSetting(modes, mode, { codexModeLabel(it) },
                 { codexModeDescription(it) }, { backend.setPermissionMode(it) })
             CodexPermissionProfilesPanel(backend)
         }

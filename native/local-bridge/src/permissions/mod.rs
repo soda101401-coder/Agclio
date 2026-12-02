@@ -65,6 +65,12 @@ pub(crate) enum ParamsRequest {
         mode: String,
         #[serde(default, rename = "forTurn")]
         for_turn: bool,
+        #[serde(default)]
+        model: Option<String>,
+        #[serde(default)]
+        effort: Option<String>,
+        #[serde(default, rename = "planMode")]
+        plan_mode: bool,
     },
     CodexEffective {
         #[serde(rename = "threadId")]
@@ -203,7 +209,13 @@ pub(crate) fn resolve_catalog(request: &CatalogRequest) -> CatalogResponse {
 
 pub(crate) fn resolve_params(request: &ParamsRequest) -> Result<Value, String> {
     match request {
-        ParamsRequest::Codex { mode, for_turn } => codex::build_params(mode, *for_turn),
+        ParamsRequest::Codex {
+            mode,
+            for_turn,
+            model,
+            effort,
+            plan_mode,
+        } => codex::build_params(mode, *for_turn, model.as_deref(), effort.as_deref(), *plan_mode),
         ParamsRequest::CodexEffective {
             thread_id,
             raw,
@@ -292,20 +304,24 @@ mod tests {
 
     #[test]
     fn codex_params_and_effective_parsing_match_protocol() {
-        let native_turn = codex::build_params("native::workspace", true).unwrap();
+        let native_turn = codex::build_params("native::workspace", true, Some("o3"), Some("high"), true).unwrap();
         assert_eq!(native_turn["params"]["permissions"], ":workspace");
         assert_eq!(native_turn["params"]["approvalPolicy"], "on-request");
         assert!(native_turn["params"].get("sandboxPolicy").is_none());
+        assert_eq!(native_turn["collaborationMode"]["mode"], "plan");
+        assert_eq!(native_turn["collaborationMode"]["settings"]["model"], "o3");
+        assert_eq!(native_turn["collaborationMode"]["settings"]["reasoning_effort"], "high");
 
-        let legacy_thread = codex::build_params("read-only", false).unwrap();
+        let legacy_thread = codex::build_params("read-only", false, None, None, false).unwrap();
         assert_eq!(legacy_thread["params"]["approvalPolicy"], "on-request");
         assert_eq!(legacy_thread["params"]["sandbox"], "read-only");
+        assert!(legacy_thread["collaborationMode"].is_null());
 
-        let legacy_turn = codex::build_params("full", true).unwrap();
+        let legacy_turn = codex::build_params("full", true, None, None, false).unwrap();
         assert_eq!(legacy_turn["params"]["approvalPolicy"], "never");
         assert_eq!(legacy_turn["params"]["sandboxPolicy"]["type"], "dangerFullAccess");
 
-        assert!(codex::build_params("bogus", false).is_err());
+        assert!(codex::build_params("bogus", false, None, None, false).is_err());
 
         let raw = json!({
             "activePermissionProfile": { "id": ":workspace", "extends": null },

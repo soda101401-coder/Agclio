@@ -99,16 +99,37 @@ object RustPermissionManager {
             .mapNotNull { opt -> (opt.id to opt.kind).takeIf { opt.id in ids && opt.kind.isNotBlank() } }
     }
 
-    /** Build Codex `thread/start` (`forTurn = false`) or `turn/start` (`forTurn = true`) permission JSON params. */
-    suspend fun codexPermissionParams(context: Context, mode: String, forTurn: Boolean): Result<JSONObject> =
+    data class CodexTurnControlsResult(
+        val params: JSONObject,
+        val collaborationMode: JSONObject?,
+    )
+
+    /** Build Codex `thread/start` (`forTurn = false`) or `turn/start` (`forTurn = true`) permission & collaborationMode JSON params. */
+    suspend fun codexPermissionParams(
+        context: Context,
+        mode: String,
+        forTurn: Boolean,
+        model: String? = null,
+        effort: String? = null,
+        planMode: Boolean = false,
+    ): Result<CodexTurnControlsResult> =
         callParams(
             context,
             JSONObject()
                 .put("agent", "codex")
                 .put("mode", mode)
-                .put("forTurn", forTurn),
+                .put("forTurn", forTurn)
+                .put("planMode", planMode)
+                .apply {
+                    model?.takeIf { it.isNotBlank() }?.let { put("model", it) }
+                    effort?.takeIf { it.isNotBlank() }?.let { put("effort", it) }
+                },
         ).mapCatching { data ->
-            data.optJSONObject("params") ?: error("Rust 未返回 Codex 权限参数")
+            val params = data.optJSONObject("params") ?: error("Rust 未返回 Codex 权限参数")
+            CodexTurnControlsResult(
+                params = params,
+                collaborationMode = data.optJSONObject("collaborationMode"),
+            )
         }
 
     /** Parse Codex server-confirmed effective permission payload in Rust. */

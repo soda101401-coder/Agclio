@@ -441,7 +441,12 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
     }
 
     SectionTitle(stringResource(R.string.claude_settings_screen_default_permission_mode))
-    AgentModeSetting(ClaudeChatBackend.PERMISSION_MODES.map { it.first }, mode,
+    val permissionModes = ai.antigem.ui.settings.rememberRustSettingsPermissionModes(
+        source = "claude",
+        fallbackModes = ClaudeChatBackend.PERMISSION_MODES.map { it.first },
+        currentMode = mode
+    )
+    AgentModeSetting(permissionModes, mode,
         { permissionModeLabel(it) }, { permissionModeDescription(it) }, { deps.config.setDefaultMode(it) })
 
     if (styles.isNotEmpty()) {

@@ -1236,7 +1236,7 @@ class CodexChatBackend(
                 val threadPermParams = resolveRustPermissionParams(mode, forTurn = false).getOrElse { err ->
                     fail(clientId, "无法解析 Codex 权限参数", err)
                     return@launch
-                }
+                }.first
                 val r = client.rpc("thread/start", buildJsonObject {
                     executionDirectory(updated)?.let { put("cwd", it) }
                     _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
@@ -1262,7 +1262,13 @@ class CodexChatBackend(
             val checkpoint = ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CODEX, threadId, updated.workspaceUri, clientId, text,
                 storage = ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(binding?.runtime?.id))
             val mode = requestedMode
-            val turnPermParams = resolveRustPermissionParams(mode, forTurn = true).getOrElse { err ->
+            val (turnPermParams, rustCollabMode) = resolveRustPermissionParams(
+                mode = mode,
+                forTurn = true,
+                model = _selectedModelId.value,
+                effort = _effort.value,
+                planMode = _planMode.value
+            ).getOrElse { err ->
                 fail(clientId, "无法解析 Codex 权限参数", err)
                 return@launch
             }
@@ -1288,7 +1294,7 @@ class CodexChatBackend(
                         } == true
                 }?.let { put("serviceTierForTurn", it.tierId) }
                 turnPermParams.forEach { (k, v) -> put(k, v) }
-                collaborationMode()?.let { put("collaborationMode", it) }
+                rustCollabMode?.let { put("collaborationMode", it) }
             }, binding = binding)
             if (r.isSuccess && sameService()) onAccepted(threadId)
             if (r.isSuccess && requestedTier != null)
@@ -1650,22 +1656,17 @@ class CodexChatBackend(
         _planMode.value = on
     }
 
-    /** `collaborationMode` of a turn (plan or default), or null when the model is not known yet. */
-    private fun collaborationMode(): JsonObject? {
-        val model = _selectedModelId.value.ifBlank { return null }
-        return buildJsonObject {
-            put("mode", if (_planMode.value) "plan" else "default")
-            put("settings", buildJsonObject {
-                put("model", model)
-                _effort.value.takeIf { it.isNotBlank() }?.let { put("reasoning_effort", it) } ?: put("reasoning_effort", JsonNull)
-                put("developer_instructions", JsonNull)
-            })
-        }
-    }
-
-    private suspend fun resolveRustPermissionParams(mode: String, forTurn: Boolean): Result<JsonObject> =
-        RustPermissionManager.codexPermissionParams(application, mode, forTurn).mapCatching { raw ->
-            Json.parseToJsonElement(raw.toString()).jsonObject
+    private suspend fun resolveRustPermissionParams(
+        mode: String,
+        forTurn: Boolean,
+        model: String? = null,
+        effort: String? = null,
+        planMode: Boolean = false
+    ): Result<Pair<JsonObject, JsonObject?>> =
+        RustPermissionManager.codexPermissionParams(application, mode, forTurn, model, effort, planMode).mapCatching { result ->
+            val params = Json.parseToJsonElement(result.params.toString()).jsonObject
+            val collab = result.collaborationMode?.let { Json.parseToJsonElement(it.toString()).jsonObject }
+            params to collab
         }
 
     /** Applies to the chat's next message (every turn carries the mode) and to new chats. */
@@ -2754,7 +2755,7 @@ class CodexChatBackend(
         val threadPermParams = resolveRustPermissionParams(mode, forTurn = false).getOrElse { err ->
             _toasts.tryEmit("无法解析 Codex 权限参数：${err.message}")
             return null
-        }
+        }.first
         val r = client.rpc("thread/start", buildJsonObject {
             executionDirectory(conv)?.let { put("cwd", it) }
             _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }

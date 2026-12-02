@@ -84,13 +84,48 @@ pub(crate) fn sandbox_policy(mode: &str) -> Value {
     }
 }
 
+/// Build Codex `collaborationMode` payload for `turn/start` (plan or default work mode).
+pub(crate) fn build_collaboration_mode(
+    model: Option<&str>,
+    effort: Option<&str>,
+    plan_mode: bool,
+) -> Value {
+    let Some(model) = model.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Value::Null;
+    };
+    let reasoning_effort = effort
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| json!(value))
+        .unwrap_or(Value::Null);
+    json!({
+        "mode": if plan_mode { "plan" } else { "default" },
+        "settings": {
+            "model": model,
+            "reasoning_effort": reasoning_effort,
+            "developer_instructions": Value::Null
+        }
+    })
+}
+
 /// Build the exact Codex `thread/start` (`for_turn = false`) or `turn/start` (`for_turn = true`)
-/// permission parameters. Named profiles and legacy sandbox overrides are mutually exclusive
-/// in the official protocol.
-pub(crate) fn build_params(mode: &str, for_turn: bool) -> Result<Value, String> {
+/// permission parameters (plus `collaborationMode` when `for_turn = true`).
+/// Named profiles and legacy sandbox overrides are mutually exclusive in the official protocol.
+pub(crate) fn build_params(
+    mode: &str,
+    for_turn: bool,
+    model: Option<&str>,
+    effort: Option<&str>,
+    plan_mode: bool,
+) -> Result<Value, String> {
     if !is_valid_mode(mode) {
         return Err(format!("Unknown Codex permission mode: {mode}"));
     }
+    let collaboration_mode = if for_turn {
+        build_collaboration_mode(model, effort, plan_mode)
+    } else {
+        Value::Null
+    };
     if let Some(profile) = native_profile_id(mode) {
         return Ok(json!({
             "params": {
@@ -98,6 +133,7 @@ pub(crate) fn build_params(mode: &str, for_turn: bool) -> Result<Value, String> 
                 // Never inherit a prior full-access never-ask override when selecting a named profile.
                 "approvalPolicy": "on-request"
             },
+            "collaborationMode": collaboration_mode,
             "profileId": profile,
             "approvalPolicy": "on-request",
             "sandboxMode": Value::Null,
@@ -115,6 +151,7 @@ pub(crate) fn build_params(mode: &str, for_turn: bool) -> Result<Value, String> 
     }
     Ok(json!({
         "params": params,
+        "collaborationMode": collaboration_mode,
         "profileId": Value::Null,
         "approvalPolicy": approval,
         "sandboxMode": sandbox,

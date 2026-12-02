@@ -307,8 +307,13 @@ fun OpenCodeSettingsScreen(
 
         // ---- defaults
         if (page == OpenCodeSettingsPage.DEFAULTS) {
+        val permissionModes = ai.antigem.ui.settings.rememberRustSettingsPermissionModes(
+            source = "opencode",
+            fallbackModes = listOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_AUTO, OpenCodePreferences.MODE_DEFAULT),
+            currentMode = mode
+        )
         SectionTitle(stringResource(R.string.codex_settings_screen_approvals))
-        AgentModeSetting(listOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_AUTO, OpenCodePreferences.MODE_DEFAULT),
+        AgentModeSetting(permissionModes,
             mode, { openCodeModeLabel(it) }, { openCodeModeDescription(it) }, { backend.setPermissionMode(it) })
         OpenCodeSavedPermissionsPanel(backend, permissionDirectory)
         SectionTitle(stringResource(R.string.open_code_settings_screen_agent_for_new_chats))
