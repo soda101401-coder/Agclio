@@ -747,6 +747,9 @@ class OpenCodeChatBackend(
         _conversations.value = emptyList()
         backendScope.launch(worker) {
             if (ai.antigem.data.local.RustOpenCodeRuntime.isAgentEnabled(application)) return@launch
+            val attempts = _providerSignIns.value
+            _providerSignIns.value = emptyList()
+            attempts.forEach { it.observation?.cancel() }
             localConversations.clear()
             lastServerList = emptyList()
             running.clear()
@@ -1962,7 +1965,8 @@ class OpenCodeChatBackend(
         val attempt: OpenCodeAuth.Attempt? = null,
         val starting: Boolean = true,
         val completed: Boolean = false,
-        val error: String? = null
+        val error: String? = null,
+        internal val observation: Job? = null,
     ) {
         val active: Boolean get() = error == null && !completed && (starting || attempt != null)
     }
@@ -1984,34 +1988,36 @@ class OpenCodeChatBackend(
         methodId: String, answer: Map<String, JsonElement>) {
         backendScope.launch(worker) {
             if (providerSignIn(location, integrationId)?.active == true) return@launch
-            var login = ProviderLogin(location, integrationId, methodId)
+            var login = ProviderLogin(location, integrationId, methodId,
+                observation = currentCoroutineContext()[Job])
             putProviderLogin(login)
             val started = client.startOAuth(integrationId, methodId, answer, location)
+            if (providerSignIn(location, integrationId) !== login) return@launch
             val attempt = started.getOrNull()
             if (attempt == null) {
-                putProviderLogin(login.copy(starting = false, error = started.exceptionOrNull()?.message ?: "无法发起登录。"))
+                putProviderLogin(login.copy(starting = false, observation = null,
+                    error = started.exceptionOrNull()?.message ?: "无法发起登录。"))
                 return@launch
             }
             login = login.copy(attempt = attempt, starting = false)
             putProviderLogin(login)
             while (providerSignIn(location, integrationId) === login) {
-                // The native Rust proxy waits for a result; legacy remote bridges
-                // may still return a pending response immediately.
-                if (!location.native) delay(3_000)
-                if (providerSignIn(location, integrationId) !== login) return@launch
+                // New Rust hosts wait for native changes. Older hosts return
+                // immediately, so only short observations need a pacing delay.
+                val began = System.nanoTime()
                 val result = client.oauthStatus(integrationId, attempt.id, location)
                 if (providerSignIn(location, integrationId) !== login) return@launch
                 when (val status = result.getOrNull()) {
                     OpenCodeAuth.AttemptStatus.Pending -> Unit
                     OpenCodeAuth.AttemptStatus.Complete -> {
-                        putProviderLogin(login.copy(completed = true))
+                        putProviderLogin(login.copy(completed = true, observation = null))
                         if (location.native && location.runtimeId == ai.antigem.data.local.RuntimeEnvironments.current(application).id ||
                             !location.native && AuthPreferences.isRemoteEndpoint() &&
                             location.base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/')) refreshModels()
                         return@launch
                     }
                     is OpenCodeAuth.AttemptStatus.Failed -> {
-                        putProviderLogin(login.copy(error = status.message))
+                        putProviderLogin(login.copy(error = status.message, observation = null))
                         return@launch
                     }
                     null -> {
@@ -2019,12 +2025,14 @@ class OpenCodeChatBackend(
                         // Retry observation without changing the CLI's login state.
                         val failure = result.exceptionOrNull()
                         if (failure is OpenCodeLocationChangedException) {
-                            putProviderLogin(login.copy(error = failure.message))
+                            putProviderLogin(login.copy(error = failure.message, observation = null))
                             return@launch
                         }
-                        if (location.native) delay(3_000)
                     }
                 }
+                val elapsed = (System.nanoTime() - began) / 1_000_000
+                val remaining = 3_000L - elapsed
+                if (remaining > 0) delay(remaining)
             }
         }
     }
@@ -2042,8 +2050,11 @@ class OpenCodeChatBackend(
             val attempt = login.attempt ?: return@launch
             val result = client.cancelOAuth(integrationId, attempt.id, location)
             if (providerSignIn(location, integrationId) !== login) return@launch
-            if (result.isSuccess) _providerSignIns.value = _providerSignIns.value.filterNot { it === login }
-            else _toasts.tryEmit(result.exceptionOrNull()?.message ?: "无法取消登录。")
+            if (result.isSuccess) {
+                _providerSignIns.value = _providerSignIns.value.filterNot { it === login }
+                // Cancel only the HTTP observer after the native attempt was cancelled.
+                login.observation?.cancel()
+            } else _toasts.tryEmit(result.exceptionOrNull()?.message ?: "无法取消登录。")
         }
     }
 
