@@ -34,11 +34,21 @@ class LinuxNetworkSnapshotTest {
         assertEquals(state.servers, state.directServers(null))
         assertEquals(manual, state.directServers(manual))
         for (restricted in listOf(state.copy(privateDns = LinuxPrivateDns.STRICT),
-            state.copy(privateDns = LinuxPrivateDns.OPPORTUNISTIC), state.copy(blocked = true),
-            state.copy(blocked = null), state.copy(transports = setOf(LinuxNetworkTransport.VPN)))) {
+            state.copy(privateDns = LinuxPrivateDns.OPPORTUNISTIC), state.copy(blocked = true))) {
             assertTrue(restricted.directServers(null).isEmpty())
             assertEquals(manual, restricted.directServers(manual))
         }
+    }
+
+    @Test fun vpnInheritsAssignedDnsWithoutCompatibilityProxy() {
+        val state = ready().copy(transports = setOf(LinuxNetworkTransport.VPN), blocked = null)
+        assertEquals(state.servers, state.directServers(null))
+        assertFalse(state.requiresAndroidHttps)
+        assertTrue(state.copy(privateDns = LinuxPrivateDns.STRICT).requiresAndroidHttps)
+        assertTrue(state.copy(privateDns = LinuxPrivateDns.OPPORTUNISTIC).requiresAndroidHttps)
+        assertTrue(state.copy(servers = emptyList()).requiresAndroidHttps)
+        assertFalse(state.copy(blocked = true).requiresAndroidHttps)
+        assertFalse(state.lost(1L).requiresAndroidHttps)
     }
 
     @Test fun authProbesAreEmptyPostRequestsToFixedEndpoints() {
