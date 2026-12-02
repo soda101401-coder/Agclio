@@ -45,11 +45,13 @@ fun SettingsRowList(
     scrollState: ScrollState = rememberScrollState(),
     horizontalPadding: Dp = AntiGemDesign.spacing.lg,
     verticalPadding: Dp = AntiGemDesign.spacing.lg,
-    groupSpacing: Dp = AntiGemDesign.spacing.xxl
+    groupSpacing: Dp = AntiGemDesign.spacing.xxl,
+    edgeToEdgeBottom: Boolean = false
 ) {
     Column(
         modifier.fillMaxSize()
             .bouncyVerticalScroll(scrollState)
+            .then(if (edgeToEdgeBottom) Modifier.navigationBarsPadding() else Modifier)
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalArrangement = Arrangement.spacedBy(groupSpacing)
     ) {

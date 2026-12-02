@@ -272,6 +272,7 @@ private fun MainSettingsMenu(
     SettingsRowList(
         scrollState = scrollState,
         cardBg = cardBg,
+        edgeToEdgeBottom = true,
         groups = listOf(
             listOf(
                 row(SettingsSection.THEMES, DsIconKind.Theme.vector, c.accentPink, ai.antigem.theme.ThemeManager.current.name),

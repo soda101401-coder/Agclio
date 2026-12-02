@@ -273,7 +273,8 @@ fun SettingsDialog(
                         .fillMaxSize()
                         .background(canvasBg)
                         .statusBarsPadding()
-                        .navigationBarsPadding()
+                        // The main menu draws through the gesture area; its scroll content owns the safe end inset.
+                        .then(if (section == SettingsSection.MAIN) Modifier else Modifier.navigationBarsPadding())
                         .windowInsetsPadding(WindowInsets.imeAnimationTarget)
                 ) {
                     val isRoot = section == SettingsSection.MAIN
