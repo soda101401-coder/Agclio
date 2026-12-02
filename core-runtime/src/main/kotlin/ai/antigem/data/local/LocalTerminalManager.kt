@@ -1459,10 +1459,13 @@ object LocalTerminalManager {
     private val hostedPtyKinds = setOf(RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY,
         RuntimeHostKind.TERMUX_PTY)
 
-    private fun hostedTarget(runtime: RuntimeEnvironment): HostTerminalTarget? = when (runtime) {
+    private suspend fun hostedTarget(runtime: RuntimeEnvironment): HostTerminalTarget? = when (runtime) {
         is RuntimeEnvironment.Termux -> HostTerminalTarget.Termux
         is RuntimeEnvironment.Native -> HostTerminalTarget.Android
-        is RuntimeEnvironment.IndependentLinux -> HostTerminalTarget.Linux(runtime.distro, policy = runtime.policy)
+        is RuntimeEnvironment.IndependentLinux -> withContext(Dispatchers.IO) {
+            val executor = checkNotNull(runtime.executorSelection().executor)
+            HostTerminalTarget.Linux(runtime.distro, policy = LinuxExecutorSelector.policy(executor))
+        }
         else -> null
     }
 
