@@ -265,7 +265,7 @@ internal fun ExtensionsMenuScreen(
             items = listOf(
                 SettingsRowItem(DsRoundedIcons.Mcp, c.primary, stringResource(R.string.shared_mcp_title)) { showSharedMcp = true },
                 SettingsRowItem(DsRoundedIcons.Skills, c.primary, stringResource(R.string.settings_shared_skills_title)) { showSharedSkills = true },
-                SettingsRowItem(DsRoundedIcons.Bolt, c.primary, stringResource(SettingsSection.SLASH_COMMANDS.titleRes)) { onNavigate(SettingsSection.SLASH_COMMANDS) }
+                SettingsRowItem(DsRoundedIcons.Slash, c.primary, stringResource(SettingsSection.SLASH_COMMANDS.titleRes)) { onNavigate(SettingsSection.SLASH_COMMANDS) }
             ),
             cardBg = cardBg
         )

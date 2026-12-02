@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,13 +26,20 @@ import androidx.compose.ui.unit.sp
 import ai.antigem.data.remote.SlashCommandItem
 import ai.antigem.theme.AntiGemDesign
 
-private data class SlashGroup(@androidx.annotation.StringRes val title: Int, val icon: ImageVector)
+@androidx.annotation.StringRes
+private fun groupTitle(type: String): Int = when (type) {
+    "app" -> R.string.main_ui_opens_in_the_app
+    "command" -> R.string.main_ui_commands
+    "custom" -> R.string.main_ui_custom_commands
+    else -> R.string.main_ui_skills_plugins
+}
 
-private fun groupOf(type: String): SlashGroup = when (type) {
-    "app" -> SlashGroup(R.string.main_ui_opens_in_the_app, DsRoundedIcons.External)
-    "command" -> SlashGroup(R.string.main_ui_commands, DsRoundedIcons.Terminal)
-    "custom" -> SlashGroup(R.string.main_ui_custom_commands, DsRoundedIcons.Agent)
-    else -> SlashGroup(R.string.main_ui_skills_plugins, DsRoundedIcons.Extensions)
+private fun commandIcon(item: SlashCommandItem): ImageVector = when {
+    item.type == "app" -> DsRoundedIcons.External
+    item.type == "custom" -> DsRoundedIcons.Command
+    item.type == "plugin" || item.pluginName != null -> DsRoundedIcons.Extensions
+    item.type == "command" -> DsRoundedIcons.Terminal
+    else -> DsRoundedIcons.Bolt
 }
 
 /**
@@ -50,7 +56,7 @@ fun SlashCommandOverlay(
     agent: ai.antigem.domain.model.AgentKind? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val order = listOf("plugin", "custom", "app", "command")
+    val order = listOf("command", "app", "custom")
     val grouped = items.groupBy { if (it.type in order) it.type else "skill" }
         .toList()
         .sortedBy { (type, _) -> order.indexOf(type).let { if (it < 0) order.size else it } }
@@ -63,14 +69,13 @@ fun SlashCommandOverlay(
             contentPadding = PaddingValues(vertical = 6.dp)
         ) {
             grouped.forEach { (type, list) ->
-                val group = groupOf(type)
                 item(key = "h_$type") {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            stringResource(group.title).uppercase(),
+                            stringResource(groupTitle(type)).uppercase(),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.8.sp,
@@ -81,7 +86,7 @@ fun SlashCommandOverlay(
                     }
                 }
                 items(list, key = { "${it.type}_${it.command}" }) { item ->
-                    SlashRow(item, slashCommandPresentation(context, agent, item), group, runsOnTap(item)) { onPick(item) }
+                    SlashRow(item, slashCommandPresentation(context, agent, item), runsOnTap(item)) { onPick(item) }
                 }
             }
         }
@@ -89,7 +94,7 @@ fun SlashCommandOverlay(
 }
 
 @Composable
-private fun SlashRow(item: SlashCommandItem, presentation: SlashCommandPresentation, group: SlashGroup, runs: Boolean, onClick: () -> Unit) {
+private fun SlashRow(item: SlashCommandItem, presentation: SlashCommandPresentation, runs: Boolean, onClick: () -> Unit) {
     val title = listOfNotNull(item.command, presentation.label).joinToString(" · ")
     val subtitle = listOf(item.argumentHint, presentation.description).filter { it.isNotBlank() }.joinToString("  ")
     val tag = item.pluginName ?: when {
@@ -100,8 +105,8 @@ private fun SlashRow(item: SlashCommandItem, presentation: SlashCommandPresentat
     ai.antigem.ui.designsystem.DsCompactRow(
         title = title, subtitle = subtitle.takeIf { it.isNotBlank() }, onClick = onClick,
         leading = {
-            Icon(if (item.type == "skill" && item.pluginName == null) DsRoundedIcons.Agent else group.icon,
-                null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(DsRoundedIcons.messageSize))
+            Icon(commandIcon(item), contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(DsRoundedIcons.fileTreeSize))
         },
         trailing = tag?.let { label -> {
             Text(label, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -68,6 +68,8 @@ object DsRoundedIcons {
     val Agent by lazy { outline("Agent", "M11.3 3.8Q12 2 12.7 3.8Q14.4 9.6 20.2 11.3Q22 12 20.2 12.7Q14.4 14.4 12.7 20.2Q12 22 11.3 20.2Q9.6 14.4 3.8 12.7Q2 12 3.8 11.3Q9.6 9.6 11.3 3.8Z") }
     val Runtime by lazy { outline("Runtime", "M12 3.5L20.5 8L12 12.5L3.5 8ZM3.5 12.5L12 17L20.5 12.5M3.5 17L12 21.5L20.5 17") }
     val Extensions by lazy { outline("Extensions", "M6 3.5H8.5Q11 3.5 11 6V8.5Q11 11 8.5 11H6Q3.5 11 3.5 8.5V6Q3.5 3.5 6 3.5ZM15.5 3.5H18Q20.5 3.5 20.5 6V8.5Q20.5 11 18 11H15.5Q13 11 13 8.5V6Q13 3.5 15.5 3.5ZM6 13H8.5Q11 13 11 15.5V18Q11 20.5 8.5 20.5H6Q3.5 20.5 3.5 18V15.5Q3.5 13 6 13ZM16.75 13.5V20M13.5 16.75H20") }
+    val Slash by lazy { outline("Slash", "M15.5 4.5L8.5 19.5", stroke = 2.2f) }
+    val Command by lazy { outline("Command", "M8 8V5.5A2.5 2.5 0 1 0 5.5 8H18.5A2.5 2.5 0 1 0 16 5.5V18.5A2.5 2.5 0 1 0 18.5 16H5.5A2.5 2.5 0 1 0 8 18.5Z") }
     val Terminal by lazy { outline("Terminal", "M7 4.5H17Q21 4.5 21 8.5V15.5Q21 19.5 17 19.5H7Q3 19.5 3 15.5V8.5Q3 4.5 7 4.5ZM7.5 9L10.5 12L7.5 15M13 15H17") }
     val Code by lazy { outline("Code", "M8 7L3.5 12L8 17M16 7L20.5 12L16 17M13.8 4.5L10.2 19.5") }
     val Security by lazy { outline("Security", "M10.5 3.7Q12 3 13.5 3.7L19 6Q20 6.5 20 8V11Q20 17.2 13.2 20.5Q12 21.2 10.8 20.5Q4 17.2 4 11V8Q4 6.5 5 6ZM8.5 12L11 14.5L15.5 10") }
