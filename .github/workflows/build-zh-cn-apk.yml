@@ -110,7 +110,8 @@ jobs:
 
       - name: Install Android NDK when needed
         if: steps.proot-cache.outputs.cache-hit != 'true' || steps.termux-jni-cache.outputs.cache-hit != 'true'
-        run: "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
 
       - name: Build Crest-Chroot launcher
         if: steps.crest-cache.outputs.cache-hit != 'true'
