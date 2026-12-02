@@ -49,7 +49,7 @@ pub(crate) async fn launch_runtime_admitted(core:&FsPath,cwd:&FsPath,frame:&[u8]
 }
 
 
-pub(crate) fn fresh_execution_record(id: &str) -> io::Result<std::path::PathBuf> {
+fn scoped_execution_record(id: &str) -> io::Result<std::path::PathBuf> {
     use std::os::unix::fs::MetadataExt;
     if id.len()!=32 || !id.bytes().all(|b|b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         return Err(io::Error::other("invalid execution record ID"));
@@ -62,11 +62,42 @@ pub(crate) fn fresh_execution_record(id: &str) -> io::Result<std::path::PathBuf>
     let meta=std::fs::symlink_metadata(&record)?;
     let marker=record.join("environment-use");
     if !meta.is_dir() || meta.uid()!=unsafe{libc::geteuid()} || meta.mode()&0o077!=0 ||
-        record.canonicalize()?!=record || !std::fs::symlink_metadata(&marker)?.is_file() ||
-        std::fs::read_dir(&record)?.any(|entry|entry.map_or(true,|e|e.file_name()!="environment-use")) {
-        return Err(io::Error::other("Execution record is not fresh and scoped"));
+        record.canonicalize()?!=record || !std::fs::symlink_metadata(&marker)?.is_file() {
+        return Err(io::Error::other("Execution record is not scoped"));
+    }
+    Ok(record)
+}
+
+pub(crate) fn fresh_execution_record(id: &str) -> io::Result<std::path::PathBuf> {
+    let record = scoped_execution_record(id)?;
+    if std::fs::read_dir(&record)?.any(|entry|entry.map_or(true,|e|e.file_name()!="environment-use")) {
+        return Err(io::Error::other("Execution record is not fresh"));
     }
     // Runtime Core validates the exact marker and takes the OFD lock
     // before sending its handshake or accepting a launch frame.
     Ok(record)
+}
+
+/// A bind that reuses a live child never hands its new record to a supervisor.
+/// Seal that record using Runtime Core's existing atomic cancellation receipt.
+pub(crate) async fn seal_unused_execution(core: &str, id: &str) -> io::Result<()> {
+    let record = scoped_execution_record(id)?;
+    let sealed = timeout(Duration::from_secs(3), Command::new(core)
+        .arg("session-seal-unstarted-v1").arg(&record).arg("stdio-v1")
+        .env_clear().kill_on_drop(true).output()).await??;
+    if sealed.status.success() { return Ok(()); }
+    // The same bind may be retried after its response was lost.
+    let receipt = timeout(Duration::from_secs(3), Command::new(core)
+        .arg("session-status-v1").arg(&record)
+        .env_clear().kill_on_drop(true).output()).await??;
+    if receipt.status.success() {
+        let value: serde_json::Value = serde_json::from_slice(&receipt.stdout)?;
+        if value["id"] == id && value["transport"] == "stdio-v1"
+            && value["registered_at_ms"].is_null() && value["phase"] == "cancelled"
+            && value["exit_code"] == 143 && value["cleanup_confirmed"] == true
+            && value["lease_inactive"] == true {
+            return Ok(());
+        }
+    }
+    Err(io::Error::other("Unused Codex execution record could not be sealed"))
 }

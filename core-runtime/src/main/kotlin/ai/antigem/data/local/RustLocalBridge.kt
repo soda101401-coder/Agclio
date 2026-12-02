@@ -25,6 +25,8 @@ object RustLocalBridge {
     private const val PROTOCOL = "agclio-bridge-v1"
     private const val READY_LIMIT = 16 * 1024
 
+    internal data class CodexBindResult(val generation: Long, val executionId: String?)
+
     internal data class AgyHubBindResult(
         val generation: Long,
         val ownerPid: Long = 0L,
@@ -76,9 +78,10 @@ object RustLocalBridge {
                 .let { it.optBoolean("running") && it.optLong("generation", -1L) == generation }
 
         internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File,
-                               instanceId: String, executionId: String? = null): Long {
-            return call("/api/local/codex/bind", JSONObject()
+                               instanceId: String, executionId: String, restart: Boolean): CodexBindResult {
+            val result = call("/api/local/codex/bind", JSONObject()
                 .put("instance_id", instanceId)
+                .put("restart", restart)
                 .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
                 .put("cwd", plan.cwd)
                 .put("env", JSONObject(plan.environment.associate {
@@ -86,8 +89,9 @@ object RustLocalBridge {
                 }))
                 .put("label", executable)
                 .put("rollout", JSONObject().put("guest", guestHome).put("host", hostHome.absolutePath))
-                .apply { executionId?.let { put("execution_id", it) } }, timeoutSeconds = 60)
-                .getLong("generation").also { require(it > 0) }
+                .put("execution_id", executionId), timeoutSeconds = 60)
+            return CodexBindResult(result.getLong("generation").also { require(it > 0) },
+                result.optString("execution_id").takeUnless { result.isNull("execution_id") })
         }
 
         private fun agyHubPath(runtimeId: String, operation: String): String =

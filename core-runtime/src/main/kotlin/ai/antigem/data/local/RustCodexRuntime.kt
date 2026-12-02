@@ -258,14 +258,24 @@ object RustCodexRuntime {
                     val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
                     val terminal = java.util.concurrent.atomic.AtomicBoolean()
                     val observationEnded = java.util.concurrent.atomic.AtomicBoolean()
+                    var reused = false
                     val generation = try {
                         ticket.arm()
                         val instanceId = java.util.UUID.nameUUIDFromBytes(id.toByteArray(Charsets.UTF_8)).toString()
-                        session.bindCodex(plan, executable, codexHome, hostCodexHome, instanceId, ticket.executionId)
+                        val result = session.bindCodex(plan, executable, codexHome, hostCodexHome,
+                            instanceId, ticket.executionId, restart)
+                        reused = result.executionId != ticket.executionId
+                        if (reused) {
+                            // Rust sealed the unused ticket. The existing process
+                            // retains its original execution receipt and observer.
+                            ticket.finish(143)
+                            observationEnded.set(true)
+                        }
+                        result.generation
                     } finally {
                         // Reuse the existing execution-receipt observer. The
                         // Rust generation remains authoritative on each real call.
-                        ticket.watchUntilReaped(session, "codex-stdio-lease", onTerminal = {
+                        if (!reused) ticket.watchUntilReaped(session, "codex-stdio-lease", onTerminal = {
                             if (terminal.compareAndSet(false, true)) _bindingRevision.update { it + 1 }
                         }, onObservationEnded = {
                             // An uncertain/missing receipt is not proof of exit.

@@ -45,8 +45,7 @@ pub(crate) struct Codex {
     inner: Arc<Mutex<Session>>,
     writer: Arc<Mutex<Option<ChildStdin>>>,
     events: broadcast::Sender<Utf8Bytes>,
-    binary: Arc<str>,
-    rollout: Option<RolloutPaths>,
+    launch: Arc<LaunchPlan>,
     generation: u64,
     subscription_gate: Arc<Mutex<()>>,
     rpc_slots: Arc<Semaphore>,
@@ -153,6 +152,15 @@ pub(crate) struct LaunchPlan {
 }
 
 impl LaunchPlan {
+    pub(crate) fn execution_id(&self) -> Option<&str> { self.execution_id.as_deref() }
+
+    fn same_launch(&self, other: &Self) -> bool {
+        self.argv == other.argv && self.cwd == other.cwd && self.env == other.env
+            && self.label == other.label
+            && self.rollout.as_ref().map(|p| (&p.guest, &p.host))
+                == other.rollout.as_ref().map(|p| (&p.guest, &p.host))
+    }
+
     fn execution_record(&self) -> io::Result<Option<std::path::PathBuf>> {
         self.execution_id.as_deref().map(crate::runtime_stdio::fresh_execution_record).transpose()
     }
@@ -222,6 +230,11 @@ fn control_rpc(method: &str) -> bool {
 
 impl Codex {
     pub(crate) fn generation(&self) -> u64 { self.generation }
+    pub(crate) fn execution_id(&self) -> Option<&str> { self.launch.execution_id() }
+    pub(crate) fn matches_launch(&self, plan: &LaunchPlan) -> bool { self.launch.same_launch(plan) }
+    pub(crate) async fn running(&self) -> bool {
+        self.inner.lock().await.running && !*self.stop_requested.borrow()
+    }
 
     pub(crate) async fn start(
         core: &str,
@@ -282,8 +295,7 @@ impl Codex {
             })),
             writer: Arc::new(Mutex::new(Some(writer))),
             events,
-            binary: plan.label.into(),
-            rollout: plan.rollout,
+            launch: Arc::new(plan),
             generation: next_generation(),
             subscription_gate: Arc::new(Mutex::new(())),
             rpc_slots: Arc::new(Semaphore::new(32)),
@@ -652,7 +664,7 @@ async fn status(Extension(codex): Extension<Codex>) -> Json<Value> {
 
 pub(crate) async fn codex_status(codex: &Codex) -> Value {
     let session = codex.inner.lock().await;
-    json!({"success": true, "installed": true, "running": session.running, "generation": codex.generation(), "binary": codex.binary.as_ref(),
+    json!({"success": true, "installed": true, "running": session.running, "generation": codex.generation(), "binary": codex.launch.label.as_str(),
         "bound": true, "stopping": *codex.stop_requested.borrow(), "reaped": *codex.reaped.borrow()})
 }
 
@@ -666,7 +678,7 @@ async fn save_attachment(
     Query(query): Query<AttachmentQuery>,
     bytes: Bytes,
 ) -> (StatusCode, Json<Value>) {
-    let Some(home) = codex.rollout else {
+    let Some(home) = codex.launch.rollout.clone() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({"error": "Codex home is unavailable"})),
@@ -718,7 +730,7 @@ async fn turns_meta(
     let path = reply["result"]["thread"]["path"]
         .as_str()
         .map(std::path::PathBuf::from);
-    let turns = if let (Some(rollout), Some(path)) = (codex.rollout, path) {
+    let turns = if let (Some(rollout), Some(path)) = (codex.launch.rollout.clone(), path) {
         tokio::task::spawn_blocking(move || rollout.read(&path))
             .await
             .ok()
@@ -900,8 +912,10 @@ mod subscription_tests {
             inner: Arc::new(Mutex::new(Session { running: true, ..Session::default() })),
             writer: Arc::new(Mutex::new(None)),
             events,
-            binary: Arc::from("test-codex"),
-            rollout: None,
+            launch: Arc::new(LaunchPlan {
+                argv: vec![], cwd: String::new(), env: BTreeMap::new(),
+                label: "test-codex".into(), rollout: None, execution_id: None,
+            }),
             generation: next_generation(),
             subscription_gate: Arc::new(Mutex::new(())),
             rpc_slots: Arc::new(Semaphore::new(1)),

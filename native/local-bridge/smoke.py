@@ -513,8 +513,22 @@ for line in sys.stdin:
             return {"argv": [sys.executable, "-u", "-c", cli, instance],
                     "cwd": work, "env": dict(os.environ), "label": instance, "instance_id": instance}
 
+        app = Path(work).resolve()
+        records = app / "files/runtime-stdio"
+        records.mkdir(parents=True)
+        lease_root = app / "no_backup/linux-environment-leases-v1"
+        lease = lease_root / "test/use.lock"
+        lease.parent.mkdir(parents=True)
+        lease.touch(mode=0o600)
+        def execution_record(char):
+            record = records / (char * 32)
+            record.mkdir(mode=0o700)
+            (record / "environment-use").write_text(str(lease))
+            return record
+
         with start(binary, "--token-file", str(token),
-                   env=dict(os.environ, AGCLIO_RUNTIME_CORE=core, HOME=work)) as (port, _):
+                   env=dict(os.environ, AGCLIO_RUNTIME_CORE=core, HOME=work,
+                            AGCLIO_PERSISTENCE_LEASE_ROOT=str(lease_root))) as (port, _):
             def post(path, payload, generation=None):
                 headers = dict(auth)
                 if generation is not None:
@@ -528,6 +542,11 @@ for line in sys.stdin:
             a = post(bind, plan("environment-a"))[1]["generation"]
             b = post(bind, plan("environment-b"))[1]["generation"]
             assert a != b
+            # Repeating an unchanged binding must not interrupt its native process.
+            code, result = post(bind, plan("environment-a"))
+            assert code == 200 and result["generation"] == a, (code, result)
+            changed = dict(plan("environment-a"), argv=["/nonexistent-agclio-cli"])
+            assert post(bind, changed)[0] == 409
             for name, generation in [("environment-a", a), ("environment-b", b)]:
                 status, value = post(rpc, {"method": "account/read"}, generation)
                 assert status == 200 and value["result"]["fixture"] == name, (status, value)
@@ -536,6 +555,29 @@ for line in sys.stdin:
             status, _, body = request(port, inventory, auth)
             assert status == 200 and {row["instanceId"]: row["generation"]
                                       for row in json.loads(body)["instances"]} == {"environment-a": a, "environment-b": b}
+            first_record = execution_record("a")
+            unused_record = execution_record("b")
+            recorded_plan = dict(plan("recorded"), execution_id=first_record.name)
+            code, result = post(bind, recorded_plan)
+            assert code == 200 and result["execution_id"] == first_record.name, (code, result)
+            recorded_generation = result["generation"]
+            retry = dict(recorded_plan, execution_id=unused_record.name)
+            for _ in range(2):
+                code, result = post(bind, retry)
+                assert code == 200 and result["generation"] == recorded_generation, (code, result)
+                assert result["execution_id"] == first_record.name
+            receipt = json.loads(subprocess.check_output([core, "session-status-v1", str(unused_record)]))
+            assert receipt["phase"] == "cancelled" and receipt["cleanup_confirmed"] and receipt["lease_inactive"], receipt
+            restart_record = execution_record("c")
+            explicit = dict(recorded_plan, execution_id=restart_record.name, restart=True)
+            code, result = post(bind, explicit)
+            assert code == 200 and result["generation"] != recorded_generation, (code, result)
+            assert result["execution_id"] == restart_record.name
+            replacement = result["generation"]
+            assert post(bind, explicit)[1]["generation"] == replacement
+            assert post(rpc, {"method": "account/read"}, recorded_generation)[0] == 409
+            assert post(stop, {"generation": replacement})[0] == 200
+
             assert post(stop, {"generation": a})[0] == 200
             assert post(rpc, {"method": "account/read"}, a)[0] == 409
             assert post(rpc, {"method": "account/read"}, b)[1]["result"]["fixture"] == "environment-b"

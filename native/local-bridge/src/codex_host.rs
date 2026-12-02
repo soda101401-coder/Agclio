@@ -76,11 +76,26 @@ impl Host {
         })
     }
 
-    async fn bind(&self, id: &str, plan: LaunchPlan) -> io::Result<u64> {
+    async fn bind(&self, id: &str, plan: LaunchPlan, restart: bool) -> io::Result<Value> {
         let instance = self.instance(id)?;
         let _operation = instance.operation.lock().await;
         if *self.shutdown.borrow() {
             return Err(io::Error::other("Bridge is stopping"));
+        }
+        if let Some(current) = instance.current() {
+            let same_execution = plan.execution_id().is_some()
+                && plan.execution_id() == current.execution_id();
+            if same_execution || (!restart && current.running().await) {
+                let same_launch = current.matches_launch(&plan);
+                if let Some(id) = plan.execution_id().filter(|id| Some(*id) != current.execution_id()) {
+                    crate::runtime_stdio::seal_unused_execution(&self.core, id).await?;
+                }
+                if same_launch && current.running().await {
+                    return Ok(binding_result(&current));
+                }
+                return Err(io::Error::new(io::ErrorKind::AlreadyExists,
+                    "Codex instance already exists; reconnect or explicitly restart"));
+            }
         }
         instance.retire(None).await?;
         let (stop, _) = watch::channel(false);
@@ -89,9 +104,9 @@ impl Host {
             codex.stop().await?;
             return Err(io::Error::other("Bridge is stopping"));
         }
-        let generation = codex.generation();
+        let result = binding_result(&codex);
         *instance.child.write().unwrap() = Some(codex);
-        Ok(generation)
+        Ok(result)
     }
 
     async fn stop(&self, generation: u64) -> io::Result<()> {
@@ -109,6 +124,10 @@ impl Host {
     }
 }
 
+fn binding_result(codex: &Codex) -> Value {
+    json!({"success": true, "generation": codex.generation(), "execution_id": codex.execution_id()})
+}
+
 fn outcome(result: io::Result<()>) -> (StatusCode, Json<Value>) {
     match result {
         Ok(()) => (StatusCode::OK, Json(json!({"success": true}))),
@@ -120,6 +139,8 @@ fn outcome(result: io::Result<()>) -> (StatusCode, Json<Value>) {
 #[derive(Deserialize)]
 struct BindRequest {
     instance_id: Option<String>,
+    #[serde(default)]
+    restart: bool,
     #[serde(flatten)]
     plan: LaunchPlan,
 }
@@ -131,10 +152,12 @@ async fn bind(State(host): State<Host>, Json(request): Json<BindRequest>) -> (St
     }
     // A disconnected Android request must not cancel a partially started process.
     match tokio::spawn(async move {
-        host.bind(request.instance_id.as_deref().unwrap_or(LEGACY_INSTANCE), request.plan).await
+        host.bind(request.instance_id.as_deref().unwrap_or(LEGACY_INSTANCE), request.plan, request.restart).await
     }).await
         .unwrap_or_else(|_| Err(io::Error::other("Codex binding task stopped"))) {
-        Ok(generation) => (StatusCode::OK, Json(json!({"success": true, "generation": generation}))),
+        Ok(result) => (StatusCode::OK, Json(result)),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists =>
+            (StatusCode::CONFLICT, Json(json!({"success": false, "error": error.to_string()}))),
         Err(error) => outcome(Err(error)),
     }
 }
