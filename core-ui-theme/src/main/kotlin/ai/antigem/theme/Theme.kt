@@ -150,7 +150,7 @@ fun GeminiTheme(
             colorScheme = colorScheme,
             typography = Typography,
             shapes = radii.materialShapes,
-            content = content
+            content = { ProvideDevicePageShape(content) }
         )
     }
 }

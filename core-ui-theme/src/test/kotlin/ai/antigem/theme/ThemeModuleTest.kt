@@ -33,23 +33,16 @@ class ThemeModuleTest {
     }
 
     @Test
-    fun predictiveBackFadeThrough_hasNoOverlappingPages() {
-        val exit = AppMotion.Easings.PredictiveBackExitFade
-        val enter = AppMotion.Easings.PredictiveBackEnterFade
-        assertEquals(0f, exit.transform(0f), 0.0001f)
-        assertEquals(1f, exit.transform(0.35f), 0.0001f)
-        assertEquals(0f, enter.transform(0.35f), 0.0001f)
-        assertEquals(1f, enter.transform(1f), 0.0001f)
-        var previousExit = 0f
-        var previousEnter = 0f
+    fun predictiveBackSeekFade_preservesPreviewAndFinishesSmoothly() {
+        val fade = AppMotion.Easings.PredictiveBackSeekFade
+        assertEquals(0f, fade.transform(0f), 0.0001f)
+        assertEquals(0f, fade.transform(0.65f), 0.0001f)
+        assertEquals(1f, fade.transform(1f), 0.0001f)
+        var previous = 0f
         for (sample in 0..100) {
-            val fraction = sample / 100f
-            val out = exit.transform(fraction)
-            val incoming = enter.transform(fraction)
-            assertTrue(out >= previousExit && incoming >= previousEnter)
-            assertTrue((1f - out) * incoming <= 0.0001f)
-            previousExit = out
-            previousEnter = incoming
+            val current = fade.transform(sample / 100f)
+            assertTrue(current >= previous && current <= 1f)
+            previous = current
         }
     }
 

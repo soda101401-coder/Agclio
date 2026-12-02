@@ -1,11 +1,14 @@
 package ai.antigem.theme
 
 import android.view.RoundedCorner
+import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,8 +22,25 @@ import androidx.compose.ui.platform.LocalView
  * Physical window corners, not component radii. Keep absolute left/right positions in RTL.
  * The platform returns null for a corner that does not intersect the current window.
  */
+private data class WindowPageShape(val view: View, val shape: Shape)
+private val LocalDevicePageShape = compositionLocalOf<WindowPageShape?> { null }
+
+@Composable
+fun ProvideDevicePageShape(content: @Composable () -> Unit) {
+    val view = LocalView.current
+    val shape = observeDevicePageShape()
+    CompositionLocalProvider(LocalDevicePageShape provides WindowPageShape(view, shape), content = content)
+}
+
 @Composable
 fun rememberDevicePageShape(): Shape {
+    val view = LocalView.current
+    val shared = LocalDevicePageShape.current
+    return if (shared?.view === view) shared.shape else observeDevicePageShape()
+}
+
+@Composable
+private fun observeDevicePageShape(): Shape {
     val view = LocalView.current
     val configuration = LocalConfiguration.current
     val fallbackRadius = AntiGemDesign.radii.sheet

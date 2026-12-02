@@ -6,7 +6,6 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import android.content.Context
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -114,7 +113,7 @@ private enum class CommandFilter(val label: String) { PROJECT("项目"), GLOBAL(
 @Composable
 fun RunScreen(isVisible: Boolean, onClose: () -> Unit, onSendToChat: () -> Unit) {
     val runs by RunManager.runs.collectAsState()
-    BackHandler(enabled = isVisible) { onClose() }
+    // Full-screen Back belongs to the retained-route navigation host (M11).
     // results that finish while the screen is in front are seen already (no bubble for them later)
     LaunchedEffect(isVisible, runs) { if (isVisible) RunPanel.markSeen() }
     RunScreenContent(runs = runs, isVisible = isVisible, onClose = onClose, onSendToChat = onSendToChat)

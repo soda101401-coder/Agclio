@@ -3,6 +3,7 @@ package ai.antigem.navigation
 import ai.antigem.theme.AppMotion
 import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.rememberDevicePageShape
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.runtime.Composable
@@ -10,100 +11,127 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlin.math.tanh
 
-/** Retained surfaces use the same M11 visual contract as AppPageNavDisplay.
- * Preview never commits navigation; cancellation returns to the initial visual state.
- */
+/** Gesture samples are read only by the drawing layer, not the page composition. */
+class AppPredictiveBackState internal constructor() : State<Float> {
+    internal val progress = mutableFloatStateOf(0f)
+    internal val commit = mutableFloatStateOf(0f)
+    internal val direction = mutableFloatStateOf(0f)
+    internal val verticalOffset = mutableFloatStateOf(0f)
+    override val value: Float get() = progress.floatValue
+
+    internal fun reset() {
+        progress.floatValue = 0f
+        commit.floatValue = 0f
+        direction.floatValue = 0f
+        verticalOffset.floatValue = 0f
+    }
+}
+
+/** The destination is revealed during the gesture; only a committed gesture fades out. */
 @Composable
-fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Unit): State<Float> {
-    val progress = remember { mutableFloatStateOf(0f) }
-    var cancelJob by remember { mutableStateOf<Job?>(null) }
+fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Unit): AppPredictiveBackState {
+    val state = remember { AppPredictiveBackState() }
     val scope = rememberCoroutineScope()
     val latestBack by rememberUpdatedState(onBack)
     val reducedMotion by rememberUpdatedState(LocalReducedMotion.current)
     val latestEnabled by rememberUpdatedState(enabled)
-    LaunchedEffect(enabled) {
-        if (!enabled) {
-            cancelJob?.cancelAndJoin()
-            progress.floatValue = 0f
+    val cancellation = remember { arrayOfNulls<Job>(1) }
+    LaunchedEffect(enabled, reducedMotion) {
+        if (!enabled || reducedMotion) {
+            cancellation[0]?.cancelAndJoin()
+            state.reset()
         }
     }
     PredictiveBackHandler(enabled = enabled) { events ->
-        cancelJob?.cancelAndJoin()
+        cancellation[0]?.cancelAndJoin()
+        var initialY: Float? = null
         var sampleTime = 0L
         var velocity = 0f
         fun recentVelocity(): Float = if (System.nanoTime() - sampleTime <= 80_000_000L) velocity else 0f
         try {
-            progress.floatValue = 0f
+            state.reset()
             events.collect { event ->
-                // System already supplies the gesture samples; do not start an animation per sample.
-                val next = if (reducedMotion) 0f else event.progress.coerceIn(0f, 1f)
-                val now = System.nanoTime()
-                val elapsed = now - sampleTime
-                if (sampleTime != 0L && elapsed > 0L) {
-                    velocity = ((next - progress.floatValue) / (elapsed / 1_000_000_000f)).coerceIn(-4f, 4f)
+                if (!reducedMotion) {
+                    val startY = initialY ?: event.touchY.also { initialY = it }
+                    state.direction.floatValue = when (event.swipeEdge) {
+                        BackEventCompat.EDGE_LEFT -> 1f
+                        BackEventCompat.EDGE_RIGHT -> -1f
+                        else -> 0f
+                    }
+                    state.verticalOffset.floatValue = event.touchY - startY
+                    val next = event.progress.coerceIn(0f, 1f)
+                    val now = System.nanoTime()
+                    val elapsed = now - sampleTime
+                    if (sampleTime != 0L && elapsed > 0L) {
+                        velocity = ((next - state.value) / (elapsed / 1_000_000_000f)).coerceIn(-4f, 4f)
+                    }
+                    sampleTime = now
+                    state.progress.floatValue = next
                 }
-                sampleTime = now
-                progress.floatValue = next
             }
-            val previewed = progress.floatValue > 0f
-            if (previewed && !reducedMotion) {
-                animate(progress.floatValue, 1f, initialVelocity = recentVelocity().coerceAtLeast(0f), animationSpec = AppMotion.Springs.predictiveBackCancel()) { value, _ ->
-                    progress.floatValue = value.coerceIn(0f, 1f)
+            val previewed = state.value > 0f
+            if (previewed && !reducedMotion && latestEnabled) {
+                val start = state.value
+                val initialVelocity = (recentVelocity().coerceAtLeast(0f) / (1f - start).coerceAtLeast(0.1f)).coerceAtMost(4f)
+                animate(0f, 1f, initialVelocity = initialVelocity, animationSpec = AppMotion.Springs.predictiveBackSettle()) { value, _ ->
+                    val fraction = value.coerceIn(0f, 1f)
+                    state.progress.floatValue = start + (1f - start) * fraction
+                    state.commit.floatValue = fraction
                 }
             }
-            latestBack(previewed)
-            progress.floatValue = 0f
+            if (latestEnabled) latestBack(previewed)
+            state.reset()
         } catch (cancelled: CancellationException) {
-            cancelJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                if (reducedMotion || !latestEnabled) progress.floatValue = 0f
-                else animate(progress.floatValue, 0f, initialVelocity = recentVelocity().coerceAtMost(0f), animationSpec = AppMotion.Springs.predictiveBackCancel()) { value, _ ->
-                    progress.floatValue = value.coerceIn(0f, 1f)
+            cancellation[0] = scope.launch {
+                if (!latestEnabled || reducedMotion) state.reset()
+                else {
+                    // A cancelled preview never changes the navigation stack.
+                    val start = state.value
+                    val startCommit = state.commit.floatValue
+                    animate(start, 0f, initialVelocity = recentVelocity().coerceAtMost(0f), animationSpec = AppMotion.Springs.predictiveBackSettle()) { value, _ ->
+                        val progress = value.coerceIn(0f, 1f)
+                        state.progress.floatValue = progress
+                        state.commit.floatValue = if (start > 0f) startCommit * (progress / start).coerceIn(0f, 1f) else 0f
+                    }
+                    state.reset()
                 }
             }
             throw cancelled
         }
     }
-    return progress
+    return state
 }
 
-fun Modifier.appPredictiveBackForeground(progress: State<Float>, overlay: Boolean = false): Modifier = composed {
+fun Modifier.appPredictiveBackForeground(progress: AppPredictiveBackState): Modifier = composed {
     val pageShape = rememberDevicePageShape()
     graphicsLayer {
-        val fraction = progress.value.coerceIn(0f, 1f)
-        val scale = 1f + (AppMotion.PredictiveBackTargetScale - 1f) * AppMotion.Easings.PredictiveBackScale.transform(fraction)
+        val fraction = AppMotion.Easings.PredictiveBackScale.transform(progress.value.coerceIn(0f, 1f))
+        val scale = 1f + (AppMotion.PredictiveBackTargetScale - 1f) * fraction
+        val margin = AppMotion.PredictiveBackEdgeMarginDp.dp.toPx()
+        val horizontalLimit = (size.width * (1f - AppMotion.PredictiveBackTargetScale) / 2f - margin).coerceAtLeast(0f)
+        val verticalLimit = (size.height * (1f - scale) / 2f - margin).coerceAtLeast(0f)
         scaleX = scale
         scaleY = scale
-        alpha = 1f - (if (overlay) AppMotion.Easings.PredictiveBackOverlayFade else AppMotion.Easings.PredictiveBackExitFade).transform(fraction)
+        translationX = horizontalLimit * fraction * progress.direction.floatValue
+        translationY = if (verticalLimit > 0f) {
+            verticalLimit * tanh(progress.verticalOffset.floatValue / (size.height * 0.2f).coerceAtLeast(1f))
+        } else 0f
+        alpha = 1f - progress.commit.floatValue
         shape = pageShape
         clip = fraction > 0f
-    }
-}
-
-/** Incoming full-screen destination; the retained route owns placement and visibility. */
-fun Modifier.appPredictiveBackDestination(progress: State<Float>): Modifier = composed {
-    val pageShape = rememberDevicePageShape()
-    graphicsLayer {
-        val fraction = progress.value.coerceIn(0f, 1f)
-        val scale = AppMotion.PredictiveBackEnterScale + (1f - AppMotion.PredictiveBackEnterScale) * AppMotion.Easings.PredictiveBackScale.transform(fraction)
-        scaleX = scale
-        scaleY = scale
-        alpha = AppMotion.Easings.PredictiveBackEnterFade.transform(fraction)
-        shape = pageShape
-        clip = true
     }
 }
