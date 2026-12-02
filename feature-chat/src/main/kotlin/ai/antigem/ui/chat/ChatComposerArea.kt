@@ -767,7 +767,7 @@ internal fun ChatComposerArea(
                     }
 
                     when {
-                        !modelControlsReady && !(isAgyAcp && activeControls?.connection == ai.antigem.data.agent.AgentConnection.READY) -> {
+                        !modelControlsReady && activeControls?.connection != ai.antigem.data.agent.AgentConnection.READY -> {
                             quotaWindows = emptyList()
                             workModes = emptyList()
                             tierOptions = emptyList()
@@ -828,7 +828,7 @@ internal fun ChatComposerArea(
                                 val id = opt.id.lowercase()
                                 opt != effortControl && !id.contains("permission") && !id.contains("approval") &&
                                     // Mixed ACP execution/permission modes are handled by the Rust shortcut catalog.
-                                    opt.choices.none { it.id in setOf("accept-edits", "acceptEdits", "agent-full-access", "auto", "dontAsk") } &&
+                                    (currentConv?.acpProvider == "agy" || opt.choices.none { it.id in setOf("accept-edits", "acceptEdits", "agent-full-access", "auto", "dontAsk") }) &&
                                     (category == "mode" || opt.choices.any { it.id.equals("plan", true) || it.id.endsWith("-plan", true) })
                             }
                             workModes = workMode?.choices?.map { choice ->
@@ -1120,6 +1120,11 @@ internal fun ChatComposerArea(
                                 )
                             }
                             permissionSource = "opencode"
+                            permissionTitle = when (mode) {
+                                "" -> "权限 · 待同步"
+                                "custom" -> "权限 · 自定义"
+                                else -> "权限"
+                            }
                             permissionOptions = listOf(
                                 ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_ASK,
                                 ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_DEFAULT,
