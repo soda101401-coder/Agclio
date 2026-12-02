@@ -223,8 +223,8 @@ private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolea
                             enabled = !installing
                         )
                         Column(Modifier.weight(1f).padding(top = AntiGemDesign.spacing.md)) {
-                            Text(s.name, style = AntiGemDesign.typography.rowTitle)
-                            if (s.description.isNotBlank()) Text(s.description, style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                            Text(AgentCatalogText.name(s.name), style = AntiGemDesign.typography.rowTitle)
+                            if (s.description.isNotBlank()) Text(AgentCatalogText.description(s.description), style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(s.path.ifBlank { "（整个仓库）" } + if (s.id != s.path.substringAfterLast('/')) "  →  ${s.id}" else "",
                                 style = AntiGemDesign.typography.codeInline, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -300,7 +300,7 @@ private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolea
             list != null && list.isEmpty() -> DsEmptyState(icon = DsRoundedIcons.Skills, title = "暂无已安装技能")
         }
         val query = skillQuery.trim()
-        val visibleSkills = list.orEmpty().filter { it.name.contains(query, ignoreCase = true) }
+        val visibleSkills = list.orEmpty().filter { it.name.contains(query, ignoreCase = true) || AgentCatalogText.name(it.name).contains(query, ignoreCase = true) }
         if (!list.isNullOrEmpty()) {
             SettingsSearch(
                 query = skillQuery,
@@ -315,7 +315,7 @@ private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolea
         visibleSkills.forEachIndexed { index, s ->
             if (index > 0) DsHairlineDivider()
             val op = busy[s.id]
-            DsSettingsRow(title = s.name, icon = DsRoundedIcons.Skills,
+            DsSettingsRow(title = AgentCatalogText.name(s.name), icon = DsRoundedIcons.Skills,
                 subtitle = s.source?.repo ?: if (s.kind == "plugin") "插件" else "本地",
                 expanded = s.id in expandedSkills, onClick = {
                     expandedSkills = if (s.id in expandedSkills) expandedSkills - s.id else expandedSkills + s.id
@@ -323,7 +323,7 @@ private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolea
             DsExpandableContent(expanded = s.id in expandedSkills) {
             Row(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    if (s.description.isNotBlank()) Text(s.description, style = AntiGemDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    if (s.description.isNotBlank()) Text(AgentCatalogText.description(s.description), style = AntiGemDesign.typography.rowSubtitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         s.source?.let { src -> "github.com/${src.repo}" + (if (src.path.isNotBlank()) " · ${src.path}" else "") + (if (src.ref.isNotBlank()) " @${src.ref}" else "") }
