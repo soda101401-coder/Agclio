@@ -181,12 +181,14 @@ fun AgentToolCallCard(
         else -> "工具："
     }
 
+    val contentColors = chatContentColors()
+    val technicalCommand = isBash || isMcp || isGrep || isFind || isSearch || isMath || isViewFile || isEditFile || isListDir || isReader
     val actionColor = when {
-        isPendingApproval -> chatContentColors().warning
-        isWaitingInput -> chatContentColors().interaction
-        isRunning -> MaterialTheme.colorScheme.onSurfaceVariant
+        isPendingApproval -> contentColors.warning
+        isWaitingInput -> contentColors.interaction
+        isRunning -> contentColors.activity
         isSuccess -> MaterialTheme.colorScheme.onSurface
-        isTerminated || isFailed -> chatContentColors().error
+        isTerminated || isFailed -> contentColors.error
         isRejected -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.onSurface
     }
@@ -199,16 +201,16 @@ fun AgentToolCallCard(
     )
 
     val statusColor = when {
-        isPendingApproval -> chatContentColors().warning
-        isWaitingInput -> chatContentColors().interaction
-        isRunning -> chatContentColors().activity
-        isTerminated || isFailed -> chatContentColors().error
+        isPendingApproval -> contentColors.warning
+        isWaitingInput -> contentColors.interaction
+        isRunning -> contentColors.activity
+        isTerminated || isFailed -> contentColors.error
         isRejected -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     }
 
     val attention = isPendingApproval || isWaitingInput || isFailed || isTerminated || isRejected || isImageOutput
-    val highlighted = attention
+    val highlighted = isPendingApproval || isWaitingInput || isImageOutput
     val container = if (highlighted) modifier
         .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
         .background(dsGroupedCardColor()) else modifier
@@ -273,14 +275,14 @@ fun AgentToolCallCard(
                             Text(
                                 text = stringResource(R.string.agent_tool_call_card_stopped),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = chatContentColors().error
+                                color = contentColors.error
                             )
                         } else if (toolCall.exitCode != null && toolCall.exitCode != 0 && !state.isActive && !isRejected && !isCanceled) {
                             Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
                             Text(
                                 text = stringResource(R.string.agent_tool_call_card_exit, toolCall.exitCode.toString()),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = chatContentColors().error
+                                color = contentColors.error
                             )
                         }
                     }
@@ -289,9 +291,9 @@ fun AgentToolCallCard(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (isSystemNotice) toolCall.output.ifBlank { toolCall.command } else toolCall.command,
-                            fontFamily = if (isBash || isMcp || isViewFile || isEditFile) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (!isSystemNotice && technicalCommand) FontFamily.Monospace else FontFamily.Default,
                             style = AntiGemDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (!isSystemNotice && technicalCommand) contentColors.inlineCodeMuted else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -305,7 +307,7 @@ fun AgentToolCallCard(
                         icon = DsRoundedIcons.Stop,
                         label = stringResource(R.string.agent_tool_call_card_stop_command),
                         onClick = { onTerminate(toolCall) },
-                        tint = MaterialTheme.colorScheme.error,
+                        tint = contentColors.error,
                         iconSize = DsRoundedIcons.messageSize
                     )
                 }
@@ -479,7 +481,7 @@ fun AgentToolCallCard(
                             text = if (isViewFile || isEditFile || isListDir || isReader) rememberLinkedOutput(commandPrefix) else androidx.compose.ui.text.AnnotatedString(commandPrefix),
                             fontFamily = if (isBash || isMcp) FontFamily.Monospace else FontFamily.Default,
                             style = AntiGemDesign.typography.sectionTitle,
-                            color = if (isBash || isSearch || isGrep || isFind || isMcp) chatContentColors().inlineCodeMuted else MaterialTheme.colorScheme.onSurface,
+                            color = if (technicalCommand) contentColors.inlineCodeMuted else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
 
@@ -528,7 +530,7 @@ fun AgentToolCallCard(
                         ai.antigem.ui.designsystem.DsExpandableContent(showInput) {
                             androidx.compose.foundation.text.selection.SelectionContainer {
                                 Text(input, style = AntiGemDesign.typography.codeBlock,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = contentColors.inlineCodeMuted,
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()))
                             }
                         }
@@ -537,8 +539,9 @@ fun AgentToolCallCard(
                         ai.antigem.ui.designsystem.DsCompactRow(
                             title = path.substringAfterLast('/').ifBlank { path },
                             subtitle = path,
+                            titleColor = contentColors.linkMuted,
                             onClick = { links.onOpenFile(path) },
-                            leading = { Icon(DsRoundedIcons.File, null, modifier = Modifier.size(DsRoundedIcons.fileTreeSize)) },
+                            leading = { Icon(DsRoundedIcons.File, null, tint = contentColors.linkMuted, modifier = Modifier.size(DsRoundedIcons.fileTreeSize)) },
                             trailing = { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
                         )
                     }
