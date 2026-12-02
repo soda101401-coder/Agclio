@@ -30,7 +30,6 @@ internal object RuntimeHostProtocol {
     const val NOTIFICATION_STOP = "ai.antigem.runtime.STOP"
     const val MAX_COMMAND = 8192
     const val MAX_ACTIVE = 4
-    const val MAX_REQUESTS = 256
     const val MAX_TAIL = 4096
 
     fun validId(id: String?) = id != null && runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
@@ -76,10 +75,10 @@ data class RuntimeHostSnapshot(
     val sessions: List<RuntimeHostSession>
 ) : Serializable
 
-/** Never evict accepted IDs within a generation; refuse when full. */
-internal class RuntimeHostRequests(private val capacity: Int = RuntimeHostProtocol.MAX_REQUESTS) {
-    private val accepted = LinkedHashSet<String>()
-    fun claim(id: String): Boolean = accepted.size < capacity && accepted.add(id)
+/** Deduplicate launches throughout a service generation, independently of active concurrency. */
+internal class RuntimeHostRequests {
+    private val accepted = HashSet<String>()
+    fun claim(id: String): Boolean = accepted.add(id)
     fun contains(id: String) = id in accepted
 }
 

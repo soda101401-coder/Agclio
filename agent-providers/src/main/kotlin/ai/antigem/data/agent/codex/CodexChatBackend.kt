@@ -853,11 +853,11 @@ class CodexChatBackend(
         val focused = store.currentConversation.value?.takeIf { isFocusedNativeChat(it) }?.id?.let(::nativeRuntimeId)
         val runningOwners = _conversations.value.asSequence().filter { it.isRunning }
             .mapNotNull { nativeRuntimeId(it.id) }.toSet()
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = android.os.SystemClock.elapsedRealtimeNanos()
         RustCodexRuntime.activeBindings(application).forEach { binding ->
             val id = binding.runtime.id
             val previous = lastHistoryRead[id]
-            val interval = if (id == selected || id == focused || id in runningOwners) 60_000L else 300_000L
+            val interval = if (id == selected || id == focused || id in runningOwners) 60_000_000_000L else 300_000_000_000L
             if (previous == null || previous.first !== binding || now - previous.second >= interval) launch { refreshThreads(binding) }
         }
         Unit
@@ -873,17 +873,22 @@ class CodexChatBackend(
     }
 
     private suspend fun refreshThreads(binding: RustCodexRuntime.Binding?) {
+        val requestedAt = android.os.SystemClock.elapsedRealtimeNanos()
         val lock = historyLocks.computeIfAbsent(historyKey(binding)) { kotlinx.coroutines.sync.Mutex() }
         lock.lock()
         try {
-            if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) return
-            readThreads(binding)
+            if (binding != null) {
+                if (!RustCodexRuntime.isActiveBinding(application, binding)) return
+                val previous = lastHistoryRead[binding.runtime.id]
+                if (previous?.first === binding && previous.second >= requestedAt) return
+            }
+            readThreads(binding, android.os.SystemClock.elapsedRealtimeNanos())
         } finally {
             lock.unlock()
         }
     }
 
-    private suspend fun readThreads(binding: RustCodexRuntime.Binding?) {
+    private suspend fun readThreads(binding: RustCodexRuntime.Binding?, startedAt: Long) {
         val base = listOf("cli", "vscode", "exec", "appServer")
         // subAgentThreadSpawn: agents a chat spawned, nested under it in the sidebar (review / compact threads stay out).
         // A Codex that does not know that kind yet gets the old list.
@@ -919,7 +924,7 @@ class CodexChatBackend(
             }
             publishConversations(retained + scoped)
             if (binding != null) lastHistoryRead[binding.runtime.id] =
-                binding to android.os.SystemClock.elapsedRealtime()
+                binding to startedAt
         }
     }
 
@@ -927,8 +932,8 @@ class CodexChatBackend(
         if (serverList != null) lastServerList = serverList
         // a new chat is local until Codex lists it: it is running too while its first reply runs
         _conversations.value = mergeAgentConversations(
-            localConversations.values.map { c -> c.copy(isRunning = c.id in running) },
-            lastServerList.map { c -> c.copy(isRunning = c.id in running) },
+            localConversations.values.map { c -> val active = c.id in running; if (c.isRunning == active) c else c.copy(isRunning = active) },
+            lastServerList.map { c -> val active = c.id in running; if (c.isRunning == active) c else c.copy(isRunning = active) },
         )
     }
 

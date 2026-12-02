@@ -190,7 +190,7 @@ class RuntimeHostService : Service() {
             require(cwd == null || cwd.length <= 4096 && '\u0000' !in cwd)
             val policy = LinuxExecPolicy.valueOf(checkNotNull(intent.getStringExtra("policy")))
             require(jobs.values.count { it.active } < RuntimeHostProtocol.MAX_ACTIVE) { "Active command limit reached" }
-            require(claims.claim(id)) { "Request history full; reconnect to a fresh service after stopping it" }
+            check(claims.claim(id))
             val entry = Entry(RuntimeHostSession(id, generation, if (termuxTmux || termuxPty) "termux" else distro?.container ?: "android",
                 if (termuxTmux) "tmux" else if (termuxPty) "Termux" else if (distro == null) "Android" else if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest",
                 android.os.Process.myPid(), RuntimeHostPhase.STARTING,
@@ -354,6 +354,7 @@ class RuntimeHostService : Service() {
             val saved = runCatching { journal.write(finished) }.isSuccess
             main.post {
                 entry.active = false
+                if (entry.execution?.process?.isAlive != true) entry.execution = null
                 entry.session = if (saved) finished else finished.copy(detail = listOfNotNull(finished.detail,
                     "Service metadata write failed").joinToString("; "))
                 reconcileDns()
@@ -531,6 +532,7 @@ class RuntimeHostService : Service() {
             val saved = runCatching { journal.write(finished) }.isSuccess
             main.post {
                 entry.active = false
+                if (entry.execution?.process?.isAlive != true) entry.execution = null
                 entry.session = if (saved) finished else finished.copy(detail = "PTY metadata write failed")
                 // At most four completed transcripts in RAM; active sessions are never evicted.
                 jobs.values.toList().asReversed().filter { !it.active && it.pty != null }
@@ -578,10 +580,21 @@ class RuntimeHostService : Service() {
     }
     private fun respond(client: Messenger, request: Bundle, fill: Bundle.() -> Unit) =
         send(client, RuntimeHostProtocol.REPLY, RuntimeHostProtocol.envelope(request.getString("token").orEmpty()).apply(fill))
-    private fun current() = RuntimeHostSnapshot(generation, android.os.Process.myPid(), foreground, wake?.isHeld == true,
-        jobs.values.count { it.active }, jobs.values.toList().asReversed().sortedByDescending { it.active }.take(8).map { it.session })
-    private fun sendSnapshot(client: Messenger) = send(client, RuntimeHostProtocol.SNAPSHOT,
-        RuntimeHostProtocol.envelope().apply { putSerializable("snapshot", current()) })
+    private fun current(): RuntimeHostSnapshot {
+        // Keep active sessions first and recent finished sessions next without sorting the entire history.
+        val active = jobs.values.filter { it.active }.asReversed()
+        val recent = java.util.ArrayDeque<Entry>(8)
+        val remaining = (8 - active.size).coerceAtLeast(0)
+        if (remaining > 0) for (entry in jobs.values) {
+            if (entry.active) continue
+            if (recent.size == remaining) recent.removeFirst()
+            recent.addLast(entry)
+        }
+        return RuntimeHostSnapshot(generation, android.os.Process.myPid(), foreground, wake?.isHeld == true,
+            active.size, (active.take(8) + recent.toList().asReversed()).map { it.session })
+    }
+    private fun sendSnapshot(client: Messenger, snapshot: RuntimeHostSnapshot = current()) = send(client, RuntimeHostProtocol.SNAPSHOT,
+        RuntimeHostProtocol.envelope().apply { putSerializable("snapshot", snapshot) })
     private fun sendDns(client: Messenger, distro: LinuxTerminalRuntime, state: LinuxDnsState?) =
         send(client, RuntimeHostProtocol.DNS_STATE, RuntimeHostProtocol.envelope().apply {
             putString("distro", distro.name); putSerializable("state", state)
@@ -702,7 +715,10 @@ class RuntimeHostService : Service() {
         if (destroyed) return
         syncWake()
         if (foreground) runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION, notification()) }
-        clients.values.toList().forEach { sendSnapshot(it.first) }
+        if (clients.isNotEmpty()) {
+            val snapshot = current()
+            clients.values.toList().forEach { sendSnapshot(it.first, snapshot) }
+        }
     }
 
     private fun idleIfNeeded() {

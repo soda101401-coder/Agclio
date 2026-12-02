@@ -1142,11 +1142,11 @@ class OpenCodeChatBackend(
         val focused = store.currentConversation.value?.takeIf { isFocusedNativeChat(it) }?.id?.let(client::sessionRuntimeId)
         val runningOwners = _conversations.value.asSequence().filter { it.isRunning }
             .mapNotNull { client.sessionRuntimeId(it.id) }.toSet()
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = android.os.SystemClock.elapsedRealtimeNanos()
         client.activeLocations().forEach { scope ->
             val id = scope.runtimeId
             val previous = lastHistoryRead[historyKey(scope)]
-            val interval = if (id == selected || id == focused || id in runningOwners) 60_000L else 300_000L
+            val interval = if (id == selected || id == focused || id in runningOwners) 60_000_000_000L else 300_000_000_000L
             if (previous == null || !client.sameServer(previous.first, scope) || now - previous.second >= interval)
                 launch { refreshSessions(scope) }
         }
@@ -1162,13 +1162,18 @@ class OpenCodeChatBackend(
         Unit
     }
 
-    private suspend fun refreshSessions(scope: OpenCodeBridgeClient.McpLocation) =
-        historyLocks.computeIfAbsent(historyKey(scope)) { Mutex() }.withLock {
+    private suspend fun refreshSessions(scope: OpenCodeBridgeClient.McpLocation) {
+        val requestedAt = android.os.SystemClock.elapsedRealtimeNanos()
+        val key = historyKey(scope)
+        historyLocks.computeIfAbsent(key) { Mutex() }.withLock {
             try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return@withLock }
-            readSessions(scope)
+            val previous = lastHistoryRead[key]
+            if (previous != null && client.sameServer(previous.first, scope) && previous.second >= requestedAt) return@withLock
+            readSessions(scope, android.os.SystemClock.elapsedRealtimeNanos())
         }
+    }
 
-    private suspend fun readSessions(scope: OpenCodeBridgeClient.McpLocation) {
+    private suspend fun readSessions(scope: OpenCodeBridgeClient.McpLocation, startedAt: Long) {
         // One unfiltered cursor walk includes both root and child sessions.
         // Never infer children from titles or discard older ones on a partial page.
         val snapshot = client.readCursorPages("/session?limit=200&order=desc", scope, 20).getOrElse { return }
@@ -1198,7 +1203,7 @@ class OpenCodeChatBackend(
             localConversations.keys.removeAll(listedIds)
             publishConversations(merged)
             if (scope.native) lastHistoryRead[historyKey(scope)] =
-                scope to android.os.SystemClock.elapsedRealtime()
+                scope to startedAt
         }
     }
 
@@ -1207,7 +1212,7 @@ class OpenCodeChatBackend(
     private fun publishConversations(serverList: List<Conversation>? = null) {
         if (serverList != null) lastServerList = serverList
         _conversations.value = mergeAgentConversations(
-            localConversations.values, lastServerList.map { c -> c.copy(isRunning = c.id in running) },
+            localConversations.values, lastServerList.map { c -> val active = c.id in running; if (c.isRunning == active) c else c.copy(isRunning = active) },
         )
     }
 

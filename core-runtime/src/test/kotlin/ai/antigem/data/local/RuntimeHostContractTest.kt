@@ -9,12 +9,11 @@ class RuntimeHostContractTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test fun claimCannotBeReplayedWithinGeneration() {
-        val claims = RuntimeHostRequests(2)
-        assertTrue(claims.claim("one"))
-        assertFalse(claims.claim("one"))
-        assertTrue(claims.claim("two"))
-        assertFalse(claims.claim("three"))
-        assertTrue(claims.contains("one"))
+        val claims = RuntimeHostRequests()
+        repeat(1024) { assertTrue(claims.claim("request-$it")) }
+        repeat(1024) { assertFalse(claims.claim("request-$it")) }
+        assertTrue(claims.contains("request-0"))
+        assertTrue(claims.claim("next"))
     }
 
     @Test fun boundedOutputTailDoesNotAccumulateTranscript() {
