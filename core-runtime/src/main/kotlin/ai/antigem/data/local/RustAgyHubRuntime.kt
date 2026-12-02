@@ -98,7 +98,6 @@ internal object RustAgyHubRuntime {
                     override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
                         val observation = runCatching { JSONObject(text) }.getOrNull() ?: return
                         if (observation.optLong("generation", -1L) == generation) {
-                            plan.observe(observation)
                             onObservation(observation)
                         }
                     }

@@ -946,9 +946,21 @@ object LocalServerManager {
                     selectHub(app, runtimeId)
                     if (!restart && recoverPendingHub(instance)) return@withLock
                     val current = instance.binding
-                    if (!restart && current?.session?.isAlive == true &&
-                        (instance.status.phase in setOf(AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING) ||
-                            (instance.status.phase == AgyHubPreviewPhase.UNREACHABLE && instance.observer?.isActive == true))) return@withLock
+                    if (!restart && current?.session?.isAlive == true) {
+                        if (instance.observer?.isActive == true && instance.status.phase in setOf(
+                                AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING, AgyHubPreviewPhase.UNREACHABLE
+                            )) return@withLock
+                        // An ended observer does not imply that the CLI exited.
+                        // Reattach only to the original generation; an explicit
+                        // restart is still required if its state cannot be read.
+                        val native = current.status()
+                        if (native.optString("phase") == "starting") {
+                            publishAgyHubPreview(AgyHubPreviewPhase.STARTING, current, instance = instance,
+                                observation = native)
+                            observeAgyHubPreview(current)
+                            return@withLock
+                        }
+                    }
                     if (supportsAgyHub(app, runtime)) restartStandaloneHubLocked(app, runtime)
                 }
             } catch (cancelled: CancellationException) {
@@ -1054,11 +1066,11 @@ object LocalServerManager {
             }
             val status = pending.session.agyHubStatus(instance.runtimeId)
             check(status.optString("phase") != "starting") { "AGY Hub 已有其他运行实例，请显式重启" }
-        } else if (pending.session.processExited) {
-            pending.plan.finishFromRecord()
-        } else {
+        } else if (!pending.session.processExited) {
             error("AGY Hub 所属 Rust Host 正在退出")
         }
+        runCatching { pending.plan.finishFromRecord() }
+            .onFailure { Log.w(TAG, "Pending Hub receipt unavailable", it) }
         instance.pending = null
         return false
     }
@@ -1196,7 +1208,10 @@ object LocalServerManager {
                         instance.operation.withLock {
                             if (instance.binding !== initial) return@launch
                             if (terminal != null) {
-                                if (terminal == AgyHubPreviewPhase.FAILED) initial.plan.abandon()
+                                // The UI must receive the native exit even when
+                                // reading its durable cleanup receipt fails.
+                                runCatching { initial.plan.finishFromRecord() }
+                                    .onFailure { Log.w(TAG, "Hub execution receipt unavailable", it) }
                                 publishAgyHubPreview(terminal, initial, error = observedError, instance = instance, observation = status)
                             } else if (rpc != null) {
                                 failedProbes = 0
