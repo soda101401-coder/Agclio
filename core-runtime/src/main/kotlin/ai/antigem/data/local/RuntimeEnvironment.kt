@@ -389,11 +389,16 @@ sealed class RuntimeEnvironment {
 
         override fun hostFile(path: String): File = File(path)
 
-        override fun processEnvironmentDefaults(): Map<String, String> = buildMap {
+        private fun termuxLoaderEnvironment(): Map<String, String> {
             val loader = File(LocalEnvironmentManager.getLibDir(context), "libtermux-exec.so")
-            if (loader.isFile) put("LD_PRELOAD", loader.absolutePath)
-            put("PATH", TermuxProcessEnvironment.variables(context).getValue("PATH"))
+            return if (loader.isFile) mapOf("LD_PRELOAD" to loader.absolutePath) else emptyMap()
         }
+
+        override fun processEnvironmentDefaults(): Map<String, String> =
+            termuxLoaderEnvironment() + ("PATH" to TermuxProcessEnvironment.variables(context).getValue("PATH"))
+
+        internal fun hubEnvironmentDefaults(): Map<String, String> =
+            TermuxProcessEnvironment.variables(context) + termuxLoaderEnvironment()
 
         override fun resolveExecutable(
             name: String, workingDir: String, overrides: Map<String, String>
