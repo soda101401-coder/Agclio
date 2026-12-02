@@ -1,5 +1,5 @@
 use super::{store::{Key, Store, entrypoint_for, is_valid_segment, require_executable}, workspace::ToolWorkspace};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, Metadata},
@@ -20,6 +20,15 @@ pub(super) struct ImportRequest {
     generation: String,
     launcher: Option<String>,
     active_package: Option<PathBuf>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ImportedCli {
+    pub version: String,
+    pub reused: bool,
+    // Relative to the target HOME, so the same result works for Termux and guest Linux.
+    pub payload: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -246,7 +255,7 @@ pub(super) fn capture_cli(store: &Store, tool: &str, request: CaptureRequest) ->
 
 // Retain the environment's immutable version layout. Existing processes can
 // keep their pinned payload while the terminal alias atomically switches.
-pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> io::Result<bool> {
+pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> io::Result<ImportedCli> {
     let version = &request.version;
     if !is_valid_segment(version) || !is_valid_segment(&request.generation)
         || (Path::new(&request.entry) != entrypoint_for(tool).as_path()
@@ -295,7 +304,12 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
             && canonical_directory(&active).is_ok()
             && identical_package(&source, &active).unwrap_or(false)
         {
-            return Ok(true);
+            return Ok(ImportedCli {
+                version: version.to_owned(),
+                reused: true,
+                payload: active.join(&request.entry).strip_prefix(&request.home)
+                    .map_err(io::Error::other)?.to_path_buf(),
+            });
         }
     }
 
@@ -334,7 +348,12 @@ pub(super) fn import_cli(store: &Store, tool: &str, request: ImportRequest) -> i
         let _ = fs::remove_dir_all(generation);
         return Err(error);
     }
-    Ok(false)
+    Ok(ImportedCli {
+        version: version.to_owned(),
+        reused: false,
+        payload: generation.join("package").join(&request.entry)
+            .strip_prefix(&request.home).map_err(io::Error::other)?.to_path_buf(),
+    })
 }
 
 #[cfg(test)]
@@ -365,15 +384,18 @@ mod tests {
         };
         let versions = home.join(CLI_HOME).join("opencode/1.2.3");
         let alias = home.join(".local/bin/opencode");
-        assert!(!import_cli(&store, "opencode", request("first", None))?);
+        assert!(!import_cli(&store, "opencode", request("first", None))?.reused);
         let first = versions.join("first/package");
         assert_eq!(alias.canonicalize()?, first.join("opencode"));
         // Rust discovers the active package without an Android-side lookup.
-        assert!(import_cli(&store, "opencode", request("second", None))?);
+        let reused = import_cli(&store, "opencode", request("second", None))?;
+        assert!(reused.reused);
+        assert_eq!(reused.version, "1.2.3");
+        assert_eq!(home.join(reused.payload), first.join("opencode"));
         assert!(!versions.join("second").exists());
 
         fs::write(first.join("opencode"), b"edited!")?;
-        assert!(!import_cli(&store, "opencode", request("second", Some(first.clone())))?);
+        assert!(!import_cli(&store, "opencode", request("second", Some(first.clone())))?.reused);
         let second = versions.join("second/package");
         assert_eq!(alias.canonicalize()?, second.join("opencode"));
         assert_eq!(fs::read(first.join("opencode"))?, b"edited!");
@@ -461,13 +483,13 @@ mod tests {
             active_package: None,
         };
         let alias = ".local/bin/opencode";
-        assert!(!import_cli(&store, "opencode", request(&termux, "1.2.3", "first"))?);
-        assert!(!import_cli(&store, "opencode", request(&linux, "1.2.3", "first"))?);
+        assert!(!import_cli(&store, "opencode", request(&termux, "1.2.3", "first"))?.reused);
+        assert!(!import_cli(&store, "opencode", request(&linux, "1.2.3", "first"))?.reused);
         let pinned_termux = termux.join(alias).canonicalize()?;
         let pinned_linux = linux.join(alias).canonicalize()?;
         assert_ne!(pinned_termux, pinned_linux);
 
-        assert!(!import_cli(&store, "opencode", request(&termux, "1.2.4", "second"))?);
+        assert!(!import_cli(&store, "opencode", request(&termux, "1.2.4", "second"))?.reused);
         assert_ne!(termux.join(alias).canonicalize()?, pinned_termux);
         assert_eq!(fs::read(termux.join(alias))?, b"new-release");
         assert_eq!(fs::read(pinned_termux)?, b"old-release");
