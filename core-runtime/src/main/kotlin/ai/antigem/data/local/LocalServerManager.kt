@@ -565,7 +565,7 @@ object LocalServerManager {
                     val previousHost = rustHost
                     val recovering = restart || (previousHost?.isAlive != true && !rustHostPaused)
                     val retired = if (recovering || rustHost?.let { !it.isAlive && !it.processExited } == true) {
-                        shutdownSharedHost()
+                        shutdownSharedHost(captureRecoveryTargets = recovering)
                     } else RetiredLocalServices()
                     rustHostLock.withLock {
                         rustHostPaused = false
@@ -607,13 +607,18 @@ object LocalServerManager {
         val openCode: Set<String> = emptySet()
     )
 
-    private suspend fun shutdownSharedHost(): RetiredLocalServices = withContext(NonCancellable) {
+    private suspend fun shutdownSharedHost(captureRecoveryTargets: Boolean = false): RetiredLocalServices = withContext(NonCancellable) {
         // Block new launches before asking the native owners to stop.
-        val stoppedHost = rustHostLock.withLock {
+        val (stoppedHost, inventory) = rustHostLock.withLock {
             rustHostPaused = true
             val session = rustHost
+            val inventory = if (captureRecoveryTargets && session?.isAlive == true) {
+                runCatching {
+                    NativeServiceInventoryReader.aggregated(session.readInventory("/api/local/services/inventory"))
+                }.onFailure { Log.w(TAG, "Native recovery inventory unavailable", it) }.getOrNull()
+            } else null
             stopRustHostLocked()
-            session
+            session to inventory
         }
         // These are Android projections, not additional native stop requests.
         // Do not hold the Host lock while acquiring an instance operation lock.
@@ -634,7 +639,15 @@ object LocalServerManager {
                     }
                 }
             }.awaitAll().filterNotNull().toSet()
-            RetiredLocalServices(hubs, codex.await(), openCode.await())
+            val codexIds = codex.await()
+            val openCodeIds = openCode.await()
+            if (!captureRecoveryTargets) RetiredLocalServices()
+            else if (inventory == null) RetiredLocalServices(hubs, codexIds, openCodeIds)
+            else RetiredLocalServices(
+                NativeServiceInventoryReader.recoveryRuntimeIds(inventory, RuntimeExecutionAgent.AGY, hubs),
+                NativeServiceInventoryReader.recoveryRuntimeIds(inventory, RuntimeExecutionAgent.CODEX, codexIds),
+                NativeServiceInventoryReader.recoveryRuntimeIds(inventory, RuntimeExecutionAgent.OPENCODE, openCodeIds)
+            )
         }
     }
 

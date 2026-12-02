@@ -140,6 +140,20 @@ internal object NativeServiceInventoryReader {
         }
     }
 
+    /** A successful native inventory is authoritative for its owner set.
+     * Unknown operations with a concrete runtime may still be starting.
+     * A failed/missing inventory for an agent is not evidence of absence. */
+    fun recoveryRuntimeIds(entries: List<NativeServiceEntry>, agent: RuntimeExecutionAgent,
+        previous: Set<String>): Set<String> {
+        val rows = entries.filter { it.agent == agent }
+        if (rows.isEmpty() || rows.any { it.phase == NativeServicePhase.UNKNOWN && it.runtimeId == null }) return previous
+        return rows.mapNotNull { row ->
+            row.runtimeId?.takeIf {
+                row.phase in setOf(NativeServicePhase.LIVE, NativeServicePhase.STARTING, NativeServicePhase.UNKNOWN)
+            }
+        }.toSet()
+    }
+
     fun aggregated(value: JSONObject): List<NativeServiceEntry> {
         val rows = mutableListOf<NativeServiceEntry>()
         rows += query(RuntimeExecutionAgent.CODEX) {
