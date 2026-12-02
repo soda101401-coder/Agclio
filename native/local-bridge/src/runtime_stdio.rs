@@ -80,7 +80,7 @@ pub(crate) fn fresh_execution_record(id: &str) -> io::Result<std::path::PathBuf>
 
 /// A bind that reuses a live child never hands its new record to a supervisor.
 /// Seal that record using Runtime Core's existing atomic cancellation receipt.
-pub(crate) async fn seal_unused_execution(core: &str, id: &str) -> io::Result<()> {
+pub(crate) async fn seal_unused_execution(core: &FsPath, id: &str) -> io::Result<()> {
     let record = scoped_execution_record(id)?;
     let sealed = timeout(Duration::from_secs(3), Command::new(core)
         .arg("session-seal-unstarted-v1").arg(&record).arg("stdio-v1")
@@ -100,4 +100,12 @@ pub(crate) async fn seal_unused_execution(core: &str, id: &str) -> io::Result<()
         }
     }
     Err(io::Error::other("Unused Codex execution record could not be sealed"))
+}
+
+/// Failure before native registration must not leave an unused admission ticket.
+/// The Runtime Core registration lock arbitrates any concurrent claim.
+pub(crate) async fn seal_failed_unstarted(core: &FsPath, id: &str) {
+    if fresh_execution_record(id).is_ok() {
+        let _ = seal_unused_execution(core, id).await;
+    }
 }

@@ -578,6 +578,17 @@ for line in sys.stdin:
             assert post(rpc, {"method": "account/read"}, recorded_generation)[0] == 409
             assert post(stop, {"generation": replacement})[0] == 200
 
+            # Rejection before supervisor registration must still produce an
+            # exact cancellation receipt, without disturbing a running instance.
+            rejected = execution_record("d")
+            invalid = dict(plan("rejected"), execution_id=rejected.name, argv=["relative-cli"])
+            assert post(bind, invalid)[0] == 503
+            receipt = json.loads(subprocess.check_output([core, "session-status-v1", str(rejected)]))
+            assert receipt["phase"] == "cancelled" and receipt["exit_code"] == 143, receipt
+            assert receipt["cleanup_confirmed"] and receipt["lease_inactive"], receipt
+            assert receipt["registered_at_ms"] is None, receipt
+            assert post(rpc, {"method": "account/read"}, b)[1]["result"]["fixture"] == "environment-b"
+
             assert post(stop, {"generation": a})[0] == 200
             assert post(rpc, {"method": "account/read"}, a)[0] == 409
             assert post(rpc, {"method": "account/read"}, b)[1]["result"]["fixture"] == "environment-b"

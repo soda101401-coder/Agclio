@@ -5,7 +5,10 @@ import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -264,8 +267,17 @@ object RustCodexRuntime {
                     val generation = try {
                         ticket.arm()
                         val instanceId = java.util.UUID.nameUUIDFromBytes(id.toByteArray(Charsets.UTF_8)).toString()
-                        val result = session.bindCodex(plan, executable, codexHome, hostCodexHome,
-                            instanceId, ticket.executionId, restart)
+                        val result = try {
+                            session.bindCodex(plan, executable, codexHome, hostCodexHome,
+                                instanceId, ticket.executionId, restart)
+                        } catch (failure: IOException) {
+                            currentCoroutineContext().ensureActive()
+                            if (!session.isAlive) throw failure
+                            // Replay the same plan and execution ID, even for an
+                            // explicit restart whose response was lost.
+                            session.bindCodex(plan, executable, codexHome, hostCodexHome,
+                                instanceId, ticket.executionId, restart)
+                        }
                         reused = result.executionId != ticket.executionId
                         if (reused) {
                             // Rust sealed the unused ticket. The existing process

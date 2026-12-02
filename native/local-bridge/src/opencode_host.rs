@@ -2,7 +2,7 @@
 use crate::{
     opencode_config::ConfigState,
     opencode_proxy::OpenCodeProxy,
-    runtime_stdio::{fresh_execution_record, launch_runtime_admitted, terminate},
+    runtime_stdio::{fresh_execution_record, launch_runtime_admitted, seal_failed_unstarted, terminate},
     wait_for_shutdown,
 };
 use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::post, Json, Router};
@@ -207,11 +207,7 @@ async fn bind(State(host): State<Host>, Json(plan): Json<Bind>) -> impl IntoResp
         let id = plan.execution_id.clone();
         let outcome = host.bind(plan).await;
         if outcome.is_err() {
-            if let Ok(record) = fresh_execution_record(&id) {
-                let _ = tokio::process::Command::new(&host.core).env_clear()
-                    .arg("session-seal-unstarted-v1").arg(record).arg("stdio-v1")
-                    .output().await;
-            }
+            seal_failed_unstarted(&host.core, &id).await;
         }
         outcome
     }).await.map_err(io::Error::other).and_then(|value| value))

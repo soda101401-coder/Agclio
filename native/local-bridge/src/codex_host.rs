@@ -88,7 +88,7 @@ impl Host {
             if same_execution || (!restart && current.running().await) {
                 let same_launch = current.matches_launch(&plan);
                 if let Some(id) = plan.execution_id().filter(|id| Some(*id) != current.execution_id()) {
-                    crate::runtime_stdio::seal_unused_execution(&self.core, id).await?;
+                    crate::runtime_stdio::seal_unused_execution(std::path::Path::new(self.core.as_ref()), id).await?;
                 }
                 if same_launch && current.running().await {
                     return Ok(binding_result(&current));
@@ -152,7 +152,15 @@ async fn bind(State(host): State<Host>, Json(request): Json<BindRequest>) -> (St
     }
     // A disconnected Android request must not cancel a partially started process.
     match tokio::spawn(async move {
-        host.bind(request.instance_id.as_deref().unwrap_or(LEGACY_INSTANCE), request.plan, request.restart).await
+        let execution_id = request.plan.execution_id().map(str::to_owned);
+        let outcome = host.bind(request.instance_id.as_deref().unwrap_or(LEGACY_INSTANCE),
+            request.plan, request.restart).await;
+        if outcome.is_err() {
+            if let Some(id) = execution_id {
+                crate::runtime_stdio::seal_failed_unstarted(std::path::Path::new(host.core.as_ref()), &id).await;
+            }
+        }
+        outcome
     }).await
         .unwrap_or_else(|_| Err(io::Error::other("Codex binding task stopped"))) {
         Ok(result) => (StatusCode::OK, Json(result)),
