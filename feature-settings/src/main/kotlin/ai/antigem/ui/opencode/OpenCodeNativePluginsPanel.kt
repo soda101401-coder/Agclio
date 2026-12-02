@@ -8,6 +8,7 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.rememberSettingsOperation
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -23,14 +24,13 @@ internal fun OpenCodeNativePluginsPanel(backend: OpenCodeChatBackend) {
     val project by IdeDaemonManager.activeProject.collectAsState()
     val revision by backend.nativePluginRevision.collectAsState()
     val scope = rememberCoroutineScope()
-    var inventory by remember(project?.path) { mutableStateOf<OpenCodeChatBackend.NativePluginInventory?>(null) }
-    var busy by remember(project?.path) { mutableStateOf(false) }
-    var failure by remember(project?.path) { mutableStateOf<String?>(null) }
-    var confirm by remember(project?.path) { mutableStateOf<OpenCodeBridgeClient.NativePlugin?>(null) }
+    var inventory by remember(backend, project?.path) { mutableStateOf<OpenCodeChatBackend.NativePluginInventory?>(null) }
+    val pageOperation = rememberSettingsOperation(backend, project?.path)
+    val busy by pageOperation.busy
+    var failure by remember(backend, project?.path) { mutableStateOf<String?>(null) }
+    var confirm by remember(backend, project?.path) { mutableStateOf<OpenCodeBridgeClient.NativePlugin?>(null) }
 
     suspend fun reload(checkUpdates: Boolean = false) {
-        if (busy) return
-        busy = true
         failure = null
         try {
             val previous = if (checkUpdates) inventory ?: error("请先读取插件目录。") else null
@@ -39,18 +39,18 @@ internal fun OpenCodeNativePluginsPanel(backend: OpenCodeChatBackend) {
             if (e is CancellationException) throw e
             inventory = null
             failure = e.message ?: "无法读取原生插件。"
-        } finally { busy = false }
+        }
     }
 
-    LaunchedEffect(project?.path, revision) {
-        if (!busy) reload()
+    LaunchedEffect(backend, project?.path, revision) {
+        pageOperation.run { reload() }
     }
     SettingsContentCard {
         DsSectionHeader("OpenCode 原生插件", subtitle = inventory?.directory ?: "当前选中的工作区")
         DsActionGroup(actions = buildList {
-            add(DsAction("刷新", { scope.launch { reload() } }, DsButtonKind.TEXT, enabled = !busy,
+            add(DsAction("刷新", { scope.launch { pageOperation.run { reload() } } }, DsButtonKind.TEXT, enabled = !busy,
                 leadingIcon = DsRoundedIcons.Refresh))
-            if (inventory?.canCheck == true) add(DsAction("检查更新", { scope.launch { reload(checkUpdates = true) } },
+            if (inventory?.canCheck == true) add(DsAction("检查更新", { scope.launch { pageOperation.run { reload(checkUpdates = true) } } },
                 DsButtonKind.SECONDARY, enabled = !busy))
         })
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
@@ -109,17 +109,18 @@ internal fun OpenCodeNativePluginsPanel(backend: OpenCodeChatBackend) {
             onConfirm = {
                 val before = inventory
                 confirm = null
-                if (before != null && !busy) {
-                    busy = true
+                if (before != null) {
                     scope.launch {
-                        try {
-                            backend.updateNativePlugin(before, plugin).getOrThrow()
-                            AppToastHelper.showToast("OpenCode 已完成包更新，正在重新读取插件状态。", ChatToastType.INFO)
-                        } catch (e: Exception) {
-                            if (e is CancellationException) throw e
-                            AppToastHelper.showToast("更新未确认：${e.message}。请核对插件状态，不会自动重试。", ChatToastType.ERROR)
-                        } finally { busy = false }
-                        reload()
+                        pageOperation.run {
+                            try {
+                                backend.updateNativePlugin(before, plugin).getOrThrow()
+                                AppToastHelper.showToast("OpenCode 已完成包更新，正在重新读取插件状态。", ChatToastType.INFO)
+                            } catch (e: Exception) {
+                                if (e is CancellationException) throw e
+                                AppToastHelper.showToast("更新未确认：${e.message}。请核对插件状态，不会自动重试。", ChatToastType.ERROR)
+                            }
+                            reload()
+                        }
                     }
                 }
             })

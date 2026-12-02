@@ -4,6 +4,7 @@ import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.rememberSettingsOperation
 import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,38 +21,34 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun CodexHooksPage(backend: CodexChatBackend) {
     val scope = rememberCoroutineScope()
-    var inventory by remember { mutableStateOf<CodexChatBackend.NativeHooks?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var review by remember { mutableStateOf<CodexChatBackend.NativeHook?>(null) }
+    var inventory by remember(backend) { mutableStateOf<CodexChatBackend.NativeHooks?>(null) }
+    val pageOperation = rememberSettingsOperation(backend)
+    val busy by pageOperation.busy
+    var error by remember(backend) { mutableStateOf<String?>(null) }
+    var review by remember(backend) { mutableStateOf<CodexChatBackend.NativeHook?>(null) }
 
     suspend fun reload() {
-        busy = true
         error = null
-        try {
-            backend.nativeHooks().onSuccess { inventory = it }.onFailure {
-                inventory = null
-                error = it.message ?: "无法读取原生 Hooks"
-            }
-        } finally { busy = false }
-    }
-    fun mutate(action: suspend () -> Result<Unit>) {
-        if (busy) return
-        busy = true
-        scope.launch {
-            try {
-                action().onSuccess { reload() }.onFailure { error = it.message ?: "修改失败" }
-            } finally { busy = false }
+        backend.nativeHooks().onSuccess { inventory = it }.onFailure {
+            inventory = null
+            error = it.message ?: "无法读取原生 Hooks"
         }
     }
-    LaunchedEffect(backend) { reload() }
+    fun mutate(action: suspend () -> Result<Unit>) {
+        scope.launch {
+            pageOperation.run {
+                action().onSuccess { reload() }.onFailure { error = it.message ?: "修改失败" }
+            }
+        }
+    }
+    LaunchedEffect(backend) { pageOperation.run { reload() } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("原生 Hooks", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy,
-                    loading = busy, onClick = { scope.launch { reload() } })
+                    loading = busy, onClick = { scope.launch { pageOperation.run { reload() } } })
             }
             Text("由 Codex 发现、执行和验证。启用不等于信任，修改后的 Hook 需要重新审核。",
                 style = AntiGemDesign.typography.rowSubtitle)

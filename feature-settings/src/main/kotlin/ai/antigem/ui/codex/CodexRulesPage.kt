@@ -4,6 +4,7 @@ import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.rememberSettingsOperation
 import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,20 +19,17 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun CodexRulesPage(backend: CodexChatBackend) {
     val scope = rememberCoroutineScope()
-    var inventory by remember { mutableStateOf<CodexChatBackend.NativeRuleInventory?>(null) }
-    var selected by remember { mutableStateOf<CodexChatBackend.NativeRuleFile?>(null) }
-    var content by remember { mutableStateOf<String?>(null) }
-    var arguments by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf<CodexChatBackend.NativeRuleEvaluation?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var inventory by remember(backend) { mutableStateOf<CodexChatBackend.NativeRuleInventory?>(null) }
+    var selected by remember(backend) { mutableStateOf<CodexChatBackend.NativeRuleFile?>(null) }
+    var content by remember(backend) { mutableStateOf<String?>(null) }
+    var arguments by remember(backend) { mutableStateOf("") }
+    var result by remember(backend) { mutableStateOf<CodexChatBackend.NativeRuleEvaluation?>(null) }
+    val pageOperation = rememberSettingsOperation(backend)
+    val busy by pageOperation.busy
+    var error by remember(backend) { mutableStateOf<String?>(null) }
 
     fun operation(action: suspend () -> Unit) {
-        if (busy) return
-        busy = true
-        scope.launch {
-            try { error = null; action() } finally { busy = false }
-        }
+        scope.launch { pageOperation.run { error = null; action() } }
     }
     suspend fun refresh() {
         selected = null
@@ -40,7 +38,7 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
         backend.nativeRuleFiles().onSuccess { inventory = it }
             .onFailure { inventory = null; error = it.message ?: "规则发现失败" }
     }
-    LaunchedEffect(backend) { operation { refresh() } }
+    LaunchedEffect(backend) { pageOperation.run { error = null; refresh() } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsContentCard {

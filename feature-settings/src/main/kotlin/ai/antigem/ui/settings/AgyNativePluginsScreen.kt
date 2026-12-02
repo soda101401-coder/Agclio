@@ -26,7 +26,8 @@ internal fun AgyNativePluginsScreen() {
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     var snapshot by remember(runtime.id) { mutableStateOf<AgyNativePluginSnapshot?>(null) }
-    var busy by remember(runtime.id) { mutableStateOf(false) }
+    val pageOperation = rememberSettingsOperation(runtime.id)
+    val busy by pageOperation.busy
     var error by remember(runtime.id) { mutableStateOf<String?>(null) }
     var install by remember(runtime.id) { mutableStateOf(false) }
     var installFeedback by remember(runtime.id) { mutableStateOf(false) }
@@ -35,20 +36,20 @@ internal fun AgyNativePluginsScreen() {
     var pending by remember(runtime.id) { mutableStateOf<Pair<String, String>?>(null) }
 
     fun perform(operation: suspend () -> AgyNativePluginSnapshot) {
-        if (busy) return
-        busy = true
-        error = null
         val expected = runtime.id
         scope.launch {
-            try {
-                val result = operation()
-                if (result.runtimeId == expected) snapshot = result
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                snapshot = null
-                error = failure.message ?: "AGY 插件操作失败。"
-            } finally { busy = false }
+            pageOperation.run {
+                error = null
+                try {
+                    val result = operation()
+                    if (result.runtimeId == expected) snapshot = result
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    snapshot = null
+                    error = failure.message ?: "AGY 插件操作失败。"
+                }
+            }
         }
     }
     LaunchedEffect(runtime.id) { perform { manager.inspect() } }
