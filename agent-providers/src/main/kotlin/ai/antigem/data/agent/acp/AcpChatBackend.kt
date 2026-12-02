@@ -1964,13 +1964,17 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         change(id) { it.copy(nativeHooksLive = false, nativeRootTools = emptyMap(),
             nativeChildren = it.nativeChildren.map { child -> child.disconnected() }) }
         executor.steering?.cancel()
+        val wasRunning = executor.turn?.isActive == true || stateOrNull(id)?.runSnapshot()?.phase?.isActive == true
         executor.turn?.cancel()
         executor.cancel?.cancel()
         val client = executor.client
         val nativeId = stateOrNull(id)?.transcript?.conversation?.sessionId.orEmpty()
         if (shared == null) client?.close()
-        else if (client?.isOpen == true && nativeId.isNotBlank() && client.canCloseSession) {
-            scope.launch { runCatching { client.closeSessionIfSupported(nativeId) } }
+        else if (client?.isOpen == true && nativeId.isNotBlank()) {
+            scope.launch {
+                if (wasRunning) runCatching { client.cancel(nativeId) }
+                if (client.canCloseSession) runCatching { client.closeSessionIfSupported(nativeId) }
+            }
         }
         executor.client = null
         finishTurn(id, connected = false)
@@ -2092,7 +2096,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 connectSession(id, executor, transport)
             } finally {
                 transport.setupId = null
-                if (executor.client == null && executor.sharedAgy === transport) {
+                if (executor.client?.isOpen != true && executor.sharedAgy === transport) {
                     transport.members.remove(id)
                     executor.sharedAgy = null
                     executor.feedbackLease = null
