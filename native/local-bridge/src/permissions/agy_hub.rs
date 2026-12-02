@@ -81,7 +81,8 @@ pub(crate) fn build_preset_params(preset: &str) -> Result<Value, String> {
         "preset": preset,
         "inheritGlobal": inherit_global,
         "autoExecutionPolicy": auto_exec,
-        "nonWorkspaceFileAccessPolicy": file_access
+        "nonWorkspaceFileAccessPolicy": file_access,
+        "artifactReviewMode": if preset == "auto" { Some("ARTIFACT_REVIEW_MODE_TURBO") } else { None }
     }))
 }
 
