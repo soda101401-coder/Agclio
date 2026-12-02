@@ -602,10 +602,12 @@ fun ChatInputBar(
                             if (canSend && allowQueueWhileStreaming) Spacer(Modifier.width(8.dp))
                         }
                         if (!showStop || (canSend && allowQueueWhileStreaming)) {
-                            // A background task is activity, not a warning. Its status is shown
-                            // by the shared activity row and optional composer glow, not the send color.
+                            // Active-turn input uses the chat interaction accent; normal send and stop remain monochrome.
+                            val activeTurnInput = isStreaming && canSend && allowQueueWhileStreaming
+                            val sendFill = if (activeTurnInput) chatContentColors().interaction else highContrastBg
+                            val sendInk = if (activeTurnInput) ThemeTokens.on(sendFill) else highContrastFg
                             val sendBtnColor = if (!isAuth || !isOnline || attachmentsBusy)
-                                highContrastBg.copy(alpha = 0.45f) else highContrastBg
+                                sendFill.copy(alpha = 0.45f) else sendFill
                             Surface(
                                 onClick = {
                                     if (!canSend) return@Surface
@@ -632,7 +634,7 @@ fun ChatInputBar(
                                     Icon(
                                         DsRoundedIcons.Send,
                                         contentDescription = stringResource(R.string.chat_input_bar_send),
-                                        tint = highContrastFg,
+                                        tint = sendInk,
                                         modifier = Modifier.size(19.dp)
                                     )
                                 }

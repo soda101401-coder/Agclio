@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -116,7 +117,7 @@ fun OpenCodeInboxPanel(backend: OpenCodeChatBackend, sessionId: String?) {
                         if (item.type == "user") {
                             val enabled = !state.unavailable && state.busyId == null
                             if (item.delivery == "queue") DsButton(text = "提前发送", kind = DsButtonKind.TEXT,
-                                enabled = enabled, onClick = { backend.changeNativeInbox(sessionId, item.id, "steer") })
+                                contentColor = chatContentColors().interaction, enabled = enabled, onClick = { backend.changeNativeInbox(sessionId, item.id, "steer") })
                             DsButton(text = "取消", kind = DsButtonKind.TEXT, enabled = enabled,
                                 loading = state.busyId == item.id, onClick = { backend.changeNativeInbox(sessionId, item.id, null) })
                         }

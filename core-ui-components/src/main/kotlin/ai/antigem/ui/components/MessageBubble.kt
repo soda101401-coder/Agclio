@@ -339,7 +339,7 @@ fun UserMessageBubble(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.weight(1f))
                         Text(stringResource(R.string.chat_supplement_received), style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            color = chatContentColors().success)
                     }
                 }
                 // 1. Audio attachments player

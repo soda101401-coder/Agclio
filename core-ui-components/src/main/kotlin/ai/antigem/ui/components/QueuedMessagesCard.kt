@@ -4,6 +4,7 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.domain.model.QueuedMessage
 import ai.antigem.theme.AntiGemDesign
+import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.designsystem.DsActivityIndicator
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -133,6 +134,7 @@ private fun QueuedRow(
                 onClick = { onSendNow(msg.id) },
                 modifier = Modifier.align(Alignment.End),
                 kind = DsButtonKind.TEXT,
+                contentColor = chatContentColors().interaction,
                 leadingIcon = DsRoundedIcons.SendEarly,
                 minHeight = 28.dp
             )
