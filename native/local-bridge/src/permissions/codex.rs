@@ -133,7 +133,7 @@ pub(crate) fn build_params(
     service_tier: Option<&str>,
     available_service_tiers: &[String],
 ) -> Result<Value, String> {
-    if !is_valid_mode(mode) {
+    if mode != "inherit" && !is_valid_mode(mode) {
         return Err(format!("Unknown Codex permission mode: {mode}"));
     }
     let collaboration_mode = if for_turn {
@@ -146,6 +146,13 @@ pub(crate) fn build_params(
     } else {
         None
     };
+    if mode == "inherit" {
+        return Ok(json!({
+            "params": {},
+            "collaborationMode": collaboration_mode,
+            "serviceTierForTurn": resolved_tier
+        }));
+    }
     if let Some(profile) = native_profile_id(mode) {
         return Ok(json!({
             "params": {
