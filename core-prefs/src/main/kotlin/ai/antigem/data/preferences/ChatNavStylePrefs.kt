@@ -19,12 +19,15 @@ enum class ContextIndicatorPosition { TOP_CAPSULE, COMPOSER_TOP, COMPOSER_BOTTOM
 
 enum class CapsuleLongPressAction { CONTEXT, MODEL }
 
+enum class ComposerWorkspaceLayout { COMPACT, SEPARATE }
+
 object ChatNavStylePrefs {
     private const val PREFS_NAME = "chat_nav_style_prefs"
     private const val KEY_STYLE = "nav_style"
     private const val KEY_CONTEXT_ON_CAPSULE = "context_on_capsule" // legacy migration only
     private const val KEY_CONTEXT_POSITION = "context_indicator_position"
     private const val KEY_LONG_PRESS = "capsule_long_press"
+    private const val KEY_WORKSPACE_LAYOUT = "composer_workspace_layout"
 
     @Volatile
     private var prefs: android.content.SharedPreferences? = null
@@ -35,6 +38,8 @@ object ChatNavStylePrefs {
     val contextPosition: StateFlow<ContextIndicatorPosition> = _contextPosition.asStateFlow()
     private val _longPressAction = MutableStateFlow(CapsuleLongPressAction.CONTEXT)
     val longPressAction: StateFlow<CapsuleLongPressAction> = _longPressAction.asStateFlow()
+    private val _workspaceLayout = MutableStateFlow(ComposerWorkspaceLayout.COMPACT)
+    val workspaceLayout: StateFlow<ComposerWorkspaceLayout> = _workspaceLayout.asStateFlow()
 
     @Synchronized
     fun ensureInit(context: Context) {
@@ -47,6 +52,13 @@ object ChatNavStylePrefs {
         val legacyPosition = if (sp.getBoolean(KEY_CONTEXT_ON_CAPSULE, true)) ContextIndicatorPosition.TOP_CAPSULE else ContextIndicatorPosition.COMPOSER_BOTTOM
         _contextPosition.value = ContextIndicatorPosition.entries.firstOrNull { it.name == sp.getString(KEY_CONTEXT_POSITION, null) } ?: legacyPosition
         _longPressAction.value = CapsuleLongPressAction.entries.firstOrNull { it.name == sp.getString(KEY_LONG_PRESS, null) } ?: CapsuleLongPressAction.CONTEXT
+        _workspaceLayout.value = ComposerWorkspaceLayout.entries.firstOrNull { it.name == sp.getString(KEY_WORKSPACE_LAYOUT, null) } ?: ComposerWorkspaceLayout.COMPACT
+    }
+
+    fun setWorkspaceLayout(context: Context, layout: ComposerWorkspaceLayout) {
+        ensureInit(context)
+        _workspaceLayout.value = layout
+        prefs?.edit()?.putString(KEY_WORKSPACE_LAYOUT, layout.name)?.apply()
     }
 
     fun setContextPosition(context: Context, position: ContextIndicatorPosition) {

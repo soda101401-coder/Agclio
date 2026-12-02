@@ -903,6 +903,9 @@
     <string name="agclio_ui_nav_single">单行悬浮</string>
     <string name="agclio_ui_nav_capsule">折叠胶囊</string>
     <string name="agclio_ui_nav_capsule_workspace">折叠胶囊 + 底部工作区</string>
+    <string name="agclio_workspace_layout">工作区布局</string>
+    <string name="agclio_workspace_layout_compact">紧凑布局</string>
+    <string name="agclio_workspace_layout_separate">独立工作区</string>
     <string name="agclio_ui_message_display">消息显示</string>
     <string name="agclio_ui_display_concise">精简</string>
     <string name="agclio_ui_display_standard">标准</string>

@@ -214,6 +214,7 @@ private fun AppearanceSubScreen(
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(navCtx) }
     val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
     val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsState()
+    val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
     val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsState()
     LaunchedEffect(navCtx) { ai.antigem.data.preferences.ComposerGlowPrefs.init(navCtx) }
     val glow by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
@@ -283,6 +284,15 @@ private fun AppearanceSubScreen(
                     Text(stringResource(R.string.agclio_context_position), style = AntiGemDesign.typography.rowTitle)
                     SettingsSegments(positions, effectivePosition, { ai.antigem.data.preferences.ChatNavStylePrefs.setContextPosition(navCtx, it) })
                     if (capsuleAvailable) {
+                        Text(stringResource(R.string.agclio_workspace_layout), style = AntiGemDesign.typography.rowTitle)
+                        SettingsSegments(
+                            listOf(
+                                ai.antigem.data.preferences.ComposerWorkspaceLayout.COMPACT to stringResource(R.string.agclio_workspace_layout_compact),
+                                ai.antigem.data.preferences.ComposerWorkspaceLayout.SEPARATE to stringResource(R.string.agclio_workspace_layout_separate)
+                            ),
+                            workspaceLayout,
+                            { ai.antigem.data.preferences.ChatNavStylePrefs.setWorkspaceLayout(navCtx, it) }
+                        )
                         Text(stringResource(R.string.agclio_capsule_long_press), style = AntiGemDesign.typography.rowTitle)
                         SettingsSegments(
                             listOf(

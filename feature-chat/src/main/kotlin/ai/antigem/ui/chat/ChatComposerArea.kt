@@ -463,10 +463,15 @@ internal fun ChatComposerArea(
                     SideEffect { onTurnStatusChanged(null) }
                 }
 
-                // Workspace shares the composer's action row rather than reserving another row.
+                // Workspace placement is a display preference; the picker and current conversation stay shared.
                 LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
                 val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
                 val showBottomWorkspace = navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
+                val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
+                val hasWorkspace = if (currentConv?.isCloud == true) currentConv.cloudProjectId != null
+                    else !currentConv?.workspaceUri.isNullOrBlank()
+                val separateWorkspace = showBottomWorkspace && hasWorkspace &&
+                    workspaceLayout == ai.antigem.data.preferences.ComposerWorkspaceLayout.SEPARATE
                 val workspaceLabel = stringResource(R.string.project_sidebar_select_project)
                 val cloudLabel = stringResource(R.string.main_ui_cloud)
                 val bottomWorkspaceName = when {
@@ -509,36 +514,37 @@ internal fun ChatComposerArea(
                     selectedModel = currentModel,
                     quota = if (state.showModelQuota) currentQuota else null,
                     showModelSelector = showModelEntry,
+                    separateWorkspace = separateWorkspace,
                     workspaceAction = if (showBottomWorkspace) {
                         {
-                            BoxWithConstraints {
-                                val showLabel = maxWidth >= 88.dp
+                            Box(Modifier.fillMaxWidth()) {
                                 Surface(
                                     onClick = {
                                         focusManager.clearFocus(force = true)
                                         keyboardController?.hide()
                                         workspaceExpanded = !workspaceExpanded
                                     },
-                                    modifier = Modifier.dsReportButtonAnchor { workspaceAnchor = it },
+                                    modifier = Modifier.fillMaxWidth().dsReportButtonAnchor { workspaceAnchor = it },
                                     shape = RoundedCornerShape(AntiGemDesign.radii.pill),
                                     color = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
-                                        else MaterialTheme.colorScheme.surfaceVariant,
-                                    border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                        else androidx.compose.ui.graphics.Color.Transparent,
                                 ) {
                                     Row(
-                                        modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 8.dp, vertical = 5.dp),
+                                        modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 4.dp, vertical = 4.dp),
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(DsRoundedIcons.Folder, bottomWorkspaceName, Modifier.size(18.dp),
                                             tint = MaterialTheme.colorScheme.onSurface)
-                                        if (showLabel) {
-                                            Text(bottomWorkspaceName, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                                            Icon(if (workspaceExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
-                                                contentDescription = null, modifier = Modifier.size(12.dp),
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(bottomWorkspaceName, fontSize = if (separateWorkspace) 14.sp else 12.sp,
+                                            fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = if (separateWorkspace) 2 else 1, overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = separateWorkspace))
+                                        Icon(if (workspaceExpanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                                            contentDescription = null, modifier = Modifier.size(12.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (separateWorkspace && currentConv?.isCloud == true) {
+                                            Text(cloudLabel, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
                                 }

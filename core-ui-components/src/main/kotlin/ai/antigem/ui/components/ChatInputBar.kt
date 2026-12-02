@@ -119,7 +119,8 @@ fun ChatInputBar(
     showAttachmentButton: Boolean = true,
     allowQueueWhileStreaming: Boolean = true,
     onAttachmentAnchorChanged: ((IntRect) -> Unit)? = null,
-    onModelAnchorChanged: ((IntRect) -> Unit)? = null
+    onModelAnchorChanged: ((IntRect) -> Unit)? = null,
+    separateWorkspace: Boolean = false
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -180,6 +181,12 @@ fun ChatInputBar(
                 onDelete = onDeleteQueued,
                 modifier = Modifier.padding(bottom = 4.dp)
             )
+
+            if (separateWorkspace && workspaceAction != null) {
+                Box(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 2.dp)) {
+                    workspaceAction()
+                }
+            }
 
             // Claude-style unified rounded input card (dynamic border glow active only while running)
             LaunchedEffect(context) {
@@ -582,11 +589,10 @@ fun ChatInputBar(
                                 modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                                 contentAlignment = Alignment.CenterStart
                             ) { modelPicker() }
-                        } else Spacer(Modifier.weight(1f))
-                        if (workspaceAction != null) {
-                            // Reserve at most a compact capsule; narrow composers fall back to the folder mark.
+                        } else if (workspaceAction == null || separateWorkspace) Spacer(Modifier.weight(1f))
+                        if (workspaceAction != null && !separateWorkspace) {
                             Box(
-                                modifier = Modifier.weight(0.65f, fill = false).widthIn(max = 112.dp).padding(end = 4.dp),
+                                modifier = Modifier.weight(1f).padding(end = 4.dp),
                                 contentAlignment = Alignment.CenterEnd
                             ) { workspaceAction() }
                         }
