@@ -66,12 +66,12 @@ object LocalServerManager {
     @Volatile private var foregroundHub = hubInstances.getOrPut("app:termux") { HubInstance("app:termux") }
     @Volatile private var agyHubContext: Context? = null
 
-    private fun hubInstanceLocked(runtimeId: String): HubInstance =
+    private fun hubInstance(runtimeId: String): HubInstance =
         hubInstances.getOrPut(runtimeId) { HubInstance(runtimeId) }
 
-    private fun selectHub(context: Context, runtimeId: String) = synchronized(hubProjectionLock) {
+    private fun selectHub(context: Context, runtimeId: String): Unit = synchronized(hubProjectionLock) {
         if (RuntimeEnvironments.current(context).id == runtimeId) {
-            val instance = hubInstanceLocked(runtimeId)
+            val instance = hubInstance(runtimeId)
             foregroundHub = instance
             _agyHubPreviewStatus.value = instance.status
         }
@@ -823,7 +823,7 @@ object LocalServerManager {
             }
             try {
                 // Only disabling AGY releases all of its environment instances.
-                if (!localAgyEnabled(context) && hubInstances.values.any { it.port != null }) {
+                if (!localAgyEnabled(context)) {
                     stopAllAgyHubs { !localAgyEnabled(context) }
                 }
             } catch (cancelled: CancellationException) {
@@ -887,7 +887,7 @@ object LocalServerManager {
         val app = context.applicationContext
         return managerScope.launch {
             try {
-                val instance = hubInstanceLocked(runtimeId)
+                val instance = hubInstance(runtimeId)
                 instance.operation.withLock {
                     if (!localAgyEnabled(app) || rustHostPaused) return@withLock
                     val runtime = RuntimeEnvironments.byId(app, runtimeId) ?: return@withLock
@@ -991,7 +991,7 @@ object LocalServerManager {
 
     suspend fun restartSelectedAgyHub(context: Context, targetRuntime: RuntimeEnvironment? = null) = withContext(Dispatchers.IO) {
         val runtime = targetRuntime ?: RuntimeEnvironments.current(context)
-        val instance = hubInstanceLocked(runtime.id)
+        val instance = hubInstance(runtime.id)
         instance.operation.withLock { restartStandaloneHubLocked(context, runtime) }
     }
 
@@ -1207,7 +1207,7 @@ object LocalServerManager {
 
     /** Retry after confirmed cleanup; never fall back to the local Go owner. */
     private suspend fun restartStandaloneHubLocked(context: Context, runtime: RuntimeEnvironment) {
-        val instance = hubInstanceLocked(runtime.id)
+        val instance = hubInstance(runtime.id)
         check(!rustHostPaused) { "Rust host is stopped" }
         selectHub(context, runtime.id)
         withContext(NonCancellable) {
@@ -1298,9 +1298,10 @@ object LocalServerManager {
     suspend fun applySelectedAgyRelease(context: Context, origin: RuntimeEnvironmentIdentity,
         startIfStopped: Boolean = false): Boolean =
         withContext(Dispatchers.IO) {
-            val instance = hubInstanceLocked(origin.id)
+            val instance = hubInstance(origin.id)
             instance.operation.withLock {
-                check(!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin) {
+                val runtime = RuntimeEnvironments.current(context)
+                check(!AuthPreferences.isRemoteEndpoint() && runtime.identity == origin) {
                     "运行环境已切换，请重新检查"
                 }
                 selectHub(context, origin.id)
@@ -1308,13 +1309,14 @@ object LocalServerManager {
                 if (selected != null && selected.plan.runtime != origin) return@withLock false
                 if (!localAgyEnabled(context) || (selected == null && !startIfStopped &&
                     instance.status.phase != AgyHubPreviewPhase.FAILED)) return@withLock false
-                val runtime = RuntimeEnvironments.current(context)
                 if (runtime is RuntimeEnvironment.Termux) {
                     val configured = AuthPreferences.getInstance(context).getAgyBinaryPathSync().trim()
                     if (configured.isNotEmpty() && configured != AuthPreferences.DEFAULT_AGY_BINARY_PATH && configured != "agy")
                         return@withLock false
                 }
-                val envAgy = SharedTools.inspectCurrentEnvironmentCli(context, "agy")
+                val envAgy = SharedTools.installedEnvironment(context, origin.id)?.let {
+                    SharedTools.inspectEnvironmentCli(context, it, "agy")
+                }
                 check(envAgy?.installed == true && envAgy.compatible) { "当前环境未安装兼容的 AGY CLI，请先从软件仓库导入" }
                 val version = envAgy.version
                 if (version != null && selected?.plan?.componentVersion == version &&
