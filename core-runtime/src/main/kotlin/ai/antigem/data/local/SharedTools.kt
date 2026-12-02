@@ -878,16 +878,38 @@ object SharedTools {
         return EnvToolStatus(env.id, toolId, false, null, null, false, false)
     }
 
+    private data class ExternalCliStamp(val path: String, val key: String?, val size: Long,
+        val modified: java.nio.file.attribute.FileTime, val created: java.nio.file.attribute.FileTime)
+    private data class ExternalCliVersion(val stamp: ExternalCliStamp, val version: String)
+    private val externalCliVersions = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, ExternalCliVersion>()
+
+    private fun externalCliStamp(runtime: RuntimeEnvironment, path: String): ExternalCliStamp? = runCatching {
+        val file = when (runtime) {
+            is RuntimeEnvironment.IndependentLinux ->
+                LinuxRootfsIdentity.resolve(LinuxEnvironmentManager.rootfs(runtime.context, runtime.distro), path)
+            else -> File(path).canonicalFile
+        } ?: return null
+        val attrs = Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
+        if (!attrs.isRegularFile) return null
+        ExternalCliStamp(file.absolutePath, attrs.fileKey()?.toString(), attrs.size(),
+            attrs.lastModifiedTime(), attrs.creationTime())
+    }.getOrNull()
+
     // Management-page fallback for CLI binaries installed outside the app's versioned repository.
     // Do not run a subprocess for known versions, or during Agent startup.
     suspend fun readCliVersionForDisplay(runtime: RuntimeEnvironment, status: EnvToolStatus): EnvToolStatus {
         val path = status.path ?: return status
         if (status.version != null || !status.installed || !status.compatible ||
             runtime.id != status.environmentId || !runtime.supportsStdio) return status
+        val key = runtime.id to status.toolId
+        val stamp = externalCliStamp(runtime, path)
+        externalCliVersions[key]?.takeIf { it.stamp == stamp }?.let { return status.copy(version = it.version) }
         return try {
             val result = runtime.executeArgv(listOf(path, "--version"), timeoutSeconds = 5)
-            if (result.exitCode != 0) status
-            else status.copy(version = parseCliVersionOutput(result.output))
+            val version = if (result.exitCode == 0) parseCliVersionOutput(result.output) else null
+            if (version != null && stamp != null && externalCliStamp(runtime, path) == stamp)
+                externalCliVersions[key] = ExternalCliVersion(stamp, version)
+            status.copy(version = version)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
