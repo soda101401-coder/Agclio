@@ -11,22 +11,24 @@ plugins {
 // so every sub-module compiles and runs unit tests cleanly in offline mode.
 val coroutinesCoreVersion = libs.versions.coroutinesCore.get()
 val okhttpVersion = libs.versions.okhttp.get()
+val androidxActivityVersion = libs.versions.androidxActivity.get()
+val androidxLifecycleVersion = libs.versions.androidxLifecycle.get()
 
 subprojects {
   configurations.configureEach {
     resolutionStrategy {
       force(
-        "androidx.activity:activity:1.13.0",
-        "androidx.activity:activity-compose:1.13.0",
-        "androidx.activity:activity-ktx:1.13.0",
+        "androidx.activity:activity:$androidxActivityVersion",
+        "androidx.activity:activity-compose:$androidxActivityVersion",
+        "androidx.activity:activity-ktx:$androidxActivityVersion",
         "androidx.annotation:annotation:1.10.0",
         "androidx.annotation:annotation-jvm:1.10.0",
         "androidx.appcompat:appcompat-resources:1.7.0",
         "androidx.collection:collection:1.6.0",
         "androidx.collection:collection-jvm:1.6.0",
-        "androidx.lifecycle:lifecycle-runtime:2.10.0",
-        "androidx.lifecycle:lifecycle-common:2.10.0",
-        "androidx.lifecycle:lifecycle-common-jvm:2.10.0",
+        "androidx.lifecycle:lifecycle-runtime:$androidxLifecycleVersion",
+        "androidx.lifecycle:lifecycle-common:$androidxLifecycleVersion",
+        "androidx.lifecycle:lifecycle-common-jvm:$androidxLifecycleVersion",
         "androidx.navigationevent:navigationevent:1.1.1",
         "androidx.navigationevent:navigationevent-android:1.1.1",
         "com.squareup.okhttp3:okhttp:$okhttpVersion",

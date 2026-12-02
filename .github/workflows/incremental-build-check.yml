@@ -3,6 +3,10 @@ name: Incremental build configuration and compilation check
 on:
   workflow_dispatch:
     inputs:
+      rust_only:
+        description: Run only Rust workspace and process tests
+        type: boolean
+        default: false
       chat_previews:
         description: Run only the four chat style previews on the host
         type: boolean
@@ -11,31 +15,17 @@ on:
         description: Compile runtime-dependent modules and run unit tests without packaging an APK
         type: boolean
         default: false
-  push:
-    branches: [staging/go-free-apk-packaging]
-    paths:
-      - '.github/workflows/incremental-build-check.yml'
-      - 'gradle.properties'
-      - 'settings.gradle.kts'
-      - 'rust-toolchain.toml'
-      - 'gradle/wrapper/**'
-      - '**/build.gradle.kts'
-      - 'gradle/libs.versions.toml'
-      - 'scripts/build-rust-android.sh'
-      - 'scripts/build_all_apks.sh'
-      - '**/src/**'
-      - 'native/**'
 
 permissions:
   contents: read
 
 concurrency:
-  group: agclio-incremental-build-check-${{ inputs.runtime_only && 'runtime' || inputs.chat_previews && github.sha || 'push' }}
-  # Let the running revision finish; retain only the newest pending revision.
+  group: agclio-incremental-build-check-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   kotlin-check:
+    if: ${{ !inputs.rust_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -127,7 +117,7 @@ jobs:
           if-no-files-found: error
 
   rust-check:
-    if: ${{ !inputs.chat_previews }}
+    if: ${{ inputs.rust_only || !inputs.chat_previews }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -145,10 +135,9 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-incremental-check-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/src/**') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-incremental-check-
-      - name: Rust workspace check & unit tests
+      - name: Rust workspace unit tests
         run: |
           set -euo pipefail
-          cargo check --locked --workspace --manifest-path native/Cargo.toml --jobs 4
           cargo test --locked --workspace --manifest-path native/Cargo.toml --jobs 4
       - name: Run native process and bridge smoke tests
         run: |

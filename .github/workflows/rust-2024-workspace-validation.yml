@@ -1,7 +1,5 @@
 name: Rust 2024 workspace validation
 on:
-  push:
-    branches: ['verify/rust-2024-workspace']
   workflow_dispatch:
 permissions:
   contents: read

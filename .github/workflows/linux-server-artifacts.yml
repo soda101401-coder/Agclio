@@ -1,9 +1,6 @@
 name: Linux server artifacts
 on:
   workflow_dispatch:
-  push:
-    branches: [staging/go-free-apk-packaging]
-    paths: ['.github/workflows/linux-server-artifacts.yml', 'native/local-bridge/smoke.py', 'native/local-bridge/src/agy_hub_host.rs']
 permissions:
   contents: read
 concurrency:
