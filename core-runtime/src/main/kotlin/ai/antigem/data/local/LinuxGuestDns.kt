@@ -43,6 +43,7 @@ internal object LinuxGuestDns {
     private var network: Network? = null
     private var snapshot = LinuxNetworkSnapshot()
     private var refreshQueued = false
+    private val proxyLock = Any()
     private var httpsProxy: LinuxHttpsProxy? = null
     private var revision = 0L
     private val _revisions = MutableStateFlow(0L)
@@ -193,8 +194,10 @@ internal object LinuxGuestDns {
         tracked.clear()
         termuxTracked = false
         _states.value = emptyMap()
-        httpsProxy?.close()
-        httpsProxy = null
+        synchronized(proxyLock) {
+            httpsProxy?.close()
+            httpsProxy = null
+        }
         stopLocked()
     }
 
@@ -276,7 +279,7 @@ internal object LinuxGuestDns {
     fun systemHttpsEnabled(state: LinuxDnsState): Boolean =
         state.mode == LinuxDnsMode.ANDROID || state.automaticHttps
 
-    fun prepareLaunchProxy(context: Context, distro: LinuxTerminalRuntime): String? = synchronized(lock) {
+    fun prepareLaunchProxy(context: Context, distro: LinuxTerminalRuntime): String? = synchronized(proxyLock) {
         check(RuntimeHostService.isRuntimeProcess(context))
         if (!requiresAndroidHttps(context, distro)) return@synchronized null
         sharedLaunchProxyLocked()
@@ -284,7 +287,7 @@ internal object LinuxGuestDns {
 
     /** The same Android resolver-backed tunnel serves Termux's Linux binaries.
      * It is owned by the runtime service, not by a distro's DNS subscription. */
-    fun prepareTermuxLaunchProxy(context: Context): String? = synchronized(lock) {
+    fun prepareTermuxLaunchProxy(context: Context): String? = synchronized(proxyLock) {
         check(RuntimeHostService.isRuntimeProcess(context)) { "HTTPS transport belongs to the runtime process" }
         sharedLaunchProxyLocked()
     }
