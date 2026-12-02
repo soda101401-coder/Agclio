@@ -806,6 +806,13 @@ pub(crate) struct LocalInventory {
 }
 
 impl LocalInventory {
+    async fn stop_all(&self) -> io::Result<()> {
+        futures_util::future::join_all(self.hosts.iter().map(|host| async move {
+            let _operation = host.operations.lock().await;
+            host.manager.shutdown().await
+        })).await.into_iter().collect::<io::Result<Vec<_>>>().map(|_| ())
+    }
+
     pub(crate) async fn snapshot(&self) -> Value {
         let rows = futures_util::future::join_all(self.hosts.iter().cloned().map(|host| async move {
             let runtime_id = host.guest_scope.as_deref().unwrap_or("app:termux").to_owned();
@@ -821,6 +828,14 @@ impl LocalInventory {
             row["bound"] == true || row["runtimeId"] == "app:termux"
         }).collect();
         json!(active)
+    }
+}
+
+async fn stop_all(State(inventory): State<LocalInventory>) -> Response {
+    match tokio::spawn(async move { inventory.stop_all().await }).await {
+        Ok(Ok(())) => reply(StatusCode::OK, json!({"success": true})),
+        Ok(Err(error)) => failure(StatusCode::CONFLICT, &format!("Hub stop failed: {error}")),
+        Err(_) => failure(StatusCode::INTERNAL_SERVER_ERROR, "Hub stop task aborted"),
     }
 }
 
@@ -846,25 +861,14 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         router = router.merge(local_routes(host.clone(), &prefix));
         hosts.push(host);
     }
-    let inventory = LocalInventory { hosts: hosts.clone() };
+    let inventory = LocalInventory { hosts };
+    router = router.merge(Router::new()
+        .route("/api/local/agy/hub/stop-all", post(stop_all))
+        .with_state(inventory.clone()));
+    let owner = inventory.clone();
     let cleanup = tokio::spawn(async move {
         crate::wait_for_shutdown(shutdown).await;
-        let mut tasks = tokio::task::JoinSet::new();
-        for host in hosts {
-            tasks.spawn(async move {
-                let _operation = host.operations.lock().await;
-                host.manager.shutdown().await
-            });
-        }
-        let mut result = Ok(());
-        while let Some(outcome) = tasks.join_next().await {
-            match outcome {
-                Ok(Ok(())) => {},
-                Ok(Err(e)) => result = Err(e),
-                Err(e) => result = Err(io::Error::other(e)),
-            }
-        }
-        result
+        owner.stop_all().await
     });
     Ok((router, inventory, cleanup))
 }

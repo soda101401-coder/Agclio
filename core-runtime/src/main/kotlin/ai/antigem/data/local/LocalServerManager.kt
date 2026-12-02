@@ -629,24 +629,9 @@ object LocalServerManager {
                         val binding = instance.binding
                         if (binding != null && binding.session !== stoppedHost && binding.session.isAlive) return@withLock null
                         val wasBound = instance.port != null || binding != null
-                        instance.observer?.cancel()
-                        instance.observer = null
-                        binding?.let {
-                            runCatching { it.plan.finishFromRecord() }
-                                .onFailure { error -> Log.w(TAG, "Hub execution receipt unavailable", error) }
-                        }
-                        instance.pending?.let {
-                            runCatching { it.plan.finishFromRecord() }
-                                .onFailure { error -> Log.w(TAG, "Pending Hub receipt unavailable", error) }
-                        }
-                        instance.pending = null
-                        instance.binding = null
-                        instance.port = null
-                        publishAgyHubPreview(
-                            if (clean || !wasBound) AgyHubPreviewPhase.STOPPED else AgyHubPreviewPhase.FAILED,
-                            error = if (!clean && wasBound) "Rust Host 退出时未确认清理结果" else null,
-                            instance = instance
-                        )
+                        clearHubProjection(instance, releasePort = true,
+                            phase = if (clean || !wasBound) AgyHubPreviewPhase.STOPPED else AgyHubPreviewPhase.FAILED,
+                            error = if (!clean && wasBound) "Rust Host 退出时未确认清理结果" else null)
                         instance.runtimeId.takeIf { wasBound }
                     }
                 }
@@ -1346,19 +1331,22 @@ object LocalServerManager {
                 null
             }
         }
+        clearHubProjection(instance, releasePort = false, observation = finalObservation)
+    }
+
+    private fun clearHubProjection(instance: HubInstance, releasePort: Boolean,
+        phase: AgyHubPreviewPhase = AgyHubPreviewPhase.STOPPED, error: String? = null,
+        observation: JSONObject? = null) {
         instance.observer?.cancel()
         instance.observer = null
-        binding?.let {
-            runCatching { it.plan.finishFromRecord() }
-                .onFailure { error -> Log.w(TAG, "Hub execution receipt unavailable", error) }
-        }
-        instance.pending?.let {
-            runCatching { it.plan.finishFromRecord() }
-                .onFailure { error -> Log.w(TAG, "Pending Hub receipt unavailable", error) }
+        listOfNotNull(instance.binding?.plan, instance.pending?.plan).distinct().forEach { plan ->
+            runCatching { plan.finishFromRecord() }
+                .onFailure { failure -> Log.w(TAG, "Hub execution receipt unavailable", failure) }
         }
         instance.pending = null
         instance.binding = null
-        publishAgyHubPreview(AgyHubPreviewPhase.STOPPED, instance = instance, observation = finalObservation)
+        if (releasePort) instance.port = null
+        publishAgyHubPreview(phase, instance = instance, error = error, observation = observation)
     }
 
     private suspend fun stopLocalAgyHubLocked(instance: HubInstance = foregroundHub) {
@@ -1378,25 +1366,32 @@ object LocalServerManager {
     }
 
     private suspend fun stopAllAgyHubs(shouldStop: () -> Boolean = { true }) = coroutineScope {
-        val failures = hubInstances.values.toList().map { instance ->
+        if (!shouldStop()) return@coroutineScope
+        // Drain admitted Android launch work, then stop the entire native owner
+        // set, including a Hub for which Android never received a binding.
+        val previous = hubInstances.values.toList().map { instance ->
             async {
                 instance.operation.withLock {
-                    if (!shouldStop()) return@withLock null
-                    try {
-                        stopLocalAgyHubLocked(instance)
-                        null
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        error
+                    instance to Triple(instance.binding, instance.pending, instance.port)
+                }
+            }
+        }.awaitAll()
+        if (!shouldStop()) return@coroutineScope
+        val host = rustHost
+        if (host?.isAlive == true) {
+            host.call("/api/local/agy/hub/stop-all", JSONObject(), timeoutSeconds = 90)
+        } else {
+            check(host?.processExited != false) { "AGY Hub 所属 Rust Host 尚未退出" }
+        }
+        previous.map { (instance, projection) ->
+            async {
+                instance.operation.withLock {
+                    if (Triple(instance.binding, instance.pending, instance.port) == projection) {
+                        clearHubProjection(instance, releasePort = true)
                     }
                 }
             }
-        }.awaitAll().filterNotNull()
-        failures.firstOrNull()?.let { first ->
-            failures.drop(1).forEach { first.addSuppressed(it) }
-            throw first
-        }
+        }.awaitAll()
         Unit
     }
 
