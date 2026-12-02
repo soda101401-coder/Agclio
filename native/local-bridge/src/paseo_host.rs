@@ -165,8 +165,12 @@ impl Host {
     pub(crate) async fn snapshot(&self) -> Value {
         let slots: Vec<_> = self.daemons.lock().unwrap().iter()
             .map(|(runtime_id, slot)| (runtime_id.clone(), slot.clone())).collect();
-        let instances = futures_util::future::join_all(slots.into_iter().map(|(runtime_id, slot)| async move {
-            let current = slot.lock().await;
+        let instances = slots.into_iter().filter_map(|(runtime_id, slot)| {
+            // Inventory must not wait for a daemon's startup or retirement.
+            // An in-flight operation is not evidence of either readiness or exit.
+            let Ok(current) = slot.try_lock() else {
+                return Some(json!({"runtimeId": runtime_id, "running": false, "reaped": false}));
+            };
             current.as_ref().map(|daemon| {
                 let exit = *daemon.exit.borrow();
                 json!({
@@ -176,7 +180,7 @@ impl Host {
                     "reaped": exit == Some(true),
                 })
             })
-        })).await.into_iter().flatten().collect::<Vec<_>>();
+        }).collect::<Vec<_>>();
         json!({"success": true, "instances": instances})
     }
 
@@ -305,4 +309,27 @@ async fn stop(State(host): State<Host>, Json(request): Json<Stop>) -> impl IntoR
         host.seal_unstarted(&request.execution_id).await;
         Ok(json!({"success": true}))
     }).await.map_err(io::Error::other).and_then(|result| result))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn inventory_does_not_wait_for_an_in_flight_daemon_operation() {
+        let (_shutdown_tx, shutdown) = watch::channel(false);
+        let host = Host::new(PathBuf::from("runtime-core"), shutdown);
+        let slot: Slot = Arc::default();
+        host.daemons.lock().unwrap().insert("app:termux".into(), slot.clone());
+        let operation = slot.lock().await;
+        let inventory = tokio::time::timeout(Duration::from_secs(1), host.snapshot())
+            .await.expect("inventory blocked by daemon operation");
+        let rows = inventory["instances"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["runtimeId"], "app:termux");
+        assert_eq!(rows[0]["running"], false);
+        assert_eq!(rows[0]["reaped"], false);
+        drop(operation);
+        assert!(host.snapshot().await["instances"].as_array().unwrap().is_empty());
+    }
 }
