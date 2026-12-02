@@ -257,7 +257,7 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
                 .getOrNull() ?: return emptyMap()
             val noProxy = overrides.entries.firstOrNull { it.key.equals("NO_PROXY", true) }?.value
                 ?: (listOf("localhost", "127.0.0.1", "::1") + exclusions.map { it.trim() }
-                    .filter(String::isNotEmpty).map { it.removePrefix("*").ifBlank { "*" } }).distinct().joinToString(",")
+                    .filter(String::isNotEmpty).map { if (it.startsWith("*.")) it.removePrefix("*") else it }).distinct().joinToString(",")
             return mapOf("HTTP_PROXY" to endpoint, "http_proxy" to endpoint,
                 "HTTPS_PROXY" to endpoint, "https_proxy" to endpoint,
                 "NO_PROXY" to noProxy, "no_proxy" to noProxy,
