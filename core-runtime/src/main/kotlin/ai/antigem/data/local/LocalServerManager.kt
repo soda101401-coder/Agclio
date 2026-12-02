@@ -607,7 +607,7 @@ object LocalServerManager {
         }
     }
 
-    private suspend fun shutdownSharedHost(): Set<String> {
+    private suspend fun shutdownSharedHost(): Set<String> = withContext(NonCancellable) {
         // Block new launches before asking the native owners to stop.
         val stoppedHost = rustHostLock.withLock {
             rustHostPaused = true
@@ -618,7 +618,7 @@ object LocalServerManager {
         // These are Android projections, not additional native stop requests.
         // Do not hold the Host lock while acquiring an instance operation lock.
         val clean = _rustHostStatus.value is LocalServerStatus.Stopped
-        return coroutineScope {
+        coroutineScope {
             hubInstances.values.toList().map { instance ->
                 async {
                     instance.operation.withLock {
@@ -1103,9 +1103,9 @@ object LocalServerManager {
                         }
                         val probeFailure = status.optString("probeError").takeIf { !status.isNull("probeError") && it.isNotBlank() }
                             ?: status.optString("error").takeIf { !status.isNull("error") && it.isNotBlank() }
-                        val terminal = when {
-                            !initial.session.isAlive || status.optString("phase") == "failed" -> AgyHubPreviewPhase.FAILED
-                            status.optString("phase") in setOf("stopped", "exited") -> AgyHubPreviewPhase.EXITED
+                        val terminal = when (status.optString("phase")) {
+                            "failed" -> AgyHubPreviewPhase.FAILED
+                            "stopped", "exited" -> AgyHubPreviewPhase.EXITED
                             else -> null
                         }
                         var rpcFailure: String? = null
@@ -1181,7 +1181,12 @@ object LocalServerManager {
                 instance.operation.withLock {
                     if (instance.binding !== initial) return@launch
                     if (!initial.session.isAlive) {
-                        initial.plan.abandon()
+                        // During explicit shutdown the supervisor may still be
+                        // publishing its receipt. Host retirement consumes it.
+                        if (initial.session.processExited) {
+                            runCatching { initial.plan.finishFromRecord() }
+                                .onFailure { Log.w(TAG, "Hub execution receipt unavailable", it) }
+                        }
                         publishAgyHubPreview(AgyHubPreviewPhase.FAILED, initial,
                             error = closeReason, instance = instance)
                         return@launch
