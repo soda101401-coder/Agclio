@@ -21,7 +21,7 @@ android {
                 engineVersion = "0.0.1-alpha16"
                 targetVariants.add("debug")
                 dependencies {
-                    implementation(platform(libs.androidx.compose.bom))
+                    implementation(project.dependencies.platform(libs.androidx.compose.bom.get()))
                     implementation(libs.androidx.compose.ui.tooling)
                     implementation("com.android.tools.screenshot:screenshot-validation-api:0.0.1-alpha16")
                 }
