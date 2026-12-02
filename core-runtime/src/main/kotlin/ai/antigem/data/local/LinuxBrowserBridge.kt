@@ -25,26 +25,39 @@ object LinuxBrowserBridge {
     private val main = Handler(Looper.getMainLooper())
     private var resumed: Activity? = null
 
-    private val opener = """
+    internal fun openerScript(directory: String = GUEST_DIR): String = """
         #!/bin/sh
         case "${'$'}{1:-}" in
             https://*|http://*) ;;
             *) printf '%s\n' 'Expected an HTTP or HTTPS URL' >&2; exit 1 ;;
         esac
         umask 077
-        tmp=${'$'}(mktemp "$GUEST_DIR/.request.XXXXXX") || exit 1
-        trap 'rm -f "${'$'}tmp"' EXIT HUP INT TERM
+        tmp=${'$'}(mktemp "$directory/.request.XXXXXX") || exit 1
+        trap 'rm -f "${'$'}tmp" "${'$'}tmp.url" "${'$'}tmp.ok" "${'$'}tmp.fail"' EXIT
+        trap 'exit 1' HUP INT TERM
         printf '%s' "${'$'}1" > "${'$'}tmp" &&
-            mv -f "${'$'}tmp" "${'$'}tmp.url"
+            mv -f "${'$'}tmp" "${'$'}tmp.url" || exit 1
+        # Only an actual browser request waits for Android's reply, never startup.
+        i=0
+        while [ "${'$'}i" -lt 50 ]; do
+            [ ! -e "${'$'}tmp.ok" ] || exit 0
+            [ ! -e "${'$'}tmp.fail" ] || break
+            sleep 0.1
+            i=${'$'}((i + 1))
+        done
+        printf '%s\n' 'Android could not open the browser. Open the authorization URL manually:' "${'$'}1" >&2
+        exit 4
     """.trimIndent() + "\n"
 
     /** One private inbox per environment, shared only with its Android opener. */
     internal fun directory(context: Context, distro: LinuxTerminalRuntime): File {
         val dir = File(context.filesDir, "linux-browser/" + distro.container)
         Files.createDirectories(dir.toPath())
-        for (name in listOf("open-url", "xdg-open")) {
+        val opener = openerScript()
+        for (name in listOf("open-url", "xdg-open", "sensible-browser")) {
             val file = File(dir, name)
-            if (Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) && file.canExecute()) continue
+            if (Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) && file.canExecute() &&
+                file.length() == opener.toByteArray(Charsets.UTF_8).size.toLong()) continue
             val stage = Files.createTempFile(dir.toPath(), ".opener-", ".tmp")
             try {
                 Files.write(stage, opener.toByteArray(Charsets.UTF_8))
@@ -81,21 +94,28 @@ object LinuxBrowserBridge {
                     override fun onEvent(event: Int, path: String?) {
                         if (path == null || !path.startsWith(".request.") || !path.endsWith(".url") || '/' in path) return
                         val request = File(dir, path).toPath()
-                        val raw = try {
+                        val raw = runCatching {
                             Files.newInputStream(request, NOFOLLOW_LINKS).use {
                                 it.readNBytes(8193).decodeToString()
                             }
-                        } catch (_: Exception) { return }
-                        finally { runCatching { Files.deleteIfExists(request) } }
-                        if (raw.length > 8192 || raw.any { it.isISOControl() }) return
-                        val uri = Uri.parse(raw)
-                        if (uri.scheme !in setOf("https", "http") ||
-                            uri.host.isNullOrBlank() || uri.userInfo != null) return
+                        }.getOrNull()
+                        val uri = raw?.takeIf { it.length <= 8192 && it.none(Char::isISOControl) }
+                            ?.let(Uri::parse)?.takeIf {
+                                it.scheme in setOf("https", "http") &&
+                                    !it.host.isNullOrBlank() && it.userInfo == null
+                            }
                         main.post {
-                            val activity = resumed ?: return@post
-                            runCatching {
+                            // The request is removed by the caller if it times out or is cancelled.
+                            if (!Files.isRegularFile(request, NOFOLLOW_LINKS)) return@post
+                            val activity = resumed
+                            val opened = uri != null && activity != null && runCatching {
                                 activity.startActivity(Intent(Intent.ACTION_VIEW, uri)
                                     .addCategory(Intent.CATEGORY_BROWSABLE))
+                            }.isSuccess
+                            runCatching {
+                                Files.deleteIfExists(request)
+                                Files.createFile(File(dir, path.removeSuffix(".url") +
+                                    if (opened) ".ok" else ".fail").toPath())
                             }
                         }
                     }
