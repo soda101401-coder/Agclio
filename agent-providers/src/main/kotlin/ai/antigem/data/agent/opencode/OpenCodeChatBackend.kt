@@ -11,8 +11,7 @@ import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.ChatProjectionScheduler
 import ai.antigem.data.agent.mergeAgentConversations
-import ai.antigem.data.agent.observeCliJob
-import ai.antigem.data.agent.resumeCliJob
+import ai.antigem.data.agent.AgentCliJobObserver
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunSnapshot
@@ -780,6 +779,7 @@ class OpenCodeChatBackend(
 
     /** Settings catalogue is invalidated independently of the live session catalogue. */
     fun onDefaultRuntimeChanged() {
+        cliObserver.refresh()
         settingsCatalogRevision.incrementAndGet()
         _status.value = null
         _state.value = OpenCodeState.CHECKING
@@ -874,40 +874,20 @@ class OpenCodeChatBackend(
             }
     }
 
-    private var remoteCliMonitor: Job? = null
-
-    private suspend fun onCliJobFinished(ok: Boolean) {
-        refreshStatus()
-        if (ok) {
-            refreshModels()
-            refreshSessions()
-        }
+    private val cliObserver by lazy {
+        AgentCliJobObserver(backendScope, "OpenCode", _cliJob, client::startCliJob, client::cliJob,
+            waitThroughMissing = false, notify = { _toasts.tryEmit(it) },
+            onFinished = { ok ->
+                refreshStatus()
+                if (ok) {
+                    refreshModels()
+                    refreshSessions()
+                }
+            })
     }
 
-    /** Start the operation through its owner and observe the resulting native job. */
-    fun startCliJob(action: String) {
-        val remote = AuthPreferences.isRemoteEndpoint()
-        if (remote && remoteCliMonitor?.isActive == true) return
-        val monitor = backendScope.launch {
-            observeCliJob(
-                agent = "OpenCode", action = action, state = _cliJob,
-                start = client::startCliJob, poll = client::cliJob,
-                waitThroughMissing = false, notify = { _toasts.tryEmit(it) },
-                onFinished = ::onCliJobFinished,
-            )
-        }
-        if (remote) remoteCliMonitor = monitor
-    }
-
-    /** Local settings already observe LocalCliJobs; only remote jobs need reattachment. */
-    fun refreshCliJob() {
-        if (!AuthPreferences.isRemoteEndpoint() || remoteCliMonitor?.isActive == true) return
-        remoteCliMonitor = backendScope.launch {
-            resumeCliJob("OpenCode", _cliJob, client::cliJob,
-                waitThroughMissing = false, notify = { _toasts.tryEmit(it) },
-                onFinished = ::onCliJobFinished)
-        }
-    }
+    fun startCliJob(action: String) = cliObserver.start(action)
+    fun refreshCliJob() = cliObserver.refresh()
 
     fun restartServer(onDone: (String?) -> Unit = {}) {
         backendScope.launch {
