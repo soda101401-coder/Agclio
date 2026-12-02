@@ -332,7 +332,7 @@ object RustOpenCodeRuntime {
                     val exited = AtomicBoolean()
                     try {
                         val body = JSONObject().put("runtime_id", runtime.id).put("generation", generation)
-                            .put("execution_id", ticket.executionId).put("port", port).put("password", password)
+                            .put("restart", restart).put("execution_id", ticket.executionId).put("port", port).put("password", password)
                             .put("argv", JSONArray(listOf(launch.executable) + launch.args.drop(1)))
                             .put("cwd", launch.cwd).put("env", JSONObject(launch.environment.associate {
                                 it.substringBefore('=') to it.substringAfter('=')

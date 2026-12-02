@@ -43,6 +43,8 @@ struct Bind {
     runtime_id: String,
     generation: String,
     execution_id: String,
+    #[serde(default)]
+    restart: bool,
     argv: Vec<String>,
     cwd: PathBuf,
     env: BTreeMap<String, String>,
@@ -75,8 +77,14 @@ impl Host {
             return Err(io::Error::other("Bridge is stopping"));
         }
         if let Some(running) = current.as_mut() {
-            if running.generation == plan.generation && running.done.borrow().is_none() {
-                return Ok(json!({"success": true, "version": running.version}));
+            if running.done.borrow().is_none() {
+                if running.generation == plan.generation {
+                    return Ok(json!({"success": true, "version": running.version}));
+                }
+                if !plan.restart {
+                    return Err(io::Error::new(io::ErrorKind::AlreadyExists,
+                        "OpenCode instance already exists; reconnect or explicitly restart"));
+                }
             }
             running.stop().await?;
             *current = None;
@@ -188,6 +196,8 @@ impl Host {
 fn result(response: io::Result<Value>) -> impl IntoResponse {
     match response {
         Ok(value) => (StatusCode::OK, Json(value)),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists =>
+            (StatusCode::CONFLICT, Json(json!({"success": false, "error": error.to_string()}))),
         Err(error) => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"success": false, "error": error.to_string()}))),
     }
 }
@@ -228,6 +238,26 @@ mod lifecycle_tests {
         let running = Running { generation: generation.into(), version: "test".into(), stop, done: completion };
         host.instances.lock().unwrap().insert(runtime.into(), Arc::new(AsyncMutex::new(Some(running))));
         (stopping, done)
+    }
+
+    #[tokio::test]
+    async fn ordinary_bind_does_not_retire_a_live_instance() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = test_host(temp.path());
+        let current = "00000000-0000-0000-0000-000000000001";
+        let replacement = "00000000-0000-0000-0000-000000000002";
+        let (stop, _done) = insert_running(&host, "app:termux", current);
+        let request = |generation: &str| Bind {
+            runtime_id: "app:termux".into(), generation: generation.into(),
+            execution_id: "unused".into(), restart: false, argv: Vec::new(),
+            cwd: temp.path().to_owned(), env: BTreeMap::new(),
+            port: 12345, password: "test".into(), termux_home_identity: None,
+        };
+        assert_eq!(host.bind(request(current)).await.unwrap()["version"], "test");
+        assert_eq!(host.bind(request(replacement)).await.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert!(!*stop.borrow());
+        let slot = host.instances.lock().unwrap()["app:termux"].clone();
+        assert_eq!(slot.lock().await.as_ref().unwrap().generation, current);
     }
 
     #[tokio::test]
