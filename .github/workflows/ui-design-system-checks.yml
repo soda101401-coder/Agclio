@@ -21,6 +21,13 @@ jobs:
         run: python3 scripts/check_ui_design_system.py --self-test
       - name: Review existing UI migration candidates
         run: python3 scripts/check_ui_design_system.py --review
+      - name: Generate public component catalogue
+        run: python3 scripts/check_ui_design_system.py --catalog > ui-component-catalog.txt
+      - name: Upload source-derived UI catalogue
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-component-catalog
+          path: ui-component-catalog.txt
       - name: Check newly introduced UI violations
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

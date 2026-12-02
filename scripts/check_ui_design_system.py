@@ -8,7 +8,7 @@ and reports per-module counts plus documented exceptions.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 import pathlib
 import re
 import subprocess
@@ -68,7 +68,7 @@ MOTION_REVIEW_PATTERN = re.compile(
 
 def scan_motion_review() -> None:
     print("\n=== Motion review candidates ===")
-    for mod in RETAINED_MODULES + ["core-ui-theme", "core-navigation"]:
+    for mod in RETAINED_MODULES:
         for kt in sorted((ROOT / mod / "src" / "main").rglob("*.kt")):
             text = kt.read_text(encoding="utf-8", errors="ignore")
             matches = [
@@ -229,7 +229,7 @@ def check_regressions(base: str) -> int:
 
 
 def scan_extended() -> None:
-    print("\n=== Direct surfaces and embedded pictograph review (including backend / resources) ===")
+    print("\n=== Existing UI component, semantic color and pictograph review ===")
     for mod in RETAINED_MODULES:
         for file in sorted((ROOT / mod / "src" / "main").rglob("*")):
             if not file.is_file():
@@ -238,11 +238,103 @@ def scan_extended() -> None:
             if not source_kind(path):
                 continue
             for kind, line, number in findings(path, file.read_text(encoding="utf-8")):
-                if kind.startswith(("emoji:", "review:")) or kind in (
-                    "component:Surface", "component:Card", "component:ElevatedCard",
-                    "component:OutlinedCard", "component:Dialog", "component:Popup"
-                ):
-                    print(f"  {path}:{number}: {kind}: {line}")
+                print(f"  {path}:{number}: {kind}: {line}")
+
+
+# A source-derived catalogue, not a parallel registration system. The scan is
+# intentionally lexical: Kotlin overloads share a name and aliases / indirect
+# calls need source review. No Gradle invocation or runtime instrumentation.
+PUBLIC_UI_MODULES = {"core-ui-theme", "core-designsystem", "core-ui-components", "core-navigation"}
+COMPOSABLE_DECL = re.compile(
+    r"(?m)^[ \t]*(?:(?:public|internal|private|protected|inline|suspend|tailrec|operator|infix|actual|expect)\s+)*"
+    r"fun\s+(?:<[^>\n]+>\s+)?(?:[\w.]+\.)?([A-Z]\w*)\s*\("
+)
+ANY_DECL = re.compile(
+    r"\bfun\s+(?:<[^>\n]+>\s+)?(?:[\w.]+\.)?([A-Z]\w*)\s*\("
+)
+PREVIEW_ANNOTATION = re.compile(r"(?m)^[ \t]*@(?:androidx\.compose\.ui\.tooling\.preview\.)?Preview\s*\(")
+KOTLIN_NON_CODE = re.compile(
+    r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|' + r"'(?:\\.|[^'\\])'|//[^\n]*|/\*[\s\S]*?\*/"
+)
+
+
+def kotlin_code(source: str) -> str:
+    # Preserve offsets / line numbers for navigation while masking literals and comments.
+    return KOTLIN_NON_CODE.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), source)
+
+
+def component_declarations(source: str) -> list[tuple[str, int]]:
+    code = kotlin_code(source)
+    result = []
+    for match in COMPOSABLE_DECL.finditer(code):
+        declaration = match.group()
+        if re.search(r"\b(?:private|internal|protected)\b", declaration):
+            continue
+        # The immediately preceding annotation block belongs to this declaration.
+        before = code[:match.start()].rstrip()
+        annotations = []
+        for line in reversed(before.splitlines()):
+            stripped = line.strip()
+            if stripped.startswith("@"):
+                annotations.append(stripped)
+            elif stripped:
+                break
+        if any(re.match(r"@(?:androidx\.compose\.runtime\.)?Composable\b", a) for a in annotations):
+            result.append((match.group(1), code.count("\n", 0, match.start()) + 1))
+    return result
+
+
+def component_references(source: str, names: set[str]) -> Counter:
+    code = kotlin_code(source)
+    # Declarations are not calls. Include fully-qualified and trailing-lambda calls.
+    code = ANY_DECL.sub(lambda m: " " * len(m.group()), code)
+    matches = re.finditer(r"\b([A-Z]\w*)\s*(?:\(|\{)", code)
+    return Counter(m.group(1) for m in matches if m.group(1) in names)
+
+
+def component_catalog() -> None:
+    sources = {}
+    definitions = defaultdict(list)
+    previews = []
+    for mod in RETAINED_MODULES:
+        for file in sorted((ROOT / mod / "src" / "main").rglob("*.kt")):
+            path = file.relative_to(ROOT).as_posix()
+            source = file.read_text(encoding="utf-8")
+            sources[path] = source
+            if mod in PUBLIC_UI_MODULES:
+                for name, line in component_declarations(source):
+                    definitions[name].append((path, line))
+        if mod in PUBLIC_UI_MODULES:
+            for file in sorted((ROOT / mod / "src").rglob("*.kt")):
+                path = file.relative_to(ROOT).as_posix()
+                source = file.read_text(encoding="utf-8")
+                count = len(PREVIEW_ANNOTATION.findall(kotlin_code(source)))
+                if count:
+                    previews.append((path, count))
+
+    usages = defaultdict(Counter)
+    names = set(definitions)
+    for path, source in sources.items():
+        for name, count in component_references(source, names).items():
+            usages[name][path] += count
+
+    print("\n=== Public UI component catalogue (source-derived; lexical references) ===")
+    print(f"Public component names: {len(definitions)}")
+    for name in sorted(definitions):
+        refs = usages[name]
+        owners = ", ".join(f"{path}:{line}" for path, line in definitions[name])
+        modules = Counter()
+        for path, count in refs.items():
+            modules[path.split("/", 1)[0]] += count
+        print(f"{name} | {sum(refs.values())} reference candidates in {len(refs)} files | {owners}")
+        for mod, count in sorted(modules.items()):
+            print(f"  {mod}: {count}")
+        for path, count in sorted(refs.items()):
+            print(f"    {path}: {count}")
+    print("\n=== Existing Compose previews (open in Android Studio; no production entry) ===")
+    for path, count in sorted(previews):
+        print(f"  {path}: {count} @Preview annotations")
+    print(f"Preview files: {len(previews)}; annotations: {sum(c for _, c in previews)}")
 
 
 def self_test() -> None:
@@ -263,6 +355,10 @@ def self_test() -> None:
     resource = "core-ui-resources/src/main/res/values/strings.xml"
     assert len(findings(resource, '<string name="example">✅ Done</string>')) == 1
     assert findings("agent-providers/src/main/kotlin/Backend.kt", 'val text = "⚠️ Error"')[0][0] == "emoji:backend"
+    sample = '@Composable\nfun DsExample() {}\n@Composable\nprivate fun LocalExample() {}\n// DsExample()\nval text = "DsExample()"\nDsExample()\nDsExample { }'
+    assert component_declarations(sample) == [("DsExample", 2)]
+    assert component_references(sample, {"DsExample"}) == Counter({"DsExample": 2})
+    assert len(PREVIEW_ANNOTATION.findall(kotlin_code('@Preview(name = "Dark")\n@Composable\nfun Sample() {}'))) == 1
     print("UI check self-tests passed")
 
 
@@ -271,14 +367,17 @@ if __name__ == "__main__":
     parser.add_argument("--base", help="Fail on newly introduced UI violations relative to this Git commit")
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--review", action="store_true", help="Report existing composite and semantic review candidates without failing")
+    parser.add_argument("--catalog", action="store_true", help="Print public component definitions, reference candidates and preview locations")
     args = parser.parse_args()
     if args.self_test:
         self_test()
     if args.base:
         sys.exit(check_regressions(args.base))
+    if args.catalog:
+        component_catalog()
     if args.review:
         scan_extended()
-    elif not args.self_test:
+    elif not args.self_test and not args.catalog:
         scan()
         scan_extended()
 
