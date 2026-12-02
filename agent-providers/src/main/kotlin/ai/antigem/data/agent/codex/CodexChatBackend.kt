@@ -389,11 +389,7 @@ class CodexChatBackend(
         eventsJob?.cancel(); eventsJob = null
         refreshJob?.cancel(); refreshJob = null
         emitJob?.cancel(); emitJob = null
-        backendScope.launch(worker) {
-            historyJobs.values.toList().forEach { it.cancel() }
-            historyJobs.clear()
-            historyDirty.clear()
-        }
+        historyRefreshQueue.cancel()
         detach()
         _conversations.value = emptyList()
         _login.value = null
@@ -3302,8 +3298,20 @@ class CodexChatBackend(
             "thread/goal/cleared" -> if (tid != null) publishGoal(tid, null)
             "thread/settings/updated" -> if (tid != null) recordEffectivePermission(tid, p.o("threadSettings"), fromSettings = true)
             "thread/name/updated" -> if (tid != null) p.str("threadName")?.let { applyTitle(tid, it) }
-            "account/rateLimits/updated" -> if (controlsDefault(binding)) limitsOf(p.o("rateLimits"))?.let { _rateLimits.value = it }
-            "account/updated" -> if (controlsDefault(binding)) backendScope.launch { refreshAccount() }
+            "account/rateLimits/updated" -> limitsOf(p.o("rateLimits"))?.let { limits ->
+                if (controlsDefault(binding)) _rateLimits.value = limits
+                val current = _focusedNativeAccount.value
+                if (current != null && binding != null && nativeRuntimeId(current.first) == binding.runtime.id) {
+                    _focusedNativeAccount.compareAndSet(current, current.first to current.second.copy(limits = limits))
+                }
+            }
+            "account/updated" -> {
+                if (controlsDefault(binding)) backendScope.launch { refreshAccount() }
+                val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.id
+                if (id != null && binding != null && nativeRuntimeId(id) == binding.runtime.id) {
+                    backendScope.launch { refreshFocusedNativeAccount(id) }
+                }
+            }
             "account/login/completed" -> p.str("loginId")?.let { completeLogin(it, p, binding) }
             "mcpServer/oauthLogin/completed" -> if (controlsDefault(binding)) _mcpAuthEvents.tryEmit(Unit)
             "thread/queue/changed" -> if (tid != null && tid == attachedId) refreshQueue(tid)
@@ -3470,28 +3478,12 @@ class CodexChatBackend(
         if (id in created) reload(id)
     }
 
-    private val historyJobs = mutableMapOf<String, Job>()
-    private val historyDirty = mutableSetOf<String>()
+    private val historyRefreshQueue = ai.antigem.data.agent.HistoryRefreshQueue<RustCodexRuntime.Binding?>(
+        backendScope, worker, ::historyKey, { refreshThreads(it) }
+    )
 
     private fun scheduleHistoryRefresh(binding: RustCodexRuntime.Binding?) {
-        // Run scheduler bookkeeping on the existing serialized event worker.
-        backendScope.launch(worker) {
-            val key = historyKey(binding)
-            historyDirty.add(key)
-            if (historyJobs[key]?.isActive == true) return@launch
-            historyJobs[key] = launch {
-                try {
-                    do {
-                        delay(700)
-                        historyDirty.remove(key)
-                        refreshThreads(binding)
-                    } while (key in historyDirty)
-                } finally {
-                    historyJobs.remove(key)
-                    historyDirty.remove(key)
-                }
-            }
-        }
+        if (loopJob?.isActive == true) historyRefreshQueue.schedule(binding)
     }
 
     private fun scheduleRefresh() {

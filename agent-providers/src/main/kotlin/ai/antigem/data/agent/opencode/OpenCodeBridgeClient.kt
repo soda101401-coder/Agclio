@@ -575,13 +575,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     internal suspend fun nativeSessionRunning(id: String): Boolean? {
         val runtimeId = sessionRuntimeId(id) ?: return null
         val context = checkNotNull(app)
-        val binding = RustOpenCodeRuntime.activeConnection(context, runtimeId) ?: return false
-        return runCatching {
-            val request = Request.Builder().url(url("/status")).get().build()
-            val status = OpenCodeJson.decodeFromString<OpenCodeStatus>(execute(request, binding,
-                nativeHttp = statusClient))
-            status.success && status.running && RustOpenCodeRuntime.activeConnection(context, runtimeId) == binding
-        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
+        return RustOpenCodeRuntime.connectionHealthy(context, runtimeId)
     }
 
     suspend fun restart(): Result<Unit> = runCatching {

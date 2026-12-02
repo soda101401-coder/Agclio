@@ -327,6 +327,23 @@ object RustOpenCodeRuntime {
         }
     }
 
+    private fun checkedVersion(binding: Binding): String? = synchronized(binding) {
+        if (SystemClock.elapsedRealtime() - binding.lastHealthCheck >= 3_000) {
+            binding.reportedVersion = probeVersion(binding.terminal.serverUrl,
+                checkNotNull(binding.terminal.environment["OPENCODE_PASSWORD"]))
+            binding.lastHealthCheck = SystemClock.elapsedRealtime()
+        }
+        binding.reportedVersion
+    }
+
+    fun isStarting(runtimeId: String): Boolean = runtimeId in starting
+
+    suspend fun connectionHealthy(context: Context, runtimeId: String): Boolean = withContext(Dispatchers.IO) {
+        val connection = activeConnection(context, runtimeId) ?: return@withContext false
+        val binding = bindings[runtimeId]?.takeIf { it.connection == connection } ?: return@withContext false
+        checkedVersion(binding) == binding.serverVersion && activeConnection(context, runtimeId) == connection
+    }
+
     suspend fun status(context: Context): Status = withContext(Dispatchers.IO) {
         val id = RuntimeEnvironments.current(context).id
         if (id in starting) return@withContext Status(installed = true, running = false, starting = true)
@@ -338,16 +355,7 @@ object RustOpenCodeRuntime {
             val version = if (binding != null) binding.componentVersion else componentVersion(context, runtime)
             val binary = binding?.executable ?: resolve(runtime)
             val running = binding != null
-            val reported = binding?.let {
-                synchronized(it) {
-                    if (SystemClock.elapsedRealtime() - it.lastHealthCheck >= 3_000) {
-                        it.reportedVersion = probeVersion(it.terminal.serverUrl,
-                            checkNotNull(it.terminal.environment["OPENCODE_PASSWORD"]))
-                        it.lastHealthCheck = SystemClock.elapsedRealtime()
-                    }
-                    it.reportedVersion
-                }
-            }
+            val reported = binding?.let(::checkedVersion)
             val healthy = running && reported != null && reported == binding?.serverVersion
             Status(binary != null, healthy, binary,
                 reported ?: version.takeIf {

@@ -138,14 +138,17 @@ object IdeDaemonManager {
     private var prefs: android.content.SharedPreferences? = null
     @Volatile private var appContext: Context? = null
 
+    @Synchronized
     fun init(context: Context) {
-        appContext = context.applicationContext
-        prefs = context.applicationContext.getSharedPreferences("termux_ide_prefs", Context.MODE_PRIVATE)
+        if (prefs != null) return
+        val app = context.applicationContext
+        appContext = app
+        prefs = app.getSharedPreferences("termux_ide_prefs", Context.MODE_PRIVATE)
         val savedName = prefs?.getString("active_proj_name", null)
         val savedPath = prefs?.getString("active_proj_path", null)
         if (!savedName.isNullOrBlank() && !savedPath.isNullOrBlank()) {
             _activeProject.value = ProjectItem(savedName,
-                ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(context, savedPath))
+                ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(app, savedPath))
         }
 
         // Reactively observe unified bridge system connection state (zero polling)
@@ -153,8 +156,8 @@ object IdeDaemonManager {
             combine(
                 ai.antigem.data.remote.AgyBridgeService.instance.systemConnectionState,
                 LocalServerManager.rustHostStatus,
-                RuntimeEnvironments.observeCurrent(context),
-                AuthPreferences.getInstance(context).observeRemoteMode()
+                RuntimeEnvironments.observeCurrent(app),
+                AuthPreferences.getInstance(app).observeRemoteMode()
             ) { state, host, _, _ -> state to host }.collect { (state, host) ->
                 if (RustPublicServices.active()) {
                     _status.value = when (host) {

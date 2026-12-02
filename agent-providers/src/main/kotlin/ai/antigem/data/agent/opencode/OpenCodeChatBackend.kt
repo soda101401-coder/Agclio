@@ -331,10 +331,13 @@ class OpenCodeChatBackend(
 
     fun nativeRuntimeId(sessionId: String): String? = client.sessionRuntimeId(sessionId)
 
-    suspend fun nativeSessionState(sessionId: String): OpenCodeState? =
-        client.nativeSessionRunning(sessionId)?.let { running ->
+    suspend fun nativeSessionState(sessionId: String): OpenCodeState? {
+        val runtimeId = client.sessionRuntimeId(sessionId) ?: return null
+        if (ai.antigem.data.local.RustOpenCodeRuntime.isStarting(runtimeId)) return OpenCodeState.CHECKING
+        return client.nativeSessionRunning(sessionId)?.let { running ->
             if (running) OpenCodeState.READY else OpenCodeState.OFFLINE
         }
+    }
 
     /** Verify actual server state before resuming a session in its native TUI. */
     suspend fun verifyNativeTuiHandoff(id: String): Result<Unit> = withContext(worker) {
@@ -722,11 +725,7 @@ class OpenCodeChatBackend(
         loopJob?.cancel(); loopJob = null
         eventsJob?.cancel(); eventsJob = null
         refreshJob?.cancel(); refreshJob = null
-        backendScope.launch(worker) {
-            historyJobs.values.toList().forEach { it.cancel() }
-            historyJobs.clear()
-            historyDirty.clear()
-        }
+        historyRefreshQueue.cancel()
         emitJob?.cancel(); emitJob = null
         watchdogJob?.cancel(); watchdogJob = null
         connected = false
@@ -1132,7 +1131,7 @@ class OpenCodeChatBackend(
     private val historyLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
     private val sessionListScopes = mutableMapOf<String?, OpenCodeBridgeClient.McpLocation>()
     private fun historyKey(scope: OpenCodeBridgeClient.McpLocation) =
-        scope.runtimeId ?: "remote:" + AuthPreferences.currentBridgeHttpUrl
+        scope.runtimeId ?: "remote:" + scope.base
 
     suspend fun refreshSessions() = kotlinx.coroutines.coroutineScope {
         client.activeLocations().forEach { scope -> launch { refreshSessions(scope) } }
@@ -1357,11 +1356,6 @@ class OpenCodeChatBackend(
     }
 
     /** Everything that may have been missed while the event stream was down. */
-    private suspend fun resync() {
-        refreshSessions()
-        attachedId?.takeIf { it in created }?.let { reload(it) }
-    }
-
     override fun sendMessage(content: String) = sendMessageWithReceipt(content) {}
 
     override fun sendMessageWithReceipt(content: String, onAccepted: (String) -> Unit) {
@@ -2334,28 +2328,12 @@ class OpenCodeChatBackend(
         if (changed) emitSoon()
     }
 
-    private val historyJobs = mutableMapOf<String, Job>()
-    private val historyDirty = mutableSetOf<String>()
+    private val historyRefreshQueue = ai.antigem.data.agent.HistoryRefreshQueue<OpenCodeBridgeClient.McpLocation>(
+        backendScope, worker, ::historyKey, { refreshSessions(it) }
+    )
 
     private fun scheduleHistoryRefresh(scope: OpenCodeBridgeClient.McpLocation) {
-        // Run scheduler bookkeeping on the existing serialized event worker.
-        backendScope.launch(worker) {
-            val key = historyKey(scope)
-            historyDirty.add(key)
-            if (historyJobs[key]?.isActive == true) return@launch
-            historyJobs[key] = launch {
-                try {
-                    do {
-                        delay(700)
-                        historyDirty.remove(key)
-                        refreshSessions(scope)
-                    } while (key in historyDirty)
-                } finally {
-                    historyJobs.remove(key)
-                    historyDirty.remove(key)
-                }
-            }
-        }
+        if (loopJob?.isActive == true) historyRefreshQueue.schedule(scope)
     }
 
     private fun scheduleRefresh() {
