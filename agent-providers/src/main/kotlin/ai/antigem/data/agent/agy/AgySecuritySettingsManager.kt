@@ -40,7 +40,6 @@ class AgySecuritySettingsManager(
     private val context: Context,
     private val backendScope: CoroutineScope,
     private val agyHubClient: AgyHubClient,
-    private val authPrefs: AuthPreferences,
     private val store: ChatSessionStore
 ) {
 
