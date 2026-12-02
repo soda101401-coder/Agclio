@@ -1,6 +1,9 @@
 package ai.antigem.data.local
 
 import android.content.Context
+import android.os.FileObserver
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import android.system.Os
 import java.io.File
 import java.io.IOException
@@ -18,6 +21,30 @@ internal object RustTerminalRuntime {
 
     private fun records(context: Context) = File(context.filesDir, "runtime-pty")
     private fun stdioRecords(context: Context) = File(context.filesDir, "runtime-stdio")
+
+    /** Watch native receipt publication, including atomic status.json replacement.
+     * Subscribe before the first read so a concurrent publication cannot be missed. */
+    internal suspend fun <T> withReceiptChanges(context: Context, id: String, stdio: Boolean,
+        block: suspend (suspend (Long) -> Unit) -> T): T {
+        val directory = File(if (stdio) stdioRecords(context) else records(context), id)
+        val changes = Channel<Unit>(Channel.CONFLATED)
+        val observer = object : FileObserver(directory,
+            MOVED_TO or CLOSE_WRITE or DELETE or DELETE_SELF or MOVE_SELF) {
+            override fun onEvent(event: Int, path: String?) {
+                if (path == "status.json" || path == null) changes.trySend(Unit)
+            }
+        }
+        try {
+            observer.startWatching()
+            return block { timeout ->
+                withTimeoutOrNull(timeout) { changes.receive() }
+                Unit
+            }
+        } finally {
+            observer.stopWatching()
+            changes.close()
+        }
+    }
 
     /** Persist only an app-private lock path, not a guest path or user data. */
     private fun bindEnvironment(context: Context, record: File, environmentLock: File?) {

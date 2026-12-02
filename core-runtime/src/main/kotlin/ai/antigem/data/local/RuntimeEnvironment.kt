@@ -6,16 +6,13 @@ import ai.antigem.data.local.chroot.ChrootManager
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import android.os.Build
-import android.os.FileObserver
 import java.io.File
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -599,57 +596,42 @@ object RuntimeEnvironments {
             val app = context.applicationContext
             try {
                 receiptObserverScope.launch(CoroutineName(threadName)) {
-                    val changes = Channel<Unit>(Channel.CONFLATED)
-                    var observer: FileObserver? = null
                     try {
-                        // Runtime Core publishes status.json by atomic rename.
-                        // Watch the directory, not the replaced file's inode.
-                        observer = object : FileObserver(
-                            File(app.filesDir, "runtime-stdio/$executionId"),
-                            MOVED_TO or CLOSE_WRITE or DELETE or DELETE_SELF or MOVE_SELF
-                        ) {
-                            override fun onEvent(event: Int, path: String?) {
-                                if (path == "status.json" || path == null) changes.trySend(Unit)
-                            }
-                        }
-                        observer.startWatching()
-                        var uncertain = 0
-                        var terminalNotified = false
-                        while (true) {
-                            val status = runCatching { RustTerminalRuntime.inspectStdio(app, executionId) }.getOrNull()
-                            if (status?.phase?.terminal == true && !terminalNotified) {
-                                terminalNotified = true
-                                onTerminal?.invoke()
-                            }
-                            // inspectStdio already reads the native lease and
-                            // cleanup attestation. Do not spawn a second query.
-                            if (status?.confirmsCleanup(executionId, status.exitCode, true) == true) {
-                                try { lease.complete(true) } finally { close() }
-                                break
-                            }
-                            if (status == null && host.isAlive && tryAbandonUnstarted != null &&
-                                runCatching { tryAbandonUnstarted() }.getOrDefault(false)) {
-                                try { lease.abandonClaudeBeforeLaunch(executionId) } finally { close() }
-                                break
-                            }
-                            val settling = !host.isAlive || status == null || status.phase.terminal
-                            if (settling) {
-                                if (++uncertain >= 15) { close(); break }
-                            } else {
-                                uncertain = 0
-                            }
-                            // A supervisor can die without publishing a file.
-                            // Retain a low-frequency native check for that case,
-                            // and the original short retry while cleanup settles.
-                            withTimeoutOrNull(if (settling) pollMs else 15_000L) {
-                                changes.receive()
+                        RustTerminalRuntime.withReceiptChanges(app, executionId, stdio = true) { awaitChange ->
+                            var uncertain = 0
+                            var terminalNotified = false
+                            while (true) {
+                                val status = runCatching { RustTerminalRuntime.inspectStdio(app, executionId) }.getOrNull()
+                                if (status?.phase?.terminal == true && !terminalNotified) {
+                                    terminalNotified = true
+                                    onTerminal?.invoke()
+                                }
+                                // inspectStdio already reads the native lease and
+                                // cleanup attestation. Do not spawn a second query.
+                                if (status?.confirmsCleanup(executionId, status.exitCode, true) == true) {
+                                    try { lease.complete(true) } finally { close() }
+                                    break
+                                }
+                                if (status == null && host.isAlive && tryAbandonUnstarted != null &&
+                                    runCatching { tryAbandonUnstarted() }.getOrDefault(false)) {
+                                    try { lease.abandonClaudeBeforeLaunch(executionId) } finally { close() }
+                                    break
+                                }
+                                val settling = !host.isAlive || status == null || status.phase.terminal
+                                if (settling) {
+                                    if (++uncertain >= 15) { close(); break }
+                                } else {
+                                    uncertain = 0
+                                }
+                                // A supervisor can die without publishing a file.
+                                // Retain a low-frequency native check for that case,
+                                // and the original short retry while cleanup settles.
+                                awaitChange(if (settling) pollMs else 15_000L)
                             }
                         }
                     } catch (_: Exception) {
                         close()
                     } finally {
-                        observer?.stopWatching()
-                        changes.close()
                         onObservationEnded?.invoke()
                     }
                 }

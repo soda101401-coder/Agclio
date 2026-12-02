@@ -16,7 +16,6 @@ import android.os.Message
 import android.os.Messenger
 import android.os.PowerManager
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collect
 
@@ -224,10 +223,37 @@ class RuntimeHostService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun observeRunning(entry: Entry, execution: RuntimeExecutionHandle, stdio: Boolean): Job? {
+        val id = execution.persistedId ?: return null
+        return scope.launch {
+            RustTerminalRuntime.withReceiptChanges(this@RuntimeHostService, id, stdio) { awaitChange ->
+                while (execution.process.isAlive && !entry.stop && !destroyed) {
+                    val receipt = runCatching {
+                        if (stdio) RustTerminalRuntime.inspectStdio(this@RuntimeHostService, id)
+                        else RustTerminalRuntime.inspect(this@RuntimeHostService, id)
+                    }.getOrNull()
+                    if (receipt?.phase == RuntimeExecutionPhase.RUNNING) {
+                        main.post {
+                            if (entry.active && !entry.stop && entry.execution === execution &&
+                                entry.session.phase == RuntimeHostPhase.STARTING && execution.process.isAlive) {
+                                entry.session = entry.session.copy(phase = RuntimeHostPhase.RUNNING)
+                                publish()
+                            }
+                        }
+                        break
+                    }
+                    if (receipt?.phase?.terminal == true) break
+                    awaitChange(15_000L)
+                }
+            }
+        }
+    }
+
     private suspend fun execute(entry: Entry, command: String, distro: LinuxTerminalRuntime?, policy: LinuxExecPolicy,
         packageTargetIdentity: String? = null) {
         val tail = RuntimeHostTail()
         var handle: RuntimeExecutionHandle? = null
+        var runningObserver: Job? = null
         var outcome = RuntimeHostPhase.FAILED
         var code: Int? = null
         var detail: String? = null
@@ -270,33 +296,16 @@ class RuntimeHostService : Service() {
             journal.write(entry.session.copy(executionId = execution.persistedId ?: execution.id.toString()))
             if (entry.stop || destroyed) execution.terminateTree()
             val process = execution.process
+            runningObserver = observeRunning(entry, execution, stdio = true)
             process.outputStream.close()
             // Drain bounded chunks, not collectRuntimeCommand's full transcript.
             val buffer = ByteArray(4096)
             val input = process.inputStream
             var lastUpdate = 0L
-            var lastProbe = 0L
-            var runningObserved = false
             var outputComplete = true
             val drain = RuntimePostExitDrain()
             while (process.isAlive || input.available() > 0) {
                 if (entry.stop || destroyed) execution.terminateTree()
-                val probeAt = android.os.SystemClock.elapsedRealtime()
-                if (!runningObserved && !entry.stop && probeAt - lastProbe >= 500) {
-                    lastProbe = probeAt
-                    val registered = execution.persistedId?.let { id ->
-                        runCatching { RustTerminalRuntime.inspectStdio(this, id) }.getOrNull()
-                    }
-                    if (registered?.phase == RuntimeExecutionPhase.RUNNING) {
-                        runningObserved = true
-                        main.post {
-                            if (entry.active && !entry.stop) {
-                                entry.session = entry.session.copy(phase = RuntimeHostPhase.RUNNING)
-                                publish()
-                            }
-                        }
-                    }
-                }
                 val available = input.available()
                 if (!drain.allow(process.isAlive, available)) { outputComplete = false; break }
                 if (available <= 0) { delay(25); continue }
@@ -336,13 +345,14 @@ class RuntimeHostService : Service() {
             outcome = if (handle != null) RuntimeHostPhase.LOST else
                 if (entry.stop && failure is CancellationException) RuntimeHostPhase.CANCELLED else RuntimeHostPhase.FAILED
         } finally {
+            runningObserver?.cancel()
             handle?.let { owned ->
                 val p = owned.process
                 if (p.isAlive) {
                     runCatching { owned.terminateTree() }
                     // Do not release foreground ownership while cleanup is pending.
                     withContext(NonCancellable) {
-                        while (p.isAlive && !destroyed) delay(100)
+                        if (!destroyed) p.waitFor()
                     }
                 }
                 runCatching { p.inputStream.close() }
@@ -475,24 +485,10 @@ class RuntimeHostService : Service() {
                 try { pty.drainInput(handle.process) }
                 catch (_: Exception) { if (handle.process.isAlive) handle.terminateTree() }
             }
-            val probe = scope.launch {
-                while (handle.process.isAlive && !entry.stop) {
-                    val observed = runCatching { RustTerminalRuntime.inspect(this@RuntimeHostService, id) }.getOrNull()
-                    if (observed?.phase == RuntimeExecutionPhase.RUNNING) {
-                        main.post {
-                            if (entry.active && !entry.stop) {
-                                entry.session = entry.session.copy(phase = RuntimeHostPhase.RUNNING)
-                                publish()
-                            }
-                        }
-                        break
-                    }
-                    delay(250)
-                }
-            }
+            val probe = observeRunning(entry, handle, stdio = false)
             val outputComplete = try {
                 drainRuntimePtyOutput(handle.process, pty.history).also { code = handle.process.exitValue() }
-            } finally { probe.cancel() }
+            } finally { probe?.cancel() }
             val observed = runCatching { RustTerminalRuntime.inspect(this, id) }.getOrNull()
             phase = when {
                 observed == null || !observed.confirmsCleanup(id, code, false) -> RuntimeHostPhase.LOST
@@ -516,7 +512,7 @@ class RuntimeHostService : Service() {
                 if (handle.process.isAlive) {
                     runCatching { handle.terminateTree() }
                     withContext(NonCancellable) {
-                        while (handle.process.isAlive && !destroyed) delay(100)
+                        if (!destroyed) handle.process.waitFor()
                     }
                 }
                 writer?.cancel()
