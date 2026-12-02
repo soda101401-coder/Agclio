@@ -684,6 +684,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     private fun restoreAttachmentsFor(conversationId: String?) {
+        attachmentFocusVersion++
         val restored = conversationId?.takeIf { it.isNotBlank() }?.let { _conversationAttachments.remove(it) }.orEmpty()
         _attachments.value = restored
     }
@@ -1542,6 +1543,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private val _attachments = store.attachments
     val attachments: StateFlow<List<ai.antigem.domain.model.ChatAttachment>> = _attachments.asStateFlow()
 
+    private var attachmentFocusVersion = 0L
     private var attachmentPreparations = 0
     private val _isUploadingAttachment = MutableStateFlow(false)
     /** True while picked images are being prepared (shrunk); sending waits for it. */
@@ -1553,6 +1555,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private val uploadJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     /** The copy folder made for each attachment picked here (deleted if the chip is removed before sending). */
     private val uploadFolders = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun attachmentFocus(): Pair<String?, Long> = store.currentConversation.value?.id to attachmentFocusVersion
+
+    private fun notifyAttachmentFocusChanged() {
+        ai.antigem.ui.components.AppToastHelper.showToast(
+            "会话已切换，未完成的附件准备已取消，请在目标会话中重新选择。",
+            ai.antigem.ui.components.ChatToastType.INFO
+        )
+    }
 
     private suspend fun prepareAttachments(block: suspend () -> Unit) {
         attachmentPreparations++
@@ -1586,24 +1597,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun addAttachmentsFromUris(uris: List<android.net.Uri>, context: android.content.Context) {
         if (uris.isEmpty()) return
         val appContext = context.applicationContext
+        val focus = attachmentFocus()
         viewModelScope.launch {
             prepareAttachments {
                 for (uri in uris) {
-                    addFromUri(uri, appContext)
+                    if (attachmentFocus() != focus) break
+                    addFromUri(uri, appContext, focus)
                 }
+                if (attachmentFocus() != focus) notifyAttachmentFocusChanged()
             }
         }
     }
 
     private fun newAttachmentId() = "att_${System.currentTimeMillis()}_${(0..999).random()}"
 
-    private suspend fun addFromUri(uri: android.net.Uri, context: android.content.Context) {
+    private suspend fun addFromUri(uri: android.net.Uri, context: android.content.Context, focus: Pair<String?, Long>) {
         var fileName = "attachment_${System.currentTimeMillis()}"
         try {
             val owner = store.currentConversation.value?.takeIf { it.siwcAccountId != null }
             if (owner != null) {
                 val attachment = withContext(Dispatchers.IO) { ai.antigem.data.agent.prepareSiwcAttachment(context, uri) }
-                if (store.currentConversation.value?.id == owner.id) _attachments.update { it + attachment }
+                if (attachmentFocus() == focus) _attachments.update { it + attachment }
                 return
             }
             val contentResolver = context.contentResolver
@@ -1619,6 +1633,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 }
             }
 
+            if (attachmentFocus() != focus) return
             val ext = fileName.substringAfterLast('.', "").lowercase()
             val mimeType = contentResolver.getType(uri)
                 ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
@@ -1626,6 +1641,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
             if (mimeType.startsWith("image/")) {
                 val shrunk = withContext(Dispatchers.IO) { ai.antigem.data.files.ImageShrinker.fromUri(context, uri, mimeType, fileSize) }
+                if (attachmentFocus() != focus) return
                 if (shrunk != null) {
                     _attachments.value = _attachments.value + ChatAttachment(
                         id = newAttachmentId(),
@@ -1729,9 +1745,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun addExplorerFiles(entries: List<ai.antigem.data.files.ExplorerEntry>) {
         val files = entries.filter { !it.isDir }
         if (files.isEmpty()) return
+        val focus = attachmentFocus()
         viewModelScope.launch {
             prepareAttachments {
                 for (e in files) {
+                    if (attachmentFocus() != focus) break
                     if (_attachments.value.any { it.reference && it.path == e.path }) continue
                     val mime = ai.antigem.data.files.AttachedFiles.mimeOf(e.name)
                     var att = ChatAttachment(
@@ -1755,8 +1773,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                             att = att.copy(isImage = true, mimeType = shrunk.mimeType, base64 = android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP))
                         }
                     }
+                    if (attachmentFocus() != focus) break
                     _attachments.value = _attachments.value + att
                 }
+                if (attachmentFocus() != focus) notifyAttachmentFocusChanged()
             }
         }
     }
