@@ -145,8 +145,6 @@ internal object LinuxCompatibility {
         output.lineSequence().any { it == "hardlink=unavailable" } -> HardLinks.UNAVAILABLE
         else -> HardLinks.UNKNOWN
     }
-    private data class NodeKey(val key: Key, val mode: LinuxExecutorMode?)
-    private val nodeModes = ConcurrentHashMap<NodeKey, Map<String, String>>()
 
     private fun key(context: Context, vararg files: File) = Key(
         Build.FINGERPRINT, System.getProperty("os.version"), Build.SUPPORTED_ABIS.toList(),
@@ -163,7 +161,7 @@ internal object LinuxCompatibility {
     // launches still use the normal supervisor and report their real failures.
     // Never persist a failed or incompletely reaped probe.
     private fun resultFile(context: Context, distro: LinuxTerminalRuntime?, kind: String): File? {
-        require(kind in setOf("host-crest", "host-proot", "crest", "proot", "node"))
+        require(kind in setOf("host-crest", "host-proot", "crest", "proot"))
         if (distro == null && !kind.startsWith("host-")) return null
         val root = File(context.cacheDir.canonicalFile, "linux-probe-hints-v1")
         val nofollow = java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -270,42 +268,6 @@ internal object LinuxCompatibility {
                 result(output, "permissions"), result(output, "flock"), result(output, "package-prerequisites"))
                 .also { saveResult(context, distro, "proot", key, encodeProotResult(it)) }
         }.compatibilityMode
-    }
-
-    fun nodeEnvironment(context: Context, root: File, executor: File, component: File, guest: String,
-        mode: LinuxExecutorMode? = null, required: Boolean = false,
-        distro: LinuxTerminalRuntime? = null,
-        plan: (List<String>, Map<String, String>) -> LocalPtyLaunch): Map<String, String> {
-        val key = if (executor.name == "libagclio_proot.so")
-            key(context, *rootFiles(root), executor, File(executor.parentFile, "libagclio_proot_loader.so"),
-                File(executor.parentFile, "libagclio_proot_talloc.so"),
-                File(executor.parentFile, "libagclio_proot_shmem.so"), File(executor.parentFile, "libagclio_runtime_core.so"), component)
-            else key(context, *rootFiles(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"), component)
-        val nodeKey = NodeKey(key, mode)
-        nodeModes[nodeKey]?.let { return it }
-        val crypto = mapOf("OPENSSL_armcap" to "0")
-        val threads = mapOf("UV_THREADPOOL_SIZE" to "1")
-        val candidates = listOf(emptyMap<String, String>(), crypto, threads, crypto + threads)
-        val sharedKey = nodeKey to guest
-        readResult(context, distro, "node", sharedKey)?.toIntOrNull()?.let(candidates::getOrNull)?.let {
-            nodeModes[nodeKey] = it
-            return it
-        }
-        // An ordinary process never starts a separate Node.js test process.
-        if (!required) return emptyMap()
-        val argv = listOf(guest, "-e", nodeProbe)
-        val flags = candidates.firstOrNull {
-                probe(context, plan(argv, it), distro,
-                    if (executor.name == "libagclio_proot.so") LinuxExecutor.PROOT else LinuxExecutor.CREST)
-                    .marker("agclio-node=ready")
-            }
-        if (flags == null) {
-            Log.w("LinuxCompatibility", "Shared Node.js failed all four probes")
-            error("Required shared Node.js failed its runtime probe")
-        }
-        nodeModes[nodeKey] = flags
-        saveResult(context, distro, "node", sharedKey, candidates.indexOf(flags).toString())
-        return flags
     }
 
     /** Guest probes are real executions, not read-only health metadata. Hold
@@ -444,39 +406,4 @@ internal object LinuxCompatibility {
         printf '%s\n' 'agclio-filesystem=ready'
     """.trimIndent()
 
-    private val nodeProbe = """
-        const fs = require('node:fs/promises'), crypto = require('node:crypto');
-        const {execFile} = require('node:child_process'), net = require('node:net');
-        const {Worker} = require('node:worker_threads'), dns = require('node:dns/promises');
-        (async () => {
-            await new Promise((ok, fail) => crypto.pbkdf2('a', 'b', 8, 8, 'sha256', err => err ? fail(err) : ok()));
-            await dns.lookup('localhost');
-            const shared = new Int32Array(new SharedArrayBuffer(4));
-            await new Promise((ok, fail) => {
-                const worker = new Worker("Atomics.store(require('node:worker_threads').workerData, 0, 1)", {
-                    eval: true, workerData: shared
-                });
-                worker.once('error', fail).once('exit', code => code === 0 && Atomics.load(shared, 0) === 1
-                    ? ok() : fail(Error('worker')));
-            });
-            const dir = await fs.mkdtemp('/tmp/agclio-node-probe-');
-            try {
-                await fs.writeFile(dir + '/first', 'agclio');
-                await fs.rename(dir + '/first', dir + '/second');
-                if (await fs.readFile(dir + '/second', 'utf8') !== 'agclio') throw Error('file');
-                await new Promise((ok, fail) => execFile('/bin/sh', ['-c', ':'], err => err ? fail(err) : ok()));
-                const server = net.createServer(socket => socket.end('ok'));
-                await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
-                try {
-                    await new Promise((ok, fail) => {
-                        const client = net.connect(server.address().port, '127.0.0.1');
-                        let payload = '';
-                        client.setEncoding('utf8').on('data', data => payload += data);
-                        client.on('error', fail).once('end', () => payload === 'ok' ? ok() : fail(Error('socket')));
-                    });
-                } finally { server.close(); }
-            } finally { await fs.rm(dir, {recursive:true, force:true}); }
-            console.log("agclio-node=ready");
-        })().catch(() => { process.exitCode = 1; });
-    """.trimIndent()
 }
