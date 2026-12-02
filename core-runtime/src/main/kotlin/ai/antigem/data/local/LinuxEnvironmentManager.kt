@@ -200,6 +200,7 @@ object LinuxEnvironmentManager {
         onCommit: () -> Unit) {
         val app = context.applicationContext
         require(canInstall()) { "Linux ARM64 is required" }
+        LinuxEnvironmentLease.recoverTickets(app, distro)
         LinuxEnvironmentLease.maintenance(app, distro).use {
             require(LinuxMaintenanceTransaction.environmentIdentity(app, distro) == expectedIdentity) {
                 "Environment changed after confirmation; inspect and confirm again"
@@ -256,8 +257,8 @@ object LinuxEnvironmentManager {
             var terminalStatus: LinuxInstallStatus? = null
             val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    if (operation == LinuxMaintenanceOperation.RECOVER && !automatic)
-                        LinuxEnvironmentLease.recoverTickets(app, distro)
+                    // Reap old execution receipts only when maintenance was requested.
+                    if (!automatic) LinuxEnvironmentLease.recoverTickets(app, distro)
                     LinuxEnvironmentLease.maintenance(app, distro).use {
                         if (expectedIdentity != null)
                             require(LinuxMaintenanceTransaction.environmentIdentity(app, distro) == expectedIdentity) {
