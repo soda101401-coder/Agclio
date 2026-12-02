@@ -316,12 +316,14 @@ internal fun AntigravitySettingsMenu(
     val fullAccess by acpPreferences.agyFullAccessState.collectAsState()
     val hubSettings by securityManager.globalSecuritySettings.collectAsState()
     val commandAutoExecutionPolicy = hubSettings?.autoExecutionPolicy.orEmpty()
-    val mcpServers by mcpManager.mcpServers.collectAsState()
-    val allSkills by pluginsManager.allSkills.collectAsState()
-    val installedPlugins by pluginsManager.installedPlugins.collectAsState()
+    val mcpServers = if (nativeSettings) emptyList() else mcpManager.mcpServers.collectAsState().value
+    val mcpOrigin = if (nativeSettings) null else mcpManager.mcpReadOrigin.collectAsState().value
+    val allSkills = if (nativeSettings) emptyList() else pluginsManager.allSkills.collectAsState().value
+    val installedPlugins = if (nativeSettings) emptyList() else pluginsManager.installedPlugins.collectAsState().value
     val c = ai.antigem.theme.AppColors
     val activeMcp = mcpServers.count { it.isEnabled }
     val (mcpValue, mcpColor) = when {
+        nativeSettings || mcpOrigin != mcpManager.readOrigin() -> null to null
         mcpServers.isEmpty() -> stringResource(R.string.claude_providers_page_none) to null
         activeMcp > 0 -> stringResource(R.string.settings_active_count, activeMcp) to QuotaGreen
         else -> stringResource(R.string.open_code_providers_page_all_off) to c.warning
@@ -357,13 +359,13 @@ internal fun AntigravitySettingsMenu(
                 SettingsRowItem(DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor) {
                     if (nativeSettings) showNativeTools = true else onNavigate(SettingsSection.COMMANDS)
                 },
-                if (!nativeSettings) SettingsRowItem(DsRoundedIcons.Settings, c.warning,
-                    stringResource(R.string.agy_native_tools_title)) { showNativeTools = true } else null
+                if (!nativeSettings && !AuthPreferences.currentRemoteMode) SettingsRowItem(DsRoundedIcons.Settings, c.warning,
+                    stringResource(R.string.agy_native_tools_title), "本地 CLI") { showNativeTools = true } else null
             ),
             listOf(
                 SettingsRowItem(DsRoundedIcons.Mcp, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor) { onNavigate(SettingsSection.MCP) },
                 SettingsRowItem(DsRoundedIcons.Skills, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes),
-                    stringResource(R.string.settings_skill_plugin_count, allSkills.size, installedPlugins.size)) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
+                    if (nativeSettings) null else stringResource(R.string.settings_skill_plugin_count, allSkills.size, installedPlugins.size)) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
             ),
             listOf(
                 SettingsRowItem(DsRoundedIcons.Cloud, AppColors.info, stringResource(SettingsSection.AGY_CLOUD.titleRes),
