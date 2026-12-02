@@ -91,10 +91,15 @@ private data class CxPlugin(
     val category: String?,
     val version: String?,
     val installed: Boolean,
-    val enabled: Boolean,
+    val enabled: Boolean?,
+    val installPolicy: String?,
+    val availability: String?,
+    val disabledReason: String?,
     val marketplace: String,
     val marketplacePath: String?
-)
+) {
+    val canInstall: Boolean get() = installPolicy != "NOT_AVAILABLE"
+}
 
 private data class CxMarketplace(val name: String, val title: String, val path: String?, val plugins: List<CxPlugin>)
 
@@ -121,7 +126,10 @@ private fun parsePluginList(result: JsonElement): CxPluginData {
                 category = ui.str("category"),
                 version = po.str("localVersion") ?: po.str("version"),
                 installed = po.bool("installed") == true,
-                enabled = po.bool("enabled") != false,
+                enabled = po.bool("enabled"),
+                installPolicy = po.str("installPolicy"),
+                availability = po.str("availability"),
+                disabledReason = po.str("disabledReason"),
                 marketplace = name,
                 marketplacePath = path
             )
@@ -265,7 +273,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
         if (p.marketplacePath != null) put("marketplacePath", p.marketplacePath) else put("remoteMarketplaceName", p.marketplace)
     }) { res ->
         val apps = (res as? JsonObject)?.a("appsNeedingAuth").orEmpty().mapNotNull { (it as? JsonObject)?.str("name") }
-        "${AgentCatalogText.name(p.title)} 已安装。新建一个聊天即可使用。" + if (apps.isNotEmpty()) " Codex 询问时请登录 ${apps.joinToString()}。" else ""
+        "${AgentCatalogText.name(p.title)} 已安装。" + if (apps.isNotEmpty()) " Codex 询问时请登录 ${apps.joinToString()}。" else ""
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -394,7 +402,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                 text = stringResource(R.string.claude_settings_screen_install),
                                 onClick = { install(p) },
                                 kind = DsButtonKind.PRIMARY,
-                                enabled = ops[p.id] == null
+                                enabled = ops[p.id] == null && p.canInstall
                             )
                         }
                     }
@@ -527,7 +535,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                             text = stringResource(R.string.claude_settings_screen_install),
                                             onClick = { install(p) },
                                             kind = DsButtonKind.PRIMARY,
-                                            enabled = ops[p.id] == null
+                                            enabled = ops[p.id] == null && p.canInstall
                                         )
                                     }
                                 }
@@ -567,7 +575,7 @@ private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(AgentCatalogText.name(p.title), style = AntiGemDesign.typography.rowTitle)
-                Hint(listOfNotNull(p.version?.let { "v$it" }, p.category?.let(AgentCatalogText::name), AgentCatalogText.name(p.marketplace), if (p.installed && !p.enabled) "已停用" else null).joinToString(" · "))
+                Hint(listOfNotNull(p.version?.let { "v$it" }, p.category?.let(AgentCatalogText::name), AgentCatalogText.name(p.marketplace), if (p.installed) when (p.enabled) { true -> "已启用"; false -> "已停用"; null -> "启用状态未返回" } else null, if (!p.canInstall) "原生策略：不可安装" else null, if (p.availability == "DISABLED_BY_ADMIN") "管理员已停用" else null, p.disabledReason?.let { reason -> when (reason) { "disabled_by_admin" -> null; "plan_not_eligible" -> "当前订阅不支持"; "required_app_unavailable" -> "所需应用不可用"; else -> reason } }).joinToString(" · "))
             }
             if (op != null) Progress(op)
             else if (p.installed) DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
