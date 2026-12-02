@@ -81,9 +81,6 @@ class AgyChatBackend(
     val agyHubClient = ai.antigem.data.remote.AgyHubClient()
     val securityManager = AgySecuritySettingsManager(backendScope, agyHubClient, authPrefs, store)
     val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine()
-    val speechManager = ai.antigem.data.audio.AgyAudioTranscriptionManager(agyHubClient) {
-        AuthPreferences.currentHubUrl
-    }
 
     private val _hasReceivedInitialSync = MutableStateFlow(false)
     val hasReceivedInitialSync: StateFlow<Boolean> = _hasReceivedInitialSync.asStateFlow()

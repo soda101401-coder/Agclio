@@ -78,13 +78,7 @@
     <string name="code_block_preview">"Preview: %1$s"</string>
     <string name="code_block_interactive_artifact">"Interactive Artifact"</string>
     <string name="code_block_lines_2">"%1$s lines"</string>
-    <string name="connection_status_badge_bridge_status">"Bridge Status"</string>
-    <string name="connection_status_badge_status">"Status: %1$s"</string>
-    <string name="connection_status_badge_endpoint">"Endpoint: %1$s"</string>
-    <string name="connection_status_badge_active_worker_instances">"Active Worker Instances (%1$s):"</string>
-    <string name="connection_status_badge_no_active_warm_processes_in_ram">"No active warm processes in RAM."</string>
     <string name="connection_status_badge_pid">"PID: %1$s"</string>
-    <string name="connection_status_badge_chat_uptime_s">"Chat: %1$s... | Uptime: %2$ss"</string>
     <string name="context_summary_card_context_memory">"Context Memory"</string>
     <string name="context_summary_card_active_summary">"Active Summary"</string>
     <string name="context_summary_card_tap_to_collapse">"Tap to collapse"</string>

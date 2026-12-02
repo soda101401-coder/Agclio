@@ -55,7 +55,6 @@ class AgyHubClient {
     private val modelService = AgyModelService.instance
     private val projectService = AgyProjectService.instance
     private val mcpService = AgyMcpService.instance
-    private val audioService = AgyAudioService.instance
     private val pluginService = AgyPluginService.instance
 
     val csrfEvents: SharedFlow<String>
@@ -419,38 +418,6 @@ class AgyHubClient {
         hubUrl: String = AuthPreferences.currentHubUrl
     ): Result<Unit> =
         mcpService.toggleMcpServer(serverName, enabled, hubUrl)
-
-    // ==================== AUDIO & TRANSCRIPTION ====================
-
-    suspend fun getTranscription(
-        audioBase64: String,
-        prompt: String = "",
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<String> =
-        audioService.getTranscription(audioBase64, prompt, hubUrl)
-
-    fun streamAudioTranscription(
-        cascadeId: String = "",
-        preCursorText: String = "",
-        postCursorText: String = "",
-        mimeType: String = "audio/pcm;rate=16000",
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Flow<exa.language_server_pb.StreamAudioTranscriptionResponse> =
-        audioService.streamAudioTranscription(cascadeId, preCursorText, postCursorText, mimeType, hubUrl)
-
-    suspend fun sendAudioChunk(
-        sessionId: String,
-        dataBase64: String,
-        sequenceNumber: Long,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> =
-        audioService.sendAudioChunk(sessionId, dataBase64, sequenceNumber, hubUrl)
-
-    suspend fun endAudioSession(
-        sessionId: String,
-        hubUrl: String = AuthPreferences.currentHubUrl
-    ): Result<Unit> =
-        audioService.endAudioSession(sessionId, hubUrl)
 
     // ==================== PLUGINS & SKILLS & MARKETPLACE ====================
 

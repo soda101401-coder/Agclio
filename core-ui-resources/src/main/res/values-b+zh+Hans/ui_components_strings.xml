@@ -78,13 +78,7 @@
     <string name="code_block_preview">"预览：%1$s"</string>
     <string name="code_block_interactive_artifact">"互动神器"</string>
     <string name="code_block_lines_2">"%1$s 线"</string>
-    <string name="connection_status_badge_bridge_status">"桥接服务状态"</string>
-    <string name="connection_status_badge_status">"状态：%1$s"</string>
-    <string name="connection_status_badge_endpoint">"端点：%1$s"</string>
-    <string name="connection_status_badge_active_worker_instances">"活动工作线程实例（%1$s）："</string>
-    <string name="connection_status_badge_no_active_warm_processes_in_ram">"RAM 中没有活动的热进程。"</string>
     <string name="connection_status_badge_pid">"PID：%1$s"</string>
-    <string name="connection_status_badge_chat_uptime_s">"聊天：%1$s … |正常运行时间：%2$s 秒"</string>
     <string name="context_summary_card_context_memory">"上下文记忆"</string>
     <string name="context_summary_card_active_summary">"主动总结"</string>
     <string name="context_summary_card_tap_to_collapse">"点击折叠"</string>
