@@ -158,7 +158,7 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (
             listOf(
                 row(OpenCodeSettingsPage.DEFAULTS, DsRoundedIcons.Settings),
                 row(OpenCodeSettingsPage.PROVIDERS, DsRoundedIcons.Model,
-                    (connected.size + (endpoints ?: 0)).takeIf { it > 0 }?.let { "已连接 $it 个" } ?: if (models.isNotEmpty()) "免费模型" else null)
+                    connected.size.takeIf { it > 0 }?.let { "已连接 $it 个" } ?: endpoints?.takeIf { it > 0 }?.let { "已配置 $it 个自定义服务" } ?: models.size.takeIf { it > 0 }?.let { "$it 个可选模型" })
             ),
             listOf(
                 row(OpenCodeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
