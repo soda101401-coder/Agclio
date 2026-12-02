@@ -24,12 +24,26 @@ pub(crate) struct Host {
 
 struct Running {
     generation: String,
+    execution_id: String,
+    executable: String,
+    port: u16,
+    password: String,
     version: String,
     stop: watch::Sender<bool>,
     done: watch::Receiver<Option<Result<(), String>>>,
 }
 
 impl Running {
+    fn live(&self) -> bool {
+        !*self.stop.borrow() && self.done.borrow().is_none() && self.done.has_changed().is_ok()
+    }
+
+    fn binding(&self) -> Value {
+        json!({"success": true, "bound": true, "generation": self.generation,
+            "execution_id": self.execution_id, "executable": self.executable,
+            "port": self.port, "password": self.password, "version": self.version})
+    }
+
     async fn stop(&mut self) -> io::Result<()> {
         self.stop.send_replace(true);
         let outcome = self.done.wait_for(Option::is_some).await
@@ -43,6 +57,7 @@ struct Bind {
     runtime_id: String,
     generation: String,
     execution_id: String,
+    executable: String,
     #[serde(default)]
     restart: bool,
     argv: Vec<String>,
@@ -51,6 +66,11 @@ struct Bind {
     port: u16,
     password: String,
     termux_home_identity: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct BindingRequest {
+    runtime_id: String,
 }
 
 #[derive(Deserialize)]
@@ -77,9 +97,9 @@ impl Host {
             return Err(io::Error::other("Bridge is stopping"));
         }
         if let Some(running) = current.as_mut() {
-            if running.done.borrow().is_none() {
+            if running.live() {
                 if running.generation == plan.generation {
-                    return Ok(json!({"success": true, "version": running.version}));
+                    return Ok(running.binding());
                 }
                 if !plan.restart {
                     return Err(io::Error::new(io::ErrorKind::AlreadyExists,
@@ -137,6 +157,7 @@ impl Host {
         let config = self.config.clone();
         let proxy = self.proxy.clone();
         let generation = plan.generation.clone();
+        let execution_id = plan.execution_id.clone();
         let shutdown = self.shutdown.clone();
         tokio::spawn(async move {
             let status = tokio::select! {
@@ -159,8 +180,23 @@ impl Host {
             });
             done.send_replace(Some(cleanup.map_err(|error| error.to_string())));
         });
-        *current = Some(Running { generation: plan.generation, version: version.clone(), stop, done: completion });
-        Ok(json!({"success": true, "version": version}))
+        let running = Running { generation: plan.generation, execution_id,
+            executable: plan.executable, port: plan.port, password: plan.password,
+            version, stop, done: completion };
+        let result = running.binding();
+        *current = Some(running);
+        Ok(result)
+    }
+
+    async fn binding(&self, runtime_id: &str) -> Value {
+        let slot = self.instances.lock().unwrap().get(runtime_id).cloned();
+        if let Some(slot) = slot {
+            let current = slot.lock().await;
+            if let Some(running) = current.as_ref().filter(|running| running.live()) {
+                return running.binding();
+            }
+        }
+        json!({"success": true, "bound": false})
     }
 
     async fn stop(&self, request: Stop) -> io::Result<Value> {
@@ -188,6 +224,7 @@ impl Host {
     pub(crate) fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
         Router::new()
             .route("/api/local/opencode/bind", post(bind))
+            .route("/api/local/opencode/binding", post(binding))
             .route("/api/local/opencode/stop", post(stop))
             .layer(axum::extract::DefaultBodyLimit::max(256 * 1024))
             .with_state(self)
@@ -214,6 +251,11 @@ async fn bind(State(host): State<Host>, Json(plan): Json<Bind>) -> impl IntoResp
     }).await.map_err(io::Error::other).and_then(|value| value))
 }
 
+// This owner-scoped response is not part of the public service inventory.
+async fn binding(State(host): State<Host>, Json(request): Json<BindingRequest>) -> Json<Value> {
+    Json(host.binding(&request.runtime_id).await)
+}
+
 async fn stop(State(host): State<Host>, Json(request): Json<Stop>) -> impl IntoResponse {
     result(tokio::spawn(async move { host.stop(request).await }).await.map_err(io::Error::other).and_then(|value| value))
 }
@@ -232,7 +274,9 @@ mod lifecycle_tests {
         -> (watch::Receiver<bool>, watch::Sender<Option<Result<(), String>>>) {
         let (stop, stopping) = watch::channel(false);
         let (done, completion) = watch::channel(None);
-        let running = Running { generation: generation.into(), version: "test".into(), stop, done: completion };
+        let running = Running { generation: generation.into(), execution_id: "original-record".into(),
+            executable: "/bin/opencode".into(), port: 12345, password: "test".into(),
+            version: "test".into(), stop, done: completion };
         host.instances.lock().unwrap().insert(runtime.into(), Arc::new(AsyncMutex::new(Some(running))));
         (stopping, done)
     }
@@ -246,7 +290,7 @@ mod lifecycle_tests {
         let (stop, _done) = insert_running(&host, "app:termux", current);
         let request = |generation: &str| Bind {
             runtime_id: "app:termux".into(), generation: generation.into(),
-            execution_id: "unused".into(), restart: false, argv: Vec::new(),
+            execution_id: "unused".into(), executable: "/bin/opencode".into(), restart: false, argv: Vec::new(),
             cwd: temp.path().to_owned(), env: BTreeMap::new(),
             port: 12345, password: "test".into(), termux_home_identity: None,
         };
@@ -255,6 +299,24 @@ mod lifecycle_tests {
         assert!(!*stop.borrow());
         let slot = host.instances.lock().unwrap()["app:termux"].clone();
         assert_eq!(slot.lock().await.as_ref().unwrap().generation, current);
+    }
+
+    #[tokio::test]
+    async fn read_binding_recovers_only_the_original_live_runtime() {
+        let temp = tempfile::tempdir().unwrap();
+        let host = test_host(temp.path());
+        let (stop, done) = insert_running(&host, "app:termux", "original");
+        let (_other_stop, _other_done) = insert_running(&host, "app:linux:ubuntu", "other");
+        let recovered = host.binding("app:termux").await;
+        assert_eq!(recovered["generation"], "original");
+        assert_eq!(recovered["execution_id"], "original-record");
+        assert_eq!(recovered["port"], 12345);
+        assert_eq!(recovered["executable"], "/bin/opencode");
+        assert_eq!(host.binding("app:linux:ubuntu").await["generation"], "other");
+        assert_eq!(host.binding("missing").await["bound"], false);
+        assert!(!*stop.borrow());
+        done.send_replace(Some(Ok(())));
+        assert_eq!(host.binding("app:termux").await["bound"], false);
     }
 
     #[tokio::test]
@@ -303,25 +365,6 @@ mod lifecycle_tests {
         assert!(!shutdown.is_finished(), "one failure must not skip another owner");
         other_done.send_replace(Some(Ok(())));
         let error = tokio::time::timeout(Duration::from_secs(5), shutdown)
-            .await.unwrap().unwrap().unwrap_err();
-        assert_eq!(error.to_string(), "cleanup not confirmed");
-    }
-
-    #[tokio::test]
-    async fn stop_all_waits_for_other_runtime_even_when_one_cleanup_fails() {
-        let temp = tempfile::tempdir().unwrap();
-        let host = test_host(temp.path());
-        let (_failed_stop, failed_done) = insert_running(&host, "app:termux", "failed");
-        let (mut other_stop, other_done) = insert_running(&host, "app:linux:ubuntu", "other");
-        failed_done.send_replace(Some(Err("cleanup not confirmed".into())));
-
-        let owner = host.clone();
-        let stopping = tokio::spawn(async move { owner.stop_all().await });
-        tokio::time::timeout(Duration::from_secs(5), other_stop.wait_for(|requested| *requested))
-            .await.unwrap().unwrap();
-        assert!(!stopping.is_finished());
-        other_done.send_replace(Some(Ok(())));
-        let error = tokio::time::timeout(Duration::from_secs(5), stopping)
             .await.unwrap().unwrap().unwrap_err();
         assert_eq!(error.to_string(), "cleanup not confirmed");
     }

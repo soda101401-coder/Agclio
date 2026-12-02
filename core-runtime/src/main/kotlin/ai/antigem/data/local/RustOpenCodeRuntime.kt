@@ -47,7 +47,8 @@ object RustOpenCodeRuntime {
     )
 
     private class Binding(val componentVersion: String?, val connection: Connection, val terminal: TerminalTarget,
-        val ownerRecord: String?, val exited: AtomicBoolean) {
+        val ownerRecord: String?, val exited: AtomicBoolean,
+        val observationEnded: AtomicBoolean) {
         val host get() = connection.host
         val executable get() = terminal.executable
         val live get() = host.isAlive && !exited.get()
@@ -57,6 +58,22 @@ object RustOpenCodeRuntime {
     val bindingRevision = _bindingRevision.asStateFlow()
     private val starting = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val startupErrors = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun projectBinding(runtime: RuntimeEnvironment, host: RustLocalBridge.Session,
+        native: JSONObject, exited: AtomicBoolean = AtomicBoolean(),
+        observationEnded: AtomicBoolean = AtomicBoolean(true)): Binding {
+        val password = native.getString("password")
+        val terminal = TerminalTarget(runtime, native.getString("executable"),
+            "http://127.0.0.1:${native.getInt("port")}",
+            mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password))
+        return Binding(native.getString("version"),
+            Connection(host, native.getString("generation"), runtime.id), terminal,
+            native.getString("execution_id").takeIf { runtime is RuntimeEnvironment.Termux },
+            exited, observationEnded).also {
+            bindings[runtime.id] = it
+            _bindingRevision.update { revision -> revision + 1 }
+        }
+    }
+
     private fun probeVersion(connection: Connection): String? {
         return try {
             val status = connection.host.call(
@@ -306,7 +323,7 @@ object RustOpenCodeRuntime {
             val app = context.applicationContext
             check(isAgentEnabled(app) && LocalServerManager.rustHostAvailable(app))
             bindings[id]?.let {
-                if (!restart && it.live && LocalServerManager.ownsRustHostProcess(it.host)) {
+                if (!restart && it.live && !it.observationEnded.get() && LocalServerManager.ownsRustHostProcess(it.host)) {
                     return@start it.connection
                 }
             }
@@ -315,10 +332,17 @@ object RustOpenCodeRuntime {
             _bindingRevision.update { it + 1 }
             try {
                 val runtime = selected(app, id)
+                val host = LocalServerManager.ensureRustHost(app)
+                if (!restart) {
+                    val native = host.call("/api/local/opencode/binding",
+                        JSONObject().put("runtime_id", id), timeoutSeconds = 65)
+                    if (native.optBoolean("bound")) {
+                        return@start projectBinding(runtime, host, native).connection
+                    }
+                    bindings.remove(id)
+                }
                 RuntimeEnvironments.withUse(runtime) {
                     val executable = resolve(runtime) ?: error("当前运行环境未找到 OpenCode CLI。")
-                    val version = SharedTools.versionForResolvedCli(runtime, "opencode", executable)
-                    val host = LocalServerManager.ensureRustHost(app)
                     val configPath = "${runtime.homePath}/.antigem_bridge/opencode/opencode.json"
                     val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
                     val password = ByteArray(32).also { SecureRandom().nextBytes(it) }
@@ -330,12 +354,13 @@ object RustOpenCodeRuntime {
                     val argv = listOf(executable, "serve", "--hostname", "127.0.0.1", "--port", port.toString())
                     val launch = runtime.buildLaunchPlan(RuntimeLaunchRequest(argv, runtime.homePath, env))
                     val generation = java.util.UUID.randomUUID().toString()
-                    val connection = Connection(host, generation, runtime.id)
                     val ticket = RuntimeEnvironments.acquireTicket(app, runtime)
                     val exited = AtomicBoolean()
-                    try {
+                    val observationEnded = AtomicBoolean()
+                    val native = try {
                         val body = JSONObject().put("runtime_id", runtime.id).put("generation", generation)
-                            .put("restart", restart).put("execution_id", ticket.executionId).put("port", port).put("password", password)
+                            .put("restart", restart).put("execution_id", ticket.executionId)
+                            .put("executable", executable).put("port", port).put("password", password)
                             .put("argv", JSONArray(listOf(launch.executable) + launch.args.drop(1)))
                             .put("cwd", launch.cwd).put("env", JSONObject(launch.environment.associate {
                                 it.substringBefore('=') to it.substringAfter('=')
@@ -356,14 +381,9 @@ object RustOpenCodeRuntime {
                     } finally {
                         ticket.watchUntilReaped(host, "opencode-stdio-lease", onTerminal = {
                             if (exited.compareAndSet(false, true)) _bindingRevision.update { it + 1 }
-                        })
+                        }, onObservationEnded = { observationEnded.set(true) })
                     }
-                    val terminal = TerminalTarget(runtime, executable, "http://127.0.0.1:$port", credentials)
-                    bindings[id] = Binding(version, connection, terminal,
-                        ticket.executionId.takeIf { runtime is RuntimeEnvironment.Termux },
-                        exited)
-                    _bindingRevision.update { it + 1 }
-                    connection
+                    projectBinding(runtime, host, native, exited, observationEnded).connection
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
