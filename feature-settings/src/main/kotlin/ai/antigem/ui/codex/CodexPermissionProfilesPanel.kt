@@ -15,6 +15,12 @@ import kotlinx.coroutines.launch
 @Composable
 fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
     val scope = rememberCoroutineScope()
+    val conversation by backend.currentConversation.collectAsState()
+    val active = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.CODEX && it.acpProvider == null && !it.paseo }
+    if (active == null) {
+        Text("打开 Codex 会话后可查看和修改该会话的权限。", style = AntiGemDesign.typography.rowSubtitle)
+        return
+    }
     val mode by backend.permissionMode.collectAsState()
     val selected = CodexPreferences.nativeProfileId(mode)
     val effective by backend.effectivePermission.collectAsState()
@@ -44,12 +50,17 @@ fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
             }.onFailure { profiles = null; legacyModes = emptyList(); failure = it.message ?: "无法读取权限配置" }
         } finally { busy = false }
     }
-    LaunchedEffect(backend) { reload() }
+    LaunchedEffect(backend, active.id, active.workingDirectory) { profiles = null; legacyModes = emptyList(); reload() }
     SettingsContentCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("官方权限配置", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
             DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy, loading = busy,
                 onClick = { scope.launch { reload() } })
+        }
+        if (profiles.orEmpty().any { it.allowed } || legacyModes.isNotEmpty()) {
+            DsButton(text = if (mode == "inherit") "跟随原生配置 · 已选择" else "跟随原生配置",
+                kind = DsButtonKind.OUTLINE, enabled = !busy && mode != "inherit",
+                onClick = { backend.setPermissionMode("inherit") })
         }
         if (legacyModes.isNotEmpty()) {
             Text("下一轮权限", style = AntiGemDesign.typography.rowTitle)
@@ -60,7 +71,7 @@ fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
         selected?.let {
             Text("待应用选择：$it" + if (reviewRequired || backend.nativePermissionNeedsReview()) " · 需要重新确认" else "", style = AntiGemDesign.typography.rowSubtitle)
         }
-        val actual = effective
+        val actual = effective?.takeIf { it.threadId == active.id }
         if (actual == null) {
             DsHintBanner(text = "尚未收到当前会话的服务端权限状态。")
         } else {
