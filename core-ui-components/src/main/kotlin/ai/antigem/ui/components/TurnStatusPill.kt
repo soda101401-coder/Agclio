@@ -410,7 +410,7 @@ fun TurnStatusPill(
             }
 
             AnimatedContent(
-                targetState = if (compact) snapshot.phase.compactPillLabel() else snapshot.effectiveLabel,
+                targetState = if (compact) snapshot.phase.compactLabel() else snapshot.effectiveLabel,
                 transitionSpec = {
                     if (reducedMotion) {
                         androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
@@ -486,28 +486,3 @@ fun TurnStatusPill(
     ) { content() }
 }
 
-/** Stable presentation labels; preserve the original phase and snapshot for details. */
-private fun AgentRunPhase.compactPillLabel(): String = when (this) {
-    AgentRunPhase.IDLE -> "空闲"
-    AgentRunPhase.QUEUED -> "排队中"
-    AgentRunPhase.WAITING_MODEL -> "等待模型"
-    AgentRunPhase.THINKING -> "思考中"
-    AgentRunPhase.GENERATING -> "生成中"
-    AgentRunPhase.READING -> "读取文件"
-    AgentRunPhase.SEARCHING -> "搜索中"
-    AgentRunPhase.EDITING -> "编辑文件"
-    AgentRunPhase.RUNNING_COMMAND -> "执行命令"
-    AgentRunPhase.CALLING_MCP -> "调用MCP"
-    AgentRunPhase.TESTING_BUILDING -> "测试构建"
-    AgentRunPhase.DELEGATING -> "子任务中"
-    AgentRunPhase.WAITING_APPROVAL -> "等待审批"
-    AgentRunPhase.WAITING_INPUT -> "等待回复"
-    AgentRunPhase.COMPACTING -> "压缩中"
-    AgentRunPhase.RETRYING -> "重试中"
-    AgentRunPhase.RATE_LIMITED -> "限流等待"
-    AgentRunPhase.RECONNECTING -> "重连中"
-    AgentRunPhase.COMPLETED -> "已完成"
-    AgentRunPhase.INTERRUPTED -> "已中断"
-    AgentRunPhase.FAILED -> "执行失败"
-    AgentRunPhase.CANCELED -> "已取消"
-}

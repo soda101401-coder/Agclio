@@ -77,8 +77,6 @@ object ChatCompletionMonitor {
         val busyState = HashMap<String, Boolean>()
         val pending = HashMap<String, Job>()
         val lastActiveSnapshot = HashMap<String, AgentRunSnapshot>()
-        val titleById = HashMap<String, String>()
-        val modelById = HashMap<String, String>()
 
         fun activeSnapshotsForLiveUpdate(): List<AgentRunSnapshot> {
             val byId = LinkedHashMap<String, AgentRunSnapshot>()
@@ -106,8 +104,6 @@ object ChatCompletionMonitor {
 
             for (c in convs) {
                 seen += c.id
-                if (c.title.isNotBlank()) titleById[c.id] = c.title
-                if (c.modelId.isNotBlank()) modelById[c.id] = c.modelId.substringAfterLast('/')
                 val snapshot = runStates[c.id]
                 // the same signal the sidebar's running dot uses, unified with backend activeRunStates
                 val convBusy = (c.isRunning && (hubOnline || c.agent != AgentKind.AGY)) ||
@@ -151,12 +147,10 @@ object ChatCompletionMonitor {
                                 AgentLiveUpdateNotification.showFinished(
                                     app = app,
                                     agent = c.agent,
-                                    modelName = modelById[c.id],
-                                    taskTitle = titleById[c.id],
                                     phase = phase
                                 )
                             } else {
-                                AgentLiveUpdateNotification.update(app, remaining, titleById.toMap(), modelById.toMap())
+                                AgentLiveUpdateNotification.update(app, remaining)
                             }
                         }
                     }
@@ -176,11 +170,9 @@ object ChatCompletionMonitor {
             pending.keys.filter { it !in seen }.forEach { pending.remove(it)?.cancel() }
             busyState.keys.retainAll(seen)
             lastActiveSnapshot.keys.retainAll { it in seen || mergedStates[it]?.isActive == true }
-            titleById.keys.retainAll(seen)
-            modelById.keys.retainAll(seen)
             val activeNow = activeSnapshotsForLiveUpdate()
             if (activeNow.isNotEmpty()) {
-                AgentLiveUpdateNotification.update(app, activeNow, titleById.toMap(), modelById.toMap())
+                AgentLiveUpdateNotification.update(app, activeNow)
             }
         }
     }
