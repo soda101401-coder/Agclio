@@ -22,7 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class DnsAction { AUTO, MANUAL, TAKEOVER, RESTORE }
+private enum class DnsAction { AUTO, MANUAL, ANDROID, TAKEOVER, RESTORE }
 
 @Composable
 internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTerminalRuntime) {
@@ -71,34 +71,36 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
             LinuxNetworkStatus.VALIDATED -> R.string.linux_dns_validated
             LinuxNetworkStatus.BLOCKED -> R.string.linux_dns_blocked
         })
-        Text(selected.title + " · " + networkLabel + " · " + net.transports.joinToString { it.name },
+        Text(selected.title + " · " + networkLabel + " · " + net.transports.joinToString { it.name } + " · " + s.mode.name,
             style = AntiGemDesign.typography.rowSubtitle)
         Text(stringResource(R.string.linux_dns_details, s.configuration.name, s.resolver.name,
             net.privateDns.name, s.servers.joinToString(", ").ifBlank { "—" }),
             style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!s.listening) DsHintBanner(text = stringResource(R.string.linux_dns_listener), tone = DsStatusTone.WARNING)
-        if (!net.directAllowed && net.present == true) DsHintBanner(
+        if (!net.directAllowed && net.present == true && s.mode != LinuxDnsMode.ANDROID) DsHintBanner(
             text = stringResource(R.string.linux_dns_policy), tone = DsStatusTone.WARNING)
         s.diagnostic?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val policies = LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }
         DsSectionHeader(stringResource(R.string.linux_guide_dns_modes))
-        DsSettingsGroup(5, containerColor = cardBg) { index ->
+        DsSettingsGroup(6, containerColor = cardBg) { index ->
             val target = selected
             val title = when (index) {
                 0 -> stringResource(R.string.linux_dns_auto)
                 1 -> stringResource(R.string.linux_dns_manual)
                 2 -> stringResource(R.string.linux_dns_guest)
-                3 -> stringResource(R.string.linux_dns_takeover)
+                3 -> stringResource(R.string.linux_dns_android_https)
+                4 -> stringResource(R.string.linux_dns_takeover)
                 else -> stringResource(R.string.linux_dns_restore)
             }
             DsSettingsRow(title = title, icon = DsRoundedIcons.Ethernet,
-                enabled = !busy && (index != 4 || s.originalSaved), showChevron = false, onClick = {
+                enabled = !busy && (index != 5 || s.originalSaved), showChevron = false, onClick = {
                     when (index) {
                         0 -> action = DnsAction.AUTO
                         1 -> { manual = s.requestedServers.joinToString(", "); action = DnsAction.MANUAL }
                         2 -> apply { withContext(Dispatchers.IO) { LinuxEnvironmentManager.useGuestDns(context, target) } }
-                        3 -> action = DnsAction.TAKEOVER
-                        4 -> action = DnsAction.RESTORE
+                        3 -> action = DnsAction.ANDROID
+                        4 -> action = DnsAction.TAKEOVER
+                        5 -> action = DnsAction.RESTORE
                     }
                 })
         }
@@ -128,10 +130,12 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
     }
     action?.let { selectedAction ->
         val target = selected
-        val requiresTakeover = selectedAction == DnsAction.TAKEOVER || state?.mode == LinuxDnsMode.GUEST
+        val requiresTakeover = selectedAction == DnsAction.TAKEOVER ||
+            state?.mode in setOf(LinuxDnsMode.GUEST, LinuxDnsMode.ANDROID)
         val title = stringResource(when (selectedAction) {
             DnsAction.AUTO -> R.string.linux_dns_auto
             DnsAction.MANUAL -> R.string.linux_dns_manual
+            DnsAction.ANDROID -> R.string.linux_dns_android_https
             DnsAction.TAKEOVER -> R.string.linux_dns_takeover
             DnsAction.RESTORE -> R.string.linux_dns_restore
         })
@@ -139,6 +143,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
             dismissLabel = stringResource(R.string.linux_dns_cancel),
             message = stringResource(when {
                 selectedAction == DnsAction.RESTORE -> R.string.linux_dns_restore_hint
+                selectedAction == DnsAction.ANDROID -> R.string.linux_dns_android_https_hint
                 requiresTakeover -> R.string.linux_dns_takeover_hint
                 else -> R.string.linux_dns_change_hint
             }), onDismiss = { action = null },
@@ -151,6 +156,7 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
                     withContext(Dispatchers.IO) {
                         when {
                             selectedAction == DnsAction.RESTORE -> LinuxEnvironmentManager.restoreDns(context, target)
+                            selectedAction == DnsAction.ANDROID -> LinuxEnvironmentManager.useAndroidHttps(context, target)
                             requiresTakeover -> LinuxEnvironmentManager.takeOverDns(context, target, servers)
                             else -> LinuxEnvironmentManager.setDnsServers(context, target, servers)
                         }
