@@ -176,6 +176,16 @@ impl OpenCodeProxy {
         Ok(endpoint)
     }
 
+    async fn forget_oauth(&self, key: OAuthKey, attempt_id: &str) {
+        let slot = self.oauth.lock().unwrap().get(&key).cloned();
+        if let Some(slot) = slot {
+            let mut attempt = slot.lock().await;
+            if attempt.as_ref().is_some_and(|previous| previous.attempt_id == attempt_id) {
+                *attempt = None;
+            }
+        }
+    }
+
     pub(crate) fn manages_instances(&self) -> bool {
         matches!(self.upstream, Upstream::Instances(_))
     }
@@ -481,13 +491,7 @@ async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Res
         }).await.unwrap_or_else(|_| failure(StatusCode::BAD_GATEWAY, "OpenCode did not answer"));
         if response.status().is_success() {
             if let Some((key, attempt_id)) = cancelled {
-                let slot = upstream.oauth.lock().unwrap().get(&key).cloned();
-                if let Some(slot) = slot {
-                    let mut attempt = slot.lock().await;
-                    if attempt.as_ref().is_some_and(|previous| previous.attempt_id == attempt_id) {
-                        *attempt = None;
-                    }
-                }
+                upstream.forget_oauth(key, &attempt_id).await;
             }
         }
         return response;
@@ -498,7 +502,7 @@ async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Res
         && request.headers().contains_key("x-agclio-opencode-wait")
         && oauth_status_path(&target)
     {
-        return wait_oauth_status(&upstream.client, &endpoint, target).await;
+        return wait_oauth_status(&upstream, &endpoint, target).await;
     }
     relay(&upstream.client, request, target, |outbound| {
         outbound.basic_auth("opencode", Some(&endpoint.password))
@@ -616,10 +620,10 @@ fn oauth_pending(value: &serde_json::Value) -> bool {
     oauth_data(value)["status"] == "pending"
 }
 
-async fn wait_oauth_status(client: &Client, endpoint: &Endpoint, target: Url) -> Response {
+async fn wait_oauth_status(proxy: &OpenCodeProxy, endpoint: &Endpoint, target: Url) -> Response {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
-        let response = match client.get(target.clone())
+        let response = match proxy.client.get(target.clone())
             .basic_auth("opencode", Some(&endpoint.password))
             .timeout(Duration::from_secs(8)).send().await {
             Ok(response) => response,
@@ -633,6 +637,11 @@ async fn wait_oauth_status(client: &Client, endpoint: &Endpoint, target: Url) ->
             Ok(value) => value,
             Err(_) => return failure(StatusCode::BAD_GATEWAY, "OpenCode did not return OAuth status"),
         };
+        if matches!(oauth_data(&value)["status"].as_str(), Some("complete" | "failed" | "expired")) {
+            if let Some((key, id)) = oauth_attempt_key(endpoint, &target) {
+                proxy.forget_oauth(key, &id).await;
+            }
+        }
         if !oauth_pending(&value) || tokio::time::Instant::now() >= deadline {
             return (status, Json(value)).into_response();
         }
