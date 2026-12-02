@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 import ai.antigem.data.agent.AgentApproval
 import ai.antigem.data.agent.AgentConnection
 import ai.antigem.domain.model.AgentKind
-import ai.antigem.theme.AppColors
+import ai.antigem.theme.chatContentColors
 import ai.antigem.ui.agents.ApprovalChoice
 import ai.antigem.ui.agents.ApprovalItem
 import ai.antigem.ui.claude.ClaudePickerSheet
@@ -78,7 +78,7 @@ internal fun AgentConnectionStrip(
             PickerOption(
                 title = "重新检测并连接",
                 description = "安装完成后点击立即重试连接 ACP 服务。",
-                color = AppColors.warning,
+                color = chatContentColors().warning,
                 selected = false,
                 icon = DsRoundedIcons.Refresh,
                 onClick = {

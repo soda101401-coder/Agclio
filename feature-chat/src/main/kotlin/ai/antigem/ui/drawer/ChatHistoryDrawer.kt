@@ -1790,13 +1790,13 @@ fun SearchChatsDialog(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(AppColors.primary.copy(alpha = 0.15f)),
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = DsRoundedIcons.Search,
                                 contentDescription = null,
-                                tint = AppColors.primary,
+                                tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -2064,13 +2064,13 @@ fun SearchChatsDialog(
                                         if (conv.modelId.isNotBlank()) {
                                             Surface(
                                                 shape = RoundedCornerShape(4.dp),
-                                                color = AppColors.primary.copy(alpha = 0.1f)
+                                                color = MaterialTheme.colorScheme.surfaceVariant
                                             ) {
                                                 Text(
                                                     text = conv.modelId.substringAfterLast('/'),
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Medium,
-                                                    color = AppColors.primary,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                                 )
                                             }

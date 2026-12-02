@@ -379,14 +379,14 @@ fun ChatInputBar(
                                                 Icon(
                                                     imageVector = DsRoundedIcons.Mic,
                                                     contentDescription = null,
-                                                    tint = AppColors.primary,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.size(20.dp).padding(start = 4.dp)
                                                 )
                                             } else {
                                                 Icon(
                                                     imageVector = DsRoundedIcons.File,
                                                     contentDescription = null,
-                                                    tint = AppColors.primary,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.size(20.dp).padding(start = 4.dp)
                                                 )
                                             }
@@ -508,7 +508,7 @@ fun ChatInputBar(
                             Icon(
                                 imageVector = DsRoundedIcons.ImageOff,
                                 contentDescription = null,
-                                tint = AppColors.primary,
+                                tint = chatContentColors().warning,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))

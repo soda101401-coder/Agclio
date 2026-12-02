@@ -1039,9 +1039,13 @@ fun FileExplorer(
                                 color = MaterialTheme.colorScheme.inverseOnSurface, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
                             if (busyTransferJob != null) {
-                                TextButton(onClick = { busyTransferJob?.cancel() }) {
-                                    Text(stringResource(R.string.accounts_ui_cancel), color = MaterialTheme.colorScheme.inverseOnSurface)
-                                }
+                                DsButton(
+                                    text = stringResource(R.string.accounts_ui_cancel),
+                                    onClick = { busyTransferJob?.cancel() },
+                                    kind = DsButtonKind.TEXT,
+                                    containerColor = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.14f),
+                                    contentColor = MaterialTheme.colorScheme.inverseOnSurface
+                                )
                             }
                         }
                     }

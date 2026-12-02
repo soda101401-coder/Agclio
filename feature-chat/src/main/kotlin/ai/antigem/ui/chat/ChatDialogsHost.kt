@@ -360,7 +360,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = AppColors.primary,
+                    color = AppColors.terminalFg,
                     modifier = Modifier.padding(10.dp)
                 )
             }

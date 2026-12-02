@@ -3,6 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.theme.AppMotion
 import ai.antigem.theme.chatContentColors
 import ai.antigem.theme.LocalReducedMotion
 import androidx.compose.animation.core.LinearEasing
@@ -46,7 +47,7 @@ internal fun AgentWorkingGlyph(
         rememberInfiniteTransition(label = "agent_star").animateFloat(
             initialValue = 0f,
             targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(1750, easing = LinearEasing)),
+            animationSpec = infiniteRepeatable(tween(AppMotion.Durations.ACTIVITY_RING_CYCLE, easing = LinearEasing)),
             label = "agent_star_phase"
         )
     } else null
