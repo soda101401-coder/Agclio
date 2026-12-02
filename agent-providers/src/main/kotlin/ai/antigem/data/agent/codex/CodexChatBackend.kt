@@ -330,7 +330,10 @@ class CodexChatBackend(
         eventsJob = backendScope.launch(worker) {
             kotlinx.coroutines.coroutineScope {
                 val jobs = mutableMapOf<RustCodexRuntime.Binding?, Job>()
-                while (isActive) {
+                val auth = AuthPreferences.getInstance(application)
+                combine(RustCodexRuntime.bindingRevision,
+                    ai.antigem.data.local.LocalServerManager.rustHostStatus,
+                    auth.observeRemoteMode(), auth.agyBridgeHttpUrl) { _, _, _, _ -> Unit }.collect {
                     val bindings = if (client.usesRustRuntime()) RustCodexRuntime.activeBindings(application)
                         else listOf(null)
                     for (binding in jobs.keys.toList() - bindings.toSet()) {
@@ -345,7 +348,6 @@ class CodexChatBackend(
                         eventStreams[binding] = stream
                         jobs[binding] = launch { followEvents(stream) }
                     }
-                    delay(500)
                 }
             }
         }
