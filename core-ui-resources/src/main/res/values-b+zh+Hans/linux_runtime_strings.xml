@@ -129,4 +129,9 @@
     <string name="linux_install_guide_logs">安装失败时先查看安装日志中的实际错误，再决定如何重试。</string>
     <string name="linux_install_root_required">需要 Root</string>
     <string name="linux_install_chroot_description">在独立安装页面安装或接管需要 Root 的 Ubuntu chroot。</string>
+    <string name="linux_catalog_installed">已安装</string>
+    <string name="linux_catalog_available">可下载环境</string>
+    <string name="linux_catalog_current">当前运行环境</string>
+    <string name="linux_catalog_builtin">Termux · 内置环境</string>
+    <string name="linux_catalog_unsupported">此发行版需要 ARM64 设备才能安装</string>
 </resources>
