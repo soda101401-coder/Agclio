@@ -97,6 +97,13 @@ class TrajectoryEngine {
     // Tier 1: Immutable cache of finished turns (Turns 0 to N-1)
     private val completedTurns = mutableListOf<ChatTurn>()
 
+    private data class AssistantProjection(
+        val turn: ChatTurn.Assistant,
+        val displayModel: String?,
+        val message: ChatMessage,
+    )
+    private val assistantProjections = HashMap<String, AssistantProjection>()
+
     // Tier 2: Sparse step map for the active turn currently receiving live chunks
     private val activeStepsMap = LinkedHashMap<Int, Step>()
 
@@ -245,6 +252,7 @@ class TrajectoryEngine {
      * Resets state when switching conversations.
      */
     fun reset(newConversationId: String = "", force: Boolean = false) {
+        assistantProjections.clear()
         if (!force && pendingUserTurn != null && (conversationId.isBlank() || conversationId == newConversationId)) {
             if (newConversationId.isNotBlank()) {
                 conversationId = newConversationId
@@ -545,6 +553,7 @@ class TrajectoryEngine {
      */
     private fun ingestInitialFullSync(indices: List<Int>, steps: List<Step>, cascadeRunning: Boolean) {
         val savedPending = pendingUserTurn
+        assistantProjections.clear()
         completedTurns.clear()
         activeStepsMap.clear()
         activeTurnStartStep = 0
@@ -1315,6 +1324,7 @@ class TrajectoryEngine {
         val currentTurns = getTurns()
         val messages = mutableListOf<ChatMessage>()
         val seenMsgIds = mutableSetOf<String>()
+        val retainedProjections = HashSet<String>()
 
         for (turn in currentTurns) {
             when (turn) {
@@ -1350,6 +1360,21 @@ class TrajectoryEngine {
                         counter++
                     }
                     seenMsgIds.add(aId)
+
+                    val displayModel = turn.modelId?.let { modelDisplayName(it) }
+                    // Permission cards depend on separately mutable response state.
+                    // Reuse only non-streaming, permission-free projections.
+                    val cacheable = !turn.isStreaming && turn.blocks.none { it is TurnBlock.Permission }
+                    if (cacheable) {
+                        retainedProjections.add(aId)
+                        val saved = assistantProjections[aId]
+                        if (saved != null && saved.message.conversationId == convId &&
+                            saved.message.sequence == messages.size && saved.displayModel == displayModel &&
+                            (saved.turn === turn || saved.turn == turn)) {
+                            messages.add(saved.message)
+                            continue
+                        }
+                    }
 
                     val thoughts = mutableListOf<String>()
                     var maxDuration: Long? = null
@@ -1517,10 +1542,7 @@ class TrajectoryEngine {
 
                     val combinedContent = contentParts.joinToString("\n\n").trim()
                     val combinedThought = thoughts.joinToString("\n\n").trim().takeIf { it.isNotBlank() }
-                    val displayModel = turn.modelId?.let { modelDisplayName(it) }
-
-                    messages.add(
-                        ChatMessage(
+                    val message = ChatMessage(
                             id = aId,
                             conversationId = convId,
                             role = MessageRole.ASSISTANT,
@@ -1535,12 +1557,14 @@ class TrajectoryEngine {
                             turnUsage = turn.turnUsage?.let { u -> displayModel?.let { u.copy(modelId = it) } ?: u },
                             nativeTurnId = turn.turnId.takeIf { it.isNotBlank() },
                             sequence = messages.size
-                        )
                     )
+                    if (cacheable) assistantProjections[aId] = AssistantProjection(turn, displayModel, message)
+                    messages.add(message)
                 }
             }
         }
-        Log.d("CHAT_OPEN_DEBUG", "📋 [TrajectoryEngine.toChatMessages] convId=$convId produced ${messages.size} messages from ${currentTurns.size} turns (roles: ${messages.map { it.role }})")
+        assistantProjections.keys.retainAll(retainedProjections)
+        Log.d("CHAT_OPEN_DEBUG", "📋 [TrajectoryEngine.toChatMessages] convId=$convId produced ${messages.size} messages from ${currentTurns.size} turns")
         return messages
     }
 
