@@ -396,6 +396,8 @@ mod tests {
         assert_eq!(eff_settings.profile_id, None);
         assert_eq!(eff_settings.approval_policy.as_deref(), Some("granular"));
         assert_eq!(eff_settings.sandbox_type.as_deref(), Some("readOnly"));
+        assert!(codex::parse_effective("thread", Some(&json!({})), false).is_none());
+        assert!(codex::parse_effective("thread", None, true).is_none());
     }
 
     #[test]
