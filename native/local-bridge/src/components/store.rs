@@ -212,8 +212,22 @@ pub(super) struct CliReleaseQuery {
     pub abi: String,
     pub libc: String,
     pub allow_glibc_loader: bool,
-    pub preferred_targets: Vec<String>,
     pub version: Option<String>,
+}
+
+impl CliReleaseQuery {
+    fn preferred_targets(&self) -> &'static [&'static str] {
+        match (self.abi.as_str(), self.libc.as_str(), self.allow_glibc_loader) {
+            ("arm64-v8a", "glibc", _) => &["linux-arm64", "linux-arm64-glibc", "linux-arm64-musl"],
+            ("arm64-v8a", "musl", _) => &["linux-arm64-musl", "linux-arm64"],
+            ("arm64-v8a", "bionic", true) => &["android-arm64", "linux-arm64-musl", "linux-arm64", "linux-arm64-glibc"],
+            ("arm64-v8a", "bionic", false) => &["android-arm64", "linux-arm64-musl", "linux-arm64"],
+            ("x86_64", "glibc", _) => &["linux-x64", "linux-x64-glibc", "linux-x64-musl"],
+            ("x86_64", "musl", _) => &["linux-x64-musl", "linux-x64"],
+            ("x86_64", "bionic", _) => &["android-x64", "linux-x64-musl", "linux-x64"],
+            _ => &[TOOL_TARGET],
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -309,8 +323,9 @@ impl Store {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e),
         };
+        let preferred = query.preferred_targets();
         targets.sort_by(|a, b| {
-            let rank = |name: &str| query.preferred_targets.iter().position(|t| t == name).unwrap_or(usize::MAX);
+            let rank = |name: &str| preferred.iter().position(|&t| t == name).unwrap_or(usize::MAX);
             rank(a).cmp(&rank(b)).then_with(|| a.cmp(b))
         });
         for target in targets {
@@ -718,7 +733,7 @@ mod cli_inventory_tests {
         assert!(inventory.active.is_none());
         let query = CliReleaseQuery {
             abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false,
-            preferred_targets: vec![TOOL_TARGET.into()], version: None,
+            version: None,
         };
         let release = store.resolve_cli_release("codex", &query).unwrap().unwrap();
         assert_eq!(release.version, "1.0.0");
