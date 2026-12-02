@@ -108,7 +108,6 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
     val status by backend.status.collectAsState()
     val account by backend.account.collectAsState()
     val limits by backend.rateLimits.collectAsState()
-    val mode by backend.prefs.permissionMode.collectAsState()
     var mcp by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) {
         backend.refreshStatus()
@@ -136,8 +135,7 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
                     agentStatusColor(state))
             ),
             listOf(
-                row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Security,
-                    codexModeLabel(mode) + if (backend.nativePermissionNeedsReview()) " · 待确认" else ""),
+                row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Security),
                 row(CodexSettingsPage.RULES, DsRoundedIcons.Security),
                 row(CodexSettingsPage.HOOKS, DsRoundedIcons.Security)
             ),
@@ -219,7 +217,6 @@ fun CodexSettingsScreen(
     val account by backend.account.collectAsState()
     val limits by backend.rateLimits.collectAsState()
     val login by backend.login.collectAsState()
-    val mode by backend.prefs.permissionMode.collectAsState()
     val observedJob by backend.cliJob.collectAsState()
     val job = observedJob?.takeIf { ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() }
     val nativeJobs by remember(context) { ai.antigem.data.local.LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
@@ -415,14 +412,6 @@ fun CodexSettingsScreen(
 
         // ---- approvals for new chats
         if (page == CodexSettingsPage.PERMISSIONS) {
-            val modes = ai.antigem.ui.settings.rememberRustSettingsPermissionModes(
-                source = "codex-legacy",
-                fallbackModes = CodexPreferences.MODES,
-                currentMode = mode
-            )
-            Text("选择后续轮次与新会话的默认权限；服务端实际权限见下方。", style = AntiGemDesign.typography.rowSubtitle)
-            AgentModeSetting(modes, mode, { codexModeLabel(it) },
-                { codexModeDescription(it) }, { backend.setPermissionMode(it) })
             CodexPermissionProfilesPanel(backend)
         }
 
