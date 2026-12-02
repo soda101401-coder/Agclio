@@ -53,7 +53,7 @@ internal object LinuxExecutorSelector {
     fun select(availability: LinuxExecutorAvailability, preference: LinuxExecutorPreference,
         requirements: LinuxExecutorRequirements, preflight: (LinuxExecutor) -> LinuxExecutorAttempt): LinuxExecutorSelection {
         val order = when (preference) {
-            LinuxExecutorPreference.AUTO -> listOf(LinuxExecutor.CREST, LinuxExecutor.PROOT)
+            LinuxExecutorPreference.AUTO -> listOf(LinuxExecutor.PROOT, LinuxExecutor.CREST)
             LinuxExecutorPreference.CREST -> listOf(LinuxExecutor.CREST)
             LinuxExecutorPreference.PROOT -> listOf(LinuxExecutor.PROOT)
         }
