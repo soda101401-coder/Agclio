@@ -649,17 +649,23 @@ class AgyChatBackend(
     // Never hide a native queued entry just because an operation was sent.
     // An ambiguous promotion is not retried: the first send may already have been accepted.
     private data class QueueOrigin(val hub: String, val bridge: String, val host: String?,
-        val generation: Long?, val account: Long, val execution: Long)
+        val generation: Long?, val account: Long, val execution: Long, val runtimeId: String?)
     private data class QueueKey(val origin: QueueOrigin, val conversation: String, val message: String)
     private val queueActions = java.util.concurrent.ConcurrentHashMap.newKeySet<QueueKey>()
     private val promotedOrUncertain = java.util.concurrent.ConcurrentHashMap.newKeySet<QueueKey>()
 
-    private fun queueOrigin(): QueueOrigin {
-        val status = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value
-        return QueueOrigin(AuthPreferences.currentHubUrl, AuthPreferences.currentBridgeHttpUrl,
-            status.hostGeneration, status.generation, status.accountRevision,
-            ai.antigem.data.remote.AgyAccounts.executionGeneration)
+    private fun queueOrigin(runtimeId: String? = null): QueueOrigin {
+        val manager = ai.antigem.data.local.LocalServerManager
+        val status = runtimeId?.let(manager::agyHubStatusForRuntime) ?: manager.agyHubPreviewStatus.value
+        val local = manager.ownsAgyHub()
+        return QueueOrigin(
+            if (local && status.port != null) "http://127.0.0.1:${status.port}" else AuthPreferences.currentHubUrl,
+            AuthPreferences.currentBridgeHttpUrl, status.hostGeneration, status.generation, status.accountRevision,
+            if (local) 0L else ai.antigem.data.remote.AgyAccounts.executionGeneration,
+            if (local) status.runtimeId else null)
     }
+
+    private fun conversationQueueOrigin(id: String): QueueOrigin = queueOrigin(nativeRuntimeId(id))
 
     val connectionState: StateFlow<ai.antigem.data.remote.BridgeConnectionState> = combine(_isServerOnline, isCurrentChatActivelyRunning) { online, streaming ->
         when {
@@ -1527,7 +1533,7 @@ class AgyChatBackend(
     private fun refreshQueuedMessages(conversationId: String) {
         if (_currentConversation.value?.id != conversationId) return
         val server = if (trajectoryEngine.conversationId == conversationId) trajectoryEngine.queuedMessages() else emptyList()
-        val origin = queueOrigin()
+        val origin = conversationQueueOrigin(conversationId)
         val serverTags = server.flatMap { it.tags }.toSet()
         val local = localQueued[conversationId]
         val pending = if (local == null) emptyList() else synchronized(local) {
@@ -1893,7 +1899,8 @@ class AgyChatBackend(
         if (trajectoryEngine.conversationId != conv.id) return
         val entry = trajectoryEngine.queuedMessages().singleOrNull { it.id == id } ?: return
         if (entry.deliveryStrategy != exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE) return
-        val origin = queueOrigin()
+        val pinned = pinCascadeAction(conv.id) ?: return
+        val origin = conversationQueueOrigin(conv.id)
         val key = QueueKey(origin, conv.id, id)
         if (key in promotedOrUncertain || !queueActions.add(key)) return
         if (promotedOrUncertain.size >= 512) {
@@ -1903,11 +1910,11 @@ class AgyChatBackend(
         val clientMessageId = UUID.randomUUID().toString()
         val tag = ai.antigem.data.remote.services.AgyChatService.clientMsgTag(clientMessageId)
         refreshQueuedMessages(conv.id)
-        backendScope.launch(Dispatchers.IO) {
+        backendScope.launch(Dispatchers.IO + pinned) {
             var notice: String? = null
             try {
                 val (modelEnum, thinkingBudget, policy) = promptSettings()
-                check(queueOrigin() == origin && _currentConversation.value?.id == conv.id &&
+                check(conversationQueueOrigin(conv.id) == origin && _currentConversation.value?.id == conv.id &&
                     trajectoryEngine.conversationId == conv.id &&
                     trajectoryEngine.queuedMessages().singleOrNull { it.id == id } == entry) { "队列已变化" }
                 promotedOrUncertain.add(key)
@@ -1921,7 +1928,7 @@ class AgyChatBackend(
                     deliveryStrategy = exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION,
                     clientMessageId = clientMessageId, rawMedia = entry.media, cloud = conv.isCloud
                 ).getOrThrow()
-                if (queueOrigin() != origin) {
+                if (conversationQueueOrigin(conv.id) != origin) {
                     notice = "发送已获确认，但账户或连接已变化；未删除旧队列项。"
                 } else {
                     val deleted = agyHubClient.deleteAgentMessage(conv.id, id, origin.hub)
@@ -1947,14 +1954,15 @@ class AgyChatBackend(
         val conv = _currentConversation.value ?: return
         if (trajectoryEngine.conversationId != conv.id ||
             trajectoryEngine.queuedMessages().count { it.id == id } != 1) return
-        val origin = queueOrigin()
+        val pinned = pinCascadeAction(conv.id) ?: return
+        val origin = conversationQueueOrigin(conv.id)
         val key = QueueKey(origin, conv.id, id)
         if (!queueActions.add(key)) return
         refreshQueuedMessages(conv.id)
-        backendScope.launch(Dispatchers.IO) {
+        backendScope.launch(Dispatchers.IO + pinned) {
             var notice: String? = null
             try {
-                check(queueOrigin() == origin && _currentConversation.value?.id == conv.id)
+                check(conversationQueueOrigin(conv.id) == origin && _currentConversation.value?.id == conv.id)
                 agyHubClient.deleteAgentMessage(conv.id, id, origin.hub).getOrThrow()
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { notice = "队列删除未获确认，请等待原生状态更新。" }

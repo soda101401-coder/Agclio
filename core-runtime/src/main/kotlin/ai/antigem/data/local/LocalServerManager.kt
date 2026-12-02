@@ -432,8 +432,11 @@ object LocalServerManager {
             cliPath = plan?.cliPath?.takeIf { it.isNotBlank() },
             startupMetrics = instance.startupMetrics,
         )
+        _agyHubStatuses.value = _agyHubStatuses.value + (instance.runtimeId to instance.status)
         if (foregroundHub === instance) _agyHubPreviewStatus.value = instance.status
     }
+    private val _agyHubStatuses = MutableStateFlow<Map<String, AgyHubPreviewStatus>>(emptyMap())
+    val agyHubStatuses: StateFlow<Map<String, AgyHubPreviewStatus>> = _agyHubStatuses.asStateFlow()
     private val _agyHubPreviewStatus = MutableStateFlow(AgyHubPreviewStatus())
     val agyHubPreviewStatus: StateFlow<AgyHubPreviewStatus> = _agyHubPreviewStatus.asStateFlow()
 
@@ -958,8 +961,11 @@ object LocalServerManager {
         agyHubLock.withLock { restartStandaloneHubLocked(context, runtime) }
     }
 
-    suspend fun stopSelectedAgyHub() = withContext(Dispatchers.IO) {
-        agyHubLock.withLock { stopLocalAgyHubLocked() }
+    suspend fun stopSelectedAgyHub(runtimeId: String? = null) = withContext(Dispatchers.IO) {
+        agyHubLock.withLock {
+            val instance = if (runtimeId == null) foregroundHub else hubInstances[runtimeId] ?: return@withLock
+            stopLocalAgyHubLocked(instance)
+        }
     }
 
     /** No compatibility bridge is started or required to bind a local Hub. */

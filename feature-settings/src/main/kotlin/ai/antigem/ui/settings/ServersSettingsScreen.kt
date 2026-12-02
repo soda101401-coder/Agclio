@@ -1471,7 +1471,7 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
 internal fun AgyHubOwnerControls() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val state by LocalServerManager.agyHubPreviewStatus.collectAsState()
+    val statuses by LocalServerManager.agyHubStatuses.collectAsState()
     val currentRuntime by RuntimeEnvironments.observeCurrent(context).collectAsState(
         initial = remember { RuntimeEnvironments.current(context) }
     )
@@ -1482,11 +1482,11 @@ internal fun AgyHubOwnerControls() {
         ai.antigem.data.local.RuntimeEnvironmentType.UBUNTU_CHROOT -> "Ubuntu Chroot"
         ai.antigem.data.local.RuntimeEnvironmentType.ANDROID_NATIVE -> "Android Native"
     }
-    val runtimeMismatch = state.selected && state.runtimeId != null && state.runtimeId != currentRuntime.id
+    val state = statuses[currentRuntime.id] ?: LocalServerManager.AgyHubPreviewStatus(runtimeId = currentRuntime.id)
     val available = LocalServerManager.agyHubSelectionAvailable(context)
-    var busy by remember { mutableStateOf(false) }
-    var action by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember(currentRuntime.id) { mutableStateOf(false) }
+    var action by remember(currentRuntime.id) { mutableStateOf<String?>(null) }
+    var error by remember(currentRuntime.id) { mutableStateOf<String?>(null) }
     val phase = when (state.phase) {
         LocalServerManager.AgyHubPreviewPhase.READY -> if (state.loggedIn == true) "已认证" else "已启动 · 待登录"
         LocalServerManager.AgyHubPreviewPhase.STARTING -> "正在启动"
@@ -1513,24 +1513,17 @@ internal fun AgyHubOwnerControls() {
     state.lsVersion?.let {
         Text("原生语言服务：$it", style = AntiGemDesign.typography.rowSubtitle)
     }
-    if (runtimeMismatch) {
-        DsHintBanner(
-            text = "当前 AGY Hub 运行在 ${state.runtimeLabel ?: state.runtimeId}，与当前所选环境（$currentRuntimeLabel）不一致。可仅切换 Hub 而不影响公共 Rust 后端或其他 Agent。",
-            tone = DsStatusTone.WARNING
-        )
-    }
     state.error?.takeIf { state.phase in setOf(LocalServerManager.AgyHubPreviewPhase.FAILED, LocalServerManager.AgyHubPreviewPhase.UNREACHABLE) }?.let {
         DsHintBanner(text = it, tone = DsStatusTone.WARNING)
     }
     if (available || state.selected) {
         DsActionGroup(actions = buildList {
             val startLabel = when {
-                runtimeMismatch && available -> "切换到 $currentRuntimeLabel 并重启 Hub"
                 state.selected -> "重启 Rust Hub"
                 else -> "启动 Rust Hub"
             }
             add(DsAction(startLabel, { action = "restart" },
-                if (runtimeMismatch && available) DsButtonKind.PRIMARY else DsButtonKind.SECONDARY,
+                DsButtonKind.SECONDARY,
                 enabled = !busy && state.phase != LocalServerManager.AgyHubPreviewPhase.STARTING))
             if (state.selected) add(DsAction("停止 Rust Hub", { action = "stop" }, DsButtonKind.DANGER, enabled = !busy))
         })
@@ -1540,13 +1533,12 @@ internal fun AgyHubOwnerControls() {
     action?.let { requested ->
         DsConfirmDialog(title = when {
             requested == "stop" -> "停止 Rust Hub"
-            runtimeMismatch -> "切换并重启 Rust Hub"
             state.selected -> "重启 Rust Hub"
             else -> "启动 Rust Hub"
-        }, message = if (runtimeMismatch && requested != "stop") {
-            "将停止当前运行在 ${state.runtimeLabel ?: state.runtimeId} 的 Hub，并在 $currentRuntimeLabel 中重新启动。公共 Rust 后端与其他 Agent 不受影响。"
+        }, message = if (!state.selected && requested != "stop") {
+            "在 $currentRuntimeLabel 启动独立 AGY Hub，其他环境不受影响。"
         } else {
-            "这会停止当前 Hub 进程。请先结束正在执行的 AGY 任务；现有账户和会话文件保留。"
+            "仅操作 $currentRuntimeLabel 的 Hub，现有账户和会话文件保留。"
         },
             confirmLabel = "继续", dismissLabel = "取消", destructive = requested == "stop",
             confirmEnabled = !busy, onDismiss = { action = null },
@@ -1559,7 +1551,7 @@ internal fun AgyHubOwnerControls() {
                     error = null
                     scope.launch {
                         try {
-                            if (requested == "stop") LocalServerManager.stopSelectedAgyHub()
+                            if (requested == "stop") LocalServerManager.stopSelectedAgyHub(currentRuntime.id)
                             else LocalServerManager.restartSelectedAgyHub(context, currentRuntime)
                         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                         catch (failure: Exception) {

@@ -205,7 +205,22 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
         request.expected_account.as_deref() == Some(identity(email(v)).as_str()));
     let current = state(live.as_ref(), &saved);
     match request.action.as_str() {
-        "state" => return Ok(current),
+        "state" => {
+            // Maintain only an explicitly saved account, and only after the
+            // running CLI confirms its identity. Never write the live login.
+            if request.native_signed_in && verified && !request.prepare_only {
+                if let Some(value) = live.as_ref() {
+                    if !is_saved(value, &saved) &&
+                        saved.iter().any(|v| v.email().eq_ignore_ascii_case(email(value))) &&
+                        read(&root.join(LIVE))?.as_ref() == Some(value) {
+                        save(&root, value, &saved)?;
+                        let (live, saved) = load(&root)?;
+                        return Ok(state(live.as_ref(), &saved));
+                    }
+                }
+            }
+            return Ok(current);
+        },
         "save" => {
             if !verified { return Ok(failure("native_account_unconfirmed")); }
             save(&root, live.as_ref().ok_or_else(invalid)?, &saved)?;
@@ -255,6 +270,38 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn verified_relogin_refreshes_existing_backup_only_in_its_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("ubuntu");
+        let other = dir.path().join("termux");
+        let root = home.join(".gemini");
+        let other_root = other.join(".gemini");
+        let old = json!({"id_token_email":"fixture@example.invalid","token":{"refresh_token":"old"}});
+        let new = json!({"id_token_email":"fixture@example.invalid","token":{"refresh_token":"new"}});
+        write(&root.join(LIVE), &old).unwrap();
+        save(&root, &old, &[]).unwrap();
+        write(&other_root.join(LIVE), &old).unwrap();
+        save(&other_root, &old, &[]).unwrap();
+        write(&root.join(LIVE), &new).unwrap();
+        let scope = AccountScope::new(home).unwrap();
+        let mut request = Request { generation: 1, action: "state".into(), email: String::new(),
+            save_current: false, force: false, prepare_only: false, expected_account: None, native_signed_in: true };
+        assert_eq!(execute(&scope, &request).unwrap()["current"]["saved"], false);
+        request.expected_account = Some(identity(email(&new)));
+        request.prepare_only = true;
+        assert_eq!(execute(&scope, &request).unwrap()["current"]["saved"], false);
+        request.prepare_only = false;
+        assert_eq!(execute(&scope, &request).unwrap()["current"]["saved"], true);
+        assert_eq!(load(&root).unwrap().1[0].token(), &new);
+        assert_eq!(load(&other_root).unwrap().1[0].token(), &old);
+        let different = json!({"id_token_email":"different@example.invalid","token":{"refresh_token":"other"}});
+        write(&root.join(LIVE), &different).unwrap();
+        request.expected_account = Some(identity(email(&different)));
+        assert_eq!(execute(&scope, &request).unwrap()["current"]["saved"], false);
+        assert_eq!(load(&root).unwrap().1.len(), 1);
+    }
+
     #[test]
     fn responses_exclude_credentials_and_legacy_fields_are_preserved() {
         let token = json!({"id_token_email":"example@example.invalid","auth_method":"oauth",
