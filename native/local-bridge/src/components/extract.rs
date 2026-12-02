@@ -332,15 +332,29 @@ impl CliElf {
     pub fn compatible(&self, abi: &str, libc: &str, allow_glibc_loader: bool) -> bool {
         let machine = match abi { "arm64-v8a" => 183, "x86_64" => 62, _ => return false };
         if self.machine != machine { return false; }
-        let Some(loader) = self.interpreter.as_deref() else { return true; };
-        let actual = if loader.starts_with("/system/bin/linker") || loader.starts_with("/apex/com.android.runtime/bin/linker") {
-            "bionic"
+        if self.interpreter.is_none() { return true; }
+        self.libc().is_some_and(|actual| actual == libc || (allow_glibc_loader && actual == "glibc"))
+    }
+
+    fn libc(&self) -> Option<&'static str> {
+        let loader = self.interpreter.as_deref()?;
+        if loader.starts_with("/system/bin/linker") || loader.starts_with("/apex/com.android.runtime/bin/linker") {
+            Some("bionic")
         } else if loader.contains("ld-musl") {
-            "musl"
+            Some("musl")
         } else if loader.contains("ld-linux") {
-            "glibc"
-        } else { return false; };
-        actual == libc || (allow_glibc_loader && actual == "glibc")
+            Some("glibc")
+        } else { None }
+    }
+
+    pub fn repository_target(&self) -> &'static str {
+        use super::store::{ARM64_MUSL_CLI_TARGET, TOOL_TARGET, X64_CLI_TARGET};
+        match (self.machine, self.libc()) {
+            (62, _) => X64_CLI_TARGET,
+            (_, Some("musl")) => ARM64_MUSL_CLI_TARGET,
+            (_, Some("bionic")) => "android-arm64",
+            _ => TOOL_TARGET,
+        }
     }
 
     pub fn codex_target(&self) -> &'static str {
