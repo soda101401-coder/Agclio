@@ -223,6 +223,11 @@ fun ClaudeSettingsScreen(
     LaunchedEffect(Unit) {
         deps.account.messages.collect { AppToastHelper.showToast(it) }
     }
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
+    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     // the plugin catalog is a lazy list of its own (thousands of entries); every other page scrolls as a whole
     if (page == ClaudeSettingsPage.PLUGINS) {
         PluginsPage(deps)
@@ -232,7 +237,8 @@ fun ClaudeSettingsScreen(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        when (page) {
+        androidx.compose.runtime.key(runtime.id, remote, endpoint) {
+            when (page) {
             ClaudeSettingsPage.ACCOUNT -> AccountPage(deps)
             ClaudeSettingsPage.DEFAULTS -> DefaultsPage(deps)
             ClaudeSettingsPage.PROVIDERS -> ProvidersPage(deps)
@@ -243,6 +249,7 @@ fun ClaudeSettingsScreen(
             ClaudeSettingsPage.MEMORY -> MemoryPage(deps)
             ClaudeSettingsPage.HOOKS -> HooksPage(deps)
             ClaudeSettingsPage.ADVANCED -> AdvancedPage(deps)
+            }
         }
     }
 }

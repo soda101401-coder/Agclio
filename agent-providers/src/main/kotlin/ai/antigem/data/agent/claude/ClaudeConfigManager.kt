@@ -35,6 +35,7 @@ class ClaudeConfigManager(
 
     private val _settings = MutableStateFlow<JsonObject?>(null)
     val settings: StateFlow<JsonObject?> = _settings.asStateFlow()
+    private var settingsOrigin: String? = null
 
     private val _settingsPath = MutableStateFlow("")
     val settingsPath: StateFlow<String> = _settingsPath.asStateFlow()
@@ -63,43 +64,63 @@ class ClaudeConfigManager(
         if (enabled && _sandbox.value?.available != true) return
         val cur = (settings["sandbox"] as? JsonObject).orEmpty()
         val next = JsonObject(settings + ("sandbox" to JsonObject(cur + ("enabled" to JsonPrimitive(enabled)))))
-        scope.launch {
-            client.saveSettings(next).onSuccess {
-                if (it.success) {
-                    _settings.value = next
-                    _settingsError.value = null
-                    _sandbox.value = _sandbox.value?.copy(enabled = enabled)
-                    _messages.tryEmit("已保存")
-                    onSettingsChanged()
-                    loadSandbox()
-                } else _messages.tryEmit("保存失败：${it.error}")
-            }.onFailure { _messages.tryEmit("保存失败：${it.message}") }
-        }
+        saveSettings(next, onSaved = { loadSandbox() })
     }
 
     fun loadSettings() {
+        val origin = client.settingsScope()
+        val runtimeId = client.settingsRuntimeId()
+        if (settingsOrigin != origin) {
+            settingsOrigin = null
+            _settings.value = null
+            _settingsPath.value = ""
+            _settingsError.value = null
+        }
         scope.launch {
-            client.settings()
+            client.settings(runtimeId)
                 .onSuccess {
+                    if (origin != client.settingsScope()) return@onSuccess
                     _settingsPath.value = it.path
                     if (it.success) {
+                        settingsOrigin = origin
                         _settings.value = it.settings
                         _settingsError.value = null
-                    } else _settingsError.value = it.error
+                    } else {
+                        settingsOrigin = null
+                        _settings.value = null
+                        _settingsError.value = it.error
+                    }
                 }
-                .onFailure { _settingsError.value = it.message }
+                .onFailure {
+                    if (origin == client.settingsScope()) {
+                        settingsOrigin = null
+                        _settings.value = null
+                        _settingsError.value = it.message
+                    }
+                }
         }
     }
 
-    fun saveSettings(newSettings: JsonObject, feedback: String = "已保存") {
+    fun saveSettings(newSettings: JsonObject, feedback: String = "已保存", onSaved: (() -> Unit)? = null) {
+        val origin = client.settingsScope()
+        val runtimeId = client.settingsRuntimeId()
+        if (settingsOrigin != origin) {
+            loadSettings()
+            _messages.tryEmit("请先读取当前环境的 Claude 配置。")
+            return
+        }
         scope.launch {
-            client.saveSettings(newSettings)
+            if (origin != client.settingsScope()) return@launch
+            client.saveSettings(newSettings, runtimeId)
                 .onSuccess {
                     if (it.success) {
-                        _settings.value = newSettings
-                        _settingsError.value = null
-                        _messages.tryEmit(feedback)
-                        onSettingsChanged()
+                        if (origin == client.settingsScope()) {
+                            _settings.value = newSettings
+                            _settingsError.value = null
+                            _messages.tryEmit(feedback)
+                            onSettingsChanged()
+                            onSaved?.invoke()
+                        }
                     } else _messages.tryEmit("保存失败：${it.error}")
                 }
                 .onFailure { _messages.tryEmit("保存失败：${it.message}") }
@@ -108,7 +129,7 @@ class ClaudeConfigManager(
 
     /** Sets (or removes, when [value] is null) a top-level key. */
     fun setValue(key: String, value: JsonElement?) {
-        val cur = _settings.value ?: JsonObject(emptyMap())
+        val cur = _settings.value ?: return
         val next = if (value == null) JsonObject(cur - key) else JsonObject(cur + (key to value))
         saveSettings(next)
     }
@@ -157,7 +178,7 @@ class ClaudeConfigManager(
     }
 
     private fun updatePermissions(change: (Map<String, JsonElement>) -> Map<String, JsonElement>) {
-        val cur = _settings.value ?: JsonObject(emptyMap())
+        val cur = _settings.value ?: return
         val perms = (cur["permissions"] as? JsonObject).orEmpty()
         val next = JsonObject(cur + ("permissions" to JsonObject(change(perms))))
         saveSettings(next)

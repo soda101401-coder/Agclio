@@ -415,11 +415,11 @@ class ClaudeBridgeClient(
         }
     }
 
-    suspend fun settings(): Result<ClaudeSettingsResponse> =
-        nativeManage<ClaudeSettingsResponse>("settings") ?: get("/settings")
+    suspend fun settings(targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudeSettingsResponse> =
+        nativeManage<ClaudeSettingsResponse>("settings", targetRuntimeId = targetRuntimeId) ?: get("/settings")
 
-    suspend fun saveSettings(settings: kotlinx.serialization.json.JsonObject): Result<BridgeSimpleResponse> =
-        nativeManage<BridgeSimpleResponse>("save-settings", args = org.json.JSONObject().put("settings", org.json.JSONObject(settings.toString()))) ?: call(Request.Builder().url(url("/settings")).put(ClaudeJson.encodeToString(ClaudeSettingsPut(settings)).toRequestBody(jsonType)).build())
+    suspend fun saveSettings(settings: kotlinx.serialization.json.JsonObject, targetRuntimeId: String? = settingsRuntimeId()): Result<BridgeSimpleResponse> =
+        nativeManage<BridgeSimpleResponse>("save-settings", args = org.json.JSONObject().put("settings", org.json.JSONObject(settings.toString())), targetRuntimeId = targetRuntimeId) ?: call(Request.Builder().url(url("/settings")).put(ClaudeJson.encodeToString(ClaudeSettingsPut(settings)).toRequestBody(jsonType)).build())
 
     // ---- custom providers
     suspend fun providers(): Result<ClaudeProvidersResponse> = nativeManage<ClaudeProvidersResponse>("providers") ?: get("/providers")
