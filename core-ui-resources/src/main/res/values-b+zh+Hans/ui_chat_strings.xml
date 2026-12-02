@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_supplement_instruction">补充指令</string>
+    <string name="chat_supplement_received">已接收</string>
     <string name="chat_screen_sign_in_with_browser">"使用浏览器登录"</string>
     <string name="chat_screen_antigravity_requires_google_authentication_to_access_g">"Antigravity 需要 Google 身份验证才能访问 Gemini 模型。"</string>
     <string name="chat_screen_do_you_want_to_open_your_browser">"你想立即打开浏览器登录吗？"</string>

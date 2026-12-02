@@ -22,7 +22,7 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
     @Immutable
     data class Summary(val message: ChatMessage) : ChatFeedItem("summary_${message.id}", "SUMMARY")
     @Immutable
-    data class User(val message: ChatMessage) : ChatFeedItem("user_${message.id}", "USER")
+    data class User(val message: ChatMessage) : ChatFeedItem("user_${message.id}", if (message.isSupplement) "SUPPLEMENT" else "USER")
     @Immutable
     data class AssistantThinking(
         val messageId: String,
@@ -308,7 +308,7 @@ object ChatFeedCache {
     private fun buildCacheKey(msg: ChatMessage): String {
         val structHash = if (msg.structuredBlocks.isNotEmpty()) msg.structuredBlocks.hashCode() else 0
         val usageHash = msg.turnUsage?.hashCode() ?: msg.tokenUsage?.hashCode() ?: 0
-        return "${msg.conversationId}|${msg.id}|${msg.content.length}:${msg.content.hashCode()}|${msg.toolCalls.size}:${msg.toolCalls.hashCode()}|${msg.thoughtText?.hashCode() ?: 0}|$structHash|$usageHash"
+        return "${msg.conversationId}|${msg.id}|${msg.content.length}:${msg.content.hashCode()}|${msg.toolCalls.size}:${msg.toolCalls.hashCode()}|${msg.thoughtText?.hashCode() ?: 0}|$structHash|$usageHash|${msg.isSupplement}"
     }
 
     private fun parseMessageItems(msg: ChatMessage, isStreaming: Boolean): List<ChatFeedItem> {
@@ -564,8 +564,8 @@ object ChatFeedCache {
         var lastModel: String? = null
         // where the latest prompt's items start: a model divider goes right before that prompt
         var promptStart = -1
-        for (msg in messages) {
-            if (dividers && msg.role == MessageRole.USER) {
+        for ((index, msg) in messages.withIndex()) {
+            if (dividers && msg.role == MessageRole.USER && !msg.isSupplement) {
                 val day = dayKey(msg.createdAt)
                 if (day != lastDay) {
                     addItem(ChatFeedItem.Divider("day_$day", dayLabel(msg.createdAt)))
@@ -589,7 +589,10 @@ object ChatFeedCache {
             if (msg.role == MessageRole.ASSISTANT) promptStart = -1
             if (!msg.isStreaming) {
                 val parsed = getOrParse(msg)
+                // A reply segment before an injected instruction is not a separate completed answer.
+                val nextIsSupplement = messages.getOrNull(index + 1)?.let { it.role == MessageRole.USER && it.isSupplement } == true
                 for (item in parsed) {
+                    if (nextIsSupplement && item is ChatFeedItem.AssistantFooter) continue
                     addItem(item)
                 }
             } else {

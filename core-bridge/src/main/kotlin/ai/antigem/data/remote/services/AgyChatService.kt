@@ -74,6 +74,9 @@ class AgyChatService {
         /** The tag a sent message carries in its user-input step / queued entry (same format as the hub web UI). */
         fun clientMsgTag(clientMessageId: String) = "client_msg:$clientMessageId"
 
+        /** Stored alongside the native message tag; survives trajectory replay without changing the prompt. */
+        const val STEERING_TAG = "agclio:steer"
+
         // Only a leading command token is executable; ordinary absolute paths such as /a/b remain text.
         internal fun slashName(text: String): String? =
             Regex("""^/([A-Za-z0-9_.:-]+)(?=\s|$)""").find(text.trimStart())?.groupValues?.get(1)
@@ -246,7 +249,10 @@ class AgyChatService {
                 )
             ),
             delivery_strategy = deliveryStrategy,
-            tags = if (clientMessageId.isNullOrBlank()) emptyList() else listOf(clientMsgTag(clientMessageId)),
+            tags = buildList {
+                if (!clientMessageId.isNullOrBlank()) add(clientMsgTag(clientMessageId))
+                if (deliveryStrategy == MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION) add(STEERING_TAG)
+            },
             client_message_id = clientMessageId.orEmpty()
         )
 

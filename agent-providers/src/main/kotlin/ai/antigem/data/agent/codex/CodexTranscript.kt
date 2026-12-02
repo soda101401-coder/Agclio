@@ -645,11 +645,13 @@ class CodexTranscript(var threadId: String = "") {
         }
         for (t in turns.values) {
             groupTurn = t
+            var seenUserInTurn = false
             for (item in t.items.values) {
                 when (item.type) {
                     "userMessage" -> {
                         flush(false)
-                        out.add(userMessage(conversationId, item, t))
+                        out.add(userMessage(conversationId, item, t).copy(isSupplement = seenUserInTurn))
+                        seenUserInTurn = true
                     }
                     "contextCompaction" -> {
                         flush(false)
@@ -733,7 +735,7 @@ class CodexTranscript(var threadId: String = "") {
         }
         return ChatMessage(id = item.id, conversationId = conversationId, role = MessageRole.USER,
             content = text + attachmentsSuffix(names), attachments = images + files, createdAt = item.startedAt ?: t.startedAt ?: 0L,
-            checkpointKey = t.id)
+            checkpointKey = t.id, nativeTurnId = t.id, nativeEventId = item.id)
     }
 
     private fun assistantMessage(conversationId: String, t: Turn, items: List<Item>, turnEnd: Boolean, awaiting: Set<String>, question: Question?): ChatMessage {

@@ -119,7 +119,9 @@ data class ChatMessage(
     /** Monotonic ordering sequence within the conversation when available. */
     val sequence: Int? = null,
     /** Native AGY ACP prompt-result counters; absent fields stay absent, scopes are not combined. */
-    val nativeReportedTokens: Map<String, Long>? = null
+    val nativeReportedTokens: Map<String, Long>? = null,
+    /** A provider-echoed in-flight instruction; not the beginning of a new chat turn. */
+    val isSupplement: Boolean = false
 )
 
 @Serializable

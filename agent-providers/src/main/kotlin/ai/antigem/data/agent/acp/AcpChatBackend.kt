@@ -1375,7 +1375,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 executionUnavailable(id)?.let { error(it) }
                 check(executors[id] === executor && executor.turn === turn && turn?.isActive == true &&
                     executor.cancel?.isActive != true && state(id).generating) { "当前回合已结束，请重新发送" }
-                val user = ChatMessage(conversationId = id, role = MessageRole.USER, content = text)
+                val user = ChatMessage(conversationId = id, role = MessageRole.USER, content = text, isSupplement = true)
                 val checkpointStorage = ProjectCheckpoints.storageScope(runtimeForSession(id)?.id ?: "unavailable")
                 val checkpointEligible = !AuthPreferences.isRemoteEndpoint() &&
                     ProjectCheckpoints.mayCheckpoint(conversation.workspaceUri, checkpointStorage)

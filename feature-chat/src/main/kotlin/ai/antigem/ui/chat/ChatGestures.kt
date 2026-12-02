@@ -289,7 +289,7 @@ internal fun MessageAnchorScrubber(
 ) {
     val anchors = remember(feedItems) {
         feedItems.mapIndexedNotNull { index, item ->
-            (item as? ChatFeedItem.User)?.let {
+            (item as? ChatFeedItem.User)?.takeUnless { it.message.isSupplement }?.let {
                 MessageAnchor(item.key, index, item.message.content.trim().replace(Regex("\\s+"), " ").take(180))
             }
         }

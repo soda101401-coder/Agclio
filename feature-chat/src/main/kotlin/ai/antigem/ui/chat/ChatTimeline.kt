@@ -213,7 +213,7 @@ internal fun ChatTimeline(
     }
     // Do not add another running row when the active execution group's star is already visible.
     val activeExecutionGroupKey = remember(feedItems) {
-        feedItems.asReversed().asSequence().takeWhile { it !is ChatFeedItem.User }
+        feedItems.asReversed().asSequence().takeWhile { it !is ChatFeedItem.User || it.message.isSupplement }
             .filterIsInstance<ChatFeedItem.CompletedTools>().firstOrNull { it.isRunning }?.key
     }
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
@@ -362,7 +362,7 @@ internal fun ChatTimeline(
                                                 message = feedItem.message,
                                                 isLastUserMessage = true,
                                                 isDevModeEnabled = isDevModeEnabled,
-                                                canEdit = !isReadOnlyChat && state.currentConv?.siwcAccountId == null && submission == null,
+                                                canEdit = !feedItem.message.isSupplement && !isReadOnlyChat && state.currentConv?.siwcAccountId == null && submission == null,
                                                 onEdit = { targetMsg ->
                                                     if (willDeleteOutput) {
                                                         callbacks.onPendingMessageAction(PendingMessageAction(MessageActionType.EDIT, targetMsg))
@@ -375,7 +375,7 @@ internal fun ChatTimeline(
                                                 onViewRawPayload = { payloadJson ->
                                                     callbacks.onShowRawPayload(payloadJson)
                                                 },
-                                                checkpoint = messageCheckpoints[feedItem.message.id],
+                                                checkpoint = messageCheckpoints[feedItem.message.id].takeUnless { feedItem.message.isSupplement },
                                                 onRestoreCheckpoint = { msg ->
                                                     messageCheckpoints[msg.id]?.let { callbacks.onRestoreCheckpoint(msg to it) }
                                                 }

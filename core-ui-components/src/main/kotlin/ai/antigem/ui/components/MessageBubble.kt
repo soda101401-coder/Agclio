@@ -279,6 +279,7 @@ fun UserMessageBubble(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val supplement = message.isSupplement
     var showUserActions by remember { mutableStateOf(false) }
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     // the prompt as it was sent, hidden parts included (for debugging)
@@ -298,8 +299,8 @@ fun UserMessageBubble(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
-        horizontalAlignment = Alignment.End
+            .padding(start = if (supplement) 24.dp else 16.dp, end = 16.dp, top = if (supplement) 4.dp else 20.dp, bottom = 6.dp),
+        horizontalAlignment = if (supplement) Alignment.Start else Alignment.End
     ) {
         val userMsgSummary = message.contextSummary
         if (!userMsgSummary.isNullOrBlank() && userMsgSummary != "null") {
@@ -317,18 +318,28 @@ fun UserMessageBubble(
             }
         }
 
-        val userBubbleShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
+        val userBubbleShape = if (supplement) RoundedCornerShape(AntiGemDesign.radii.md) else
+            RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 6.dp)
         Box(
             modifier = Modifier
-                .widthIn(max = 330.dp)
+                .then(if (supplement) Modifier.fillMaxWidth() else Modifier.widthIn(max = 330.dp))
                 .bringIntoViewRequester(bubbleBringIntoView)
                 .clip(userBubbleShape)
-                .background(ai.antigem.theme.AppColors.userBubble)
+                .background(if (supplement) MaterialTheme.colorScheme.surfaceContainerLow else AppColors.userBubble)
                 .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), userBubbleShape)
                 .clickable { showUserActions = !showUserActions }
-                .padding(horizontal = 16.dp, vertical = 11.dp)
+                .padding(horizontal = if (supplement) 12.dp else 16.dp, vertical = if (supplement) 8.dp else 11.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (supplement) 4.dp else 8.dp)) {
+                if (supplement) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.chat_supplement_instruction), style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.weight(1f))
+                        Text(stringResource(R.string.chat_supplement_received), style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 // 1. Audio attachments player
                 val audioAtts = remember(message.attachments) { message.attachments.filter { it.isAudio } }
                 for (att in audioAtts) {

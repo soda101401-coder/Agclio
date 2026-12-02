@@ -1337,7 +1337,8 @@ class TrajectoryEngine {
                             viaVoice = turn.viaVoice,
                             voiceLine = turn.voiceLine,
                             checkpointKey = turn.clientMessageId,
-                            sequence = messages.size
+                            sequence = messages.size,
+                            isSupplement = turn.isSupplement
                         )
                     )
                 }
@@ -2013,11 +2014,12 @@ class TrajectoryEngine {
         val clientMessageId = tags.firstOrNull { it.startsWith(CLIENT_MSG_TAG_PREFIX) }?.removePrefix(CLIENT_MSG_TAG_PREFIX)?.takeIf { it.isNotBlank() }
         val createdAt = parseTimestampToMillis(step.metadata?.created_at)?.takeIf { it > 0 }
         val voice = VoiceTurn.parse(userText, tags)
+        val isSupplement = ai.antigem.data.remote.services.AgyChatService.STEERING_TAG in tags
         // files sent by path are listed in the message's hidden text: shown as cards (the text keeps the list, hidden
         // on screen, so editing the message brings the files back)
         val attachments = extractUserAttachments(step.user_input, stepIndex) +
             ai.antigem.data.files.AttachedFiles.extract(userText, "att_$stepIndex").second
-        if (voice == null) return ChatTurn.User(stepIndex = stepIndex, text = userText, attachments = attachments, createdAt = createdAt, clientMessageId = clientMessageId)
+        if (voice == null) return ChatTurn.User(stepIndex = stepIndex, text = userText, attachments = attachments, createdAt = createdAt, clientMessageId = clientMessageId, isSupplement = isSupplement)
         return ChatTurn.User(
             stepIndex = stepIndex,
             text = voice.spoken.ifBlank { "Voice request" },
@@ -2026,7 +2028,8 @@ class TrajectoryEngine {
             viaVoice = true,
             voiceLine = voice.voiceLine,
             rawText = userText,
-            clientMessageId = clientMessageId
+            clientMessageId = clientMessageId,
+            isSupplement = isSupplement
         )
     }
 
