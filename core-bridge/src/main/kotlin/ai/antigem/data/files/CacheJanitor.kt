@@ -29,6 +29,7 @@ object CacheJanitor {
         FOLDERS.forEach { trim(File(context.cacheDir, it)) }
     }
 
+    @Synchronized
     fun trim(dir: File, maxBytes: Long = MAX_BYTES) {
         if (!dir.isDirectory) return
         val now = System.currentTimeMillis()
