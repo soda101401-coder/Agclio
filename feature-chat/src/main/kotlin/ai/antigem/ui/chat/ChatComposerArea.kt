@@ -891,13 +891,10 @@ internal fun ChatComposerArea(
                             val mode by claudeBackend.permissionMode.collectAsState()
                             val limits by claudeBackend.rateLimits.collectAsState()
                             val usage by viewModel.claudeChatUsage.collectAsState()
-                            val providers by claudeBackend.providers.collectAsState()
                             val providerId = ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(selected)
                             val custom = providerId.isNotEmpty()
                             val info = models.firstOrNull { it.value == selected }.takeUnless { custom }
                             val levels = info?.supportedEffortLevels.orEmpty()
-                            val customThinking = providers.firstOrNull { it.id == providerId }
-                                ?.limitsOf(ai.antigem.data.agent.claude.ClaudeChatBackend.rawModel(selected))?.thinkingBudget ?: 0
                             val groups = remember(usage, limits) {
                                 ai.antigem.data.agent.claude.ClaudeQuotaGroups.groups(usage, limits)
                             }
@@ -930,13 +927,13 @@ internal fun ChatComposerArea(
                                 )
                             }
                             permissionPreResolved = true
-                            permissionOptions = claudeCatalog?.shortcuts.orEmpty().mapNotNull { opt ->
+                            permissionOptions = claudeCatalog?.shortcuts.orEmpty().takeIf { info != null || custom }.orEmpty().mapNotNull { opt ->
                                 val label = quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
                                 ComposerPermissionOption(opt.id, label, opt.selected) {
                                     claudeBackend.setPermissionMode(opt.id)
                                 }
                             }
-                            if (levels.isEmpty() && (!custom || customThinking > 0)) {
+                            if (levels.isEmpty() && info != null && !custom) {
                                 additionalOptions = listOf(ComposerOptionGroup(
                                     title = stringResource(R.string.claude_chat_controls_thinking),
                                     options = listOf(
