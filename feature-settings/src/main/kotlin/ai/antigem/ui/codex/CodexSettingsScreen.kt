@@ -190,7 +190,8 @@ fun CodexSettingsScreen(
         return
     }
     if (page == CodexSettingsPage.FEATURES) {
-        CodexFeaturesPage(backend)
+        val target = codexSettingsTarget(backend)
+        androidx.compose.runtime.key(target) { CodexFeaturesPage(backend, target) }
         return
     }
     if (page == CodexSettingsPage.HOOKS) {
@@ -203,7 +204,9 @@ fun CodexSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             var inventoryRevision by remember { mutableStateOf(0) }
-            CodexNativeSkillsPanel(backend, inventoryRevision)
+            val target = codexSettingsTarget(backend)
+            val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+            androidx.compose.runtime.key(target, project?.path) { CodexNativeSkillsPanel(backend, inventoryRevision, target) }
             ai.antigem.ui.settings.AgentSkillsPanel(AgentKind.CODEX, AppColors.primary) {
                 inventoryRevision++
                 backend.refreshSkills()
@@ -533,9 +536,20 @@ private fun LimitRow(w: CodexLimitWindow) {
     resets?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp)) }
 }
 
+@Composable
+private fun codexSettingsTarget(backend: CodexChatBackend): String {
+    val context = LocalContext.current
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
+    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+    return remember(runtime.id, remote, endpoint) { backend.mcpSettingsTarget() }
+}
+
 /** Official effective inventory; the shared panel handles file import/update/remove. */
 @Composable
-private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision: Int) {
+private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision: Int, settingsTarget: String) {
     val scope = rememberCoroutineScope()
     var skills by remember { mutableStateOf<List<CodexChatBackend.NativeSkill>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
@@ -544,7 +558,7 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
         busy = true
         error = null
         try {
-            backend.nativeSkills().onSuccess { skills = it }.onFailure {
+            backend.nativeSkills(settingsTarget = settingsTarget).onSuccess { skills = it }.onFailure {
                 skills = emptyList()
                 error = it.message ?: "无法读取 Codex 原生技能"
             }
@@ -579,7 +593,7 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
                             busy = true
                             scope.launch {
                                 try {
-                                    backend.setNativeSkillEnabled(skill.path, !enabled)
+                                    backend.setNativeSkillEnabled(skill.path, !enabled, settingsTarget)
                                         .onSuccess { reload() }
                                         .onFailure { error = it.message ?: "无法修改技能状态" }
                                 } finally { busy = false }

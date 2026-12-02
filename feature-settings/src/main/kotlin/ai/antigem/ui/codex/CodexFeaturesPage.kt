@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun CodexFeaturesPage(backend: CodexChatBackend) {
+internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String = backend.mcpSettingsTarget()) {
     val scope = rememberCoroutineScope()
     var features by remember { mutableStateOf<List<CodexChatBackend.NativeFeature>?>(null) }
     var policy by remember { mutableStateOf<CodexChatBackend.NativePolicy?>(null) }
@@ -30,11 +30,11 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend) {
     suspend fun reload() = operation.run {
         notice = null
         noticeTone = DsStatusTone.DANGER
-        backend.nativeFeatures().onSuccess { features = it }.onFailure {
+        backend.nativeFeatures(settingsTarget = settingsTarget).onSuccess { features = it }.onFailure {
             features = null
             notice = it.message ?: "无法读取功能开关"
         }
-        backend.nativePolicy().onSuccess { policy = it }.onFailure {
+        backend.nativePolicy(settingsTarget = settingsTarget).onSuccess { policy = it }.onFailure {
             policy = null
             notice = listOfNotNull(notice, it.message).joinToString("\n")
         }
@@ -96,7 +96,7 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend) {
                     operation.run {
                     notice = null
                     noticeTone = DsStatusTone.DANGER
-                    backend.setNativeFeature(feature.name, !feature.enabled).onSuccess {
+                    backend.setNativeFeature(feature.name, !feature.enabled, settingsTarget).onSuccess {
                         features = it.features
                         if (it.overridden) {
                             noticeTone = DsStatusTone.WARNING

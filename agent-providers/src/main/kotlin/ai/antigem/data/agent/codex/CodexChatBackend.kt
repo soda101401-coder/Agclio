@@ -2100,8 +2100,8 @@ class CodexChatBackend(
     data class NativeFeatureWrite(val features: List<NativeFeature>, val overridden: Boolean)
 
     /** Server-advertised feature inventory, scoped to the server's defaults for new threads. */
-    suspend fun nativeFeatures(binding: RustCodexRuntime.Binding? = null): Result<List<NativeFeature>> = runCatching {
-        val pinned = binding ?: client.captureLocalBinding()
+    suspend fun nativeFeatures(binding: RustCodexRuntime.Binding? = null, settingsTarget: String? = null): Result<List<NativeFeature>> = runCatching {
+        val pinned = if (settingsTarget != null) mcpBinding(null, settingsTarget) else binding ?: client.captureLocalBinding()
         val result = linkedMapOf<String, NativeFeature>()
         val seen = mutableSetOf<String>()
         var cursor: String? = null
@@ -2128,8 +2128,8 @@ class CodexChatBackend(
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     /** Persist only advertised beta features using the official TUI's config write/readback contract. */
-    suspend fun setNativeFeature(name: String, enabled: Boolean): Result<NativeFeatureWrite> = runCatching {
-        val binding = client.captureLocalBinding()
+    suspend fun setNativeFeature(name: String, enabled: Boolean, settingsTarget: String = mcpSettingsTarget()): Result<NativeFeatureWrite> = runCatching {
+        val binding = mcpBinding(null, settingsTarget)
         val feature = nativeFeatures(binding).getOrThrow().singleOrNull { it.name == name && it.stage == "beta" }
             ?: error("This feature is no longer advertised as beta.")
         val value = if (enabled || feature.defaultEnabled || name == "daemon_auto_start") JsonPrimitive(enabled) else JsonNull
@@ -2163,9 +2163,9 @@ class CodexChatBackend(
     )
 
     /** Read effective policy; expose only safe, relevant fields, never provider credentials/config dumps. */
-    suspend fun nativePolicy(binding: RustCodexRuntime.Binding? = null): Result<NativePolicy> = runCatching {
-        val conversation = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
-        val pinned = binding ?: client.captureLocalBinding(conversation?.id?.takeIf { it in created })
+    suspend fun nativePolicy(binding: RustCodexRuntime.Binding? = null, settingsTarget: String? = null): Result<NativePolicy> = runCatching {
+        val conversation = if (settingsTarget == null) store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo && it.acpProvider == null && it.siwcAccountId == null } else null
+        val pinned = if (settingsTarget != null) mcpBinding(null, settingsTarget) else binding ?: client.captureLocalBinding(conversation?.id?.takeIf { it in created })
         val cwd = conversation?.let { executionDirectory(it) }
         val diagnostics = mutableListOf<String>()
         val restrictions = linkedMapOf<String, String>()
@@ -2798,13 +2798,16 @@ class CodexChatBackend(
     )
 
     /** Effective inventory from the official server, independent of the shared file installer. */
-    suspend fun nativeSkills(force: Boolean = true): Result<List<NativeSkill>> = runCatching {
-        val cwd = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }?.let { executionDirectory(it) }
-            ?: ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
+    suspend fun nativeSkills(force: Boolean = true, settingsTarget: String? = null): Result<List<NativeSkill>> = runCatching {
+        val conversation = if (settingsTarget == null) store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo && it.acpProvider == null && it.siwcAccountId == null && !it.isCloud } else null
+        val binding = if (settingsTarget != null) mcpBinding(null, settingsTarget) else client.captureLocalBinding(conversation?.id)
+        val project = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
+        val cwd = conversation?.let { executionDirectory(it, binding?.runtime) }
+            ?: project?.let { path -> binding?.runtime?.let { ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(application, it, path) } ?: path }
         val res = client.rpc("skills/list", buildJsonObject {
             cwd?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
             if (force) put("forceReload", true)
-        }).getOrThrow()
+        }, binding = binding).getOrThrow()
         val entries = res.obj().a("data") ?: error("Codex returned no skills inventory.")
         entries.mapNotNull { it.obj() }.flatMap { entry ->
             entry.a("skills").orEmpty().mapNotNull { it.obj() }
@@ -2817,19 +2820,25 @@ class CodexChatBackend(
         }.distinctBy { it.path }
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-    suspend fun setNativeSkillEnabled(path: String, enabled: Boolean): Result<Unit> =
+    suspend fun setNativeSkillEnabled(path: String, enabled: Boolean, settingsTarget: String = mcpSettingsTarget()): Result<Unit> = runCatching {
+        val binding = mcpBinding(null, settingsTarget)
         client.rpc("skills/config/write", buildJsonObject {
             put("path", path)
             put("enabled", enabled)
-        }).map { refreshSkills(force = true) }
-            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        }, binding = binding).getOrThrow()
+        refreshSkills(force = true)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     /** The slash menu and settings use the same native inventory. */
     fun refreshSkills(force: Boolean = true) {
         skillsJob?.cancel()
+        skillPaths = emptyMap()
+        _slashCommands.value = BUILTIN_COMMANDS
+        val conversationId = store.currentConversation.value?.id
         skillsJob = backendScope.launch {
             val skills = nativeSkills(force).getOrNull()?.filter { it.enabled != false }
                 ?.distinctBy { it.name } ?: return@launch
+            if (store.currentConversation.value?.id != conversationId) return@launch
             skillPaths = skills.associate { it.name to it.path }
             _slashCommands.value = BUILTIN_COMMANDS + skills.map { skill ->
                 ai.antigem.data.remote.SlashCommandItem(
