@@ -11,14 +11,12 @@ internal enum class ChatStyle(
     lineHeight: Int,
     listIndent: Int,
     val quoteFill: Float,
-    val codeBorder: Float,
-    val emphasizeTools: Boolean = false,
-    val expressiveMotion: Boolean = false
+    val codeBorder: Float
 ) {
     MINIMAL(2, 22, 14, 0f, 0f),
     STANDARD(5, 26, 18, 0.25f, 0.10f),
-    ENGINEERING(3, 23, 16, 0.35f, 0.22f, emphasizeTools = true),
-    EXPRESSIVE(5, 25, 17, 0.55f, 0f, expressiveMotion = true);
+    ENGINEERING(3, 23, 16, 0.35f, 0.22f),
+    EXPRESSIVE(5, 25, 17, 0.55f, 0f);
 
     val paragraphPadding = paragraphPadding.dp
     val lineHeight = lineHeight.sp

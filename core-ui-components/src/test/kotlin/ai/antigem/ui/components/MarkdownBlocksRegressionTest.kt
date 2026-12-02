@@ -7,6 +7,23 @@ import org.junit.Test
 
 class MarkdownBlocksRegressionTest {
     @Test
+    fun responseActionsExcludeExecutionAndPreserveMarkdown() {
+        val message = ai.antigem.domain.model.ChatMessage(
+            id = "reply", conversationId = "session", role = ai.antigem.domain.model.MessageRole.ASSISTANT,
+            content = "full transcript", structuredBlocks = listOf(
+                ai.antigem.domain.model.StructuredBlock.Text("process", sequence = 0, markdown = "Checking", isIntermediate = true),
+                ai.antigem.domain.model.StructuredBlock.Thinking("thought", sequence = 1, text = "reasoning"),
+                ai.antigem.domain.model.StructuredBlock.Text("final", sequence = 2, markdown = "## Result", isFinal = true)
+            )
+        )
+        assertEquals("## Result", responseTextForActions(message))
+        val legacy = "<!-- thought -->\nreasoning\n<!-- /thought -->\n<!-- tool_call:one -->\n" +
+            "```text\n<execute_command>example</execute_command>\n```\nResult"
+        assertEquals("```text\n<execute_command>example</execute_command>\n```\nResult",
+            responseTextForActions(message.copy(content = legacy, structuredBlocks = emptyList())))
+    }
+
+    @Test
     fun groupsParagraphsAndParsesBothHeadingStyles() {
         assertEquals(
             listOf(

@@ -2785,14 +2785,47 @@ internal fun responseTextForActions(message: ai.antigem.domain.model.ChatMessage
     }
     // The same legacy markers recognized by the Markdown parser, preserving the original prose.
     var content = message.content
+    fun removeMarkers(regex: Regex) {
+        // Use the parser's fence rules: literal examples inside code are not execution events.
+        val codeRanges = mutableListOf<IntRange>()
+        var offset = 0
+        var openAt = 0
+        var marker: String? = null
+        var native = false
+        for (line in content.split('\n')) {
+            val current = marker
+            if (current != null) {
+                if (closesMarkdownFence(line, current, native)) {
+                    codeRanges += openAt until (offset + line.length)
+                    marker = null
+                }
+            } else {
+                val candidateLine = if (MARKDOWN_FENCE.containsMatchIn(line)) line else line.trimStart()
+                val fence = MARKDOWN_FENCE.find(candidateLine)
+                val lang = fence?.let { candidateLine.substring(it.range.last + 1).trim() }.orEmpty()
+                val nativeFence = isNativeFenceLanguage(lang)
+                if (fence != null && (candidateLine == line || nativeFence) &&
+                    (fence.groupValues[1].first() == '~' || '`' !in lang)) {
+                    openAt = offset
+                    marker = fence.groupValues[1]
+                    native = nativeFence
+                }
+            }
+            offset += line.length + 1
+        }
+        if (marker != null) codeRanges += openAt until content.length
+        val matches = regex.findAll(content).filter { match ->
+            codeRanges.none { match.range.first in it || match.range.last in it }
+        }.toList()
+        for (match in matches.asReversed()) content = content.removeRange(match.range)
+    }
     fun removeDelimited(start: Regex, end: Regex) {
-        content = Regex(start.pattern + "[\\s\\S]*?" + end.pattern, RegexOption.IGNORE_CASE)
-            .replace(content, "")
+        removeMarkers(Regex(start.pattern + "[\\s\\S]*?" + end.pattern, RegexOption.IGNORE_CASE))
     }
     removeDelimited(THOUGHT_START_REGEX, THOUGHT_END_REGEX)
     removeDelimited(ERROR_START_REGEX, ERROR_END_REGEX)
     for (marker in listOf(TOOL_MARKER_REGEX, UNIFIED_TOOL_REGEX, CHOICE_REGEX,
-        EXEC_CMD_REGEX, WEB_SEARCH_REGEX, READ_URL_REGEX)) content = marker.replace(content, "")
+        EXEC_CMD_REGEX, WEB_SEARCH_REGEX, READ_URL_REGEX)) removeMarkers(marker)
     return MemoryBlocks.strip(content).trim()
 }
 
