@@ -367,6 +367,8 @@ mod lifecycle_tests {
         let (mut other_stop, other_done) = insert_running(&host, "app:linux:ubuntu", "other");
         failed_done.send_replace(Some(Err("cleanup not confirmed".into())));
 
+        let failed_slot = host.instances.lock().unwrap()["app:termux"].clone();
+        let other_slot = host.instances.lock().unwrap()["app:linux:ubuntu"].clone();
         let shutdown = tokio::spawn(async move { host.stop_all().await });
         tokio::time::timeout(Duration::from_secs(5), async {
             failed_stop.wait_for(|stopping| *stopping).await.unwrap();
@@ -377,6 +379,8 @@ mod lifecycle_tests {
         let error = tokio::time::timeout(Duration::from_secs(5), shutdown)
             .await.unwrap().unwrap().unwrap_err();
         assert_eq!(error.to_string(), "cleanup not confirmed");
+        assert!(failed_slot.lock().await.is_some());
+        assert!(other_slot.lock().await.is_none());
     }
 
     #[tokio::test]

@@ -275,8 +275,9 @@ object RustOpenCodeRuntime {
         startups.values.toList().forEach { it.lock.withLock {} }
         if (isAgentEnabled(context)) return@withContext
         val host = LocalServerManager.activeRustHost() ?: return@withContext
+        val previous = bindings.toMap()
         host.call("/api/local/opencode/stop-all", JSONObject(), timeoutSeconds = 65)
-        bindings.entries.toList().forEach { (id, binding) ->
+        previous.forEach { (id, binding) ->
             lockFor(id).withLock {
                 if (binding.host === host && bindings.remove(id, binding)) {
                     _bindingRevision.update { it + 1 }

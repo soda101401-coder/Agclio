@@ -152,10 +152,13 @@ object RustCodexRuntime {
         instances.values.toList().forEach { it.lock.withLock {} }
         if (isAgentEnabled(context)) return@withContext
         val host = LocalServerManager.activeRustHost() ?: return@withContext
+        val previous = instances.values.mapNotNull { instance ->
+            instance.binding?.takeIf { it.session === host }?.let { instance to it }
+        }
         host.call("/api/local/codex/stop-all", org.json.JSONObject(), timeoutSeconds = 65)
-        instances.values.forEach { instance ->
+        previous.forEach { (instance, binding) ->
             instance.lock.withLock {
-                if (instance.binding?.session === host) {
+                if (instance.binding === binding) {
                     instance.binding = null
                     _bindingRevision.update { it + 1 }
                 }

@@ -646,6 +646,11 @@ sys.exit(1)
                 assert code == 503 and not result["success"], (code, result)
             assert post(rpc, {"method": "account/read"}, new_a)[1]["result"]["fixture"] == "environment-a"
             assert post(rpc, {"method": "account/read"}, b)[1]["result"]["fixture"] == "environment-b"
+            assert request(port, "/api/local/codex/stop-all", method="POST")[0] == 401
+            assert post("/api/local/codex/stop-all", {})[0] == 200
+            assert json.loads(request(port, inventory, auth)[2])["instances"] == []
+            assert post(rpc, {"method": "account/read"}, new_a)[0] == 409
+            assert post(rpc, {"method": "account/read"}, b)[0] == 409
             assert request(port, "/api/health")[0] == 200
     print("Independent Codex instances, concurrent startup failure isolation and generation routing passed")
 
