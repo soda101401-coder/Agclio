@@ -66,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -109,6 +110,22 @@ private fun parsePairs(text: String, sep: Char): Map<String, String> =
  */
 @Composable
 fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
+    val context = LocalContext.current
+    val conversation by backend.currentConversation.collectAsState()
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
+    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+    val direct = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.OPENCODE && !it.paseo && it.acpProvider == null && it.siwcAccountId == null }
+    key(backend, direct?.id, direct?.workspaceUri, direct?.workingDirectory, runtime.id, remote, endpoint) {
+        OpenCodeMcpPageContent(backend, direct, runtime.id, endpoint, remote)
+    }
+}
+
+@Composable
+private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: ai.antigem.domain.model.Conversation?,
+    selectedRuntimeId: String, endpoint: String, remote: Boolean) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var servers by remember { mutableStateOf<List<OpenCodeBridgeClient.McpServer>>(emptyList()) }
@@ -118,10 +135,9 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<McpDraft?>(null) }
-    val conversation by backend.currentConversation.collectAsState()
-    val directory = backend.mcpDirectory(conversation)
     val revision by backend.mcpRevision.collectAsState()
     var location by remember { mutableStateOf<OpenCodeBridgeClient.McpLocation?>(null) }
+    val directory = location?.directory
     var busyName by remember { mutableStateOf<String?>(null) }
     var signingIn by remember(directory) {
         mutableStateOf<Pair<OpenCodeAuth.Integration, OpenCodeBridgeClient.McpLocation>?>(null)
@@ -131,7 +147,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
         loading = true
         resourceLoading = true
         try {
-            val current = backend.client.mcpLocation(directory)
+            val current = backend.mcpSettingsLocation(conversation)
             val result = backend.client.mcpList(current).getOrThrow()
             location = current
             servers = result
@@ -154,7 +170,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
             throw cancelled
         } catch (failure: Exception) {
             location = null
-            servers = servers.map { it.copy(status = null, error = null, integrationId = null) }
+            servers = emptyList()
             resourceCatalog = null
             resourceError = failure.message
             error = failure.message
@@ -163,7 +179,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
             resourceLoading = false
         }
     }
-    LaunchedEffect(directory, revision, busyName) {
+    LaunchedEffect(revision, busyName) {
         delay(200)
         if (busyName == null) reload()
     }
@@ -210,8 +226,12 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: "))
     )
 
-    AgentMcpHeader(servers.size, loading, { scope.launch { reload() } }, { draft = McpDraft() })
-    Text(directory?.let { "当前工作区 · $it" } ?: "服务默认工作区", style = MaterialTheme.typography.bodySmall,
+    AgentMcpHeader(servers.size, loading, { scope.launch { reload() } }, {
+        if (location != null && !loading) draft = McpDraft()
+        else AppToastHelper.showToast("请先读取目标环境的 MCP 配置。", ChatToastType.INFO)
+    })
+    val targetLabel = if (remote) endpoint else location?.runtimeId ?: conversation?.id?.let(backend::nativeRuntimeId) ?: selectedRuntimeId
+    Text(listOf(targetLabel, directory ?: "服务默认工作区").joinToString(" · "), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
     DsGroupedCard {
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER, modifier = Modifier.padding(SettingsDesign.PageGutter)) }
@@ -268,7 +288,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
                         tint = MaterialTheme.colorScheme.error,
                         onClick = {
                             scope.launch {
-                                backend.client.removeMcp(srv.name)
+                                backend.client.removeMcp(srv.name, location = current ?: return@launch)
                                     .onSuccess { AppToastHelper.showToast("${srv.name} 已移除", ChatToastType.SUCCESS) }
                                     .onFailure { AppToastHelper.showToast("无法移除：${it.message}", ChatToastType.ERROR) }
                                 reload()
@@ -376,16 +396,17 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend) {
         val draftValue = p.draft
         val name = draftValue?.name.orEmpty()
         val added = name.isNotBlank() && servers.any { it.name == name }
-        AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, !added) {
-            if (draftValue != null) draft = draftValue
+        AgentMcpPresetUi(p.name, p.subtitle, p.icon, added, !added && location != null && !loading) {
+            if (draftValue != null && location != null && !loading) draft = draftValue
         }
     })
 
     draft?.let { d ->
-        AgentMcpServerEditor(d, serverHint = stringResource(R.string.open_code_mcp_page_it_runs_on_the_server_in_opencode), onDismiss = { draft = null }) { saved, done ->
+        val target = location
+        if (target != null) AgentMcpServerEditor(d, serverHint = stringResource(R.string.open_code_mcp_page_it_runs_on_the_server_in_opencode), onDismiss = { draft = null }) { saved, done ->
             scope.launch {
-                val r = if (saved.remote) backend.client.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'))
-                else backend.client.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='))
+                val r = if (saved.remote) backend.client.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'), target)
+                else backend.client.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='), target)
                 r.onSuccess {
                     AppToastHelper.showToast("${saved.name.trim()} 已保存", ChatToastType.SUCCESS)
                     draft = null
