@@ -920,7 +920,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     suspend fun probeAgyAccount(targetRuntimeId: String? = null): AgyAcpAccount {
         val owner = targetRuntimeId ?: RuntimeEnvironments.current(app).id
         val hasTransport = withContext(Dispatchers.Main.immediate) {
-            agyTransports.values.any { it.key.runtimeId == owner && it.client?.isOpen == true }
+            val runtime = RuntimeEnvironments.byId(app, owner)
+            agyTransports.values.any { it.key.runtimeId == owner && it.client?.isOpen == true } ||
+                (runtime != null && agyTransports.containsKey(agyTransportKey(runtime, "")))
         }
         // Use native account-only RPCs for a cold account read. Reuse a
         // connected conversation transport when one already owns the CLI.
