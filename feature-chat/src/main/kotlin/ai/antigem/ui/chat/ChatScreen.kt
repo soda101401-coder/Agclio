@@ -517,9 +517,10 @@ fun ChatScreen(
         nativeChildrenConversation = null
         nativeLiveChildId = null
     }
-    LaunchedEffect(agyAcpMode, agyAcpRuntime.id, agyAcpRuntime.isInstalled,
+    val shouldPrepareAgyAcp = agyAcpMode && (isAgyAcpChat || ai.antigem.domain.model.AgentKind.AGY in enabledAgents)
+    LaunchedEffect(shouldPrepareAgyAcp, agyAcpRuntime.id, agyAcpRuntime.isInstalled,
         currentConv?.id, observedAgyAcpAccount?.state) {
-        if (!agyAcpMode) return@LaunchedEffect
+        if (!shouldPrepareAgyAcp) return@LaunchedEffect
         val selection = currentConv?.takeIf {
             isAgyAcpChat && agyAcpSessionRuntimeId == agyAcpRuntime.id
         }?.workingDirectory.orEmpty()
