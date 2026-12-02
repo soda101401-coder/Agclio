@@ -245,6 +245,12 @@ object NativeCliTuiLauncher {
                     val command = RuntimeEnvironments.nativeCliPtyCommand(agyTarget.first, agyTarget.second, args)
                     val directory = targetDir?.let { "cd ${shellQuote(it)} && " }.orEmpty()
                     CLI_EXTRA_PATH + directory + "{ $command; }"
+                } else if (claudeTarget != null) {
+                    val args = effectiveSessionId?.trim()?.takeIf { isResumableSessionId(it) }
+                        ?.let { listOf("--resume", it) }.orEmpty()
+                    val command = RuntimeEnvironments.nativeCliPtyCommand(claudeTarget.runtime, claudeTarget.executable, args)
+                    val directory = targetDir?.let { "cd ${shellQuote(it)} && " }.orEmpty()
+                    CLI_EXTRA_PATH + directory + "{ $command; }"
                 } else if (target != null) {
                     // OpenCode v2 uses --server to join the authenticated existing server.
                     // Its shared Termux binary may require the same glibc loader as serve.

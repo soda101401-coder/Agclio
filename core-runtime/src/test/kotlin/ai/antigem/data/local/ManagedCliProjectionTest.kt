@@ -10,38 +10,6 @@ import org.junit.rules.TemporaryFolder
 class ManagedCliProjectionTest {
     @get:Rule val temp = TemporaryFolder()
 
-    @Test fun mutableHubCopyNeverChangesSharedRelease() {
-        val source = File(temp.root, "shared/agy").apply {
-            parentFile!!.mkdirs()
-            writeText("verified payload")
-            assertTrue(setExecutable(true))
-        }
-        val root = temp.newFolder("guest")
-        val target = File(root, "opt/agclio/managed-hub/agy/v1/agy")
-        ManagedCliProjection.materialize(root, source, target, fresh = true)
-        assertEquals(source.readText(), target.readText())
-        assertFalse(Files.isSameFile(source.toPath(), target.toPath()))
-        target.writeText("private patched bytes")
-        assertEquals("verified payload", source.readText())
-        ManagedCliProjection.materialize(root, source, target, fresh = true)
-        assertEquals(source.readText(), target.readText())
-    }
-
-    @Test fun singleExecutableRepairsSameSizeAndTimestampModification() {
-        val source = File(temp.root, "opencode").apply {
-            writeText("original")
-            assertTrue(setExecutable(true))
-        }
-        val root = temp.newFolder("guest")
-        val target = File(root, "opt/agclio/kernel-cli/opencode/v1/opencode")
-        ManagedCliProjection.materialize(root, source, target, fresh = false)
-        target.writeText("modified")
-        assertTrue(target.setLastModified(source.lastModified()))
-        assertEquals(source.length(), target.length())
-        ManagedCliProjection.materialize(root, source, target, fresh = false)
-        assertEquals("original", target.readText())
-    }
-
     @Test fun privateBundlePreservesRelativeLinksAndReusesVersion() {
         val source = temp.newFolder("release")
         val executable = File(source, "bin/node").apply {
@@ -76,19 +44,5 @@ class ManagedCliProjectionTest {
         assertTrue(runCatching { ManagedCliProjection.materializeRelease(root, source, target, "tool") }.isFailure)
         assertFalse(target.exists())
         assertTrue(target.parentFile!!.listFiles()!!.isEmpty())
-    }
-
-    @Test fun refusesRedirectedDestination() {
-        val source = File(temp.root, "opencode").apply {
-            writeText("verified payload")
-            assertTrue(setExecutable(true))
-        }
-        val root = temp.newFolder("guest")
-        val outside = temp.newFolder("outside")
-        Files.createSymbolicLink(File(root, "opt").toPath(), outside.toPath())
-        assertTrue(runCatching {
-            ManagedCliProjection.materialize(root, source, File(root, "opt/opencode"), fresh = false)
-        }.isFailure)
-        assertFalse(File(outside, "opencode").exists())
     }
 }

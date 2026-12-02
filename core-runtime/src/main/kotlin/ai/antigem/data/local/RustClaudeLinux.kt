@@ -78,11 +78,14 @@ printf agclio-boundary
         check(argv.lastOrNull() == executable && argv.count { it == executable } == 1) {
             "Claude Linux executor plan cannot append CLI arguments."
         }
-        return JSONObject().put("argv_prefix", JSONArray(argv))
+        return protocolPlan(native)
+    }
+
+    fun protocolPlan(native: LocalPtyLaunch): JSONObject =
+        JSONObject().put("argv_prefix", JSONArray(listOf(native.executable) + native.args.drop(1)))
             .put("cwd", native.cwd).put("env", JSONObject(native.environment.associate {
                 it.substringBefore('=') to it.substringAfter('=')
             }))
-    }
 
     /**
      * Each independent CLI subprocess has its own runtime record. A successful

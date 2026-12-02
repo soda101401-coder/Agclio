@@ -288,10 +288,6 @@ sealed class RuntimeEnvironment {
         override val temporaryPath = "/tmp"
         override val projectsPath = if (workspace != null) "/workspace" else LinuxEnvironmentManager.GUEST_PROJECTS
         override val shell = "/bin/sh"
-        internal fun sharedCliPath(id: String): String? {
-            executorSelection() // Refuse a binding from a replaced rootfs.
-            return tools.cliPath(id)
-        }
         internal fun resolveManagedCli(id: String): String? {
             if (id !in setOf("agy", "claude", "opencode", "codex")) return null
             // Software installation is decoupled from execution: resolve the CLI
@@ -304,7 +300,7 @@ sealed class RuntimeEnvironment {
             return null
         }
 
-        internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateCliPaths.isEmpty() && tools.privateTools.isEmpty()) "-l" else "-i")
+        internal fun terminalArgv(): List<String> = listOf(shell, if (tools.mounts.isEmpty() && tools.privateTools.isEmpty()) "-l" else "-i")
         override val capabilities get(): RuntimeCapabilities {
             val available = isInstalled && LinuxSystemBindings.hardlinkMetadata(
                 LinuxEnvironmentManager.rootfs(context, distro)) == LinuxSystemBindings.HardlinkMetadata.CLEAR && when (preference) {
@@ -672,14 +668,7 @@ object RuntimeEnvironments {
         arguments: List<String> = emptyList()): String = withContext(Dispatchers.IO) {
         fun quote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
         val plan = (runtime as? RuntimeEnvironment.Termux)?.let {
-            val binary = File(executable)
-            if (TermuxProcessEnvironment.isGlibcExecutable(binary)) {
-                // Existing installations may not have extracted the current loader yet.
-                check(LocalEnvironmentManager.ensureGlibcEnvironment(it.context)) {
-                    "Termux glibc runtime is unavailable."
-                }
-            }
-            TermuxProcessEnvironment.glibcStdioPlan(it.context, binary, arguments)
+            TermuxProcessEnvironment.glibcStdioPlan(it.context, File(executable), arguments)
         }
         plan?.shellExec() ?: ("exec " + (listOf(executable) + arguments).joinToString(" ", transform = ::quote))
     }

@@ -47,21 +47,7 @@ object RustClaudeRuntime {
         val configured = prefs.getClaudeBinaryPathSync().trim()
             .ifBlank { prefs.getDefaultClaudeBinaryPath() }
         val home = LocalEnvironmentManager.getHomeDir(context)
-        if (configured == prefs.getDefaultClaudeBinaryPath()) {
-            // Direct Termux install (~/.local/bin/claude) takes precedence when present.
-            val direct = File(home, ".local/bin/claude")
-            if (direct.isFile && direct.canExecute()) {
-                return SharedTools.termuxManagedPayload(context, direct)?.absolutePath ?: direct.absolutePath
-            }
-            check(LocalEnvironmentManager.ensureGlibcEnvironment(context)) {
-                "Claude 需要可用的 Termux glibc 运行环境。"
-            }
-            LocalEnvironmentManager.ensureClaudeWrapper(context)
-            val wrapper = LocalEnvironmentManager.getClaudeWrapperFile(context)
-            if (!wrapper.isFile || !wrapper.canExecute())
-                throw java.io.IOException("当前环境未安装 Claude Code CLI，请在「设置 → 公共组件」中从软件仓库导入。")
-            return wrapper.absolutePath
-        }
+        if (configured == prefs.getDefaultClaudeBinaryPath()) return RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN
         // Direct argv resolution does not perform shell HOME expansion.
         return if (configured.startsWith("~/")) File(home, configured.removePrefix("~/")).absolutePath
             else configured
@@ -82,9 +68,7 @@ object RustClaudeRuntime {
             } else {
                 val env = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
                 TermuxProcessEnvironment.resolveStdioExecutable(context, termuxClaudeExecutable(context),
-                    File(cwd), env).also {
-                    check(!TermuxProcessEnvironment.isGlibcExecutable(it)) { "Claude executable requires Linux." }
-                }.absolutePath
+                    File(cwd), env).absolutePath
             }
             TerminalTarget(runtime, executable)
         }
@@ -299,14 +283,9 @@ object RustClaudeRuntime {
             ?: error("Cannot inspect Claude project history.")
         check(matches.all { it == transcriptDir } && matches.size <= 1) { "Claude session belongs to another project." }
         check(!nativeFile.exists() || nativeFile.isFile && nativeFile.canonicalFile == nativeFile.absoluteFile)
-        val plan = if (linux != null) RustClaudeLinux.launch(linux, cwd) else {
-            val configured = termuxClaudeExecutable(context)
-            val environment = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
-            val executable = TermuxProcessEnvironment.resolveStdioExecutable(context, configured, directory, environment)
-            check(!TermuxProcessEnvironment.isGlibcExecutable(executable))
-            JSONObject().put("argv_prefix", JSONArray(listOf(executable.absolutePath)))
-                .put("cwd", directory.absolutePath).put("env", JSONObject(environment))
-        }
+        val plan = if (linux != null) RustClaudeLinux.launch(linux, cwd)
+        else RustClaudeLinux.protocolPlan(runtime.buildLaunchPlan(RuntimeLaunchRequest(
+            listOf(termuxClaudeExecutable(context)), directory.absolutePath)))
         val guestHome = if (linux != null) runtime.homePath else home.absolutePath
         plan.put("resume", nativeFile.isFile).put("transcript_dir", transcriptDir.absolutePath)
             .put("provider_config", JSONObject().put("host_config", config.absolutePath).put("guest_config", "$guestHome/.claude"))
@@ -501,12 +480,8 @@ object RustClaudeRuntime {
                     val dir = if (cwd.isNullOrBlank()) home else workspace()
                     if (linux != null) return RustClaudeLinux.launch(linux,
                         guestPath(context, runtime, cwd?.takeIf { it.isNotBlank() } ?: runtime.homePath))
-                    val env = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
-                    val executable = TermuxProcessEnvironment.resolveStdioExecutable(context,
-                        termuxClaudeExecutable(context), dir, env)
-                    check(!TermuxProcessEnvironment.isGlibcExecutable(executable))
-                    return JSONObject().put("argv_prefix", JSONArray(listOf(executable.absolutePath)))
-                        .put("cwd", dir.absolutePath).put("env", JSONObject(env))
+                    return RustClaudeLinux.protocolPlan(runtime.buildLaunchPlan(RuntimeLaunchRequest(
+                        listOf(termuxClaudeExecutable(context)), dir.absolutePath)))
                 }
                 fun control(path: String, timeout: Long, wrap: (JSONObject) -> JSONObject = { it }): JSONObject {
                     val launch = plan()
@@ -848,11 +823,6 @@ object RustClaudeRuntime {
                 return@withLock JSONObject().put("success", true).put("installed", false)
                     .put("error", "Claude executable not found in the selected runtime.").toString()
             }
-            check(!TermuxProcessEnvironment.isGlibcExecutable(executable)) {
-                "This Claude executable requires a glibc runtime."
-            }
-            val plan = JSONObject().put("argv_prefix", JSONArray(listOf(executable.absolutePath)))
-                .put("cwd", directory.absolutePath).put("env", JSONObject(environment))
             val result = if (operation == "status") {
                 val version = runtime.executeArgv(listOf(executable.absolutePath, "--version"),
                     timeoutSeconds = 15, workingDir = directory.absolutePath, environment = environment)
@@ -864,6 +834,8 @@ object RustClaudeRuntime {
                     .put("version", version.output.trim()).put("auth", JSONObject(auth.output))
                     .put("bin_path", executable.absolutePath)
             } else {
+                val plan = RustClaudeLinux.protocolPlan(runtime.buildLaunchPlan(RuntimeLaunchRequest(
+                    listOf(executable.absolutePath), directory.absolutePath, environment)))
                 RustClaudeLinux.management(context, runtime, host, plan) {
                     host.call("/api/local/claude/control/query/$operation", it, 110)
                 }.apply {

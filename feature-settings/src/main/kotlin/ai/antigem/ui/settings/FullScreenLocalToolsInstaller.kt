@@ -178,7 +178,6 @@ fun FullScreenLocalToolsInstaller(
                                         RuntimeEnvironmentHealth.Missing -> error(missingUbuntu)
                                         is RuntimeEnvironmentHealth.Unavailable -> error(health.reason)
                                     }
-                                    LinuxEnvironmentManager.prepareCliReuse(context, ubuntu)
                                     authPreferences.setEnvironmentType(RuntimeEnvironments.independentSelection(ubuntu))
                                     authPreferences.applyLocalRuntimeUrls(chroot = false)
                                     AcpPreferences.get(context).selectIfUnset(AgentKind.AGY, "acp")

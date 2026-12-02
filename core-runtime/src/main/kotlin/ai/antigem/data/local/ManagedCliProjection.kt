@@ -10,7 +10,6 @@ import java.nio.file.FileVisitResult
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /**
  * Only consumers that cannot use a read-only release get a private working
@@ -104,71 +103,6 @@ internal object ManagedCliProjection {
                     return FileVisitResult.CONTINUE
                 }
             })
-        }
-    }
-
-    /** A private executable may have been modified without changing its size
-     * or mtime. Compare bounded chunks instead of loading the entire CLI. */
-    private fun samePayload(source: File, target: File): Boolean {
-        source.inputStream().buffered().use { left ->
-            target.inputStream().buffered().use { right ->
-                val first = ByteArray(64 * 1024)
-                val second = ByteArray(first.size)
-                while (true) {
-                    val count = left.readNBytes(first, 0, first.size)
-                    val other = right.readNBytes(second, 0, second.size)
-                    if (count != other) return false
-                    if (count == 0) return true
-                    for (i in 0 until count) if (first[i] != second[i]) return false
-                }
-            }
-        }
-    }
-
-    internal fun materialize(root: File, source: File, target: File, fresh: Boolean) {
-        val base = root.canonicalFile
-        if (!target.absoluteFile.toPath().startsWith(base.toPath()) ||
-            target.canonicalFile != target.absoluteFile ||
-            source.canonicalFile != source.absoluteFile ||
-            !Files.isRegularFile(source.toPath(), NOFOLLOW_LINKS) || !source.canExecute()) {
-            throw IOException("Invalid managed CLI projection")
-        }
-        val parent = target.parentFile ?: throw IOException("Missing CLI projection directory")
-        if (!parent.isDirectory && !parent.mkdirs()) throw IOException("Cannot create CLI projection directory")
-        if (parent.canonicalFile != parent.absoluteFile) throw IOException("Redirected CLI projection directory")
-        val sourceMarker = source.parentFile?.let { File(it, ".agclio-source-sha256") }?.takeIf {
-            Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS) && it.length() in 64L..65L
-        }
-        val targetMarker = File(parent, ".agclio-source-sha256")
-        if (!fresh && Files.isRegularFile(target.toPath(), NOFOLLOW_LINKS) &&
-            target.canExecute() && target.length() == source.length() &&
-            target.lastModified() == source.lastModified()) {
-            val markerMatches = sourceMarker != null &&
-                Files.isRegularFile(targetMarker.toPath(), NOFOLLOW_LINKS) &&
-                targetMarker.length() == sourceMarker.length() &&
-                targetMarker.readText() == sourceMarker.readText()
-            if (markerMatches || samePayload(source, target)) {
-                if (sourceMarker != null && !markerMatches) {
-                    runCatching { Files.copy(sourceMarker.toPath(), targetMarker.toPath(), REPLACE_EXISTING) }
-                }
-                return
-            }
-        }
-
-        // Atomic independent copy, never a hard link or writable bind to the source.
-        val temp = Files.createTempFile(parent.toPath(), ".cli-", ".tmp").toFile()
-        try {
-            Files.copy(source.toPath(), temp.toPath(), REPLACE_EXISTING)
-            if (temp.length() != source.length() || !temp.setExecutable(true, true) ||
-                !temp.setLastModified(source.lastModified())) {
-                throw IOException("Cannot prepare CLI projection")
-            }
-            Files.move(temp.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-            if (sourceMarker != null) {
-                Files.copy(sourceMarker.toPath(), targetMarker.toPath(), REPLACE_EXISTING)
-            }
-        } finally {
-            Files.deleteIfExists(temp.toPath())
         }
     }
 }

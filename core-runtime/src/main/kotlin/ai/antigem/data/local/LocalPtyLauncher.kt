@@ -64,7 +64,6 @@ private fun RuntimeEnvironment.Termux.termuxPtyLaunch(
     if (termuxPtyEnvPrepared.compareAndSet(false, true)) {
         try {
             LocalEnvironmentManager.ensureGlibcEnvironment(context)
-            LocalEnvironmentManager.ensureClaudeWrapper(context)
             LocalEnvironmentManager.ensureTermuxApiDispatcher(context)
             TermuxBridgeAssets.ensureBundledHelpers(context)
             TermuxRelocation.ensurePackageHooks(context)

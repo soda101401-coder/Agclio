@@ -749,7 +749,6 @@ internal fun ServersSubScreen(
                             is RuntimeEnvironmentHealth.Unavailable -> error(health.reason)
                         }
                         check(target.supportsStdio) { "所选环境不支持当前执行引擎。" }
-                        LinuxEnvironmentManager.prepareCliReuse(context, distro)
                     }
                     suspend fun applySettings() {
                     onSaveServerUrls(hub, bridge)

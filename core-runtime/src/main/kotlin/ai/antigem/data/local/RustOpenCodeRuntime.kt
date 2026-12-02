@@ -141,7 +141,9 @@ object RustOpenCodeRuntime {
         val explicit = custom.isNotEmpty() && custom != prefs.getDefaultOpenCodeBinaryPath()
         if (!explicit) RuntimeEnvironments.resolveManagedCli(runtime, "opencode")?.let { return it }
         val candidate = if (explicit) custom.replaceFirst(Regex("^~/"), "${runtime.homePath}/") else "opencode"
-        return runCatching { runtime.resolveExecutable(candidate, runtime.homePath, environment(runtime)) }.getOrNull()
+        return try {
+            runtime.resolveExecutable(candidate, runtime.homePath, environment(runtime))
+        } catch (_: RuntimeExecutableNotFound) { null }
     }
 
     private fun resolve(runtime: RuntimeEnvironment, managedVersion: String?): String? {
@@ -150,7 +152,7 @@ object RustOpenCodeRuntime {
         return try {
             RuntimeEnvironments.resolveManagedCli(runtime, "opencode") ?:
                 runtime.resolveExecutable("opencode", runtime.homePath, environment(runtime))
-        } catch (_: IOException) { null }
+        } catch (_: RuntimeExecutableNotFound) { null }
     }
 
     /** Same per-guest Go-format files, now owned by the authenticated Rust host.

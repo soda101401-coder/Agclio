@@ -499,40 +499,23 @@ object SharedTools {
 
     /** A single launch snapshot: paths and mounts cannot disagree during an update. */
     internal data class Binding(val mounts: List<Mount>, val sdk: SharedAndroidSdk.Layout? = null,
-        val privateCliPaths: List<String> = emptyList(), val privateTools: Map<SharedTool, String> = emptyMap(),
+        val privateTools: Map<SharedTool, String> = emptyMap(),
         val nativeTools: Map<SharedTool, String> = emptyMap()) {
         fun compatibleWith(policy: LinuxExecPolicy, libc: RuntimeLibc): Boolean =
             when {
                 libc != RuntimeLibc.GLIBC -> sdk == null && privateTools.isEmpty() &&
                     mounts.all { it.guest.startsWith("/opt/agclio/cli/") } &&
-                    if (policy == LinuxExecPolicy.KERNEL_EXEC) mounts.isEmpty() else privateCliPaths.isEmpty()
+                    (policy != LinuxExecPolicy.KERNEL_EXEC || mounts.isEmpty())
                 policy == LinuxExecPolicy.KERNEL_EXEC -> mounts.isEmpty() && sdk == null
-                else -> privateCliPaths.isEmpty()
+                else -> true
             }
         fun requireComponents(requirements: LinuxExecutorRequirements) {
             require(!requirements.sharedSdk || sdk != null) { "Required shared SDK is unavailable" }
             val missing = requirements.sharedTools.filter { it !in nativeTools && guestRoot(it).isBlank() }
             require(missing.isEmpty()) { "Required shared components unavailable: " + missing.joinToString { it.id } }
         }
-        fun path(base: String): String = (privateCliPaths + privateTools.values.map { "$it/bin" } + mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
+        fun path(base: String): String = (privateTools.values.map { "$it/bin" } + mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
         fun encodedMounts(): String = (mounts + sdk?.mounts.orEmpty()).joinToString("\n") { "${it.source}:${it.guest}" }
-        fun cliMount(id: String): Mount? = mounts.firstOrNull { it.guest == "/opt/agclio/cli/$id" }
-        fun cliPath(id: String): String? {
-            cliMount(id)?.let { return "${it.pathEntry}/$id" }
-            val paths = when (id) {
-                "codex" -> Regex("/opt/agclio/kernel-tools/codex/[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}(/bin)?")
-                "opencode", "claude", "agy" -> Regex("/opt/agclio/kernel-cli/$id/[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}")
-                else -> return null
-            }
-            return privateCliPaths.singleOrNull(paths::matches)?.let { "$it/$id" }
-        }
-        fun cliVersion(id: String): String? {
-            cliMount(id)?.let { return File(it.source).name }
-            val path = cliPath(id) ?: return null
-            val directory = path.substringBeforeLast('/')
-            return if (id == "codex") directory.removePrefix("/opt/agclio/kernel-tools/codex/").substringBefore('/')
-                else directory.substringAfterLast('/')
-        }
         fun guestRoot(tool: SharedTool): String = privateTools[tool] ?: mounts.firstOrNull {
             it.guest == "/opt/agclio/tools/${tool.id}"
         }?.guest.orEmpty()

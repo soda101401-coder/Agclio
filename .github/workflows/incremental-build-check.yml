@@ -7,6 +7,10 @@ on:
         description: Run only the four chat style previews on the host
         type: boolean
         default: false
+      runtime_only:
+        description: Compile the terminal library and test the runtime library without packaging an APK
+        type: boolean
+        default: false
   push:
     branches: [staging/go-free-apk-packaging]
     paths:
@@ -25,7 +29,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: agclio-incremental-build-check-${{ inputs.chat_previews && github.sha || 'push' }}
+  group: agclio-incremental-build-check-${{ inputs.runtime_only && 'runtime' || inputs.chat_previews && github.sha || 'push' }}
   cancel-in-progress: true
 
 jobs:
@@ -61,11 +65,17 @@ jobs:
           "$sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
       - name: Compile Kotlin (parallel)
         id: compile
-        if: ${{ !inputs.chat_previews }}
+        if: ${{ !inputs.chat_previews && !inputs.runtime_only }}
         run: ./gradlew :app:compileDebugKotlin --parallel --max-workers=4 --console=plain
 
+      - name: Compile terminal and test runtime
+        if: ${{ inputs.runtime_only }}
+        run: >-
+          ./gradlew :core-terminal-view:compileDebugKotlin :core-runtime:testDebugUnitTest
+          --parallel --max-workers=4 --console=plain
+
       - name: Run Markdown regression tests
-        if: ${{ !cancelled() && !inputs.chat_previews }}
+        if: ${{ !cancelled() && !inputs.chat_previews && !inputs.runtime_only }}
         run: >-
           ./gradlew :core-ui-components:testDebugUnitTest
           --parallel --max-workers=4 --console=plain
@@ -76,7 +86,7 @@ jobs:
           --parallel --max-workers=4 --console=plain
       - name: Render chat style previews
         id: chat-previews
-        if: ${{ !cancelled() && inputs.chat_previews }}
+        if: ${{ !cancelled() && inputs.chat_previews && !inputs.runtime_only }}
         run: >-
           ./gradlew :core-ui-components:updateDebugChatStylesDefaultTestSuite
           -Pandroid.experimental.enableScreenshotTest=true
@@ -99,7 +109,7 @@ jobs:
           if-no-files-found: error
 
   rust-check:
-    if: ${{ !inputs.chat_previews }}
+    if: ${{ !inputs.chat_previews && !inputs.runtime_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

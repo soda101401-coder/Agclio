@@ -278,7 +278,7 @@ object LocalCliJobs {
                 _states.value = jobs + (agent to jobs.getValue(agent).copy(executionVerified = true))
             }
             append(agent, "$agent --version executed successfully in ${envTarget.title}.")
-            if (agent != "agy") finish(agent, 0)
+            finish(agent, 0, activationPending = agent == "agy")
         } catch (cancelled: CancellationException) {
             append(agent, "Cancelled")
             finish(agent, 130)
@@ -286,29 +286,6 @@ object LocalCliJobs {
         } catch (failure: Exception) {
             append(agent, failure.message ?: "CLI operation failed")
             finish(agent, 1)
-            return
         }
-
-        if (agent == "agy") {
-            // Keep the job active until the activation attempt ends so the
-            // settings observer cannot reconnect an old session mid-switch.
-            var pending = true
-            try {
-                if (!AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).identity == origin &&
-                    RuntimeEnvironments.supportsManagedAgy(context, RuntimeEnvironments.current(context))) {
-                    RuntimeBridgeHooks.applyAgyRelease(context, origin, action == "install")
-                    pending = false
-                }
-            } catch (cancelled: CancellationException) {
-                append(agent, "Cancelled")
-                finish(agent, 130, activationPending = true)
-                throw cancelled
-            } catch (failure: Exception) {
-                append(agent, "AGY release saved; apply when idle: " + (failure.message ?: "runtime unavailable"))
-            }
-            finish(agent, 0, activationPending = pending)
-            return
-        }
-
     }
 }

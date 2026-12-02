@@ -108,11 +108,6 @@ object LinuxEnvironmentManager {
         return directory.takeIf { it.canonicalFile == it.absoluteFile }
     }
 
-    suspend fun prepareCliReuse(context: Context, distro: LinuxTerminalRuntime) =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            LinuxEnvironmentLease.use(context, distro).use { SharedCliReuse.prepare(context, distro) }
-        }
-
     // Installation is independent of the currently packaged compatibility executor.
     fun canInstall(): Boolean = Build.SUPPORTED_ABIS.contains("arm64-v8a")
 
@@ -908,43 +903,9 @@ object LinuxEnvironmentManager {
                 LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.PROBE_FAILED,
                     detail = LinuxCompatibility.failureDetail(if (hostReady == true) "Guest preflight" else "Host preflight", failure).take(1024), hostReady = hostReady)
             }
-        }.copy(requirements = requirements).also { selection ->
-            runCatching { writeEnvProfile(context, distro, selection) }
-        }
+        }.copy(requirements = requirements)
             }
         } finally { lease?.close() }
-    }
-
-    /** Lightweight env-profile.json snapshot capturing validated Crest & PRoot
-     * capabilities and modes for the current environment identity. Reuses
-     * existing LinuxCompatibility cache & invalidation without re-probing. */
-    private fun writeEnvProfile(context: Context, distro: LinuxTerminalRuntime, selection: LinuxExecutorSelection) {
-        val envIdentity = LinuxMaintenanceTransaction.environmentIdentity(context, distro) ?: return
-        val dir = rootfs(context, distro).parentFile ?: return
-        if (!dir.isDirectory) return
-        val crestAttempt = selection.attempts.firstOrNull { it.executor == LinuxExecutor.CREST }
-        val prootAttempt = selection.attempts.firstOrNull { it.executor == LinuxExecutor.PROOT }
-        val payload = org.json.JSONObject()
-            .put("schema", 1)
-            .put("environmentIdentity", envIdentity)
-            .put("distro", distro.container)
-            .put("libc", distro.libc.name.lowercase())
-            .put("rootfs", rootfs(context, distro).absolutePath)
-            .put("selectedExecutor", selection.executor?.id ?: org.json.JSONObject.NULL)
-            .put("selectedMode", selection.selected?.mode?.name ?: org.json.JSONObject.NULL)
-            .put("crest", org.json.JSONObject()
-                .put("available", crestAttempt?.mode != null)
-                .put("mode", crestAttempt?.mode?.name ?: org.json.JSONObject.NULL)
-                .put("fileBacked", crestAttempt?.mode == LinuxExecutorMode.CREST_FILE_BACKED))
-            .put("proot", org.json.JSONObject()
-                .put("available", prootAttempt?.mode != null)
-                .put("mode", prootAttempt?.mode?.name ?: org.json.JSONObject.NULL)
-                .put("compatible", prootAttempt?.mode == LinuxExecutorMode.PROOT_COMPATIBLE))
-            .put("updatedAtMs", System.currentTimeMillis())
-        val target = File(dir, "env-profile.json")
-        val tmp = File(dir, ".env-profile.json.tmp")
-        tmp.writeText(payload.toString())
-        tmp.renameTo(target)
     }
 
     private fun prootPlan(
@@ -1037,11 +998,6 @@ object LinuxEnvironmentManager {
             }
             put("HOME", "/root")
             put("PATH", tools.path(GUEST_PATH))
-            val guestHome = File(rootfs(context, distro), "root")
-            if (SharedTools.readInstalledCliVersion(guestHome, "agy") != null) put("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
-            if (SharedTools.readInstalledCliVersion(guestHome, "opencode") != null) put("OPENCODE_DISABLE_AUTOUPDATE", "1")
-            // The app owns this release. Do not let background self-update replace it.
-            if (SharedTools.readInstalledCliVersion(guestHome, "claude") != null) put("DISABLE_AUTOUPDATER", "1")
             put("TERM", "xterm-256color")
             put("TMPDIR", "/tmp")
             tools.guestRoot(SharedTool.JAVA).takeIf(String::isNotEmpty)?.let { put("JAVA_HOME", it) }

@@ -96,11 +96,9 @@ class LinuxExecutorSelectionTest {
         assertFalse(mount.compatibleWith(LinuxExecPolicy.KERNEL_EXEC, RuntimeLibc.GLIBC))
         assertFalse(mount.compatibleWith(LinuxExecPolicy.DEFAULT, RuntimeLibc.MUSL))
         assertTrue(mount.compatibleWith(LinuxExecPolicy.DEFAULT, RuntimeLibc.GLIBC))
-        val private = SharedTools.Binding(emptyList(), privateCliPaths = listOf("/private/bin"))
-        assertFalse(private.compatibleWith(LinuxExecPolicy.DEFAULT, RuntimeLibc.GLIBC))
-        assertTrue(private.compatibleWith(LinuxExecPolicy.KERNEL_EXEC, RuntimeLibc.GLIBC))
+        val empty = SharedTools.Binding(emptyList())
         try {
-            private.requireComponents(LinuxExecutorRequirements(sharedTools = setOf(SharedTool.NODE)))
+            empty.requireComponents(LinuxExecutorRequirements(sharedTools = setOf(SharedTool.NODE)))
             fail("Missing component must not be accepted")
         } catch (_: IllegalArgumentException) { }
     }
