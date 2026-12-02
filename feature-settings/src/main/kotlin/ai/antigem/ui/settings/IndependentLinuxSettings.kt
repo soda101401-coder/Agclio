@@ -56,7 +56,6 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
     val openPolicy = LinuxExecPolicy.entries.firstOrNull { LinuxEnvironmentManager.canExecute(context, it) }
     val supported = openPolicy != null
     val canInstall = LinuxEnvironmentManager.canInstall()
-    val scope = rememberCoroutineScope()
     var selected by remember {
         mutableStateOf(RuntimeEnvironments.independentDistro(RuntimeEnvironments.current(context))
             ?: LinuxTerminalRuntime.UBUNTU)
@@ -78,12 +77,6 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
             catch (error: Exception) { diagnosticError = error.message ?: "Environment inspection failed" }
         }
     }
-    var running by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxExecPolicy>?>(null) }
-    var last by remember { mutableStateOf<Pair<Pair<LinuxTerminalRuntime, LinuxExecPolicy>, RuntimeToolReport>?>(null) }
-    val targets = if (LinuxEnvironmentManager.installed(context, selected) &&
-        selectedStatus?.phase?.busy != true)
-        LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }.map { selected to it }
-        else emptyList()
     Column(verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         Text(stringResource(R.string.linux_independent_detail),
             style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -138,7 +131,6 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
                     }, enabled = !backupBusy, onClick = {
                         chooseDistro = false
                         selected = distro
-                        last = null
                         refresh++
                     })
             }
@@ -240,55 +232,62 @@ internal fun IndependentLinuxSettings(cardBg: Color, onOpenTerminal: () -> Unit)
             title = selected.title + " · " + stringResource(R.string.linux_settings_diagnostics),
             onBack = { page = null }
         ) {
+            val scope = rememberCoroutineScope()
+            var running by remember { mutableStateOf<Pair<LinuxTerminalRuntime, LinuxExecPolicy>?>(null) }
+            var last by remember { mutableStateOf<Pair<Pair<LinuxTerminalRuntime, LinuxExecPolicy>, RuntimeToolReport>?>(null) }
+            val targets = if (LinuxEnvironmentManager.installed(context, selected) &&
+                selectedStatus?.phase?.busy != true)
+                LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }.map { selected to it }
+                else emptyList()
             inspected?.let { info ->
                 Text(stringResource(R.string.linux_maintenance_image, info.installedImage ?: "—", info.catalogImage),
                     style = AntiGemDesign.typography.rowSubtitle)
                 info.tickets.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
             }
-        if (targets.isNotEmpty()) {
-            Text(stringResource(R.string.linux_tool_probe_title),
-                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DsSettingsGroup(targets.size, containerColor = cardBg) { index ->
-                val target = targets[index]
-                val (distro, policy) = target
-                val backend = if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
-                DsSettingsRow(title = "${distro.title} · $backend",
-                    subtitle = stringResource(if (running == target) R.string.linux_tool_probe_running else R.string.linux_tool_probe_start),
-                    icon = DsRoundedIcons.Terminal, enabled = running == null, showChevron = false,
-                    onClick = {
-                        if (running == null) {
-                            running = target
-                            last = null
-                            scope.launch {
-                                try {
-                                    val runtime = RuntimeEnvironments.independentLinux(context, distro, policy)
-                                    last = target to RuntimeToolCompatibility.inspect(runtime)
-                                } finally { running = null }
-                            }
-                        }
-                    })
-            }
-            last?.let { (target, report) ->
-                val backend = if (target.second == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
-                Text("${target.first.title} · $backend",
-                    style = AntiGemDesign.typography.rowSubtitle)
-                Text(stringResource(if (report.complete) R.string.linux_tool_probe_complete else R.string.linux_tool_probe_incomplete),
+            if (targets.isNotEmpty()) {
+                Text(stringResource(R.string.linux_tool_probe_title),
                     style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                report.checks.forEach { (name, result) ->
-                    val label = stringResource(when (result) {
-                        ToolProbeState.PASSED -> R.string.linux_tool_probe_passed
-                        ToolProbeState.FAILED -> R.string.linux_tool_probe_failed
-                        ToolProbeState.MISSING -> R.string.linux_tool_probe_missing
-                        ToolProbeState.PRESENT -> R.string.linux_tool_probe_present
-                        ToolProbeState.SKIPPED -> R.string.linux_tool_probe_skipped
-                        ToolProbeState.UNKNOWN -> R.string.linux_tool_probe_unknown
-                    })
-                    Text("$name · $label", style = AntiGemDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                DsSettingsGroup(targets.size, containerColor = cardBg) { index ->
+                    val target = targets[index]
+                    val (distro, policy) = target
+                    val backend = if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
+                    DsSettingsRow(title = backend,
+                        subtitle = stringResource(if (running == target) R.string.linux_tool_probe_running else R.string.linux_tool_probe_start),
+                        icon = DsRoundedIcons.Terminal, enabled = running == null, showChevron = false,
+                        onClick = {
+                            if (running == null) {
+                                running = target
+                                last = null
+                                scope.launch {
+                                    try {
+                                        val runtime = RuntimeEnvironments.independentLinux(context, distro, policy)
+                                        last = target to RuntimeToolCompatibility.inspect(runtime)
+                                    } finally { running = null }
+                                }
+                            }
+                        })
                 }
-                DsHintBanner(text = stringResource(R.string.linux_tool_probe_boundary), tone = DsStatusTone.WARNING)
+                last?.let { (target, report) ->
+                    val backend = if (target.second == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
+                    Text("${target.first.title} · $backend",
+                        style = AntiGemDesign.typography.rowSubtitle)
+                    Text(stringResource(if (report.complete) R.string.linux_tool_probe_complete else R.string.linux_tool_probe_incomplete),
+                        style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    report.checks.forEach { (name, result) ->
+                        val label = stringResource(when (result) {
+                            ToolProbeState.PASSED -> R.string.linux_tool_probe_passed
+                            ToolProbeState.FAILED -> R.string.linux_tool_probe_failed
+                            ToolProbeState.MISSING -> R.string.linux_tool_probe_missing
+                            ToolProbeState.PRESENT -> R.string.linux_tool_probe_present
+                            ToolProbeState.SKIPPED -> R.string.linux_tool_probe_skipped
+                            ToolProbeState.UNKNOWN -> R.string.linux_tool_probe_unknown
+                        })
+                        Text("$name · $label", style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    DsHintBanner(text = stringResource(R.string.linux_tool_probe_boundary), tone = DsStatusTone.WARNING)
+                }
             }
-        }
         }
     }
 }

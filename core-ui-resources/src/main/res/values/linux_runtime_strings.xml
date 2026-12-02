@@ -82,4 +82,5 @@
     <string name="linux_settings_diagnostics">Advanced diagnostics</string>
     <string name="linux_settings_background_tasks">Background tasks</string>
     <string name="linux_settings_open_files">Open in files</string>
+    <string name="linux_settings_host_tasks">Background tasks &amp; services</string>
 </resources>

@@ -82,4 +82,5 @@
     <string name="linux_settings_diagnostics">高级诊断</string>
     <string name="linux_settings_background_tasks">后台任务</string>
     <string name="linux_settings_open_files">在文件管理器中打开</string>
+    <string name="linux_settings_host_tasks">后台任务与服务</string>
 </resources>

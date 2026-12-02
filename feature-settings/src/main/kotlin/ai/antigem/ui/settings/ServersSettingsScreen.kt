@@ -648,7 +648,7 @@ internal fun ServersSubScreen(
                 }
                 DsSettingsRow(title = when (page) {
                     RuntimePage.LINUX -> stringResource(R.string.linux_independent_title)
-                    RuntimePage.HOST_TASKS -> stringResource(R.string.runtime_host_title)
+                    RuntimePage.HOST_TASKS -> stringResource(R.string.linux_settings_host_tasks)
                     else -> page.title
                 }, icon = page.icon, enabled = !applying, showChevron = true,
                     trailing = { if (value != null) Text(value, style = AntiGemDesign.typography.rowSubtitle,
@@ -804,7 +804,7 @@ internal fun ServersSubScreen(
                 IndependentLinuxSettings(cardBg, onOpenLocalTerminal)
             }
         } else if (page == RuntimePage.HOST_TASKS) {
-            SettingsSubPage(title = stringResource(R.string.runtime_host_title), onBack = { runtimePage = null }) {
+            SettingsSubPage(title = stringResource(R.string.linux_settings_host_tasks), onBack = { runtimePage = null }) {
                 RuntimeHostSettings(cardBg)
             }
         } else SettingsEditor(title = page.title, onBack = { runtimePage = null }, onSave = { runtimePage = null }) {
