@@ -1008,3 +1008,48 @@ async fn http_job_by_tool(
         "job": jobs.get(&tool),
     }))
 }
+
+
+#[cfg(test)]
+mod cli_worker_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn cli_worker_reuses_release_published_while_waiting() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::for_arm64_musl(temp.path());
+        let key = Key {
+            name: "opencode".into(),
+            target: store.target_for("opencode").into(),
+            version: "1.2.3".into(),
+        };
+        let work = ToolWorkspace::open(&store, "opencode").unwrap();
+        let stage = work.create_stage_dir().unwrap();
+        let mut elf = [0u8; 64];
+        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        elf[16..18].copy_from_slice(&3u16.to_le_bytes());
+        elf[18..20].copy_from_slice(&183u16.to_le_bytes());
+        elf[54..56].copy_from_slice(&56u16.to_le_bytes());
+        let bin = stage.join("opencode");
+        fs::write(&bin, elf).unwrap();
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(stage.join(".agclio-source-sha256"), format!("{}\n", "a".repeat(64))).unwrap();
+
+        // Simulate another environment's worker publishing while it owns the lock.
+        let publisher_store = store.clone();
+        let publisher_key = key.clone();
+        let publisher = std::thread::spawn(move || {
+            publisher_store.publish(&publisher_key, &stage).unwrap();
+            drop(work);
+        });
+        let mut log = Vec::new();
+        let version = install_cli_worker(&store, "opencode", true, |line| log.push(line.to_owned()))
+            .await.unwrap();
+        publisher.join().unwrap();
+
+        assert_eq!(version, key.version);
+        assert_eq!(log, vec!["Reusing opencode 1.2.3".to_owned()]);
+        assert!(store.active("opencode", &key.target).is_ok());
+        assert!(store.active("opencode", TOOL_TARGET).is_err());
+    }
+}
