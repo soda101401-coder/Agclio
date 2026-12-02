@@ -5,6 +5,12 @@ import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import ai.antigem.data.remote.AgyBridgeService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -60,7 +66,8 @@ private val componentWatchClient by lazy {
 
 /** Native remote component service owns jobs; adapt its snapshot to the existing Agent UI. */
 internal suspend fun remoteComponentJob(agent: String, action: String? = null,
-    expectedId: String? = null, expectedEndpoint: String? = null): AgentCliJob? =
+    expectedId: String? = null, expectedEndpoint: String? = null,
+    expectedHeader: String? = null): AgentCliJob? =
     withContext(Dispatchers.IO) {
         require(agent in setOf("codex", "claude", "opencode", "agy"))
         require(action == null || action in setOf("install", "update"))
@@ -68,6 +75,7 @@ internal suspend fun remoteComponentJob(agent: String, action: String? = null,
         val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
         check(expectedEndpoint == null || endpoint == expectedEndpoint) { "远程组件任务所属连接已切换" }
         val header = AuthPreferences.currentFramedHeader
+        check(expectedHeader == null || header == expectedHeader) { "远程组件任务所属连接已切换" }
         val base = "$endpoint/api/components"
         val request = if (action == null) {
             val url = "$base/jobs/$agent".toHttpUrl().newBuilder().apply {
@@ -83,138 +91,137 @@ internal suspend fun remoteComponentJob(agent: String, action: String? = null,
                 .post(body.toRequestBody("application/json".toMediaType())).build()
         }
         val http = if (expectedId == null) AgyBridgeService.instance.fastClient else componentWatchClient
-        http.newCall(request).execute().use { response ->
+        val call = http.newCall(request)
+        coroutineScope {
+            val cancelWatch = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+                try { awaitCancellation() } finally { call.cancel() }
+            }
+            try { call.execute().use { response ->
             check(AuthPreferences.isRemoteEndpoint() && endpoint == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
                 header == AuthPreferences.currentFramedHeader) { "远程组件任务所属连接已切换" }
             val payload = JSONObject(response.body?.string().orEmpty())
             check(response.isSuccessful && payload.optBoolean("success")) {
                 payload.optString("error").ifBlank { "HTTP ${response.code}" }
             }
-            val job = payload.optJSONObject("job") ?: return@withContext null
+            val job = payload.optJSONObject("job") ?: return@use null
             check(job.optString("tool") == agent) { "组件任务身份不匹配。" }
-            if (expectedId != null && job.optString("id") != expectedId) return@withContext null
+            if (expectedId != null && job.optString("id") != expectedId) return@use null
             val exit = if (job.isNull("exitCode")) null else job.getInt("exitCode")
             AgentCliJob(kind = job.getString("action"), running = job.getBoolean("running"),
                 exit_code = exit, log = job.optString("log"), id = job.optString("id").takeIf { it.isNotBlank() })
+            } } finally { cancelWatch.cancel() }
         }
     }
 
-/** Follow the authoritative local job until it ends or disappears. */
-internal suspend fun awaitLocalAgentCliJob(runtimeId: String, agent: String, expectedId: String?,
-    state: MutableStateFlow<AgentCliJob?>): AgentCliJob? =
-    LocalCliJobs.observeJob(runtimeId, agent)
-        .map { job -> job?.takeIf { it.id == expectedId } }
-        .first { job ->
-            // A newer job may already be displayed by another observer.
-            if (state.value?.id == expectedId) state.value = job?.toAgentJob()
-            job?.running != true
-        }?.toAgentJob()
-
-/** Observe a native or remote task without taking ownership of its execution. */
-internal suspend fun observeCliJob(
-    agent: String,
-    action: String,
-    state: MutableStateFlow<AgentCliJob?>,
-    start: suspend (String) -> Result<AgentCliJob>,
-    poll: suspend () -> Result<AgentCliJob?>,
-    waitThroughMissing: Boolean,
-    notify: (String) -> Unit,
-    onFinished: suspend (Boolean) -> Unit,
+/** Observe the existing component task. Local settings read LocalCliJobs directly;
+ * only the remote settings projection needs a retained observer. */
+internal class AgentCliJobObserver(
+    private val scope: CoroutineScope,
+    private val agent: String,
+    private val state: MutableStateFlow<AgentCliJob?>,
+    private val start: suspend (String) -> Result<AgentCliJob>,
+    private val poll: suspend () -> Result<AgentCliJob?>,
+    private val waitThroughMissing: Boolean,
+    private val notify: (String) -> Unit,
+    private val onFinished: suspend (Boolean) -> Unit,
 ) {
-    val verb = if (action == "install") "安装" else "更新"
-    val local = !AuthPreferences.isRemoteEndpoint()
-    val remoteEndpoint = if (local) null else AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-    val started = start(action).getOrElse {
-        if (it is CancellationException) throw it
-        notify("无法启动${verb}：${it.message}")
-        return
-    }
-    if (local != !AuthPreferences.isRemoteEndpoint() ||
-        (!local && remoteEndpoint != AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))) return
-    state.value = started
-    followCliJob(agent, started, state, poll, waitThroughMissing, notify, onFinished,
-        local, remoteEndpoint)
-}
+    private data class Owner(val remote: Boolean, val identity: String?, val header: String?)
+    private fun owner(): Owner = if (AuthPreferences.isRemoteEndpoint())
+        Owner(true, AuthPreferences.currentBridgeHttpUrl.trimEnd('/'), AuthPreferences.currentFramedHeader)
+    else Owner(false, LocalCliJobs.selectedRuntimeId(), null)
 
-/** Reopening settings subscribes to the existing job; never starts a new one. */
-internal suspend fun resumeCliJob(
-    agent: String,
-    state: MutableStateFlow<AgentCliJob?>,
-    poll: suspend () -> Result<AgentCliJob?>,
-    waitThroughMissing: Boolean,
-    notify: (String) -> Unit,
-    onFinished: suspend (Boolean) -> Unit,
-) {
-    val local = !AuthPreferences.isRemoteEndpoint()
-    val endpoint = if (local) null else AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-    val result = poll()
-    result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-    if (result.isFailure || local != !AuthPreferences.isRemoteEndpoint() ||
-        (!local && endpoint != AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))) return
-    val existing = result.getOrNull()
-    state.value = existing
-    if (existing?.running == true) {
-        followCliJob(agent, existing, state, poll, waitThroughMissing, notify, onFinished,
-            local, endpoint)
-    }
-}
+    private val tool = agent.lowercase(java.util.Locale.ROOT)
+    private var remoteOwner: Owner? = null
+    private var remoteMonitor: Job? = null
 
-private suspend fun followCliJob(
-    agent: String,
-    started: AgentCliJob,
-    state: MutableStateFlow<AgentCliJob?>,
-    poll: suspend () -> Result<AgentCliJob?>,
-    waitThroughMissing: Boolean,
-    notify: (String) -> Unit,
-    onFinished: suspend (Boolean) -> Unit,
-    local: Boolean,
-    remoteEndpoint: String?,
-) {
-    val action = started.kind
-    val verb = if (action == "install") "安装" else "更新"
-    fun selected() = if (local) !AuthPreferences.isRemoteEndpoint()
-        else AuthPreferences.isRemoteEndpoint() && remoteEndpoint == AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-    suspend fun finish(job: AgentCliJob) {
-        val ok = job.exit_code == 0
-        val outcome = if (ok) {
-            if (action == "install") "已安装" else "更新完成"
-        } else "${verb}失败"
-        notify("$agent $outcome")
-        if (selected() && (!local || job.runtime_id == null || job.runtime_id ==
-                state.value?.runtime_id)) onFinished(ok)
+    private fun select(origin: Owner) {
+        val selected = origin.takeIf { it.remote }
+        if (remoteOwner == selected) return
+        remoteMonitor?.cancel()
+        remoteMonitor = null
+        remoteOwner = selected
+        state.value = null
     }
-    if (local) {
-        val key = agent.lowercase(java.util.Locale.ROOT)
-        val terminal = started.runtime_id?.let { awaitLocalAgentCliJob(it, key, started.id, state) }
-        if (terminal != null) finish(terminal)
-        else notify("CLI 任务已不可用，请刷新状态。")
-        return
-    }
-    val nativeJobId = started.id
-    val nativeTool = agent.lowercase(java.util.Locale.ROOT)
-    while (currentCoroutineContext().isActive && selected()) {
-        if (nativeJobId == null) delay(1_500)
-        if (!selected()) return
-        val result = if (nativeJobId != null) runCatching {
-            remoteComponentJob(nativeTool, expectedId = nativeJobId, expectedEndpoint = remoteEndpoint)
-        } else poll()
-        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-        if (!selected()) return
-        val job = result.getOrNull()
-        if (job == null) {
-            if (nativeJobId != null && result.exceptionOrNull() is IOException) {
-                delay(1_500)
-                continue
+
+    fun start(action: String) {
+        val origin = owner()
+        select(origin)
+        if (origin.remote && remoteMonitor?.isActive == true) return
+        val monitor = scope.launch {
+            if (origin != owner()) return@launch
+            val started = start.invoke(action).getOrElse {
+                if (it is CancellationException) throw it
+                notify("无法启动 CLI 任务：${it.message}")
+                return@launch
             }
-            if (nativeJobId == null && waitThroughMissing) continue
-            if (nativeJobId == null || state.value?.id == nativeJobId) state.value = null
-            notify(result.exceptionOrNull()?.message ?: "CLI 任务已不可用，请刷新状态。")
-            return
+            if (origin.remote) {
+                if (origin != owner()) return@launch
+                state.value = started
+                followRemote(origin, started)
+            } else {
+                val runtime = started.runtime_id ?: return@launch
+                val terminal = LocalCliJobs.observeJob(runtime, tool)
+                    .map { job -> job?.takeIf { it.id == started.id } }
+                    .first { it?.running != true }
+                if (terminal != null) finish(origin.copy(identity = runtime), terminal.toAgentJob())
+                else notify("CLI 任务已不可用，请刷新状态。")
+            }
         }
-        if (nativeJobId == null || state.value?.id == nativeJobId) state.value = job
-        if (!job.running) {
-            finish(job)
-            return
+        if (origin.remote) remoteMonitor = monitor
+    }
+
+    /** Reopening settings observes the original job, not a new installation. */
+    fun refresh() {
+        val origin = owner()
+        select(origin)
+        if (!origin.remote || remoteMonitor?.isActive == true) return
+        remoteMonitor = scope.launch {
+            if (origin != owner()) return@launch
+            val result = poll()
+            result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+            if (result.isFailure || origin != owner()) return@launch
+            val existing = result.getOrNull()
+            state.value = existing
+            if (existing?.running == true) followRemote(origin, existing)
+        }
+    }
+
+    private suspend fun finish(origin: Owner, job: AgentCliJob) {
+        val ok = job.exit_code == 0
+        val verb = if (job.kind == "install") "安装" else "更新"
+        notify("$agent ${if (ok) verb + "完成" else verb + "失败"}")
+        if (origin == owner()) onFinished(ok)
+    }
+
+    private suspend fun followRemote(origin: Owner, started: AgentCliJob) {
+        val id = started.id
+        var job = started
+        while (currentCoroutineContext().isActive && origin == owner()) {
+            if (!job.running) {
+                finish(origin, job)
+                return
+            }
+            if (id == null) delay(1_500)
+            if (origin != owner()) return
+            val result = if (id != null) runCatching {
+                remoteComponentJob(tool, expectedId = id, expectedEndpoint = origin.identity,
+                    expectedHeader = origin.header)
+            } else poll()
+            result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+            if (origin != owner()) return
+            val next = result.getOrNull()
+            if (next == null) {
+                if (id != null && result.exceptionOrNull() is IOException) {
+                    delay(1_500)
+                    continue
+                }
+                if (id == null && waitThroughMissing) continue
+                state.value = null
+                notify(result.exceptionOrNull()?.message ?: "CLI 任务已不可用，请刷新状态。")
+                return
+            }
+            state.value = next
+            job = next
         }
     }
 }
