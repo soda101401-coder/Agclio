@@ -1126,6 +1126,31 @@ mod cli_worker_tests {
     use super::*;
 
     #[tokio::test]
+    async fn offline_deployment_preserves_external_script_without_repository_release() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::new(temp.path().join("components"));
+        let home = temp.path().join("home");
+        fs::create_dir(&home).unwrap();
+        let executable = home.join("opencode");
+        fs::write(&executable, b"#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+        let request = |existing| DeployCli {
+            home: home.clone(), preparation_lock: None, termux: None, existing,
+            action: DeployAction::Import,
+            query: store::CliReleaseQuery {
+                abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false, version: None,
+            },
+        };
+        let existing = import::ExistingCli { path: executable.clone(), executable: "/root/opencode".into(), version: None };
+        let result = deploy_cli(&store, "opencode", request(Some(existing)), |_| {}).await.unwrap();
+        assert!(matches!(result, Deployment::Existing { existing: true, version: None, .. }));
+        assert!(matches!(deploy_cli(&store, "opencode", request(None), |_| {}).await.unwrap(),
+            Deployment::Missing { missing: true }));
+        assert_eq!(fs::read(&executable).unwrap(), b"#!/bin/sh\nexit 0\n");
+        assert!(!home.join(".local/bin/opencode").exists());
+    }
+
+    #[tokio::test]
     async fn deployment_selects_and_imports_without_downloading_or_changing_repository_selection() {
         let temp = tempfile::tempdir().unwrap();
         let store = Store::new(temp.path().join("components"));
