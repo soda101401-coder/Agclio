@@ -49,6 +49,22 @@ class LinuxGuestDnsFilesTest {
         assertFalse(LinuxGuestDnsFiles.hasBackup(root))
     }
 
+    @Test fun assignedSearchDomainsFollowNetworkWithoutReplacingGuestEdits() = withRoot { root ->
+        val resolver = root.resolve("etc/resolv.conf")
+        assertEquals(LinuxGuestDnsFiles.Result.MANAGED,
+            LinuxGuestDnsFiles.update(root, listOf("2001:db8::53"), listOf("Corp.Example.", "vpn.example", "bad\nnameserver 1.1.1.1")))
+        assertTrue(resolver.readText().contains("search corp.example vpn.example\n"))
+        assertFalse(resolver.readText().contains("1.1.1.1"))
+        LinuxGuestDnsFiles.update(root, listOf("2001:db8::54"), listOf("other.example"))
+        assertTrue(resolver.readText().contains("search other.example\n"))
+        assertFalse(resolver.readText().contains("corp.example"))
+        LinuxGuestDnsFiles.update(root, listOf("2001:db8::54"))
+        assertFalse(resolver.readText().contains("search "))
+        LinuxGuestDnsFiles.updateTermux(root.resolve("glibc").apply { resolve("etc").mkdirs() },
+            listOf("192.0.2.53"), listOf("vpn.example"))
+        assertTrue(root.resolve("glibc/etc/resolv.conf").readText().contains("search vpn.example\n"))
+    }
+
     @Test fun termuxResolverFollowsNetworkChangesAndPreservesUserEdits() = withRoot { root ->
         val resolver = root.resolve("etc/resolv.conf")
         resolver.writeText("nameserver 8.8.8.8\nnameserver 8.8.4.4\nnameserver 1.1.1.1\n")
