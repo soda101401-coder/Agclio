@@ -124,6 +124,35 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
+    fun displayPrefixPreservesToolGroupsAndInvalidatesOnPolicyChanges() {
+        val prompt = ChatMessage(id = "prompt", conversationId = "c", role = MessageRole.USER,
+            content = "Run", createdAt = 1000L)
+        val reply = ChatMessage(id = "reply", conversationId = "c", role = MessageRole.ASSISTANT,
+            content = "Done", createdAt = 2000L,
+            toolCalls = listOf(ToolCall(id = "tool", name = "bash", toolType = ToolType.BASH,
+                command = "echo test", status = "SUCCESS", output = "test")))
+        val second = prompt.copy(id = "second", createdAt = 3000L)
+        val live = reply.copy(id = "live", createdAt = 4000L, isStreaming = true,
+            content = "Working", toolCalls = emptyList())
+        val parser = ChatFeedCache.SessionParser()
+        val name: (String) -> String = { it }
+        val policy = ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD)
+        for (message in listOf(live, live.copy(content = "Working now"), live.copy(isStreaming = false))) {
+            val messages = listOf(prompt, reply, second, message)
+            val items = ChatFeedCache.buildFeedItems(messages, "model", true, name, parser)
+            val streaming = if (message.isStreaming) setOf(message.id) else emptySet()
+            val keys = collectFoldableGroupKeys(items, streaming)
+            for (expanded in listOf(emptySet(), keys)) {
+                for (p in listOf(policy, policy.copy(showToolResults = false))) {
+                    val expected = applyDisplayPolicyAndFolding(items, streaming, p, expanded, 1)
+                    assertEquals(expected, parser.applyDisplayPolicy(items, streaming, p, expanded, 1))
+                    assertEquals(expected, parser.applyDisplayPolicy(items, streaming, p, expanded, 1))
+                }
+            }
+        }
+    }
+
+    @Test
     fun sessionParserMatchesFullFeedAcrossStreamingAndHistoryChanges() {
         val first = ChatMessage(id = "p1", conversationId = "c", role = MessageRole.USER,
             content = "First", createdAt = 1000L)
@@ -144,8 +173,15 @@ class ChatDisplayPolicyTest {
             emptyList()
         )
         snapshots.forEach { messages ->
-            assertEquals(ChatFeedCache.buildFeedItems(messages, "m2", true, name),
-                ChatFeedCache.buildFeedItems(messages, "m2", true, name, parser))
+            val full = ChatFeedCache.buildFeedItems(messages, "m2", true, name)
+            val incremental = ChatFeedCache.buildFeedItems(messages, "m2", true, name, parser)
+            assertEquals(full, incremental)
+            val streaming = messages.filter { it.isStreaming }.mapTo(HashSet()) { it.id }
+            for (mode in ChatDisplayMode.entries) {
+                val policy = ChatDisplayPolicy.forMode(mode)
+                assertEquals(applyDisplayPolicyAndFolding(full, streaming, policy, emptySet(), 1),
+                    parser.applyDisplayPolicy(incremental, streaming, policy, emptySet(), 1))
+            }
         }
     }
 

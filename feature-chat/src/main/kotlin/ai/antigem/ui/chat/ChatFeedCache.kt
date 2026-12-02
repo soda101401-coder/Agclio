@@ -307,6 +307,43 @@ object ChatFeedCache {
             val modelName: (String) -> String,
         )
         internal var prefix: Prefix? = null
+        private data class DisplayPrefix(
+            val raw: Prefix,
+            val policy: ChatDisplayPolicy,
+            val expanded: Set<String>,
+            val streaming: Set<String>,
+            val minimum: Int,
+            val items: List<ChatFeedItem>,
+        )
+        private var displayedPrefix: DisplayPrefix? = null
+
+        internal fun applyDisplayPolicy(
+            items: List<ChatFeedItem>, streamingReplies: Set<String>, policy: ChatDisplayPolicy,
+            expandedKeys: Set<String>, foldMinimum: Int
+        ): List<ChatFeedItem> {
+            val raw = prefix
+            val split = raw?.feed?.size ?: 0
+            // The next ordinary prompt or divider is always visible and breaks tool groups.
+            // Never split a group across the cached boundary.
+            val next = items.getOrNull(split)
+            if (raw == null || split == 0 ||
+                (next !is ChatFeedItem.User && next !is ChatFeedItem.Divider) ||
+                !raw.feed.indices.all { i -> raw.feed[i] === items[i] || raw.feed[i] == items[i] }) {
+                displayedPrefix = null
+                return applyDisplayPolicyAndFolding(items, streamingReplies, policy, expandedKeys, foldMinimum)
+            }
+            val cached = displayedPrefix?.takeIf {
+                it.raw === raw && it.policy == policy && it.expanded == expandedKeys &&
+                    it.streaming == streamingReplies && it.minimum == foldMinimum
+            }
+            val stable = cached?.items ?: applyDisplayPolicyAndFolding(
+                raw.feed, streamingReplies, policy, expandedKeys, foldMinimum
+            ).also { displayedPrefix = DisplayPrefix(raw, policy, expandedKeys, streamingReplies, foldMinimum, it) }
+            val tail = applyDisplayPolicyAndFolding(
+                items.subList(split, items.size), streamingReplies, policy, expandedKeys, foldMinimum
+            )
+            return stable + tail
+        }
 
         internal fun retain(messages: List<ChatMessage>) {
             val keys = messages.asSequence().filterNot { it.isStreaming }.map(::keyOf).toHashSet()

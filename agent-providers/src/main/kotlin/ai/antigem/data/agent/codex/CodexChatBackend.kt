@@ -865,7 +865,7 @@ class CodexChatBackend(
             if (binding != null) {
                 if (!RustCodexRuntime.isActiveBinding(application, binding)) return
                 val previous = lastHistoryRead[binding.runtime.id]
-                if (previous?.first === binding && previous.second >= requestedAt) return
+                if (previous != null && previous.first === binding && previous.second >= requestedAt) return
             }
             readThreads(binding, android.os.SystemClock.elapsedRealtimeNanos())
         } finally {
