@@ -80,6 +80,7 @@ class CodexTranscript(var threadId: String = "") {
     )
 
     class Turn(val id: String) {
+        internal var projectionVersion = 0L
         val items = LinkedHashMap<String, Item>()
         /** The turn this one belongs to (a review runs as an inner turn of the review/start turn). */
         var rootTurnId: String? = null
@@ -116,6 +117,15 @@ class CodexTranscript(var threadId: String = "") {
     /** A question Codex asked (`item/tool/requestUserInput`), answered in the chat's question card. */
     class Question(val key: String, val turnId: String?, val questions: List<JsonObject>)
 
+    private data class AssistantProjectionKey(
+        val conversationId: String,
+        val turnId: String,
+        val firstItemId: String?,
+        val turnEnd: Boolean,
+        val version: Long,
+        val model: String?,
+    )
+    private val completedProjections = HashMap<AssistantProjectionKey, ChatMessage>()
     private val turns = LinkedHashMap<String, Turn>()
     private val localPrompts = LinkedHashMap<String, LocalPrompt>()
     private val errorCards = mutableListOf<Pair<Long, Pair<String, String>>>()
@@ -146,6 +156,7 @@ class CodexTranscript(var threadId: String = "") {
 
     fun reset(id: String) {
         threadId = id
+        completedProjections.clear()
         turns.clear()
         localPrompts.clear()
         errorCards.clear()
@@ -174,6 +185,7 @@ class CodexTranscript(var threadId: String = "") {
     fun loadHistory(stored: List<JsonObject>, active: Boolean) {
         // usage and model of turns seen live survive a reload (history has neither; [applyMeta] adds Codex's record)
         val previous = LinkedHashMap(turns)
+        completedProjections.clear()
         turns.clear()
         for (t in stored) {
             val turn = turnOf(t)
@@ -299,14 +311,18 @@ class CodexTranscript(var threadId: String = "") {
     private fun turn(id: String?): Turn? {
         if (id.isNullOrBlank()) return null
         return turns.getOrPut(id) { Turn(id).also { it.startedAt = System.currentTimeMillis() } }
+            .also { it.projectionVersion++ }
     }
 
     private fun item(turnId: String?, itemId: String?, type: String): Item? {
         if (itemId.isNullOrBlank()) return null
-        val t = turn(turnId) ?: turns.values.lastOrNull() ?: return null
+        val t = turn(turnId) ?: turns.values.lastOrNull()?.also { it.projectionVersion++ } ?: return null
         t.items[itemId]?.let { return it }
         // an item of this id in another turn (history loaded mid-turn)
-        for (other in turns.values) other.items[itemId]?.let { return it }
+        for (other in turns.values) other.items[itemId]?.let {
+            other.projectionVersion++
+            return it
+        }
         return Item(itemId, type, buildJsonObject { put("id", itemId); put("type", type) }).also { t.items[itemId] = it }
     }
 
@@ -331,6 +347,7 @@ class CodexTranscript(var threadId: String = "") {
             "model/rerouted" -> {
                 // Codex moved the turn to another model (e.g. the requested one is busy)
                 val t = turns[turnId ?: return false] ?: return false
+                t.projectionVersion++
                 val toModel = p.str("toModel") ?: return false
                 val fromModel = p.str("fromModel") ?: t.model
                 val reason = p.str("reason")
@@ -483,6 +500,7 @@ class CodexTranscript(var threadId: String = "") {
             }
             "turn/plan/updated" -> {
                 val t = turns[turnId ?: return false] ?: return false
+                t.projectionVersion++
                 t.plan = p.a("plan").orEmpty().mapNotNull { s -> s.obj()?.let { (it.str("step").orEmpty()) to (it.str("status") ?: "pending") } }
                 // the plan card sits where the plan first came
                 if (t.items[planKey(t.id)] == null) {
@@ -492,6 +510,7 @@ class CodexTranscript(var threadId: String = "") {
             "thread/tokenUsage/updated" -> {
                 // only a turn already known: on resume Codex repeats the last usage of an old turn
                 val t = turns[turnId ?: return false] ?: return false
+                t.projectionVersion++
                 val usage = p.o("tokenUsage") ?: return false
                 val total = usage.o("total") ?: return false
                 val last = usage.o("last")
@@ -549,6 +568,7 @@ class CodexTranscript(var threadId: String = "") {
             "error" -> {
                 if (p.str("willRetry") == "true") return false
                 val t = turns[turnId ?: return false] ?: return false
+                t.projectionVersion++
                 p.o("error")?.let { t.error = it }
             }
             else -> return false
@@ -560,6 +580,7 @@ class CodexTranscript(var threadId: String = "") {
     fun applyMeta(meta: Map<String, CodexTurnMeta>) {
         for (t in turns.values) {
             val m = meta[t.id] ?: continue
+            t.projectionVersion++
             m.model?.let { t.model = it }
             m.durationMs?.let { if (t.durationMs == null || t.durationMs == 0L) t.durationMs = it }
             m.usage?.takeIf { it.totalTokens > 0 }?.let { u ->
@@ -622,6 +643,7 @@ class CodexTranscript(var threadId: String = "") {
         get() = turns.values.lastOrNull { it.status != "inProgress" }?.items?.values?.lastOrNull { it.type == "plan" }?.text?.toString()?.takeIf { it.isNotBlank() }
 
     private fun finishStreaming(t: Turn, running: Boolean) {
+        t.projectionVersion++
         for (it in t.items.values) {
             if (!running) it.streaming = false
         }
@@ -635,12 +657,24 @@ class CodexTranscript(var threadId: String = "") {
      */
     fun toChatMessages(conversationId: String, awaiting: Set<String>, question: Question?): List<ChatMessage> {
         val out = mutableListOf<ChatMessage>()
+        val retained = HashSet<AssistantProjectionKey>()
         val group = mutableListOf<Item>()
         var groupTurn: Turn? = null
         fun flush(turnEnd: Boolean) {
             val t = groupTurn
             if (t != null && (group.isNotEmpty() || (turnEnd && (t.error != null || t.reroutes.isNotEmpty() || !t.unifiedDiff.isNullOrBlank() || (question != null && question.turnId == t.id))))) {
-                out.add(assistantMessage(conversationId, t, group.toList(), turnEnd, awaiting, question))
+                // Completed assistant segments can be reused until their native turn changes.
+                // Pending approvals/questions are projected live, including those targeting older turns.
+                val message = if (t.status != "inProgress" && question?.turnId != t.id &&
+                    (awaiting.isEmpty() || group.none { it.id in awaiting })) {
+                    val key = AssistantProjectionKey(conversationId, t.id, group.firstOrNull()?.id,
+                        turnEnd, t.projectionVersion, t.model ?: model)
+                    retained.add(key)
+                    completedProjections.getOrPut(key) {
+                        assistantMessage(conversationId, t, group, turnEnd, awaiting, question)
+                    }
+                } else assistantMessage(conversationId, t, group, turnEnd, awaiting, question)
+                out.add(message)
             }
             group.clear()
         }
@@ -685,6 +719,7 @@ class CodexTranscript(var threadId: String = "") {
             }
             flush(true)
         }
+        completedProjections.keys.retainAll(retained)
         for (lp in localPrompts.values) {
             val (text, files) = ai.antigem.data.files.AttachedFiles.extract(lp.text, "local_" + lp.clientId)
             out.add(ChatMessage(id = "local_" + lp.clientId, conversationId = conversationId, role = MessageRole.USER,
