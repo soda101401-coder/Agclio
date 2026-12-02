@@ -94,7 +94,7 @@ fun dsSoftSelectedFill(): Color = if (LocalDarkWorkspaceUi.current) MaterialThem
 
 /** M02: shared selected-surface transition; caller owns its unselected surface. */
 @Composable
-internal fun dsAnimatedSelectionFill(
+fun dsAnimatedSelectionFill(
     selected: Boolean,
     unselectedColor: Color = Color.Transparent
 ): androidx.compose.runtime.State<Color> = animateColorAsState(

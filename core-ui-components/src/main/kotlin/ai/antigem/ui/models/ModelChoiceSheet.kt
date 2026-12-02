@@ -7,10 +7,8 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.QuotaWindowUi
 import kotlinx.coroutines.launch
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.AppMotion
 import ai.antigem.theme.pressScaleFeedback
-import ai.antigem.ui.designsystem.dsSoftSelectedFill
-import androidx.compose.animation.animateColorAsState
+import ai.antigem.ui.designsystem.dsAnimatedSelectionFill
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Close
@@ -217,12 +215,7 @@ fun ModelChoiceRow(
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val haptic = LocalHapticFeedback.current
-    val reducedMotion = AntiGemDesign.reducedMotion
-    val selectedFill by animateColorAsState(
-        targetValue = if (selected) dsSoftSelectedFill() else Color.Transparent,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reducedMotion),
-        label = "model_selection_fill"
-    )
+    val selectedFill by dsAnimatedSelectionFill(selected)
     // Zero inner radius and zero row gap preserve a continuous lazy-list group.
     Column(
         Modifier.fillMaxWidth()

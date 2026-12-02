@@ -66,7 +66,7 @@ MOTION_REVIEW_PATTERN = re.compile(
     r"rememberInfiniteTransition|animateItem|withFrameMillis|withFrameNanos|animateTo|animateScrollTo|"
     r"tween|spring|keyframes|CubicBezierEasing|fadeIn|fadeOut|scaleIn|scaleOut|slideIn\w*|slideOut\w*|"
     r"expandVertically|shrinkVertically|CircularProgressIndicator|LinearProgressIndicator)"
-    r"\s*(?:<[^>\n]+>)?\s*\("
+    r"\s*(?:<[^>\n]+>)?\s*(?:\(|\{)"
 )
 
 # Narrow guard for duplicate local motion parameters. Native/custom renderers
@@ -438,6 +438,7 @@ def self_test() -> None:
     assert findings(path, "val spec = spring<Float>(\n    dampingRatio = 0.8f\n)")[0][0] == "motion:local-spec"
     assert not new_findings(path, "val spec = tween(220)", "val spec = tween(\n 220\n)")
     assert findings(path, "modifier.animateItem()")[0][0] == "review:motion"
+    assert findings(path, "withFrameMillis { clock = it }")[0][0] == "review:motion"
     assert not findings(path, 'val label = "tween(220)"')
     print("UI check self-tests passed")
 
