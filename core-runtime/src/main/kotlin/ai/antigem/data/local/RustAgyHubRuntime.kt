@@ -85,12 +85,12 @@ internal object RustAgyHubRuntime {
                 plan.port, expectedHeader, candidate, auth.loggedIn, auth.accountIdentity, plan.runtime.id)
         }
 
-        fun status(): JSONObject = session.agyHubStatus().also {
+        fun status(): JSONObject = session.agyHubStatus(plan.runtime.id).also {
             check(it.optLong("generation", -1L) == generation) { "Hub binding changed" }
             plan.observe(it)
         }
-        fun probe(): JSONObject = session.agyHubRequest("probe", generation).also { plan.observe(it) }
-        fun stop() = session.agyHubRequest("stop", generation).also {
+        fun probe(): JSONObject = session.agyHubRequest(plan.runtime.id, "probe", generation).also { plan.observe(it) }
+        fun stop() = session.agyHubRequest(plan.runtime.id, "stop", generation).also {
             plan.observe(it)
             check(it.optString("phase") in setOf("stopped", "exited")) { "Hub stop not confirmed" }
         }

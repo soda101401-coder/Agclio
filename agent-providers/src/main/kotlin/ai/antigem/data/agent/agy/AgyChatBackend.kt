@@ -214,13 +214,19 @@ class AgyChatBackend(
         ai.antigem.data.local.LocalServerManager.agyHubCascadeRuntimeId(application, id)
     private fun localCascadeMatches(id: String, cloud: Boolean = false): Boolean {
         if (cloud || !ai.antigem.data.local.LocalServerManager.ownsAgyHub()) return true
-        return cascadeOwners.getString(id, null)?.let { it == hubRuntimeId() } == true
+        val owner = nativeRuntimeId(id) ?: return false
+        return ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding(owner) != null
     }
-    private fun checkCascadeOwner(conv: Conversation, newAllowed: Boolean) {
+    private fun targetRuntime(conv: Conversation): String? =
+        if (conv.isCloud || !ai.antigem.data.local.LocalServerManager.ownsAgyHub()) null
+        else nativeRuntimeId(conv.id) ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
+
+    private fun checkCascadeOwner(conv: Conversation, newAllowed: Boolean, runtimeId: String? = targetRuntime(conv)) {
         if (conv.isCloud || !ai.antigem.data.local.LocalServerManager.ownsAgyHub()) return
-        val owner = cascadeOwners.getString(conv.id, null)
-        check(if (owner != null) owner == hubRuntimeId() else newAllowed &&
-            hubRuntimeId() == ai.antigem.data.local.RuntimeEnvironments.current(application).id) {
+        val owner = nativeRuntimeId(conv.id)
+        check(runtimeId != null &&
+            ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding(runtimeId) != null &&
+            (if (owner != null) owner == runtimeId else newAllowed)) {
             "AGY 会话所属环境尚未连接或无法确认，请恢复原环境。"
         }
     }
@@ -966,7 +972,7 @@ class AgyChatBackend(
                             // Remove empty, deleted, or abandoned sessions
                             for (delId in update.removedIds) {
                                 val removed = currentMap[delId]
-                                if (removed != null && !localCascadeMatches(delId, removed.isCloud)) continue
+                                if (removed != null && !removed.isCloud && ai.antigem.data.local.LocalServerManager.ownsAgyHub() && nativeRuntimeId(delId) != runtime) continue
                                 if (delId != activeId || _messages.value.isEmpty()) {
                                     currentMap.remove(delId)
                                     // the open chat stays known: one with only a voice call has no steps, so the hub lists
@@ -1223,14 +1229,13 @@ class AgyChatBackend(
             refreshQueuedMessages(id)
             chatModels[id]?.let { _selectedModelId.value = it }
             // Reuse the recorded owner rather than the currently selected environment.
-            if (!conv.isCloud && ai.antigem.data.local.LocalServerManager.ownsAgyHub() &&
-                !localCascadeMatches(id)) {
+            if (!conv.isCloud && ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
                 val owner = nativeRuntimeId(id)
                 if (owner != null) {
                     val manager = ai.antigem.data.local.LocalServerManager
                     manager.ensureAgyHubStarted(application, owner)?.join()
                     withTimeoutOrNull(45_000L) {
-                        manager.agyHubPreviewStatus.first { it.phase !=
+                        manager.agyHubPreviewStatus.first { it.runtimeId == owner && it.phase !=
                             ai.antigem.data.local.LocalServerManager.AgyHubPreviewPhase.STARTING }
                     }
                 }
@@ -1571,7 +1576,7 @@ class AgyChatBackend(
             ?: _conversations.value.find { it.id == id }
         return try {
             check(localCascadeMatches(id, conv?.isCloud == true)) { "AGY 会话所属环境尚未连接或无法确认。" }
-            AgyHubPinnedOperation.capture()
+            AgyHubPinnedOperation.capture(conv?.let(::targetRuntime))
         } catch (failure: Exception) {
             uiHooks.onErrorMessage(failure.message ?: "AGY 会话连接不可用。")
             null
@@ -1652,7 +1657,7 @@ class AgyChatBackend(
                     if (newCascadeId.isNotBlank()) {
                         pinned.verify()
                         if (ai.antigem.data.local.LocalServerManager.ownsAgyHub() && source?.isCloud != true)
-                            check(rememberCascadeOwner(newCascadeId, hubRuntimeId())) { "无法确认分叉会话所属环境。" }
+                            check(rememberCascadeOwner(newCascadeId, pinned.runtimeId)) { "无法确认分叉会话所属环境。" }
                         selectConversation(newCascadeId)
                     }
                 } else {
@@ -1736,8 +1741,9 @@ class AgyChatBackend(
 
         val conv = _currentConversation.value ?: return
         val pinned = try {
-            checkCascadeOwner(conv, newAllowed = conv.id in unstartedCascadeIds && conv.id !in knownDaemonCascadeIds)
-            AgyHubPinnedOperation.capture()
+            val target = targetRuntime(conv)
+            checkCascadeOwner(conv, newAllowed = conv.id in unstartedCascadeIds && conv.id !in knownDaemonCascadeIds, runtimeId = target)
+            AgyHubPinnedOperation.capture(target)
         } catch (failure: Exception) {
             android.widget.Toast.makeText(application, failure.message ?: "AGY 会话连接不可用。",
                 android.widget.Toast.LENGTH_LONG).show()
@@ -2111,7 +2117,7 @@ class AgyChatBackend(
         pinnedOperation: AgyHubPinnedOperation? = null
     ) {
         val pinned = try {
-            pinnedOperation ?: AgyHubPinnedOperation.capture()
+            pinnedOperation ?: AgyHubPinnedOperation.capture(targetRuntime(conv))
         } catch (failure: Exception) {
             _conversationError.value = failure.message
             return
@@ -2173,10 +2179,10 @@ class AgyChatBackend(
         backendScope.launch(Dispatchers.IO + pinned) {
             try {
                 pinned.verify()
-                checkCascadeOwner(conv, newAllowed = !isKnownOnDaemon && conv.id in unstartedCascadeIds && pinnedOperation != null)
+                checkCascadeOwner(conv, newAllowed = !isKnownOnDaemon && conv.id in unstartedCascadeIds && pinnedOperation != null, runtimeId = pinned.runtimeId)
                 val workspaceUri = if (convWorkspace.isBlank() || conv.isCloud) "" else {
                     val path = convWorkspace.removePrefix("file://")
-                    val runtime = hubRuntimeId()?.let {
+                    val runtime = pinned.runtimeId?.let {
                         ai.antigem.data.local.RuntimeEnvironments.byId(application, it)
                     }
                     val mapped = if (runtime == null) path else
@@ -2224,7 +2230,7 @@ class AgyChatBackend(
                     }
                     if (!conv.isCloud && ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
                         pinned.verify()
-                        check(rememberCascadeOwner(conv.id, hubRuntimeId())) { "无法确认新 AGY 会话所属环境。" }
+                        check(rememberCascadeOwner(conv.id, pinned.runtimeId)) { "无法确认新 AGY 会话所属环境。" }
                     }
                     knownDaemonCascadeIds.add(conv.id)
                     unstartedCascadeIds.remove(conv.id)

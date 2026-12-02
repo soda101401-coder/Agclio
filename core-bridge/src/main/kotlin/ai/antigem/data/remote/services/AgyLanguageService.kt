@@ -44,7 +44,7 @@ private class BoundAgyHub(
 /** Keep a multi-RPC chat submission on the same verified local Hub generation.
  * A default runtime selection is not permission to redirect a pending operation. */
 class AgyHubPinnedOperation private constructor(
-    private val binding: LocalServerManager.AgyHubRpcBinding?,
+    internal val binding: LocalServerManager.AgyHubRpcBinding?,
     private val local: Boolean,
     private val accountRevision: Long,
     private val executionRevision: Long,
@@ -52,24 +52,28 @@ class AgyHubPinnedOperation private constructor(
     private val bridge: String,
 ) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
     companion object Key : kotlin.coroutines.CoroutineContext.Key<AgyHubPinnedOperation> {
-        fun capture(): AgyHubPinnedOperation {
+        fun capture(runtimeId: String? = null): AgyHubPinnedOperation {
             val local = LocalServerManager.ownsAgyHub()
-            val binding = if (local) checkNotNull(LocalServerManager.currentAgyHubRpcBinding()) {
+            val binding = if (local) checkNotNull(LocalServerManager.currentAgyHubRpcBinding(runtimeId)) {
                 "AGY Hub 实例尚未确认。"
             } else null
             return AgyHubPinnedOperation(binding, local,
-                LocalServerManager.agyHubPreviewStatus.value.accountRevision,
+                binding?.let { LocalServerManager.agyHubAccountRevision(it.runtimeId) }
+                    ?: LocalServerManager.agyHubPreviewStatus.value.accountRevision,
                 ai.antigem.data.remote.AgyAccounts.executionGeneration,
                 AuthPreferences.currentHubUrl, AuthPreferences.currentBridgeHttpUrl).also { it.verify() }
         }
     }
 
+    val runtimeId: String? get() = binding?.runtimeId
+
     fun verify() {
         check(local == LocalServerManager.ownsAgyHub() &&
-            accountRevision == LocalServerManager.agyHubPreviewStatus.value.accountRevision &&
-            executionRevision == ai.antigem.data.remote.AgyAccounts.executionGeneration &&
-            (if (binding != null) LocalServerManager.isCurrentAgyHubRpcBinding(binding)
-             else endpoint == AuthPreferences.currentHubUrl && bridge == AuthPreferences.currentBridgeHttpUrl)) {
+            (if (binding != null) LocalServerManager.isCurrentAgyHubRpcBinding(binding) &&
+                accountRevision == LocalServerManager.agyHubAccountRevision(binding.runtimeId)
+             else accountRevision == LocalServerManager.agyHubPreviewStatus.value.accountRevision &&
+                executionRevision == ai.antigem.data.remote.AgyAccounts.executionGeneration &&
+                endpoint == AuthPreferences.currentHubUrl && bridge == AuthPreferences.currentBridgeHttpUrl)) {
             "AGY Hub 实例或账号已变化，请重新连接原会话。"
         }
     }
@@ -84,9 +88,11 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
     val edge = AuthPreferences.edgeHeader()
     val rustOwned = LocalServerManager.ownsAgyHub()
     val remoteOwned = ai.antigem.data.remote.RemoteServerManager.usesManagedRustAgy()
-    val accountRevision = LocalServerManager.agyHubPreviewStatus.value.accountRevision
-    val rust = if (rustOwned) LocalServerManager.currentAgyHubRpcBinding()
-        ?: error("Rust Hub RPC not verified") else null
+    val rust = if (rustOwned) (operation?.binding ?: if (cascadeId != null)
+        LocalServerManager.agyHubRpcBindingForCascade(cascadeId)
+        else LocalServerManager.currentAgyHubRpcBinding()) ?: error("Rust Hub RPC not verified") else null
+    val accountRevision = rust?.let { LocalServerManager.agyHubAccountRevision(it.runtimeId) }
+        ?: LocalServerManager.agyHubPreviewStatus.value.accountRevision
     if (rust != null && cascadeId != null) LocalServerManager.requireAgyHubCascade(rust, cascadeId, createCloud)
     val hub = boundHubEndpoint(rust?.let { "http://127.0.0.1:${it.port}" } ?: hubUrl)
     require(hub.username.isEmpty() && hub.password.isEmpty() && hub.query == null && hub.fragment == null)
@@ -101,8 +107,10 @@ private suspend fun openBoundAgyHub(hubUrl: String, seconds: Long, strictAccount
             (remote == null || AgyBridgeService.instance.isCurrentRemoteHubBinding(remote, strictAccount))) {
             "Remote Hub ownership or account changed"
         }
-        if (strictAccount) check(accountRevision == LocalServerManager.agyHubPreviewStatus.value.accountRevision &&
-            executionRevision == ai.antigem.data.remote.AgyAccounts.executionGeneration) { "Hub account changed" }
+        if (strictAccount) check(if (rust != null)
+            accountRevision == LocalServerManager.agyHubAccountRevision(rust.runtimeId)
+            else accountRevision == LocalServerManager.agyHubPreviewStatus.value.accountRevision &&
+                executionRevision == ai.antigem.data.remote.AgyAccounts.executionGeneration) { "Hub account changed" }
         check(LocalServerManager.ownsAgyHub() == rustOwned &&
             (rust == null || LocalServerManager.isCurrentAgyHubRpcBinding(rust))) { "Hub ownership changed" }
         if (rust == null) check(boundHubEndpoint(AuthPreferences.currentHubUrl) == hub &&

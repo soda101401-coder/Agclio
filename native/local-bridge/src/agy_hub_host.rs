@@ -19,6 +19,7 @@ use tokio::sync::{watch, Mutex};
 struct Host {
     manager: Arc<HubManager>,
     directory: Arc<PathBuf>,
+    guest_scope: Option<String>,
     operations: Arc<Mutex<()>>,
     account_scope: Arc<Mutex<Option<(u64, AccountScope)>>>,
     store_reservation: Arc<Mutex<Option<(u64, HubLease)>>>,
@@ -167,6 +168,9 @@ impl Host {
             matches!(s.phase, HubPhase::Starting | HubPhase::Failed)) {
             return Err(io::Error::other("Previous Hub must stop and be reaped"));
         }
+        if request.guest.as_ref().map(|guest| guest.distro.as_str()) != self.guest_scope.as_deref() {
+            return Err(io::Error::other("Hub request targets another environment"));
+        }
         let mut plan = request.plan;
         let guest_paths = request.guest.as_ref().map(|guest| guest.paths(&self.directory)).transpose()?;
         let base = self.directory.parent().ok_or_else(|| io::Error::other("Missing app directory"))?;
@@ -224,6 +228,12 @@ impl Host {
         let directory = self.directory.clone();
         let prepare_start = Instant::now();
         let (lease, image, record) = tokio::task::spawn_blocking(move || {
+            use std::os::unix::fs::DirBuilderExt;
+            match std::fs::DirBuilder::new().mode(0o700).create(directory.as_path()) {
+                Ok(()) => {},
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {},
+                Err(e) => return Err(e),
+            }
             let lease = HubLease::acquire(&directory)?;
             let (image, record) = if let Some((source, destination, record)) = guest_paths {
                 let id = record.file_name().and_then(|v| v.to_str())
@@ -583,7 +593,7 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
     let scope=AccountScope::new(home.clone())?;
     let deployment=Arc::new(RemoteDeployment{source,digest,token,directory:directory.clone(),
         plan:HubLaunchPlan{argv,cwd:home,env,port},scope});
-    let host=Host{manager:Arc::new(HubManager::new(core)?),directory:Arc::new(directory),
+    let host=Host{manager:Arc::new(HubManager::new(core)?),directory:Arc::new(directory),guest_scope:None,
         operations:Arc::new(Mutex::new(())),account_scope:Arc::new(Mutex::new(None)),
         store_reservation:Arc::new(Mutex::new(None)),shutdown};
     let (lease,image)=deployment.prepare().await?;
@@ -607,33 +617,62 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
         .layer(DefaultBodyLimit::max(256*1024)).with_state(host),cleanup))
 }
 
+fn local_routes<S: Clone + Send + Sync + 'static>(host: Host, prefix: &str) -> Router<S> {
+    Router::new()
+        .route(&format!("{prefix}/bind"), post(bind))
+        .route(&format!("{prefix}/stop"), post(stop))
+        .route(&format!("{prefix}/status"), get(status))
+        .route(&format!("{prefix}/probe"), post(probe))
+        .route(&format!("{prefix}/diagnostics"), post(diagnostics))
+        .route(&format!("{prefix}/accounts"), post(accounts))
+        .route(&format!("{prefix}/reserve-store"), post(reserve_store))
+        .route(&format!("{prefix}/release-store"), post(release_store))
+        .route(&format!("{prefix}/begin-login"), post(begin_login))
+        .route(&format!("{prefix}/login-url"), post(login_url))
+        .layer(DefaultBodyLimit::max(256 * 1024))
+        .with_state(host)
+}
+
 pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
     core: PathBuf, directory: PathBuf, shutdown: watch::Receiver<bool>,
 ) -> io::Result<(Router<S>, tokio::task::JoinHandle<io::Result<()>>)> {
-    let host = Host {
-        manager: Arc::new(HubManager::new(core)?),
-        directory: Arc::new(directory), operations: Arc::new(Mutex::new(())),
-        account_scope: Arc::new(Mutex::new(None)),
-        store_reservation: Arc::new(Mutex::new(None)),
-        shutdown,
-    };
-    let stopping = host.clone();
+    // Each guest has its own supervisor, account scope, image and store lock.
+    // Preserve the Termux directory and route for the existing installation.
+    let base = directory.parent().ok_or_else(|| io::Error::other("Missing app directory"))?;
+    let mut hosts = Vec::new();
+    let mut router = Router::new();
+    for scope in [None, Some("agclio-ubuntu-24-04"), Some("agclio-debian-13"),
+        Some("agclio-fedora-44"), Some("agclio-rocky-10")] {
+        let owner = scope.map(|id| base.join(format!("agy-hub-preview-{id}"))).unwrap_or_else(|| directory.clone());
+        let host = Host {
+            manager: Arc::new(HubManager::new(core.clone())?),
+            directory: Arc::new(owner), guest_scope: scope.map(str::to_owned),
+            operations: Arc::new(Mutex::new(())), account_scope: Arc::new(Mutex::new(None)),
+            store_reservation: Arc::new(Mutex::new(None)), shutdown: shutdown.clone(),
+        };
+        let prefix = scope.map(|id| format!("/api/local/agy/hub/{id}"))
+            .unwrap_or_else(|| "/api/local/agy/hub".to_owned());
+        router = router.merge(local_routes(host.clone(), &prefix));
+        hosts.push(host);
+    }
     let cleanup = tokio::spawn(async move {
-        crate::wait_for_shutdown(stopping.shutdown.clone()).await;
-        let _operation = stopping.operations.lock().await;
-        stopping.manager.shutdown().await
+        crate::wait_for_shutdown(shutdown).await;
+        let mut tasks = tokio::task::JoinSet::new();
+        for host in hosts {
+            tasks.spawn(async move {
+                let _operation = host.operations.lock().await;
+                host.manager.shutdown().await
+            });
+        }
+        let mut result = Ok(());
+        while let Some(outcome) = tasks.join_next().await {
+            match outcome {
+                Ok(Ok(())) => {},
+                Ok(Err(e)) => result = Err(e),
+                Err(e) => result = Err(io::Error::other(e)),
+            }
+        }
+        result
     });
-    Ok((Router::new()
-        .route("/api/local/agy/hub/bind", post(bind))
-        .route("/api/local/agy/hub/stop", post(stop))
-        .route("/api/local/agy/hub/status", get(status))
-        .route("/api/local/agy/hub/probe", post(probe))
-        .route("/api/local/agy/hub/diagnostics", post(diagnostics))
-        .route("/api/local/agy/hub/accounts", post(accounts))
-        .route("/api/local/agy/hub/reserve-store", post(reserve_store))
-        .route("/api/local/agy/hub/release-store", post(release_store))
-        .route("/api/local/agy/hub/begin-login", post(begin_login))
-        .route("/api/local/agy/hub/login-url", post(login_url))
-        .layer(DefaultBodyLimit::max(256 * 1024))
-        .with_state(host), cleanup))
+    Ok((router, cleanup))
 }

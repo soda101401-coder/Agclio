@@ -114,8 +114,17 @@ object RustLocalBridge {
                 .getLong("generation").also { require(it > 0) }
         }
 
+        private fun agyHubPath(runtimeId: String, operation: String): String =
+            if (runtimeId == "app:termux") "/api/local/agy/hub/$operation"
+            else {
+                val distro = LinuxTerminalRuntime.entries.firstOrNull {
+                    runtimeId == "app:linux:${it.container}" && it.libc == RuntimeLibc.GLIBC
+                } ?: error("Unsupported AGY runtime: $runtimeId")
+                "/api/local/agy/hub/${distro.container}/$operation"
+            }
+
         internal fun bindAgyHub(plan: RustAgyHubRuntime.Plan, expectedDigest: String): AgyHubBindResult {
-            val result = call("/api/local/agy/hub/bind", JSONObject()
+            val result = call(agyHubPath(plan.runtime.id, "bind"), JSONObject()
                 .put("plan", JSONObject().put("argv", JSONArray(plan.argv))
                     .put("cwd", plan.cwd.absolutePath).put("env", JSONObject(plan.env))
                     .put("port", plan.port))
@@ -139,17 +148,17 @@ object RustLocalBridge {
             )
         }
 
-        internal fun agyHubStatus(): JSONObject = call("/api/local/agy/hub/status")
+        internal fun agyHubStatus(runtimeId: String): JSONObject = call(agyHubPath(runtimeId, "status"))
 
-        internal fun agyHubRequest(operation: String, generation: Long): JSONObject {
+        internal fun agyHubRequest(runtimeId: String, operation: String, generation: Long): JSONObject {
             require(operation in setOf("stop", "probe", "diagnostics", "begin-login", "reserve-store", "release-store") && generation > 0)
-            return call("/api/local/agy/hub/$operation", JSONObject().put("generation", generation))
+            return call(agyHubPath(runtimeId, operation), JSONObject().put("generation", generation))
                 .also { check(it.optLong("generation", -1L) == generation) { "Hub binding changed" } }
         }
 
-        internal fun agyHubLoginUrl(generation: Long, attempt: Long): String? {
+        internal fun agyHubLoginUrl(runtimeId: String, generation: Long, attempt: Long): String? {
             require(generation > 0 && attempt > 0)
-            val value = call("/api/local/agy/hub/login-url",
+            val value = call(agyHubPath(runtimeId, "login-url"),
                 JSONObject().put("generation", generation).put("attempt", attempt))
             check(value.getLong("generation") == generation && value.getLong("attempt") == attempt)
             return value.optString("url").takeIf { !value.isNull("url") && it.isNotBlank() }
@@ -163,7 +172,7 @@ object RustLocalBridge {
                 .put("force", body.optBoolean("force")).put("prepareOnly", prepareOnly)
                 .put("nativeSignedIn", rpc.loggedIn == true)
             rpc.accountIdentity?.let { request.put("expectedAccount", it) }
-            val response = call("/api/local/agy/hub/accounts", request)
+            val response = call(agyHubPath(rpc.runtimeId, "accounts"), request)
             check(response.getLong("generation") == generation) { "Hub binding changed" }
             return response.getJSONObject("result")
         }
