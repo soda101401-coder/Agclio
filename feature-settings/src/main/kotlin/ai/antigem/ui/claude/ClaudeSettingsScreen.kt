@@ -404,7 +404,7 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
     fun str(key: String) = (s[key] as? JsonPrimitive)?.content
     val model = str("model") ?: "default"
     val effort = str("effortLevel")
-    val thinking = (s["alwaysThinkingEnabled"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: true
+    val thinking = (s["alwaysThinkingEnabled"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
     val style = str("outputStyle") ?: "default"
     val mode = deps.config.defaultMode().orEmpty()
 
@@ -418,7 +418,7 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
             options = (listOf("default" to defaultLabel) + models.map { it.value to it.displayName.ifBlank { it.value } }).distinctBy { it.first },
             selected = model,
             onSelect = { value -> deps.config.setValue("model", if (value == "default") null else JsonPrimitive(value)) })
-        val levels = models.find { it.value == model }?.supportedEffortLevels ?: models.firstOrNull()?.supportedEffortLevels.orEmpty()
+        val levels = models.find { it.value == model }?.supportedEffortLevels.orEmpty()
         if (levels.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
             SectionTitle(stringResource(R.string.claude_settings_screen_default_effort))
@@ -430,7 +430,7 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
             )
         }
         Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (thinking != null) Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 SectionTitle(stringResource(R.string.claude_chat_controls_thinking))
                 Hint(stringResource(R.string.claude_settings_screen_reason_before_answering))
