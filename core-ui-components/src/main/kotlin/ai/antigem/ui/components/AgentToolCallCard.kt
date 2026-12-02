@@ -52,6 +52,8 @@ import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.ToolType
+import ai.antigem.domain.model.AgentRunPhase
+import ai.antigem.domain.model.toSemanticCategory
 import ai.antigem.theme.*
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
@@ -182,6 +184,9 @@ fun AgentToolCallCard(
     }
 
     val contentColors = chatContentColors()
+    val runPhase = if (isRunning) AgentRunPhase.fromToolCategory(
+        toolCall.toolType.toSemanticCategory(toolCall.name, toolCall.command)
+    ) else null
     val technicalCommand = isBash || isMcp || isGrep || isFind || isSearch || isMath || isViewFile || isEditFile || isListDir || isReader
     val actionColor = when {
         isPendingApproval -> contentColors.warning
@@ -234,7 +239,7 @@ fun AgentToolCallCard(
                     else -> null
                 }
                 Box(Modifier.size(AntiGemDesign.iconSizes.sm), contentAlignment = Alignment.Center) {
-                    if (isRunning) AgentWorkingGlyph()
+                    if (isRunning) AgentWorkingGlyph(runPhase = runPhase)
                     else if (statusIcon != null) {
                         Icon(statusIcon, contentDescription = null, tint = statusColor)
                     }
