@@ -261,7 +261,7 @@ fun TurnStatusPill(
     val animationsOn = !reducedMotion
     val isAttention = snapshot.phase.needsAttention
     val contentColors = chatContentColors()
-    val attentionColor = if (snapshot.phase == AgentRunPhase.WAITING_INPUT) contentColors.interaction else contentColors.warning
+    val attentionColor = contentColors.runIndicator(snapshot.phase)
     val isDone = snapshot.phase == AgentRunPhase.COMPLETED
     val isFailed = snapshot.phase == AgentRunPhase.FAILED
     val isTerminalOther = snapshot.phase == AgentRunPhase.INTERRUPTED || snapshot.phase == AgentRunPhase.CANCELED
@@ -322,7 +322,11 @@ fun TurnStatusPill(
         }
     }
 
-    val spinnerColor = contentColors.activity
+    val spinnerColor by animateColorAsState(
+        targetValue = if (isWorking) contentColors.runIndicator(snapshot.phase) else contentColors.activity,
+        animationSpec = AppMotion.standardTween(reducedMotion = reducedMotion),
+        label = "snapshot_pill_indicator"
+    )
     val checkColor = contentColors.success
     val mutedText = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
     // Counts are already in the timeline disclosure; retain only exceptional live status here.
