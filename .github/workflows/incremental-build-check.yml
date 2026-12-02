@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       chat_previews:
-        description: Render the four chat style previews on the host
+        description: Run only the four chat style previews on the host
         type: boolean
         default: false
   push:
@@ -61,10 +61,11 @@ jobs:
           "$sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
       - name: Compile Kotlin (parallel)
         id: compile
+        if: ${{ !inputs.chat_previews }}
         run: ./gradlew :app:compileDebugKotlin --parallel --max-workers=4 --console=plain
 
       - name: Run Markdown regression tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.chat_previews }}
         run: >-
           ./gradlew :core-ui-components:testDebugUnitTest
           --parallel --max-workers=4 --console=plain
@@ -76,16 +77,25 @@ jobs:
       - name: Render chat style previews
         id: chat-previews
         if: ${{ !cancelled() && inputs.chat_previews }}
+        run: >-
+          ./gradlew :core-ui-components:updateDebugChatStylesDefaultTestSuite
+          -Pandroid.experimental.enableScreenshotTest=true
+          -Pandroid.experimental.testSuiteSupport=true
+          --parallel --max-workers=4 --console=plain
+      - name: Report preview rendering failures
+        if: ${{ !cancelled() && steps.chat-previews.outcome == 'failure' }}
         run: |
-          flags=(-Pandroid.experimental.enableScreenshotTest=true -Pandroid.experimental.testSuiteSupport=true --console=plain)
-          tasks=$(./gradlew :core-ui-components:tasks --all "${flags[@]}")
-          task=$(awk '$1 ~ /^update.*ChatStyles.*TestSuite$/ {print $1}' <<< "$tasks")
-          if [[ -z "$task" ]]; then
-            echo "$tasks"
-            echo "The chat style screenshot suite did not register an update task." >&2
-            exit 1
-          fi
-          ./gradlew ":core-ui-components:$task" "${flags[@]}"
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          for report in Path("core-ui-components/build/test-results/updateDebugChatStylesDefaultTestSuite").glob("TEST-*.xml"):
+              failure = ElementTree.parse(report).find(".//failure")
+              if failure is not None:
+                  print(failure.get("message"))
+                  print(failure.text)
+                  break
+          PYTHON
       - name: Upload chat style previews
         if: ${{ !cancelled() && steps.chat-previews.outcome == 'success' }}
         uses: actions/upload-artifact@v4
@@ -95,6 +105,7 @@ jobs:
           if-no-files-found: error
 
   rust-check:
+    if: ${{ !inputs.chat_previews }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
