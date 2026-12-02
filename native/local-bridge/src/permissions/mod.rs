@@ -89,6 +89,12 @@ pub(crate) enum ParamsRequest {
         #[serde(default = "default_opencode_agent", rename = "agentMode")]
         agent_mode: String,
     },
+    OpencodeEffective {
+        #[serde(default)]
+        rules: Option<Value>,
+        #[serde(default = "default_opencode_agent", rename = "agentMode")]
+        agent_mode: String,
+    },
     Claude {
         mode: String,
         #[serde(default, rename = "customProvider")]
@@ -239,6 +245,15 @@ pub(crate) fn resolve_params(request: &ParamsRequest) -> Result<Value, String> {
             Ok(json!({ "effective": effective }))
         }
         ParamsRequest::Opencode { mode, agent_mode } => opencode::build_params(mode, agent_mode),
+        ParamsRequest::OpencodeEffective { rules, agent_mode } => {
+            let mode = rules.as_ref().and_then(Value::as_array).map(|rules| {
+                if rules.is_empty() { return "default"; }
+                ["ask", "auto"].into_iter().find(|mode| {
+                    opencode::session_rules(mode, agent_mode).as_ref() == Some(rules)
+                }).unwrap_or("custom")
+            });
+            Ok(json!({ "mode": mode }))
+        }
         ParamsRequest::Claude {
             mode,
             custom_provider,
@@ -410,6 +425,25 @@ mod tests {
         let ask_plan = opencode::session_rules("ask", "plan").unwrap();
         assert!(!ask_plan.iter().any(|r| r["action"] == "edit"));
         assert!(opencode::session_rules("default", "build").is_none());
+    }
+
+    #[test]
+    fn opencode_effective_mode_uses_session_rules_not_global_defaults() {
+        for mode in ["ask", "auto", "default"] {
+            let rules = opencode::session_rules(mode, "plan").unwrap_or_default();
+            let actual = resolve_params(&ParamsRequest::OpencodeEffective {
+                rules: Some(json!(rules)), agent_mode: "plan".to_owned(),
+            }).unwrap();
+            assert_eq!(actual["mode"], mode);
+        }
+        let unknown = resolve_params(&ParamsRequest::OpencodeEffective {
+            rules: None, agent_mode: "build".to_owned(),
+        }).unwrap();
+        assert!(unknown["mode"].is_null());
+        let custom = resolve_params(&ParamsRequest::OpencodeEffective {
+            rules: Some(json!([{"action":"edit","resource":"*","effect":"deny"}])), agent_mode: "build".to_owned(),
+        }).unwrap();
+        assert_eq!(custom["mode"], "custom");
     }
 
     #[test]
