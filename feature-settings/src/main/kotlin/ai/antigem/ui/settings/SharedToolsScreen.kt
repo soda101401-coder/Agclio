@@ -256,6 +256,12 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                 else if (tool.sdkData) licenseTool = tool
                                 else SharedTools.install(context, tool, requestedVersion = state?.requestedVersion)
                             })
+                        if (SharedTools.canImportPortableTool(context, tool)) {
+                            DsSettingsRow(title = "离线导入到当前 Linux 环境",
+                                subtitle = "复制仓库中选定的版本，独立安装，不依赖运行时挂载",
+                                enabled = !busy,
+                                onClick = { SharedTools.importPortableTool(context, tool) })
+                        }
                         if (SharedTools.canInstallNative(context, tool)) {
                             DsSettingsRow(title = "安装到当前环境（原生软件包）",
                                 subtitle = "使用环境的软件源及安装包缓存",
