@@ -1,7 +1,7 @@
 //! Supervise the official Paseo foreground daemon in its selected environment.
 use crate::{
     agy_hub_owner::Identity,
-    runtime_stdio::{fresh_execution_record, launch_runtime, terminate},
+    runtime_stdio::{fresh_execution_record, launch_runtime, seal_failed_unstarted, terminate},
     services::paseo_config,
     wait_for_shutdown,
 };
@@ -91,10 +91,7 @@ impl Host {
     }
 
     async fn seal_unstarted(&self, id: &str) {
-        if let Ok(record) = fresh_execution_record(id) {
-            let _ = tokio::process::Command::new(&self.core).env_clear()
-                .arg("session-seal-unstarted-v1").arg(record).arg("stdio-v1").output().await;
-        }
+        seal_failed_unstarted(&self.core, id).await;
     }
 
     async fn bind(&self, launch: Launch) -> io::Result<Value> {
@@ -175,8 +172,8 @@ impl Host {
                 json!({
                     "runtimeId": runtime_id,
                     "executionId": daemon.execution_id,
-                    "running": exit.is_none(),
-                    "reaped": exit.is_some(),
+                    "running": exit.is_none() && daemon.exit.has_changed().is_ok() && !*daemon.stop.borrow(),
+                    "reaped": exit == Some(true),
                 })
             })
         })).await.into_iter().flatten().collect::<Vec<_>>();
@@ -272,7 +269,8 @@ async fn owns(State(host): State<Host>, Json(request): Json<Ownership>) -> impl 
     if let Some(slot) = host.slot(&request.runtime_id) {
         let current = slot.lock().await;
         if let Some(daemon) = current.as_ref() {
-            found = daemon.exit.borrow().is_none()
+            found = daemon.exit.borrow().is_none() && daemon.exit.has_changed().is_ok()
+                && !*daemon.stop.borrow()
                 && request.home.canonicalize().is_ok_and(|home| home == daemon.home)
                 && daemon.owner.owns(request.pid).unwrap_or(false);
         }

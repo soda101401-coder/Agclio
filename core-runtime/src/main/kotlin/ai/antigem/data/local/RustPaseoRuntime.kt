@@ -33,11 +33,10 @@ object RustPaseoRuntime {
             .put("home", dataHome.absolutePath)
             .put("log", log.absolutePath)
             .put("default_port", defaultPort)
-        var started = false
         try {
             ticket.arm()
             host.call("/api/local/paseo/bind", launch, timeoutSeconds = 110)
-            ready().also { started = true }
+            ready()
         } catch (failure: Throwable) {
             withContext(NonCancellable) {
                 runCatching { host.call("/api/local/paseo/stop", key, timeoutSeconds = 110) }
@@ -45,9 +44,7 @@ object RustPaseoRuntime {
             }
             throw failure
         } finally {
-            ticket.watchUntilReaped(host, "paseo-stdio-lease", isStillLive = {
-                started && host.call("/api/local/paseo/wait", key, timeoutSeconds = 60).optBoolean("running")
-            })
+            ticket.watchUntilReaped(host, "paseo-stdio-lease")
         }
     }
 
