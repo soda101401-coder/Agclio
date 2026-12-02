@@ -466,7 +466,7 @@ fun ChatInputBar(
                                 if (modelMark != null) {
                                     BrandLogo(
                                         spec = modelMark,
-                                        size = 15.dp,
+                                        size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
                                         tone = BrandLogoTone.BrandColor
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))

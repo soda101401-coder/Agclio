@@ -187,7 +187,7 @@ internal fun ComposerModelCardPopover(
                     ) {
                         ModelBrandLogo(
                             modelId = currentModel.id, displayName = currentModel.displayName, family = currentModel.family,
-                            size = 30.dp, tone = BrandLogoTone.BrandColor
+                            size = ai.antigem.ui.components.BrandLogoSizes.Detail, tone = BrandLogoTone.BrandColor
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(

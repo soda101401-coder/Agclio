@@ -123,7 +123,7 @@ fun ModelSelectorBottomSheet(
                                 modelId = (active ?: defaultVariant(variants)).model.id,
                                 displayName = family.baseName,
                                 family = family.family,
-                                size = 24.dp,
+                                size = ai.antigem.ui.components.BrandLogoSizes.Menu,
                                 tone = BrandLogoTone.BrandColor
                             )
                         },
