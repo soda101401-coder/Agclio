@@ -323,14 +323,33 @@ pub fn unpack_zip_prefixed(archive: &Path, stage: &Path, prefix: &str) -> io::Re
     Ok(())
 }
 
-/// Validate ELF64 CPU and the target loader without executing the payload.
-pub fn validate_cli_elf(path: &Path, target: &str) -> io::Result<()> {
-    use crate::components::store::{ARM64_MUSL_CLI_TARGET, TOOL_TARGET, X64_CLI_TARGET};
-    let machine = match target {
-        TOOL_TARGET | ARM64_MUSL_CLI_TARGET => 183,
-        X64_CLI_TARGET => 62,
-        _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "unsupported CLI target")),
-    };
+pub(super) struct CliElf {
+    pub machine: u16,
+    pub interpreter: Option<String>,
+}
+
+impl CliElf {
+    pub fn compatible(&self, abi: &str, libc: &str, allow_glibc_loader: bool) -> bool {
+        let machine = match abi { "arm64-v8a" => 183, "x86_64" => 62, _ => return false };
+        if self.machine != machine { return false; }
+        let Some(loader) = self.interpreter.as_deref() else { return true; };
+        let actual = if loader.starts_with("/system/bin/linker") || loader.starts_with("/apex/com.android.runtime/bin/linker") {
+            "bionic"
+        } else if loader.contains("ld-musl") {
+            "musl"
+        } else if loader.contains("ld-linux") {
+            "glibc"
+        } else { return false; };
+        actual == libc || (allow_glibc_loader && actual == "glibc")
+    }
+
+    pub fn codex_target(&self) -> &'static str {
+        if self.machine == 62 { "x86_64-unknown-linux-musl" } else { "aarch64-unknown-linux-musl" }
+    }
+}
+
+/// Inspect the same ELF headers used by publisher validation and component selection.
+pub(super) fn read_cli_elf(path: &Path) -> io::Result<CliElf> {
     crate::components::store::require_executable(path)?;
     let mut f = File::open(path)?;
     let mut ehdr = [0u8; 64];
@@ -346,7 +365,7 @@ pub fn validate_cli_elf(path: &Path, target: &str) -> io::Result<()> {
     let e_type = u16::from_le_bytes([ehdr[16], ehdr[17]]);
     let e_machine = u16::from_le_bytes([ehdr[18], ehdr[19]]);
     // ET_EXEC (2) or ET_DYN (3), matching the selected CPU.
-    if (e_type != 2 && e_type != 3) || e_machine != machine {
+    if (e_type != 2 && e_type != 3) || !matches!(e_machine, 183 | 62) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "incompatible CLI ELF",
@@ -364,6 +383,7 @@ pub fn validate_cli_elf(path: &Path, target: &str) -> io::Result<()> {
     }
 
     use std::io::{Seek, SeekFrom};
+    let mut interpreter = None;
     for i in 0..e_phnum {
         f.seek(SeekFrom::Start(e_phoff + (i * e_phentsize) as u64))?;
         let mut phdr = [0u8; 56];
@@ -384,16 +404,34 @@ pub fn validate_cli_elf(path: &Path, target: &str) -> io::Result<()> {
         f.seek(SeekFrom::Start(p_offset))?;
         let mut interp = vec![0u8; p_filesz as usize];
         f.read_exact(&mut interp)?;
+        if interp.last() != Some(&0) || interpreter.is_some() || interp[..interp.len() - 1].contains(&0) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid CLI interpreter"));
+        }
+        interpreter = Some(String::from_utf8_lossy(&interp[..interp.len() - 1]).into_owned());
+    }
+    Ok(CliElf { machine: e_machine, interpreter })
+}
+
+/// Validate ELF64 CPU and the target loader without executing the payload.
+pub fn validate_cli_elf(path: &Path, target: &str) -> io::Result<()> {
+    use crate::components::store::{ARM64_MUSL_CLI_TARGET, TOOL_TARGET, X64_CLI_TARGET};
+    let machine = match target {
+        TOOL_TARGET | ARM64_MUSL_CLI_TARGET => 183,
+        X64_CLI_TARGET => 62,
+        _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "unsupported CLI target")),
+    };
+    let elf = read_cli_elf(path)?;
+    if elf.machine != machine {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "incompatible CLI ELF"));
+    }
+    if let Some(interpreter) = elf.interpreter {
         let (loader, error) = if target == ARM64_MUSL_CLI_TARGET {
             ("ld-musl-aarch64.so.1", "CLI is not compatible with musl Linux")
         } else {
             ("ld-linux", "CLI is not compatible with glibc Linux")
         };
-        if interp.last() != Some(&0) || !String::from_utf8_lossy(&interp).contains(loader) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                error,
-            ));
+        if !interpreter.contains(loader) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, error));
         }
     }
     Ok(())
