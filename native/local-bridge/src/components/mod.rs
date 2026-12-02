@@ -544,7 +544,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
     }
     if args.len() < 2 || args.len() > 3 || !known_tool(&args[1]) || !Path::new(&args[0]).is_absolute() {
         eprintln!(
-            "usage: component-tool [--server-managed] <absolute-store> <tool> [--inventory|--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate|--target=linux-arm64-musl|--deploy-cli-json=JSON|--prepare-cli-json=JSON|--resolve-cli-json=JSON|--capture-json=JSON|--import-json=JSON] or component-tool [--server-managed] <absolute-store> --inventory|--inventory-cli|--inventory-shared"
+            "usage: component-tool [--server-managed] <absolute-store> <tool> [--inventory|--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate|--target=linux-arm64-musl|--deploy-cli-json=JSON|--capture-json=JSON] or component-tool [--server-managed] <absolute-store> --inventory|--inventory-cli|--inventory-shared"
         );
         return 2;
     }
@@ -552,19 +552,6 @@ pub async fn tool_main(args: &[String]) -> i32 {
     if args.get(2).is_some_and(|flag| flag == "--inventory") {
         println!("{}", inventory_payload(&make_store(&args[0]), [tool.as_str()]));
         return 0;
-    }
-    if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--resolve-cli-json=")) {
-        if server_managed || !is_cli_tool(tool) { return 2; }
-        return match serde_json::from_str::<store::CliReleaseQuery>(body)
-            .map_err(io::Error::other)
-            .and_then(|query| make_store(&args[0]).resolve_cli_release(tool, &query))
-        {
-            Ok(release) => {
-                println!("{}", serde_json::json!({"release": release}));
-                0
-            }
-            Err(error) => { eprintln!("{error}"); 1 }
-        };
     }
     if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--deploy-cli-json=")) {
         if server_managed || !is_cli_tool(tool) { return 2; }
@@ -583,34 +570,6 @@ pub async fn tool_main(args: &[String]) -> i32 {
             Err(error) => { eprintln!("{error}"); 1 }
         };
     }
-    if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--prepare-cli-json=")) {
-        if server_managed || !is_cli_tool(tool) { return 2; }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Prepare {
-            #[serde(flatten)]
-            query: store::CliReleaseQuery,
-            reuse_installed: bool,
-            musl: bool,
-        }
-        let request: Prepare = match serde_json::from_str(body) {
-            Ok(request) => request,
-            Err(error) => { eprintln!("{error}"); return 2; }
-        };
-        let store = if request.musl { Store::for_arm64_musl(args[0].as_str()) }
-            else { make_store(&args[0]) };
-        let result = prepare_cli_release(&store, tool, request.query, request.reuse_installed, |line| {
-            println!("{line}");
-            let _ = io::stdout().flush();
-        }).await;
-        return match result {
-            Ok(release) => {
-                println!("AGCLIO_CLI_RELEASE {}", serde_json::json!(release));
-                0
-            }
-            Err(error) => { eprintln!("{error}"); 1 }
-        };
-    }
     if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--capture-json=")) {
         if server_managed || !is_cli_tool(tool) {
             return 2;
@@ -621,28 +580,6 @@ pub async fn tool_main(args: &[String]) -> i32 {
         {
             Ok(version) => {
                 println!("{}", serde_json::json!({"version": version}));
-                0
-            }
-            Err(error) => {
-                eprintln!("{error}");
-                1
-            }
-        };
-    }
-    if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--import-json=")) {
-        if server_managed || !is_cli_tool(tool) {
-            return 2;
-        }
-        return match serde_json::from_str::<import::ImportCommand>(body)
-            .map_err(io::Error::other)
-            .and_then(|request| request.execute(&make_store(&args[0]), tool))
-        {
-            Ok(Some(imported)) => {
-                println!("{}", serde_json::json!(imported));
-                0
-            }
-            Ok(None) => {
-                println!("{}", serde_json::json!({"missing": true}));
                 0
             }
             Err(error) => {
@@ -1169,6 +1106,40 @@ async fn http_job_by_tool(
 #[cfg(test)]
 mod cli_worker_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn deployment_selects_and_imports_without_downloading_or_changing_repository_selection() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::new(temp.path().join("components"));
+        let home = temp.path().join("home");
+        fs::create_dir(&home).unwrap();
+        let directory = store.root.join("opencode/linux-arm64/1.2.3");
+        fs::create_dir_all(&directory).unwrap();
+        let mut elf = [0u8; 64];
+        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        elf[16..18].copy_from_slice(&3u16.to_le_bytes());
+        elf[18..20].copy_from_slice(&183u16.to_le_bytes());
+        elf[54..56].copy_from_slice(&56u16.to_le_bytes());
+        fs::write(directory.join("opencode"), elf).unwrap();
+        fs::set_permissions(directory.join("opencode"), fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(directory.join(".agclio-source-sha256"), format!("{}\n", "a".repeat(64))).unwrap();
+        let request = |version: &str| DeployCli {
+            home: home.clone(), generation: "selected".into(),
+            preparation_lock: Some(temp.path().join("preparation.lock")), termux: None,
+            reuse_installed: true, download: false,
+            query: store::CliReleaseQuery {
+                abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false,
+                preferred_targets: vec![TOOL_TARGET.into()], version: Some(version.into()),
+            },
+        };
+        assert!(matches!(deploy_cli(&store, "opencode", request("missing"), |_| {}).await.unwrap(),
+            Deployment::Missing { .. }));
+        let Deployment::Imported(selected) = deploy_cli(&store, "opencode", request("1.2.3"), |_| {}).await.unwrap()
+            else { panic!("expected native import") };
+        assert_eq!(selected.version, "1.2.3");
+        assert_eq!(home.join(selected.payload), home.join(".local/bin/opencode").canonicalize().unwrap());
+        assert!(store.active("opencode", TOOL_TARGET).is_err());
+    }
 
     #[test]
     fn inventory_only_reads_requested_components() {
