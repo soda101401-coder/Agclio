@@ -116,6 +116,8 @@ internal fun ChatSettingsScreen(
             .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
+        ChatMessageDisplaySettings(cardBg)
+
         DsSectionHeader(stringResource(R.string.agclio_chat_display))
         DsSettingsGroup(if (showModelQuota) 4 else 3, containerColor = cardBg) { index ->
             val item = if (!showModelQuota && index > 0) index + 1 else index
@@ -174,23 +176,11 @@ internal fun ChatSettingsScreen(
             )
         }
 
-        DsSectionHeader(stringResource(R.string.agclio_chat_context_extensions))
-        DsSettingsGroup(4, containerColor = cardBg) { index ->
-            when (index) {
-                0 -> DsSettingsRow(stringResource(SettingsSection.GLOBAL_CONTEXT.titleRes),
-                    icon = DsRoundedIcons.Context, showChevron = true,
-                    onClick = { onNavigate(SettingsSection.GLOBAL_CONTEXT) })
-                1 -> DsSettingsRow(stringResource(SettingsSection.AGENT_MEMORY.titleRes),
-                    icon = DsRoundedIcons.Memory, showChevron = true,
-                    onClick = { onNavigate(SettingsSection.AGENT_MEMORY) })
-                2 -> DsSettingsRow(stringResource(SettingsSection.SLASH_COMMANDS.titleRes),
-                    icon = DsRoundedIcons.Bolt, showChevron = true,
-                    onClick = { onNavigate(SettingsSection.SLASH_COMMANDS) })
-                3 -> DsSettingsRow(stringResource(SettingsSection.STEM_RENDERING.titleRes),
-                    icon = DsRoundedIcons.Code, showChevron = true,
-                    trailingText = if (stemInstalled) stringResource(R.string.claude_settings_screen_installed) else null,
-                    onClick = { onNavigate(SettingsSection.STEM_RENDERING) })
-            }
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(stringResource(SettingsSection.STEM_RENDERING.titleRes),
+                icon = DsRoundedIcons.Code, showChevron = true,
+                trailingText = if (stemInstalled) stringResource(R.string.claude_settings_screen_installed) else null,
+                onClick = { onNavigate(SettingsSection.STEM_RENDERING) })
         }
     }
 }
@@ -265,14 +255,7 @@ internal fun ExtensionsMenuScreen(
 ) {
     var showSharedMcp by remember { mutableStateOf(false) }
     var showSharedSkills by remember { mutableStateOf(false) }
-    val mcpServers by mcpManager.mcpServers.collectAsState()
-    val activeMcp = mcpServers.count { it.isEnabled }
     val c = AppColors
-    val (mcpValue, mcpColor) = when {
-        mcpServers.isEmpty() -> null to null
-        activeMcp > 0 -> stringResource(R.string.settings_active_count, activeMcp) to QuotaGreen
-        else -> stringResource(R.string.open_code_providers_page_all_off) to c.warning
-    }
 
     Column(
         Modifier
@@ -284,26 +267,28 @@ internal fun ExtensionsMenuScreen(
         SettingsRowGroup(
             items = listOf(
                 SettingsRowItem(DsRoundedIcons.Mcp, c.primary, stringResource(R.string.shared_mcp_title)) { showSharedMcp = true },
-                SettingsRowItem(
-                    DsRoundedIcons.Mcp,
-                    c.info,
-                    "Antigravity · MCP",
-                    value = mcpValue,
-                    valueColor = mcpColor
-                ) { onNavigate(SettingsSection.MCP) },
-                SettingsRowItem(DsRoundedIcons.Skills, c.primary, "共享技能") { showSharedSkills = true },
-                SettingsRowItem(
-                    DsRoundedIcons.Skills,
-                    c.accentPink,
-                    "Antigravity · " + stringResource(SettingsSection.SKILLS_PLUGINS.titleRes)
-                ) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
+                SettingsRowItem(DsRoundedIcons.Skills, c.primary, stringResource(R.string.settings_shared_skills_title)) { showSharedSkills = true },
+                SettingsRowItem(DsRoundedIcons.Bolt, c.primary, stringResource(SettingsSection.SLASH_COMMANDS.titleRes)) { onNavigate(SettingsSection.SLASH_COMMANDS) }
             ),
             cardBg = cardBg
         )
         Hint(stringResource(R.string.agclio_extensions_scope))
     }
-    if (showSharedSkills) AgentSkillsSubPage(null, c.primary, "共享技能", onDismiss = { showSharedSkills = false })
+    if (showSharedSkills) AgentSkillsSubPage(null, c.primary, stringResource(R.string.settings_shared_skills_title), onDismiss = { showSharedSkills = false })
     if (showSharedMcp) SharedMcpSubPage(mcpManager, claude, codex, openCode, enabledAgents) { showSharedMcp = false }
+}
+
+/** Shared instructions, memory and history belong together, independently of any Agent. */
+@Composable
+internal fun ContextMemoryMenuScreen(cardBg: Color, onNavigate: (SettingsSection) -> Unit) {
+    SettingsRowList(cardBg = cardBg, groups = listOf(listOf(
+        SettingsRowItem(DsRoundedIcons.Context, AppColors.primary, stringResource(SettingsSection.GLOBAL_CONTEXT.titleRes)) {
+            onNavigate(SettingsSection.GLOBAL_CONTEXT)
+        },
+        SettingsRowItem(DsRoundedIcons.Memory, AppColors.primary, stringResource(SettingsSection.AGENT_MEMORY.titleRes)) {
+            onNavigate(SettingsSection.AGENT_MEMORY)
+        }
+    )))
 }
 
 /** Settings → 开发工具：GitHub、ADB、Android 自动化与 Termux:API。 */
@@ -322,8 +307,6 @@ internal fun DevToolsMenuScreen(
     SettingsRowList(
         cardBg = cardBg,
         groups = listOf(
-            listOf(SettingsRowItem(DsRoundedIcons.Runtime, AppColors.primary,
-                stringResource(R.string.shared_tools_title)) { onNavigate(SettingsSection.SHARED_TOOLS) }),
             listOfNotNull(githubRow),
             listOfNotNull(
                 deviceTools.automation,

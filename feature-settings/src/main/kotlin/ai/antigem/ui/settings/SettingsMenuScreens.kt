@@ -105,44 +105,27 @@ import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.IdeApiClient
 
 
-/**
- * Settings → Main Menu: collects only its own summary badges from [AuthPreferences],
- * [ai.antigem.data.agent.agy.AgyChatBackend], and [ai.antigem.data.agent.agy.AgyMcpManager].
- */
+/** Settings root: summaries describe the actual selected runtime and app preferences. */
 @Composable
 internal fun MainSettingsMenuScreen(
     authPrefs: AuthPreferences,
-    agyBackend: ai.antigem.data.agent.agy.AgyChatBackend,
-    mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
     cardBg: Color,
     scrollState: androidx.compose.foundation.ScrollState,
-    claude: ai.antigem.ui.claude.ClaudeSettingsDeps? = null,
-    openCode: ai.antigem.data.agent.opencode.OpenCodeChatBackend? = null,
-    codex: ai.antigem.data.agent.codex.CodexChatBackend? = null,
-    paseo: ai.antigem.data.agent.paseo.PaseoChatBackend? = null,
-    enabledAgents: Set<ai.antigem.domain.model.AgentKind> = setOf(ai.antigem.domain.model.AgentKind.AGY),
+    enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
     onNavigate: (SettingsSection) -> Unit
 ) {
-    val themeMode by authPrefs.themeMode.collectAsState(initial = authPrefs.getThemeModeSync())
-    val isServerOnline by agyBackend.isServerOnline.collectAsState()
-    val isBridgeOnline by agyBackend.isBridgeOnline.collectAsState()
+    val context = LocalContext.current
     val useSshTerminal by authPrefs.useSshTerminal.collectAsState(initial = false)
-
-    MainSettingsMenu(
-        themeMode = themeMode,
-        isServerOnline = isServerOnline == true,
-        isBridgeOnline = isBridgeOnline == true,
-        useSshTerminal = useSshTerminal,
-        mcpManager = mcpManager,
-        cardBg = cardBg,
-        scrollState = scrollState,
-        claude = claude,
-        openCode = openCode,
-        codex = codex,
-        paseo = paseo,
-        enabledAgents = enabledAgents,
-        onNavigate = onNavigate
-    )
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val runtimeLabel = when {
+        AuthPreferences.currentRemoteMode -> stringResource(R.string.agclio_ui_runtime_server)
+        runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.TERMUX -> "Termux"
+        runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.UBUNTU_CHROOT -> "Ubuntu chroot"
+        runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX -> runtime.id.substringAfterLast(':')
+        else -> "Android"
+    }
+    MainSettingsMenu(runtimeLabel, useSshTerminal, cardBg, scrollState, enabledAgents, onNavigate)
 }
 
 /**
@@ -200,7 +183,6 @@ internal fun AgyCliSettingsRoute(
     val context = LocalContext.current
     val acpMode = !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
         ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(ai.antigem.domain.model.AgentKind.AGY) == "acp"
-    var showNativeTools by remember { mutableStateOf(false) }
     LaunchedEffect(acpMode) {
         if (!acpMode) ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(context)
     }
@@ -209,14 +191,6 @@ internal fun AgyCliSettingsRoute(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (!acpMode) ai.antigem.ui.agents.AgyCliCard()
-        ai.antigem.ui.designsystem.DsSettingsGroup(1) {
-            ai.antigem.ui.designsystem.DsSettingsRow(
-                title = stringResource(R.string.agy_native_tools_title),
-                icon = DsRoundedIcons.Settings,
-                showChevron = true,
-                onClick = { showNativeTools = true }
-            )
-        }
         if (acpMode) {
             ai.antigem.ui.agents.AgyAcpAccountEntry()
         } else {
@@ -229,7 +203,6 @@ internal fun AgyCliSettingsRoute(
             ai.antigem.ui.agents.AgyAccountsCard(agyStatus, agyAuth)
         }
     }
-    if (showNativeTools) AgyNativeToolsPage { showNativeTools = false }
 }
 
 /**
@@ -238,36 +211,21 @@ internal fun AgyCliSettingsRoute(
  */
 @Composable
 private fun MainSettingsMenu(
-    themeMode: String,
-    isServerOnline: Boolean,
-    isBridgeOnline: Boolean,
+    runtimeLabel: String,
     useSshTerminal: Boolean,
-    mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
     cardBg: Color,
     scrollState: androidx.compose.foundation.ScrollState,
-    claude: ai.antigem.ui.claude.ClaudeSettingsDeps? = null,
-    openCode: ai.antigem.data.agent.opencode.OpenCodeChatBackend? = null,
-    codex: ai.antigem.data.agent.codex.CodexChatBackend? = null,
-    paseo: ai.antigem.data.agent.paseo.PaseoChatBackend? = null,
-    enabledAgents: Set<ai.antigem.domain.model.AgentKind> = setOf(ai.antigem.domain.model.AgentKind.AGY),
+    enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
     onNavigate: (SettingsSection) -> Unit
 ) {
-    val mcpServers by mcpManager.mcpServers.collectAsState()
     val c = ai.antigem.theme.AppColors
     val resources = LocalResources.current
     fun row(section: SettingsSection, icon: ImageVector, tint: Color, value: String? = null, valueColor: Color? = null) =
         SettingsRowItem(icon, tint, resources.getString(section.titleRes), value, valueColor) { onNavigate(section) }
 
-    val (serverValue, serverColor) = when {
-        isServerOnline && isBridgeOnline -> stringResource(R.string.settings_online) to QuotaGreen
-        isServerOnline || isBridgeOnline -> stringResource(R.string.settings_partial_connection) to c.warning
-        else -> stringResource(R.string.settings_offline) to c.danger
-    }
-    val agyOn = ai.antigem.domain.model.AgentKind.AGY in enabledAgents
     val claudeOn = ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents
     val openCodeOn = ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents
     val codexOn = ai.antigem.domain.model.AgentKind.CODEX in enabledAgents
-    val activeMcp = mcpServers.count { it.isEnabled }
 
     SettingsRowList(
         scrollState = scrollState,
@@ -275,8 +233,7 @@ private fun MainSettingsMenu(
         edgeToEdgeBottom = true,
         groups = listOf(
             listOf(
-                row(SettingsSection.THEMES, DsIconKind.Theme.vector, c.accentPink, ai.antigem.theme.ThemeManager.current.name),
-                row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo),
+                row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo, ai.antigem.theme.ThemeManager.current.name),
                 row(SettingsSection.CHAT, DsIconKind.Chat.vector, c.accentAlt),
                 row(SettingsSection.NOTIFICATIONS, DsIconKind.Notifications.vector, c.warning)
             ),
@@ -298,29 +255,18 @@ private fun MainSettingsMenu(
                     codexOn -> "Codex"
                     else -> "Antigravity"
                 }),
-                row(
-                    SettingsSection.SERVERS,
-                    DsIconKind.Runtime.vector,
-                    c.info,
-                    when {
-                        ai.antigem.data.preferences.AuthPreferences.currentRemoteMode -> "Server"
-                        ai.antigem.data.local.chroot.ChrootManager.isActiveNow() -> "Ubuntu chroot"
-                        else -> stringResource(R.string.app_name)
-                    } + if (serverColor == QuotaGreen) "" else " · $serverValue",
-                    serverColor
-                ),
-                row(
-                    SettingsSection.EXTENSIONS,
-                    DsIconKind.Extensions.vector,
-                    c.accentAlt,
-                    if (activeMcp > 0) "$activeMcp MCP" else null
-                ),
+                row(SettingsSection.SERVERS, DsIconKind.Runtime.vector, c.info, runtimeLabel),
+                row(SettingsSection.SHARED_TOOLS, DsIconKind.Code.vector, c.accentTeal),
                 row(
                     SettingsSection.TERMINAL,
                     DsIconKind.Terminal.vector,
                     c.accentIndigo,
                     if (useSshTerminal || ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) "SSH" else stringResource(R.string.settings_local)
                 )
+            ),
+            listOf(
+                row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
+                row(SettingsSection.CONTEXT_MEMORY, DsRoundedIcons.Memory, c.accentAlt)
             ),
             listOf(
                 row(SettingsSection.DEV_TOOLS, DsIconKind.Code.vector, c.accentTeal),
@@ -344,6 +290,7 @@ internal fun AntigravitySettingsMenu(
 ) {
     val context = LocalContext.current
     val nativeSettings = usesNativeAgySettings()
+    var showNativeTools by remember { mutableStateOf(false) }
     val acpPreferences = remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context) }
     val fullAccess by acpPreferences.agyFullAccessState.collectAsState()
     val hubSettings by securityManager.globalSecuritySettings.collectAsState()
@@ -384,14 +331,21 @@ internal fun AntigravitySettingsMenu(
                 SettingsRowItem(DsRoundedIcons.Cloud, AppColors.info, stringResource(SettingsSection.AGY_CLOUD.titleRes),
                     if (cloudOn) stringResource(R.string.settings_on) else stringResource(R.string.settings_off), if (cloudOn) QuotaGreen else null) { onNavigate(SettingsSection.AGY_CLOUD) }
             ),
+            listOfNotNull(
+                SettingsRowItem(DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor) {
+                    if (nativeSettings) showNativeTools = true else onNavigate(SettingsSection.COMMANDS)
+                },
+                if (!nativeSettings) SettingsRowItem(DsRoundedIcons.Settings, c.warning,
+                    stringResource(R.string.agy_native_tools_title)) { showNativeTools = true } else null
+            ),
             listOf(
                 SettingsRowItem(DsRoundedIcons.Mcp, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor) { onNavigate(SettingsSection.MCP) },
                 SettingsRowItem(DsRoundedIcons.Skills, c.accentAlt, stringResource(SettingsSection.SKILLS_PLUGINS.titleRes),
-                    stringResource(R.string.settings_skill_plugin_count, allSkills.size, installedPlugins.size)) { onNavigate(SettingsSection.SKILLS_PLUGINS) },
-                SettingsRowItem(DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor) { onNavigate(SettingsSection.COMMANDS) }
+                    stringResource(R.string.settings_skill_plugin_count, allSkills.size, installedPlugins.size)) { onNavigate(SettingsSection.SKILLS_PLUGINS) }
             )
         )
     )
+    if (showNativeTools) AgyNativeToolsPage { showNativeTools = false }
 }
 
 /** The GitHub row, with the sign-in state. */

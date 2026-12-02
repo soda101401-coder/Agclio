@@ -4,14 +4,14 @@
     <string name="settings_section_main_subtitle">"Configure your Agclio experience"</string>
     <string name="settings_section_themes_title">"Themes"</string>
     <string name="settings_section_themes_subtitle">"Light, dark and system theme"</string>
-    <string name="settings_section_appearance_title">"Appearance"</string>
+    <string name="settings_section_appearance_title">"Theme &amp; appearance"</string>
     <string name="settings_section_appearance_subtitle">"Theme, colors and chat text size"</string>
     <string name="settings_section_chat_title">"Chat"</string>
-    <string name="settings_section_chat_subtitle">"Messages, history, context, memory &amp; commands"</string>
+    <string name="settings_section_chat_subtitle">"Message display, session organization &amp; rendering"</string>
     <string name="settings_section_notifications_title">"Notifications &amp; Feedback"</string>
     <string name="settings_section_notifications_subtitle">"Completion haptics and notification permissions"</string>
-    <string name="settings_section_extensions_title">"Extensions"</string>
-    <string name="settings_section_extensions_subtitle">"Global plugins, MCP servers &amp; skills"</string>
+    <string name="settings_section_extensions_title">"Shared extensions"</string>
+    <string name="settings_section_extensions_subtitle">"Shared MCP, skills &amp; commands"</string>
     <string name="settings_section_dev_tools_title">"Developer Tools"</string>
     <string name="settings_section_dev_tools_subtitle">"GitHub, ADB, automation, REA, Android dev &amp; Termux:API"</string>
     <string name="settings_section_data_security_title">"Data &amp; Security"</string>
@@ -213,4 +213,7 @@
     <string name="termux_backend_unavailable">Rust kernel unavailable in this APK</string>
     <string name="termux_backend_new_processes">Rust supervisor for new Termux stdio processes</string>
     <string name="termux_backend_check_failed">The Rust kernel could not start.</string>
+    <string name="settings_section_context_memory_title">"Context &amp; memory"</string>
+    <string name="settings_section_context_memory_subtitle">"Global instructions, shared memory &amp; history"</string>
+    <string name="settings_shared_skills_title">"Shared skills"</string>
 </resources>

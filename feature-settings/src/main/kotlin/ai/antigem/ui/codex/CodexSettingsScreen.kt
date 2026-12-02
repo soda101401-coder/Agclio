@@ -123,24 +123,26 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
                     if (state == CodexState.READY && account != null) account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" } ?: "已登录" else state.label,
                     agentStatusColor(state)),
                 row(CodexSettingsPage.USAGE, DsRoundedIcons.Usage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" }),
-                row(CodexSettingsPage.CLOUD, DsRoundedIcons.Cloud),
-                row(CodexSettingsPage.REMOTE_CONTROL, DsRoundedIcons.Security)
+                row(CodexSettingsPage.SERVER, DsRoundedIcons.Server,
+                    if (state == CodexState.NOT_INSTALLED) state.label else status?.version ?: state.label,
+                    agentStatusColor(state))
             ),
             listOf(
                 row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Security,
                     codexModeLabel(mode) + if (backend.nativePermissionNeedsReview()) " · 待确认" else ""),
-                row(CodexSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
-                row(CodexSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
-                row(CodexSettingsPage.SKILLS, DsRoundedIcons.Skills),
-                row(CodexSettingsPage.HOOKS, DsRoundedIcons.Security),
-                row(CodexSettingsPage.FEATURES, DsRoundedIcons.Extensions),
-                row(CodexSettingsPage.MEMORY, DsRoundedIcons.Memory),
-                row(CodexSettingsPage.RULES, DsRoundedIcons.Security)
+                row(CodexSettingsPage.RULES, DsRoundedIcons.Security),
+                row(CodexSettingsPage.HOOKS, DsRoundedIcons.Security)
             ),
             listOf(
-                row(CodexSettingsPage.SERVER, DsRoundedIcons.Server,
-                    if (state == CodexState.NOT_INSTALLED) state.label else status?.version ?: state.label,
-                    agentStatusColor(state))
+                row(CodexSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
+                row(CodexSettingsPage.SKILLS, DsRoundedIcons.Skills),
+                row(CodexSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
+                row(CodexSettingsPage.FEATURES, DsRoundedIcons.Extensions),
+                row(CodexSettingsPage.MEMORY, DsRoundedIcons.Memory)
+            ),
+            listOf(
+                row(CodexSettingsPage.CLOUD, DsRoundedIcons.Cloud),
+                row(CodexSettingsPage.REMOTE_CONTROL, DsRoundedIcons.Security)
             )
         )
     )

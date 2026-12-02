@@ -188,7 +188,9 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, onOpen: (Claude
             listOf(
                 row(ClaudeSettingsPage.DEFAULTS, DsRoundedIcons.Settings),
                 row(ClaudeSettingsPage.PROVIDERS, DsRoundedIcons.Model, providers.size.takeIf { it > 0 }?.let { "已添加 $it 个" }),
-                row(ClaudeSettingsPage.PERMISSIONS, DsRoundedIcons.Security, allowCount.takeIf { it > 0 }?.let { "已允许 $it 条" }),
+                row(ClaudeSettingsPage.PERMISSIONS, DsRoundedIcons.Security, allowCount.takeIf { it > 0 }?.let { "已允许 $it 条" })
+            ),
+            listOf(
                 row(ClaudeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp.size.takeIf { it > 0 }?.let { "$it 个服务" }),
                 row(ClaudeSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(ClaudeSettingsPage.SKILLS, DsRoundedIcons.Skills),

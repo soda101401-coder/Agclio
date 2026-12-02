@@ -4,14 +4,14 @@
     <string name="settings_section_main_subtitle">"自定义 Agclio 的使用体验"</string>
     <string name="settings_section_themes_title">"主题"</string>
     <string name="settings_section_themes_subtitle">"深色、浅色与跟随系统切换"</string>
-    <string name="settings_section_appearance_title">"外观"</string>
+    <string name="settings_section_appearance_title">"主题与外观"</string>
     <string name="settings_section_appearance_subtitle">"主题、配色与聊天字号"</string>
     <string name="settings_section_chat_title">"聊天"</string>
-    <string name="settings_section_chat_subtitle">"消息显示、历史记录、全局上下文、记忆与快捷命令"</string>
+    <string name="settings_section_chat_subtitle">"消息显示、会话分类与渲染"</string>
     <string name="settings_section_notifications_title">"通知与反馈"</string>
     <string name="settings_section_notifications_subtitle">"任务完成振动反馈与系统通知权限"</string>
-    <string name="settings_section_extensions_title">"扩展"</string>
-    <string name="settings_section_extensions_subtitle">"全局插件、MCP 服务器与技能"</string>
+    <string name="settings_section_extensions_title">"共享扩展"</string>
+    <string name="settings_section_extensions_subtitle">"共享 MCP、技能与快捷命令"</string>
     <string name="settings_section_dev_tools_title">"开发工具"</string>
     <string name="settings_section_dev_tools_subtitle">"GitHub、ADB、自动化、REA、Android 开发与 Termux:API"</string>
     <string name="settings_section_data_security_title">"数据与安全"</string>
@@ -213,4 +213,7 @@
     <string name="termux_backend_unavailable">此 APK 未提供可用的 Rust 内核</string>
     <string name="termux_backend_new_processes">新启动的 Termux stdio 进程由 Rust 内核监管</string>
     <string name="termux_backend_check_failed">Rust 内核启动失败。</string>
+    <string name="settings_section_context_memory_title">"上下文与记忆"</string>
+    <string name="settings_section_context_memory_subtitle">"全局指令、公共记忆与历史记录"</string>
+    <string name="settings_shared_skills_title">"共享技能"</string>
 </resources>
