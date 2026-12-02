@@ -572,17 +572,7 @@ object LocalServerManager {
                     }
                     val selected = RuntimeEnvironments.current(app)
                     startEnabledLocalServices(app, selected)
-                    // Restore only services previously bound in historical environments.
-                    // Each uses its existing runtime-scoped bind path, independently.
-                    for (id in (hubRuntimes + codexRuntimes + openCodeRuntimes) - selected.id) {
-                        val runtime = RuntimeEnvironments.byId(app, id) ?: continue
-                        val services = buildSet {
-                            if (id in hubRuntimes) add(RuntimeExecutionAgent.AGY)
-                            if (id in codexRuntimes) add(RuntimeExecutionAgent.CODEX)
-                            if (id in openCodeRuntimes) add(RuntimeExecutionAgent.OPENCODE)
-                        }
-                        startEnabledLocalServices(app, runtime, services = services, selectedOnly = false)
-                    }
+                    restoreLocalServices(app, hubRuntimes, codexRuntimes, openCodeRuntimes, selected.id)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -678,16 +668,24 @@ object LocalServerManager {
         }
     }
 
-    private fun startRustHostLocked(context: Context): RustLocalBridge.Session {
+    private fun startRustHostLocked(context: Context, skipRecoveryRuntimeId: String? = null): RustLocalBridge.Session {
         check(rustHostAvailable(context)) { "Rust host is unavailable for this connection" }
         check(rustHost?.let { !it.isAlive && !it.processExited } != true) { "Previous Rust host has not exited; explicitly retry stop" }
         rustHost?.takeIf { it.isAlive }?.let {
             _rustHostStatus.value = LocalServerStatus.Running()
             return it
         }
+        // Keep the dead Host identity until its replacement exists. Recovery
+        // also runs when an ordinary CLI request recreates the shared Host.
+        val retired = rustHost?.takeIf { it.processExited }
+        val hubRuntimes = if (retired != null) hubInstances.values
+            .filter { it.port != null && (it.binding == null || it.binding?.session === retired) }
+            .mapTo(mutableSetOf()) { it.runtimeId } else emptySet()
+        val codexRuntimes = retired?.let { RustCodexRuntime.recoveryRuntimeIds(it) }.orEmpty()
+        val openCodeRuntimes = retired?.let { RustOpenCodeRuntime.recoveryRuntimeIds(it) }.orEmpty()
         _rustHostStatus.value = LocalServerStatus.Starting
         try {
-            rustHost?.close()
+            retired?.close()
             val session = RustLocalBridge.startHost(context.applicationContext)
             rustHost = session
             _rustHostStatus.value = LocalServerStatus.Running()
@@ -695,16 +693,19 @@ object LocalServerManager {
                 session.awaitExit()
                 rustHostLock.withLock {
                     if (rustHost === session && session.processExited) {
-                        rustHost = null
                         _rustHostStatus.value = LocalServerStatus.Error("Rust host exited unexpectedly")
                     }
                 }
+            }
+            if (retired != null) {
+                restoreLocalServices(context.applicationContext, hubRuntimes, codexRuntimes, openCodeRuntimes,
+                    skipRecoveryRuntimeId)
             }
             return session
         } catch (failure: Exception) {
             runCatching { rustHost?.close() }
                 .onFailure { failure.addSuppressed(it) }
-            if (rustHost?.processExited != false) rustHost = null
+            if (rustHost?.processExited != false) rustHost = retired
             _rustHostStatus.value = LocalServerStatus.Error(failure.message ?: "Rust host startup failed")
             throw failure
         }
@@ -834,7 +835,7 @@ object LocalServerManager {
             // Start the public Android Rust host independently of any guest or Agent.
             rustHostLock.withLock {
                 rustHostPaused = false
-                startRustHostLocked(context.applicationContext)
+                startRustHostLocked(context.applicationContext, RuntimeEnvironments.current(context).id)
                 _status.value = _rustHostStatus.value
             }
             val runtime = RuntimeEnvironments.current(context)
@@ -873,6 +874,21 @@ object LocalServerManager {
         } catch (failure: Exception) {
             Log.e(TAG, "[ServerManager] Could not start the bridge", failure)
             _status.value = LocalServerStatus.Error(failure.message ?: "桥接服务启动失败")
+        }
+    }
+
+    /** Restore only persistent services previously bound in each runtime. */
+    private fun restoreLocalServices(app: Context, hubRuntimes: Set<String>,
+        codexRuntimes: Set<String>, openCodeRuntimes: Set<String>, skipRuntimeId: String? = null) {
+        for (id in hubRuntimes + codexRuntimes + openCodeRuntimes) {
+            if (id == skipRuntimeId) continue
+            val runtime = RuntimeEnvironments.byId(app, id) ?: continue
+            val services = buildSet {
+                if (id in hubRuntimes) add(RuntimeExecutionAgent.AGY)
+                if (id in codexRuntimes) add(RuntimeExecutionAgent.CODEX)
+                if (id in openCodeRuntimes) add(RuntimeExecutionAgent.OPENCODE)
+            }
+            startEnabledLocalServices(app, runtime, services = services, selectedOnly = false)
         }
     }
 
@@ -1283,9 +1299,10 @@ object LocalServerManager {
     private suspend fun stopAgyHubPreviewLocked(instance: HubInstance = foregroundHub) {
         if (instance.port == null) return
         val binding = instance.binding
-        val host = rustHost
+        val pending = instance.pending
+        val host = pending?.session ?: binding?.session ?: rustHost
         val finalObservation = when {
-            binding != null && binding.session.isAlive -> binding.stop()
+            pending == null && binding != null && binding.session.isAlive -> binding.stop()
             host?.isAlive == true -> {
                 val status = host.agyHubStatus(instance.runtimeId)
                 if (status.optBoolean("bound")) {
@@ -1299,7 +1316,7 @@ object LocalServerManager {
             else -> {
                 // Retire the projection of a dead host, not a live CLI.
                 // Runtime Core retains responsibility for its execution lease.
-                check(binding?.session?.processExited != false && host?.processExited != false) {
+                check(host?.processExited != false) {
                     "AGY Hub 所属 Rust Host 尚未退出"
                 }
                 null
@@ -1307,7 +1324,10 @@ object LocalServerManager {
         }
         instance.observer?.cancel()
         instance.observer = null
-        binding?.plan?.abandon()
+        binding?.let {
+            runCatching { it.plan.finishFromRecord() }
+                .onFailure { error -> Log.w(TAG, "Hub execution receipt unavailable", error) }
+        }
         instance.pending?.let {
             runCatching { it.plan.finishFromRecord() }
                 .onFailure { error -> Log.w(TAG, "Pending Hub receipt unavailable", error) }

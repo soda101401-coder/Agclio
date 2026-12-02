@@ -245,6 +245,7 @@ object RustLocalBridge {
         private fun closeProcess(): Boolean {
             if (!closing.compareAndSet(false, true) && processExited) return false
             try {
+                if (processExited) return handle.process.exitValue() == 0
                 handle.process.outputStream.close()
                 // Native owners close in parallel. Allow their longest existing
                 // cleanup window (12s), plus HTTP teardown and supervisor reaping.
