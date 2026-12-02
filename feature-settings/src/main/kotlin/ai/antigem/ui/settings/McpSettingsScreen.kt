@@ -67,9 +67,10 @@ import androidx.compose.ui.unit.dp
 internal fun McpSettingsScreen(
     mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
     cardBg: Color,
-    cardBorder: BorderStroke
+    cardBorder: BorderStroke,
+    useNativeSettings: Boolean? = null
 ) {
-    if (usesNativeAgySettings()) {
+    if (useNativeSettings ?: usesNativeAgySettings()) {
         val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
         val projectPath = project?.path?.takeIf { it.isNotBlank() }
         var workspace by remember(projectPath) { mutableStateOf(false) }

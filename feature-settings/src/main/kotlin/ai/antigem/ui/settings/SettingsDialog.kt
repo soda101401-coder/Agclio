@@ -200,7 +200,7 @@ fun SettingsDialog(
     onOpenProject: (ProjectItem) -> Unit = {},
     onDismiss: () -> Unit,
     isActive: Boolean = true,
-    agyPermissionsUseAcp: Boolean? = null,
+    agySettingsUseAcp: Boolean? = null,
     onPredictiveDismiss: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -431,7 +431,8 @@ fun SettingsDialog(
                         SettingsSection.MCP -> McpSettingsScreen(
                             mcpManager = mcpManager,
                             cardBg = cardBg,
-                            cardBorder = cardBorder
+                            cardBorder = cardBorder,
+                            useNativeSettings = agySettingsUseAcp
                         )
 
                         SettingsSection.SKILLS_PLUGINS -> SkillsAndPluginsSettingsScreen(
@@ -456,7 +457,7 @@ fun SettingsDialog(
                             cardBorder = cardBorder
                         )
 
-                        SettingsSection.COMMANDS -> if (agyPermissionsUseAcp ?: usesNativeAgySettings()) {
+                        SettingsSection.COMMANDS -> if (agySettingsUseAcp ?: usesNativeAgySettings()) {
                             AgyNativeConfigScreen(ai.antigem.data.agent.agy.AgyNativeConfigKind.SETTINGS)
                         } else CommandsSettingsScreen(
                             authPrefs = authPreferences,

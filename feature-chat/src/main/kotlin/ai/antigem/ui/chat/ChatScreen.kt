@@ -405,7 +405,7 @@ fun ChatScreen(
     }
 
     var requestedSettingsSection by remember { mutableStateOf<ai.antigem.ui.settings.SettingsSection?>(null) }
-    var requestedAgyPermissionProtocol by remember { mutableStateOf<Boolean?>(null) }
+    var requestedAgySettingsProtocol by remember { mutableStateOf<Boolean?>(null) }
 
     // Antigravity cloud agents (Remote Agents): cloud projects, through the hub
     LaunchedEffect(Unit) { ai.antigem.data.agent.agy.AgyCloud.init(context) }
@@ -1706,7 +1706,7 @@ fun ChatScreen(
         onOpenChatTelemetry = { showSessionStats = true },
         onOpenTerminal = onNavigateToTerminal,
         onOpenAgyPermissions = { useAcp ->
-            requestedAgyPermissionProtocol = useAcp
+            requestedAgySettingsProtocol = useAcp
             requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.COMMANDS
             showSettingsDialog = true
         },
@@ -2006,7 +2006,7 @@ fun ChatScreen(
         showSettingsDialog = false
         claudeSettingsPage = null
         requestedSettingsSection = null
-        requestedAgyPermissionProtocol = null
+        requestedAgySettingsProtocol = null
         openOpenCodeSettings = false
         openCodeSettingsPage = null
         openCodexSettings = false
@@ -2037,8 +2037,9 @@ fun ChatScreen(
             initialSection = requestedSettingsSection
                 ?: if (openOpenCodeSettings) ai.antigem.ui.settings.SettingsSection.OPENCODE
                 else if (openCodexSettings) ai.antigem.ui.settings.SettingsSection.CODEX else null,
-            agyPermissionsUseAcp = requestedAgyPermissionProtocol.takeIf {
-                requestedSettingsSection == ai.antigem.ui.settings.SettingsSection.COMMANDS
+            agySettingsUseAcp = requestedAgySettingsProtocol.takeIf {
+                requestedSettingsSection == ai.antigem.ui.settings.SettingsSection.COMMANDS ||
+                    requestedSettingsSection == ai.antigem.ui.settings.SettingsSection.MCP
             },
             initialClaudePage = claudeSettingsPage,
             initialOpenCodePage = openCodeSettingsPage,
@@ -2283,11 +2284,29 @@ fun ChatScreen(
         onDismissAttachmentSelector = { showAttachmentSelector = false },
         onOpenSkills = if (isSiwcChat) null else {
             {
-                inputState.setTextAndPlaceCursorAtEnd("/")
+                val draft = inputState.text.toString()
+                if (findSlashTrigger(draft) == null) {
+                    val separator = if (draft.isEmpty() || draft.last().isWhitespace()) "" else " "
+                    inputState.setTextAndPlaceCursorAtEnd("$draft$separator/")
+                }
                 runCatching { chatInputFocusRequester.requestFocus() }
             }
         },
-        onOpenMcp = { if (isSiwcChat) pickSiwc() else showSettingsDialog = true },
+        onOpenMcp = when {
+            isReadOnlyChat || isSiwcChat || isPaseoChat -> null
+            isClaudeChat -> { { handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp) } }
+            isCodexChat -> { { handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MCP) } }
+            isOpenCodeChat -> { {
+                openCodeSettingsPage = ai.antigem.ui.opencode.OpenCodeSettingsPage.MCP
+                showSettingsDialog = true
+            } }
+            isAgyChat || (isAgyAcpChat && !AuthPreferences.currentRemoteMode) -> { {
+                requestedAgySettingsProtocol = isAgyAcpChat
+                requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.MCP
+                showSettingsDialog = true
+            } }
+            else -> null
+        },
         onOpenNativeCli = if (!isSiwcChat && !isReadOnlyChat && !isPaseoChat && (currentConv?.acpProvider == null || isAgyAcpChat) &&
             currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode) {
             {
