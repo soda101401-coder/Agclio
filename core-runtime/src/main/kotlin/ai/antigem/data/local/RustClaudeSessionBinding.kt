@@ -51,7 +51,7 @@ class RustClaudeSessionBinding internal constructor(
         requireCurrent()
         host.call("/api/local/claude/$id/control",
             JSONObject().put("generation", generation).put("request", request).put("timeout_ms", timeoutMs),
-            ((timeoutMs + 999) / 1000 + 15).toInt()
+            (timeoutMs + 999) / 1000 + 15
         ).also { requireCurrent() }
     }
 
