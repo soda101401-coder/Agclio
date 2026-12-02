@@ -1157,8 +1157,9 @@ internal fun ChatComposerArea(
                             val quotaSummary by viewModel.quotaSummary.collectAsState()
                             val hubSettings by viewModel.securityManager.globalSecuritySettings.collectAsState()
                             val hubProjects by viewModel.securityManager.projectsList.collectAsState()
-                            val project = remember(hubProjects, hubSettings, currentConv?.id) { viewModel.securityManager.projectFor(currentConv) }
-                            LaunchedEffect(currentConv?.id) { viewModel.securityManager.loadSecurityAndProjectSettings() }
+                            val securityHub = ai.antigem.data.preferences.AuthPreferences.currentHubUrl
+                            val project = remember(hubProjects, hubSettings, currentConv, securityHub, rustHostGeneration) { viewModel.securityManager.projectFor(currentConv) }
+                            LaunchedEffect(currentConv?.id, securityHub, rustHostGeneration) { viewModel.securityManager.loadSecurityAndProjectSettings() }
                             val families = remember(agyModels) { ai.antigem.ui.models.groupModelsByBaseName(agyModels) }
                             val activeFamily = remember(families, selectedModelId) {
                                 families.firstOrNull { f -> f.variants.any { it.model.id == selectedModelId } }
@@ -1215,13 +1216,13 @@ internal fun ChatComposerArea(
                                     )
                                 }
                             } else emptyList()
-                            val global = hubSettings
+                            val securityReady = viewModel.agyBackend.canConfigureConversationSecurity(currentConv)
+                            val global = hubSettings.takeIf { securityReady }
                             val manager = viewModel.securityManager
                             val command = project?.autoExecutionPolicy ?: global?.autoExecutionPolicy
                             val fileAccess = project?.fileAccessPolicy ?: global?.nonWorkspaceFileAccessPolicy
                             val review = project?.artifactReviewMode ?: global?.artifactReviewMode
                             val inherited = project?.isInheritingGlobal == true
-                            val securityHub = ai.antigem.data.preferences.AuthPreferences.currentHubUrl
                             var agyCatalog by remember(currentConv?.id, securityHub, project?.id) {
                                 mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
                             }
@@ -1249,10 +1250,15 @@ internal fun ChatComposerArea(
                             } else {
                                 if (customPreset) "权限 · 全局自定义" else "权限 · 全局"
                             }
-                            permissionOptions = agyCatalog?.shortcuts.orEmpty().mapNotNull { opt ->
+                            permissionOptions = agyCatalog?.shortcuts.orEmpty().takeIf { securityReady }.orEmpty().mapNotNull { opt ->
                                 val label = if (opt.id == "wide") "手动·全盘" else quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
                                 ComposerPermissionOption(opt.id, label, opt.selected,
-                                    onSelectWithResult = { done -> manager.applySecurityPreset(project, opt.id, done) }
+                                    onSelectWithResult = { done ->
+                                        if (viewModel.agyBackend.canConfigureConversationSecurity(currentConv) &&
+                                            securityHub == ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
+                                            manager.applySecurityPreset(project, opt.id, done)
+                                        else done(false)
+                                    }
                                 )
                             }
                             if (global != null && review != null) {
@@ -1263,7 +1269,9 @@ internal fun ChatComposerArea(
                                 ).map { (id, label) ->
                                     ComposerTierOption(id, label, review == id,
                                         onSelectWithResult = { done ->
-                                            if (project != null) manager.updateProjectReview(project, id, done)
+                                            if (!viewModel.agyBackend.canConfigureConversationSecurity(currentConv) ||
+                                                securityHub != ai.antigem.data.preferences.AuthPreferences.currentHubUrl) done(false)
+                                            else if (project != null) manager.updateProjectReview(project, id, done)
                                             else manager.updateGlobalArtifactReviewMode(id, done)
                                         }
                                     )
