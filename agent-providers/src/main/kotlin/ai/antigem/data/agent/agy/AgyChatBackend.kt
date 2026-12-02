@@ -79,7 +79,7 @@ class AgyChatBackend(
     val systemConnectionState: StateFlow<ai.antigem.data.remote.SystemConnectionState> = agyBridgeService.systemConnectionState
     val hubStatus: StateFlow<ai.antigem.data.remote.AgyHubStatus> = agyBridgeService.hubStatus
     val agyHubClient = ai.antigem.data.remote.AgyHubClient()
-    val securityManager = AgySecuritySettingsManager(application, backendScope, agyHubClient, authPrefs, store)
+    val securityManager = AgySecuritySettingsManager(application, backendScope, agyHubClient, store)
     val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine()
 
     private val _hasReceivedInitialSync = MutableStateFlow(false)
