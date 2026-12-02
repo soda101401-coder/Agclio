@@ -126,7 +126,10 @@ async fn serve(host: Host, mut socket: WebSocket) {
                     line = stderr.next_segment(), if diagnostics_open => {
                         match line {
                             Ok(Some(line)) => {
-                                if sender.send(Message::Binary(line.into())).await.is_err() { break None; }
+                                if !matches!(timeout(Duration::from_secs(2),
+                                    sender.send(Message::Binary(line.into()))).await, Ok(Ok(()))) {
+                                    break None;
+                                }
                             }
                             _ => diagnostics_open = false,
                         }
@@ -323,6 +326,28 @@ mod account_tests {
             serde_json::from_str::<Value>(line).unwrap()["method"].as_str().unwrap().to_owned()
         }).collect();
         assert_eq!(methods, ["initialize", "authenticate", "auth/status"]);
+    }
+
+    #[tokio::test]
+    async fn native_logout_and_status_follow_advertised_capabilities() {
+        let init = json!({"protocolVersion":1,"agentCapabilities":{"auth":{"status":{},"logout":{}}}});
+        let auth = json!({"state":"unauthenticated"});
+        let output = replies(&[json!({"id":1,"result":init}),json!({"id":2,"result":{}}),
+            json!({"id":3,"result":auth})]);
+        let mut input = Vec::new();
+        let result = native_account(AccountAction::Logout, &mut input, BufReader::new(output.as_slice())).await.unwrap();
+        assert_eq!(result["authentication"], auth);
+        let methods: Vec<_> = String::from_utf8(input).unwrap().lines().map(|line| {
+            serde_json::from_str::<Value>(line).unwrap()["method"].as_str().unwrap().to_owned()
+        }).collect();
+        assert_eq!(methods, ["initialize", "logout", "auth/status"]);
+
+        let output = replies(&[json!({"id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}})]);
+        let mut input = Vec::new();
+        let result = native_account(AccountAction::Status, &mut input, BufReader::new(output.as_slice())).await.unwrap();
+        assert!(result["authentication"].is_null());
+        assert_eq!(String::from_utf8(input).unwrap().lines().count(), 1);
+        assert!(native_account(AccountAction::Logout, &mut Vec::new(), BufReader::new(output.as_slice())).await.is_err());
     }
 
     #[tokio::test]

@@ -347,8 +347,9 @@ impl Codex {
             drop(reader);
             // The Android owner can now detect that this sidecar generation is gone.
             shutdown.send_replace(true);
-            let _ = child.wait().await;
-            reaped_tx.send_replace(true);
+            if child.wait().await.is_ok_and(|status| status.code().is_some_and(|code| code != 125)) {
+                reaped_tx.send_replace(true);
+            }
         });
         let init = server.call("initialize", json!({
             "clientInfo": {"name": "antigem", "title": "Agclio", "version": crate::version()},
@@ -923,6 +924,22 @@ mod subscription_tests {
             stop_requested,
             reaped,
         }
+    }
+
+    #[tokio::test]
+    async fn stop_requires_confirmed_native_cleanup() {
+        let mut failed = test_codex();
+        let (completion, reaped) = watch::channel(false);
+        failed.reaped = reaped;
+        drop(completion);
+        assert!(failed.stop().await.is_err());
+
+        let mut confirmed = test_codex();
+        let (completion, reaped) = watch::channel(false);
+        confirmed.reaped = reaped;
+        completion.send_replace(true);
+        drop(completion);
+        assert!(confirmed.stop().await.is_ok());
     }
 
     #[tokio::test]
