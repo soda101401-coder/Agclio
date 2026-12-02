@@ -537,7 +537,9 @@ internal fun ChatTopBar(
                             contextState = contextState,
                             sessionUsage = sessionUsage,
                             reportedUsage = reportedUsage,
-                            nativeContextActions = if (currentConv?.agent == ai.antigem.domain.model.AgentKind.OPENCODE) {
+                            nativeContextActions = if (currentConv?.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
+                                !isPaseoChat && currentConv.acpProvider == null && currentConv.siwcAccountId == null &&
+                                !currentConv.readOnly && !currentConv.isCloud && !currentConv.sessionId.isNullOrBlank()) {
                                 { ai.antigem.ui.opencode.OpenCodeNativeContextActions(viewModel.openCodeBackend, currentConv.id) }
                             } else null,
                             activeTurnUsage = remember(messages) {
