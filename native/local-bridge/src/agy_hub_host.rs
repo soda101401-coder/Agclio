@@ -170,6 +170,15 @@ impl Host {
         if self.store_reservation.lock().await.is_some() {
             return Err(io::Error::other("Native conversation store is reserved"));
         }
+        if let Some(id) = request.guest.as_ref().map(|guest| guest.execution_id.as_str())
+            .or(request.execution_id.as_deref()) {
+            if let Some((status, digest)) = self.manager.replay_bind(id).await {
+                if status.phase == HubPhase::Starting && status.port == request.plan.port {
+                    return Ok((status, 0, digest));
+                }
+                return Err(io::Error::other("Original Hub execution is no longer active"));
+            }
+        }
         // Recover only if a previous Hub actually entered Failed; normal binds skip redundant probing.
         if self.manager.status().await.is_some_and(|s| matches!(s.phase, HubPhase::Failed)) {
             self.manager.recover_failed().await?;

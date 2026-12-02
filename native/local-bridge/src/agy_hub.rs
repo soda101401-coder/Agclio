@@ -86,6 +86,8 @@ fn epoch_ms(time: SystemTime) -> u64 {
 
 struct Instance {
     generation: u64,
+    execution_id: Option<String>,
+    source_sha256: String,
     port: u16,
     owner: Identity,
     home: PathBuf,
@@ -156,6 +158,13 @@ impl HubManager {
         self.active.lock().await.as_ref().map(Instance::status)
     }
 
+    /// Recover the result of the same admitted execution, not a new launch.
+    pub(crate) async fn replay_bind(&self, execution_id: &str) -> Option<(HubStatus, String)> {
+        self.active.lock().await.as_ref()
+            .filter(|instance| instance.execution_id.as_deref() == Some(execution_id))
+            .map(|instance| (instance.status(), instance.source_sha256.clone()))
+    }
+
     pub(crate) async fn completion(&self, generation: u64) -> Option<watch::Receiver<Option<HubPhase>>> {
         self.active.lock().await.as_ref()
             .filter(|instance| instance.generation == generation)
@@ -216,6 +225,9 @@ impl HubManager {
             native_record.map(Path::to_owned)
         };
         let frame = plan.frame()?;
+        let execution_id = record.as_ref().and_then(|path| path.file_name())
+            .and_then(|id| id.to_str()).map(str::to_owned);
+        let source_sha256 = image.source_sha256().to_owned();
         let generation = self.next.fetch_add(1, Ordering::Relaxed);
         let parent = std::process::id();
         let nonce = format!("{parent:032x}");
@@ -333,6 +345,8 @@ impl HubManager {
         });
         let instance = Instance {
             generation,
+            execution_id,
+            source_sha256,
             port: plan.port,
             owner,
             home,
@@ -720,6 +734,8 @@ mod tests {
         let (_, done) = watch::channel(Some(HubPhase::Failed));
         *manager.active.lock().await = Some(Instance {
             generation: 1,
+            execution_id: None,
+            source_sha256: String::new(),
             port,
             owner: dead_owner,
             home: dir.path().to_path_buf(),
@@ -755,6 +771,8 @@ mod tests {
         let exit_clock = Arc::new(AtomicU64::new(0));
         *manager.active.lock().await = Some(Instance {
             generation: 2,
+            execution_id: Some("original-record".into()),
+            source_sha256: "original-digest".into(),
             port: 1235,
             owner: Identity::capture(std::process::id()).unwrap(),
             home: dir.path().to_path_buf(),
@@ -772,6 +790,11 @@ mod tests {
         assert!(manager.stop(1).await.is_err());
         assert!(manager.probe(1).await.is_err());
         assert!(manager.completion(1).await.is_none());
+        assert!(manager.replay_bind("different-record").await.is_none());
+        let (original, digest) = manager.replay_bind("original-record").await.unwrap();
+        assert_eq!(original.generation, 2);
+        assert_eq!(original.port, 1235);
+        assert_eq!(digest, "original-digest");
         let mut observer = manager.completion(2).await.unwrap();
         assert!(observer.borrow().is_none());
         assert!(!*stopping.borrow());

@@ -317,13 +317,22 @@ internal object RustAgyHubRuntime {
     } catch (_: java.io.IOException) { false }
 
     fun bind(session: RustLocalBridge.Session, plan: Plan, expectedDigest: String = "", beforeRequest: () -> Unit = {}): Binding {
+        var requested = false
         try {
             plan.ticket.arm()
             beforeRequest()
-            val result = session.bindAgyHub(plan, expectedDigest)
+            requested = true
+            val result = try {
+                session.bindAgyHub(plan, expectedDigest)
+            } catch (failure: java.io.IOException) {
+                if (!session.isAlive) throw failure
+                // Replay the same execution record, never start another image.
+                session.bindAgyHub(plan, expectedDigest)
+            }
             return Binding(session, result.generation, plan, result)
         } catch (failure: Exception) {
-            plan.abandon()
+            if (requested) plan.ticket.watchUntilReaped(session, "agy-hub-stdio-lease")
+            else plan.abandon()
             throw failure
         }
     }
