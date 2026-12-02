@@ -40,6 +40,15 @@ class LinuxNetworkSnapshotTest {
         }
     }
 
+    @Test fun ipv6NetworkPreservesAssignedDnsAndSearchDomains() {
+        val state = LinuxNetworkSnapshot().available(9L).links(9L, listOf("2001:db8::53"),
+            LinuxPrivateDns.OFF, "rmnet0", "64:ff9b::/96", false, true, 0, listOf("corp.example"))
+        assertEquals(listOf("2001:db8::53"), state.directServers(null))
+        assertEquals(listOf("corp.example"), state.searchDomains)
+        assertFalse(state.requiresAndroidHttps)
+        assertTrue(state.available(10L).searchDomains.isEmpty())
+    }
+
     @Test fun vpnInheritsAssignedDnsWithoutCompatibilityProxy() {
         val state = ready().copy(transports = setOf(LinuxNetworkTransport.VPN), blocked = null)
         assertEquals(state.servers, state.directServers(null))
