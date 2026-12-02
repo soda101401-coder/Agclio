@@ -69,6 +69,6 @@ internal fun AgyNativeToolsPage(onDismiss: () -> Unit) {
     }
     if (showSettings) SettingsSubPage(title = "官方权限与执行设置",
         onBack = { showSettings = false }, scrollContent = false, titleLeading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) }) {
-        AgyNativeConfigScreen(AgyNativeConfigKind.SETTINGS)
+        AgyNativeConfigScreen(AgyNativeConfigKind.SETTINGS, showAcpControls = usesNativeAgySettings())
     }
 }
