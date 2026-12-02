@@ -25,9 +25,9 @@ data class ChatContentColors(
             Color(0xFFE18B8B), Color(0xFFE0C47C), Color(0xFF7FC5BD)
         )
         private val Light = ChatContentColors(
-            Color(0xFF35332F), Color(0xFF306AB7), Color(0xFF526B8A),
-            Color(0xFF876743), Color(0xFF776D60), Color(0xFF307D49),
-            Color(0xFFB84949), Color(0xFF896419), Color(0xFF247E70)
+            Color(0xFF35332F), Color(0xFF2463CE), Color(0xFF526B8A),
+            Color(0xFF9B5B24), Color(0xFF776D60), Color(0xFF198044),
+            Color(0xFFC33D43), Color(0xFF946100), Color(0xFF087D76)
         )
         fun forTheme(dark: Boolean) = if (dark) Dark else Light
     }
