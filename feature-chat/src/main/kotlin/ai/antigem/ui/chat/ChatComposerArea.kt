@@ -6,6 +6,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.compose.ui.unit.IntRect
 
@@ -292,10 +293,8 @@ internal fun ChatComposerArea(
                 val reducedMotion = AntiGemDesign.reducedMotion
                 val lastApprovalItems = remember(activeConversationKey) { arrayOf(emptyList<ai.antigem.ui.agents.ApprovalItem>()) }
                 SideEffect { if (approvalItems.isNotEmpty()) lastApprovalItems[0] = approvalItems }
-                AnimatedVisibility(
-                    visible = approvalItems.isNotEmpty(),
-                    enter = AppMotion.Transitions.expand(reducedMotion),
-                    exit = AppMotion.Transitions.collapse(reducedMotion)
+                DsExpandableContent(
+                    expanded = approvalItems.isNotEmpty()
                 ) {
                     val outgoing = approvalItems.isEmpty()
                     ai.antigem.ui.agents.AgentApprovalPanel(
@@ -331,10 +330,8 @@ internal fun ChatComposerArea(
                     !isReadOnlyChat && acpQuestion == null && approvalItems.isEmpty()
                 }
                 SideEffect { onDockedQuestionChanged(dockedQuestion?.toolCall?.id) }
-                AnimatedVisibility(
-                    visible = dockedQuestion != null,
-                    enter = AppMotion.Transitions.expand(reducedMotion),
-                    exit = AppMotion.Transitions.collapse(reducedMotion)
+                DsExpandableContent(
+                    expanded = dockedQuestion != null
                 ) {
                     dockedQuestion?.let { q ->
                         ai.antigem.ui.agents.AgentQuestionPanel(
@@ -365,10 +362,8 @@ internal fun ChatComposerArea(
 
                 // Claude startup/status and live subagent navigation; model options live in the shared popover.
                 if (isClaudeChat) {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = claudeStartup != null,
-                        enter = AppMotion.Transitions.expand(reducedMotion),
-                        exit = AppMotion.Transitions.collapse(reducedMotion)
+                    DsExpandableContent(
+                        expanded = claudeStartup != null
                     ) {
                         ai.antigem.ui.claude.ClaudeStartupNotice(claudeStartup ?: "")
                     }

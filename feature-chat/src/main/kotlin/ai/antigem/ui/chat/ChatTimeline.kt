@@ -6,6 +6,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsLabeledDivider
 
 import ai.antigem.theme.AppMotion
@@ -695,10 +696,8 @@ internal fun ChatTimeline(
                         (isClaudeChat || (isCodexChat && item.type == "command")) && item.type != "app" && item.type != "plugin" && item.type != "custom" && item.argumentHint.isBlank() &&
                             (slash == null || slash.nothingBefore) && !isActivelyRunning && attachments.isEmpty()
                     }
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = slashSuggestions.isNotEmpty(),
-                        enter = AppMotion.Transitions.expand(reducedMotion),
-                        exit = AppMotion.Transitions.collapse(reducedMotion),
+                    DsExpandableContent(
+                        expanded = slashSuggestions.isNotEmpty(),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -768,10 +767,8 @@ internal fun ChatTimeline(
                         fileSuggestions = ai.antigem.data.files.FileExplorerApi.searchFileNames(mentionProjectPath, atQuery, filesOnly = false)
                     }
 
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = fileSuggestions.isNotEmpty(),
-                        enter = AppMotion.Transitions.expand(reducedMotion),
-                        exit = AppMotion.Transitions.collapse(reducedMotion),
+                    DsExpandableContent(
+                        expanded = fileSuggestions.isNotEmpty(),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(horizontal = 14.dp, vertical = 6.dp)
@@ -801,10 +798,8 @@ internal fun ChatTimeline(
                 }
 
                 // Dynamic Bridge / Project / Model Initialization Banner
-                AnimatedVisibility(
-                    visible = isAgyChat && !bridgeStatusMessage.isNullOrBlank() && !isReconnecting && isServerOnline != false,
-                    enter = AppMotion.Transitions.expand(reducedMotion),
-                    exit = AppMotion.Transitions.collapse(reducedMotion)
+                DsExpandableContent(
+                    expanded = isAgyChat && !bridgeStatusMessage.isNullOrBlank() && !isReconnecting && isServerOnline != false
                 ) {
                     Surface(
                         modifier = Modifier
@@ -827,10 +822,8 @@ internal fun ChatTimeline(
                 }
 
                 // Disconnection / Reconnecting Inline Banner (Compact, non-intrusive with Reconnect action)
-                AnimatedVisibility(
-                    visible = isAgyChat && (isServerOnline == false || isReconnecting) && messages.isNotEmpty(),
-                    enter = AppMotion.Transitions.expand(reducedMotion),
-                    exit = AppMotion.Transitions.collapse(reducedMotion)
+                DsExpandableContent(
+                    expanded = isAgyChat && (isServerOnline == false || isReconnecting) && messages.isNotEmpty()
                 ) {
                     DsHintBanner(
                         text = if (isReconnecting) stringResource(R.string.chat_screen_connecting_to_antigravity) else stringResource(R.string.chat_screen_antigravity_disconnected),
