@@ -42,6 +42,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.update
@@ -290,16 +292,33 @@ class CodexChatBackend(
     // ------------------------------------------------------------------ lifecycle
 
     /** Codex is enabled: check the server, load account, models and chats, follow the event stream. */
+    private fun isFocusedNativeChat(conversation: Conversation? = store.currentConversation.value): Boolean =
+        conversation?.agent == AgentKind.CODEX && conversation.acpProvider == null &&
+            conversation.siwcAccountId == null && !conversation.paseo
+
     fun start() {
         if (loopJob?.isActive == true) return
         loopJob = backendScope.launch {
-            refreshStatus()
-            if (_state.value == CodexState.READY || _state.value == CodexState.SIGNED_OUT) refreshModels()
-            if (_state.value == CodexState.READY) refreshSkills()
+            // Local status/account reads can launch app-server. Only the focused
+            // chat requests that initial connection; the UI loads its own catalogue.
+            launch {
+                store.currentConversation.map { isFocusedNativeChat(it) }.distinctUntilChanged().collect { focused ->
+                    if (focused && client.usesRustRuntime()) {
+                        refreshStatus()
+                    }
+                }
+            }
+            if (!client.usesRustRuntime()) {
+                refreshStatus()
+                if (_state.value == CodexState.READY || _state.value == CodexState.SIGNED_OUT) refreshModels()
+                if (_state.value == CodexState.READY) refreshSkills()
+            }
             while (isActive) {
                 refreshThreads()
                 delay(if (_state.value == CodexState.READY) 60_000 else 15_000)
-                if (_state.value != CodexState.READY) refreshStatus()
+                if (_state.value != CodexState.READY &&
+                    (!client.usesRustRuntime() || isFocusedNativeChat() ||
+                        RustCodexRuntime.existingBinding(application) != null)) refreshStatus()
             }
         }
         eventsJob = backendScope.launch(worker) {
@@ -408,7 +427,7 @@ class CodexChatBackend(
         _rateLimits.value = null
         _status.value = null
         _state.value = CodexState.CHECKING
-        retryConnections()
+        if (AuthPreferences.isRemoteEndpoint() || isFocusedNativeChat()) retryConnections()
     }
 
     override fun retryConnections() {
@@ -422,7 +441,8 @@ class CodexChatBackend(
 
     override fun onAppForegrounded() {
         backendScope.launch {
-            if (_state.value != CodexState.READY) refreshStatus()
+            if (_state.value != CodexState.READY &&
+                (!client.usesRustRuntime() || RustCodexRuntime.existingBinding(application) != null)) refreshStatus()
             refreshThreads()
             backendScope.launch(worker) { attachedId?.takeIf { it in created }?.let { reload(it) } }
         }
