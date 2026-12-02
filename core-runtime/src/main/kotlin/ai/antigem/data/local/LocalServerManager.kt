@@ -1319,7 +1319,7 @@ object LocalServerManager {
                 if (version != null && selected?.plan?.componentVersion == version &&
                     agyHubPreviewStatus.value.phase in setOf(AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING))
                     return@withLock false
-                check(!RuntimeBridgeHooks.agyTasksRunning()) { "请先结束正在运行的 AGY 任务" }
+                check(!RuntimeBridgeHooks.agyTasksRunning(origin.id)) { "请先结束正在运行的 AGY 任务" }
                 restartStandaloneHubLocked(context, runtime)
                 true
             }

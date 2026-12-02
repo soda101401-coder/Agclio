@@ -1544,7 +1544,8 @@ internal fun AgyHubOwnerControls() {
             confirmEnabled = !busy, onDismiss = { action = null },
             onConfirm = {
                 action = null
-                if (ai.antigem.data.remote.AgyAccounts.replyRunning()) {
+                if (ai.antigem.data.remote.AgyAccounts.replyRunningForRuntime(currentRuntime.id) ||
+                    ai.antigem.data.remote.AgyAccounts.busyForRuntime(currentRuntime.id)) {
                     error = "AGY 仍有运行任务，请先停止任务。"
                 } else {
                     busy = true

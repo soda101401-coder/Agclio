@@ -947,7 +947,8 @@ class AgyBridgeService(
                 val owner = LocalServerManager.agyHubRpcBindingForCascade(conversationId)
                     ?: error("会话所属 AGY 环境未连接")
                 val archive = LocalServerManager.withStoppedAgyHubStore(
-                    { AgyAccounts.replyRunning() || AgyAccounts.busy.value }, runtimeId = owner.runtimeId) { home ->
+                    { AgyAccounts.replyRunningForRuntime(owner.runtimeId) || AgyAccounts.busyForRuntime(owner.runtimeId) },
+                    runtimeId = owner.runtimeId) { home ->
                     ai.antigem.data.local.AgyNativeConversationArchive.export(home, conversationId)
                 }
                 val name = archive.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(40).ifBlank { "conversation" }

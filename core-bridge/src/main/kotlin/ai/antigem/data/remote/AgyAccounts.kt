@@ -41,10 +41,14 @@ object AgyAccounts {
     val executionGeneration: Long get() = accountGeneration.get()
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
+    @Volatile private var busyRuntimeId: String? = null
+    fun busyForRuntime(runtimeId: String): Boolean =
+        _busy.value && (busyRuntimeId == null || busyRuntimeId == runtimeId)
 
     /** Set by the Antigravity backend while it lives (reset in its dispose): a reply is running right now. */
     @Volatile
     var replyRunning: () -> Boolean = { false }
+    @Volatile var replyRunningForRuntime: (String) -> Boolean = { replyRunning() }
 
     @Volatile
     var versionChanging: Boolean = false
@@ -162,19 +166,22 @@ object AgyAccounts {
         if (!_busy.compareAndSet(false, true)) return
         val runtimeId = if (LocalServerManager.ownsAgyHub()) LocalServerManager.agyHubPreviewStatus.value.runtimeId else null
         val targetScope = selectedScope()
+        busyRuntimeId = runtimeId
         refreshRevision.incrementAndGet()
         if (accountChanged) accountGeneration.incrementAndGet()
         scope.launch {
             val res = runCatching {
                 // Do not replace a shared credential file while a managed
                 // AGY request (including ACP) is still in progress.
-                if (accountChanged && (LocalServerManager.ownsAgyHub() || RemoteServerManager.usesManagedRustAgy()) && replyRunning())
+                if (accountChanged && (LocalServerManager.ownsAgyHub() || RemoteServerManager.usesManagedRustAgy()) &&
+                    (runtimeId?.let(replyRunningForRuntime) ?: replyRunning()))
                     error("AGY 仍有任务正在运行，请先停止任务再切换账户。")
                 call(action, body, runtimeId = runtimeId)
             }
             val stillSelected = selectedScope() == targetScope
             if (stillSelected) res.onSuccess { _state.value = it; _error.value = null }
             if (stillSelected && res.isSuccess && accountChanged) AgyBridgeService.instance.notifyAgyAccountChanged()
+            busyRuntimeId = null
             _busy.value = false
             val err = res.exceptionOrNull()
             if (stillSelected && err != null && err !is NotSavedException) _error.value = err.message ?: err.javaClass.simpleName

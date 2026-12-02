@@ -17,7 +17,7 @@ object RuntimeBridgeHooks {
     data class AgyAuthObservation(val loggedIn: Boolean?, val accountIdentity: String?)
     @Volatile var verifyAgyHubRpc: (String, String, String, Boolean) -> AgyAuthObservation? = { _, _, _, _ -> null }
 
-    @Volatile var agyTasksRunning: () -> Boolean = { true }
+    @Volatile var agyTasksRunning: (String) -> Boolean = { true }
     @Volatile var fastHttpClient: () -> OkHttpClient = { OkHttpClient() }
     @Volatile var isBridgeOffline: () -> Boolean = { true }
     @Volatile var notifyLocalStopped: () -> Unit = {}

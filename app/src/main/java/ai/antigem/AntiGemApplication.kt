@@ -64,7 +64,10 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         )
         ai.antigem.data.local.RuntimeBridgeHooks.apply {
             verifyAgyHubRpc = ai.antigem.data.remote.services.AgyHubPreviewVerification::verify
-            agyTasksRunning = { ai.antigem.data.remote.AgyAccounts.replyRunning() || ai.antigem.data.remote.AgyAccounts.busy.value }
+            agyTasksRunning = { runtimeId ->
+                ai.antigem.data.remote.AgyAccounts.replyRunningForRuntime(runtimeId) ||
+                    ai.antigem.data.remote.AgyAccounts.busyForRuntime(runtimeId)
+            }
             fastHttpClient = { ai.antigem.data.remote.AgyBridgeService.instance.fastClient }
             isBridgeOffline = { ai.antigem.data.remote.AgyBridgeService.instance.systemConnectionState.value is ai.antigem.data.remote.SystemConnectionState.Offline }
             notifyLocalStopped = { ai.antigem.data.remote.AgyBridgeService.instance.notifyLocalStopped() }

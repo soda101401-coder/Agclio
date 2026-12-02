@@ -784,6 +784,20 @@ class AgyChatBackend(
             _activeInstances.value.isNotEmpty() || _conversations.value.any { it.isRunning || it.notFullyIdle || it.hasActivity } ||
                 _streamRun.value?.let { it.loopRunning || !it.fullyIdle } == true
         }
+        ai.antigem.data.remote.AgyAccounts.replyRunningForRuntime = { runtimeId ->
+            // Unknown owners are still treated conservatively; known work in
+            // another environment must not block this environment.
+            fun belongs(id: String): Boolean = nativeRuntimeId(id)?.let { it == runtimeId } ?: true
+            ai.antigem.data.agent.acp.AcpChatBackend.get(application).sessions.value.values.any {
+                it.transcript.provider.id == "agy" && it.transcript.runtimeId == runtimeId &&
+                    (it.busy || it.generating)
+            } || _activeInstances.value.any { belongs(it.conversationId) } ||
+                _conversations.value.any {
+                    (it.isRunning || it.notFullyIdle || it.hasActivity) && belongs(it.id)
+                } || _streamRun.value?.let {
+                    belongs(it.conversationId) && (it.loopRunning || !it.fullyIdle)
+                } == true
+        }
 
         backendScope.launch {
             val savedId = authPrefs.preferredModelId.firstOrNull()
@@ -2986,5 +3000,6 @@ class AgyChatBackend(
         streamingJob?.cancel()
         // the singleton must not keep this backend (and its ViewModel) alive
         ai.antigem.data.remote.AgyAccounts.replyRunning = { false }
+        ai.antigem.data.remote.AgyAccounts.replyRunningForRuntime = { false }
     }
 }

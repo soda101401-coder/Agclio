@@ -806,12 +806,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private fun beginAgyAuthentication(): String {
         val runtimeId = RuntimeEnvironments.current(app).id
-        val hubInEnvironment = ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.value.runtimeId == runtimeId
-        check(!agyAuthBusy(runtimeId) && !(hubInEnvironment && AgyAccounts.busy.value)) { "AGY 账号操作正在进行" }
+        check(!agyAuthBusy(runtimeId) && !AgyAccounts.busyForRuntime(runtimeId)) { "AGY 账号操作正在进行" }
         val affected = sessions.value.values.filter {
             it.transcript.provider.usesManagedAgyAccount && it.transcript.runtimeId == runtimeId
         }
-        check(!(hubInEnvironment && AgyAccounts.replyRunning()) && affected.none {
+        check(!AgyAccounts.replyRunningForRuntime(runtimeId) && affected.none {
             it.busy || it.generating
         }) { "请先结束当前环境正在运行的 AGY 任务" }
         val id = UUID.randomUUID().toString()
