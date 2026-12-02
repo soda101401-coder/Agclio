@@ -166,6 +166,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reports_actionable_cli_failure_without_retaining_raw_output() {
+        let mut feedback = Feedback::default();
+        feedback.line(b"lookup private.example: no such host");
+        assert_eq!(feedback.diagnostic, Some(Diagnostic::Dns));
+        feedback.line(b"error while loading shared libraries: private/path");
+        assert_eq!(feedback.diagnostic, Some(Diagnostic::Loader));
+        feedback.line(b"bind: address already in use");
+        assert_eq!(feedback.diagnostic, Some(Diagnostic::PortOccupied));
+        assert!(feedback.login.is_none());
+    }
+
+    #[test]
     fn login_url_survives_retrieval_and_is_scoped_to_attempt() {
         let mut feedback = Feedback::default();
         let attempt = feedback.begin_login();
