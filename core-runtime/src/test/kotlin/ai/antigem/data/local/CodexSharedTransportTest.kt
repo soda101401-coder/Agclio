@@ -4,10 +4,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CodexSharedTransportTest {
-    private val id = "01234567-89ab-cdef-0123-456789abcdef"
-    @Test fun shortPrivateSocketAndSeparateArguments() {
-        val path = CodexSharedTransport.socketPath("/tmp", id)
-        assertEquals("/tmp/agc-0123456789abcdef/c.sock", path)
+    @Test fun nativeSocketTemplateAndSeparateArguments() {
+        val path = CodexSharedTransport.socketTemplate("/tmp")
+        assertEquals("/tmp/agc-__AGC_SOCKET_ID_/c.sock", path)
         val args = CodexSharedTransport.argv("/bin/sh", "/path with space/codex", path)
         assertEquals(listOf("/path with space/codex", path), args.takeLast(2))
         assertTrue(args[2].contains("app-server proxy --sock"))

@@ -288,7 +288,7 @@ object RustCodexRuntime {
                             !TermuxProcessEnvironment.isGlibcExecutable(java.io.File(executable))) {
                             "Termux glibc Codex 暂不支持共享 TUI，请关闭共享模式后重启。"
                         }
-                        val socket = CodexSharedTransport.socketPath(runtime.temporaryPath, java.util.UUID.randomUUID().toString())
+                        val socket = CodexSharedTransport.socketTemplate(runtime.temporaryPath)
                         // Check the path seen by the kernel as well as the guest path.
                         // A PRoot-private shortened socket cannot be shared between independent executors.
                         val hostSocket = when (runtime) {

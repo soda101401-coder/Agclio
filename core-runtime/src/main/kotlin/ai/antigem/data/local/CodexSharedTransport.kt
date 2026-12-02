@@ -5,9 +5,10 @@ package ai.antigem.data.local
  * process tree. No detached daemon, updater, TCP listener or custom protocol.
  */
 internal object CodexSharedTransport {
-    fun socketPath(temp: String, id: String): String {
-        require(temp.startsWith("/") && id.matches(Regex("[a-f0-9-]{36}")))
-        val socket = temp.trimEnd('/') + "/agc-" + id.replace("-", "").take(16) + "/c.sock"
+    // The token has the same byte length as the native execution ID prefix.
+    // The environment adapter only needs to check the translated path length.
+    fun socketTemplate(temp: String): String {
+        val socket = temp.trimEnd('/') + "/agc-__AGC_SOCKET_ID_/c.sock"
         requireSocketPath(socket)
         return socket
     }

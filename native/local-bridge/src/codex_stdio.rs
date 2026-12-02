@@ -153,8 +153,28 @@ pub(crate) struct LaunchPlan {
     execution_id: Option<String>,
 }
 
+const SHARED_SOCKET_ID: &str = "__AGC_SOCKET_ID_";
+
 impl LaunchPlan {
     pub(crate) fn execution_id(&self) -> Option<&str> { self.execution_id.as_deref() }
+
+    fn shared_server_url(&self) -> Option<String> {
+        self.shared_server_url.as_ref().map(|url| {
+            match self.execution_id.as_deref().and_then(|id| id.get(..16)) {
+                Some(id) => url.replace(SHARED_SOCKET_ID, id),
+                None => url.clone(),
+            }
+        })
+    }
+
+    fn launch_argv(&self) -> Vec<String> {
+        let Some(template) = self.shared_server_url.as_deref().and_then(|url| url.strip_prefix("unix://")) else {
+            return self.argv.clone();
+        };
+        let Some(url) = self.shared_server_url() else { return self.argv.clone(); };
+        let socket = url.strip_prefix("unix://").unwrap_or(template);
+        self.argv.iter().map(|arg| arg.replace(template, socket)).collect()
+    }
 
     fn same_launch(&self, other: &Self) -> bool {
         self.argv == other.argv && self.cwd == other.cwd && self.env == other.env
@@ -240,7 +260,7 @@ impl Codex {
     pub(crate) fn binding(&self) -> Value {
         json!({"success": true, "bound": true, "generation": self.generation(),
             "execution_id": self.execution_id(), "executable": self.launch.label,
-            "shared_server_url": self.launch.shared_server_url,
+            "shared_server_url": self.launch.shared_server_url(),
             "component_version": self.launch.component_version})
     }
     pub(crate) async fn running(&self) -> bool {
@@ -267,6 +287,9 @@ impl Codex {
         let parent = std::process::id();
         let nonce = format!("{parent:032x}");
         let record = plan.execution_record()?;
+        if plan.shared_server_url.as_deref().is_some_and(|url| url.contains(SHARED_SOCKET_ID)) && record.is_none() {
+            return Err(io::Error::other("Shared Codex socket requires an execution record"));
+        }
         let mut command = Command::new(core);
         command.args(["stdio-v1", &nonce, &parent.to_string()]);
         if let Some(record) = record.as_ref() { command.arg(record); }
@@ -287,7 +310,7 @@ impl Codex {
             return Err(io::Error::other("invalid runtime core handshake"));
         }
         let launch = serde_json::to_vec(&json!({
-            "argv": plan.argv, "env": plan.env, "owned_tree": true,
+            "argv": plan.launch_argv(), "env": plan.env, "owned_tree": true,
         }))?;
         if launch.len() > 256 * 1024 {
             return Err(io::Error::other("Codex launch request is too large"));
@@ -954,6 +977,24 @@ mod subscription_tests {
             stop_requested,
             reaped,
         }
+    }
+
+    #[test]
+    fn shared_socket_is_materialized_from_the_admitted_execution() {
+        let template = "/tmp/agc-__AGC_SOCKET_ID_/c.sock";
+        let make_plan = |id: &str| LaunchPlan {
+            argv: vec!["/bin/sh".into(), "codex".into(), template.into()],
+            cwd: "/tmp".into(), env: BTreeMap::new(), label: "codex".into(),
+            rollout: None, execution_id: Some(id.into()), component_version: None,
+            shared_server_url: Some(format!("unix://{template}")),
+        };
+        let first = make_plan("0123456789abcdef0123456789abcdef");
+        let second = make_plan("abcdef0123456789abcdef0123456789");
+        assert_eq!(first.shared_server_url().as_deref(), Some("unix:///tmp/agc-0123456789abcdef/c.sock"));
+        assert_eq!(first.launch_argv()[2], "/tmp/agc-0123456789abcdef/c.sock");
+        assert_ne!(first.launch_argv(), second.launch_argv());
+        assert!(first.same_launch(&second), "the endpoint is not a launch configuration difference");
+        assert_eq!(first.argv[2], template, "replay retains the original template");
     }
 
     #[tokio::test]
