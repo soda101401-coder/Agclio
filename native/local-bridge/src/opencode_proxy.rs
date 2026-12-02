@@ -416,9 +416,10 @@ async fn credentials(State(upstream):State<OpenCodeProxy>, headers: HeaderMap)->
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Callback {url:String}
-async fn oauth_callback(State(upstream):State<OpenCodeProxy>,Json(req):Json<Callback>)->Response{
-    let Some(owner)=upstream.owner.filter(|_|upstream.endpoint(None).is_some()) else{
-        return failure(StatusCode::CONFLICT,"OpenCode callback requires its managed Runtime owner");
+async fn oauth_callback(State(upstream):State<OpenCodeProxy>,headers:HeaderMap,Json(req):Json<Callback>)->Response{
+    let endpoint = match upstream.request_endpoint(&headers) {
+        Ok(endpoint) => endpoint,
+        Err(status) => return failure(status, "OpenCode binding is unavailable"),
     };
     let Ok(mut target)=Url::parse(req.url.trim()) else{return failure(StatusCode::BAD_REQUEST,"Invalid OAuth callback");};
     if target.scheme()!="http" || !matches!(target.host_str(),Some("127.0.0.1"|"localhost"|"[::1]")) ||
@@ -428,9 +429,29 @@ async fn oauth_callback(State(upstream):State<OpenCodeProxy>,Json(req):Json<Call
         return failure(StatusCode::BAD_REQUEST,"Invalid loopback OAuth callback");
     }
     let Some(port)=target.port()else{return failure(StatusCode::BAD_REQUEST,"Callback port required");};
-    if port==upstream.listener_port || upstream.endpoint(None).is_some_and(|e|e.port==port) ||
-        crate::agy_hub_owner::owned_listeners(owner,port).is_err(){
-        return failure(StatusCode::CONFLICT,"OAuth callback listener is not owned by OpenCode");
+    if port == upstream.listener_port || port == endpoint.port {
+        return failure(StatusCode::CONFLICT, "OAuth callback listener is not owned by OpenCode");
+    }
+    let owned = if let Some(generation) = endpoint.generation.as_deref() {
+        // Android callbacks belong to the native authorization which returned
+        // this redirect URI, not to whichever runtime is selected now.
+        let slots: Vec<_> = upstream.oauth.lock().unwrap().iter()
+            .filter(|((owner, _), _)| owner.as_deref() == Some(generation))
+            .map(|(_, slot)| slot.clone()).collect();
+        let mut matched = false;
+        for slot in slots {
+            let attempt = slot.lock().await;
+            if attempt.as_ref().is_some_and(|attempt| matches_callback(&attempt.reply, &target)) {
+                matched = true;
+                break;
+            }
+        }
+        matched
+    } else {
+        upstream.owner.is_some_and(|owner| crate::agy_hub_owner::owned_listeners(owner, port).is_ok())
+    };
+    if !owned {
+        return failure(StatusCode::CONFLICT, "OAuth callback does not belong to the active OpenCode authorization");
     }
     if target.set_host(Some("127.0.0.1")).is_err(){return failure(StatusCode::BAD_REQUEST,"Invalid callback host");}
     target.set_fragment(None);
@@ -484,6 +505,20 @@ async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Res
     })
     .await
     .unwrap_or_else(|_| failure(StatusCode::BAD_GATEWAY, "OpenCode did not answer"))
+}
+
+fn matches_callback(reply: &serde_json::Value, callback: &Url) -> bool {
+    let Some(authorization) = oauth_data(reply)["url"].as_str().and_then(|url| Url::parse(url).ok()) else {
+        return false;
+    };
+    let Some(redirect) = authorization.query_pairs().find(|(key, _)| key == "redirect_uri")
+        .and_then(|(_, value)| Url::parse(&value).ok()) else { return false; };
+    let loopback = |url: &Url| matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+    redirect.scheme() == "http" && loopback(&redirect) && loopback(callback)
+        && redirect.port_or_known_default() == callback.port_or_known_default()
+        && redirect.path() == callback.path()
+        && authorization.query_pairs().find(|(key, _)| key == "state")
+            .is_none_or(|(_, state)| callback.query_pairs().any(|(key, value)| key == "state" && value == state))
 }
 
 fn oauth_start_path(target: &Url) -> bool {
@@ -608,6 +643,15 @@ async fn wait_oauth_status(client: &Client, endpoint: &Endpoint, target: Url) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn callback_matches_native_redirect_and_state() {
+        let attempt = json!({"data":{"url":"https://example.test/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&state=abc"}});
+        let callback = |url| Url::parse(url).unwrap();
+        assert!(matches_callback(&attempt, &callback("http://127.0.0.1:1455/auth/callback?code=xyz&state=abc")));
+        assert!(!matches_callback(&attempt, &callback("http://127.0.0.1:1456/auth/callback?code=xyz&state=abc")));
+        assert!(!matches_callback(&attempt, &callback("http://127.0.0.1:1455/auth/callback?code=xyz&state=other")));
+    }
+
     #[test]
     fn oauth_wait_only_observes_native_status() {
         let url = |path: &str| Url::parse(&format!("http://127.0.0.1:1234{path}")).unwrap();
