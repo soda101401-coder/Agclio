@@ -59,9 +59,18 @@ internal fun readLocalAgentCliJob(context: Context?, agent: String): AgentCliJob
     return LocalCliJobs.currentJob(app, agent)?.toAgentJob()
 }
 
+private val componentClient by lazy {
+    AgyBridgeService.instance.fastClient.newBuilder().apply {
+        // A job's credentials are captured with its connection, not read
+        // again by the global Bridge interceptor after a server switch.
+        interceptors().clear()
+        connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+        readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+        writeTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+    }.build()
+}
 private val componentWatchClient by lazy {
-    AgyBridgeService.instance.fastClient.newBuilder()
-        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
+    componentClient.newBuilder().readTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
 }
 
 /** Native remote component service owns jobs; adapt its snapshot to the existing Agent UI. */
@@ -90,26 +99,34 @@ internal suspend fun remoteComponentJob(agent: String, action: String? = null,
             Request.Builder().url("$base/install")
                 .post(body.toRequestBody("application/json".toMediaType())).build()
         }
-        val http = if (expectedId == null) AgyBridgeService.instance.fastClient else componentWatchClient
-        val call = http.newCall(request)
+        val edge = AuthPreferences.edgeHeader()
+        val http = if (expectedId == null) componentClient else componentWatchClient
+        val call = http.newCall(request.newBuilder().apply {
+            header(header, "true")
+            edge?.let { (name, value) -> header(name, value) }
+        }.build())
         coroutineScope {
             val cancelWatch = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
                 try { awaitCancellation() } finally { call.cancel() }
             }
-            try { call.execute().use { response ->
-            check(AuthPreferences.isRemoteEndpoint() && endpoint == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
-                header == AuthPreferences.currentFramedHeader) { "远程组件任务所属连接已切换" }
-            val payload = JSONObject(response.body?.string().orEmpty())
-            check(response.isSuccessful && payload.optBoolean("success")) {
-                payload.optString("error").ifBlank { "HTTP ${response.code}" }
-            }
-            val job = payload.optJSONObject("job") ?: return@use null
-            check(job.optString("tool") == agent) { "组件任务身份不匹配。" }
-            if (expectedId != null && job.optString("id") != expectedId) return@use null
-            val exit = if (job.isNull("exitCode")) null else job.getInt("exitCode")
-            AgentCliJob(kind = job.getString("action"), running = job.getBoolean("running"),
-                exit_code = exit, log = job.optString("log"), id = job.optString("id").takeIf { it.isNotBlank() })
-            } } finally { cancelWatch.cancel() }
+            try {
+                call.execute().use { response ->
+                    check(AuthPreferences.isRemoteEndpoint() && endpoint == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
+                        header == AuthPreferences.currentFramedHeader && edge == AuthPreferences.edgeHeader()) {
+                        "远程组件任务所属连接已切换"
+                    }
+                    val payload = JSONObject(response.body?.string().orEmpty())
+                    check(response.isSuccessful && payload.optBoolean("success")) {
+                        payload.optString("error").ifBlank { "HTTP ${response.code}" }
+                    }
+                    val job = payload.optJSONObject("job") ?: return@use null
+                    check(job.optString("tool") == agent) { "组件任务身份不匹配。" }
+                    if (expectedId != null && job.optString("id") != expectedId) return@use null
+                    val exit = if (job.isNull("exitCode")) null else job.getInt("exitCode")
+                    AgentCliJob(kind = job.getString("action"), running = job.getBoolean("running"),
+                        exit_code = exit, log = job.optString("log"), id = job.optString("id").takeIf { it.isNotBlank() })
+                }
+            } finally { cancelWatch.cancel() }
         }
     }
 
@@ -119,7 +136,7 @@ internal class AgentCliJobObserver(
     private val scope: CoroutineScope,
     private val agent: String,
     private val state: MutableStateFlow<AgentCliJob?>,
-    private val start: suspend (String) -> Result<AgentCliJob>,
+    private val startJob: suspend (String) -> Result<AgentCliJob>,
     private val poll: suspend () -> Result<AgentCliJob?>,
     private val waitThroughMissing: Boolean,
     private val notify: (String) -> Unit,
@@ -149,7 +166,7 @@ internal class AgentCliJobObserver(
         if (origin.remote && remoteMonitor?.isActive == true) return
         val monitor = scope.launch {
             if (origin != owner()) return@launch
-            val started = start.invoke(action).getOrElse {
+            val started = startJob(action).getOrElse {
                 if (it is CancellationException) throw it
                 notify("无法启动 CLI 任务：${it.message}")
                 return@launch
