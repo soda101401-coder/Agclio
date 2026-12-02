@@ -51,7 +51,8 @@ pub(super) fn create_sync(root: &Path, req: NewReq) -> io::Result<serde_json::Va
 
 
 pub async fn create(State(state): State<FsState>, Json(req): Json<NewReq>) -> Response {
-    result_response(create_sync(&state.projects_dir, req))
+    let result = tokio::task::spawn_blocking(move || create_sync(&state.projects_dir, req)).await;
+    result_response(result.map_err(io::Error::other).and_then(|value| value))
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -76,7 +77,8 @@ pub(super) fn rename_sync(root: &Path, req: RenameReq) -> io::Result<serde_json:
 
 
 pub async fn rename(State(state): State<FsState>, Json(req): Json<RenameReq>) -> Response {
-    result_response(rename_sync(&state.projects_dir, req))
+    let result = tokio::task::spawn_blocking(move || rename_sync(&state.projects_dir, req)).await;
+    result_response(result.map_err(io::Error::other).and_then(|value| value))
 }
 #[derive(Deserialize)]
 pub struct ChmodReq { path: String, mode: String }
@@ -95,7 +97,8 @@ pub(super) fn chmod_sync(root: &Path, req: ChmodReq) -> io::Result<serde_json::V
 
 
 pub async fn chmod(State(state): State<FsState>, Json(req): Json<ChmodReq>) -> Response {
-    result_response(chmod_sync(&state.projects_dir, req))
+    let result = tokio::task::spawn_blocking(move || chmod_sync(&state.projects_dir, req)).await;
+    result_response(result.map_err(io::Error::other).and_then(|value| value))
 }
 #[derive(Deserialize)]
 pub struct DeleteReq { paths: Vec<String> }

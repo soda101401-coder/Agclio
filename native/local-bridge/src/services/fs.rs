@@ -397,11 +397,16 @@ fn conflict_response(bytes: Option<Vec<u8>>, removed_message: &str) -> Response 
 }
 
 pub async fn file_save(State(state): State<FsState>, Json(req): Json<FileSaveReq>) -> Response {
-    let path = match state.resolve_project_path(req.project.as_deref(), &req.path) {
-        Ok(path) => path,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
-    };
-    file_save_under(&state.projects_dir, &path, &path, req)
+    match tokio::task::spawn_blocking(move || {
+        let path = match state.resolve_project_path(req.project.as_deref(), &req.path) {
+            Ok(path) => path,
+            Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
+        };
+        file_save_under(&state.projects_dir, &path, &path, req)
+    }).await {
+        Ok(response) => response,
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+    }
 }
 
 pub(super) fn file_save_under(root: &Path, path: &Path, displayed: &Path, req: FileSaveReq) -> Response {
@@ -444,11 +449,16 @@ pub struct FilePatchReq {
 }
 
 pub async fn file_patch(State(state): State<FsState>, Json(req): Json<FilePatchReq>) -> Response {
-    let path = match state.resolve_project_path(req.project.as_deref(), &req.path) {
-        Ok(path) => path,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
-    };
-    file_patch_under(&state.projects_dir, &path, &path, req)
+    match tokio::task::spawn_blocking(move || {
+        let path = match state.resolve_project_path(req.project.as_deref(), &req.path) {
+            Ok(path) => path,
+            Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"success":false,"error":error}))).into_response(),
+        };
+        file_patch_under(&state.projects_dir, &path, &path, req)
+    }).await {
+        Ok(response) => response,
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+    }
 }
 
 pub(super) fn file_patch_under(root: &Path, path: &Path, displayed: &Path, req: FilePatchReq) -> Response {
@@ -500,11 +510,16 @@ pub struct FileCreateReq {
 }
 
 pub async fn file_create(State(state): State<FsState>, Json(req): Json<FileCreateReq>) -> Response {
-    let path = match state.resolve_project_path(req.project.as_deref(), &req.path) {
-        Ok(path) => path,
-        Err(error) => return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error}))).into_response(),
-    };
-    file_create_under(&state.projects_dir,&path,&path,req)
+    match tokio::task::spawn_blocking(move || {
+        let path = match state.resolve_project_path(req.project.as_deref(), &req.path) {
+            Ok(path) => path,
+            Err(error) => return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":error}))).into_response(),
+        };
+        file_create_under(&state.projects_dir,&path,&path,req)
+    }).await {
+        Ok(response) => response,
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+    }
 }
 
 pub(super) fn file_create_under(root:&Path,path:&Path,displayed:&Path,req:FileCreateReq)->Response {
@@ -584,9 +599,14 @@ pub struct FileRenameReq {
 }
 
 pub async fn file_rename(State(state): State<FsState>, Json(req): Json<FileRenameReq>) -> Response {
-    let from=match state.resolve_project_path(req.project.as_deref(),&req.old_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
-    let to=match state.resolve_project_path(req.project.as_deref(),&req.new_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
-    file_rename_under(&state.projects_dir,&from,&to,&to)
+    match tokio::task::spawn_blocking(move || {
+        let from=match state.resolve_project_path(req.project.as_deref(),&req.old_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
+        let to=match state.resolve_project_path(req.project.as_deref(),&req.new_path){Ok(p)=>p,Err(e)=>return (StatusCode::BAD_REQUEST,Json(json!({"success":false,"error":e}))).into_response()};
+        file_rename_under(&state.projects_dir,&from,&to,&to)
+    }).await {
+        Ok(response) => response,
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"success":false,"error":error.to_string()}))).into_response(),
+    }
 }
 
 pub(super) fn file_rename_under(root:&Path,from:&Path,to:&Path,displayed:&Path)->Response {
@@ -995,7 +1015,7 @@ pub struct MkdirReq {
 pub async fn fs_mkdir(State(state): State<FsState>, Json(req): Json<MkdirReq>) -> Response {
     use super::fs_stream::{c_name, open_at};
     use std::{os::fd::AsRawFd, os::unix::fs::OpenOptionsExt};
-    let result = (|| -> io::Result<serde_json::Value> {
+    let result = tokio::task::spawn_blocking(move || -> io::Result<serde_json::Value> {
         let root = state.projects_dir.canonicalize()?;
         let input = Path::new(&req.path);
         let relative = input.strip_prefix(&state.projects_dir).or_else(|_| input.strip_prefix(&root))
@@ -1015,8 +1035,8 @@ pub async fn fs_mkdir(State(state): State<FsState>, Json(req): Json<MkdirReq>) -
             dir = open_at(&dir, name, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
         }
         Ok(json!({"success": true, "path": root.join(relative)}))
-    })();
-    super::fs_actions::result_response(result)
+    }).await;
+    super::fs_actions::result_response(result.map_err(io::Error::other).and_then(|value| value))
 }
 
 pub async fn serve_attachment(State(state): State<FsState>, AxumPath(rel): AxumPath<String>, headers: HeaderMap) -> Response {
