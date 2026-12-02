@@ -86,6 +86,7 @@ object FileKinds {
 
     fun mimeOf(name: String): String {
         val ext = extOf(name)
+        if (ext == "yaml" || ext == "yml") return "application/yaml"
         if (ext == "apk") return "application/vnd.android.package-archive"
         if (ext == "apks" || ext == "xapk") return "application/zip"
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)?.let { return it }
