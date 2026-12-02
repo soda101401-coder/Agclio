@@ -272,7 +272,7 @@ sealed class RuntimeEnvironment {
             LinuxExecutorSelector.policy(checkNotNull(choice.executor) { choice.reason })
         private val tools: SharedTools.Binding by lazy {
             val chosen = actualPolicy
-            (tools ?: SharedTools.binding(context, distro, chosen)).also {
+            (tools ?: SharedTools.binding(context, distro, chosen, requirements.sharedTools)).also {
                 it.requireComponents(requirements)
             }
         }

@@ -67,7 +67,6 @@ internal object LinuxExecutorSelector {
                 !availability.packaged(executor) -> LinuxExecutorFailure.EXECUTOR_MISSING
                 requirements.readOnlyMappings && executor == LinuxExecutor.PROOT -> LinuxExecutorFailure.READ_ONLY_MAPPING
                 (requirements.sharedSdk || requirements.sharedTools.isNotEmpty()) && availability.libc != RuntimeLibc.GLIBC -> LinuxExecutorFailure.COMPONENT_MAPPING
-                executor == LinuxExecutor.PROOT && !SharedTools.kernelProjectionTools.containsAll(requirements.sharedTools) -> LinuxExecutorFailure.COMPONENT_MAPPING
                 requirements.nativeHardlinks && executor == LinuxExecutor.CREST -> LinuxExecutorFailure.NATIVE_HARDLINKS
                 else -> null
             }

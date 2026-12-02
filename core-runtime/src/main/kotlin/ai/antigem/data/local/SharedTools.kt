@@ -504,9 +504,6 @@ object SharedTools {
 
     fun cancel(tool: SharedTool) { ComponentTasks.cancel(tool.id) }
 
-    internal val kernelProjectionTools = setOf(SharedTool.NODE, SharedTool.CODEX_ACP, SharedTool.RIPGREP,
-        SharedTool.JQ, SharedTool.FD, SharedTool.NINJA)
-
     internal data class Mount(val source: String, val guest: String, val pathEntry: String = "$guest/bin")
 
     /** A single launch snapshot: paths and mounts cannot disagree during an update. */
@@ -552,9 +549,7 @@ object SharedTools {
         requirements: LinuxExecutorRequirements): String? {
         if (requirements.sharedTools.isEmpty() && !requirements.sharedSdk) return null
         if (libc != RuntimeLibc.GLIBC) return "Shared components require a glibc guest"
-        val unmappable = requirements.sharedTools.filter {
-            it.sdkData || (policy == LinuxExecPolicy.KERNEL_EXEC && it !in kernelProjectionTools)
-        }
+        val unmappable = requirements.sharedTools.filter { it.sdkData }
         return if (unmappable.isEmpty()) null
             else "Shared components cannot be mapped by this executor: " + unmappable.joinToString { it.id }
     }
@@ -638,7 +633,8 @@ object SharedTools {
         if (!Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) || marker.length() !in 1L..128L)
             return@runCatching null
         val version = marker.readText().trim().takeIf(segment::matches) ?: return@runCatching null
-        verifiedRelease(dir, tool, version)
+        val release = File(dir, version)
+        release.takeIf { it.canonicalFile == it.absoluteFile && File(it, tool.entryPath).canExecute() }
     }.getOrNull()
 
     internal fun localPortableTools(root: File): Map<SharedTool, String> =
@@ -667,6 +663,7 @@ object SharedTools {
 
     internal fun capturePortableRelease(store: File, tool: SharedTool, source: File): String {
         require(!tool.sdkData && tool != SharedTool.ANDROID_BUILD_TOOLS)
+        require(verifiedRelease(source.parentFile!!, tool, source.name) == source)
         require(compatibleTool(source, tool, RuntimeLibc.GLIBC))
         val target = File(store.canonicalFile, "${tool.id}/$TARGET")
         Files.createDirectories(target.toPath())
@@ -691,9 +688,13 @@ object SharedTools {
         } finally { stage.deleteRecursively() }
     }
 
-    internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy): Binding {
+    internal fun binding(context: Context, distro: LinuxTerminalRuntime, policy: LinuxExecPolicy,
+        requiredTools: Set<SharedTool> = emptySet()): Binding {
         val guestRoot = LinuxEnvironmentManager.rootfs(context, distro)
-        return binding(root(context), distro, policy, NativeToolPackages.verifiedGuestTools(guestRoot, distro), guestRoot)
+        val native = requiredTools.mapNotNull { tool ->
+            NativeToolPackages.verifiedGuestTool(guestRoot, distro, tool)?.let { tool to it.path }
+        }.toMap()
+        return binding(root(context), distro, policy, native, guestRoot)
     }
 
     // =========================================================================

@@ -72,7 +72,7 @@ object SharedAndroidSdk {
         require(local.canonicalFile == local.absoluteFile)
         Files.createDirectories(local.toPath())
         val releases = snapshot.releases.mapValues { (tool, source) ->
-            val target = File(local, source.relativeTo(store).invariantSeparatorsPath)
+            val target = File(local, source.relativeTo(store.canonicalFile).invariantSeparatorsPath)
             ManagedCliProjection.materializeRelease(root, source, target, tool.entryPath, sdkData = tool.sdkData)
             target
         }
