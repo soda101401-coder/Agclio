@@ -154,8 +154,9 @@ class CodexChatBackend(
     private val _focusedNativeAccount = MutableStateFlow<Pair<String, NativeThreadAccount>?>(null)
     val focusedNativeAccount = _focusedNativeAccount.asStateFlow()
     val chatRateLimits: StateFlow<CodexRateLimits?> = combine(store.currentConversation, _rateLimits, focusedNativeAccount) { conv, defaults, focused ->
-        if (conv?.agent != AgentKind.CODEX || nativeRuntimeId(conv.id) == null) defaults
-        else focused?.takeIf { it.first == conv.id }?.second?.limits
+        val owner = conv?.takeIf { it.agent == AgentKind.CODEX }?.id?.let(::nativeRuntimeId)
+        if (owner == null || owner == defaultAccountScope()) defaults
+        else focused?.takeIf { it.first == conv?.id }?.second?.limits
     }.stateIn(backendScope, SharingStarted.Eagerly, null)
     private val _login = MutableStateFlow<CodexLogin?>(null)
     /** The sign-in in progress, if any. */
@@ -584,7 +585,9 @@ class CodexChatBackend(
 
     private fun limitsOf(o: JsonObject?): CodexRateLimits? {
         if (o == null) return null
-        fun window(w: JsonObject?) = w?.let { CodexLimitWindow(it.dbl("usedPercent") ?: 0.0, it.long("windowDurationMins"), it.long("resetsAt")) }
+        fun window(w: JsonObject?) = w?.let { raw ->
+            raw.dbl("usedPercent")?.let { used -> CodexLimitWindow(used, raw.long("windowDurationMins"), raw.long("resetsAt")) }
+        }
         return CodexRateLimits(window(o.o("primary")), window(o.o("secondary")), o.str("planType"))
     }
 
@@ -1504,9 +1507,11 @@ class CodexChatBackend(
         )
     }
 
-    suspend fun nativeThreadState(threadId: String): CodexState? = nativeThreadAccount(threadId)?.state
-
     suspend fun refreshFocusedNativeAccount(threadId: String) {
+        if (nativeRuntimeId(threadId) == defaultAccountScope()) {
+            refreshRateLimits()
+            return
+        }
         val snapshot = nativeThreadAccount(threadId)
         if (store.currentConversation.value?.id == threadId) {
             _focusedNativeAccount.value = snapshot?.let { threadId to it }
@@ -3419,8 +3424,8 @@ class CodexChatBackend(
             emitNow()
             requestTitleOnce(tid)
             onTurnFinished()
-            // the plan's usage after each reply (like Claude's and Antigravity's)
-            if (controlsDefault(binding)) refreshRateLimitsSoon()
+            // Native rate-limit events update the observed account. Only recover a missing snapshot.
+            if (controlsDefault(binding) && _rateLimits.value == null) refreshRateLimitsSoon()
             // the stored chat is the reference (final items): load it again once the turn is over
             val id = tid
             backendScope.launch(worker) {
