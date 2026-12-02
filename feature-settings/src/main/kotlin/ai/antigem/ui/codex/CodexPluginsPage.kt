@@ -4,6 +4,7 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.settings.SettingsDesign
+import ai.antigem.ui.settings.AgentCatalogText
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 
 import ai.antigem.theme.AppColors
@@ -264,7 +265,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
         if (p.marketplacePath != null) put("marketplacePath", p.marketplacePath) else put("remoteMarketplaceName", p.marketplace)
     }) { res ->
         val apps = (res as? JsonObject)?.a("appsNeedingAuth").orEmpty().mapNotNull { (it as? JsonObject)?.str("name") }
-        "${p.title} 已安装。新建一个聊天即可使用。" + if (apps.isNotEmpty()) " Codex 询问时请登录 ${apps.joinToString()}。" else ""
+        "${AgentCatalogText.name(p.title)} 已安装。新建一个聊天即可使用。" + if (apps.isNotEmpty()) " Codex 询问时请登录 ${apps.joinToString()}。" else ""
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -322,7 +323,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
         val installed = d.all.filter { it.installed }
         val available = d.all.filter { !it.installed }
         val q = query.trim().lowercase()
-        val results = if (q.isEmpty()) available else available.filter { "${it.title}\n${it.name}\n${it.description}\n${it.category.orEmpty()}\n${it.marketplace}".lowercase().contains(q) }
+        val results = if (q.isEmpty()) available else available.filter { "${it.title}\n${it.name}\n${it.description}\n${it.category.orEmpty()}\n${AgentCatalogText.name(it.title)}\n${AgentCatalogText.description(it.description)}\n${AgentCatalogText.name(it.category.orEmpty())}\n${it.marketplace}".lowercase().contains(q) }
         val listState = rememberLazyListState()
         LaunchedEffect(scrollToMarket, d) {
             val name = scrollToMarket ?: return@LaunchedEffect
@@ -354,7 +355,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                             DsButton(
                                 text = stringResource(R.string.claude_settings_screen_uninstall),
                                 onClick = {
-                                    run(p.id, "uninstall", "plugin/uninstall", buildJsonObject { put("pluginId", p.id) }) { "${p.title} 已卸载" }
+                                    run(p.id, "uninstall", "plugin/uninstall", buildJsonObject { put("pluginId", p.id) }) { "${AgentCatalogText.name(p.title)} 已卸载" }
                                 },
                                 kind = DsButtonKind.OUTLINE,
                                 enabled = ops[p.id] == null,
@@ -472,7 +473,7 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(Modifier.weight(1f)) {
-                                            Text(m.title, style = AntiGemDesign.typography.rowTitle)
+                                            Text(AgentCatalogText.name(m.title), style = AntiGemDesign.typography.rowTitle)
                                             Hint("${m.plugins.size} 个插件" + (if (builtIn) " · Codex 内置" else "") + (if (m.title != m.name) " · ${m.name}" else ""))
                                         }
                                         Icon(if (open) DsRoundedIcons.Up else DsRoundedIcons.Down, if (open) stringResource(R.string.claude_settings_screen_hide_plugins) else stringResource(R.string.claude_settings_screen_show_plugins))
@@ -508,13 +509,13 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
                                 DsSearchField(
                                     value = marketQuery,
                                     onValueChange = { marketQuery = it },
-                                    placeholder = stringResource(R.string.claude_settings_screen_search_plugins_in, plugins.size.toString(), m.title.toString()),
+                                    placeholder = stringResource(R.string.claude_settings_screen_search_plugins_in, plugins.size.toString(), AgentCatalogText.name(m.title)),
                                     clearDescription = stringResource(R.string.accounts_ui_close),
                                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp)
                                 )
                             }
                             val mq = marketQuery.trim().lowercase()
-                            val shown = if (mq.isEmpty()) plugins else plugins.filter { "${it.title}\n${it.name}\n${it.description}\n${it.category.orEmpty()}".lowercase().contains(mq) }
+                            val shown = if (mq.isEmpty()) plugins else plugins.filter { "${it.title}\n${it.name}\n${it.description}\n${it.category.orEmpty()}\n${AgentCatalogText.name(it.title)}\n${AgentCatalogText.description(it.description)}\n${AgentCatalogText.name(it.category.orEmpty())}".lowercase().contains(mq) }
                             if (plugins.isEmpty()) item(key = "me_" + m.name) {
                                 Column(Modifier.padding(start = 12.dp)) { Hint(stringResource(R.string.codex_plugins_page_no_plugins_in_this_marketplace_yet_update)) }
                             }
@@ -565,13 +566,13 @@ private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit)
     ClaudeCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(p.title, style = AntiGemDesign.typography.rowTitle)
-                Hint(listOfNotNull(p.version?.let { "v$it" }, p.category, p.marketplace, if (p.installed && !p.enabled) "已停用" else null).joinToString(" · "))
+                Text(AgentCatalogText.name(p.title), style = AntiGemDesign.typography.rowTitle)
+                Hint(listOfNotNull(p.version?.let { "v$it" }, p.category?.let(AgentCatalogText::name), AgentCatalogText.name(p.marketplace), if (p.installed && !p.enabled) "已停用" else null).joinToString(" · "))
             }
             if (op != null) Progress(op)
             else if (p.installed) DsStatusPill(label = stringResource(R.string.claude_settings_screen_installed), tone = DsStatusTone.SUCCESS)
         }
-        if (p.description.isNotBlank()) Text(p.description, style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
+        if (p.description.isNotBlank()) Text(AgentCatalogText.description(p.description), style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (op == null) Row(Modifier.padding(top = 6.dp)) { action() }
     }
