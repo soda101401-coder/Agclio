@@ -409,23 +409,6 @@ object RustPermissionManager {
             }
         }
 
-    /** Validate Paseo permission mode against provider-advertised modes in Rust. */
-    suspend fun paseoValidateMode(
-        context: Context,
-        providerId: String,
-        modeId: String?,
-        availableModes: List<String>,
-    ): Result<String?> = callParams(
-        context,
-        JSONObject()
-            .put("agent", "paseo")
-            .put("providerId", providerId)
-            .apply { modeId?.let { put("modeId", it) } }
-            .put("availableModes", JSONArray(availableModes)),
-    ).map { data ->
-        data.optNullableString("modeId")
-    }
-
     private suspend fun callParams(context: Context, body: JSONObject): Result<JSONObject> =
         callEndpoint(context, "/api/local/permissions/params", body)
 
