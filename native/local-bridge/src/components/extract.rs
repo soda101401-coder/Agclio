@@ -336,7 +336,7 @@ impl CliElf {
         self.libc().is_some_and(|actual| actual == libc || (allow_glibc_loader && actual == "glibc"))
     }
 
-    fn libc(&self) -> Option<&'static str> {
+    pub(super) fn libc(&self) -> Option<&'static str> {
         let loader = self.interpreter.as_deref()?;
         if loader.starts_with("/system/bin/linker") || loader.starts_with("/apex/com.android.runtime/bin/linker") {
             Some("bionic")
