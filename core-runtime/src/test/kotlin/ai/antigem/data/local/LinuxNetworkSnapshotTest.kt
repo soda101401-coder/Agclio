@@ -21,14 +21,14 @@ class LinuxNetworkSnapshotTest {
     @Test fun lossAndRecoveryDoNotEquatePresenceWithValidation() {
         val lost = ready().lost(1L)
         assertEquals(LinuxNetworkStatus.OFFLINE, lost.status)
-        assertTrue(lost.directServers(listOf("192.0.2.2")).isEmpty())
+        assertEquals(listOf("192.0.2.2"), lost.directServers(listOf("192.0.2.2")))
         val next = lost.available(2L).capabilities(2L, false, setOf(LinuxNetworkTransport.CELLULAR))
         assertEquals(LinuxNetworkStatus.UNVALIDATED, next.status)
         assertFalse(next.directAllowed)
         assertEquals(LinuxNetworkStatus.VALIDATED, ready(2L).status)
     }
 
-    @Test fun directAndManualDnsRespectKnownPolicy() {
+    @Test fun automaticDnsRespectsKnownPolicyAndManualConfigurationIsPreserved() {
         val state = ready()
         val manual = listOf("198.51.100.53")
         assertEquals(state.servers, state.directServers(null))
@@ -37,7 +37,7 @@ class LinuxNetworkSnapshotTest {
             state.copy(privateDns = LinuxPrivateDns.OPPORTUNISTIC), state.copy(blocked = true),
             state.copy(blocked = null), state.copy(transports = setOf(LinuxNetworkTransport.VPN)))) {
             assertTrue(restricted.directServers(null).isEmpty())
-            assertTrue(restricted.directServers(manual).isEmpty())
+            assertEquals(manual, restricted.directServers(manual))
         }
     }
 
