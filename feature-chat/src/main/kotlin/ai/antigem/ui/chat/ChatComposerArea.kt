@@ -737,13 +737,9 @@ internal fun ChatComposerArea(
                         ) { result ->
                             if (result == SendMessageResult.SUBMITTED) {
                                 callbacks.onUserSentMessage()
-                                // Preserve text typed while attachment uploads were finishing.
-                                if (latestConversationKey == originKey && inputState.text.toString() != text) {
-                                    viewModel.setDraft(originKey, androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection))
-                                } else {
-                                    viewModel.clearDraft(originKey)
-                                    if (latestConversationKey == originKey) inputState.clearText()
-                                }
+                                val liveDraft = if (latestConversationKey == originKey)
+                                    androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
+                                if (viewModel.finishSubmittedDraft(originKey, text, liveDraft)) inputState.clearText()
                             }
                         }
                     },
