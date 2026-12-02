@@ -1656,6 +1656,7 @@ fun ChatScreen(
         onSetExpandedToolRuns = { expandedToolRuns = it },
         onUserSentMessage = { userSentMessageTrigger++ },
         onOpenChatTelemetry = { showSessionStats = true },
+        onOpenTerminal = onNavigateToTerminal,
         onOpenAgyPermissions = { useAcp ->
             requestedAgyPermissionProtocol = useAcp
             requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.COMMANDS
