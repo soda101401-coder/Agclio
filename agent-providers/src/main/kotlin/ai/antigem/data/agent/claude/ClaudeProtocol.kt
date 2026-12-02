@@ -709,8 +709,13 @@ sealed interface ClaudeAppCommand {
     data object ModelPicker : ClaudeAppCommand
     data object Mcp : ClaudeAppCommand
     data object Settings : ClaudeAppCommand
+    data object Permissions : ClaudeAppCommand
+    data object Plugins : ClaudeAppCommand
+    data object Skills : ClaudeAppCommand
+    data object Memory : ClaudeAppCommand
+    data object Account : ClaudeAppCommand
     data object NewChat : ClaudeAppCommand
-    /** Applied through the app's own controls; [message] confirms it. */
+    /** A local notice; native control changes are confirmed separately by the CLI. */
     data class Done(val message: String) : ClaudeAppCommand
 }
 
