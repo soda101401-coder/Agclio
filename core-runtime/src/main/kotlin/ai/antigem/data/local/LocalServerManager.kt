@@ -597,7 +597,7 @@ object LocalServerManager {
             val session = rustHost
             val inventory = if (captureRecoveryTargets && session?.isAlive == true) {
                 runCatching {
-                    NativeServiceInventoryReader.aggregated(session.readInventory("/api/local/services/inventory"))
+                    session.readInventory("/api/local/services/inventory").optJSONObject("recovery")
                 }.onFailure { Log.w(TAG, "Native recovery inventory unavailable", it) }.getOrNull()
             } else null
             stopRustHostLocked()
@@ -627,9 +627,9 @@ object LocalServerManager {
             if (!captureRecoveryTargets) RetiredLocalServices()
             else if (inventory == null) RetiredLocalServices(hubs, codexIds, openCodeIds)
             else RetiredLocalServices(
-                NativeServiceInventoryReader.recoveryRuntimeIds(inventory, RuntimeExecutionAgent.AGY, hubs),
-                NativeServiceInventoryReader.recoveryRuntimeIds(inventory, RuntimeExecutionAgent.CODEX, codexIds),
-                NativeServiceInventoryReader.recoveryRuntimeIds(inventory, RuntimeExecutionAgent.OPENCODE, openCodeIds)
+                NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "agy") ?: hubs,
+                NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "codex") ?: codexIds,
+                NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "opencode") ?: openCodeIds
             )
         }
     }

@@ -228,13 +228,20 @@ async fn stop(State(host): State<Host>, Json(request): Json<StopRequest>) -> (St
 
 impl Host {
     pub(crate) async fn snapshot(&self) -> Value {
-        let children: Vec<_> = self.instances.read().unwrap().iter()
-            .filter_map(|(id, instance)| Some((id.clone(), instance.current()?))).collect();
-        let instances = futures_util::future::join_all(children.into_iter().map(|(id, child)| async move {
-            let mut row = codex_stdio::codex_status(&child).await;
-            row["instanceId"] = json!(id);
-            row
-        })).await;
+        let slots: Vec<_> = self.instances.read().unwrap().iter()
+            .map(|(id, instance)| (id.clone(), instance.clone())).collect();
+        let instances: Vec<_> = futures_util::future::join_all(slots.into_iter().map(|(id, instance)| async move {
+            if let Some(child) = instance.current() {
+                let mut row = codex_stdio::codex_status(&child).await;
+                row["instanceId"] = json!(id);
+                Some(row)
+            } else if instance.operation.try_lock().is_err() {
+                // The native owner may still be starting before publishing its child.
+                Some(json!({"instanceId": id, "bound": true, "phase": "unknown", "running": false}))
+            } else {
+                None
+            }
+        })).await.into_iter().flatten().collect();
         json!({"success": true, "instances": instances})
     }
 }

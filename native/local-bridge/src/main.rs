@@ -673,8 +673,10 @@ async fn local_services_inventory(State(services): State<LocalServicesInventory>
         },
         services.paseo.snapshot(),
     );
+    let recovery = native_recovery_targets(&codex, agy_hub.as_ref(), opencode.as_ref());
     Json(serde_json::json!({
         "success": true,
+        "recovery": recovery,
         "codex": codex,
         "claude": claude,
         "opencode": opencode,
@@ -682,6 +684,62 @@ async fn local_services_inventory(State(services): State<LocalServicesInventory>
         "paseo": paseo,
         "acp": services.acp.snapshot(),
     }))
+}
+
+// The native owner tables determine restart targets; an empty successful
+// inventory is authoritative, and an unavailable inventory stays unknown.
+fn native_recovery_targets(codex: &serde_json::Value, hub: Option<&serde_json::Value>,
+    opencode: Option<&serde_json::Value>) -> serde_json::Value {
+    use serde_json::{Value, json};
+    fn ids(rows: Option<&Vec<Value>>, key: &str, recover: impl Fn(&Value) -> bool) -> Value {
+        match rows {
+            Some(rows) => json!(rows.iter().filter(|row| recover(row))
+                .filter_map(|row| row[key].as_str().filter(|id| !id.is_empty()))
+                .collect::<Vec<_>>()),
+            None => Value::Null,
+        }
+    }
+    json!({
+        "codex": ids(codex["instances"].as_array(), "instanceId", |row| {
+            row["bound"] == true && row["reaped"] != true && row["stopping"] != true
+        }),
+        "agy": ids(hub.and_then(Value::as_array), "runtimeId", |row| {
+            row["bound"] == true && row["phase"] == "starting"
+        }),
+        "opencode": ids(opencode.and_then(|value| value["instances"].as_array()), "runtimeId", |row| {
+            matches!(row["phase"].as_str(), Some("live" | "starting" | "unknown"))
+        }),
+    })
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::native_recovery_targets;
+    use serde_json::json;
+
+    #[test]
+    fn native_recovery_uses_owner_inventory_not_android_projections() {
+        let codex = json!({"instances":[
+            {"instanceId":"ubuntu","bound":true,"running":true},
+            {"instanceId":"debian","bound":true,"phase":"unknown"},
+            {"instanceId":"termux","bound":true,"stopping":true},
+            {"instanceId":"rocky","bound":true,"reaped":true}
+        ]});
+        let hub = json!([
+            {"runtimeId":"termux","bound":false,"phase":"stopped"},
+            {"runtimeId":"ubuntu","bound":true,"phase":"starting"},
+            {"runtimeId":"fedora","bound":true,"phase":"failed"}
+        ]);
+        let opencode = json!({"instances":[
+            {"runtimeId":"ubuntu","phase":"live"},
+            {"runtimeId":"debian","phase":"unknown"},
+            {"runtimeId":"termux","phase":"failed"}
+        ]});
+        assert_eq!(native_recovery_targets(&codex, Some(&hub), Some(&opencode)),
+            json!({"codex":["ubuntu","debian"],"agy":["ubuntu"],"opencode":["ubuntu","debian"]}));
+        assert_eq!(native_recovery_targets(&json!({"instances":[]}), Some(&json!([])), None),
+            json!({"codex":[],"agy":[],"opencode":null}));
+    }
 }
 
 async fn wait_for_shutdown(mut shutdown: watch::Receiver<bool>) {
