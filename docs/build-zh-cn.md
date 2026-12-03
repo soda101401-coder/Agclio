@@ -134,6 +134,8 @@ bash scripts/build_all_apks.sh --release
 
 ### 实施和验收
 
+历史性能参照：第二账户 [2026-12-03 ARM64 Debug 构建](https://github.com/soda101401-coder/Agclio/actions/runs/47195457641/job/144572200638) 中，Gradle 初始配置检查 127 秒、Rust Dev 编译 94 秒、Android Release Rust 编译 230 秒、APK Gradle 构建 1069 秒（528 个任务：400 执行、127 从缓存恢复、1 已最新）；后续应用单测 51 秒且失败。Rust、Crest、PRoot 缓存均未命中。这是旧工作流的部分冷缓存参照，不是当前提交的全冷或热构建实测。后续固定提交、工具链、runner 规格和任务入口，分别记录无缓存、同输入重建、Kotlin 局部修改、Rust 局部修改的时间和执行/恢复/已最新任务数量。优先使用已有阶段日志、setup-gradle 构建摘要和按需 --profile，不额外触发发布。手动 staging APK 构建允许保存 Gradle User Home 缓存；配置 GRADLE_ENCRYPTION_KEY（GitHub Actions Secret）后才可跨 CI 运行保存和恢复 Configuration Cache。手机继续使用同一 adev 会话和本地缓存。
+
 1. 核对共同分支最新模块依赖图、源码、资源、测试与 CI 路径；记录同一工具链下现有冷构建、无改动重建、单功能修改及 Rust 修改的任务范围和耗时，优先复用已有 Actions 日志、Gradle --profile 或按需使用 Gradle Profiler。
 2. 分组迁移薄模块和关联职责，同步完成上面的精简及依赖收敛；每组更新 settings.gradle.kts、项目依赖、资源命名空间、测试入口、构建脚本、工作流及相关文档，确认无旧模块引用、循环依赖、重复实现或丢失功能。提交粒度以完整迁移组为准，便于回溯。
 3. 验证 Gradle 配置、受影响模块编译和测试、APK 构建及缓存复用；对比相同环境的构建时间、实际执行任务、缓存命中和编译传播。未验证的性能收益不得作为完成结论；如合并使增量编译或维护显著恶化，保留原有合理边界。
