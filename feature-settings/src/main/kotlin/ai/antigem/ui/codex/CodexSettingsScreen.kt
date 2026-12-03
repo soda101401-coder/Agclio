@@ -230,7 +230,7 @@ fun CodexSettingsScreen(
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "codex") }.collectAsState(initial = null)
     val nativeJobsAvailable = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
-    val nativeJob = selectedJob.takeIf { nativeJobsAvailable }
+    val nativeJob = selectedJob?.takeIf { it.runtimeId == runtime.id && nativeJobsAvailable }
     val jobRunning = nativeJob?.running ?: (job?.running == true)
     val headless = !remote && runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX
     var alternateLogin by remember(runtime.identity, remote) { mutableStateOf(false) }
