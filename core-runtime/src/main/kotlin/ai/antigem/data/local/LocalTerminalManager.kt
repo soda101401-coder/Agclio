@@ -1924,20 +1924,7 @@ object LocalTerminalManager {
     fun openLinuxSystemDirectory(context: Context, distro: LinuxTerminalRuntime,
         policy: LinuxExecPolicy, path: String) {
         require(path in LinuxSystemManagement.systemPaths(distro))
-        managerScope.launch {
-            val app = context.applicationContext
-            try {
-                check(LinuxEnvironmentManager.installed(app, distro)) { "Linux 环境未安装" }
-                check(LinuxEnvironmentManager.canExecute(app, policy)) { "当前 Linux 执行器不可用" }
-                check(RustProcessRuntime.packaged(app)) { "Rust 持久终端运行组件不可用" }
-                openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = policy), workingDir = path, persistent = true)
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) {
-                if (_sessions.value.isEmpty()) _restoreStatus.value = failure.message ?: "终端启动未确认"
-                android.widget.Toast.makeText(app, failure.message ?: "终端启动未确认",
-                    android.widget.Toast.LENGTH_LONG).show()
-            }
-        }
+        openLinuxHostTerminal(context, distro, policy, persistent = true, workingDir = path)
     }
 
     /** Explicit persistent session; shares the same environment use lease as Agent stdio. */
@@ -1947,7 +1934,7 @@ object LocalTerminalManager {
     }
 
     private fun openLinuxHostTerminal(context: Context, distro: LinuxTerminalRuntime,
-        policy: LinuxExecPolicy?, persistent: Boolean) {
+        policy: LinuxExecPolicy?, persistent: Boolean, workingDir: String? = null) {
         managerScope.launch {
             val app = context.applicationContext
             try {
@@ -1958,7 +1945,8 @@ object LocalTerminalManager {
                 }
                 check(LinuxEnvironmentManager.canExecute(app, selectedPolicy)) { "当前 Linux 执行器不可用" }
                 check(!persistent || RustProcessRuntime.packaged(app)) { "Rust 持久终端运行组件不可用" }
-                openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = selectedPolicy), persistent = persistent)
+                openHostTerminalNow(app, HostTerminalTarget.Linux(distro, policy = selectedPolicy),
+                    workingDir = workingDir, persistent = persistent)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 if (_sessions.value.isEmpty()) _restoreStatus.value = failure.message ?: "终端启动未确认"
@@ -2112,20 +2100,13 @@ object LocalTerminalManager {
                         title = resolvedTitle)
                     return@launch
                 }
-                val persistentId = if (forceShell == null && initialCommand == null &&
-                    RustTerminalRuntime.persistentAvailable(runtime)
-                ) RustTerminalRuntime.newId() else null
                 try {
                     localCreation.withLock {
-                    if (persistentId != null && runtime is RuntimeEnvironment.Termux) {
-                        withContext(Dispatchers.IO) { RustTerminalRuntime.ensurePersistentServer(runtime) }
-                    }
                     withPreparedLinux(context.applicationContext, runtime, workingDir, initialCommand) { prepared ->
                     val newSession = LocalPtySession(
-                    id = persistentId?.let { "session-$it" } ?: "session-$nextWinIndex-${java.util.UUID.randomUUID()}",
+                    id = "session-$nextWinIndex-${java.util.UUID.randomUUID()}",
                     runtime = runtime,
                     runtimeTerminal = true,
-                    persistentTerminalId = persistentId,
                     initialTitle = resolvedTitle,
                     context = context.applicationContext,
                     isSsh = false,
