@@ -516,7 +516,7 @@
     <string name="settings_dialog_stop_it_before_backing_up_or_restoring">"Stop it before backing up or restoring, so no database is written to while it's being archived."</string>
     <string name="settings_dialog_stop_server">"Stop server"</string>
     <string name="settings_dialog_stop_the_server_first">"Stop the server first"</string>
-    <string name="settings_dialog_the_agy_ide_bridge_and_hub_server">"Stop the AGY IDE Bridge and Hub before %1$s to prevent database writes during archiving. Stop the server now?"</string>
+    <string name="settings_dialog_the_agy_ide_bridge_and_hub_server">"Stop the running services before %1$s to prevent database writes during archiving. Stop the services now?"</string>
     <string name="settings_dialog_back_up_chats">"Back up chats"</string>
     <string name="settings_dialog_optionally_enter_a_password_to_encrypt_your">"Optionally enter a password to encrypt your backup zip archive. Leave empty for an unencrypted standard zip."</string>
     <string name="settings_dialog_encryption_password_optional">"Encryption Password (Optional)"</string>
