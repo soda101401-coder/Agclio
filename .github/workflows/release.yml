@@ -190,7 +190,7 @@ jobs:
           # Reuse the production classes compiled by assembleRelease. AGP 9
           # normally enables only debug host tests; opt into release for this invocation.
           ./gradlew --continue --max-workers=2 --no-parallel -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
-            :core-platform:testReleaseUnitTest :core-bridge:testReleaseUnitTest :core-prefs:testReleaseUnitTest :core-protocol:testReleaseUnitTest \
+            :core-platform:testReleaseUnitTest :core-bridge:testReleaseUnitTest :core-prefs:testReleaseUnitTest :core-domain:test :core-protocol:test \
             :agent-providers:testReleaseUnitTest :agent-paseo:testReleaseUnitTest :app:testReleaseUnitTest \
             -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
 

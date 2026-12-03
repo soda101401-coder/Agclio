@@ -75,13 +75,13 @@ bash scripts/build-termux-jni.sh "$ANDROID_NDK_HOME" "$PWD/app/build/termux-jni"
 
 ### 模块调整方案与实施进度
 
-以共同开发分支现有 27 个 Gradle 模块为基线，优先收敛至 18 个左右，进一步评估 16–18 个的合理范围。数量仅为规划参考，以真实调用、资源、测试和增量构建结果决定最终边界。优先复用现有主模块目录和 Kotlin 包名，避免无价值的目录改名及业务重写。
+以整改前的 27 个 Gradle 模块为基线，优先收敛至 18 个左右，进一步评估 16–18 个的合理范围。数量仅为规划参考，以真实调用、资源、测试和增量构建结果决定最终边界。优先复用现有主模块目录和 Kotlin 包名，避免无价值的目录改名及业务重写。
 
 | 现有模块 | 候选归属 | 职责 |
 | --- | --- | --- |
-| core-domain、core-agent-api | core-contracts | 稳定公共模型和接口，保留各自包结构 |
+| core-domain、core-agent-api | core-domain（公共契约） | 已合并至原 domain 目录，转为 Kotlin/JVM Library；保留包名和契约，待编译验收 |
 | core-bridge-api | core-platform | Android 宿主回调 DataUiBridge 及其测试迁入平台模块，保留包名与注册方式 |
-| protocol-acp、protocol-paseo | core-protocol | 已迁移源码、测试和构建入口，保留独立协议实现；待编译验证及 JVM 化评估 |
+| protocol-acp、protocol-paseo | core-protocol | 已合并并转换为 Kotlin/JVM Library，保留独立协议实现；待编译验收 |
 | core-runtime、core-device、core-network | core-platform | Android 系统、网络与外接运行环境能力 |
 | core-bridge、core-engine | core-bridge | 应用层后端连接、事件和数据适配 |
 | core-designsystem、core-ui-theme、core-navigation | core-designsystem | 公共主题、设计标准与导航；稳定路由契约如有编译隔离价值则独立保留 |
@@ -97,13 +97,15 @@ bash scripts/build-termux-jni.sh "$ANDROID_NDK_HOME" "$PWD/app/build/termux-jni"
 
 | 实施组 | 负责模块与边界 |
 | --- | --- |
-| 公共契约与协议 | core-domain、core-agent-api、core-protocol；AGY Protobuf 保持独立，核查 JVM 化与公共 API |
+| 公共契约与协议 | core-domain（含原 agent-api）、core-protocol；AGY Protobuf 保持独立，验证 JVM 化与公共 API |
 | 平台与后端连接 | core-platform、core-prefs、core-bridge；保留现有 APP/Rust 职责，核查资源和系统入口 |
 | 公共 UI | core-designsystem、core-ui-theme、core-navigation、core-ui-components、core-ui-resources、core-terminal-view；保留已定稿交互和独立资源、渲染边界 |
 | 应用业务 | feature-files、feature-run、feature-ide、feature-chat、feature-settings、agent-providers、agent-paseo；合并工作区，精简重复应用业务，保留 CLI 原生差异 |
 | 构建与整合 | settings.gradle.kts、根 Gradle 配置、版本目录、公共构建约定、CI、脚本及 app 组装；维护全局模块图、汇总跨组迁移并集中验收 |
 
 各组负责本组源码、测试、资源与模块级构建配置；跨组依赖改动提前协调并由整合组统一处理共享文件。迁移时先确认最新 HEAD，按可回溯的完整迁移组提交，禁止覆盖其他组改动。已完成协议模块迁移后，以 `core-protocol` 为唯一协议模块入口，不继续引用原两个 Gradle 模块；源码包和协议语义保持原样。实际编译及测试由约定构建环境集中验证。
+
+公共契约和协议均使用 Kotlin/JVM + Java Library，继承仓库 Kotlin 版本，JDK 21 工具链及 JVM 17 字节码；测试入口为 `:core-domain:test`、`:core-protocol:test`。Android 宿主回调留在 core-platform，避免将 Android SDK 依赖引入公共契约。Navigation、IDE 等已有独立职责的模块不为达到数量指标而强行合并，以实际维护和增量编译收益决定。
 
 ### 合并与精简同步实施
 

@@ -123,8 +123,8 @@ jobs:
         run: >-
           ./gradlew --continue
           :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest
-          :core-domain:testDebugUnitTest :core-agent-api:testDebugUnitTest
-          :core-protocol:testDebugUnitTest :protocol-agy-proto:testDebugUnitTest
+          :core-domain:test
+          :core-protocol:test :protocol-agy-proto:testDebugUnitTest
           :agent-paseo:testDebugUnitTest :agent-providers:testDebugUnitTest
           :core-ui-components:testDebugUnitTest :core-terminal-view:testDebugUnitTest
           :core-designsystem:testDebugUnitTest :core-navigation:testDebugUnitTest
