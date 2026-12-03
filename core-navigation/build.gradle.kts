@@ -6,12 +6,7 @@ plugins {
 
 android {
     namespace = "ai.antigem.core.navigation"
-    compileSdk = 37
-    compileSdkMinor = 1
     buildFeatures { compose = true }
-    defaultConfig {
-        minSdk = 37
-    }
     testOptions {
         // AGP 9.5 Compose Preview requires the unit-test resource APK.
         unitTests.isIncludeAndroidResources = true
