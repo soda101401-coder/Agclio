@@ -29,4 +29,13 @@ class RunConfigManagerTest {
         )
         assertEquals("cd /work/demo && run /work/demo/src/main.py", resolved)
     }
+
+    @Test
+    fun commandOptionsPreserveLiteralArgumentsAndEnvironment() {
+        assertEquals("echo", RunConfigManager.commandWithOptions("echo", null, null))
+        assertEquals(
+            "export MODE='a b'\nrun 'two words' 'it'\\''s' ''",
+            RunConfigManager.commandWithOptions("run", listOf("two words", "it's", ""), mapOf("MODE" to "a b"))
+        )
+    }
 }

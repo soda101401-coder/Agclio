@@ -2,6 +2,7 @@ package ai.antigem.data.run
 
 import android.content.Context
 import android.util.Log
+import ai.antigem.data.ide.shellQuote
 import ai.antigem.data.local.LocalPtySession
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.CoroutineScope
@@ -229,18 +230,16 @@ object RunManager {
         session.close()
     }
 
-    private fun quote(s: String) = "'" + s.replace("'", "'\\''") + "'"
-
     private fun createSession(context: Context, id: String, name: String, command: String, folder: String): Pair<LocalPtySession, String?> {
         val dir = folder.takeIf { it.isNotBlank() }
-        val header = "printf '\\033[1;32m▶ %s\\033[0m\\n' ${quote(command)}"
+        val header = "printf '\\033[1;32m▶ %s\\033[0m\\n' ${shellQuote(command)}"
         if (AuthPreferences.remoteShell) {
             val prefs = AuthPreferences.getInstance(context)
             val (host, port, user, pass) = runBlocking(Dispatchers.IO) {
                 prefs.sshSettings.first()
             }
             val tmux = "antigem-run-" + id.take(8)
-            val cd = if (dir != null) "cd ${quote(dir)} || exit 1; " else ""
+            val cd = if (dir != null) "cd ${shellQuote(dir)} || exit 1; " else ""
             // Typed into the session's shell: the exit marker carries the code, then the shell (and the tmux session) ends
             val typed = "$cd$header; $command\n__rc=\$?; printf '\\n[antigem-run exit %d]\\n' \$__rc; exit \$__rc"
             Log.d(TAG, "remote run $name in $dir (tmux $tmux)")
@@ -259,7 +258,7 @@ object RunManager {
             )
             return session to tmux
         }
-        val cd = if (dir != null) "cd ${quote(dir)} || exit 1\n" else ""
+        val cd = if (dir != null) "cd ${shellQuote(dir)} || exit 1\n" else ""
         Log.d(TAG, "run $name in $dir")
         val session = LocalPtySession(
             id = "run_$id",

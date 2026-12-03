@@ -187,7 +187,7 @@ fun IdeScreen(
 
         closeIdeRun()
         ideRunId = ai.antigem.data.run.RunManager.start(
-            context, profile.name, resolvedCmd, resolvedCwd.orEmpty(), origin = "ide"
+            context, profile.name, RunConfigManager.commandWithOptions(resolvedCmd, profile.args, profile.env), resolvedCwd.orEmpty(), origin = "ide"
         ).id
     }
 

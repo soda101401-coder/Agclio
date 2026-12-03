@@ -158,6 +158,14 @@ object RunConfigManager {
         runCatching { globalFile(context).apply { parentFile?.mkdirs() }.writeText(encodeConfigurations(configs)) }.isSuccess
     }
 
+
+    /** Add literal arguments and environment values to an already resolved shell command. */
+    fun commandWithOptions(command: String, args: List<String>?, env: Map<String, String>?): String {
+        val withArgs = if (args.isNullOrEmpty()) command else command + " " + args.joinToString(" ") { shellQuote(it) }
+        val exports = env.orEmpty().entries.joinToString("") { (k, v) -> "export $k=${shellQuote(v)}\n" }
+        return exports + withArgs
+    }
+
     fun resolveVariables(template: String, activeFilePath: String?, projectPath: String?): String {
         var resolved = template
         val activeFile = activeFilePath?.let { File(it) }
@@ -301,3 +309,5 @@ object RunConfigManager {
         }
     }
 }
+
+internal fun shellQuote(s: String) = "'" + s.replace("'", "'\\''") + "'"

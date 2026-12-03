@@ -192,9 +192,7 @@ private fun RunScreenContent(runs: List<RunEntry>, isVisible: Boolean, onClose: 
             return
         }
         val resolved = RunConfigManager.resolveVariables(command, null, folder)
-        val withArgs = if (args.isNullOrEmpty()) resolved else resolved + " " + args.joinToString(" ") { shellQuote(it) }
-        val exports = env.orEmpty().entries.joinToString("") { (k, v) -> "export $k=${shellQuote(v)}\n" }
-        val run = RunManager.start(context, name, exports + withArgs, resolveCwd(cwd, folder))
+        val run = RunManager.start(context, name, RunConfigManager.commandWithOptions(resolved, args, env), resolveCwd(cwd, folder))
         if (folder.isNotBlank()) prefs.remember(folder)
         RunPanel.selectedRunId.value = run.id
         showRuns = true
@@ -1069,8 +1067,6 @@ private fun resolveCwd(cwd: String?, folder: String): String {
         else -> folder.trimEnd('/') + "/" + resolved.removePrefix("./")
     }
 }
-
-private fun shellQuote(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
 private fun shortPath(path: String): String =
     path.replace(Regex("^/data/(data|user/0)/[^/]+/files/home"), "~")
