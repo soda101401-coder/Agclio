@@ -129,11 +129,9 @@ class RustAcpSocket private constructor(
                     val launch = JSONObject().put("execution_id", ticket.executionId)
                         .put("runtime_id", runtime.id)
                         .put("shared_workspace", sharedWorkspace)
-                        .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
+                        .put("argv", JSONArray(plan.execArgv))
                         .put("cwd", plan.cwd)
-                        .put("env", JSONObject(plan.environment.associate {
-                            it.substringBefore('=') to it.substringAfter('=')
-                        }))
+                        .put("env", JSONObject(plan.envMap))
                     if (accountMutation) launch.put("account_mutation", true)
                     RustAcpSocket(host, ticket).also { it.connect(launch.toString()) }
                 } catch (failure: Exception) {

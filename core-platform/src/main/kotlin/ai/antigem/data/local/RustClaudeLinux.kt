@@ -74,7 +74,7 @@ printf agclio-boundary
         require(executable.startsWith("/"))
         val native = runtime.plan(RuntimeLaunchRequest(listOf(executable), guestCwd,
             runtime.processEnvironmentDefaults()))
-        val argv = listOf(native.executable) + native.args.drop(1)
+        val argv = native.execArgv
         check(argv.lastOrNull() == executable && argv.count { it == executable } == 1) {
             "Claude Linux executor plan cannot append CLI arguments."
         }
@@ -82,10 +82,8 @@ printf agclio-boundary
     }
 
     fun protocolPlan(native: LocalPtyLaunch): JSONObject =
-        JSONObject().put("argv_prefix", JSONArray(listOf(native.executable) + native.args.drop(1)))
-            .put("cwd", native.cwd).put("env", JSONObject(native.environment.associate {
-                it.substringBefore('=') to it.substringAfter('=')
-            }))
+        JSONObject().put("argv_prefix", JSONArray(native.execArgv))
+            .put("cwd", native.cwd).put("env", JSONObject(native.envMap))
 
     /**
      * Each independent CLI subprocess has its own runtime record. A successful

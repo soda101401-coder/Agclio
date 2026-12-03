@@ -78,8 +78,8 @@ object AndroidHostRuntime {
         owner: RuntimeExecutionOwner = RuntimeExecutionOwner(),
         environmentLock: File? = null, beforeLaunch: (() -> Unit)? = null): RuntimeExecutionHandle =
         RuntimeExecutions.start(recordId, runtimeId, owner) {
-        RustProcessRuntime.start(context, listOf(plan.executable) + plan.args.drop(1), File(plan.cwd),
-            plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') },
+        RustProcessRuntime.start(context, plan.execArgv, File(plan.cwd),
+            plan.envMap,
             redirectErrorStream, true, recordId, environmentLock = environmentLock, beforeLaunch = beforeLaunch)
     }
 }

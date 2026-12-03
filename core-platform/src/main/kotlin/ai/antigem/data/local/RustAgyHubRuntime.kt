@@ -281,7 +281,7 @@ internal object RustAgyHubRuntime {
                 "--add-dir="+runtime.projectsPath, "--add-dir=$home/.antigem/uploads",
                 "--add-dir=$home/.antigem/memory")
             val launch = runtime.plan(RuntimeLaunchRequest(args, home, env))
-            val hostArgv = listOf(launch.executable) + launch.args.drop(1)
+            val hostArgv = launch.execArgv
             val executor = ticket.executor
             val cliResolveMs = SystemClock.elapsedRealtime() - resolveStart
             return Plan(
@@ -289,7 +289,7 @@ internal object RustAgyHubRuntime {
                 argv = hostArgv,
                 cwd = File(launch.cwd),
                 accountHome = File(root, home.removePrefix("/")),
-                env = launch.environment.associate { it.substringBefore('=') to it.substringAfter('=') },
+                env = launch.envMap,
                 port = port,
                 framedToken = AuthPreferences.getInstance(context).getSecurityTokenSync(),
                 ticket = ticket,

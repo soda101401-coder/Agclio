@@ -12,7 +12,13 @@ internal data class LocalPtyLaunch(
     val args: Array<String>,
     val environment: Array<String>,
     val interactiveShell: String? = null
-)
+) {
+    // PTY argv[0] may be a login-shell name; Rust exec uses the executable path.
+    val execArgv: List<String> get() = listOf(executable) + args.drop(1)
+    val envMap: Map<String, String> get() = environment.associate {
+        it.substringBefore('=') to it.substringAfter('=')
+    }
+}
 
 internal fun RuntimeEnvironment.ptyLaunch(
     workingDirectory: String?,

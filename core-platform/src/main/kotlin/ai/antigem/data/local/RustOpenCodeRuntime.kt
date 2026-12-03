@@ -403,10 +403,8 @@ object RustOpenCodeRuntime {
                         val body = JSONObject().put("runtime_id", runtime.id)
                             .put("restart", restart).put("execution_id", ticket.executionId)
                             .put("executable", executable)
-                            .put("argv", JSONArray(listOf(launch.executable) + launch.args.drop(1)))
-                            .put("cwd", launch.cwd).put("env", JSONObject(launch.environment.associate {
-                                it.substringBefore('=') to it.substringAfter('=')
-                            }))
+                            .put("argv", JSONArray(launch.execArgv))
+                            .put("cwd", launch.cwd).put("env", JSONObject(launch.envMap))
                         body.put("config_directory", configDirectory(runtime))
                         warmupHost?.invoke()
                         ticket.arm()

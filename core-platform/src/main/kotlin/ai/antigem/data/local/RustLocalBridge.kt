@@ -84,11 +84,9 @@ object RustLocalBridge {
             val result = call("/api/local/codex/bind", JSONObject()
                 .put("instance_id", instanceId)
                 .put("restart", restart)
-                .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
+                .put("argv", JSONArray(plan.execArgv))
                 .put("cwd", plan.cwd)
-                .put("env", JSONObject(plan.environment.associate {
-                    it.substringBefore('=') to it.substringAfter('=')
-                }))
+                .put("env", JSONObject(plan.envMap))
                 .put("label", executable)
                 .put("shared_server_url", sharedServerUrl ?: JSONObject.NULL)
                 .put("component_version", componentVersion ?: JSONObject.NULL)

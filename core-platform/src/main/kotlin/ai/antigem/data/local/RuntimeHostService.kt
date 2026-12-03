@@ -455,8 +455,8 @@ class RuntimeHostService : Service() {
             recordId = id
             journal.write(entry.session.copy(executionId = id, executor = executor))
             val handle = RuntimeExecutions.start(id, runtime.id, RuntimeExecutionOwner(RuntimeExecutionRole.HOST_PTY)) {
-                RustProcessRuntime.start(this, listOf(plan.executable) + plan.args.drop(1), java.io.File(plan.cwd),
-                    plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') },
+                RustProcessRuntime.start(this, plan.execArgv, java.io.File(plan.cwd),
+                    plan.envMap,
                     false, true, id, rows to cols, environmentLock = lease?.supervisorUseLock(),
                     beforeLaunch = {
                         if (entry.stop || destroyed) throw CancellationException("Stopped before PTY launch")
