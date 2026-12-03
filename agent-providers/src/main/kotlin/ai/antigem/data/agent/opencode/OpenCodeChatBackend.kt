@@ -1994,10 +1994,18 @@ class OpenCodeChatBackend(
                 _toasts.tryEmit("无法切换模型或推理档位：${result.exceptionOrNull()?.message}")
                 return@launch
             }
-            val session = client.get("/session/${conv.id}", location).getOrNull().obj().o("data")
+            val session = client.get("/session/${conv.id}", location).getOrElse {
+                if (isCurrentNativeSession(conv.id)) _toasts.tryEmit("模型设置已提交，当前状态暂未确认：${it.message}")
+                return@launch
+            }.obj().o("data")
             val actual = session?.o("model")
-            val confirmedModel = OpenCodeTranscript.modelRef(actual) ?: return@launch
-            val confirmedVariant = actual?.str("variant")
+            val confirmedModel = OpenCodeTranscript.modelRef(actual)
+            if (confirmedModel == null) {
+                if (isCurrentNativeSession(conv.id)) _toasts.tryEmit("模型设置已提交，CLI 尚未返回实际模型。")
+                return@launch
+            }
+            if (!isCurrentNativeSession(conv.id) || !ownsFocusedSession(location)) return@launch
+            val confirmedVariant = actual.str("variant")
             prefs.setModel(confirmedModel)
             prefs.setVariant(confirmedModel, confirmedVariant)
             store.currentConversation.value?.takeIf { it.id == conv.id }?.let {
