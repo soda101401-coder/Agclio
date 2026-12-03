@@ -1,5 +1,4 @@
-//! Environment-local OpenCode v2 overlay. The CLI still owns authentication and execution.
-//! Existing Go-format files are retained; a private redo record makes three-file updates recoverable.
+//! Edit the environment's native OpenCode v2 configuration directly.
 use crate::opencode_proxy::OpenCodeProxy;
 use axum::{extract::State, http::{header, HeaderMap, StatusCode}, response::{IntoResponse, Response}, routing::post, Extension, Json, Router};
 use serde::{Deserialize, Serialize};
@@ -36,8 +35,6 @@ struct Command {
     #[serde(default)] id: String,
     #[serde(default)] value: Value,
 }
-#[derive(Serialize, Deserialize)]
-struct Snapshot { providers: Vec<Value>, mcp: Map<String, Value>, config: Map<String, Value> }
 
 fn err(message: &'static str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, message) }
 fn valid_id(id: &str, max: usize, lowercase: bool) -> bool {
@@ -125,33 +122,55 @@ pub(crate) fn write_json_limit(path: &Path, value: &impl Serialize, limit: u64) 
     if result.is_err() { let _ = fs::remove_file(&temp); }
     result
 }
-fn apply(dir: &Path, snapshot: &Snapshot) -> io::Result<()> {
-    write_json(&dir.join(PROVIDERS), &snapshot.providers)?;
-    write_json(&dir.join(MCP), &snapshot.mcp)?;
-    write_json(&dir.join(CONFIG), &snapshot.config)?;
-    fs::remove_file(dir.join(JOURNAL))?;
-    File::open(dir)?.sync_all()
-}
-fn load(dir: &Path) -> io::Result<Snapshot> {
-    let redo = read_json(&dir.join(JOURNAL), Value::Null)?;
-    if !redo.is_null() {
-        let snapshot: Snapshot = serde_json::from_value(redo).map_err(|_| err("Invalid OpenCode recovery record"))?;
-        apply(dir, &snapshot)?;
+fn load(dir: &Path) -> io::Result<Map<String, Value>> {
+    let path = dir.join(CONFIG);
+    // Complete a pending legacy three-file transaction before retiring that format.
+    let journal = dir.join(JOURNAL);
+    if journal.try_exists()? {
+        let redo = read_json(&journal, Value::Null)?;
+        let config = redo.get("config").filter(|value| value.is_object())
+            .ok_or_else(|| err("Invalid OpenCode recovery record"))?;
+        write_json(&path, config)?;
+        fs::remove_file(&journal)?;
     }
-    let p = read_json(&dir.join(PROVIDERS), json!([]))?;
-    // Go serializes a nil slice as null.
-    let providers = if p.is_null() { vec![] } else { p.as_array().cloned().ok_or_else(|| err("Invalid provider list"))? };
-    let m = read_json(&dir.join(MCP), json!({}))?;
-    let mcp = m.as_object().cloned().ok_or_else(|| err("Invalid MCP config"))?;
-    let config = read_json(&dir.join(CONFIG), json!({}))?.as_object().cloned().ok_or_else(|| err("Invalid overlay"))?;
-    let mut ids = std::collections::HashSet::new();
-    for provider in &providers {
+    if path.try_exists()? {
+        return read_json(&path, json!({}))?.as_object().cloned()
+            .ok_or_else(|| err("Invalid OpenCode configuration"));
+    }
+    // Older installations may have only the bridge-side lists. Convert once;
+    // after the native file exists, those lists are never consulted or rewritten.
+    let mut config = Map::new();
+    config.insert("$schema".into(), json!("https://opencode.ai/config.json"));
+    let legacy = read_json(&dir.join(PROVIDERS), json!([]))?;
+    let providers = object_field(&mut config, "providers")?;
+    for provider in legacy.as_array().into_iter().flatten() {
         let id = provider["id"].as_str().ok_or_else(|| err("Invalid stored provider"))?;
-        if !valid_id(id, 80, true) || !ids.insert(id) || !provider["models"].is_array() {
-            return Err(err("Invalid stored provider"));
-        }
+        providers.insert(id.to_owned(), provider_entry(provider));
     }
-    Ok(Snapshot { providers, mcp, config })
+    let mcp = read_json(&dir.join(MCP), json!({}))?;
+    object_field(&mut config, "mcp")?.insert("servers".into(), mcp);
+    write_json(&path, &config)?;
+    Ok(config)
+}
+
+fn provider_projection(id: &str, entry: &Value) -> Option<Value> {
+    let kind = match entry["package"].as_str()? {
+        "@opencode/ai/providers/openai-compatible" => "openai",
+        "@opencode/ai/providers/anthropic-compatible" => "anthropic",
+        _ => return None,
+    };
+    let base = entry["settings"]["baseURL"].as_str()?;
+    let models: Vec<Value> = entry["models"].as_object()?.iter().map(|(id, model)| {
+        json!({"id":id, "name":model["name"], "context_length":model["limit"]["context"],
+            "max_output_tokens":model["limit"]["output"],
+            "images":model["capabilities"]["input"].as_array().is_some_and(|v| v.iter().any(|x| x == "image")),
+            "no_tools":model["capabilities"]["tools"] == false,
+            "reasoning":model["compatibility"]["reasoningField"].is_string()
+                || model["capabilities"]["reasoning"].is_object()})
+    }).collect();
+    Some(json!({"id":id, "name":entry["name"].as_str().unwrap_or(id), "kind":kind,
+        "base_url":base, "api_key":entry["settings"]["apiKey"].as_str().filter(|key| *key != "none").unwrap_or(""),
+        "headers":entry["headers"], "models":models}))
 }
 fn public_provider(p: &Value) -> Value {
     let mut out = p.clone();
@@ -217,58 +236,71 @@ fn provider_entry(p: &Value) -> Value {
 fn object_field<'a>(object: &'a mut Map<String, Value>, key: &str) -> io::Result<&'a mut Map<String, Value>> {
     object.entry(key.to_owned()).or_insert_with(|| json!({})).as_object_mut().ok_or_else(|| err("Unexpected overlay format"))
 }
-fn regenerate(s: &mut Snapshot, old_ids: &[String], old_mcp: &[String]) -> io::Result<()> {
-    s.config.entry("$schema".to_owned()).or_insert_with(|| json!("https://opencode.ai/config.json"));
-    let providers = object_field(&mut s.config, "providers")?;
-    for id in old_ids { providers.remove(id); }
-    for p in &s.providers {
-        let id = p["id"].as_str().ok_or_else(|| err("Invalid provider"))?;
-        if providers.contains_key(id) { return Err(err("Provider conflicts with unmanaged overlay entry")); }
-        providers.insert(id.to_owned(), provider_entry(p));
-    }
-    let mcp = object_field(&mut s.config, "mcp")?;
-    let servers = object_field(mcp, "servers")?;
-    for name in old_mcp { servers.remove(name); }
-    for (name, config) in &s.mcp {
-        if servers.contains_key(name) { return Err(err("MCP conflicts with unmanaged overlay entry")); }
-        servers.insert(name.clone(), config.clone());
-    }
-    Ok(())
-}
-fn save(dir: &Path, s: &Snapshot) -> io::Result<()> {
-    // Preflight all serialized sizes before recording a recoverable transaction.
-    for v in [json!(s.providers), json!(s.mcp), json!(s.config), json!(s)] {
-        if serde_json::to_vec_pretty(&v).map_err(|_| err("Invalid config"))?.len() as u64 > LIMIT {
-            return Err(err("OpenCode config too large"));
+// Preserve native fields that the app's compact provider editor does not expose.
+fn update_provider(previous: Value, p: &Value) -> Value {
+    let mut next = previous;
+    let edited = provider_entry(p);
+    for key in ["name", "package"] { next[key] = edited[key].clone(); }
+    for key in ["baseURL", "apiKey"] { next["settings"][key] = edited["settings"][key].clone(); }
+    if let Some(headers) = edited.get("headers") { next["headers"] = headers.clone(); }
+    else if let Some(object) = next.as_object_mut() { object.remove("headers"); }
+    let mut models = Map::new();
+    if let Some(entries) = edited["models"].as_object() {
+        for (id, edit) in entries {
+            let mut model = next["models"].get(id).cloned().filter(Value::is_object).unwrap_or_else(|| json!({}));
+            for key in ["name", "limit", "compatibility"] {
+                if let Some(value) = edit.get(key) {
+                    if key == "compatibility" || key == "limit" {
+                        if !model[key].is_object() { model[key] = json!({}); }
+                        if let Some(fields) = value.as_object() {
+                            for (field, value) in fields { model[key][field] = value.clone(); }
+                        }
+                    } else { model[key] = value.clone(); }
+                } else if key == "compatibility" {
+                    if let Some(fields) = model[key].as_object_mut() { fields.remove("reasoningField"); }
+                } else if key == "limit" {
+                    if let Some(fields) = model[key].as_object_mut() { fields.remove("context"); fields.remove("output"); }
+                } else if let Some(fields) = model.as_object_mut() { fields.remove(key); }
+            }
+            if !model["capabilities"].is_object() { model["capabilities"] = json!({}); }
+            for field in ["tools", "input", "output"] {
+                model["capabilities"][field] = edit["capabilities"][field].clone();
+            }
+            models.insert(id.clone(), model);
         }
     }
-    write_json(&dir.join(JOURNAL), s)?;
-    apply(dir, s)
+    next["models"] = Value::Object(models);
+    next
 }
 fn run(state: &ConfigState, c: Command) -> io::Result<Value> {
     let _guard = state.lock.lock().map_err(|_| err("OpenCode config lock unavailable"))?;
     let (dir, _owner) = command_directory(state, &c)?;
-    let mut s = load(&dir)?;
-    let old_ids: Vec<String> = s.providers.iter().filter_map(|p| p["id"].as_str().map(str::to_owned)).collect();
-    let old_mcp: Vec<String> = s.mcp.keys().cloned().collect();
+    let mut config = load(&dir)?;
     let result = match c.action.as_str() {
-        "prepare" => {
-            if !dir.join(CONFIG).is_file() {
-                regenerate(&mut s, &old_ids, &old_mcp)?;
-                save(&dir, &s)?;
-            }
-            return Ok(json!({"success":true}));
+        "prepare" => return Ok(json!({"success":true})),
+        "providers.list" => {
+            let mut providers: Vec<_> = config.get("providers").and_then(Value::as_object)
+                .into_iter().flatten().filter_map(|(id, entry)| provider_projection(id, entry))
+                .map(|p| public_provider(&p)).collect();
+            providers.sort_by_key(|p| p["name"].as_str().unwrap_or("").to_lowercase());
+            return Ok(json!({"success":true,"providers":providers}));
         }
-        "providers.list" => return Ok(json!({"success":true,"providers":s.providers.iter().map(public_provider).collect::<Vec<_>>() })),
-        "mcp.list" => return Ok(json!({"success":true,"servers":s.mcp})),
+        "mcp.list" => return Ok(json!({"success":true,"servers":
+            config.get("mcp").and_then(|m| m.get("servers")).cloned().unwrap_or_else(|| json!({}))})),
         "providers.add" | "providers.update" => {
             let mut p = normalize_provider(c.value)?;
+            let providers = object_field(&mut config, "providers")?;
             if c.action == "providers.update" {
-                let i = s.providers.iter().position(|v| v["id"].as_str()==Some(c.id.as_str())).ok_or_else(|| err("No such provider"))?;
+                let entry = providers.get(&c.id).cloned().ok_or_else(|| err("No such provider"))?;
+                let previous = provider_projection(&c.id, &entry).ok_or_else(|| err("Provider uses a different native format"))?;
                 p["id"] = json!(c.id);
                 let key = p["api_key"].as_str().unwrap_or("").trim();
-                p["api_key"] = match key { "" => s.providers[i]["api_key"].clone(), "-" => json!(""), _ => json!(key) };
-                s.providers[i] = p.clone();
+                p["api_key"] = match key {
+                    "" if previous["base_url"] == p["base_url"] && previous["kind"] == p["kind"] => previous["api_key"].clone(),
+                    "" | "-" => json!(""),
+                    _ => json!(key),
+                };
+                providers.insert(c.id, update_provider(entry, &p));
             } else {
                 let mut id = p["id"].as_str().unwrap_or("").to_owned();
                 if id.is_empty() {
@@ -279,44 +311,40 @@ fn run(state: &ConfigState, c: Command) -> io::Result<Value> {
                 if BUILTIN.contains(&id.as_str()) || crate::opencode_models::reserved_provider(&dir, &id) { id.push_str("-custom"); }
                 let base = id.clone();
                 let mut n = 2;
-                while old_ids.contains(&id) || BUILTIN.contains(&id.as_str()) || crate::opencode_models::reserved_provider(&dir, &id) ||
-                    s.config.get("providers").and_then(|v| v.get(&id)).is_some() {
+                while providers.contains_key(&id) || BUILTIN.contains(&id.as_str()) || crate::opencode_models::reserved_provider(&dir, &id) {
                     id = format!("{base}-{n}"); n += 1;
                 }
                 p["id"] = json!(id);
                 if p["api_key"].as_str()==Some("-") { p["api_key"] = json!(""); }
-                s.providers.push(p.clone());
+                providers.insert(id, provider_entry(&p));
             }
-            s.providers.sort_by_key(|p| p["name"].as_str().unwrap_or("").to_lowercase());
             json!({"success":true,"provider":public_provider(&p)})
         }
         "providers.delete" => {
-            let i = s.providers.iter().position(|v| v["id"].as_str()==Some(c.id.as_str())).ok_or_else(|| err("No such provider"))?;
-            s.providers.remove(i);
+            let providers = object_field(&mut config, "providers")?;
+            if providers.get(&c.id).and_then(|entry| provider_projection(&c.id, entry)).is_none() {
+                return Err(err("No such custom provider"));
+            }
+            providers.remove(&c.id);
             json!({"success":true})
         }
         "mcp.put" => {
-            if !valid_id(&c.id,64,false) { return Err(err("Invalid MCP name")); }
-            let valid = match c.value["type"].as_str() {
-                Some("remote") => c.value["url"].as_str().is_some_and(http_url),
-                Some("local") => c.value["command"].as_array().is_some_and(|a| !a.is_empty() && a.iter().all(|v| v.as_str().is_some_and(|s| !s.contains('\0'))) && a[0].as_str().is_some_and(|s| !s.trim().is_empty())),
-                _ => false,
-            };
-            if !valid { return Err(err("Invalid MCP configuration")); }
-            s.mcp.insert(c.id, c.value);
+            object_field(object_field(&mut config, "mcp")?, "servers")?.insert(c.id, c.value);
             json!({"success":true})
         }
-        "mcp.delete" => { s.mcp.remove(&c.id); json!({"success":true}) }
+        "mcp.delete" => {
+            object_field(object_field(&mut config, "mcp")?, "servers")?.remove(&c.id);
+            json!({"success":true})
+        }
         _ => return Err(err("Unknown OpenCode config action")),
     };
-    regenerate(&mut s, &old_ids, &old_mcp)?;
-    save(&dir, &s)?;
+    write_json(&dir.join(CONFIG), &config)?;
     Ok(result)
 }
 fn model_request(state: &ConfigState, c: Command) -> io::Result<(String,String,bool,Option<Arc<File>>)> {
     let _guard=state.lock.lock().map_err(|_|err("OpenCode config lock unavailable"))?;
     let (dir,owner)=command_directory(state,&c)?;
-    let s=load(&dir)?;
+    let config=load(&dir)?;
     let base=c.value["base_url"].as_str().unwrap_or("").trim().trim_end_matches('/').to_owned();
     if !http_url(&base) {return Err(err("Invalid provider URL"));}
     let kind=c.value["kind"].as_str().unwrap_or("openai");
@@ -325,7 +353,8 @@ fn model_request(state: &ConfigState, c: Command) -> io::Result<(String,String,b
     if key=="-" {key.clear();}
     else if key.is_empty() {
         if let Some(id)=c.value["id"].as_str().filter(|s|!s.is_empty()) {
-            let p=s.providers.iter().find(|p|p["id"].as_str()==Some(id)).ok_or_else(||err("No such provider"))?;
+            let p=config.get("providers").and_then(|providers| providers.get(id))
+                .and_then(|entry| provider_projection(id, entry)).ok_or_else(||err("No such provider"))?;
             // Never send a retained credential to a different endpoint or auth scheme.
             if p["base_url"].as_str().unwrap_or("").trim_end_matches('/')==base && p["kind"].as_str().unwrap_or("openai")==kind {
                 key=p["api_key"].as_str().unwrap_or("").to_owned();
@@ -368,7 +397,7 @@ async fn command(State(state): State<ConfigState>, proxy: Option<Extension<OpenC
         },
         // Do not echo paths, provider credentials or raw JSON in diagnostics.
         Ok(Err(e)) if e.kind()==io::ErrorKind::InvalidData => (StatusCode::BAD_REQUEST, json!({"success":false,"error":e.to_string()})),
-        _ => (StatusCode::INTERNAL_SERVER_ERROR, json!({"success":false,"error":"OpenCode config I/O failed; retry to recover pending update"})),
+        _ => (StatusCode::INTERNAL_SERVER_ERROR, json!({"success":false,"error":"OpenCode config I/O failed"})),
     };
     (code, [(header::CACHE_CONTROL,"no-store")], Json(body)).into_response()
 }
@@ -405,21 +434,26 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(state: ConfigState, proxy
 mod tests {
     use super::*;
     #[test]
-    fn legacy_overlay_preserves_unmanaged_fields_and_keys() {
+    fn native_config_is_authoritative_and_preserves_unmanaged_fields() {
         let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().join("linux-runtimes");
-        let config = base.join("ubuntu/rootfs/root/.antigem_bridge/opencode");
-        fs::create_dir_all(&config).unwrap();
-        write_json(&config.join(PROVIDERS), &json!([{"id":"custom","name":"A","kind":"openai","base_url":"https://example.org/v1","api_key":"secret1234","models":[{"id":"m"}]}])).unwrap();
-        write_json(&config.join(CONFIG), &json!({"providers":{"custom":{},"user":{"name":"untouched"}},"other":true})).unwrap();
-        let state = ConfigState::local(dir.path().to_owned());
-        let reply = run(&state, Command { directory:Some(config.clone()), action:"providers.update".into(), id:"custom".into(), value:json!({"name":"B","base_url":"https://example.org/v1","models":[{"id":"m"}]}) }).unwrap();
+        let config = dir.path();
+        let p = json!({"id":"custom","name":"A","kind":"openai","base_url":"https://example.org/v1","api_key":"secret1234","models":[{"id":"m"}]});
+        let mut entry = provider_entry(&p);
+        entry["models"]["m"]["settings"] = json!({"encoding":"native"});
+        write_json(&config.join(CONFIG), &json!({"providers":{"custom":entry,"user":{"name":"untouched"}},"other":true})).unwrap();
+        // A stale sidecar is deliberately not authoritative.
+        write_json(&config.join(PROVIDERS), &json!([])).unwrap();
+        let state = ConfigState::local(config.to_owned());
+        let reply = run(&state, Command { directory:Some(config.to_owned()), action:"providers.update".into(), id:"custom".into(), value:json!({"name":"B","base_url":"https://example.org/v1","models":[{"id":"m"}]}) }).unwrap();
         assert!(reply["provider"].get("api_key").is_none());
-        let saved = load(&config).unwrap();
-        assert_eq!(saved.providers[0]["api_key"], "secret1234");
-        assert_eq!(saved.config["providers"]["user"]["name"], "untouched");
-        assert_eq!(saved.config["other"], true);
+        let saved = load(config).unwrap();
+        assert_eq!(saved["providers"]["custom"]["settings"]["apiKey"], "secret1234");
+        assert_eq!(saved["providers"]["custom"]["models"]["m"]["settings"]["encoding"], "native");
+        assert_eq!(saved["providers"]["user"]["name"], "untouched");
+        assert_eq!(saved["other"], true);
+        assert_eq!(read_json(&config.join(PROVIDERS), Value::Null).unwrap(), json!([]));
     }
+
     #[test]
     fn local_configuration_uses_the_supplied_environment_directory() {
         let tmp = tempfile::tempdir().unwrap();
@@ -438,9 +472,9 @@ mod tests {
         let base = dir.path().join("linux-runtimes");
         let config = base.join("ubuntu/rootfs/root/.antigem_bridge/opencode");
         fs::create_dir_all(&config).unwrap();
-        fs::write(config.join(MCP), b"{invalid").unwrap();
+        fs::write(config.join(CONFIG), b"{invalid").unwrap();
         let state = ConfigState::local(dir.path().to_owned());
         assert!(run(&state, Command { directory:Some(config.clone()), action:"mcp.delete".into(), id:"test".into(), value:Value::Null }).is_err());
-        assert_eq!(fs::read(config.join(MCP)).unwrap(), b"{invalid");
+        assert_eq!(fs::read(config.join(CONFIG)).unwrap(), b"{invalid");
     }
 }
