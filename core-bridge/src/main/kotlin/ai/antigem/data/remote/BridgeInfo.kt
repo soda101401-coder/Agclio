@@ -197,15 +197,15 @@ object BridgeInfo {
             if (!AuthPreferences.isRemoteEndpoint()) {
                 val started = LocalCliJobs.start("agy", action)
                 val runtimeId = started?.runtimeId
-                if (runtimeId == null) {
+                if (started == null || runtimeId == null) {
                     _agyError.value = "$label 启动失败：本地组件管理器不可用或已有任务正在运行"
                     return@launch
                 }
                 _agyError.value = null
                 val finished = LocalCliJobs.observeJob(runtimeId, "agy")
-                    .first { it?.id != started.id || it.running != true }
+                    .first { it?.id != started.id || it?.running != true }
                 refreshAgyCli()
-                onFinished(finished?.id == started.id && finished.exitCode == 0)
+                onFinished(finished?.id == started.id && finished?.exitCode == 0)
                 return@launch
             }
             val started = runCatching {
