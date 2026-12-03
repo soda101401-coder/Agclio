@@ -13,6 +13,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from uuid import UUID
 
 
 def write_cli_elf_fixture(path, target, interpreter):
@@ -672,13 +673,24 @@ sys.exit(1)
     print("Independent Codex instances, concurrent startup failure isolation and generation routing passed")
 
 
+def opencode_plan(runtime_id, record, home, cli, *args):
+    return {
+        "runtime_id": runtime_id, "execution_id": record.name,
+        "executable": sys.executable, "cwd": str(home), "env": dict(os.environ),
+        "config_directory": str(home / ".antigem_bridge/opencode"),
+        "argv": [sys.executable, "-u", "-c", cli, "__AGCLIO_OPENCODE_PORT__",
+                 "__AGCLIO_OPENCODE_PASSWORD__", *map(str, args)],
+    }
+
+
 def host_opencode_instances(binary, core):
     """Exercise the owned native processes rather than injecting endpoint files."""
     import time
-    cli = """import sys, json
+    cli = """import sys, json, base64
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
-port, authorization, version, reloads = sys.argv[1:]
+port, password, version, reloads = sys.argv[1:]
+authorization = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
 class Upstream(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -719,41 +731,23 @@ with HTTPServer(("127.0.0.1", int(port)), Upstream) as server:
         auth = {"X-AgABCD01234567_9QX": "1", "Content-Type": "application/json"}
         plans = {}
         fixtures = {}
-        reservations = []
-        try:
-            for index in range(2):
-                distro = f"test-{index}"
-                home = files / "linux-runtimes" / distro / "rootfs/root"
-                home.mkdir(parents=True)
-                lease = lease_root / distro / "use.lock"
-                lease.parent.mkdir(parents=True)
-                lease.touch(mode=0o600)
-                record = records / (str(index + 1) * 32)
-                record.mkdir(mode=0o700)
-                (record / "environment-use").write_text(str(lease))
-                reservation = socket.socket()
-                reservation.bind(("127.0.0.1", 0))
-                reservations.append(reservation)
-                upstream = reservation.getsockname()[1]
-                generation = f"00000000-0000-4000-8000-{index:012d}"
-                password = f"fixture-{index}"
-                authorization = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
-                version = home / "fixture-version"
-                version.write_text(f"2.4.{index}")
-                reloads = home / "fixture-reloads"
-                reloads.touch()
-                plans[generation] = {
-                    "runtime_id": f"app:linux:{distro}", "generation": generation,
-                    "execution_id": record.name, "executable": sys.executable,
-                    "port": upstream, "password": password,
-                    "cwd": str(home), "env": dict(os.environ),
-                    "argv": [sys.executable, "-u", "-c", cli, str(upstream),
-                             authorization, str(version), str(reloads)],
-                }
-                fixtures[generation] = (version, reloads, record)
-        finally:
-            for reservation in reservations:
-                reservation.close()
+        for index in range(2):
+            distro = f"test-{index}"
+            home = files / "linux-runtimes" / distro / "rootfs/root"
+            home.mkdir(parents=True)
+            lease = lease_root / distro / "use.lock"
+            lease.parent.mkdir(parents=True)
+            lease.touch(mode=0o600)
+            record = records / (str(index + 1) * 32)
+            record.mkdir(mode=0o700)
+            (record / "environment-use").write_text(str(lease))
+            generation = str(UUID(hex=record.name))
+            version = home / "fixture-version"
+            version.write_text(f"2.4.{index}")
+            reloads = home / "fixture-reloads"
+            reloads.touch()
+            plans[generation] = opencode_plan(f"app:linux:{distro}", record, home, cli, version, reloads)
+            fixtures[generation] = (version, reloads, record)
 
         env = dict(os.environ, AGCLIO_RUNTIME_CORE=core, AGCLIO_PERSISTENCE_LEASE_ROOT=str(lease_root))
         with start(binary, "--token-file", str(token), "--opencode-endpoint-file", str(endpoints),
@@ -782,12 +776,20 @@ with HTTPServer(("127.0.0.1", int(port)), Upstream) as server:
                 deadline = time.monotonic() + 10
                 while not started.exists() and time.monotonic() < deadline:
                     time.sleep(.02)
-                assert started.exists(), "OpenCode did not start before client disconnect"
+                if not started.exists():
+                    response = connection.getresponse()
+                    raise AssertionError(f"OpenCode did not start: HTTP {response.status} {response.read()!r}")
             finally:
                 connection.close()
+            bindings = {}
             for generation, plan in plans.items():
                 code, _, body = post(bind, plan)
-                assert code == 200 and json.loads(body)["version"] == fixtures[generation][0].read_text(), body
+                assert code == 200, body
+                native = json.loads(body)
+                assert native["version"] == fixtures[generation][0].read_text()
+                assert native["generation"] == generation
+                assert native["port"] > 0 and native["password"]
+                bindings[generation] = native
             binding = "/api/local/opencode/binding"
             assert request(port, binding, method="POST")[0] == 401
             for generation, plan in plans.items():
@@ -795,7 +797,7 @@ with HTTPServer(("127.0.0.1", int(port)), Upstream) as server:
                 recovered = json.loads(body)
                 assert code == 200 and recovered["bound"], recovered
                 for key in ("generation", "execution_id", "executable", "port", "password"):
-                    assert recovered[key] == plan[key], (key, recovered)
+                    assert recovered[key] == bindings[generation][key], key
             code, _, body = post(binding, {"runtime_id": "app:linux:missing"})
             assert code == 200 and not json.loads(body)["bound"]
             first_receipt = json.loads(subprocess.check_output(
@@ -806,22 +808,23 @@ with HTTPServer(("127.0.0.1", int(port)), Upstream) as server:
             assert request(port, route, auth)[0] == 503
             for generation, plan in plans.items():
                 status, _, body = request(port, route, headers(generation))
-                assert status == 200 and int(body) == plan["port"]
+                assert status == 200 and int(body) == bindings[generation]["port"]
                 status, _, body = request(port, health, headers(generation))
                 assert status == 200 and json.loads(body)["version"] == fixtures[generation][0].read_text()
             retired, remaining = plans
             config = "/api/local/opencode/config"
-            command = {"distro": "test-0", "action": "mcp.put", "id": "fixture",
+            directory = plans[retired]["config_directory"]
+            command = {"directory": directory, "action": "mcp.put", "id": "fixture",
                        "value": {"type": "local", "command": ["fixture"]}}
             assert request(port, config, headers(retired), "POST", json.dumps(command))[0] == 200
             assert fixtures[retired][1].read_text() == "reload\n"
             assert fixtures[remaining][1].read_text() == ""
             assert request(port, config, headers(retired), "POST",
-                           json.dumps({"distro": "test-0", "action": "mcp.list"}))[0] == 200
+                           json.dumps({"directory": directory, "action": "mcp.list"}))[0] == 200
             assert fixtures[retired][1].read_text() == "reload\n"
 
             retired_plan = plans[retired]
-            assert post(stop, {key: retired_plan[key] for key in ("runtime_id", "generation")})[0] == 200
+            assert post(stop, {"runtime_id": retired_plan["runtime_id"], "generation": retired})[0] == 200
             receipt = json.loads(subprocess.check_output([core, "session-status-v1", str(fixtures[retired][2])]))
             assert receipt["cleanup_confirmed"] and receipt["lease_inactive"], receipt
             assert request(port, route, headers(retired))[0] == 409
@@ -888,11 +891,12 @@ for line in sys.stdin:
 
 
 def host_opencode_lifecycle(binary, core):
-    cli = """import json, sys
+    cli = """import base64, json, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+authorization = "Basic " + base64.b64encode(f"opencode:{sys.argv[2]}".encode()).decode()
 class OpenCode(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path != "/api/info" or self.headers.get("Authorization") != sys.argv[2]:
+        if self.path != "/api/info" or self.headers.get("Authorization") != authorization:
             self.send_error(401)
             return
         self.send_response(200)
@@ -917,15 +921,8 @@ HTTPServer(("127.0.0.1", int(sys.argv[1])), OpenCode).serve_forever()
         endpoints.mkdir(mode=0o700)
         token = files / "token"
         token.write_text("Abcd01234567")
-        with socket.socket() as reservation:
-            reservation.bind(("127.0.0.1", 0))
-            upstream = reservation.getsockname()[1]
-        generation = "00000000-0000-4000-8000-000000000000"
-        native_auth = "Basic " + base64.b64encode(b"opencode:fixture").decode()
-        body = {"runtime_id": "app:linux:test", "generation": generation, "execution_id": record.name,
-                "executable": sys.executable, "port": upstream, "password": "fixture",
-                "cwd": str(files), "env": dict(os.environ),
-                "argv": [sys.executable, "-u", "-c", cli, str(upstream), native_auth]}
+        generation = str(UUID(hex=record.name))
+        body = opencode_plan("app:linux:test", record, files / "linux-runtimes/test/rootfs/root", cli)
         env = dict(os.environ, AGCLIO_RUNTIME_CORE=core, AGCLIO_PERSISTENCE_LEASE_ROOT=str(lease_root))
         with start(binary, "--token-file", str(token), "--home-dir", str(files),
                    "--opencode-endpoint-file", str(endpoints), env=env) as (port, _):
@@ -937,7 +934,7 @@ HTTPServer(("127.0.0.1", int(sys.argv[1])), OpenCode).serve_forever()
                 code, _, response = request(port, bind, headers, "POST", json.dumps(body))
                 assert code == 200 and json.loads(response)["version"] == "2.4.3", response
             assert request(port, health, headers)[0] == 200
-            stop = json.dumps({key: body[key] for key in ("runtime_id", "generation")})
+            stop = json.dumps({"runtime_id": body["runtime_id"], "generation": generation})
             assert request(port, "/api/local/opencode/stop", headers, "POST", stop)[0] == 200
             assert request(port, health, headers)[0] == 409
             receipt = json.loads(subprocess.check_output([core, "session-status-v1", str(record)]))
@@ -956,13 +953,8 @@ HTTPServer(("127.0.0.1", int(sys.argv[1])), OpenCode).serve_forever()
                 next_record = records / (str(index + 2) * 32)
                 next_record.mkdir(mode=0o700)
                 (next_record / "environment-use").write_text(str(next_lease))
-                with socket.socket() as reservation:
-                    reservation.bind(("127.0.0.1", 0))
-                    next_port = reservation.getsockname()[1]
-                next_generation = f"00000000-0000-4000-8000-{index + 1:012d}"
-                next_plan = dict(body, runtime_id=f"app:linux:{distro}", generation=next_generation,
-                                 execution_id=next_record.name, port=next_port,
-                                 argv=[sys.executable, "-u", "-c", cli, str(next_port), native_auth])
+                home = files / "linux-runtimes" / distro / "rootfs/root"
+                next_plan = opencode_plan(f"app:linux:{distro}", next_record, home, cli)
                 code, _, response = request(port, bind, headers, "POST", json.dumps(next_plan), timeout=65)
                 assert code == 200, response
                 active.append((next_plan, next_record))
@@ -974,7 +966,7 @@ HTTPServer(("127.0.0.1", int(sys.argv[1])), OpenCode).serve_forever()
                 code, _, response = request(port, "/api/local/opencode/binding", headers, "POST",
                                             json.dumps({"runtime_id": next_plan["runtime_id"]}))
                 assert code == 200 and not json.loads(response)["bound"], response
-                stale = dict(headers, **{"x-agclio-opencode-generation": next_plan["generation"]})
+                stale = dict(headers, **{"x-agclio-opencode-generation": str(UUID(hex=next_record.name))})
                 assert request(port, health, stale)[0] == 409
             code, _, response = request(port, stop_all, headers, "POST", "{}", timeout=15)
             assert code == 200 and json.loads(response)["success"], response
