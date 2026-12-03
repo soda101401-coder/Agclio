@@ -256,12 +256,9 @@ fun CodexSettingsScreen(
             waitingForHost = false
         }
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(runtime.id, remote) {
         backend.refreshCliJob()
         reload()
-    }
-    LaunchedEffect(nativeJob?.id, nativeJob?.running) {
-        if (nativeJob?.running == false) reload()
     }
 
     AutoOpenAgentSignIn(login?.loginId, login?.url, enabled = page == CodexSettingsPage.ACCOUNT)
