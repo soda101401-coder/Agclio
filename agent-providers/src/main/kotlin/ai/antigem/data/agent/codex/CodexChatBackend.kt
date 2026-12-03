@@ -3044,8 +3044,8 @@ class CodexChatBackend(
         val toolCount: Int, val authStatus: String? = null,
         val configurable: Boolean = true, val pluginId: String? = null, val httpOrigin: String? = null)
 
-    private val _mcpAuthEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
-    val mcpAuthEvents: SharedFlow<Unit> = _mcpAuthEvents
+    private val _mcpAuthEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val mcpAuthEvents: SharedFlow<String> = _mcpAuthEvents
 
     /** Settings targets remain independent of the thread currently displayed. */
     fun mcpSettingsTarget(): String = defaultAccountScope()
@@ -3526,7 +3526,10 @@ class CodexChatBackend(
                 }
             }
             "account/login/completed" -> p.str("loginId")?.let { completeLogin(it, p, binding) }
-            "mcpServer/oauthLogin/completed" -> if (binding != null || controlsDefault(null)) _mcpAuthEvents.tryEmit(Unit)
+            "mcpServer/oauthLogin/completed" -> {
+                val origin = binding?.runtime?.id ?: defaultAccountScope().takeIf { controlsDefault(null) }
+                origin?.let { _mcpAuthEvents.tryEmit(it) }
+            }
             "thread/queue/changed" -> if (tid != null && tid == attachedId) refreshQueue(tid)
             "model/rerouted" -> if (tid == attachedId) _toasts.tryEmit("Codex 已从 ${p.str("fromModel")} 切换到 ${p.str("toModel")}")
         }
