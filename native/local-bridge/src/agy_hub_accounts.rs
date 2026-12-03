@@ -197,6 +197,21 @@ fn state(live: Option<&Value>, saved: &[SavedAccount]) -> Value {
     json!({"success":true,"supported":live.is_some() || !saved.is_empty(),"current":current,"accounts":accounts})
 }
 
+fn native_state(live: Option<&Value>, saved: &[SavedAccount], request: &Request) -> Value {
+    let mut result = state(live, saved);
+    let verified = live.is_some_and(|v| !email(v).is_empty() &&
+        request.expected_account.as_deref() == Some(identity(email(v)).as_str()));
+    if request.native_signed_in != live.is_some() || (request.native_signed_in && !verified) {
+        result["supported"] = json!(false);
+        result["current"] = json!({"signedIn":request.native_signed_in,"saved":false,
+            "error":"原生认证与本地账户文件不一致"});
+        if let Some(accounts) = result["accounts"].as_array_mut() {
+            for account in accounts { account["active"] = json!(false); }
+        }
+    }
+    result
+}
+
 fn failure(code: &str) -> Value { json!({"success":false,"error":code}) }
 
 /// Preflight is strictly read-only. The caller must stop its owned Hub before
@@ -223,19 +238,10 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
                     }
                 }
             }
-            // The running CLI is the authority, not the presence of a token file.
-            if request.native_signed_in != live.is_some() || (request.native_signed_in && !verified) {
-                current["supported"] = json!(false);
-                current["current"] = json!({"signedIn":request.native_signed_in,"saved":false,
-                    "error":"原生认证与本地账户文件不一致"});
-                if let Some(accounts) = current["accounts"].as_array_mut() {
-                    for account in accounts { account["active"] = json!(false); }
-                }
-            }
-            return Ok(current);
+            return Ok(native_state(live.as_ref(), &saved, request));
         },
         "save" => {
-            if !verified { return Ok(failure("native_account_unconfirmed")); }
+            if !request.native_signed_in || !verified { return Ok(failure("native_account_unconfirmed")); }
             save(&root, live.as_ref().ok_or_else(invalid)?, &saved)?;
         }
         "delete" => {
@@ -282,7 +288,8 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
         _ => return Ok(failure("unknown_account_action")),
     }
     let (live, saved) = load(&root)?;
-    Ok(state(live.as_ref(), &saved))
+    Ok(if request.replaces_live() { state(live.as_ref(), &saved) }
+        else { native_state(live.as_ref(), &saved, request) })
 }
 
 #[cfg(test)]
@@ -342,6 +349,24 @@ mod tests {
         request.action = "switch".into();
         request.email = email(&token).to_owned();
         assert_eq!(execute(&scope, &request).unwrap()["requiresRestart"], false);
+        assert_eq!(load(&root).unwrap().0, Some(token));
+    }
+
+    #[test]
+    fn deleting_saved_account_does_not_infer_login_from_a_stale_token() {
+        let dir = tempfile::tempdir().unwrap();
+        let scope = AccountScope::new(dir.path().to_path_buf()).unwrap();
+        let root = dir.path().join(".gemini");
+        let token = json!({"id_token_email":"fixture@example.invalid","token":{"refresh_token":"fixture"}});
+        write(&root.join(LIVE), &token).unwrap();
+        save(&root, &token, &[]).unwrap();
+        let request = Request { generation: 1, action: "delete".into(), email: email(&token).to_owned(),
+            save_current: false, force: false, prepare_only: false, expected_account: None, native_signed_in: false };
+        let result = execute(&scope, &request).unwrap();
+        assert_eq!(result["success"], true);
+        assert_eq!(result["current"]["signedIn"], false);
+        assert_eq!(result["supported"], false);
+        assert!(result["accounts"].as_array().unwrap().is_empty());
         assert_eq!(load(&root).unwrap().0, Some(token));
     }
 
