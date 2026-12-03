@@ -186,7 +186,9 @@ fun CodexSettingsScreen(
         return
     }
     if (page == CodexSettingsPage.MEMORY) {
-        CodexNativeMemoryPage(backend)
+        val target = codexSettingsTarget(backend)
+        val conversation by backend.currentConversation.collectAsState()
+        androidx.compose.runtime.key(target, conversation?.id) { CodexNativeMemoryPage(backend) }
         return
     }
     if (page == CodexSettingsPage.FEATURES) {

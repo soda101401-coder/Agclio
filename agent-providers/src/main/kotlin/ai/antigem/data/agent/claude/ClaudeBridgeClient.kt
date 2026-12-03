@@ -476,20 +476,20 @@ class ClaudeBridgeClient(
     private fun memoryQuery(scope: String, cwd: String?) =
         "/memory?scope=$scope" + (cwd?.let { "&cwd=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
 
-    suspend fun memory(scope: String, cwd: String? = null): Result<ClaudeMemoryResponse> =
-        nativeManage<ClaudeMemoryResponse>("memory", cwd, org.json.JSONObject().put("scope", scope)) ?: get(memoryQuery(scope, cwd))
+    suspend fun memory(scope: String, cwd: String? = null, targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudeMemoryResponse> =
+        nativeManage<ClaudeMemoryResponse>("memory", cwd, org.json.JSONObject().put("scope", scope), targetRuntimeId) ?: get(memoryQuery(scope, cwd))
 
-    suspend fun saveMemory(scope: String, cwd: String?, content: String): Result<BridgeSimpleResponse> =
-        nativeManage<BridgeSimpleResponse>("save-memory", cwd, org.json.JSONObject().put("scope", scope).put("content", content)) ?: call(Request.Builder().url(url(memoryQuery(scope, cwd))).put(ClaudeJson.encodeToString(ClaudeMemoryPut(content)).toRequestBody(jsonType)).build())
+    suspend fun saveMemory(scope: String, cwd: String?, content: String, targetRuntimeId: String? = settingsRuntimeId()): Result<BridgeSimpleResponse> =
+        nativeManage<BridgeSimpleResponse>("save-memory", cwd, org.json.JSONObject().put("scope", scope).put("content", content), targetRuntimeId) ?: call(Request.Builder().url(url(memoryQuery(scope, cwd))).put(ClaudeJson.encodeToString(ClaudeMemoryPut(content)).toRequestBody(jsonType)).build())
 
     private fun autoMemoryQuery(cwd: String?) = "/memory/auto" + (cwd?.let { "?cwd=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
 
     /** Notes Claude saved by itself for the project [cwd] (null = the default workspace). */
-    suspend fun autoMemory(cwd: String?): Result<ClaudeAutoMemoryResponse> =
-        nativeManage<ClaudeAutoMemoryResponse>("auto-memory", cwd) ?: get(autoMemoryQuery(cwd))
+    suspend fun autoMemory(cwd: String?, targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudeAutoMemoryResponse> =
+        nativeManage<ClaudeAutoMemoryResponse>("auto-memory", cwd, targetRuntimeId = targetRuntimeId) ?: get(autoMemoryQuery(cwd))
 
-    suspend fun deleteAutoMemory(cwd: String?, name: String): Result<BridgeSimpleResponse> {
-        nativeManage<BridgeSimpleResponse>("delete-auto-memory", cwd, org.json.JSONObject().put("name", name))?.let { return it }
+    suspend fun deleteAutoMemory(cwd: String?, name: String, targetRuntimeId: String? = settingsRuntimeId()): Result<BridgeSimpleResponse> {
+        nativeManage<BridgeSimpleResponse>("delete-auto-memory", cwd, org.json.JSONObject().put("name", name), targetRuntimeId)?.let { return it }
         val q = autoMemoryQuery(cwd) + (if (cwd == null) "?" else "&") + "name=" + java.net.URLEncoder.encode(name, "UTF-8")
         return call(Request.Builder().url(url(q)).delete().build())
     }
@@ -510,11 +510,12 @@ class ClaudeBridgeClient(
         return call(Request.Builder().url(url(q)).delete().build())
     }
 
-    suspend fun plugins(): Result<ClaudePluginsResponse> = nativeManage<ClaudePluginsResponse>("plugins") ?: get("/plugins")
+    suspend fun plugins(targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudePluginsResponse> =
+        nativeManage<ClaudePluginsResponse>("plugins", targetRuntimeId = targetRuntimeId) ?: get("/plugins")
 
     /** action: install | uninstall | enable | disable | update | marketplace-add | marketplace-remove | marketplace-update */
-    suspend fun pluginAction(action: String, body: ClaudePluginAction): Result<ClaudeCommandOutput> =
-        nativeManage<ClaudeCommandOutput>("plugin", args = org.json.JSONObject().put("action", action).put("body", org.json.JSONObject(ClaudeJson.encodeToString(body))))
+    suspend fun pluginAction(action: String, body: ClaudePluginAction, targetRuntimeId: String? = settingsRuntimeId()): Result<ClaudeCommandOutput> =
+        nativeManage<ClaudeCommandOutput>("plugin", args = org.json.JSONObject().put("action", action).put("body", org.json.JSONObject(ClaudeJson.encodeToString(body))), targetRuntimeId = targetRuntimeId)
             ?: post("/plugins/$action", ClaudeJson.encodeToString(body))
 
     suspend fun cliJob(): Result<ClaudeCliJob?> =

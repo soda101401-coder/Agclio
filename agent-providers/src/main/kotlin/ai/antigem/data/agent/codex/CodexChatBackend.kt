@@ -1955,8 +1955,9 @@ class CodexChatBackend(
         resolveRustTurnControls(mode, forTurn).map { it.params to it.collaborationMode }
 
     /** Applies to the chat's next message (every turn carries the mode) and to new chats. */
-    fun setPermissionMode(mode: String) {
+    fun setPermissionMode(mode: String, expectedConversationId: String? = null) {
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
+        if (expectedConversationId != null && conv.id != expectedConversationId) return
         if (mode == "inherit") sessionPermissionChoices.remove(conv.id)
         else if (mode in CodexPreferences.MODES) sessionPermissionChoices[conv.id] = ScopedNativePermission(mode, permissionScope(conv))
         else return
@@ -1964,10 +1965,11 @@ class CodexChatBackend(
     }
 
     /** Select only a server-advertised profile; never replace a rejected profile with a weaker sandbox. */
-    suspend fun setNativePermissionProfile(id: String): Result<Unit> = runCatching {
+    suspend fun setNativePermissionProfile(id: String, expectedConversationId: String? = null): Result<Unit> = runCatching {
         check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { "请在当前轮次及队列结束后切换权限配置。" }
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
             ?: error("请先打开 Codex 会话。")
+        check(expectedConversationId == null || conv.id == expectedConversationId) { "当前会话已切换，请重新选择权限。" }
         val binding = client.captureLocalBinding(conv.id.takeIf { it in created })
         val scope = permissionScope(conv)
         if (binding != null) check(scope.generation == binding.generation) { "Codex 服务已切换。" }

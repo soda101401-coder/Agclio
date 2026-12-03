@@ -186,22 +186,40 @@ class ClaudeConfigManager(
     private val _memory = MutableStateFlow<ClaudeMemoryResponse?>(null)
     val memory: StateFlow<ClaudeMemoryResponse?> = _memory.asStateFlow()
 
+    private data class MemoryTarget(val origin: String, val scope: String, val cwd: String?)
+    private var memoryTarget: MemoryTarget? = null
+    private var memoryRead = 0L
+
     fun loadMemory(scopeName: String, cwd: String?) {
+        val target = MemoryTarget(client.settingsScope(), scopeName, cwd)
+        val runtimeId = client.settingsRuntimeId()
+        val revision = ++memoryRead
+        memoryTarget = target
+        _memory.value = null
         scope.launch {
-            _memory.value = null
-            client.memory(scopeName, cwd)
-                .onSuccess { _memory.value = it }
-                .onFailure { _messages.tryEmit("无法读取 CLAUDE.md：${it.message}") }
+            if (target.origin != client.settingsScope()) return@launch
+            client.memory(scopeName, cwd, runtimeId)
+                .onSuccess { if (revision == memoryRead && target.origin == client.settingsScope()) _memory.value = it }
+                .onFailure { if (revision == memoryRead && target.origin == client.settingsScope()) _messages.tryEmit("无法读取 CLAUDE.md：${it.message}") }
         }
     }
 
     fun saveMemory(scopeName: String, cwd: String?, content: String) {
+        val target = MemoryTarget(client.settingsScope(), scopeName, cwd)
+        val runtimeId = client.settingsRuntimeId()
+        if (memoryTarget != target || _memory.value == null) {
+            _messages.tryEmit("请先读取当前作用域的 CLAUDE.md。")
+            return
+        }
+        val revision = memoryRead
         scope.launch {
-            client.saveMemory(scopeName, cwd, content)
+            if (target.origin != client.settingsScope() || memoryTarget != target || revision != memoryRead) return@launch
+            client.saveMemory(scopeName, cwd, content, runtimeId)
                 .onSuccess {
                     if (it.success) {
                         _messages.tryEmit("CLAUDE.md 已保存")
-                        _memory.value = _memory.value?.copy(content = content, exists = true)
+                        if (revision == memoryRead && target.origin == client.settingsScope())
+                            _memory.value = _memory.value?.copy(content = content, exists = true)
                     } else _messages.tryEmit("保存失败：${it.error}")
                 }
                 .onFailure { _messages.tryEmit("保存失败：${it.message}") }
@@ -211,23 +229,39 @@ class ClaudeConfigManager(
     private val _autoMemory = MutableStateFlow<ClaudeAutoMemoryResponse?>(null)
     /** Notes Claude saved by itself for the project (null while loading). */
     val autoMemory: StateFlow<ClaudeAutoMemoryResponse?> = _autoMemory.asStateFlow()
+    private var autoMemoryTarget: MemoryTarget? = null
+    private var autoMemoryRead = 0L
 
     fun loadAutoMemory(cwd: String?) {
+        val target = MemoryTarget(client.settingsScope(), "auto", cwd)
+        val runtimeId = client.settingsRuntimeId()
+        val revision = ++autoMemoryRead
+        autoMemoryTarget = target
+        _autoMemory.value = null
         scope.launch {
-            _autoMemory.value = null
-            client.autoMemory(cwd)
-                .onSuccess { _autoMemory.value = it }
-                .onFailure { _autoMemory.value = ClaudeAutoMemoryResponse(error = it.message ?: "无法连接桥接服务") }
+            if (target.origin != client.settingsScope()) return@launch
+            client.autoMemory(cwd, runtimeId)
+                .onSuccess { if (revision == autoMemoryRead && target.origin == client.settingsScope()) _autoMemory.value = it }
+                .onFailure { if (revision == autoMemoryRead && target.origin == client.settingsScope()) _autoMemory.value = ClaudeAutoMemoryResponse(error = it.message ?: "无法连接桥接服务") }
         }
     }
 
     fun deleteAutoMemory(cwd: String?, name: String) {
+        val target = MemoryTarget(client.settingsScope(), "auto", cwd)
+        val runtimeId = client.settingsRuntimeId()
+        if (autoMemoryTarget != target || _autoMemory.value?.files?.none { it.name == name } != false) {
+            _messages.tryEmit("请先读取当前项目的原生记忆。")
+            return
+        }
+        val revision = autoMemoryRead
         scope.launch {
-            client.deleteAutoMemory(cwd, name)
+            if (target.origin != client.settingsScope() || autoMemoryTarget != target || revision != autoMemoryRead) return@launch
+            client.deleteAutoMemory(cwd, name, runtimeId)
                 .onSuccess {
                     if (it.success) {
                         _messages.tryEmit("已删除 $name")
-                        _autoMemory.value = _autoMemory.value?.let { m -> m.copy(files = m.files.filter { f -> f.name != name }) }
+                        if (revision == autoMemoryRead && target.origin == client.settingsScope())
+                            _autoMemory.value = _autoMemory.value?.let { m -> m.copy(files = m.files.filter { it.name != name }) }
                     } else _messages.tryEmit("删除失败：${it.error}")
                 }
                 .onFailure { _messages.tryEmit("删除失败：${it.message}") }
@@ -424,30 +458,54 @@ class ClaudeConfigManager(
     /** A plugin or marketplace changed: Claude's commands and skills (the "/" menu) are read again. */
     var onPluginsChanged: () -> Unit = {}
 
+    private var pluginsOrigin: String? = null
+
     fun loadPlugins() {
+        val origin = client.settingsScope()
+        val runtimeId = client.settingsRuntimeId()
+        if (pluginsOrigin != origin) {
+            pluginsOrigin = null
+            _plugins.value = null
+        }
         scope.launch {
-            client.plugins()
-                .onSuccess { _plugins.value = it }
-                .onFailure { _messages.tryEmit("插件列表获取失败：${it.message}") }
+            pluginMutex.withLock {
+                if (origin != client.settingsScope()) return@withLock
+                client.plugins(runtimeId)
+                    .onSuccess { if (origin == client.settingsScope()) { pluginsOrigin = origin; _plugins.value = it } }
+                    .onFailure { if (origin == client.settingsScope()) _messages.tryEmit("插件列表获取失败：${it.message}") }
+            }
         }
     }
 
     /** action: install | uninstall | enable | disable | update | marketplace-add | marketplace-remove | marketplace-update */
     fun pluginAction(action: String, body: ClaudePluginAction) {
+        val origin = client.settingsScope()
+        val runtimeId = client.settingsRuntimeId()
+        if (pluginsOrigin != origin) {
+            loadPlugins()
+            _messages.tryEmit("请先读取当前环境的插件列表。")
+            return
+        }
         val key = body.plugin.ifBlank { body.name ?: body.source ?: action }
         if (key in _pluginOps.value) return
         _pluginOps.value = _pluginOps.value + (key to action)
         scope.launch {
             val label = key.substringBefore('@')
             pluginMutex.withLock {
-                client.pluginAction(action, body)
+                if (origin != client.settingsScope() || pluginsOrigin != origin) {
+                    _messages.tryEmit("Claude 插件操作环境已切换，请重新选择。")
+                    return@withLock
+                }
+                client.pluginAction(action, body, runtimeId)
                     .onSuccess {
                         if (it.success) onPluginsChanged()
                         if (it.success) _messages.tryEmit("${pluginActionDone(action)} $label")
                         else _messages.tryEmit("$label: " + (it.error?.lines()?.lastOrNull { l -> l.isNotBlank() } ?: "$action failed"))
                     }
                     .onFailure { _messages.tryEmit("$label：${actionZh(action)}失败：${it.message}") }
-                client.plugins().onSuccess { _plugins.value = it }
+                if (origin == client.settingsScope()) client.plugins(runtimeId).onSuccess {
+                    if (origin == client.settingsScope()) { pluginsOrigin = origin; _plugins.value = it }
+                }
             }
             _pluginOps.value = _pluginOps.value - key
         }

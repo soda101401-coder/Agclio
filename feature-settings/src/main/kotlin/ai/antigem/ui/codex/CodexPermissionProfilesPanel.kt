@@ -2,6 +2,7 @@ package ai.antigem.ui.codex
 
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.data.agent.codex.CodexPreferences
+import ai.antigem.domain.model.Conversation
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
@@ -14,13 +15,18 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
-    val scope = rememberCoroutineScope()
     val conversation by backend.currentConversation.collectAsState()
-    val active = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.CODEX && it.acpProvider == null && !it.paseo }
+    val active = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.CODEX && it.acpProvider == null && !it.paseo && it.siwcAccountId == null }
     if (active == null) {
         Text("打开 Codex 会话后可查看和修改该会话的权限。", style = AntiGemDesign.typography.rowSubtitle)
         return
     }
+    key(backend, active.id, active.workingDirectory, active.workspaceUri) { CodexPermissionContent(backend, active) }
+}
+
+@Composable
+private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversation) {
+    val scope = rememberCoroutineScope()
     val mode by backend.permissionMode.collectAsState()
     val selected = CodexPreferences.nativeProfileId(mode)
     val effective by backend.effectivePermission.collectAsState()
@@ -60,12 +66,12 @@ fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
         if (profiles.orEmpty().any { it.allowed } || legacyModes.isNotEmpty()) {
             DsButton(text = if (mode == "inherit") "跟随原生配置 · 已选择" else "跟随原生配置",
                 kind = DsButtonKind.OUTLINE, enabled = !busy && mode != "inherit",
-                onClick = { backend.setPermissionMode("inherit") })
+                onClick = { backend.setPermissionMode("inherit", expectedConversationId = active.id) })
         }
         if (legacyModes.isNotEmpty()) {
             Text("下一轮权限", style = AntiGemDesign.typography.rowTitle)
             ai.antigem.ui.settings.AgentModeSetting(legacyModes, mode,
-                { codexModeLabel(it) }, { codexModeDescription(it) }, { backend.setPermissionMode(it) })
+                { codexModeLabel(it) }, { codexModeDescription(it) }, { backend.setPermissionMode(it, expectedConversationId = active.id) })
         }
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         selected?.let {
@@ -107,7 +113,7 @@ fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
                     scope.launch {
                         try {
                             failure = null
-                            backend.setNativePermissionProfile(profile.id)
+                            backend.setNativePermissionProfile(profile.id, expectedConversationId = active.id)
                                 .onSuccess { reviewRequired = false }
                                 .onFailure { failure = it.message ?: "无法选择配置"; reviewRequired = backend.nativePermissionNeedsReview() }
                         } finally { busy = false }

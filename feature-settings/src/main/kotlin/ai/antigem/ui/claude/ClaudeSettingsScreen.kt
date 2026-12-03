@@ -212,7 +212,7 @@ fun ClaudeSettingsScreen(
     val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     // the plugin catalog is a lazy list of its own (thousands of entries); every other page scrolls as a whole
     if (page == ClaudeSettingsPage.PLUGINS) {
-        PluginsPage(deps)
+        androidx.compose.runtime.key(runtime.id, remote, endpoint) { PluginsPage(deps) }
         return
     }
     Column(
@@ -228,7 +228,10 @@ fun ClaudeSettingsScreen(
             ClaudeSettingsPage.MCP -> McpPage(deps, mcpConversation)
             ClaudeSettingsPage.PLUGINS -> Unit
             ClaudeSettingsPage.SKILLS -> ai.antigem.ui.settings.AgentSkillsPanel(ai.antigem.domain.model.AgentKind.CLAUDE, AppColors.primary)
-            ClaudeSettingsPage.MEMORY -> MemoryPage(deps)
+            ClaudeSettingsPage.MEMORY -> {
+                val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
+                androidx.compose.runtime.key(project?.path) { MemoryPage(deps) }
+            }
             ClaudeSettingsPage.HOOKS -> HooksPage(deps)
             ClaudeSettingsPage.ADVANCED -> AdvancedPage(deps)
             }
@@ -1215,7 +1218,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
     var noteToDelete by remember { mutableStateOf<String?>(null) }
     var noteToShare by remember(cwd) { mutableStateOf<Triple<String, ai.antigem.data.agent.claude.ClaudeAutoMemoryFile, String>?>(null) }
     val storageScope = remember(cwd, auto) { ai.antigem.data.memory.MemoryBridgeClient.storageScope() }
-    LaunchedEffect(scope) { deps.config.loadMemory(scope, if (scope == "project") cwd else null) }
+    LaunchedEffect(cwd) { deps.config.loadMemory(scope, if (scope == "project") cwd else null) }
     LaunchedEffect(memory) { memory?.let { text = it.content } }
     LaunchedEffect(cwd) { deps.config.loadAutoMemory(cwd) }
 
@@ -1226,7 +1229,13 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
         Spacer(Modifier.height(8.dp))
         ai.antigem.ui.settings.SettingsSegments(
             listOf("user" to stringResource(R.string.claude_settings_screen_all_projects), "project" to projectName),
-            scope, { scope = it })
+            scope, { next ->
+                if (next != scope) {
+                    text = ""
+                    deps.config.loadMemory(next, if (next == "project") cwd else null)
+                    scope = next
+                }
+            })
         Spacer(Modifier.height(8.dp))
         val m = memory
         if (m == null) {
