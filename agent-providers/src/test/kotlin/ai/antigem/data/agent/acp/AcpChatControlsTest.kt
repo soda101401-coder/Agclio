@@ -32,6 +32,21 @@ class AcpChatControlsTest {
     }
 
     @Test
+    fun prefersPrimaryModelAndPreservesAdditionalModelOptions() {
+        val mapped = state("""
+            {"configOptions":[
+              {"id":"planner","category":"model","currentValue":"p","options":[{"value":"p","name":"Planner"}]},
+              {"id":"model","category":"model","currentValue":"m","options":[{"value":"m","name":"Main"}]},
+              {"id":"executor","category":"model","currentValue":"e","options":[{"value":"e","name":"Executor"}]}
+            ]}
+        """).mapControls(true)
+        assertEquals("model", mapped.modelOption)
+        assertEquals("m", mapped.controls.modelId)
+        assertEquals(listOf("planner", "executor"), mapped.controls.options.map { it.id })
+        assertEquals(JsonPrimitive("e"), mapped.values.getValue("executor").getValue("e"))
+    }
+
+    @Test
     fun groupedModesUseTheSameChoicesForDisplayAndRestore() {
         val option = objectOf("""
             {"id":"execution","category":"mode","currentValue":"plan","options":[

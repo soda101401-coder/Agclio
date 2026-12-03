@@ -18,7 +18,8 @@ internal data class AcpChatControlMapping(
 internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpChatControlMapping {
     val setup = transcript.setup
     val options = (setup?.get("configOptions") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-    val model = options.firstOrNull { it.text("category") == "model" || it.text("id") == "model" }
+    val model = options.firstOrNull { it.text("id") == "model" }
+        ?: options.firstOrNull { it.text("category") == "model" }
     val values = linkedMapOf<String, Map<String, JsonPrimitive>>()
 
     fun choices(option: JsonObject): List<AgentControlChoice> {
