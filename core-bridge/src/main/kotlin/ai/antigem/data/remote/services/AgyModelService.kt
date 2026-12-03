@@ -15,7 +15,6 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArraySet
 
 import exa.language_server_pb.GetAvailableModelsRequest
 import exa.language_server_pb.GetCascadeModelConfigsRequest
@@ -37,12 +36,7 @@ class AgyModelService {
         }
 
         private val keyToModelEnum = ConcurrentHashMap<String, String>()
-        private val nameToModelEnum = ConcurrentHashMap<String, String>()
         private val slugToModelEnum = ConcurrentHashMap<String, String>()
-        private val allValidEnums = CopyOnWriteArraySet<String>()
-
-        @Volatile
-        private var defaultModelEnum: String = ""
 
         /** "Gemini 4 Argon (Medium)" → "gemini-4-argon-medium": how cloud chats name the model of a reply. */
         fun modelSlug(name: String): String =
@@ -58,33 +52,18 @@ class AgyModelService {
         fun updateModelRegistry(models: List<AiModel>) {
             if (models.isEmpty()) return
             models.forEach { m ->
-                allValidEnums.add(m.id)
                 if (m.key.isNotBlank()) {
                     keyToModelEnum[m.key.lowercase()] = m.id
                 }
                 keyToModelEnum[m.displayName.lowercase()] = m.id
                 slugToModelEnum[modelSlug(m.displayName)] = m.id
-                if (m.baseName.isNotBlank()) {
-                    nameToModelEnum[m.baseName.lowercase()] = m.id
-                }
             }
-            defaultModelEnum = (models.firstOrNull { it.isDefault } ?: models.first()).id
         }
 
         fun resolveModelEnum(rawInput: String?): String {
-            if (rawInput.isNullOrBlank()) return defaultModelEnum.ifBlank { "MODEL_PLACEHOLDER_M319" }
-            if (allValidEnums.contains(rawInput)) return rawInput
-
-            val lower = rawInput.lowercase().trim()
-            keyToModelEnum[lower]?.let { return it }
-            nameToModelEnum[lower]?.let { return it }
-
-            for ((k, v) in keyToModelEnum) {
-                if (lower.contains(k) || k.contains(lower)) return v
-            }
-
-            if (rawInput.startsWith("MODEL_")) return rawInput
-            return defaultModelEnum.ifBlank { rawInput }
+            val model = rawInput.orEmpty().trim()
+            if (model.isEmpty() || model.startsWith("MODEL_")) return model
+            return keyToModelEnum[model.lowercase()] ?: model
         }
 
         fun formatQuotaResetCountdown(isoString: String?): String {
