@@ -80,6 +80,53 @@ bash scripts/build_all_apks.sh --release
 汉化版使用自己的发布签名。Android 只允许用相同应用 ID 和相同签名的包原地升级，因此已安装上游官方版时，需要先备份数据并卸载官方版，再安装汉化版。
 外置 Termux:API 与主应用共享 Android UID，必须和主应用使用同一签名。上游提供的外置 APK 使用上游签名，与汉化版的签名不同。
 
+## 工程结构与构建成本收敛
+
+目标是降低维护、冷构建和增量构建成本，以职责内聚、稳定接口、单向依赖和实际编译隔离收益决定模块粒度。Gradle 模块是编译及依赖边界，包和目录承担模块内部职责分类。维持 [开发规则](../AGENTS.md) 定义的 Kotlin/Rust 分工、CLI 原生能力和外接运行环境定位。
+
+### 模块调整方案（待实施与验收）
+
+以共同开发分支现有 27 个 Gradle 模块为基线，优先收敛至 18 个左右，进一步评估 16–18 个的合理范围。数量仅为规划参考，以真实调用、资源、测试和增量构建结果决定最终边界。优先复用现有主模块目录和 Kotlin 包名，避免无价值的目录改名及业务重写。
+
+| 现有模块 | 候选归属 | 职责 |
+| --- | --- | --- |
+| core-domain、core-agent-api、core-bridge-api | core-contracts | 稳定公共模型和接口，保留各自包结构 |
+| protocol-acp、protocol-paseo | core-protocol | 各 CLI 协议定义与适配，保持协议之间独立 |
+| core-runtime、core-device、core-network | core-platform | Android 系统、网络与外接运行环境能力 |
+| core-bridge、core-engine | core-bridge | 应用层后端连接、事件和数据适配 |
+| core-designsystem、core-ui-theme、core-navigation | core-designsystem | 公共主题、设计标准与导航；稳定路由契约如有编译隔离价值则独立保留 |
+| feature-files、feature-run | feature-workspace | 文件及运行工作区 |
+
+保留 app、termux-am、core-prefs、core-ui-resources、core-ui-components、core-terminal-view、protocol-agy-proto、agent-providers、agent-paseo、feature-chat、feature-settings、feature-ide 的独立边界。进一步评估 Workspace 与 IDE、Contracts 与 Protocol 的合并价值，注意编辑器依赖传播和公共契约稳定性。AGY Protobuf 生成、独立辅助 APK 及重型第三方渲染组件优先隔离。独立模块确有维护、依赖或编译隔离收益时予以保留。
+
+纯 Kotlin/JVM 模块优先使用 JVM Library；转换前核对 Android API、资源、Manifest、生成代码、测试框架及插件要求。依赖关系按实际公开 ABI 收敛：内部依赖使用 implementation，公共 API 需要的依赖才使用 api；通过 Kotlin internal/private 限制实现暴露。应用入口负责组装，功能模块避免互相依赖具体实现；复用已有契约，不为形式上的分层增设接口或管理器。
+
+### 合并与精简同步实施
+
+每组合并同时检查源模块及其调用方，交付完整、可验证的精简结果：
+
+- 合并同职责的重复工具函数、数据转换、状态读取、事件映射、UI 组件调用和构建配置；复用已有正确实现。不同 CLI 的原生语义和已适配功能继续独立保留。
+- 移除仅为旧模块边界存在且不再承担隔离、测试或协议职责的转发接口、包装类、重复模型与无效中间调用；必要的公共契约仍保留。
+- 清理已被替代的 Kotlin 管理逻辑、旧服务入口、重复状态容器、无效轮询和已确认无用的资源及依赖。CLI 原生能力、Rust 执行契约、APP 环境与组件管理职责按开发规则保持；不借模块合并再次迁移核心业务。
+- 以实际引用、动态注册、反射、序列化、JNI、资源引用、Manifest、测试及 CI 调用关系确认退役范围，删除旧模块目录、空壳、过渡别名和无用 Gradle 入口；不以行数或模块数量作为删除依据。
+- 保留现有 UI 设计、语义色、动画、多语言及交互。迁移 Runtime/Device 时合并同路径 strings.xml 并核对资源键、格式占位符及 R 命名空间；保留设计系统现有资源和生成任务。
+
+### 构建配置与按需复用
+
+- 使用现有版本目录与 Wrapper 统一版本；将真正重复的 Android Library、JVM、Compose 配置收敛为最小的 Gradle convention plugins 或等效公共配置，保留模块自身差异。优先采用惰性任务注册、精确输入输出和可缓存任务，避免新增重复构建编排。
+- CI 与手机 adev 使用适合各自 CPU、内存及 JVM 环境的参数；实测 Kotlin Daemon/in-process、worker 数和 GC 后选型。保留 Build Cache、Configuration Cache 和有效增量编译，日常不执行 clean。
+- 复用现有 android-native-inputs.yml、Rust Workspace 和 build_all_apks.sh 共用入口。Rust、Crest、PRoot、Termux JNI 按各自产物的完整输入指纹复用，Kotlin/UI 修改不使未变化的原生组件重新编译。Rust 宿主测试与 Android 交叉编译按验证目的分别执行；正式发布继续执行必要的回归与产物完整性校验。Linux rootfs 与 CLI 独立更新。
+- 缓存命中仍校验来源及兼容性；新仓库首次冷构建与同仓库热缓存构建分别统计。sccache 等辅助工具仅在实测有收益且不重复现有缓存能力时启用。
+
+### 实施和验收
+
+1. 核对共同分支最新模块依赖图、源码、资源、测试与 CI 路径；记录同一工具链下现有冷构建、无改动重建、单功能修改及 Rust 修改的任务范围和耗时，优先复用已有 Actions 日志、Gradle --profile 或按需使用 Gradle Profiler。
+2. 分组迁移薄模块和关联职责，同步完成上面的精简及依赖收敛；每组更新 settings.gradle.kts、项目依赖、资源命名空间、测试入口、构建脚本、工作流及相关文档，确认无旧模块引用、循环依赖、重复实现或丢失功能。提交粒度以完整迁移组为准，便于回溯。
+3. 验证 Gradle 配置、受影响模块编译和测试、APK 构建及缓存复用；对比相同环境的构建时间、实际执行任务、缓存命中和编译传播。未验证的性能收益不得作为完成结论；如合并使增量编译或维护显著恶化，保留原有合理边界。
+4. 完整验收覆盖现有 Agent 聊天、设置、原生登录与运行链路、环境切换、公共 UI、工作区、终端及首次安装的运行环境下载；保持签名、应用 ID、资源与原生产物兼容。遵守开发规则的外部构建授权，不为每组迁移反复触发完整 APK 构建；集中进行必要的构建及真机回归。区分静态检查、真实编译与设备验收。
+
+参考标准：[Android 模块化指南](https://developer.android.com/topic/modularization)、[常见模块化模式](https://developer.android.com/topic/modularization/patterns)、[Android 构建性能优化](https://developer.android.com/build/optimize-your-build)、[构建性能分析](https://developer.android.com/build/profile-your-build)、[Gradle API 与 implementation](https://docs.gradle.org/current/userguide/java_library_plugin.html)、[Gradle Convention Plugins](https://docs.gradle.org/current/userguide/implementing_gradle_plugins_convention.html)。
+
 ## CI 与正式发布
 
 日常提交和 Pull Request 不自动触发云端检查或 Linux 服务构建。需要时手动运行 `Incremental build configuration and compilation check`（`rust_only` 仅 Rust、`runtime_only` 运行环境相关验证、`chat_previews` 聊天样式预览，默认完整验证）；单独 UI 规范、Rust Edition 专项和 Linux 服务产物均为手动入口。正式发布仍保留原有测试与签名、原生产物审计。Rust 工作区单测和两个进程 smoke 共用 `bash scripts/test-rust-workspace.sh`，可直接在 Linux 本地运行，使用 Cargo 自身配置（可选 `CARGO_BUILD_JOBS` 控制并发）。
