@@ -1,4 +1,4 @@
-# 构建 AntiGem 简体中文版
+# 构建 Agclio
 
 正式 ARM64 构建使用 JDK 21、Android SDK、NDK 28.2.13676358、Rust 1.99.1（根目录 rust-toolchain.toml）、Python ≥3.12、Git、make 和必要 Linux 工具。正式 APK 由 GitHub Actions 构建。本地与远程受管 Bridge 均由 Rust Workspace 提供；Go 工程已退出当前源码树与构建任务。Linux 服务器使用独立的 Linux server artifacts 工作流，不复用 Android ELF。
 安装 SDK Platform 37.1、Termux:AM 所需的 SDK Platform 36 和 Build Tools 36.0.0，并通过 `ANDROID_HOME` 指定 SDK 路径。
@@ -82,16 +82,16 @@ bash scripts/build_all_apks.sh --release
 
 ## CI 与正式发布
 
-日常提交和 Pull Request 不自动触发云端检查或 Linux 服务构建。需要时手动运行 `Incremental build configuration and compilation check`（`rust_only` 仅 Rust、`runtime_only` 运行环境相关验证、`chat_previews` 聊天样式预览，默认完整验证）；单独 UI 规范、Rust Edition 专项和 Linux 服务产物均为手动入口。旧 `Shared component checks` 已由统一检查入口取代。正式发布仍保留原有测试与签名、原生产物审计。Rust 工作区单测和两个进程 smoke 共用 `bash scripts/test-rust-workspace.sh`，可直接在 Linux 本地运行，使用 Cargo 自身配置（可选 `CARGO_BUILD_JOBS` 控制并发）。
+日常提交和 Pull Request 不自动触发云端检查或 Linux 服务构建。需要时手动运行 `Incremental build configuration and compilation check`（`rust_only` 仅 Rust、`runtime_only` 运行环境相关验证、`chat_previews` 聊天样式预览，默认完整验证）；单独 UI 规范、Rust Edition 专项和 Linux 服务产物均为手动入口。正式发布仍保留原有测试与签名、原生产物审计。Rust 工作区单测和两个进程 smoke 共用 `bash scripts/test-rust-workspace.sh`，可直接在 Linux 本地运行，使用 Cargo 自身配置（可选 `CARGO_BUILD_JOBS` 控制并发）。
 
 正式发布、调试预览与本地 APK 均调用 `scripts/build_all_apks.sh`。CI 仅准备签名及原生输入、调用共用打包入口、按原发布约定命名并上传产物。正式发布额外指定 `--audit-ndk` 运行原有 NDK 符号审计；预览使用 `--isolated-preview`。发布工作流默认只上传验签后的 Actions Artifact，公开发布需显式启用 `publish`。复现早于共用入口的历史提交时，使用该提交对应的工作流版本。
 
 完整 Termux 运行环境通过 `runtime.json` 独立发布。自动下载要求兼容的 ABI、APK 版本、Android SDK 和 SHA-256。更新 APK 时无需同步发布运行环境。
 
-## 同步上游和补充翻译
+## 上游参考和补充翻译
 
-首次克隆后可用 `git remote add upstream https://github.com/Santoshkurmi/antigem.git` 关联上游。同步时运行 `git fetch upstream --tags`，核对官方 Release 实际构建的提交，再将该提交合并到 `main` 分支。
+原 AntiGem 仅作为技术参考。可获取其历史及上游版本，按实际价值选择性迁移；开发、提交和整合遵循 [AGENTS.md](../AGENTS.md)，不直接将上游整体合入正式主线。
 
-新增界面文案时，在 `app/src/main/res/values/` 保留英文默认值，在 `app/src/main/res/values-b+zh+Hans/` 添加同名的简体中文资源。保持格式占位符、命令、路径和模型名称一致。用上面的构建命令和两种系统语言验证改动。
+新增界面文案时，在所属资源模块的 `src/main/res/values/` 保留英文默认值，在对应 `values-b+zh+Hans/` 添加同名简体中文资源；公共 UI 文案使用 `core-ui-resources`。保持格式占位符、命令、路径和模型名称一致。用上面的构建命令和两种系统语言验证改动。
 
 项目备份创建通过现有 Rust Local Bridge 的 `project-backup` 子命令执行，保留原 ZIP 与 `antigem_project_manifest.json` v1；复用 Git、tar、Info-ZIP，校验成功后原子发布。Termux `backup_projects` 兼容命令由 Android 生成轻量转发入口，不再打包 Python/Shell 业务。项目恢复仍使用既有脚本，迁移与旧归档兼容需单独验证。

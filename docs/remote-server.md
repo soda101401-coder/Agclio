@@ -1,6 +1,6 @@
 # Running Agclio on a server (Server mode)
 
-The managed server is the Linux Rust Bridge and Runtime Core. The old Go source is no longer part of the active checkout; see the [last historical Go tree](https://github.com/Soda14615/Agclio/tree/bb7e8bec8d4164eee7f4b68a53770854857f1432/agy_ide_bridge) for protocol and stored-data migration references. This source retirement does not attest complete real-account or device parity.
+The managed server uses the Linux Rust Bridge and Runtime Core. Existing externally managed legacy endpoints retain protocol compatibility; verify the selected Agent and existing data before switching a live deployment.
 
 In Server mode the IDE bridge, the Antigravity hub (`agy`) and Claude Code run on a server (a VPS, a home server, any
 Linux box) instead of on the phone. The phone only shows the UI: chats, the editor, the terminal. The agents, your
@@ -132,7 +132,7 @@ Contents
 * Linux, x86_64 (most VPS) or aarch64 (ARM VPS, Raspberry Pi). Check with `uname -m`.
 * `sshd`, `tmux` (strongly recommended: the bridge keeps running when the SSH connection drops) and `git`.
 * A **normal user** for AntiGem, not root. The bridge can read and write everything that user can.
-* About 1 GB of RAM free for the agents. Node.js 18 or newer only if you use browser plugins.
+* About 1 GB of RAM free for the agents, plus the runtime dependencies required by the selected CLI.
 
 **Reaching it from the phone: pick one**
 
@@ -161,8 +161,6 @@ sudo apt update
 sudo apt install -y openssh-server tmux git curl
 # only for a domain: reverse proxy + certificates
 sudo apt install -y nginx certbot
-# only for browser plugins (Node.js 18+):
-sudo apt install -y nodejs
 ```
 
 Create the user (skip if you already have one) and make sure it can log in over SSH:
@@ -776,7 +774,6 @@ If step 4 works but 6 does not, the problem is DNS, the firewall, TLS or the pro
 | *Test Bridge*: token rejected / 401 on everything | nginx without `underscores_in_headers on;`, or the token differs. A mismatched private token is rejected; reconcile it after the service is stopped. |
 | *Test Hub* green, chats never answer | The proxy does not speak HTTP/2 to the hub or drops gRPC trailers (use nginx or Caddy). |
 | Blocked / HTTP 429 | More than 30 wrong tokens from one address; wait 5 minutes. |
-| Browser plugins: *Node.js is not installed on the server* | `sudo apt install nodejs` (version 18 or newer). |
 | The status says "cannot reach the bridge" a while after it was Running | The phone lost the network, or the bridge died. Tap Start: it shows which. |
 
 ### 14.4 Port already in use
