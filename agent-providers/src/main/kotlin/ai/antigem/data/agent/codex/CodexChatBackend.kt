@@ -2505,14 +2505,17 @@ class CodexChatBackend(
         NativeMemorySummary(id, summary, binding.generation, accountBefore, storageScope)
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
+    private fun existingBackgroundTerminalBinding(threadId: String): RustCodexRuntime.Binding? =
+        if (!client.usesRustRuntime()) null else
+            checkNotNull(RustCodexRuntime.existingBinding(application, checkNotNull(client.runtimeIdForThread(threadId)) {
+                "无法确认 Codex 会话所属运行环境。"
+            })) { "当前 Codex 实例未连接，无法查询后台终端。" }
+
     /** Native thread-owned background sessions only; do not resume stored history merely to list processes. */
     suspend fun nativeBackgroundTerminals(threadId: String, binding: RustCodexRuntime.Binding? = null): Result<List<NativeBackgroundTerminal>> = runCatching {
         requireCurrentCodexThread(threadId)
         if (threadId !in created) return@runCatching emptyList()
-        val pinned = if (binding != null || !client.usesRustRuntime()) binding else
-            RustCodexRuntime.existingBinding(application, checkNotNull(client.runtimeIdForThread(threadId)) {
-                "无法确认 Codex 会话所属运行环境。"
-            }) ?: return@runCatching emptyList()
+        val pinned = binding ?: existingBackgroundTerminalBinding(threadId)
         val values = linkedMapOf<String, NativeBackgroundTerminal>()
         val seen = mutableSetOf<String>()
         var cursor: String? = null
@@ -2541,12 +2544,8 @@ class CodexChatBackend(
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     suspend fun terminateNativeBackgroundTerminal(threadId: String, terminal: NativeBackgroundTerminal): Result<Boolean> = runCatching {
-        val binding = if (!client.usesRustRuntime()) null else
-            checkNotNull(RustCodexRuntime.existingBinding(application, checkNotNull(client.runtimeIdForThread(threadId)) {
-                "无法确认 Codex 会话所属运行环境。"
-            })) {
-                "当前 Codex 实例已退出。"
-            }
+        requireCurrentCodexThread(threadId)
+        val binding = existingBackgroundTerminalBinding(threadId)
         check(terminal.generation == binding?.generation) { "Codex 实例已重启，请重新查询后台终端。" }
         val current = nativeBackgroundTerminals(threadId, binding).getOrThrow().singleOrNull {
             it.processId == terminal.processId && it.itemId == terminal.itemId && it.command == terminal.command
@@ -2561,9 +2560,10 @@ class CodexChatBackend(
     suspend fun cleanNativeBackgroundTerminals(threadId: String): Result<Unit> = runCatching {
         requireCurrentCodexThread(threadId)
         check(threadId in created) { "当前会话尚未创建" }
+        val binding = existingBackgroundTerminalBinding(threadId)
         client.rpc("thread/backgroundTerminals/clean", buildJsonObject {
             put("threadId", threadId)
-        }).getOrThrow()
+        }, binding = binding).getOrThrow()
         Unit
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
