@@ -463,16 +463,15 @@ fun CodexSettingsScreen(
             }
             Spacer(Modifier.height(10.dp))
             var confirmRestart by remember { mutableStateOf(false) }
-            val managed = ai.antigem.data.local.LocalCliJobs.available(context)
-            val managedVersion = ai.antigem.ui.settings.managedCliVersion("codex", runtime.id, nativeJob?.inventoryRevision ?: 0L)
-            if (status?.installed != true && managedVersion == null &&
-                (managed || state == CodexState.NOT_INSTALLED)
-            ) {
-                AgentSettingAction(stringResource(R.string.codex_settings_screen_install_codex), DsRoundedIcons.Download,
-                    enabled = !jobRunning, busy = jobRunning) { backend.startCliJob("install") }
-            } else if (managed || status?.installed == true) {
-                AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
-                    enabled = !jobRunning && !restarting, busy = jobRunning) { backend.startCliJob("update") }
+            val installed = status?.installed == true ||
+                (nativeJobsAvailable && ai.antigem.ui.settings.managedCliVersion("codex", runtime.id,
+                    nativeJob?.inventoryRevision ?: 0L) != null)
+            if (nativeJobsAvailable || status?.installed == true || (!installed && state == CodexState.NOT_INSTALLED)) {
+                AgentSettingAction(stringResource(if (installed) R.string.bridge_ui_check_for_updates
+                    else R.string.codex_settings_screen_install_codex), DsRoundedIcons.Download,
+                    enabled = !jobRunning && (!installed || !restarting), busy = jobRunning) {
+                    backend.startCliJob(if (installed) "update" else "install")
+                }
                 if (status?.installed == true) {
                     AgentSettingAction(stringResource(R.string.codex_settings_screen_restart), DsRoundedIcons.Refresh,
                         enabled = !restarting && !jobRunning, busy = restarting) { confirmRestart = true }
