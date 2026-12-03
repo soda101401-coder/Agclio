@@ -371,7 +371,13 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 isRateLimited = false
                 retryStatusActive = false
             }
-            "session.execution.succeeded", "session.idle" -> { lastTurnOutcome = "succeeded"; endTurn(null) }
+            "session.execution.succeeded" -> { lastTurnOutcome = "succeeded"; endTurn(null) }
+            "session.idle" -> {
+                // Legacy idle is a liveness signal, not a new execution result.
+                if (!isTurnActive) return false
+                lastTurnOutcome = lastTurnOutcome ?: "succeeded"
+                endTurn(null)
+            }
             "session.execution.interrupted" -> { lastTurnOutcome = "interrupted"; endTurn(null) }
             "session.execution.failed" -> { lastTurnOutcome = "failed"; endTurn(d.o("error")) }
             "session.status" -> {

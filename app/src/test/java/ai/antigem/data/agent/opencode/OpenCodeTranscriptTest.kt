@@ -536,4 +536,18 @@ class OpenCodeTranscriptTest {
         assertFalse(t.retryNotice.orEmpty().contains("提供商繁忙"))
     }
 
+    @Test
+    fun legacyIdleDoesNotOverwriteNativeInterruptedOutcome() {
+        val sid = "ses_interrupt"
+        val t = OpenCodeTranscript(sid)
+        val event = obj("""{"sessionID":"ses_interrupt"}""")
+        t.apply("session.execution.started", event)
+        t.apply("session.execution.interrupted", event)
+        assertEquals(AgentRunPhase.INTERRUPTED, t.buildRunSnapshot(sid).phase)
+        t.apply("session.idle", event)
+        assertEquals(AgentRunPhase.INTERRUPTED, t.buildRunSnapshot(sid).phase)
+        t.apply("session.execution.started", event)
+        assertEquals(AgentRunPhase.WAITING_MODEL, t.buildRunSnapshot(sid).phase)
+    }
+
 }
