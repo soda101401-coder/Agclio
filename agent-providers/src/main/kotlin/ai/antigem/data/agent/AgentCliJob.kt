@@ -113,8 +113,7 @@ internal suspend fun remoteComponentJob(agent: String, action: String? = null,
         }
     }
 
-/** Observe the existing component task. Local settings read LocalCliJobs directly;
- * only the remote settings projection needs a retained observer. */
+/** Observe task completion for the selected environment; only remote jobs need a UI projection. */
 internal class AgentCliJobObserver(
     private val scope: CoroutineScope,
     private val agent: String,
@@ -133,23 +132,22 @@ internal class AgentCliJobObserver(
     else Owner(false, LocalCliJobs.selectedRuntimeId(), null)
 
     private val tool = agent.lowercase(java.util.Locale.ROOT)
-    private var remoteOwner: Owner? = null
-    private var remoteMonitor: Job? = null
+    private var selectedOwner: Owner? = null
+    private var monitor: Job? = null
 
     private fun select(origin: Owner) {
-        val selected = origin.takeIf { it.remote }
-        if (remoteOwner == selected) return
-        remoteMonitor?.cancel()
-        remoteMonitor = null
-        remoteOwner = selected
+        if (selectedOwner == origin) return
+        monitor?.cancel()
+        monitor = null
+        selectedOwner = origin
         state.value = null
     }
 
     fun start(action: String) {
         val origin = owner()
         select(origin)
-        if (origin.remote && remoteMonitor?.isActive == true) return
-        val monitor = scope.launch {
+        if (monitor?.isActive == true) return
+        monitor = scope.launch {
             if (origin != owner()) return@launch
             if (origin.remote) {
                 val started = startJob(action).getOrElse {
@@ -166,24 +164,25 @@ internal class AgentCliJobObserver(
                     notify("本地组件管理器不可用或已有 CLI 任务正在进行")
                     return@launch
                 }
-                val runtime = started.runtimeId ?: return@launch
-                val terminal = LocalCliJobs.observeJob(runtime, tool)
-                    .map { job -> job?.takeIf { it.id == started.id } }
-                    .first { it?.running != true }
-                if (terminal != null) finish(origin.copy(identity = runtime), terminal.kind, terminal.exitCode)
-                else notify("CLI 任务已不可用，请刷新状态。")
+                followLocal(origin, started)
             }
         }
-        if (origin.remote) remoteMonitor = monitor
     }
 
     /** Reopening settings observes the original job, not a new installation. */
     fun refresh() {
         val origin = owner()
         select(origin)
-        if (!origin.remote || remoteMonitor?.isActive == true) return
-        remoteMonitor = scope.launch {
+        if (monitor?.isActive == true) return
+        monitor = scope.launch {
             if (origin != owner()) return@launch
+            if (!origin.remote) {
+                val runtime = origin.identity ?: return@launch
+                LocalCliJobs.observeJob(runtime, tool).first()?.takeIf { it.running }?.let {
+                    followLocal(origin, it)
+                }
+                return@launch
+            }
             val result = poll()
             result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
             if (result.isFailure || origin != owner()) return@launch
@@ -191,6 +190,15 @@ internal class AgentCliJobObserver(
             state.value = existing
             if (existing?.running == true) followRemote(origin, existing)
         }
+    }
+
+    private suspend fun followLocal(origin: Owner, started: LocalCliJobs.JobState) {
+        val runtime = started.runtimeId ?: return
+        val terminal = LocalCliJobs.observeJob(runtime, tool)
+            .map { job -> job?.takeIf { it.id == started.id } }
+            .first { it?.running != true }
+        if (terminal != null) finish(origin.copy(identity = runtime), terminal.kind, terminal.exitCode)
+        else notify("CLI 任务已不可用，请刷新状态。")
     }
 
     private suspend fun finish(origin: Owner, kind: String, exitCode: Int?) {
