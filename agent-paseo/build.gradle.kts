@@ -21,7 +21,7 @@ kotlin {
 dependencies {
     api(project(":core-domain"))
     api(project(":core-agent-api"))
-    api(project(":protocol-paseo"))
+    api(project(":core-protocol"))
     implementation(project(":core-prefs"))
     implementation(project(":core-bridge-api"))
     implementation(project(":core-runtime"))

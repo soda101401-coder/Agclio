@@ -84,14 +84,14 @@ bash scripts/build_all_apks.sh --release
 
 目标是降低维护、冷构建和增量构建成本，以职责内聚、稳定接口、单向依赖和实际编译隔离收益决定模块粒度。Gradle 模块是编译及依赖边界，包和目录承担模块内部职责分类。维持 [开发规则](../AGENTS.md) 定义的 Kotlin/Rust 分工、CLI 原生能力和外接运行环境定位。
 
-### 模块调整方案（待实施与验收）
+### 模块调整方案与实施进度
 
 以共同开发分支现有 27 个 Gradle 模块为基线，优先收敛至 18 个左右，进一步评估 16–18 个的合理范围。数量仅为规划参考，以真实调用、资源、测试和增量构建结果决定最终边界。优先复用现有主模块目录和 Kotlin 包名，避免无价值的目录改名及业务重写。
 
 | 现有模块 | 候选归属 | 职责 |
 | --- | --- | --- |
 | core-domain、core-agent-api、core-bridge-api | core-contracts | 稳定公共模型和接口，保留各自包结构 |
-| protocol-acp、protocol-paseo | core-protocol | 各 CLI 协议定义与适配，保持协议之间独立 |
+| protocol-acp、protocol-paseo | core-protocol | 已迁移源码、测试和构建入口，保留独立协议实现；待编译验证及 JVM 化评估 |
 | core-runtime、core-device、core-network | core-platform | Android 系统、网络与外接运行环境能力 |
 | core-bridge、core-engine | core-bridge | 应用层后端连接、事件和数据适配 |
 | core-designsystem、core-ui-theme、core-navigation | core-designsystem | 公共主题、设计标准与导航；稳定路由契约如有编译隔离价值则独立保留 |
@@ -100,6 +100,20 @@ bash scripts/build_all_apks.sh --release
 保留 app、termux-am、core-prefs、core-ui-resources、core-ui-components、core-terminal-view、protocol-agy-proto、agent-providers、agent-paseo、feature-chat、feature-settings、feature-ide 的独立边界。进一步评估 Workspace 与 IDE、Contracts 与 Protocol 的合并价值，注意编辑器依赖传播和公共契约稳定性。AGY Protobuf 生成、独立辅助 APK 及重型第三方渲染组件优先隔离。独立模块确有维护、依赖或编译隔离收益时予以保留。
 
 纯 Kotlin/JVM 模块优先使用 JVM Library；转换前核对 Android API、资源、Manifest、生成代码、测试框架及插件要求。依赖关系按实际公开 ABI 收敛：内部依赖使用 implementation，公共 API 需要的依赖才使用 api；通过 Kotlin internal/private 限制实现暴露。应用入口负责组装，功能模块避免互相依赖具体实现；复用已有契约，不为形式上的分层增设接口或管理器。
+
+### 并行实施分工
+
+各组以共同开发分支为唯一基线，优先完成本组模块收敛及内部精简；不创建任务分支，不重复触发完整 APK 构建。
+
+| 实施组 | 负责模块与边界 |
+| --- | --- |
+| 公共契约与协议 | core-domain、core-agent-api、core-bridge-api、core-protocol；AGY Protobuf 保持独立，核查 JVM 化与公共 API |
+| 平台与后端连接 | core-runtime、core-device、core-network、core-prefs、core-bridge、core-engine；保留现有 APP/Rust 职责，核查资源和系统入口 |
+| 公共 UI | core-designsystem、core-ui-theme、core-navigation、core-ui-components、core-ui-resources、core-terminal-view；保留已定稿交互和独立资源、渲染边界 |
+| 应用业务 | feature-files、feature-run、feature-ide、feature-chat、feature-settings、agent-providers、agent-paseo；合并工作区，精简重复应用业务，保留 CLI 原生差异 |
+| 构建与整合 | settings.gradle.kts、根 Gradle 配置、版本目录、公共构建约定、CI、脚本及 app 组装；维护全局模块图、汇总跨组迁移并集中验收 |
+
+各组负责本组源码、测试、资源与模块级构建配置；跨组依赖改动提前协调并由整合组统一处理共享文件。迁移时先确认最新 HEAD，按可回溯的完整迁移组提交，禁止覆盖其他组改动。已完成协议模块迁移后，以 `core-protocol` 为唯一协议模块入口，不继续引用原两个 Gradle 模块；源码包和协议语义保持原样。实际编译及测试由约定构建环境集中验证。
 
 ### 合并与精简同步实施
 

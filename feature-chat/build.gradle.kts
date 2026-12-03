@@ -40,7 +40,7 @@ dependencies {
     api(project(":core-prefs"))
     api(project(":core-network"))
     api(project(":core-runtime"))
-    api(project(":protocol-paseo"))
+    api(project(":core-protocol"))
 
     implementation(project(":core-ui-components"))
     implementation(project(":core-ui-theme"))

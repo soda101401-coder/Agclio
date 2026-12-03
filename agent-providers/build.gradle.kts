@@ -28,7 +28,7 @@ dependencies {
     api(project(":core-runtime"))
     api(project(":core-bridge-api"))
     api(project(":protocol-agy-proto"))
-    api(project(":protocol-acp"))
+    api(project(":core-protocol"))
     implementation(project(":core-ui-resources"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

@@ -247,7 +247,7 @@ kotlin {
 
 dependencies {
   implementation(project(":core-domain"))
-  implementation(project(":protocol-paseo"))
+  implementation(project(":core-protocol"))
   implementation(project(":protocol-agy-proto"))
   implementation(project(":core-ui-resources"))
   implementation(project(":core-agent-api"))

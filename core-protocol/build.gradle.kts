@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.protocol.acp"
+    namespace = "ai.antigem.protocol"
     compileSdk = 37
     compileSdkMinor = 1
 

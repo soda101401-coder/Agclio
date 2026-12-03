@@ -41,7 +41,7 @@ dependencies {
     api(project(":core-runtime"))
     implementation(project(":core-network"))
     api(project(":core-engine"))
-    api(project(":protocol-paseo"))
+    api(project(":core-protocol"))
     api(project(":protocol-agy-proto"))
 
     implementation(project(":core-ui-components"))

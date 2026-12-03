@@ -32,8 +32,7 @@ plugins {
 
 rootProject.name = "Agclio"
 include(":core-domain")
-include(":protocol-paseo")
-include(":protocol-acp")
+include(":core-protocol")
 include(":protocol-agy-proto")
 include(":core-ui-resources")
 include(":core-agent-api")
