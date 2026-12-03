@@ -98,7 +98,7 @@ object RustOpenCodeRuntime {
         return try {
             val status = connection.host.call(
                 "/api/opencode/status",
-                timeoutSeconds = 2,
+                timeoutSeconds = 6,
                 headers = mapOf("X-Agclio-OpenCode-Generation" to connection.generation)
             )
             status.optString("version").takeIf { status.optBoolean("running") }
@@ -132,32 +132,17 @@ object RustOpenCodeRuntime {
         return runtime
     }
 
-    private fun componentVersion(context: Context, runtime: RuntimeEnvironment): String? = when (runtime) {
-        is RuntimeEnvironment.Termux -> SharedTools.readInstalledCliVersion(java.io.File(runtime.homePath), "opencode")
-        is RuntimeEnvironment.IndependentLinux -> SharedTools.readInstalledCliVersion(
-            java.io.File(LinuxEnvironmentManager.rootfs(context, runtime.distro), "root"), "opencode"
-        )
-        else -> null
-    }
-
-    /** Resolve the OpenCode CLI actually installed in Termux without runtime store overrides. */
-    private fun resolveTermux(runtime: RuntimeEnvironment.Termux): String? {
-        val prefs = ai.antigem.data.preferences.AuthPreferences.getInstance(runtime.context)
-        val custom = prefs.getOpenCodeBinaryPathSync().trim()
-        val explicit = custom.isNotEmpty() && custom != prefs.getDefaultOpenCodeBinaryPath()
-        if (!explicit) RuntimeEnvironments.resolveManagedCli(runtime, "opencode")?.let { return it }
-        val candidate = if (explicit) custom.replaceFirst(Regex("^~/"), "${runtime.homePath}/") else "opencode"
-        return try {
-            runtime.resolveExecutable(candidate, runtime.homePath, runtime.processEnvironmentDefaults())
-        } catch (_: RuntimeExecutableNotFound) { null }
-    }
-
+    /** Resolve the actual CLI in its bound environment, respecting an explicit Termux path. */
     private fun resolve(runtime: RuntimeEnvironment): String? {
-        if (runtime is RuntimeEnvironment.Termux) return resolveTermux(runtime)
-        check(runtime is RuntimeEnvironment.IndependentLinux)
+        val custom = (runtime as? RuntimeEnvironment.Termux)?.let {
+            val prefs = ai.antigem.data.preferences.AuthPreferences.getInstance(it.context)
+            prefs.getOpenCodeBinaryPathSync().trim()
+                .takeIf { path -> path.isNotEmpty() && path != prefs.getDefaultOpenCodeBinaryPath() }
+        }
         return try {
-            RuntimeEnvironments.resolveManagedCli(runtime, "opencode") ?:
-                runtime.resolveExecutable("opencode", runtime.homePath, runtime.processEnvironmentDefaults())
+            if (custom == null) RuntimeEnvironments.resolveManagedCli(runtime, "opencode")?.let { return it }
+            runtime.resolveExecutable(custom?.replaceFirst(Regex("^~/"), "${runtime.homePath}/") ?: "opencode",
+                runtime.homePath, runtime.processEnvironmentDefaults())
         } catch (_: RuntimeExecutableNotFound) { null }
     }
 
@@ -336,26 +321,21 @@ object RustOpenCodeRuntime {
 
     suspend fun status(context: Context): Status = withContext(Dispatchers.IO) {
         val id = RuntimeEnvironments.current(context).id
-        if (isStarting(id)) return@withContext Status(installed = true, running = false, starting = true)
-        run {
-            val connection = activeConnection(context, id)
-            val binding = instances[id]?.binding?.takeIf { it.connection == connection }
-            val runtime = binding?.terminal?.runtime ?: selected(context)
-            val version = if (binding != null) binding.componentVersion else componentVersion(context, runtime)
-            val binary = binding?.executable ?: resolve(runtime)
-            val running = binding != null
-            val reported = binding?.let { probeVersion(it.connection) }
-            Status(binary != null, reported != null, binary,
-                reported ?: version.takeIf {
-                    binary != null && (binding != null ||
-                        RuntimeEnvironments.resolveManagedCli(runtime, "opencode") == binary)
-                },
-                when {
-                    binary == null -> if (version != null) "已选 OpenCode 版本与当前运行环境不兼容。" else "请先安装 OpenCode CLI。"
-                    running && reported == null -> "OpenCode 进程仍在运行，但 Rust Host 未收到原生服务状态。"
-                    else -> instances[id]?.error
-                })
-        }
+        if (isStarting(id)) return@withContext Status(installed = false, running = false, starting = true)
+        val connection = activeConnection(context, id)
+        val binding = instances[id]?.binding?.takeIf { it.connection == connection }
+        val runtime = binding?.terminal?.runtime ?: selected(context)
+        val binary = binding?.executable ?: resolve(runtime)
+        val reported = binding?.let { probeVersion(it.connection) }
+        // A version belongs to the actual executable, not another active alias.
+        val version = reported ?: binding?.componentVersion
+            ?: binary?.let { SharedTools.versionForResolvedCli(runtime, "opencode", it) }
+        Status(binary != null, reported != null, binary, version,
+            when {
+                binary == null -> "当前环境未找到可用的 OpenCode CLI。"
+                binding != null && reported == null -> "Rust Host 未收到 OpenCode 原生服务状态。"
+                else -> instances[id]?.error
+            })
     }
 
     /** The TUI must join the same server, not discover or spawn a second one. */

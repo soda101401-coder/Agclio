@@ -824,17 +824,11 @@ object LocalServerManager {
                     }
                 }
             }
-            try {
-                // Only disabling AGY releases all of its environment instances.
-                if (!localAgyEnabled(context)) {
-                    stopAllAgyHubs { !localAgyEnabled(context) }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (hubFailure: Exception) {
-                Log.w(TAG, "[ServerManager] AGY Hub operation failed (Rust host remains online)", hubFailure)
-            }
             startEnabledLocalServices(context.applicationContext, runtime, forceRestart)
+            if (!localAgyEnabled(context)) managerScope.launch {
+                // A disabled Agent must not delay another Agent's startup.
+                stopAllAgyHubs { !localAgyEnabled(context) }
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {
@@ -1013,9 +1007,6 @@ object LocalServerManager {
             (runtime is RuntimeEnvironment.Termux ||
                 runtime is RuntimeEnvironment.IndependentLinux && runtime.supportsStdio && runtime.distro.libc == RuntimeLibc.GLIBC)
 
-    private fun agyHubPreferences(context: Context) =
-        context.getSharedPreferences("agy_hub_runtime", Context.MODE_PRIVATE)
-
     suspend fun restartSelectedAgyHub(context: Context, targetRuntime: RuntimeEnvironment? = null) = withContext(Dispatchers.IO) {
         val runtime = targetRuntime ?: RuntimeEnvironments.current(context)
         val instance = hubInstance(runtime.id)
@@ -1118,9 +1109,6 @@ object LocalServerManager {
                         bindTotalMs = bindTotalMs,
                     )
                     instance.binding = binding
-                    if (RuntimeEnvironments.current(context).id == runtime.id) {
-                        agyHubPreferences(context).edit().putString("runtime_id", runtime.id).apply()
-                    }
                     Log.i(
                         TAG,
                         "[AgyHubTiming] bound runtime=${plan.runtimeLabel} exec=${plan.executor} " +
