@@ -4,7 +4,7 @@
 use crate::agy_hub_image::{HubLease, PrivateHubImage};
 use crate::agy_hub_feedback::{self, Diagnostic, Feedback};
 use crate::agy_hub_owner::{Discovery, Identity, owned_listeners, private_discovery};
-use crate::runtime_stdio::{launch_runtime_with_admission, terminate};
+use crate::runtime_stdio::{launch_runtime_with_admission, record_cleanup_confirmed, terminate};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -16,7 +16,6 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 use tokio::{
-    process::Command,
     sync::{watch, Mutex},
     time::timeout,
 };
@@ -289,20 +288,14 @@ impl HubManager {
             // Hold the cross-host lease until the shared supervisor is reaped.
             let _lease = lease;
             let mut image = image;
-            let mut phase = tokio::select! {
-                result = child.wait() => match result {
-                    Ok(status) if status.code() == Some(125) || status.code().is_none() => HubPhase::Failed,
-                    Ok(status) => HubPhase::Exited(status.code().unwrap_or(-1)),
-                    Err(_) => HubPhase::Failed,
-                },
-                _ = crate::wait_for_shutdown(stop_rx) => {
-                    match terminate(&mut child).await {
-                        Ok(status) if status.code() == Some(143) => HubPhase::Stopped,
-                        Ok(status) if status.code() == Some(125) || status.code().is_none() => HubPhase::Failed,
-                        Ok(status) => HubPhase::Exited(status.code().unwrap_or(-1)),
-                        Err(_) => HubPhase::Failed,
-                    }
-                }
+            let (result, stopping) = tokio::select! {
+                result = child.wait() => (result, false),
+                _ = crate::wait_for_shutdown(stop_rx) => (terminate(&mut child).await, true),
+            };
+            let mut phase = match result.ok().and_then(|status| status.code()) {
+                Some(143) if stopping => HubPhase::Stopped,
+                Some(code) if code != 125 => HubPhase::Exited(code),
+                _ => HubPhase::Failed,
             };
             // Linux environment tickets rely on the same native durable
             // stdio cleanup record as other guest executions.
@@ -536,23 +529,6 @@ impl HubManager {
         Ok(status)
     }
 }
-
-async fn record_cleanup_confirmed(core: &Path, directory: &Path, code: Option<i32>) -> bool {
-    let Some(code) = code.filter(|v| *v != 125) else { return false };
-    let mut command = Command::new(core);
-    command.arg("session-status-v1").arg(directory).env_clear().kill_on_drop(true);
-    let Ok(Ok(result)) = timeout(Duration::from_secs(2), command.output()).await else { return false };
-    if !result.status.success() || result.stdout.len() > 4096 { return false; }
-    let Ok(status) = serde_json::from_slice::<serde_json::Value>(&result.stdout) else { return false; };
-    status["id"].as_str() == directory.file_name().and_then(|v| v.to_str())
-        && status["transport"] == "stdio-v1"
-        && status["revision"].as_u64().is_some_and(|v| v >= 3)
-        && status["exit_code"].as_i64() == Some(i64::from(code))
-        && ((status["phase"] == "cancelled" && code == 143)
-            || (status["phase"] == "exited" && (0..=255).contains(&code) && code != 125))
-        && status["cleanup_confirmed"] == true && status["lease_inactive"] == true
-}
-
 
 const DEFAULT_CSRF_HEADER: &[u8; 20] = b"x-codeium-csrf-token";
 
