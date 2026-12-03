@@ -1297,7 +1297,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 else -> return
             }
             if (!reloadAgyPermissions(automatic)) {
-                change(conversationId) { it.copy(error = "AGY 正在运行，请在任务空闲后切换工具审批模式。") }
+                controlNotice("AGY 正在运行，请在任务空闲后切换全局工具审批模式。")
             }
             return
         }
@@ -1706,13 +1706,63 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return attachment.copy(path = path.absolutePath, base64 = encoded)
     }
 
-    fun setLegacyOption(id: String, model: Boolean, value: String) = run(id) { _, client ->
+    private fun controlNotice(message: String) {
+        android.widget.Toast.makeText(app, message, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** ACP session configuration is independent of the foreground prompt. */
+    private fun runControl(id: String, block: suspend (Executor, AcpClient) -> Unit) {
+        scope.launch {
+            val state = stateOrNull(id) ?: return@launch
+            executionUnavailable(id)?.let { controlNotice(it); return@launch }
+            if (state.transcript.provider.usesManagedAgyAccount && agyAuthBusy(state.transcript.runtimeId)) {
+                controlNotice("AGY 正在登录或退出，请稍后重试。")
+                return@launch
+            }
+            val executor = executors[id]
+            val client = executor?.client?.takeIf { it.isOpen }
+            if (executor == null || client == null || state.connecting || executor.restoring ||
+                state.transcript.conversation.sessionId.isBlank()) {
+                if (state.busy || state.connecting || executor?.turn?.isActive == true || executor?.steering?.isActive == true) {
+                    controlNotice("会话尚未准备好，请稍后修改设置。")
+                } else {
+                    run(id) { owner, connected ->
+                        try { block(owner, connected) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (failure: Exception) {
+                            controlNotice(failure.message ?: "ACP 设置未获确认。")
+                            throw failure
+                        }
+                    }
+                }
+                return@launch
+            }
+            val nativeId = state.transcript.conversation.sessionId
+            try {
+                checkAccount(id)
+                if (executors[id] !== executor || executor.client !== client ||
+                    stateOrNull(id)?.transcript?.conversation?.sessionId != nativeId) {
+                    controlNotice("会话已变化，请重新选择设置。")
+                    return@launch
+                }
+                block(executor, client)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                controlNotice(failure.message ?: "ACP 设置未获确认。")
+            }
+        }
+    }
+
+    fun setLegacyOption(id: String, model: Boolean, value: String) = runControl(id) { executor, client ->
         val sessionId = state(id).transcript.conversation.sessionId
         val key = if (model) "models" else "modes"
         val selection = if (model) "currentModelId" else "currentModeId"
         if (model) client.setModel(sessionId, value) else client.setMode(sessionId, value)
+        if (executors[id] !== executor || executor.client !== client) return@runControl
         change(id, persist = true) { state ->
             val transcript = state.transcript
+            if (transcript.conversation.sessionId != sessionId) return@change state
             val setup = transcript.setup ?: return@change state
             val options = setup.obj(key) ?: return@change state
             val next = JsonObject(setup + (key to JsonObject(options + (selection to JsonPrimitive(value)))))
@@ -1720,16 +1770,25 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
     }
 
-    fun setOption(id: String, configId: String, value: JsonPrimitive) = run(id) { _, client ->
-        val result = client.setConfigOption(state(id).transcript.conversation.sessionId, configId, value)
-        change(id, persist = true) {
-            val setup = JsonObject(it.transcript.setup.orEmpty() + result)
-            it.copy(transcript = it.transcript.copy(
-                setup = setup,
-                selectedMode = if (result["configOptions"] is JsonArray) setup.nativeMode()
-                    else it.transcript.selectedMode,
-            ))
-        }
+    fun setOption(id: String, configId: String, value: JsonPrimitive) = runControl(id) { executor, client ->
+        val sessionId = state(id).transcript.conversation.sessionId
+        client.setConfigOption(sessionId, configId, value, onResponse = { result ->
+            // Apply the native snapshot before subsequent session/update notifications.
+            withContext(Dispatchers.Main.immediate) {
+                if (executors[id] === executor && executor.client === client &&
+                    stateOrNull(id)?.transcript?.conversation?.sessionId == sessionId) {
+                    val options = result["configOptions"] as? JsonArray
+                    if (options == null) {
+                        controlNotice("ACP 设置已提交，原生配置状态暂未确认。")
+                    } else {
+                        change(id, persist = true) {
+                            val setup = JsonObject(it.transcript.setup.orEmpty() + ("configOptions" to options))
+                            it.copy(transcript = it.transcript.copy(setup = setup, selectedMode = setup.nativeMode()))
+                        }
+                    }
+                }
+            }
+        })
     }
 
     fun resolveApproval(id: String, request: JsonObject, optionId: String?) {
