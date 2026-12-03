@@ -2,6 +2,7 @@ package ai.antigem.ui.components
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -40,4 +41,22 @@ internal inline fun writePublicDownload(
     } finally {
         if (!published) runCatching { resolver.delete(item, null, null) }
     }
+}
+
+/** Open an already published Downloads URI with the caller's existing viewer policy. */
+internal fun openPublicDownload(
+    context: Context,
+    uri: Uri,
+    mimeType: String,
+    chooserTitle: String,
+    chooserNewTask: Boolean = false
+) {
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, mimeType)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val chooser = Intent.createChooser(intent, chooserTitle)
+    if (chooserNewTask) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(chooser)
 }

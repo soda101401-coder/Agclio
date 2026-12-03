@@ -1,7 +1,6 @@
 package ai.antigem.ui.components
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.util.Base64
 import androidx.compose.material3.SnackbarDuration
@@ -115,12 +114,8 @@ object ImageDownloadHelper {
 
     private fun openImage(context: Context, uri: Uri, mimeType: String) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mimeType.ifBlank { "image/*" })
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(Intent.createChooser(intent, context.getString(ai.antigem.core.resources.R.string.image_download_open_image)))
+            openPublicDownload(context, uri, mimeType.ifBlank { "image/*" },
+                context.getString(ai.antigem.core.resources.R.string.image_download_open_image))
         } catch (e: Exception) {
             AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.image_download_no_app), ChatToastType.ERROR)
         }

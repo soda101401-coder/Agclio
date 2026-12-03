@@ -1,7 +1,6 @@
 package ai.antigem.ui.components
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.compose.material3.SnackbarDuration
@@ -106,15 +105,8 @@ object ConversationExportHelper {
 
     private fun openFile(context: Context, uri: Uri, mimeType: String) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mimeType.ifBlank { "*/*" })
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val chooser = Intent.createChooser(intent, context.getString(ai.antigem.core.resources.R.string.conversation_export_open_title)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(chooser)
+            openPublicDownload(context, uri, mimeType.ifBlank { "*/*" },
+                context.getString(ai.antigem.core.resources.R.string.conversation_export_open_title), chooserNewTask = true)
         } catch (e: Exception) {
             Log.w(TAG, "No default app to open file: ${e.message}")
             try {

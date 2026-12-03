@@ -1,7 +1,6 @@
 package ai.antigem.ui.components
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.compose.material3.SnackbarDuration
@@ -59,12 +58,8 @@ object ArtifactDownloadHelper {
 
     private fun openFile(context: Context, uri: Uri, mimeType: String) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mimeType.ifBlank { "*/*" })
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(Intent.createChooser(intent, context.getString(ai.antigem.core.resources.R.string.artifact_download_open_file)))
+            openPublicDownload(context, uri, mimeType.ifBlank { "*/*" },
+                context.getString(ai.antigem.core.resources.R.string.artifact_download_open_file))
         } catch (e: Exception) {
             AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.artifact_download_no_app), ChatToastType.ERROR)
         }

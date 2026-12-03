@@ -7,14 +7,12 @@ import android.util.Base64
 import android.util.Log
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.core.content.FileProvider
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.domain.chat.TrajectoryEngine
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import exa.language_server_pb.Step
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -120,7 +118,7 @@ object ConversationShareHelper {
             }
 
             withContext(Dispatchers.Main) {
-                launchShareChooser(context, shareUri, title, fileName)
+                launchShareChooser(context, shareUri, title)
 
                 if (snackbarHostState != null) {
                     kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
@@ -141,7 +139,7 @@ object ConversationShareHelper {
         }
     }
 
-    private fun launchShareChooser(context: Context, uri: Uri, title: String, fileName: String) {
+    private fun launchShareChooser(context: Context, uri: Uri, title: String) {
         try {
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "application/octet-stream"
