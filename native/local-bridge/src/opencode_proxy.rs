@@ -21,6 +21,7 @@ use std::{
 use tokio::sync::watch;
 
 type Health = Arc<tokio::sync::Mutex<(tokio::time::Instant, Option<String>)>>;
+type Instances = Arc<std::sync::Mutex<std::collections::BTreeMap<String, (Arc<Endpoint>, Health)>>>;
 // Only remember the native authorization response for a browser callback.
 type OAuthKey = (Option<String>, String);
 const HEALTH_TTL: Duration = Duration::from_secs(3);
@@ -65,7 +66,7 @@ impl Endpoint {
 enum Upstream {
     Fixed(Arc<Endpoint>),
     Published(PathBuf),
-    Instances(PathBuf),
+    Instances(Instances),
     Owned(Arc<Endpoint>, Arc<AtomicBool>),
 }
 
@@ -74,7 +75,6 @@ pub(crate) struct OpenCodeProxy {
     client: Client,
     upstream: Upstream,
     listener_port: u16,
-    health: Arc<std::sync::Mutex<std::collections::BTreeMap<String, Health>>>,
     oauth: Arc<std::sync::Mutex<std::collections::BTreeMap<OAuthKey, serde_json::Value>>>,
     owner:Option<crate::agy_hub_owner::Identity>,
 }
@@ -111,17 +111,21 @@ impl OpenCodeProxy {
                 metadata.uid() != unsafe { libc::geteuid() } {
                 return Err("OpenCode instance directory must be private and owned by the service user".into());
             }
-            Self::with_upstream(Upstream::Instances(path))
+            // Accept the former managed-directory argument for older app launchers.
+            Self::managed()
         } else {
             Self::with_upstream(Upstream::Published(path))
         }
+    }
+
+    pub(crate) fn managed() -> Result<Self, Box<dyn Error>> {
+        Self::with_upstream(Upstream::Instances(Arc::default()))
     }
 
     fn with_upstream(upstream: Upstream) -> Result<Self, Box<dyn Error>> {
         Ok(Self {
             upstream,
             listener_port: 0,
-            health: Arc::default(),
             oauth: Arc::default(),
             owner:None,
             client: loopback_client()?,
@@ -140,15 +144,7 @@ impl OpenCodeProxy {
         let endpoint = match &self.upstream {
             Upstream::Fixed(endpoint) => endpoint.clone(),
             Upstream::Published(path) => Arc::new(Endpoint::read(path)?),
-            Upstream::Instances(directory) => {
-                let generation = generation?;
-                if generation.len() != 36 || !generation.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
-                    return None;
-                }
-                let endpoint = Endpoint::read(&directory.join(format!("{generation}.json")))?;
-                if endpoint.generation.as_deref() != Some(generation) { return None; }
-                Arc::new(endpoint)
-            }
+            Upstream::Instances(instances) => instances.lock().unwrap().get(generation?)?.0.clone(),
             Upstream::Owned(endpoint, live) if live.load(Ordering::Acquire) => endpoint.clone(),
             Upstream::Owned(_, _) => return None,
         };
@@ -178,31 +174,29 @@ impl OpenCodeProxy {
         probe_version(&self.client, &Endpoint { port, password: password.to_owned(), generation: None }).await
     }
 
-    pub(crate) fn publish(&self, port: u16, password: &str, generation: &str, version: &str) -> std::io::Result<PathBuf> {
-        use std::io;
-        let Upstream::Instances(directory) = &self.upstream else {
-            return Err(io::Error::other("OpenCode instance directory is unavailable"));
+    pub(crate) fn publish(&self, port: u16, password: &str, generation: &str, version: &str) -> std::io::Result<()> {
+        let Upstream::Instances(instances) = &self.upstream else {
+            return Err(std::io::Error::other("OpenCode managed upstream unavailable"));
         };
-        let mut file = tempfile::NamedTempFile::new_in(directory)?;
-        serde_json::to_writer(file.as_file_mut(), &json!({
-            "port": port, "password": password, "generation": generation
-        }))?;
-        let path = directory.join(format!("{generation}.json"));
-        file.persist_noclobber(&path).map_err(|failure| failure.error)?;
-        self.health.lock().unwrap().insert(generation.to_owned(), Arc::new(tokio::sync::Mutex::new(
-            (tokio::time::Instant::now(), Some(version.to_owned())))));
-        Ok(path)
+        let endpoint = Arc::new(Endpoint { port, password: password.to_owned(), generation: Some(generation.to_owned()) });
+        let health = Arc::new(tokio::sync::Mutex::new((tokio::time::Instant::now(), Some(version.to_owned()))));
+        instances.lock().unwrap().insert(generation.to_owned(), (endpoint, health));
+        Ok(())
     }
 
-    pub(crate) fn unpublish(&self, generation: &str, path: &Path) {
-        let _ = std::fs::remove_file(path);
-        self.health.lock().unwrap().remove(generation);
+    pub(crate) fn unpublish(&self, generation: &str) {
+        if let Upstream::Instances(instances) = &self.upstream {
+            instances.lock().unwrap().remove(generation);
+        }
         self.oauth.lock().unwrap().retain(|(owner, _), _| owner.as_deref() != Some(generation));
     }
 
     async fn observed_version(&self, endpoint: &Endpoint) -> Option<String> {
-        let health = endpoint.generation.as_ref()
-            .and_then(|generation| self.health.lock().unwrap().get(generation).cloned());
+        let health = match &self.upstream {
+            Upstream::Instances(instances) => endpoint.generation.as_ref()
+                .and_then(|generation| instances.lock().unwrap().get(generation).map(|(_, health)| health.clone())),
+            _ => None,
+        };
         let Some(health) = health else {
             // Managed generations are admitted by publish and retired by unpublish.
             // A stale endpoint read must not recreate a health observation.
@@ -217,8 +211,9 @@ impl OpenCodeProxy {
             *observation = (tokio::time::Instant::now(), version);
         }
         // The process may have exited during the request.
-        if endpoint.generation.as_ref().is_some_and(|generation|
-            self.health.lock().unwrap().get(generation).is_some_and(|current| Arc::ptr_eq(current, &health))) {
+        if let Upstream::Instances(instances) = &self.upstream
+            && endpoint.generation.as_ref().is_some_and(|generation|
+                instances.lock().unwrap().get(generation).is_some_and(|(_, current)| Arc::ptr_eq(current, &health))) {
             observation.1.clone()
         } else {
             None
@@ -659,16 +654,13 @@ mod tests {
 
     #[tokio::test]
     async fn published_health_is_shared_and_removed_with_generation() {
-        let directory = tempfile::tempdir().unwrap();
-        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-        let proxy = OpenCodeProxy::published(directory.path().to_path_buf()).unwrap();
+        let proxy = OpenCodeProxy::managed().unwrap();
         let generation = "00000000-0000-0000-0000-000000000001";
-        let path = proxy.publish(12345, "test-password", generation, "native-version").unwrap();
+        proxy.publish(12345, "test-password", generation, "native-version").unwrap();
         let endpoint = proxy.endpoint(Some(generation)).unwrap();
         assert_eq!(proxy.observed_version(&endpoint).await.as_deref(), Some("native-version"));
-        proxy.unpublish(generation, &path);
+        proxy.unpublish(generation);
         assert!(proxy.endpoint(Some(generation)).is_none());
-        assert!(!proxy.health.lock().unwrap().contains_key(generation));
         assert_eq!(proxy.observed_version(&endpoint).await, None);
     }
 

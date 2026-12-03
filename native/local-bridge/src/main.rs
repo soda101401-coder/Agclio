@@ -285,9 +285,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Some(path) => Some(auth::Auth::from_file(&path)?),
         None => None,
     };
+    let host_core = env::var_os("AGCLIO_RUNTIME_CORE");
     let mut opencode = match (opencode_endpoint_file, opencode_port, opencode_password_file) {
         (Some(file), None, None) => Some(opencode_proxy::OpenCodeProxy::published(file)?),
         (None, Some(p), Some(pw)) => Some(opencode_proxy::OpenCodeProxy::new(p, &pw)?),
+        (None, None, None) if host_core.is_some() => Some(opencode_proxy::OpenCodeProxy::managed()?),
         (None, None, None) => None,
         _ => return Err("invalid OpenCode upstream arguments".into()),
     };
@@ -300,7 +302,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         _ => return Err("cannot combine --codex-stdio and --codex-launch-plan".into()),
     };
 
-    let host_core = env::var_os("AGCLIO_RUNTIME_CORE");
     if opencode_stdio_arg.is_some() && (!server_managed || auth.is_none() || host_core.is_some() || opencode.is_some()) {
         return Err("owned OpenCode requires exclusive authenticated server-managed mode".into());
     }

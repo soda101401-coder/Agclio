@@ -174,8 +174,8 @@ impl Host {
             }) => result.map_err(|_| io::Error::other("OpenCode native readiness timed out")),
         };
         let publication = ready.and_then(|version| self.proxy.publish(plan.port, &plan.password, &plan.generation, &version)
-            .map(|path| (version, path)));
-        let (version, endpoint) = match publication {
+            .map(|()| version));
+        let version = match publication {
             Ok(publication) => publication,
             Err(error) => {
                 drop(input);
@@ -210,7 +210,7 @@ impl Host {
                 _ = wait_for_shutdown(shutdown) => terminate(&mut child).await,
             };
             drop(input);
-            proxy.unpublish(&generation, &endpoint);
+            proxy.unpublish(&generation);
             stdout.abort();
             stderr.abort();
             let cleanup = finish_process(status);
@@ -340,7 +340,7 @@ mod lifecycle_tests {
     fn test_host(root: &std::path::Path) -> Host {
         let (_, shutdown) = watch::channel(false);
         Host::new(root.join("runtime-core"), ConfigState::local(root.to_owned()),
-            OpenCodeProxy::published(root.join("endpoint.json")).unwrap(), shutdown)
+            OpenCodeProxy::managed().unwrap(), shutdown)
     }
 
     fn insert_running(host: &Host, runtime: &str, generation: &str)

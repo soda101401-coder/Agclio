@@ -6,8 +6,6 @@ import android.os.SystemClock
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -46,7 +44,6 @@ object RustLocalBridge {
         private val handle: RuntimeExecutionHandle,
         val mode: String = "standalone",
         val capabilities: List<String> = emptyList(),
-        private val ownedOpenCodeEndpoints: File? = null,
         val generation: String = UUID.randomUUID().toString().replace("-", "")
     ) : AutoCloseable {
         private val closing = AtomicBoolean()
@@ -249,14 +246,9 @@ object RustLocalBridge {
                 if (handle.process.waitFor(15, TimeUnit.SECONDS)) return handle.process.exitValue() == 0
                 return false
             } finally {
-                try {
-                    if (handle.process.isAlive) {
-                        handle.terminateTree()
-                        check(handle.process.waitFor(5, TimeUnit.SECONDS)) { "Rust bridge process exit is not confirmed" }
-                    }
-                } finally {
-                    ownedOpenCodeEndpoints?.listFiles()?.forEach { it.delete() }
-                    ownedOpenCodeEndpoints?.delete()
+                if (handle.process.isAlive) {
+                    handle.terminateTree()
+                    check(handle.process.waitFor(5, TimeUnit.SECONDS)) { "Rust bridge process exit is not confirmed" }
                 }
             }
         }
@@ -301,18 +293,10 @@ object RustLocalBridge {
         port = port, homeDir = homeDir, projectsDir = projectsDir, componentsDir = componentsDir)
 
     internal fun startHost(context: Context): Session {
-        val directory = Files.createTempDirectory(context.cacheDir.toPath(), "rust-host-opencode-",
-            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))).toFile()
-        try {
-            val projects = File(context.filesDir.canonicalFile, "home/projects")
-            check(projects.canonicalFile == projects) { "Shared projects directory must not be redirected" }
-            check(projects.isDirectory || projects.mkdirs()) { "Cannot prepare shared projects directory" }
-            return startBridge(context, workspace = projects, projectsDir = projects,
-                opencodeEndpointFile = directory, hostMode = true)
-        } catch (failure: Exception) {
-            directory.delete()
-            throw failure
-        }
+        val projects = File(context.filesDir.canonicalFile, "home/projects")
+        check(projects.canonicalFile == projects) { "Shared projects directory must not be redirected" }
+        check(projects.isDirectory || projects.mkdirs()) { "Cannot prepare shared projects directory" }
+        return startBridge(context, workspace = projects, projectsDir = projects, hostMode = true)
     }
 
     /** Blocking startup. The caller owns the session and closes it on a worker thread. */
@@ -397,7 +381,7 @@ object RustLocalBridge {
                     }
                 }
                 return Session("http://127.0.0.1:${ready.getInt("port")}", header, handle, mode, capabilities,
-                    ownedOpenCodeEndpoints = opencodeEndpointFile.takeIf { hostMode }, generation = nonce)
+                    generation = nonce)
             } catch (failure: Exception) {
                 handle.terminateTree()
                 throw failure
