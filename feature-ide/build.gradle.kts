@@ -5,11 +5,6 @@ plugins {
 
 android {
     namespace = "ai.antigem.feature.ide"
-    compileSdk = 37
-    compileSdkMinor = 1
-    defaultConfig {
-        minSdk = 37
-    }
     testOptions {
         // Compose Preview needs the compiled host-test resource APK.
         unitTests.isIncludeAndroidResources = true

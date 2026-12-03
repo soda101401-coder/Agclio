@@ -5,11 +5,6 @@ plugins {
 
 android {
     namespace = "ai.antigem.core.bridge"
-    compileSdk = 37
-    compileSdkMinor = 1
-    defaultConfig {
-        minSdk = 37
-    }
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
