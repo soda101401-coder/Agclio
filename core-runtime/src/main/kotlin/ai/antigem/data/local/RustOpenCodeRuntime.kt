@@ -309,7 +309,13 @@ object RustOpenCodeRuntime {
 
     suspend fun status(context: Context): Status = withContext(Dispatchers.IO) {
         val id = RuntimeEnvironments.current(context).id
-        if (isStarting(id)) return@withContext Status(installed = false, running = false, starting = true)
+        if (isStarting(id)) {
+            val runtime = selected(context, id)
+            val binary = resolve(runtime)
+            return@withContext Status(installed = binary != null, running = false,
+                binary = binary, version = binary?.let { SharedTools.versionForResolvedCli(runtime, "opencode", it) },
+                starting = true)
+        }
         val connection = activeConnection(context, id)
         val binding = instances[id]?.binding?.takeIf { it.connection == connection }
         val runtime = binding?.terminal?.runtime ?: selected(context, id)
