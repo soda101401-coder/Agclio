@@ -67,8 +67,6 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
                 ai.antigem.data.remote.AgyAccounts.replyRunningForRuntime(runtimeId) ||
                     ai.antigem.data.remote.AgyAccounts.busyForRuntime(runtimeId)
             }
-            fastHttpClient = { ai.antigem.data.remote.AgyBridgeService.instance.fastClient }
-            isBridgeOffline = { ai.antigem.data.remote.AgyBridgeService.instance.systemConnectionState.value is ai.antigem.data.remote.SystemConnectionState.Offline }
             notifyLocalStopped = { ai.antigem.data.remote.AgyBridgeService.instance.notifyLocalStopped() }
             remoteAutoStart = { ctx -> ai.antigem.data.remote.RemoteServerManager.autoStart(ctx) }
             remoteStart = { ctx, force -> ai.antigem.data.remote.RemoteServerManager.start(ctx, force) }
