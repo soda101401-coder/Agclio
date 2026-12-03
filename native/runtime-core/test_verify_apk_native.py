@@ -13,10 +13,6 @@ class NativeInventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             describe(fake(), "jni", "libunknown.so")
 
-    def test_guest_static_go_requires_no_interpreter(self):
-        with self.assertRaises(ValueError):
-            describe(fake(), "guest-go", "agy_ide_bridge_linux.xz")
-
     def test_inventory_does_not_ignore_extra_native_members(self):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as out:
@@ -28,7 +24,8 @@ class NativeInventoryTests(unittest.TestCase):
         self.assertEqual(result["decision"], "static-failed")
         self.assertTrue(any("libunknown.so" in e for e in result["static_failures"]))
         self.assertTrue(any("libunexpected.so" in e for e in result["static_failures"]))
-        self.assertTrue(any(r["role"] == "guest-go" for r in result["members"]))
+        self.assertIn("Retired local Go Bridge asset in APK: assets/bin/agy_ide_bridge_linux.xz",
+                      result["static_failures"])
 
     def test_formal_inventory_rejects_retired_bridge_without_requiring_it(self):
         buf = io.BytesIO()
