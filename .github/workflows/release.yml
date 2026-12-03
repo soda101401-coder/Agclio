@@ -120,6 +120,10 @@ jobs:
           printf 'AGCLIO_PROOT_DIR=%s\nAGCLIO_PROOT_SHA256=%s\n' "$proot" "$digest" >> "$GITHUB_ENV"
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Manual staging release candidates must warm the same branch's Gradle cache.
+          # Do not persist configuration-cache entries from the signing job.
+          cache-read-only: false
 
       - name: Build and verify the signed ARM64 APK
         env:
