@@ -43,4 +43,40 @@ class AgentCoalescingTaskTest {
         }
     }
 
+    @Test
+    fun keepsRefreshCoalescedWhileSuspendedAndAllowsRestartAfterCancellation() = runBlocking {
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { worker ->
+            val scope = CoroutineScope(SupervisorJob() + worker)
+            try {
+                val started = kotlinx.coroutines.channels.Channel<Int>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+                val cancelled = CompletableDeferred<Unit>()
+                var calls = 0
+                val scheduler = AgentCoalescingTask(scope, kotlin.coroutines.EmptyCoroutineContext, 0) {
+                    val call = ++calls
+                    started.send(call)
+                    if (call == 1) {
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            cancelled.complete(Unit)
+                        }
+                    }
+                }
+                withContext(worker) { scheduler.schedule() }
+                assertEquals(1, withTimeout(3000) { started.receive() })
+                withContext(worker) {
+                    scheduler.schedule()
+                    scheduler.schedule()
+                    assertEquals(1, calls)
+                    scheduler.cancel()
+                }
+                withTimeout(3000) { cancelled.await() }
+                withContext(worker) { scheduler.schedule() }
+                assertEquals(2, withTimeout(3000) { started.receive() })
+                withContext(worker) { assertEquals(2, calls) }
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
 }
