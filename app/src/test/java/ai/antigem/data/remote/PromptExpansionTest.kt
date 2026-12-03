@@ -100,4 +100,13 @@ class PromptExpansionTest {
         CustomSlashCommands.save(CustomSlashCommand("usr", expansion = "x"))
         listOf("/compact", "see /usr/bin", "a/usr").forEach { assertEquals(it, PromptExpansion.expand(it)) }
     }
+    @Test fun advertisedNativeCommandKeepsOriginalArgumentsDespiteCustomCollision() {
+        CustomSlashCommands.save(CustomSlashCommand("compact", expansion = "custom compact"))
+        CustomSlashCommands.save(CustomSlashCommand("fix", expansion = "custom fix: \$ARGUMENTS"))
+        val text = "/compact /fix keep these arguments"
+        assertEquals(text, PromptExpansion.expand(text, listOf("compact")))
+        assertEquals(text, PromptExpansion.expand(text, listOf("/compact")))
+        assertTrue(PromptExpansion.expand("/fix login", listOf("compact")).contains("custom fix: login"))
+    }
+
 }

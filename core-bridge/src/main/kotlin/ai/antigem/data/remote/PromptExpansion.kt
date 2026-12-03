@@ -10,8 +10,12 @@ object PromptExpansion {
     private val TOKEN = Regex("(?<=^|\\s)/([A-Za-z0-9][A-Za-z0-9_-]{0,47})(?=\\s|$)")
     private val BLOCK = Regex("<$TAG command=\"([^\"]*)\">[\\s\\S]*?</$TAG>")
 
-    fun expand(text: String): String {
+    /** A leading advertised native command owns its entire argument string. */
+    fun expand(text: String, nativeCommands: Collection<String> = emptyList()): String {
         if (!text.contains('/')) return text
+        val leading = text.trimStart().takeWhile { !it.isWhitespace() }
+        if (leading.startsWith("/") && nativeCommands.any { it.removePrefix("/") == leading.removePrefix("/") })
+            return text
         val out = StringBuilder()
         var last = 0
         for (match in TOKEN.findAll(text)) {

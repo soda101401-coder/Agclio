@@ -1116,8 +1116,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         origin.conversationId?.let { id ->
             backendRegistry.controlBackend(id)?.let { backend ->
                 val nativeAgy = acpBackend.sessions.value[id]?.transcript?.provider?.id == "agy"
-                // Native AGY owns slash commands and skills, including their arguments.
-                val prompt = if (nativeAgy) content else PromptExpansion.expand(content)
+                // The advertised native command owns its arguments; only APP
+                // custom commands outside that namespace may be expanded.
+                val prompt = if (nativeAgy) content else PromptExpansion.expand(content,
+                    backend.controls(id)?.commands.orEmpty().map { it.id })
                 val ok = runCatching {
                     if (backend === acpBackend) acpBackend.sendPromptWithReceipt(id, prompt, batchAttachments, recoverUnsent)
                     else backend.sendPrompt(id, prompt, batchAttachments)
