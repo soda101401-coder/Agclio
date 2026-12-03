@@ -47,7 +47,7 @@ object RustClaudeRuntime {
         val configured = prefs.getClaudeBinaryPathSync().trim()
             .ifBlank { prefs.getDefaultClaudeBinaryPath() }
         val home = LocalEnvironmentManager.getHomeDir(context)
-        if (configured == prefs.getDefaultClaudeBinaryPath()) return RuntimeBridgeHooks.DEFAULT_CLAUDE_BIN
+        if (configured == prefs.getDefaultClaudeBinaryPath()) return "claude"
         // Direct argv resolution does not perform shell HOME expansion.
         return if (configured.startsWith("~/")) File(home, configured.removePrefix("~/")).absolutePath
             else configured

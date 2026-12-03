@@ -491,6 +491,80 @@ object SharedTools {
         }
     }
 
+    private fun copyDirectoryClean(sourceDir: File, destDir: File) {
+        val srcPath = sourceDir.canonicalFile.toPath()
+        val parent = checkNotNull(destDir.parentFile)
+        Files.createDirectories(parent.toPath())
+        val stage = Files.createTempDirectory(parent.toPath(), ".import-")
+        try {
+            Files.walkFileTree(srcPath, object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                override fun preVisitDirectory(dir: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                    Files.createDirectories(stage.resolve(srcPath.relativize(dir)))
+                    return java.nio.file.FileVisitResult.CONTINUE
+                }
+                override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                    val out = stage.resolve(srcPath.relativize(file))
+                    if (attrs.isSymbolicLink) {
+                        val link = Files.readSymbolicLink(file)
+                        require(!link.isAbsolute && file.parent.resolve(link).normalize().startsWith(srcPath) &&
+                            Files.exists(file) && file.toRealPath().startsWith(srcPath)) {
+                            "Unsafe symlink in package"
+                        }
+                        Files.createSymbolicLink(out, link)
+                    } else if (attrs.isRegularFile) {
+                        Files.copy(file, out)
+                        if (Files.isExecutable(file)) check(out.toFile().setExecutable(true, true))
+                    } else {
+                        error("Unsupported package entry: $file")
+                    }
+                    return java.nio.file.FileVisitResult.CONTINUE
+                }
+            })
+            // Never replace an existing package (it may be used by a live instance).
+            check(Files.notExists(destDir.toPath(), NOFOLLOW_LINKS)) { "Package destination already exists" }
+            Files.move(stage, destDir.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            if (Files.exists(stage, NOFOLLOW_LINKS)) stage.toFile().deleteRecursively()
+        }
+    }
+
+    /** Stable content identity for locally exported portable tool packages. */
+    private fun packageDigest(bundle: File): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        val base = bundle.toPath()
+        fun field(value: String) {
+            md.update(value.toByteArray(Charsets.UTF_8))
+            md.update(0.toByte())
+        }
+        Files.walk(base).use { paths ->
+            paths.sorted().forEach { file ->
+                if (file == base || base.relativize(file).toString() == ".agclio-source-sha256") return@forEach
+                field(base.relativize(file).toString())
+                when {
+                    Files.isSymbolicLink(file) -> {
+                        field("link")
+                        field(Files.readSymbolicLink(file).toString())
+                    }
+                    Files.isDirectory(file, NOFOLLOW_LINKS) -> field("directory")
+                    Files.isRegularFile(file, NOFOLLOW_LINKS) -> {
+                        field(if (Files.isExecutable(file)) "executable" else "file")
+                        field(Files.size(file).toString())
+                        Files.newInputStream(file).use { input ->
+                            val buf = ByteArray(128 * 1024)
+                            while (true) {
+                                val count = input.read(buf)
+                                if (count < 0) break
+                                md.update(buf, 0, count)
+                            }
+                        }
+                    }
+                    else -> error("Unsupported package entry: $file")
+                }
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
     internal fun capturePortableRelease(store: File, tool: SharedTool, source: File): String {
         require(!tool.sdkData && tool != SharedTool.ANDROID_BUILD_TOOLS)
         require(verifiedRelease(source.parentFile!!, tool, source.name) == source)
