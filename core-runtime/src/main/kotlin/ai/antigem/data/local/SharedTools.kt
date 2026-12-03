@@ -76,7 +76,7 @@ object SharedTools {
 
     /** Match the native component worker's standalone Codex package contract.
      * An ELF executable alone cannot establish that its companion resources exist. */
-    private fun completeCodexPackage(release: File, expectedVersion: String? = null): Boolean = runCatching {
+    private fun completeCodexPackage(release: File, elf: RuntimeElf, expectedVersion: String? = null): Boolean = runCatching {
         val metadata = File(release, "codex-package.json")
         if (!Files.isRegularFile(metadata.toPath(), NOFOLLOW_LINKS) ||
             metadata.canonicalFile != metadata.absoluteFile || metadata.length() !in 1L..(64L * 1024)) return@runCatching false
@@ -85,8 +85,6 @@ object SharedTools {
             manifest.optString(key.replaceFirstChar { it.uppercaseChar() })
         }
         val version = value("version")
-        val entry = File(release, "bin/codex")
-        val elf = RuntimeElf.read(entry) ?: return@runCatching false
         val expectedTarget = when (elf.abi) {
             "arm64-v8a" -> "aarch64-unknown-linux-musl"
             "x86_64" -> "x86_64-unknown-linux-musl"
@@ -712,7 +710,7 @@ object SharedTools {
         val entry = locateEnvironmentCli(context, env, toolId)
             ?: return EnvToolStatus(env.id, toolId, false, null, null, false, false)
         val elf = runCatching { RuntimeElf.read(entry.file) }.getOrNull()
-        val packageComplete = !entry.standalone || completeCodexPackage(checkNotNull(entry.file.parentFile?.parentFile))
+        val packageComplete = !entry.standalone || (elf != null && completeCodexPackage(checkNotNull(entry.file.parentFile?.parentFile), elf))
         val compatible = packageComplete && (elf == null ||
             (abiCompatible(elf.abi, env.abi) && libcCompatible(elf, env.libc, env.supportsGlibcLoader)))
         return EnvToolStatus(env.id, toolId, true, entry.path, entry.version, compatible, entry.managed)
