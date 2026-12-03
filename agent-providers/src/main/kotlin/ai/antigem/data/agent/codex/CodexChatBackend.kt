@@ -2839,6 +2839,7 @@ class CodexChatBackend(
             cwd?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
             if (force) put("forceReload", true)
         }, binding = binding).getOrThrow()
+        if (settingsTarget != null) checkMcpSettingsBinding(binding, settingsTarget)
         val entries = res.obj().a("data") ?: error("Codex returned no skills inventory.")
         entries.mapNotNull { it.obj() }.flatMap { entry ->
             entry.a("skills").orEmpty().mapNotNull { it.obj() }
@@ -2865,11 +2866,14 @@ class CodexChatBackend(
         skillsJob?.cancel()
         skillPaths = emptyMap()
         _slashCommands.value = BUILTIN_COMMANDS
-        val conversationId = store.currentConversation.value?.id
+        val conversation = store.currentConversation.value
+        val origin = modelCatalogScope()
         skillsJob = backendScope.launch {
             val skills = nativeSkills(force).getOrNull()?.filter { it.enabled != false }
                 ?.distinctBy { it.name } ?: return@launch
-            if (store.currentConversation.value?.id != conversationId) return@launch
+            val current = store.currentConversation.value
+            if (current?.id != conversation?.id || current?.workingDirectory != conversation?.workingDirectory ||
+                current?.workspaceUri != conversation?.workspaceUri || modelCatalogScope() != origin) return@launch
             skillPaths = skills.associate { it.name to it.path }
             _slashCommands.value = BUILTIN_COMMANDS + skills.map { skill ->
                 ai.antigem.data.remote.SlashCommandItem(
@@ -3485,7 +3489,15 @@ class CodexChatBackend(
                 }
             }
             "thread/started", "thread/archived", "thread/unarchived", "thread/deleted" -> scheduleHistoryRefresh(binding)
-            "skills/changed" -> if (controlsDefault(binding)) refreshSkills(force = false)
+            "skills/changed" -> {
+                val focused = store.currentConversation.value?.takeIf { isFocusedNativeChat(it) }
+                if (focused == null) {
+                    if (controlsDefault(binding)) refreshSkills(force = false)
+                } else if (binding == null && controlsDefault(null) ||
+                    binding != null && modelCatalogScope() == binding.runtime.id) {
+                    refreshSkills(force = false)
+                }
+            }
             "thread/goal/updated" -> if (tid != null) parseGoal(p.o("goal"))?.let { publishGoal(tid, it) }
             "thread/goal/cleared" -> if (tid != null) publishGoal(tid, null)
             "thread/settings/updated" -> if (tid != null) recordEffectivePermission(tid, p.o("threadSettings"), fromSettings = true)
