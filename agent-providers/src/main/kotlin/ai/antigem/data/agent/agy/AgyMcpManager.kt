@@ -317,8 +317,10 @@ class AgyMcpManager(
             _mcpErrorMessage.value = null
             _mcpStatusMessage.value = null
             try {
-                val rawConfig = ai.antigem.data.daemon.IdeApiClient.getMcpConfig() ?: "{}"
-                val json = if (rawConfig.trim().startsWith("{")) org.json.JSONObject(rawConfig) else org.json.JSONObject()
+                val origin = readOrigin()
+                val rawConfig = ai.antigem.data.daemon.IdeApiClient.getMcpConfig()
+                    ?: error("无法读取原生 MCP 配置。")
+                val json = org.json.JSONObject(rawConfig)
                 val serversObj = json.optJSONObject("mcpServers") ?: org.json.JSONObject().also { json.put("mcpServers", it) }
 
                 val serverObj: org.json.JSONObject = if (!rawJsonString.isNullOrBlank()) {
@@ -357,15 +359,16 @@ class AgyMcpManager(
                 }
                 serversObj.put(spec.serverName, serverObj)
 
-                val success = ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2))
-                if (!success) {
-                    _mcpErrorMessage.value = "无法将配置保存到 mcp_config.json"
-                } else {
-                    val hubUrl = AuthPreferences.currentHubUrl
-                    agyHubClient.refreshMcpServers(hubUrl)
-                    loadMcpServers()
-                    _mcpStatusMessage.value = "已保存“${spec.serverName}”。在服务器上点按“刷新”以连接。"
-                }
+                check(readOrigin() == origin) { "Hub 已切换，请刷新。" }
+                check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2))) { "无法将配置保存到 mcp_config.json" }
+                if (readOrigin() != origin) return@launch
+                val refresh = agyHubClient.refreshMcpServers(origin.hub)
+                if (readOrigin() != origin) return@launch
+                loadMcpServers()
+                if (refresh.isSuccess) _mcpStatusMessage.value = "已保存“${spec.serverName}”。"
+                else _mcpErrorMessage.value = "配置已保存，但原生刷新失败：${refresh.exceptionOrNull()?.message}"
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.e("ChatViewModel", "saveMcpServer error: ${e.message}", e)
                 _mcpErrorMessage.value = e.message
@@ -381,21 +384,23 @@ class AgyMcpManager(
             _mcpErrorMessage.value = null
             _mcpStatusMessage.value = null
             try {
-                // Instantly remove from local list for snappy UI
-                _mcpServers.value = _mcpServers.value.filterNot { it.name.equals(serverName, ignoreCase = true) }
-
-                val rawConfig = ai.antigem.data.daemon.IdeApiClient.getMcpConfig() ?: "{}"
-                val json = if (rawConfig.trim().startsWith("{")) org.json.JSONObject(rawConfig) else org.json.JSONObject()
+                val origin = readOrigin()
+                val rawConfig = ai.antigem.data.daemon.IdeApiClient.getMcpConfig()
+                    ?: error("无法读取原生 MCP 配置。")
+                val json = org.json.JSONObject(rawConfig)
                 val serversObj = json.optJSONObject("mcpServers")
-                if (serversObj != null && serversObj.has(serverName)) {
-                    serversObj.remove(serverName)
-                    ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2))
-                }
-
-                val hubUrl = AuthPreferences.currentHubUrl
-                agyHubClient.refreshMcpServers(hubUrl)
+                check(serversObj != null && serversObj.has(serverName)) { "该服务不在用户 MCP 配置中，请在所属插件或工作区管理。" }
+                serversObj.remove(serverName)
+                check(readOrigin() == origin) { "Hub 已切换，请刷新。" }
+                check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2))) { "无法删除原生 MCP 配置。" }
+                if (readOrigin() != origin) return@launch
+                val refresh = agyHubClient.refreshMcpServers(origin.hub)
+                if (readOrigin() != origin) return@launch
                 loadMcpServers()
-                _mcpStatusMessage.value = "Removed '$serverName'."
+                if (refresh.isSuccess) _mcpStatusMessage.value = "已删除“$serverName”的配置。"
+                else _mcpErrorMessage.value = "配置已删除，但原生刷新失败：${refresh.exceptionOrNull()?.message}"
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.e("ChatViewModel", "deleteMcpServer error: ${e.message}", e)
                 _mcpErrorMessage.value = e.message
