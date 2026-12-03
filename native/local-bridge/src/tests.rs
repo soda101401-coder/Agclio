@@ -234,6 +234,20 @@ fn elf_validation_rejects_non_elf_and_accepts_aarch64_static_elf() {
     assert!(validate_cli_elf(&x64, TOOL_TARGET).is_err());
 }
 
+fn arm64_cli_elf(interpreter: &[u8]) -> Vec<u8> {
+    let mut elf = [0u8; 120];
+    elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    elf[16..18].copy_from_slice(&3u16.to_le_bytes());
+    elf[18..20].copy_from_slice(&183u16.to_le_bytes());
+    elf[32..40].copy_from_slice(&64u64.to_le_bytes());
+    elf[54..56].copy_from_slice(&56u16.to_le_bytes());
+    elf[56..58].copy_from_slice(&1u16.to_le_bytes());
+    elf[64..68].copy_from_slice(&3u32.to_le_bytes());
+    elf[72..80].copy_from_slice(&120u64.to_le_bytes());
+    elf[96..104].copy_from_slice(&(interpreter.len() as u64).to_le_bytes());
+    [elf.as_slice(), interpreter].concat()
+}
+
 #[test]
 fn arm64_cli_variants_require_the_matching_dynamic_loader() {
     use crate::components::store::ARM64_MUSL_CLI_TARGET;
@@ -243,17 +257,7 @@ fn arm64_cli_variants_require_the_matching_dynamic_loader() {
         (&b"/lib/ld-musl-aarch64.so.1\0"[..], ARM64_MUSL_CLI_TARGET, TOOL_TARGET),
         (&b"/lib/ld-linux-aarch64.so.1\0"[..], TOOL_TARGET, ARM64_MUSL_CLI_TARGET),
     ] {
-        let mut elf = [0u8; 120];
-        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
-        elf[16..18].copy_from_slice(&3u16.to_le_bytes());
-        elf[18..20].copy_from_slice(&183u16.to_le_bytes());
-        elf[32..40].copy_from_slice(&64u64.to_le_bytes());
-        elf[54..56].copy_from_slice(&56u16.to_le_bytes());
-        elf[56..58].copy_from_slice(&1u16.to_le_bytes());
-        elf[64..68].copy_from_slice(&3u32.to_le_bytes());
-        elf[72..80].copy_from_slice(&120u64.to_le_bytes());
-        elf[96..104].copy_from_slice(&(interpreter.len() as u64).to_le_bytes());
-        fs::write(&binary, [elf.as_slice(), interpreter].concat()).unwrap();
+        fs::write(&binary, arm64_cli_elf(interpreter)).unwrap();
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
         assert!(validate_cli_elf(&binary, matching).is_ok());
         assert!(validate_cli_elf(&binary, other).is_err());
@@ -314,11 +318,14 @@ fn ndk_build_adaptation_replaces_exact_anchors() {
 fn multi_target_inventory_keeps_targets_independent() {
     let tmp = TempDir::new().unwrap();
     let store = Store::new(tmp.path());
-    for (target, ver) in [("linux-arm64", "1.0.0"), ("linux-arm64-musl", "2.0.0")] {
+    for (target, ver, interpreter) in [
+        ("linux-arm64", "1.0.0", &b"/lib/ld-linux-aarch64.so.1\0"[..]),
+        ("linux-arm64-musl", "2.0.0", &b"/lib/ld-musl-aarch64.so.1\0"[..]),
+    ] {
         let stage = tmp.path().join(format!(".stage-{target}"));
         fs::create_dir_all(&stage).unwrap();
         let bin = stage.join("agy");
-        fs::write(&bin, b"\x7fELF").unwrap();
+        fs::write(&bin, arm64_cli_elf(interpreter)).unwrap();
         fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
         fs::write(stage.join(".agclio-source-sha256"), format!("{}\n", "a".repeat(64))).unwrap();
         let key = Key {
