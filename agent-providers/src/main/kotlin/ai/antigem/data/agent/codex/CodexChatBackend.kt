@@ -796,7 +796,7 @@ class CodexChatBackend(
     @Volatile private var modelCatalogOwner: Pair<String, String?>? = null
 
     private fun modelCatalogThreadId(): String? = store.currentConversation.value?.takeIf {
-        it.agent == AgentKind.CODEX && it.acpProvider == null && !it.paseo && !it.id.startsWith("codex-new-")
+        isFocusedNativeChat(it) && !it.id.startsWith("codex-new-")
     }?.id
 
     private suspend fun readNativeModels(binding: RustCodexRuntime.Binding?, provider: String? = null): List<JsonObject> {
@@ -1390,10 +1390,19 @@ class CodexChatBackend(
                 client.rpc("thread/queue/add", buildJsonObject {
                     put("threadId", conv.id); put("input", input); put("clientUserMessageId", clientId)
                 }, binding = binding).onSuccess {
-                    if (attachedId == conv.id && !transcript.isTurnActive && sameService())
+                    if (!sameService()) return@onSuccess
+                    onAccepted(conv.id)
+                    // Queue entries carry input only. They use the thread's native settings at dispatch.
+                    _toasts.tryEmit("已加入 Codex 队列，将按执行时的原生会话设置运行。")
+                    if (attachedId == conv.id && !transcript.isTurnActive)
                         client.rpc("thread/queue/start", buildJsonObject { put("threadId", conv.id) }, binding = binding)
                     refreshQueue(conv.id)
-                }.onFailure { _toasts.tryEmit("无法将消息加入队列：${it.message}") }
+                }.onFailure { error ->
+                    if ((error is CodexRpcException && error.outcomeUnknown) || error is java.io.IOException) {
+                        _toasts.tryEmit("Codex 队列接收结果尚未确认，请检查队列，不要重复发送。")
+                        if (sameService()) refreshQueue(conv.id)
+                    } else restoreBeforeSend("无法将消息加入队列：${error.message}")
+                }
                 return@launch
             }
             // images show as previews, other files sent by the app by name; files by path come from the text's list
