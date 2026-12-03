@@ -143,11 +143,15 @@ fn load(dir: &Path) -> io::Result<Map<String, Value>> {
     config.insert("$schema".into(), json!("https://opencode.ai/config.json"));
     let legacy = read_json(&dir.join(PROVIDERS), json!([]))?;
     let providers = object_field(&mut config, "providers")?;
-    for provider in legacy.as_array().into_iter().flatten() {
+    let entries = if legacy.is_null() { &[][..] } else {
+        legacy.as_array().ok_or_else(|| err("Invalid legacy provider list"))?.as_slice()
+    };
+    for provider in entries {
         let id = provider["id"].as_str().ok_or_else(|| err("Invalid stored provider"))?;
         providers.insert(id.to_owned(), provider_entry(provider));
     }
     let mcp = read_json(&dir.join(MCP), json!({}))?;
+    if !mcp.is_object() { return Err(err("Invalid legacy MCP configuration")); }
     object_field(&mut config, "mcp")?.insert("servers".into(), mcp);
     write_json(&path, &config)?;
     Ok(config)
@@ -241,26 +245,28 @@ fn update_provider(previous: Value, p: &Value) -> Value {
     let mut next = previous;
     let edited = provider_entry(p);
     for key in ["name", "package"] { next[key] = edited[key].clone(); }
-    for key in ["baseURL", "apiKey"] { next["settings"][key] = edited["settings"][key].clone(); }
+    next["settings"]["baseURL"] = edited["settings"]["baseURL"].clone();
+    if next["settings"].get("apiKey").is_some() || p["api_key"].as_str().is_some_and(|key| !key.is_empty()) {
+        next["settings"]["apiKey"] = edited["settings"]["apiKey"].clone();
+    }
     if let Some(headers) = edited.get("headers") { next["headers"] = headers.clone(); }
     else if let Some(object) = next.as_object_mut() { object.remove("headers"); }
     let mut models = Map::new();
     if let Some(entries) = edited["models"].as_object() {
         for (id, edit) in entries {
             let mut model = next["models"].get(id).cloned().filter(Value::is_object).unwrap_or_else(|| json!({}));
-            for key in ["name", "limit", "compatibility"] {
-                if let Some(value) = edit.get(key) {
-                    if key == "compatibility" || key == "limit" {
-                        if !model[key].is_object() { model[key] = json!({}); }
-                        if let Some(fields) = value.as_object() {
-                            for (field, value) in fields { model[key][field] = value.clone(); }
-                        }
-                    } else { model[key] = value.clone(); }
-                } else if key == "compatibility" {
-                    if let Some(fields) = model[key].as_object_mut() { fields.remove("reasoningField"); }
-                } else if key == "limit" {
-                    if let Some(fields) = model[key].as_object_mut() { fields.remove("context"); fields.remove("output"); }
-                } else if let Some(fields) = model.as_object_mut() { fields.remove(key); }
+            if let Some(fields) = model.as_object_mut() {
+                fields.remove("name");
+                if let Some(value) = edit.get("name") { fields.insert("name".into(), value.clone()); }
+            }
+            for (group, keys) in [("limit", &["context", "output"][..]), ("compatibility", &["reasoningField"][..])] {
+                for key in keys {
+                    if let Some(value) = edit[group].get(*key) {
+                        model[group][*key] = value.clone();
+                    } else if let Some(fields) = model[group].as_object_mut() {
+                        fields.remove(*key);
+                    }
+                }
             }
             if !model["capabilities"].is_object() { model["capabilities"] = json!({}); }
             for field in ["tools", "input", "output"] {
@@ -464,6 +470,21 @@ mod tests {
         state.prepare(linux.clone()).unwrap();
         assert!(termux.join(CONFIG).is_file());
         assert!(linux.join(CONFIG).is_file());
+    }
+
+    #[test]
+    fn legacy_lists_are_used_only_when_native_config_is_missing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        write_json(&dir.join(PROVIDERS), &json!([{"id":"custom","name":"Custom","kind":"openai",
+            "base_url":"https://example.org/v1","api_key":"secret","models":[{"id":"m"}]}])).unwrap();
+        write_json(&dir.join(MCP), &json!({"demo":{"type":"local","command":["demo"]}})).unwrap();
+        let mut config = load(dir).unwrap();
+        assert_eq!(config["providers"]["custom"]["settings"]["apiKey"], "secret");
+        assert_eq!(config["mcp"]["servers"]["demo"]["type"], "local");
+        config.remove("providers");
+        write_json(&dir.join(CONFIG), &config).unwrap();
+        assert!(!load(dir).unwrap().contains_key("providers"));
     }
 
     #[test]
