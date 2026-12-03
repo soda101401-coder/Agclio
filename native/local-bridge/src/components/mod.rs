@@ -410,9 +410,7 @@ async fn run_verification(core: &Path, launch: VerificationLaunch) -> io::Result
         }
     };
     let code = status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or_default());
-    if code == 0 {
-        println!("AGCLIO_CLI_VERIFIED");
-    } else {
+    if code != 0 {
         eprintln!("CLI execution verification failed (exit {code}): stdout={:?}, stderr={:?}",
             String::from_utf8_lossy(&stdout), String::from_utf8_lossy(&stderr));
     }

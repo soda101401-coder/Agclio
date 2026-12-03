@@ -124,11 +124,8 @@ object LocalCliJobs {
 
     private fun taskId(key: Pair<String, String>) = "cli:${key.first}:${key.second}"
 
-    fun cancel(runtimeId: String, agent: String): Boolean = synchronized(lock) {
-        val key = runtimeId to agent
-        if (jobs[key]?.running != true) return@synchronized false
-        ComponentTasks.cancel(taskId(key))
-    }
+    fun cancel(runtimeId: String, agent: String): Boolean =
+        ComponentTasks.cancel(taskId(runtimeId to agent))
 
     fun startAgy(action: String): JobState? = app?.let { start(it, "agy", action) }
 
@@ -215,7 +212,7 @@ object LocalCliJobs {
             synchronized(lock) {
                 _states.value = jobs + (key to jobs.getValue(key).copy(executionVerified = imported.executionVerified))
             }
-            append(key, "$agent --version executed successfully in ${target.title}.")
+            if (imported.executionVerified) append(key, "$agent --version executed successfully in ${target.title}.")
         }
     }
 }

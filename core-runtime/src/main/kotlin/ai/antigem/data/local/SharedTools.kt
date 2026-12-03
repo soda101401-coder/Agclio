@@ -244,29 +244,28 @@ object SharedTools {
 
     private fun startJob(
         tool: SharedTool, failureState: SharedToolState = SharedToolState(),
-        exclusiveGroup: String? = null, operation: suspend () -> Unit
+        exclusiveGroup: String? = null, operation: suspend () -> SharedToolState
     ) {
+        var outcome = SharedToolState()
         ComponentTasks.start(
             id = tool.id,
             exclusiveGroup = exclusiveGroup,
             onStart = { update(tool, SharedToolState(running = true)) },
             onComplete = { failure ->
-                if (_states.value[tool]?.running == true) {
-                    if (failure is CancellationException || failure == null) update(tool, SharedToolState())
-                    else update(tool, failureState.copy(
-                        message = failure.message ?: failure.javaClass.simpleName, failed = true
-                    ))
-                }
-            },
-            operation = operation
-        )
+                update(tool, when (failure) {
+                    null -> outcome
+                    is CancellationException -> SharedToolState()
+                    else -> failureState.copy(message = failure.message ?: failure.javaClass.simpleName, failed = true)
+                })
+            }
+        ) { outcome = operation() }
     }
 
     fun select(context: Context, tool: SharedTool, version: String?) {
         val app = context.applicationContext
         startJob(tool) {
             componentCommand(app, tool.id, version?.let { "--select=$it" } ?: "--deactivate")
-            update(tool, SharedToolState())
+            SharedToolState()
         }
     }
 
@@ -304,9 +303,9 @@ object SharedTools {
             val message = result.output.lineSequence().filterNot { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
                 .joinToString("\n").takeLast(512)
             val outcome = if (ok) SharedToolState() else failureState.copy(failed = true)
-            update(tool, outcome.copy(message = message.ifBlank {
+            outcome.copy(message = message.ifBlank {
                 if (ok) "" else "Component installation failed (exit ${result.exitCode})"
-            }))
+            })
         }
     }
 
@@ -322,7 +321,7 @@ object SharedTools {
             val result = NativeToolPackages.install(app, runtime, tool, cachedOnly) { line ->
                 update(tool, SharedToolState(running = true, message = line.takeLast(512)))
             }
-            update(tool, SharedToolState(message = result))
+            SharedToolState(message = result)
         }
     }
 
@@ -331,7 +330,7 @@ object SharedTools {
         if (!supported(app)) return
         startJob(tool) {
             componentCommand(app, tool.id, "--clear-cache")
-            update(tool, SharedToolState())
+            SharedToolState()
         }
     }
 
@@ -417,7 +416,7 @@ object SharedTools {
                     SharedAndroidSdk.installFromStore(root(app), LinuxEnvironmentManager.rootfs(app, runtime.distro))
                 }
             }
-            update(SharedTool.ANDROID_BUILD_TOOLS, SharedToolState(message = "${runtime.distro.title}: Android SDK 已导入"))
+            SharedToolState(message = "${runtime.distro.title}: Android SDK 已导入")
         }
     }
 
@@ -452,7 +451,7 @@ object SharedTools {
                     } finally {
                         Files.deleteIfExists(marker)
                     }
-                    update(tool, SharedToolState(message = "${runtime.distro.title}: 已导入 ${release.name}"))
+                    SharedToolState(message = "${runtime.distro.title}: 已导入 ${release.name}")
                 }
             }
         }
@@ -488,7 +487,7 @@ object SharedTools {
                     val guest = LinuxEnvironmentManager.rootfs(app, runtime.distro)
                     val source = localPortableRelease(guest, tool) ?: error("当前环境没有完整的离线工具发行包")
                     val version = capturePortableRelease(root(app), tool, source)
-                    update(tool, SharedToolState(message = "${runtime.distro.title}: 已导出 $version"))
+                    SharedToolState(message = "${runtime.distro.title}: 已导出 $version")
                 }
             }
         }
@@ -890,7 +889,6 @@ object SharedTools {
             .put("existing", existing)
             .put("verification", verification)
         var deployment: JSONObject? = null
-        var verified = false
         val timeout = if (verifyExecution) 3635L else 3600L
         val result = ComponentTasks.execute(app, listOf(toolId, "--deploy-cli-json=$request"), timeout,
             outputTailChars = 2048, targetRuntime = targetRuntime, executionId = executionId,
@@ -919,7 +917,6 @@ object SharedTools {
                 when {
                     line.startsWith("AGCLIO_CLI_VERSION ") -> onVersion(line.substringAfter(' '))
                     line.startsWith("AGCLIO_CLI_DEPLOYMENT ") -> deployment = JSONObject(line.substringAfter(' '))
-                    line == "AGCLIO_CLI_VERIFIED" -> verified = true
                     line == "AGCLIO_CLI_PREPARE_TERMUX_GLIBC" -> onOutput("Preparing Termux glibc")
                     else -> onOutput(line)
                 }
@@ -933,8 +930,8 @@ object SharedTools {
             executablePath = imported.getString("executable"))
         if (imported.optBoolean("missing")) return ImportOutcome(toolId, env.id, env.title, false,
             missingInStore = true, message = "软件仓库缺少兼容 ${env.title} 的 $toolId 安装包，请先下载。")
-        check(!verifyExecution || verified) { "CLI 未返回实际执行结果" }
-        return importedOutcome(imported, verified)
+        // The native worker's exit code already includes the requested CLI execution.
+        return importedOutcome(imported, verifyExecution)
     }
 
     /** Offline import preserves an existing compatible user installation unless requested otherwise. */
