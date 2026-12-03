@@ -21,7 +21,7 @@ use std::{
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt},
     process::ChildStdin,
-    sync::{broadcast, oneshot, watch, Mutex, Semaphore},
+    sync::{broadcast, oneshot, watch, Mutex},
     time::{timeout, timeout_at, Instant},
 };
 
@@ -47,8 +47,6 @@ pub(crate) struct Codex {
     launch: Arc<LaunchPlan>,
     generation: u64,
     subscription_gate: Arc<Mutex<()>>,
-    rpc_slots: Arc<Semaphore>,
-    control_slots: Arc<Semaphore>,
     stop_requested: watch::Sender<bool>,
     reaped: watch::Receiver<bool>,
 }
@@ -248,10 +246,6 @@ fn unknown_outcome(message: &str) -> Value {
     json!({"success": false, "error": message, "outcome": "unknown"})
 }
 
-fn control_rpc(method: &str) -> bool {
-    matches!(method, "turn/interrupt" | "account/login/cancel" | "command/exec/terminate" | "command/exec/write" | "command/exec/resize")
-}
-
 impl Codex {
     pub(crate) fn generation(&self) -> u64 { self.generation }
     pub(crate) fn execution_id(&self) -> Option<&str> { self.launch.execution_id() }
@@ -308,8 +302,6 @@ impl Codex {
             launch: Arc::new(plan),
             generation: next_generation(),
             subscription_gate: Arc::new(Mutex::new(())),
-            rpc_slots: Arc::new(Semaphore::new(32)),
-            control_slots: Arc::new(Semaphore::new(4)),
             stop_requested: shutdown.clone(),
             reaped,
         };
@@ -427,27 +419,8 @@ impl Codex {
             if !session.running || *self.stop_requested.borrow() {
                 return failed("Codex app-server is unavailable");
             }
-            if method == "account/login/start" {
-                // Reopening settings or a lost HTTP response must not create
-                // a second native login attempt on this instance.
-                if let Some(result) = &session.login_start {
-                    let method = result["type"].as_str().or_else(|| {
-                        if result["authUrl"].is_string() { Some("chatgpt") }
-                        else if result["verificationUrl"].is_string() && result["userCode"].is_string() {
-                            Some("chatgptDeviceCode")
-                        } else { None }
-                    });
-                    if method.is_some() && method == params["type"].as_str() {
-                        return json!({"success": true, "result": result, "event_next_seq": session.next_seq});
-                    }
-                    return not_dispatched("A native Codex login is already active");
-                }
-                if session.calls.values().any(|(method, _, _)| method == "account/login/start") {
-                    return not_dispatched("Codex login is already starting");
-                }
-            }
-            if session.calls.len() >= 64 || Instant::now() >= deadline {
-                return not_dispatched("Codex app-server is busy or deadline expired");
+            if Instant::now() >= deadline {
+                return not_dispatched("Codex RPC deadline expired");
             }
             session.next_id += 1;
             let id = session.next_id;
@@ -783,13 +756,8 @@ async fn rpc(Extension(codex): Extension<Codex>, Json(request): Json<Rpc>) -> Js
     }
     let limit = Duration::from_millis(request.timeout_ms.unwrap_or(120_000).clamp(1, 600_000));
     let deadline = Instant::now() + limit;
-    let slots = if control_rpc(&request.method) { codex.control_slots.clone() } else { codex.rpc_slots.clone() };
-    let Ok(permit) = slots.try_acquire_owned() else {
-        return Json(not_dispatched("Codex RPC admission limit reached"));
-    };
-    // The detached operation owns its admission permit and original deadline.
+    // Forward the native operation without an independent admission quota.
     let result = tokio::spawn(async move {
-        let _permit = permit;
         codex.call_subscribed(&request.method, request.params, deadline).await
     }).await.unwrap_or_else(|_| unknown_outcome("Codex RPC operation stopped"));
     Json(result)
@@ -874,16 +842,8 @@ mod subscription_tests {
     use super::*;
 
     #[test]
-    fn control_capacity_is_reserved_for_interrupt_and_login_cancel() {
-        assert!(control_rpc("turn/interrupt"));
-        assert!(control_rpc("account/login/cancel"));
-        assert!(control_rpc("command/exec/terminate"));
-        assert!(control_rpc("command/exec/write"));
-        assert!(control_rpc("command/exec/resize"));
-        assert!(!control_rpc("command/exec"));
-        assert!(!control_rpc("turn/start"));
-        assert!(!control_rpc("thread/list"));
-        assert_eq!(not_dispatched("busy")["outcome"], "notDispatched");
+    fn transport_failure_distinguishes_undispatched_from_unknown() {
+        assert_eq!(not_dispatched("deadline")["outcome"], "notDispatched");
         assert_eq!(unknown_outcome("timeout")["outcome"], "unknown");
     }
 
@@ -950,8 +910,6 @@ mod subscription_tests {
             }),
             generation: next_generation(),
             subscription_gate: Arc::new(Mutex::new(())),
-            rpc_slots: Arc::new(Semaphore::new(1)),
-            control_slots: Arc::new(Semaphore::new(1)),
             stop_requested,
             reaped,
         }
@@ -1033,14 +991,7 @@ mod subscription_tests {
         let _ = rx.await.unwrap();
         assert_eq!(first.inner.lock().await.login_start.as_ref(), Some(&start));
         assert!(second.inner.lock().await.login_start.is_none());
-        // A repeated start returns the native result without dispatching again.
-        first.inner.lock().await.running = true;
-        let duplicate = first.call("account/login/start", json!({"type":"chatgpt"}), Duration::from_secs(1)).await;
-        assert_eq!(duplicate["result"], start);
-        let other_method = first.call("account/login/start", json!({"type":"apiKey"}), Duration::from_secs(1)).await;
-        assert_eq!(other_method["outcome"], "notDispatched");
-        let device = first.call("account/login/start", json!({"type":"chatgptDeviceCode"}), Duration::from_secs(1)).await;
-        assert_eq!(device["outcome"], "notDispatched");
+        // Another login command is left to Codex, not rejected or answered from a host cache.
         assert!(first.inner.lock().await.calls.is_empty());
         // A stale cancellation must not clear the current attempt.
         let (tx, rx) = oneshot::channel();
