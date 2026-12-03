@@ -2,7 +2,6 @@ package ai.antigem.data.agent
 
 import ai.antigem.data.local.LocalCliJobs
 import ai.antigem.data.preferences.AuthPreferences
-import android.content.Context
 import ai.antigem.data.remote.AgyBridgeService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -40,24 +39,6 @@ data class AgentCliJob(
 
 @Serializable
 data class AgentCliJobResponse(val success: Boolean = false, val job: AgentCliJob? = null, val error: String? = null)
-
-private fun LocalCliJobs.JobState.toAgentJob() =
-    AgentCliJob(kind = kind, running = running, exit_code = exitCode, log = log, runtime_id = runtimeId, id = id)
-
-internal fun startLocalAgentCliJob(context: Context?, agent: String, action: String): AgentCliJob {
-    require(action in setOf("install", "update"))
-    val app = checkNotNull(context) { "本地组件管理器尚未初始化。" }
-    check(LocalCliJobs.available(app)) { "本地组件管理器不可用，请检查运行环境。" }
-    return checkNotNull(LocalCliJobs.start(app, agent, action)) {
-        "已有 CLI 组件任务正在进行"
-    }.toAgentJob()
-}
-
-internal fun readLocalAgentCliJob(context: Context?, agent: String): AgentCliJob? {
-    val app = checkNotNull(context) { "本地组件管理器尚未初始化。" }
-    check(LocalCliJobs.available(app)) { "本地组件管理器不可用，请检查运行环境。" }
-    return LocalCliJobs.currentJob(app, agent)?.toAgentJob()
-}
 
 private val componentClient by lazy {
     AgyBridgeService.instance.fastClient.newBuilder().apply {
