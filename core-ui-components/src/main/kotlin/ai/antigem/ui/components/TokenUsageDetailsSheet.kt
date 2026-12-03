@@ -35,7 +35,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.TokenUsage
-import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChatMessage
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.wrapContentSize
@@ -62,8 +61,6 @@ import java.util.Locale
 internal fun ReplyUsageLink(
     message: ChatMessage,
     usage: TokenUsage,
-    @Suppress("UNUSED_PARAMETER") agent: AgentKind?,
-    @Suppress("UNUSED_PARAMETER") displayModel: String?,
     onViewPayload: (() -> Unit)?
 ) {
     var showDetails by remember(message.id) { mutableStateOf(false) }
