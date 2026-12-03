@@ -3041,7 +3041,8 @@ class CodexChatBackend(
 
     /** Native configuration, connection and authentication are separate observations. */
     data class McpServer(val name: String, val config: JsonObject, val status: String?, val error: String?,
-        val toolCount: Int, val authStatus: String? = null)
+        val toolCount: Int, val authStatus: String? = null,
+        val configurable: Boolean = true, val pluginId: String? = null, val httpOrigin: String? = null)
 
     private val _mcpAuthEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     val mcpAuthEvents: SharedFlow<Unit> = _mcpAuthEvents
@@ -3091,16 +3092,21 @@ class CodexChatBackend(
         } while (cursor != null)
         if (threadId == null) checkMcpSettingsBinding(binding, expectedTarget)
         else if (binding != null) check(RustCodexRuntime.isActiveBinding(application, binding)) { "Codex 服务已变化。" }
-        cfg.keys.sorted().map { name ->
+        (cfg.keys + live.keys).sorted().map { name ->
             val st = live[name]
-            val config = cfg[name].obj() ?: JsonObject(emptyMap())
+            val pluginId = st.str("pluginId")
+            val configurable = name in cfg && pluginId == null
+            val config = if (configurable) cfg[name].obj() ?: JsonObject(emptyMap()) else JsonObject(emptyMap())
             McpServer(
                 name = name,
                 config = config,
-                status = if (config["enabled"] == JsonPrimitive(false)) "disabled" else st.str("runtimeStatus"),
+                status = st.str("runtimeStatus") ?: if (config["enabled"] == JsonPrimitive(false)) "disabled" else null,
                 error = st.str("toolsError"),
                 toolCount = st.o("tools")?.size ?: 0,
-                authStatus = st.str("authStatus")
+                authStatus = st.str("authStatus"),
+                configurable = configurable,
+                pluginId = pluginId,
+                httpOrigin = st.str("httpOrigin")
             )
         }
     }
@@ -3109,9 +3115,6 @@ class CodexChatBackend(
     suspend fun startMcpOAuth(name: String, threadId: String? = null,
         expectedTarget: String = mcpSettingsTarget()): Result<String> = runCatching {
         val binding = mcpBinding(threadId, expectedTarget)
-        val config = configuredMcpServers(binding).getOrThrow()[name].obj()
-            ?: error("MCP server is not in the native configuration")
-        check(!config.str("url").isNullOrBlank()) { "Only configured HTTP MCP servers can use OAuth" }
         if (threadId == null) checkMcpSettingsBinding(binding, expectedTarget)
         val response = client.rpc("mcpServer/oauth/login", buildJsonObject {
             put("name", name)
@@ -3523,7 +3526,7 @@ class CodexChatBackend(
                 }
             }
             "account/login/completed" -> p.str("loginId")?.let { completeLogin(it, p, binding) }
-            "mcpServer/oauthLogin/completed" -> if (controlsDefault(binding)) _mcpAuthEvents.tryEmit(Unit)
+            "mcpServer/oauthLogin/completed" -> if (binding != null || controlsDefault(null)) _mcpAuthEvents.tryEmit(Unit)
             "thread/queue/changed" -> if (tid != null && tid == attachedId) refreshQueue(tid)
             "model/rerouted" -> if (tid == attachedId) _toasts.tryEmit("Codex 已从 ${p.str("fromModel")} 切换到 ${p.str("toModel")}")
         }
