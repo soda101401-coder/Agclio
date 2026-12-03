@@ -1296,28 +1296,28 @@ class CodexChatBackend(
         return catalogUpdated
     }
 
-    override fun sendMessage(content: String) = sendMessageWithReceipt(content) {}
+    override fun sendMessage(content: String) { sendMessageWithReceipt(content) {} }
 
-    override fun sendMessageWithReceipt(content: String, onAccepted: (String) -> Unit) {
+    override fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean {
         val atts = store.attachments.value
-        if (content.isBlank() && atts.isEmpty()) return
-        val conv = store.currentConversation.value ?: return
-        if (conv.agent != AgentKind.CODEX) return
+        if (content.isBlank() && atts.isEmpty()) return false
+        val conv = store.currentConversation.value ?: return false
+        if (conv.agent != AgentKind.CODEX) return false
         if (conv.id !in created || client.runtimeIdForThread(conv.id) != null) {
             validateExecutionDirectory(conv)?.let {
                 _toasts.tryEmit(it)
-                return
+                return false
             }
         }
         // commands are read without the app's hidden notes (its global context goes in front of messages)
-        if (atts.isEmpty() && runCommand(conv, ai.antigem.data.remote.PromptExpansion.collapse(content).trim())) return
+        if (atts.isEmpty() && runCommand(conv, ai.antigem.data.remote.PromptExpansion.collapse(content).trim())) return true
         if (_state.value.isBlocking && client.runtimeIdForThread(conv.id) == null) {
             _toasts.tryEmit("Codex 不可用：${_state.value.label}。请检查设置 → Codex。")
-            return
+            return false
         }
         permissionScopeError(conv, requestedPermission.value)?.let {
             _toasts.tryEmit(it)
-            return
+            return false
         }
         val runtimeId = client.runtimeIdForThread(conv.id)
         val expectedLocal = RustCodexRuntime.managesLocal(application)
@@ -1342,13 +1342,17 @@ class CodexChatBackend(
         val clientId = "agm_" + UUID.randomUUID()
         backendScope.launch(worker) {
             fun restoreBeforeSend(message: String) {
+                onNotSent(conv.id)
                 _toasts.tryEmit(message)
                 if (store.currentConversation.value?.id == conv.id) {
                     if (store.attachments.value.isEmpty()) store.attachments.value = atts
                     _conversationError.value = message
                 }
             }
-            if (wantedId != conv.id || store.currentConversation.value?.id != conv.id) return@launch
+            if (wantedId != conv.id || store.currentConversation.value?.id != conv.id) {
+                restoreBeforeSend("会话已切换，消息未发送。")
+                return@launch
+            }
             val binding = try {
                 if (conv.id in created) client.captureLocalBinding(conv.id) else client.bindForNewSession(conv.id)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -1365,7 +1369,10 @@ class CodexChatBackend(
                 restoreBeforeSend("Codex 服务已切换，消息未发送。")
                 return@launch
             }
-            if (wantedId != conv.id || store.currentConversation.value?.id != conv.id) return@launch
+            if (wantedId != conv.id || store.currentConversation.value?.id != conv.id) {
+                restoreBeforeSend("会话已切换，消息未发送。")
+                return@launch
+            }
             validateExecutionDirectory(conv)?.let {
                 restoreBeforeSend(it)
                 return@launch
@@ -1472,6 +1479,7 @@ class CodexChatBackend(
                 publishConversations()
                 val mode = requestedMode
                 val threadPermParams = resolveRustPermissionParams(mode, forTurn = false).getOrElse { err ->
+                    onNotSent(conv.id)
                     fail(clientId, "无法解析 Codex 权限参数", err)
                     return@launch
                 }.first
@@ -1483,6 +1491,7 @@ class CodexChatBackend(
                 }, binding = binding)
                 val tid = r.getOrNull().obj().o("thread").str("id")
                 if (tid == null) {
+                    onNotSent(conv.id)
                     fail(clientId, "无法启动 Codex 聊天", r.exceptionOrNull())
                     return@launch
                 }
@@ -1507,10 +1516,12 @@ class CodexChatBackend(
                 effort = selectedEffort,
                 planMode = selectedPlanMode == true
             ).getOrElse { err ->
+                onNotSent(threadId)
                 fail(clientId, "无法解析 Codex 权限参数", err)
                 return@launch
             }
             if (!sameService()) {
+                onNotSent(threadId)
                 if (attachedId == threadId && wantedId == threadId)
                     fail(clientId, "Codex 服务已切换，消息未发送", null)
                 else running.remove(threadId)
@@ -1541,13 +1552,17 @@ class CodexChatBackend(
                     _toasts.tryEmit("Codex 接收结果尚未确认，请检查会话状态，不要重复发送。")
                     if (attachedId == threadId && wantedId == threadId) reload(threadId)
                     scheduleRefresh()
-                } else fail(clientId, "Codex 没有接收这条消息", error)
+                } else {
+                    onNotSent(threadId)
+                    fail(clientId, "Codex 没有接收这条消息", error)
+                }
             }
             // the chat knows the message by its turn id once Codex has it
             else if (checkpoint != null) r.getOrNull().obj().o("turn").str("id")?.let { turnId ->
                 backendScope.launch { ai.antigem.data.checkpoint.ProjectCheckpoints.bind(updated.workspaceUri, checkpoint, turnId) }
             }
         }
+        return true
     }
 
     /**

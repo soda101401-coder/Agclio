@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicLong
  * [REJECTED] and [CANCELLED_ORIGIN_CHANGED] preserve the user's draft intact.
  */
 enum class SendMessageResult {
-    /** Message was synchronously dispatched (or accepted into the memory-wait queue for dispatch). */
+    /** Backend took ownership of the submission, not necessarily native acceptance. */
     SUBMITTED,
     /** Message is waiting for in-flight attachment uploads; final outcome will be reported asynchronously. */
     QUEUED_FOR_UPLOAD,
@@ -110,6 +110,21 @@ internal class ChatDraftStore {
             if (current.text == submittedText) drafts.remove(conversationId)
             else save(conversationId, current)
             return clearEditor
+        }
+    }
+
+    /** Recover a definitely unsent submission without overwriting edits typed since dispatch. */
+    fun restoreFailedSubmission(conversationId: String, text: String, liveDraft: TextFieldValue?): TextFieldValue {
+        val counter = versionCounter(conversationId)
+        synchronized(counter) {
+            val current = liveDraft ?: get(conversationId)
+            val recovered = if (text.isBlank() || current.text == text) current
+                else if (current.text.isBlank()) TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))
+                else TextFieldValue(text + "\n\n" + current.text,
+                    androidx.compose.ui.text.TextRange(text.length + 2 + current.text.length))
+            counter.incrementAndGet()
+            save(conversationId, recovered)
+            return recovered
         }
     }
 

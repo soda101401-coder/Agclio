@@ -43,9 +43,10 @@ interface AgentChatBackend {
     fun startNewChat()
     fun selectConversation(id: String)
     fun sendMessage(content: String)
-    /** Native acceptance of this exact prompt, not optimistic UI or a local queue entry.
-     * Unsupported or uncertain delivery must leave the callback uncalled. */
-    fun sendMessageWithReceipt(content: String, onAccepted: (String) -> Unit) = sendMessage(content)
+    /** True means local submission was retained; false leaves the input untouched.
+     * onAccepted means native acceptance. onNotSent means a definitive asynchronous
+     * rejection before prompt delivery, never an ambiguous transport result. */
+    fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit = {}, onAccepted: (String) -> Unit): Boolean
     fun stopStreaming()
     fun detach()
     fun deleteConversation(id: String)

@@ -1034,6 +1034,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun sendMessage(
         content: String,
         paseoTurnBehavior: String? = null,
+        onUndelivered: ((String, String) -> Unit)? = null,
         onOutcome: ((SendMessageResult) -> Unit)? = null
     ): SendMessageResult {
         if (nativeTerminalOpen) {
@@ -1044,7 +1045,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val focus = attachmentFocus()
         val pending = origin.attachmentIds.mapNotNull(uploadJobs::get)
         if (pending.isEmpty() && !_isUploadingAttachment.value) {
-            val result = sendNow(content, paseoTurnBehavior, origin)
+            val result = sendNow(content, paseoTurnBehavior, origin, onUndelivered)
             onOutcome?.invoke(result)
             return result
         }
@@ -1062,7 +1063,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 onOutcome?.invoke(SendMessageResult.CANCELLED_ORIGIN_CHANGED)
                 return@launch
             }
-            val result = sendNow(content, paseoTurnBehavior, origin)
+            val result = sendNow(content, paseoTurnBehavior, origin, onUndelivered)
             onOutcome?.invoke(result)
         }
         return SendMessageResult.QUEUED_FOR_UPLOAD
@@ -1071,7 +1072,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private fun sendNow(
         content: String,
         paseoTurnBehavior: String? = null,
-        origin: SendOrigin = currentSendOrigin()
+        origin: SendOrigin = currentSendOrigin(),
+        onUndelivered: ((String, String) -> Unit)? = null
     ): SendMessageResult {
         if (nativeTerminalOpen || !origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) {
             return SendMessageResult.CANCELLED_ORIGIN_CHANGED
@@ -1149,19 +1151,36 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val expanded = if (wireRefs.isEmpty()) typed
             else listOf(typed, ai.antigem.data.files.AttachedFiles.block(wireRefs)).filter { it.isNotBlank() }.joinToString("\n\n")
         if (expanded.isBlank()) return SendMessageResult.REJECTED
-        rememberCopies(chatId, refs, origin)
         val gc = ai.antigem.data.context.GlobalContext
         val facts = targetRuntime?.promptFacts
         val localFacts = facts != null
         val nativeSlash = content.trimStart().startsWith("/")
         val (prompt, fp) = if (nativeSlash) expanded to null else
             gc.prepare(chatId, messages.value.any { it.role == MessageRole.USER }, expanded, includeBuiltIn = localFacts, facts = facts)
-        return if (runCatching {
-            backendRegistry.backendOf(origin.agent).sendMessageWithReceipt(prompt) { acceptedId ->
+        val recovered = java.util.concurrent.atomic.AtomicBoolean(false)
+        val dispatched = runCatching {
+            backendRegistry.backendOf(origin.agent).sendMessageWithReceipt(prompt, onNotSent = { failedId ->
+                if (recovered.compareAndSet(false, true)) viewModelScope.launch(Dispatchers.Main) {
+                    val focused = store.currentConversation.value?.id == failedId
+                    if (focused) {
+                        _attachments.update { current -> (batchAttachments + current).distinctBy { it.id } }
+                    } else if (batchAttachments.isNotEmpty()) {
+                        _conversationAttachments.compute(failedId) { _, current ->
+                            (batchAttachments + current.orEmpty()).distinctBy { it.id }
+                        }
+                    }
+                    if (onUndelivered != null) onUndelivered(failedId, content)
+                    else restoreFailedDraft(failedId, content, null)
+                    agentUiHooks.onErrorMessage("消息未发送，原内容已恢复到草稿。")
+                }
+            }) { acceptedId ->
                 if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
                     gc.markAccepted(acceptedId, fp, includeBuiltIn = localFacts, facts = facts)
             }
-        }.isSuccess) SendMessageResult.SUBMITTED else SendMessageResult.REJECTED
+        }.getOrDefault(false)
+        if (!dispatched) return SendMessageResult.REJECTED
+        rememberCopies(chatId, refs, origin)
+        return SendMessageResult.SUBMITTED
     }
 
     /** The copies a sent message uses are kept under its chat (a new chat once it has its id), so deleting the chat deletes them. */
@@ -2135,6 +2154,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     fun finishSubmittedDraft(conversationId: String, submittedText: String, liveDraft: androidx.compose.ui.text.input.TextFieldValue?): Boolean =
         draftStore.finishSubmission(conversationId, submittedText, liveDraft)
+
+    fun restoreFailedDraft(conversationId: String, text: String, liveDraft: androidx.compose.ui.text.input.TextFieldValue?) =
+        draftStore.restoreFailedSubmission(conversationId, text, liveDraft)
 
     fun searchConversations(query: String) {
         _searchQuery.value = query

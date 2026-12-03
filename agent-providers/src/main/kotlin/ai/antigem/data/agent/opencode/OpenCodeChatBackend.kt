@@ -1492,20 +1492,20 @@ class OpenCodeChatBackend(
     }
 
     /** Everything that may have been missed while the event stream was down. */
-    override fun sendMessage(content: String) = sendMessageWithReceipt(content) {}
+    override fun sendMessage(content: String) { sendMessageWithReceipt(content) {} }
 
-    override fun sendMessageWithReceipt(content: String, onAccepted: (String) -> Unit) {
+    override fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean {
         val atts = store.attachments.value
-        if (content.isBlank() && atts.isEmpty()) return
-        val conv = store.currentConversation.value ?: return
-        if (conv.agent != AgentKind.OPENCODE) return
+        if (content.isBlank() && atts.isEmpty()) return false
+        val conv = store.currentConversation.value ?: return false
+        if (conv.agent != AgentKind.OPENCODE) return false
         if (_nativeInbox.value.sessionId == conv.id && _nativeInbox.value.items.any { it.type == "move" }) {
             _toasts.tryEmit("原生会话移动尚未完成，请等待工作区更新或取消待处理移动。")
-            return
+            return false
         }
         if (_state.value.isBlocking && client.sessionRuntimeId(conv.id) == null) {
             _toasts.tryEmit("OpenCode 不可用：${_state.value.label}。请检查设置 → OpenCode。")
-            return
+            return false
         }
         val text = content.trim()
         // Match the wire text, not collapsed custom prompt expansions.
@@ -1515,7 +1515,7 @@ class OpenCodeChatBackend(
                 readNativeContext(conv.id).onSuccess { requestNativeCompaction(it) }
                     .onFailure { _toasts.tryEmit("无法压缩：" + it.message) }
             }
-            return
+            return true
         }
         store.attachments.value = emptyList()
         val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
@@ -1533,6 +1533,7 @@ class OpenCodeChatBackend(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                onNotSent(conv.id)
                 _toasts.tryEmit("无法连接原生命令服务：" + failure.message)
                 if (store.currentConversation.value?.id == conv.id) {
                     store.attachments.value = atts
@@ -1550,6 +1551,7 @@ class OpenCodeChatBackend(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                onNotSent(conv.id)
                 _toasts.tryEmit(failure.message ?: "原生命令不可用")
                 if (store.currentConversation.value?.id == conv.id) {
                     store.attachments.value = atts
@@ -1560,7 +1562,10 @@ class OpenCodeChatBackend(
             } else null
             if (slashLocation != null && store.currentConversation.value?.let {
                     it.id == conv.id && it.workspaceUri == conv.workspaceUri
-                } != true) return@launch
+                } != true) {
+                onNotSent(conv.id)
+                return@launch
+            }
             if (attachedId != conv.id) {
                 attachedId = conv.id
                 permissionScope = null
@@ -1582,6 +1587,7 @@ class OpenCodeChatBackend(
                 publishConversations()
                 val requestedPermission = effectivePermissionMode.value.ifBlank { prefs.permissionMode.value }
                 val sessionRules = resolveRustPermissionRules(requestedPermission, _agent.value).getOrElse { err ->
+                    onNotSent(conv.id)
                     fail(msgId, "无法解析 OpenCode 权限规则", err)
                     return@launch
                 }
@@ -1594,6 +1600,7 @@ class OpenCodeChatBackend(
                 }
                 val r = client.post("/session", body, slashLocation)
                 if (r.isFailure) {
+                    onNotSent(conv.id)
                     fail(msgId, "无法启动 OpenCode 聊天", r.exceptionOrNull())
                     return@launch
                 }
@@ -1640,6 +1647,7 @@ class OpenCodeChatBackend(
             if (r.isFailure) fail(msgId, "OpenCode 没有接收这条消息", r.exceptionOrNull())
             else if (!busy) onAccepted(conv.id)
         }
+        return true
     }
 
     private fun attachmentPart(a: ChatAttachment, files: MutableList<JsonObject>, notes: MutableList<String>) {

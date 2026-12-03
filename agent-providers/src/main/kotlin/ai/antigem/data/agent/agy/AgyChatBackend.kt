@@ -1846,16 +1846,16 @@ class AgyChatBackend(
     }
 
 
-    override fun sendMessage(content: String) = sendMessageWithReceipt(content) {}
+    override fun sendMessage(content: String) { sendMessageWithReceipt(content) {} }
 
-    override fun sendMessageWithReceipt(content: String, onAccepted: (String) -> Unit) {
-        if (content.isBlank() && _attachments.value.isEmpty()) return
+    override fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean {
+        if (content.isBlank() && _attachments.value.isEmpty()) return false
         if (!AuthPreferences.currentRemoteMode && ai.antigem.data.remote.AgyAccounts.versionChanging) {
             android.widget.Toast.makeText(application, "AGY 正在切换版本，请稍后再试", android.widget.Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
 
-        val conv = _currentConversation.value ?: return
+        val conv = _currentConversation.value ?: return false
         val target = targetRuntime(conv)
         val state = systemConnectionState.value
         val localRpc = target?.let { ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding(it) }
@@ -1870,7 +1870,7 @@ class AgyChatBackend(
                 else -> R.string.native_agy_toast_cannot_send_message
             }
             android.widget.Toast.makeText(application, reason, android.widget.Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
 
         val pinned = try {
@@ -1879,7 +1879,7 @@ class AgyChatBackend(
         } catch (failure: Exception) {
             android.widget.Toast.makeText(application, failure.message ?: "AGY 会话连接不可用。",
                 android.widget.Toast.LENGTH_LONG).show()
-            return
+            return false
         }
 
         val currentAtts = _attachments.value
@@ -2007,6 +2007,7 @@ class AgyChatBackend(
                 pinnedOperation = pinned
             )
         }
+        return true
     }
 
     /**

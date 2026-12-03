@@ -746,7 +746,16 @@ internal fun ChatComposerArea(
                         }
                         viewModel.sendMessage(
                             content = text,
-                            paseoTurnBehavior = paseoTurnBehavior.takeIf { isPaseoChat && isActivelyRunning }
+                            paseoTurnBehavior = paseoTurnBehavior.takeIf { isPaseoChat && isActivelyRunning },
+                            onUndelivered = { failedId, failedText ->
+                                val visible = latestConversationKey == failedId
+                                val liveDraft = if (visible) androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
+                                val recovered = viewModel.restoreFailedDraft(failedId, failedText, liveDraft)
+                                if (visible) inputState.edit {
+                                    replace(0, length, recovered.text)
+                                    selection = recovered.selection
+                                }
+                            }
                         ) { result ->
                             if (result == SendMessageResult.SUBMITTED) {
                                 callbacks.onUserSentMessage()

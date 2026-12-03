@@ -115,6 +115,18 @@ class ChatInputContractTest {
     }
 
     @Test
+    fun failedSubmissionRestoresTextWithoutErasingNewEdits() {
+        val store = ChatDraftStore()
+        val key = "conv-1"
+        val oldVersion = store.versionOf(key)
+        assertEquals("unsent", store.restoreFailedSubmission(key, "unsent", TextFieldValue("")).text)
+        assertFalse(store.saveIfVersionMatches(key, TextFieldValue(""), oldVersion))
+        assertEquals("unsent", store.restoreFailedSubmission(key, "unsent", null).text)
+        assertEquals("unsent\n\nnext", store.restoreFailedSubmission(key, "unsent", TextFieldValue("next")).text)
+        assertEquals("", store.get("conv-2").text)
+    }
+
+    @Test
     fun sendOutcomeContract_onlySubmittedClearsDraft() {
         val store = ChatDraftStore()
         val originKey = "conv-1"

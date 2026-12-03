@@ -314,20 +314,21 @@ class ClaudeChatBackend(
         }
     }
 
-    override fun sendMessage(content: String) = sendMessageWithReceipt(content) {}
+    override fun sendMessage(content: String) { sendMessageWithReceipt(content) {} }
 
-    override fun sendMessageWithReceipt(content: String, onAccepted: (String) -> Unit) {
+    override fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean {
         val atts = store.attachments.value
-        if (content.isBlank() && atts.isEmpty()) return
-        val conv = store.currentConversation.value ?: return
-        if (conv.agent != AgentKind.CLAUDE) return
-        if (ClaudeTranscript.isSubagentId(conv.id)) { _controlMessages.tryEmit("子智能体聊天只能查看"); return }
+        if (content.isBlank() && atts.isEmpty()) return false
+        val conv = store.currentConversation.value ?: return false
+        if (conv.agent != AgentKind.CLAUDE) return false
+        if (ClaudeTranscript.isSubagentId(conv.id)) { _controlMessages.tryEmit("子智能体聊天只能查看"); return false }
         store.attachments.value = emptyList()
-        sendPrompt(conv, content.trim(), atts, onAccepted)
+        sendPrompt(conv, content.trim(), atts, onAccepted, onNotSent)
+        return true
     }
 
     private fun sendPrompt(conv: Conversation, text: String, atts: List<ChatAttachment>,
-        onAccepted: ((String) -> Unit)? = null) {
+        onAccepted: ((String) -> Unit)? = null, onNotSent: ((String) -> Unit)? = null) {
         val displayText = text.ifBlank { if (atts.any { it.isImage }) "Image" else "Attachment" }
         val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
             val first = ai.antigem.data.remote.PromptExpansion.collapse(displayText).lines().firstOrNull { it.isNotBlank() } ?: "Chat"
@@ -350,8 +351,12 @@ class ClaudeChatBackend(
             }
             // Only an explicit user send may publish ownership or start a generation.
             val prepared = client.prepareSend(conv.id, spawnConfig(), isOnDisk(conv.id))
-            if (attachedId != conv.id || store.currentConversation.value?.id != conv.id) return@launch
+            if (attachedId != conv.id || store.currentConversation.value?.id != conv.id) {
+                onNotSent?.invoke(conv.id)
+                return@launch
+            }
             if (prepared.isFailure) {
+                onNotSent?.invoke(conv.id)
                 transcript.addLocalUserMessage(uuid, displayText, atts)
                 transcript.addError("Claude Code 未启动", prepared.exceptionOrNull()?.message ?: "会话绑定失败")
                 transcript.endTurn()
