@@ -34,7 +34,7 @@
 | 附件、文件引用、链接、搜索高亮 | 复用现有文件路由与渲染，按公共组合契约补齐 | [专用交互](#agclio-ui-v1--专用交互内容和应用容器) |
 | 页面、安装更新、服务账号、权限引导、日志 | DsPageFrame、DsTopBar、DsGroupedCard、DsSettingsRow、公共反馈与操作组件；公共复合能力按现有实现核对后收口 | [应用级容器](#agclio-ui-v1--专用交互内容和应用容器) |
 
-基础视觉与状态控件归 core-designsystem，Agent、文件内容和跨业务复合展示按职责归 core-ui-components，导航归 core-navigation，业务与协议状态归各原有模块。公共组件先有可用实现，再迁移调用方；组件变更同步维护索引和对应规范。参数以实际公共 API 为准，不在索引复制全部签名。
+基础视觉与状态控件归 core-designsystem，Agent、文件内容和跨业务复合展示按职责归 core-ui-components，导航归 core-navigation，业务与协议状态归各原有模块。 公共资源及多语言归 core-ui-resources，原生终端视图及其专用依赖归 core-terminal-view。资源依赖由实际使用方显式声明，设计系统与复合组件不向消费者传递资源编译接口；主题与设计令牌统一在 core-designsystem 维护。公共组件先有可用实现，再迁移调用方；组件变更同步维护索引和对应规范。参数以实际公共 API 为准，不在索引复制全部签名。
 
 ## 公共组件管理与预览
 

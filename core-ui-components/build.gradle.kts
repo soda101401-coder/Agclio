@@ -56,7 +56,7 @@ kotlin {
 
 dependencies {
     api(project(":core-domain"))
-    api(project(":core-ui-resources"))
+    implementation(project(":core-ui-resources"))
     api(project(":core-designsystem"))
 
     implementation(project(":core-bridge"))

@@ -38,7 +38,7 @@ kotlin {
 dependencies {
     api(project(":core-domain"))
     implementation(project(":core-prefs"))
-    api(project(":core-ui-resources"))
+    implementation(project(":core-ui-resources"))
 
     val composeBom = platform(libs.androidx.compose.bom)
     api(composeBom)
