@@ -1263,6 +1263,23 @@ class OpenCodeChatBackend(
         )
     }
 
+    /** A new child can be linked by its tool event before the next history inventory. */
+    suspend fun discoverNativeChild(parentId: String, childId: String): Result<Unit> = withContext(worker) {
+        runCatching {
+            val scope = client.mcpLocation(null, parentId)
+            val session = client.get("/session/$childId", scope).getOrThrow().obj().o("data")
+            check(session?.str("parentID") == parentId && session.str("id") == childId) {
+                "无法确认子 Agent 所属会话。"
+            }
+            val active = client.get("/session/active", scope).getOrNull().obj().o("data")
+            client.verifyLocation(scope)
+            if (active != null) {
+                if (childId in active) running.add(childId) else running.remove(childId)
+            }
+            check(updateSessionSummary(childId, session, active ?: JsonObject(emptyMap()), scope))
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
     // ------------------------------------------------------------------ AgentChatBackend
 
     override fun startNewChat() {
