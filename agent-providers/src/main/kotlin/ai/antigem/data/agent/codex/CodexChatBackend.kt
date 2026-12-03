@@ -793,16 +793,36 @@ class CodexChatBackend(
     }
 
     private val modelReadRevision = java.util.concurrent.atomic.AtomicLong()
-    @Volatile private var modelCatalogOwner: String? = null
+    @Volatile private var modelCatalogOwner: Pair<String, String?>? = null
+
+    private fun modelCatalogThreadId(): String? = store.currentConversation.value?.takeIf {
+        it.agent == AgentKind.CODEX && it.acpProvider == null && !it.paseo && !it.id.startsWith("codex-new-")
+    }?.id
+
+    private suspend fun readNativeModels(binding: RustCodexRuntime.Binding?, provider: String? = null): List<JsonObject> {
+        val models = mutableListOf<JsonObject>()
+        val seen = mutableSetOf<String>()
+        var cursor: String? = null
+        do {
+            val page = client.rpc("model/list", buildJsonObject {
+                put("limit", 100)
+                provider?.let { put("modelProvider", it) }
+                cursor?.let { put("cursor", it) }
+            }, binding = binding).getOrThrow().obj()
+            models.addAll(page.a("data").orEmpty().mapNotNull { it.obj() })
+            cursor = page.str("nextCursor")?.takeIf { it.isNotBlank() && it != "null" }
+            if (cursor != null) check(seen.add(cursor)) { "Repeated Codex model cursor" }
+        } while (cursor != null)
+        return models.distinctBy { it.str("id") }
+    }
 
     fun refreshModels() {
         val origin = modelCatalogScope()
-        val threadId = store.currentConversation.value?.takeIf {
-            it.agent == AgentKind.CODEX && nativeRuntimeId(it.id) != null
-        }?.id
+        val threadId = modelCatalogThreadId()
+        val owner = origin to threadId
         val revision = modelReadRevision.incrementAndGet()
-        if (modelCatalogOwner != origin) {
-            modelCatalogOwner = origin
+        if (modelCatalogOwner != owner) {
+            modelCatalogOwner = owner
             _availableModels.value = emptyList()
             modelEfforts = emptyMap()
             modelDefaultEffort = emptyMap()
@@ -814,13 +834,20 @@ class CodexChatBackend(
             try {
                 val binding = client.captureLocalBinding(threadId)
                 fun current() = modelReadRevision.get() == revision && modelCatalogScope() == origin &&
+                    modelCatalogThreadId() == threadId &&
                     (binding == null || (binding.runtime.id == origin && RustCodexRuntime.isActiveBinding(application, binding)))
                 if (!current()) return@launch
-                client.rpc("model/list", buildJsonObject { put("limit", 100) }, binding = binding)
-                    .onSuccess { res ->
+                val provider = threadId?.let { id ->
+                    val response = client.rpc("thread/read", buildJsonObject { put("threadId", id) }, binding = binding)
+                        .getOrThrow().obj()
+                    (response.o("thread").str("modelProvider") ?: response.str("modelProvider"))
+                        ?.takeIf { it.isNotBlank() && it != "null" }
+                }
+                if (!current()) return@launch
+                runCatching { readNativeModels(binding, provider) }
+                    .onSuccess { models ->
                         if (!current()) return@onSuccess
-                        val raw = res.obj().a("data").orEmpty().mapNotNull { it.obj() }
-                            .filter { it.str("hidden") != "true" && !it.str("id").isNullOrBlank() }
+                        val raw = models.filter { it.str("hidden") != "true" && !it.str("id").isNullOrBlank() }
                         val nextEfforts = raw.associate { m ->
                             m.str("id").orEmpty() to m.a("supportedReasoningEfforts").orEmpty().mapNotNull { it.obj().str("reasoningEffort") }
                         }
@@ -856,6 +883,7 @@ class CodexChatBackend(
                         syncEfforts()
                     }
                     .onFailure {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
                         if (current()) {
                             publishNativeServiceTiers(emptyMap())
                             _modelsError.value = it.message
@@ -864,7 +892,8 @@ class CodexChatBackend(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (modelReadRevision.get() == revision && modelCatalogScope() == origin) _modelsError.value = error.message
+                if (modelReadRevision.get() == revision && modelCatalogScope() == origin && modelCatalogThreadId() == threadId)
+                    _modelsError.value = error.message
             } finally {
                 if (modelReadRevision.get() == revision) _isRefreshingModels.value = false
             }
@@ -1037,7 +1066,7 @@ class CodexChatBackend(
         _nativeServiceTierChoice.value = null
         val id = "codex-new-" + UUID.randomUUID()
         client.pinDraftRuntime(id)
-        val draftCatalog = _availableModels.value.takeIf { modelCatalogOwner == defaultAccountScope() }.orEmpty()
+        val draftCatalog = _availableModels.value.takeIf { modelCatalogOwner == (defaultAccountScope() to null) }.orEmpty()
         _selectedModelId.value = prefs.model.value.takeIf { p -> draftCatalog.any { it.id == p } }
             ?: draftCatalog.firstOrNull { it.isDefault }?.id.orEmpty()
         _effort.value = prefs.effort.value.takeIf { _selectedModelId.value.isNotBlank() }.orEmpty()
