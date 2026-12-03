@@ -305,13 +305,7 @@ internal object RustAgyHubRuntime {
             plan.ticket.arm()
             beforeRequest()
             requested = true
-            val result = try {
-                session.bindAgyHub(plan, expectedDigest, restart)
-            } catch (failure: java.io.IOException) {
-                if (!session.isAlive) throw failure
-                // Replay the same execution record, never start another image.
-                session.bindAgyHub(plan, expectedDigest, restart)
-            }
+            val result = session.replayBind { session.bindAgyHub(plan, expectedDigest, restart) }
             return Binding(session, result.generation, plan, result)
         } catch (failure: Exception) {
             if (requested) plan.ticket.watchUntilReaped(session, "agy-hub-stdio-lease")

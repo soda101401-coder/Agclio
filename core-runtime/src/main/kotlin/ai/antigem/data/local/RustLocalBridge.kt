@@ -77,6 +77,14 @@ object RustLocalBridge {
                     }
                 }
 
+        /** A lost transport response may replay only the same native execution ID. */
+        internal inline fun <T> replayBind(checkActive: () -> Unit = {}, bind: () -> T): T =
+            try { bind() } catch (failure: IOException) {
+                checkActive()
+                if (!isAlive) throw failure
+                bind()
+            }
+
         internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File,
                                instanceId: String, executionId: String, restart: Boolean,
                                sharedServerUrl: String?, componentVersion: String?): CodexBindResult {

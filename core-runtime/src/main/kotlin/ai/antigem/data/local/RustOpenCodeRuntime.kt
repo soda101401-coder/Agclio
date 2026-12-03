@@ -20,7 +20,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -426,13 +425,7 @@ object RustOpenCodeRuntime {
                         }
                         warmupHost?.invoke()
                         ticket.arm()
-                        try {
-                            host.call("/api/local/opencode/bind", body, timeoutSeconds = 65)
-                        } catch (failure: IOException) {
-                            currentCoroutineContext().ensureActive()
-                            if (!host.isAlive) throw failure
-                            // The native host replays this exact execution record.
-                            // A lost response is not a new launch or restart.
+                        host.replayBind({ currentCoroutineContext().ensureActive() }) {
                             host.call("/api/local/opencode/bind", body, timeoutSeconds = 65)
                         }
                     } finally {

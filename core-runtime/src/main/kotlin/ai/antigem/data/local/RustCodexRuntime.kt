@@ -5,7 +5,6 @@ import ai.antigem.data.agent.AgentPreferences
 import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -320,15 +319,7 @@ object RustCodexRuntime {
                     val native = try {
                         warmupHost?.invoke()
                         ticket.arm()
-                        val result = try {
-                            session.bindCodex(plan, executable, codexHome, hostCodexHome,
-                                id, ticket.executionId, restart,
-                                sharedSocket?.let { "unix://$it" }, componentVersion)
-                        } catch (failure: IOException) {
-                            currentCoroutineContext().ensureActive()
-                            if (!session.isAlive) throw failure
-                            // Replay the same plan and execution ID, even for an
-                            // explicit restart whose response was lost.
+                        val result = session.replayBind({ currentCoroutineContext().ensureActive() }) {
                             session.bindCodex(plan, executable, codexHome, hostCodexHome,
                                 id, ticket.executionId, restart,
                                 sharedSocket?.let { "unix://$it" }, componentVersion)
