@@ -40,8 +40,7 @@ dependencies {
     implementation(project(":core-runtime"))
     implementation(project(":core-bridge"))
     implementation(project(":core-terminal-view"))
-    implementation(project(":feature-files"))
-    implementation(project(":feature-run"))
+    implementation(project(":feature-workspace"))
 
     val composeBom = platform(libs.androidx.compose.bom)
     api(composeBom)

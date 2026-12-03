@@ -49,8 +49,7 @@ dependencies {
     implementation(project(":core-engine"))
     implementation(project(":core-bridge-api"))
     implementation(project(":core-terminal-view"))
-    implementation(project(":feature-files"))
-    implementation(project(":feature-run"))
+    implementation(project(":feature-workspace"))
     implementation(project(":feature-settings"))
     implementation(project(":protocol-agy-proto"))
 

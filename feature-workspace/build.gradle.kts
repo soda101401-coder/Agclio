@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.antigem.feature.run"
+    namespace = "ai.antigem.feature.workspace"
     compileSdk = 37
     compileSdkMinor = 1
     defaultConfig {
@@ -32,21 +32,27 @@ kotlin {
 }
 
 dependencies {
-    api(project(":core-runtime"))
+    api(project(":core-domain"))
+    api(project(":core-bridge"))
 
-    implementation(project(":core-prefs"))
-    implementation(project(":core-bridge"))
+    implementation(project(":core-ui-components"))
     implementation(project(":core-ui-theme"))
     implementation(project(":core-ui-resources"))
+    implementation(project(":core-prefs"))
+    api(project(":core-runtime"))
+    implementation(project(":core-device"))
     implementation(project(":core-designsystem"))
     implementation(project(":core-terminal-view"))
-    implementation(project(":feature-files"))
 
     val composeBom = platform(libs.androidx.compose.bom)
     api(composeBom)
     api(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core.ktx)
+    implementation("io.coil-kt:coil-compose:2.7.0")
+
     implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
