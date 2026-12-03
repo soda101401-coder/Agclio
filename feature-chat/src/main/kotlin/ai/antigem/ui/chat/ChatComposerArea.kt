@@ -1037,8 +1037,9 @@ internal fun ChatComposerArea(
                             }
                             val plan by codexBackend.planMode.collectAsState()
                             workModes = listOf(
-                                ComposerTierOption("build", "Build", !plan) { codexBackend.setPlanMode(false) },
-                                ComposerTierOption("plan", "Plan", plan) { codexBackend.setPlanMode(true) }
+                                ComposerTierOption("inherit", "跟随会话", plan == null) { codexBackend.setPlanMode(null) },
+                                ComposerTierOption("build", "Build", plan == false) { codexBackend.setPlanMode(false) },
+                                ComposerTierOption("plan", "Plan", plan == true) { codexBackend.setPlanMode(true) }
                             )
                             quotaWindows = remember(codexLimits) {
                                 ai.antigem.ui.codex.codexQuotaWindows(codexLimits)
