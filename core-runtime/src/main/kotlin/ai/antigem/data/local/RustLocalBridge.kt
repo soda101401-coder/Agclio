@@ -194,7 +194,7 @@ object RustLocalBridge {
             val request = JSONObject().put("generation", generation).put("action", action)
                 .put("email", body.optString("email")).put("saveCurrent", body.optBoolean("saveCurrent"))
                 .put("force", body.optBoolean("force")).put("prepareOnly", prepareOnly)
-                .put("nativeSignedIn", rpc.loggedIn == true)
+                .put("nativeSignedIn", checkNotNull(rpc.loggedIn) { "AGY 原生登录状态尚未确认" })
             rpc.accountIdentity?.let { request.put("expectedAccount", it) }
             val response = call(agyHubPath(rpc.runtimeId, "accounts"), request)
             check(response.getLong("generation") == generation) { "Hub binding changed" }
