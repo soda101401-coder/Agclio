@@ -5,7 +5,6 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.AgyNativeFeedbackLease
 import ai.antigem.data.local.LocalSkillsService
-import ai.antigem.data.local.RustPermissionManager
 import java.nio.file.Files
 import ai.antigem.data.preferences.AuthPreferences
 import kotlinx.coroutines.Dispatchers
@@ -50,16 +49,7 @@ class AgyNativePluginManager(context: Context) {
     }
     private suspend fun list(expectedRuntime: String? = null): AgyNativePluginSnapshot {
         val (id, output) = run(listOf("plugin", "list", "--json"), expectedRuntime)
-        val plugins = RustPermissionManager.parseAgyNativePlugins(app, output).getOrThrow().map { row ->
-            AgyNativePlugin(
-                name = row.name,
-                version = row.version,
-                enabled = row.enabled,
-                source = row.source,
-                components = row.components
-            )
-        }
-        return AgyNativePluginSnapshot(id, plugins)
+        return AgyNativePluginSnapshot(id, parseNativePlugins(output))
     }
     suspend fun inspect(): AgyNativePluginSnapshot = withContext(Dispatchers.IO) {
         gate.withLock { list() }
@@ -68,19 +58,9 @@ class AgyNativePluginManager(context: Context) {
         withContext(Dispatchers.IO) {
             gate.withLock {
                 require(validName(name) && action in setOf("enable", "disable", "uninstall"))
-                val before = list(snapshot.runtimeId)
-                val expected = snapshot.plugins.singleOrNull { it.name == name }
-                check(expected != null && before.plugins.singleOrNull { it.name == name } == expected) {
-                    "插件状态已改变，请刷新后重试。"
-                }
                 run(listOf("plugin", action, name), snapshot.runtimeId)
                 val after = list(snapshot.runtimeId)
                 val actual = after.plugins.singleOrNull { it.name == name }
-                check(when (action) {
-                    "enable" -> actual?.enabled == true
-                    "disable" -> actual?.enabled == false
-                    else -> actual == null
-                }) { "CLI 未确认插件操作结果，请刷新检查。" }
                 if (name == AgyNativeFeedbackLease.PLUGIN_NAME &&
                     AgyNativeFeedbackLease.hooksEnabled(app, snapshot.runtimeId)) {
                     if (action != "enable") AgyNativeFeedbackLease.setHooksEnabled(app, snapshot.runtimeId, false)
@@ -140,11 +120,8 @@ class AgyNativePluginManager(context: Context) {
         withContext(Dispatchers.IO) {
             gate.withLock {
                 require(validName(name))
-                check(list(snapshot.runtimeId).plugins.none { it.name == name }) { "插件已安装，请刷新。" }
                 run(listOf("plugin", "install", "$name@${marketplace.source}"), snapshot.runtimeId)
-                val after = list(snapshot.runtimeId)
-                check(after.plugins.any { it.name == name }) { "CLI 未确认安装结果，请刷新检查。" }
-                after
+                list(snapshot.runtimeId)
             }
         }
 
@@ -153,19 +130,11 @@ class AgyNativePluginManager(context: Context) {
     suspend fun installRepository(source: String): String = withContext(Dispatchers.IO) {
         gate.withLock {
             val url = repositoryUrl(source)
-            val before = list()
-            suspend fun install(input: String): String {
-                val (_, output) = run(listOf("plugin", "install", input), before.runtimeId, timeoutSeconds = 180)
-                val after = list(before.runtimeId)
-                check(after.plugins.isNotEmpty() &&
-                    (after.plugins.associateBy { it.name } != before.plugins.associateBy { it.name } ||
-                        (url != null && after.plugins.any {
-                            it.source?.trimEnd('/')?.removeSuffix(".git")?.equals(url, ignoreCase = true) == true
-                        }))) { "CLI 未确认插件安装或更新，请在官方插件列表核对。" }
-                return output
-            }
+            val runtimeId = runtime().id
+            suspend fun install(input: String): String =
+                run(listOf("plugin", "install", input), runtimeId, timeoutSeconds = 180).second
             if (url != null) install(url)
-            else LocalSkillsService.withAgyPluginStage(app, before.runtimeId, source, ::install)
+            else LocalSkillsService.withAgyPluginStage(app, runtimeId, source, ::install)
         }
     }
 

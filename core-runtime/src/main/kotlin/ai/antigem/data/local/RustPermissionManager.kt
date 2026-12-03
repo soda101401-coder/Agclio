@@ -361,54 +361,6 @@ object RustPermissionManager {
         )
     }
 
-    data class AgyNativePluginRecord(
-        val name: String,
-        val version: String?,
-        val enabled: Boolean?,
-        val source: String?,
-        val components: Map<String, List<String>>,
-    )
-
-    /** Parse and validate `agy plugin list --json` output in Rust. */
-    suspend fun parseAgyNativePlugins(context: Context, output: String): Result<List<AgyNativePluginRecord>> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val host = LocalServerManager.activeRustHost()
-                    ?: LocalServerManager.ensureRustHost(context)
-                val response = host.call(
-                    "/api/local/cli/plugins/agy/parse",
-                    JSONObject().put("output", output),
-                    timeoutSeconds = 5,
-                )
-                check(response.optBoolean("success", false)) {
-                    response.optString("error").ifBlank { "AGY 插件列表解析失败" }
-                }
-                val rows = response.optJSONArray("plugins") ?: JSONArray()
-                (0 until rows.length()).mapNotNull { index ->
-                    val item = rows.optJSONObject(index) ?: return@mapNotNull null
-                    val name = item.optString("name")
-                    if (name.isBlank()) return@mapNotNull null
-                    val compObj = item.optJSONObject("components")
-                    val components = buildMap {
-                        if (compObj != null) {
-                            val keys = compObj.keys()
-                            while (keys.hasNext()) {
-                                val key = keys.next()
-                                put(key, compObj.optJSONArray(key).toStringList())
-                            }
-                        }
-                    }
-                    AgyNativePluginRecord(
-                        name = name,
-                        version = item.optNullableString("version"),
-                        enabled = if (item.has("enabled") && !item.isNull("enabled")) item.optBoolean("enabled") else null,
-                        source = item.optNullableString("source"),
-                        components = components,
-                    )
-                }
-            }
-        }
-
     private suspend fun callParams(context: Context, body: JSONObject): Result<JSONObject> =
         callEndpoint(context, "/api/local/permissions/params", body)
 
