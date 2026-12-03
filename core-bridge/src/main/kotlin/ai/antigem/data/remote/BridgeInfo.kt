@@ -11,9 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -91,8 +89,6 @@ object BridgeInfo {
         Job(it.optString("kind"), it.optBoolean("running"), if (it.isNull("exit_code")) null else it.getInt("exit_code"), cleanAgyLog(it.optString("log")))
     }
 
-    private fun LocalCliJobs.JobState.toBridgeJob() = Job(kind, running, exitCode, cleanAgyLog(log))
-
     /**
      * agy writes a startup log line before it is set up, on Android "ERROR: logging before google.Init: I… Initialized
      * Android local timezone…". It is not an error; it is left out of what the app shows.
@@ -125,7 +121,7 @@ object BridgeInfo {
                     if (!remote) {
                         val local = LocalCliJobs.agyStatus()
                         AgyCli(local.installed, local.path, local.version, local.installed,
-                            local.executionVerified) to local.job?.toBridgeJob()
+                            local.executionVerified) to null
                     } else {
                         val req = Request.Builder().url("$url/api/agy/cli").get().build()
                         AgyBridgeService.instance.client.newCall(req).execute().use { r ->
@@ -175,8 +171,14 @@ object BridgeInfo {
      * nothing restarts.
      */
     fun updateAgy(context: Context) {
+        if (!AuthPreferences.isRemoteEndpoint()) {
+            runAgyJob("update") {}
+            return
+        }
         val app = context.applicationContext
+        val endpoint = base()
         runAgyJob("update") { ok ->
+            if (!AuthPreferences.isRemoteEndpoint() || endpoint != base()) return@runAgyJob
             // the bridge writes "Updated agy <old> -> <new>." only when the version changed
             val to = _job.value?.log?.let { log ->
                 Regex("""^Updated agy (\S+) -> (\S+)\.$""", RegexOption.MULTILINE).findAll(log).lastOrNull()?.groupValues?.get(2)
@@ -193,17 +195,17 @@ object BridgeInfo {
         if (action == "update") _agyUpdatedTo.value = null
         scope.launch {
             if (!AuthPreferences.isRemoteEndpoint()) {
-                val started = LocalCliJobs.startAgy(action)
+                val started = LocalCliJobs.start("agy", action)
                 val runtimeId = started?.runtimeId
                 if (runtimeId == null) {
                     _agyError.value = "$label 启动失败：本地组件管理器不可用或已有任务正在运行"
                     return@launch
                 }
                 _agyError.value = null
-                val finished = LocalCliJobs.observeJob(runtimeId, "agy").filterNotNull()
-                    .onEach { _job.value = it.toBridgeJob() }.first { !it.running }
+                val finished = LocalCliJobs.observeJob(runtimeId, "agy")
+                    .first { it?.id != started.id || it.running != true }
                 refreshAgyCli()
-                onFinished(finished.exitCode == 0)
+                onFinished(finished?.id == started.id && finished.exitCode == 0)
                 return@launch
             }
             val started = runCatching {
