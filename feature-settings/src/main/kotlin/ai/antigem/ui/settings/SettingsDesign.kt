@@ -419,23 +419,20 @@ internal fun AgentMcpHeader(count: Int, loading: Boolean, onRefresh: () -> Unit,
 
 /** CLI presentation only; native jobs own execution and log state. */
 @Composable
-internal fun managedCliVersion(agent: String, jobRunning: Boolean): String? {
+internal fun managedCliVersion(agent: String, inventoryRevision: Long): String? {
     val context = LocalContext.current
     val runtimeFlow = remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
     val runtime by runtimeFlow.collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    val jobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
-    val revision = jobs[agent]?.inventoryRevision ?: 0L
-    val version by produceState<String?>(null, context, agent, jobRunning, runtime, revision) {
+    val version by produceState<String?>(null, context, agent, runtime.id, inventoryRevision) {
+        value = null
         value = withContext(Dispatchers.IO) { LocalCliJobs.installedVersion(context, agent) }
     }
     return version
 }
 
 @Composable
-internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?, log: String, agent: String? = null) {
-    val context = LocalContext.current
-    val nativeJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
-    val local = agent?.takeIf { LocalCliJobs.available(context) }?.let { nativeJobs[it] }
+internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?, log: String,
+    agent: String? = null, local: LocalCliJobs.JobState? = null) {
     val action = local?.kind ?: kind ?: return
     val active = local?.running ?: running
     val result = if (local != null) local.exitCode else exitCode
