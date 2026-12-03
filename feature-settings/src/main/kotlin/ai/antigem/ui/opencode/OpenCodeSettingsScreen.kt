@@ -328,12 +328,12 @@ fun OpenCodeSettingsScreen(
             AgentCliPath(status?.binary)
             if (nativeJobsAvailable || state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
                 Spacer(Modifier.height(10.dp))
-                val installed = status?.installed == true || state == OpenCodeState.READY ||
+                val installed = status?.installed == true ||
                     (nativeJobsAvailable && ai.antigem.ui.settings.managedCliVersion("opencode", settingsRuntime.id,
                         nativeJob?.inventoryRevision ?: 0L) != null)
                 AgentSettingAction(stringResource(if (installed) R.string.bridge_ui_check_for_updates
                     else R.string.open_code_settings_screen_install_opencode), DsRoundedIcons.Download,
-                    enabled = !jobRunning && (!installed || !restarting), busy = jobRunning) {
+                    enabled = !jobRunning && !restarting && status?.starting != true, busy = jobRunning) {
                     backend.startCliJob(if (installed) "update" else "install")
                 }
             }
