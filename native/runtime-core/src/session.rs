@@ -304,8 +304,7 @@ pub fn seal_unstarted(directory: &Path, mode: &str) -> io::Result<()> {
         "pty-v1" => "runtime-pty",
         _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid execution transport")),
     };
-    if directory.canonicalize()? != directory ||
-        directory.parent().and_then(Path::file_name).and_then(|v| v.to_str()) != Some(directory_name) ||
+    if directory.parent().and_then(Path::file_name).and_then(|v| v.to_str()) != Some(directory_name) ||
         directory.parent().and_then(Path::parent).and_then(Path::file_name).and_then(|v| v.to_str()) != Some("files")
     {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "invalid execution directory"));
@@ -318,8 +317,25 @@ pub fn seal_unstarted(directory: &Path, mode: &str) -> io::Result<()> {
         !lock(&lease, libc::LOCK_EX)? {
         return Err(io::Error::new(io::ErrorKind::WouldBlock, "execution may be active"));
     }
-    // A claim publishes status before any child is launched. Never overwrite
-    // existing or partially written evidence, even when the lease is inactive.
+    // An identical completed seal is already successful. Read the receipt
+    // under the same exclusive lock, without launching another status command.
+    match OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW)
+        .open(directory.join("status.json")) {
+        Ok(file) => {
+            let snapshot: Snapshot = serde_json::from_reader(file)?;
+            return if snapshot.id == id && snapshot.transport == mode &&
+                snapshot.phase == Phase::Cancelled && snapshot.exit_code == Some(143) &&
+                snapshot.registered_at_ms.is_none() && snapshot.cleanup_confirmed &&
+                snapshot.revision >= 3 {
+                Ok(())
+            } else {
+                Err(io::Error::new(io::ErrorKind::AlreadyExists, "execution already has evidence"))
+            };
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {},
+        Err(error) => return Err(error),
+    }
+    // Never overwrite active or partially written registration evidence.
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
         if !entry.file_type()?.is_file() ||
@@ -520,6 +536,9 @@ mod tests {
     fn sealed_execution_cannot_be_claimed() {
         let f = Fixture::new();
         seal_unstarted(&f.record, "stdio-v1").unwrap();
+        let original = fs::read(f.record.join("status.json")).unwrap();
+        seal_unstarted(&f.record, "stdio-v1").unwrap();
+        assert_eq!(fs::read(f.record.join("status.json")).unwrap(), original);
         let receipt = query(&f.record).unwrap();
         assert!(receipt.cleanup_confirmed && receipt.lease_inactive);
         assert!(receipt.phase == Phase::Cancelled && receipt.exit_code == Some(143));
