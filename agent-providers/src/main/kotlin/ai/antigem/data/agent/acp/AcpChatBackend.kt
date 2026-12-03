@@ -1186,7 +1186,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     override fun controls(conversationId: String) = stateOrNull(conversationId)?.let { state ->
         val native = state.mapControls(state.connected).controls
         if (state.transcript.provider.id != "agy") native else native.copy(options = listOf(
-            AgentControl("agy-tool-approval", "工具审批",
+            AgentControl("agy-tool-approval", "全局工具审批",
                 if (AcpPreferences.get(app).agyFullAccess) "agy-auto-approve" else "agy-ask",
                 listOf(AgentControlChoice("agy-auto-approve", "自动"), AgentControlChoice("agy-ask", "手动")),
                 category = "permission")

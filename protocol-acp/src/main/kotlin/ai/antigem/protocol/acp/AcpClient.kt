@@ -5,6 +5,7 @@ import java.io.IOException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
@@ -147,6 +148,7 @@ class AcpClient private constructor(
         requestObject("session/set_config_option", buildJsonObject {
             put("sessionId", sessionId)
             put("configId", configId)
+            if (!value.isString && value.booleanOrNull != null) put("type", "boolean")
             put("value", value)
         })
 
@@ -182,6 +184,11 @@ class AcpClient private constructor(
                 val result = connection.request("initialize", buildJsonObject {
                     put("protocolVersion", 1)
                     put("clientCapabilities", buildJsonObject {
+                        put("session", buildJsonObject {
+                            put("configOptions", buildJsonObject {
+                                put("boolean", buildJsonObject {})
+                            })
+                        })
                         if (supportsSubagents) put("subagents", buildJsonObject {})
                         if (connection.canAdvertiseTerminals) put("terminal", true)
                         if (connection.supportsFormElicitation) put("elicitation", buildJsonObject {
