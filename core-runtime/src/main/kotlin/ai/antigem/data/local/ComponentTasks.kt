@@ -70,10 +70,10 @@ object ComponentTasks {
         val app = context.applicationContext
         val binary = RustLocalBridge.componentExecutable(app)
         val argv = listOf(binary.absolutePath, "component-tool", SharedTools.root(app).absolutePath) + args
-        val owner = (targetRuntime ?: RuntimeEnvironments.native(app)) as RuntimeEnvironment.Owned
+        val owner = targetRuntime ?: RuntimeEnvironments.native(app)
         val request = RuntimeLaunchRequest(argv, redirectErrorStream = true)
-        val handle = owner.startOwned(request, hostLaunch = AndroidHostRuntime.plan(app, request),
-            executionId = executionId)
+        val handle = owner.startOwned(app, request, launchPlan = AndroidHostRuntime.plan(app, request),
+            executor = "android", executionId = executionId)
         try {
             return collectRuntimeCommand(handle, System.nanoTime(), timeoutSeconds, trimOutput,
                 outputTailChars = outputTailChars, replyToLine = replyToLine, onLine = onOutput)

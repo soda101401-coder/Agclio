@@ -147,6 +147,49 @@ sealed class RuntimeEnvironment {
     private fun unsupported(): Nothing =
         throw UnsupportedOperationException("Operation is unavailable in runtime $id")
 
+    /** One native supervision path for Android, Termux and independent Linux.
+     * A host-side worker may use a different launch plan while holding the
+     * target environment's original use lease and execution identity. */
+    internal fun startOwned(context: Context, request: RuntimeLaunchRequest,
+        launchPlan: LocalPtyLaunch? = null, executor: String? = null,
+        executionId: String? = null, beforeLaunch: () -> Unit = {}): RuntimeExecutionHandle {
+        val recordId = executionId ?: RustTerminalRuntime.newId()
+        val lease = when (this) {
+            is IndependentLinux -> LinuxEnvironmentLease.use(context, distro)
+            is Native, is Termux -> LinuxEnvironmentLease.useTermux(context)
+            else -> error("Runtime does not support supervised stdio: $id")
+        }
+        try {
+            val launch = launchPlan ?: buildLaunchPlan(request)
+            val actualExecutor = executor ?: when (this) {
+                is IndependentLinux -> checkNotNull(executorSelection().executor).id
+                is Termux -> "termux"
+                else -> "android"
+            }
+            val execution = AndroidHostRuntime.startStdio(context, launch, request.redirectErrorStream,
+                recordId, id, request.owner, environmentLock = lease.supervisorUseLock(), beforeLaunch = {
+                    beforeLaunch()
+                    lease.arm("stdio", recordId, actualExecutor)
+                })
+            // The native supervisor's exit receipt, not the collector's
+            // coroutine, determines when the environment lease is released.
+            Thread({
+                try {
+                    val code = execution.process.waitFor()
+                    lease.complete(LinuxEnvironmentLease.confirmed(context, recordId, code, true))
+                } catch (_: Exception) { lease.close() }
+            }, "owned-stdio-lease").apply { isDaemon = true; start() }
+            return execution
+        } catch (failure: Throwable) {
+            try { lease.finishFromRecord(context, recordId, true) }
+            catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+            finally {
+                try { lease.close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
+            }
+            throw failure
+        }
+    }
+
     // These environments share the Android-owned supervisor and raw stdio contract.
     internal sealed class Owned(val context: Context) : RuntimeEnvironment() {
         abstract fun plan(request: RuntimeLaunchRequest): LocalPtyLaunch
@@ -154,50 +197,7 @@ sealed class RuntimeEnvironment {
         final override fun buildLaunchPlan(request: RuntimeLaunchRequest): LocalPtyLaunch = plan(request)
 
         final override fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle =
-            startOwned(request)
-
-        /** A host worker can hold this environment's lease while preparing or verifying its files. */
-        internal fun startOwned(request: RuntimeLaunchRequest, recordNative: Boolean = false,
-            hostLaunch: LocalPtyLaunch? = null, executionId: String? = null,
-            beforeLaunch: () -> Unit = {}): RuntimeExecutionHandle {
-            val linux = this as? IndependentLinux
-            val lease = if (linux != null) LinuxEnvironmentLease.use(context, linux.distro)
-                else LinuxEnvironmentLease.useTermux(context)
-            val recordId = try {
-                executionId ?: RustTerminalRuntime.newId()
-            } catch (failure: Throwable) {
-                try { lease.close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
-                throw failure
-            }
-            try {
-                val launch = hostLaunch ?: plan(request)
-                val executor = if (hostLaunch == null && linux != null)
-                    checkNotNull(linux.executorSelection().executor).id else "android"
-                val execution = AndroidHostRuntime.startStdio(context, launch, request.redirectErrorStream, recordId, id, request.owner,
-                    environmentLock = lease.supervisorUseLock(), beforeLaunch = {
-                        beforeLaunch()
-                        lease.arm("stdio", recordId, executor)
-                    })
-                // A reader/collector can disconnect or cancel. Ownership is
-                // tied to the actual supervisor wait, not that caller.
-                run {
-                    Thread({
-                        try {
-                            val code = execution.process.waitFor()
-                            lease.complete(LinuxEnvironmentLease.confirmed(context, recordId, code, true))
-                        } catch (_: Exception) { lease.close() }
-                    }, "owned-stdio-lease").apply { isDaemon = true; start() }
-                }
-                return execution
-            } catch (failure: Throwable) {
-                try { lease.finishFromRecord(context, recordId, true) }
-                catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
-                finally {
-                    try { lease.close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
-                }
-                throw failure
-            }
-        }
+            startOwned(context, request)
 
         final override fun startStdioProcess(
             argv: List<String>, workingDir: String, overrides: Map<String, String>, redirectErrorStream: Boolean
@@ -423,10 +423,7 @@ sealed class RuntimeEnvironment {
 
         override fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle {
             require(request.workspace == null) { "Termux uses host paths directly" }
-            return RuntimeExecutions.start(runtimeId = id, owner = request.owner) {
-                TermuxProcessEnvironment.startSupervised(context, request.argv, File(request.workingDirectory ?: homePath),
-                    request.environment, request.redirectErrorStream)
-            }
+            return startOwned(context, request)
         }
 
         override suspend fun executeCommand(

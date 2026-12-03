@@ -180,20 +180,8 @@ internal object TermuxProcessEnvironment {
         workingDir: File,
         overrides: Map<String, String>,
         redirectErrorStream: Boolean
-    ): RuntimeExecutionHandle = RuntimeExecutions.start(runtimeId = "app:termux") {
-        startSupervised(context, argv, workingDir, overrides, redirectErrorStream)
-    }
-
-    internal fun startSupervised(
-        context: Context, argv: List<String>, workingDir: File,
-        overrides: Map<String, String>, redirectErrorStream: Boolean
-    ): RuntimeStdioProcess {
-        val plan = launchPlan(context, RuntimeLaunchRequest(
-            argv = argv, workingDirectory = workingDir.absolutePath, environment = overrides))
-        val environment = plan.environment.associate { it.substringBefore('=') to it.substringAfter('=') }
-        return RustProcessRuntime.startTermuxOwned(context, plan.args.toList(), File(plan.cwd), environment,
-            redirectErrorStream, RustTerminalRuntime.newId())
-    }
+    ): RuntimeExecutionHandle = RuntimeEnvironments.appRuntime(context).start(
+        RuntimeLaunchRequest(argv, workingDir.absolutePath, overrides, redirectErrorStream = redirectErrorStream))
 
     private fun startCommand(
         context: Context?,

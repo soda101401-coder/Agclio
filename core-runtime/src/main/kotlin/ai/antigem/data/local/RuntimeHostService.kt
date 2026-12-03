@@ -267,19 +267,14 @@ class RuntimeHostService : Service() {
                 val termux = RuntimeEnvironment.Termux(this)
                 check(termux.isInstalled && RustProcessRuntime.packaged(this))
                 val plan = RustTerminalRuntime.foregroundServerPlan(termux)
-                val id = RustTerminalRuntime.newId()
-                RuntimeExecutions.start(id, termux.id, RuntimeExecutionOwner(RuntimeExecutionRole.COMMAND)) {
-                    RustProcessRuntime.startTermuxOwned(this, listOf(plan.executable) + plan.args.drop(1),
-                        java.io.File(plan.cwd), plan.environment.associate {
-                            it.substringBefore('=') to it.substringAfter('=')
-                        }, true, id, beforeLaunch = {
-                            if (entry.stop || destroyed) throw CancellationException("Stopped before tmux launch")
-                        })
-                }
-            } else (runtime as RuntimeEnvironment.Owned).startOwned(
+                termux.startOwned(this, RuntimeLaunchRequest(plan.args.toList(), redirectErrorStream = true,
+                    owner = RuntimeExecutionOwner(RuntimeExecutionRole.COMMAND)), launchPlan = plan, beforeLaunch = {
+                        if (entry.stop || destroyed) throw CancellationException("Stopped before tmux launch")
+                    })
+            } else runtime.startOwned(this,
                 RuntimeLaunchRequest(listOf(shell, "-c", command), redirectErrorStream = true,
                     owner = RuntimeExecutionOwner(RuntimeExecutionRole.COMMAND)),
-                recordNative = true, beforeLaunch = {
+                beforeLaunch = {
                     if (entry.stop || destroyed) throw CancellationException("Stopped before command launch")
                     if (entry.session.packageAction != null) require(
                         LinuxMaintenanceTransaction.environmentIdentity(this, checkNotNull(distro)) == packageTargetIdentity
