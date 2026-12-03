@@ -518,15 +518,17 @@ class ClaudeBridgeClient(
         nativeManage<ClaudeCommandOutput>("plugin", args = org.json.JSONObject().put("action", action).put("body", org.json.JSONObject(ClaudeJson.encodeToString(body))))
             ?: post("/plugins/$action", ClaudeJson.encodeToString(body))
 
-    suspend fun cliJob(): Result<ClaudeCliJobResponse> =
+    suspend fun cliJob(): Result<ClaudeCliJob?> =
         if (managedRemote()) runCatching {
-            ClaudeCliJobResponse(success = true, job = remoteComponentJob("claude")?.let { job ->
+            remoteComponentJob("claude")?.let { job ->
                 if (!job.running && job.exit_code == 0)
                     job.copy(log = job.log + "\n请在任务结束后重启远程服务以启用新版本。")
                 else job
-            })
-        } else if (AuthPreferences.isRemoteEndpoint()) get("/cli/job")
-        else Result.failure(IllegalStateException("Local CLI jobs belong to APP components"))
+            }
+        } else if (AuthPreferences.isRemoteEndpoint()) get<ClaudeCliJobResponse>("/cli/job").mapCatching {
+            check(it.success) { it.error ?: "CLI 任务不可用" }
+            it.job
+        } else Result.failure(IllegalStateException("Local CLI jobs belong to APP components"))
 
     /** Saves an attachment of chat [sessionId] on the bridge; Claude is given its path. */
     suspend fun saveAttachment(sessionId: String, name: String, mimeType: String, base64: String): Result<ClaudeSavedAttachment> =
@@ -536,13 +538,15 @@ class ClaudeBridgeClient(
         ?: call(Request.Builder().url(url("/sandbox")).get().build(), slowClient)
 
     /** action: install | update */
-    suspend fun startCliJob(action: String): Result<ClaudeCliJobResponse> {
+    suspend fun startCliJob(action: String): Result<ClaudeCliJob> {
         if (action !in setOf("install", "update")) return Result.failure(IllegalArgumentException("Invalid CLI action"))
         return if (managedRemote()) runCatching {
             check(context?.let(RemoteServerManager::usesManagedRustClaudeComponent) == true) { "自定义 Claude 路径由服务器管理员更新。" }
-            ClaudeCliJobResponse(success = true, job = checkNotNull(remoteComponentJob("claude", action)))
-        } else if (AuthPreferences.isRemoteEndpoint()) post("/cli/$action")
-        else Result.failure(IllegalStateException("Local CLI jobs belong to APP components"))
+            checkNotNull(remoteComponentJob("claude", action))
+        } else if (AuthPreferences.isRemoteEndpoint()) post<ClaudeCliJobResponse>("/cli/$action").mapCatching {
+            check(it.success) { it.error ?: (if (action == "install") "安装" else "更新") + "无法启动" }
+            checkNotNull(it.job) { "CLI 未返回组件任务" }
+        } else Result.failure(IllegalStateException("Local CLI jobs belong to APP components"))
     }
 
     /**
