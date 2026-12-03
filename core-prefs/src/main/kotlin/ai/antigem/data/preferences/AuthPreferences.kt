@@ -78,7 +78,6 @@ class AuthPreferences(context: Context) {
         val SHOW_MODEL_QUOTA = androidx.datastore.preferences.core.booleanPreferencesKey("show_model_quota")
         val SHOW_CONTEXT_USAGE = androidx.datastore.preferences.core.booleanPreferencesKey("show_context_usage")
         val SECURITY_TOKEN = stringPreferencesKey("security_token")
-        val AGY_BRIDGE_BINARY_PATH = stringPreferencesKey("agy_bridge_binary_path")
         val AGY_BINARY_PATH = stringPreferencesKey("agy_binary_path")
         val CLAUDE_BINARY_PATH = stringPreferencesKey("claude_binary_path")
         val HAS_SEEN_TERMINAL_LAUNCHER_ONBOARDING = androidx.datastore.preferences.core.booleanPreferencesKey("has_seen_terminal_launcher_onboarding")
@@ -87,7 +86,6 @@ class AuthPreferences(context: Context) {
         val ENVIRONMENT_TYPE = stringPreferencesKey("environment_type") // "TERMUX" or "UBUNTU_CHROOT"
         val CHROOT_USERNAME = stringPreferencesKey("chroot_username")
 
-        const val DEFAULT_BRIDGE_BINARY_PATH = "~/../usr/bin/agy_ide_bridge"
         const val DEFAULT_AGY_BINARY_PATH = "~/.local/bin/agy"
         /** The app's Claude Code launcher (glibc loader); Claude's updater never touches it. */
         const val DEFAULT_CLAUDE_BINARY_PATH = "~/../usr/bin/claude"
@@ -983,24 +981,8 @@ class AuthPreferences(context: Context) {
         context.dataStore.edit { it[SECURITY_TOKEN] = validToken }
     }
 
-    fun getDefaultBridgeBinaryPath(): String =
-        DEFAULT_BRIDGE_BINARY_PATH
-
     fun getDefaultAgyBinaryPath(): String =
         DEFAULT_AGY_BINARY_PATH
-
-    val agyBridgeBinaryPath: Flow<String> = context.dataStore.data.map {
-        it[AGY_BRIDGE_BINARY_PATH] ?: getAgyBridgeBinaryPathSync()
-    }
-
-    fun getAgyBridgeBinaryPathSync(): String =
-        syncPrefs.getString("agy_bridge_binary_path", getDefaultBridgeBinaryPath()) ?: getDefaultBridgeBinaryPath()
-
-    suspend fun saveAgyBridgeBinaryPath(path: String) {
-        val trimmed = path.trim().ifBlank { getDefaultBridgeBinaryPath() }
-        commitSyncPrefs { putString("agy_bridge_binary_path", trimmed) }
-        context.dataStore.edit { it[AGY_BRIDGE_BINARY_PATH] = trimmed }
-    }
 
     val agyBinaryPath: Flow<String> = context.dataStore.data.map {
         it[AGY_BINARY_PATH] ?: getAgyBinaryPathSync()
