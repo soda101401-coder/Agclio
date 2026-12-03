@@ -58,6 +58,20 @@ class LinuxGuestCertificatesTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun nativeTrustWorksWithoutPreparedFallback() {
+        val root = Files.createTempDirectory("agclio-native-launch-ca").toFile()
+        try {
+            val native = root.resolve("etc/ssl/certs/ca-certificates.crt")
+            native.parentFile.mkdirs()
+            native.writeText("distribution trust")
+            val env = LinuxGuestCertificates.launchEnvironment(root, emptyMap())
+            assertEquals("/etc/ssl/certs/ca-certificates.crt", env.getValue("SSL_CERT_FILE"))
+            assertEquals(env.getValue("SSL_CERT_FILE"), env.getValue("NODE_EXTRA_CA_CERTS"))
+            assertFalse(root.resolve("etc/.agclio-android-system-ca-v1.pem").exists())
+            assertTrue(LinuxGuestCertificates.launchEnvironment(root, mapOf("CODEX_CA_CERTIFICATE" to "/custom")).isEmpty())
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun explicitTrustAndSymlinkTargetsAreNotOverwritten() {
         val root = Files.createTempDirectory("agclio-ca").toFile()
         try {

@@ -37,10 +37,8 @@ internal object LinuxGuestCertificates {
     }
 
     internal fun launchEnvironment(root: File, explicit: Map<String, String>): Map<String, String> {
-        if (explicit.keys.any { it in overrides }) return emptyMap()
-        val prepared = File(root, fallback.removePrefix("/"))
-        if (!Files.isRegularFile(prepared.toPath(), NOFOLLOW_LINKS) || prepared.length() == 0L)
-            return emptyMap()
+        // Prefer the guest's existing CA even when no fallback was ever needed.
+        // Never enumerate Android roots or create a bundle on the launch path.
         return environment(root, explicit, systemBundle = null)
     }
 
