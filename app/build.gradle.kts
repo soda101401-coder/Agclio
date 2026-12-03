@@ -255,7 +255,6 @@ dependencies {
   implementation(project(":core-prefs"))
   implementation(project(":core-runtime"))
   implementation(project(":core-device"))
-  implementation(project(":core-ui-theme"))
   implementation(project(":core-designsystem"))
   implementation(project(":core-navigation"))
   implementation(project(":core-engine"))

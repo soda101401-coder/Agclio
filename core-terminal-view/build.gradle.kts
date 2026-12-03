@@ -40,7 +40,6 @@ dependencies {
     api("com.github.termux.termux-app:terminal-emulator:v0.118.3")
 
     implementation(project(":core-designsystem"))
-    implementation(project(":core-ui-theme"))
     implementation(project(":core-ui-resources"))
     implementation(project(":core-prefs"))
     implementation(project(":core-bridge"))

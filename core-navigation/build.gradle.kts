@@ -37,7 +37,7 @@ dependencies {
     api(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.androidx.activity.compose)
-    implementation(project(":core-ui-theme"))
+    implementation(project(":core-designsystem"))
     implementation(libs.kotlinx.serialization.json)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

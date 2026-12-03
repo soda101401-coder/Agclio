@@ -77,7 +77,7 @@ LOCAL_MOTION_SPEC = re.compile(
     r"spring\s*(?:<[^>\n]+>)?\s*\(\s*(?:dampingRatio|stiffness)\s*=\s*[-+]?(?:\d+(?:\.\d*)?|\.\d+)[fF]?)"
 )
 MOTION_REFERENCE = re.compile(r"\bAppMotion\.((?:Durations|Easings|Springs|Transitions)\.\w+|\w+)\b")
-MOTION_OWNER = "core-ui-theme/src/main/kotlin/ai/antigem/theme/AppMotion.kt"
+MOTION_OWNER = "core-designsystem/src/main/kotlin/ai/antigem/theme/AppMotion.kt"
 
 
 def motion_findings(path: str, source: str) -> list[tuple[str, str, int]]:
@@ -219,7 +219,7 @@ def findings(path: str, source: str) -> list[tuple[str, str, int]]:
         previous = line
         if not stripped or stripped.startswith(("//", "*", "/*", "import ", "<!--")):
             continue
-        if kind == "ui" and not path.startswith(("core-designsystem/", "core-ui-theme/")) and not native:
+        if kind == "ui" and not path.startswith(("core-designsystem/",)) and not native:
             # Remove quoted strings and trailing comments before matching ordinary Kotlin calls.
             code = re.sub(r'"(?:\\.|[^"\\])*"', '""', line).split("//", 1)[0]
             for pattern in (LEGACY_PATTERN, SURFACE_PATTERN):
@@ -299,7 +299,7 @@ def scan_extended() -> None:
 # A source-derived catalogue, not a parallel registration system. The scan is
 # intentionally lexical: Kotlin overloads share a name and aliases / indirect
 # calls need source review. No Gradle invocation or runtime instrumentation.
-PUBLIC_UI_MODULES = {"core-ui-theme", "core-designsystem", "core-ui-components", "core-navigation"}
+PUBLIC_UI_MODULES = {"core-designsystem", "core-ui-components", "core-navigation"}
 COMPOSABLE_DECL = re.compile(
     r"(?m)^[ \t]*(?:(?:public|internal|private|protected|inline|suspend|tailrec|operator|infix|actual|expect)\s+)*"
     r"fun\s+(?:<[^>\n]+>\s+)?(?:[\w.]+\.)?([A-Z]\w*)\s*\("

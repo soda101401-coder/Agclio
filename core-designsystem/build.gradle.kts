@@ -10,6 +10,11 @@ android {
     defaultConfig {
         minSdk = 37
     }
+    buildFeatures { compose = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
     testOptions {
         // Compose Preview needs the compiled host-test resource APK.
         unitTests.isIncludeAndroidResources = true
@@ -32,7 +37,7 @@ kotlin {
 
 dependencies {
     api(project(":core-domain"))
-    api(project(":core-ui-theme"))
+    implementation(project(":core-prefs"))
     api(project(":core-ui-resources"))
 
     val composeBom = platform(libs.androidx.compose.bom)

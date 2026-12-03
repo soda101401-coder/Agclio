@@ -36,7 +36,6 @@ dependencies {
     api(project(":core-bridge"))
 
     implementation(project(":core-ui-components"))
-    implementation(project(":core-ui-theme"))
     implementation(project(":core-ui-resources"))
     implementation(project(":core-prefs"))
     api(project(":core-runtime"))

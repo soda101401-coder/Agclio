@@ -1,6 +1,6 @@
 # Agclio UI Design System V1
 
-设计定稿：五批公共 UI 及既有主题、导航、浮层规范。公共视觉在 core-ui-theme/core-designsystem，复合 Agent 和聊天内容在 core-ui-components，导航在 core-navigation，业务状态在现有功能和 Agent 模块。
+设计定稿：五批公共 UI 及既有主题、导航、浮层规范。公共视觉在 core-designsystem，复合 Agent 和聊天内容在 core-ui-components，导航在 core-navigation，业务状态在现有功能和 Agent 模块。
 
 - [全局动效标准与公共引用索引](#agclio-motion-system-v1)
 - [浮层、菜单、预测返回](#操作浮层与底部操作面板)
@@ -15,7 +15,7 @@
 
 | 场景 | 现有公共入口 / 待补齐能力 | 规范 |
 | --- | --- | --- |
-| 主题、布局、颜色、字体 | AntiGemDesign、ThemeTokens（core-ui-theme） | 本文全局令牌 |
+| 主题、布局、颜色、字体 | AntiGemDesign、ThemeTokens（core-designsystem） | 本文全局令牌 |
 | 动效、缓动、手势与减少动效 | AppMotion、各公共动效组件及专用宿主 | [全局动效标准](#agclio-motion-system-v1) |
 | 卡片、设置、标题 | DsCard、DsGroupedCard、DsSettingsGroup、DsSettingsRow、DsSectionHeader | [基础控件](#基础控件-v1设计定稿) |
 | 按钮与确认 | DsButton、DsActionPair、DsConfirmDialog、DsContentDialog | [基础控件](#基础控件-v1设计定稿) |
@@ -48,7 +48,7 @@
 
 ## 全局设计令牌与布局
 
-现有 core-ui-theme 的 DesignTokens.kt（AntiGemDesign）、MaterialTheme 及 AppMotion 是全局令牌的实现入口。下表为已确认的默认值与使用范围；各子规范中已明确的专用规格保留，不另建平行令牌体系。
+现有 core-designsystem 的 DesignTokens.kt（AntiGemDesign）、MaterialTheme 及 AppMotion 是全局令牌的实现入口。下表为已确认的默认值与使用范围；各子规范中已明确的专用规格保留，不另建平行令牌体系。
 
 | 范围 | 现有令牌 / 默认值 |
 | --- | --- |
@@ -107,7 +107,7 @@
 | core-ui-components | Markdown/代码/公式/图表、结构化执行成果、回复操作、媒体预览、统计、共享/导出、权限、首次引导 |
 | feature-files / feature-ide | 文件管理、文件树、工作区、Git/Diff、编辑器、日志、导入与分享 |
 | core-terminal-view / feature-run | 原生终端外围、快捷键与标签、运行控制 |
-| core-designsystem / core-ui-theme | 公共控件、主题、焦点、回弹、浮窗、动效；收口旧重复代码 |
+| core-designsystem | 公共控件、主题、焦点、回弹、浮窗、动效；收口旧重复代码 |
 
 迁移原则：业务默认直接引用公共组件，已有控件不在功能页面重复实现；缺失能力优先补充对应公共层的内容插槽、语义状态或尺寸规格。特殊平台窗口、终端、媒体、协议原生渲染等保留必要的原生调用，并在新增调用处以 `// ui-native: 具体原因` 标记。先验证公共组件与依赖编译，再按实际入口替换；不重写业务、渲染或原生协议。扫描直接 AlertDialog/ModalBottomSheet/DropdownMenu/TextField/Button/局部动画/固定颜色和圆角，逐项分类为替换、平台原生、专用渲染或已删除。保留有理由的例外并记录，而非机械禁止所有原语。删除确认无引用的旧实现。现有静态检查支持全量候选审计以及基线差异门禁：新增非公共组件调用与应用 UI/资源中的 Emoji 触发失败，后端文本候选需要人工核查；颜色及其他动画原语按语义审查，新增局部硬编码动效参数按差异门禁检查。使用现有 UI 静态检查工作流与基线差异检查进行验证。既有复合组件声明、局部语义色及直接表面调用进入全量审查报告，新增复合组件和局部语义色候选进入差异审查；候选按真实职责核对，不机械作为违规。既有残留继续逐项迁移，不能把基线豁免视为验收。建立静态检查和实际回归；覆盖深浅色、横竖屏、大字体、TalkBack、减少动效、IME/系统返回、运行中切换、权限审批、失败重试以及原生 CLI。未编译、未迁移、未真机验收不能标为已完成。
 
@@ -121,7 +121,7 @@
 
 ### 1. 全局动效令牌
 
-唯一公共参数入口：core-ui-theme 的 `AppMotion`，主题通过 `AntiGemDesign.reducedMotion` / `LocalReducedMotion` 提供系统减少动效状态。
+唯一公共参数入口：core-designsystem 的 `AppMotion`，主题通过 `AntiGemDesign.reducedMotion` / `LocalReducedMotion` 提供系统减少动效状态。
 
 | 时间令牌 | 毫秒 | 用途 |
 | --- | --- | --- |
@@ -244,7 +244,7 @@ M01–M20、S01–S07 是动效职责索引。调整全局节奏修改 AppMotion
 
 ### 页面级预测返回
 
-页面级 M11 使用实体卡片缩放与位移，前景保持完全不透明、由 100% 缩小至 84%，底页保持原位和原尺寸，不做淡入淡出或主动下沉。常驻页面和设置根页复用 `rememberAppPredictiveBackProgress`：横向预览最大为宽度 33%，纵向仅响应实际触点变化（110dp 响应尺度、最大 26dp），手势进度可逆，停手时不自动推进，反向拖回边缘后仍保留同一预览。系统确认后卡片继续沿手势方向离开（宽度 112%），取消时原路复位；收尾使用刚度 350 的无过冲弹簧和限制为每秒 1.6 进度单位的近期速度。系统独立决定确认或取消，不设置应用级返回阈值。公共宿主失效或新手势开始时撤销旧手势的预览所有权，旧收尾不得再更新页面或提交返回。设置子页的 Navigation 3 1.0.1 单一 seek 过渡保留 380ms 基准、84% 缩放和同方向不透明滑出，前 85% 进度完成约三分之一宽度位移，后段完成剩余位移；框架限制下不能分离确认阶段或独立读取纵向触点。页面裁剪统一使用 core-ui-theme 的 rememberDevicePageShape，由主题宿主按当前窗口共享监听及缓存，读取 WindowInsets 的四个物理圆角（像素），保持左右实际位置并随页面缩放；窗口布局或配置变化时更新（相同 Insets 不重建形状），系统明确无圆角时保留直角，仅未取得 Insets 时使用公共 sheet 圆角。Navigation 3 在每个目的页面缩放前裁剪，常驻页面仅在预测手势中裁剪。手势进度直接写入 Float 状态，由前景 graphicsLayer 读取；主工作区仅订阅是否正在预览的派生布尔值，不逐帧重组页面；仅确认与取消使用动画驱动。常驻宿主保持下一返回目标预先测量，在固定尺寸下仅跳过其他不可见且非预览页面的子树测量，聊天会话显示状态轮询与运行详情计时仅在前台页面可见时执行；后台任务、会话数据和通知不受影响。设置分区首先接入，标题与正文同层过渡，继续沿用原有 `SettingsSection.parent` 返回语义；减少动态效果时禁用预测缩放和位移。主工作区和设置根页使用 core-navigation 的 `rememberAppPredictiveBackProgress` 与同一 M11 缩放令牌；主工作区仅预览上一常驻页面，确认后才提交返回，设置根页确认后不重复播放覆盖层退出动画。聊天与 IDE 的 Material 3 侧栏使用同一个 `drawerState` 接入原生预测返回。Manifest 显式启用系统预测返回，不改变 targetSdk。会话历史、独立全屏窗口及其他浮层的手势优先级与预览仍需逐项验证。
+页面级 M11 使用实体卡片缩放与位移，前景保持完全不透明、由 100% 缩小至 84%，底页保持原位和原尺寸，不做淡入淡出或主动下沉。常驻页面和设置根页复用 `rememberAppPredictiveBackProgress`：横向预览最大为宽度 33%，纵向仅响应实际触点变化（110dp 响应尺度、最大 26dp），手势进度可逆，停手时不自动推进，反向拖回边缘后仍保留同一预览。系统确认后卡片继续沿手势方向离开（宽度 112%），取消时原路复位；收尾使用刚度 350 的无过冲弹簧和限制为每秒 1.6 进度单位的近期速度。系统独立决定确认或取消，不设置应用级返回阈值。公共宿主失效或新手势开始时撤销旧手势的预览所有权，旧收尾不得再更新页面或提交返回。设置子页的 Navigation 3 1.0.1 单一 seek 过渡保留 380ms 基准、84% 缩放和同方向不透明滑出，前 85% 进度完成约三分之一宽度位移，后段完成剩余位移；框架限制下不能分离确认阶段或独立读取纵向触点。页面裁剪统一使用 core-designsystem 的 rememberDevicePageShape，由主题宿主按当前窗口共享监听及缓存，读取 WindowInsets 的四个物理圆角（像素），保持左右实际位置并随页面缩放；窗口布局或配置变化时更新（相同 Insets 不重建形状），系统明确无圆角时保留直角，仅未取得 Insets 时使用公共 sheet 圆角。Navigation 3 在每个目的页面缩放前裁剪，常驻页面仅在预测手势中裁剪。手势进度直接写入 Float 状态，由前景 graphicsLayer 读取；主工作区仅订阅是否正在预览的派生布尔值，不逐帧重组页面；仅确认与取消使用动画驱动。常驻宿主保持下一返回目标预先测量，在固定尺寸下仅跳过其他不可见且非预览页面的子树测量，聊天会话显示状态轮询与运行详情计时仅在前台页面可见时执行；后台任务、会话数据和通知不受影响。设置分区首先接入，标题与正文同层过渡，继续沿用原有 `SettingsSection.parent` 返回语义；减少动态效果时禁用预测缩放和位移。主工作区和设置根页使用 core-navigation 的 `rememberAppPredictiveBackProgress` 与同一 M11 缩放令牌；主工作区仅预览上一常驻页面，确认后才提交返回，设置根页确认后不重复播放覆盖层退出动画。聊天与 IDE 的 Material 3 侧栏使用同一个 `drawerState` 接入原生预测返回。Manifest 显式启用系统预测返回，不改变 targetSdk。会话历史、独立全屏窗口及其他浮层的手势优先级与预览仍需逐项验证。
 
 真机检查：左右边缘拖动、停留与反向撤销、快速确认、连续返回、页面标题同步、父级滚动状态、系统返回键、减少动效、弹窗优先级。
 
@@ -562,7 +562,7 @@ FeedbackControlsPreview 与 AgentExecutionPreview 提供浅色、深色和交互
 
 #### 聊天内容语义色（已确认）
 
-聊天内容配色独立于全局主题、Agent 品牌、正文/执行展示样式。唯一入口为 core-ui-theme 的 ChatContentColors / ChatPaletteSettings。外观 → 聊天内容配色提供经典 A、光谱 B（默认）、跃色 C、自定义。深浅主题各有独立色值，自定义基于预设逐角色覆盖、持久保存、即时生效，可恢复预设；低于 4.5:1 的中性预览背景文字对比度给出提示。Markdown 行内富文本及表格渲染缓存以当前 `ChatContentColors` 快照为缓存键，切换预设或自定义色后实时与历史消息均即时刷新。代码语法高亮、Diff 和终端 ANSI 保留各自专业语义。
+聊天内容配色独立于全局主题、Agent 品牌、正文/执行展示样式。唯一入口为 core-designsystem 的 ChatContentColors / ChatPaletteSettings。外观 → 聊天内容配色提供经典 A、光谱 B（默认）、跃色 C、自定义。深浅主题各有独立色值，自定义基于预设逐角色覆盖、持久保存、即时生效，可恢复预设；低于 4.5:1 的中性预览背景文字对比度给出提示。Markdown 行内富文本及表格渲染缓存以当前 `ChatContentColors` 快照为缓存键，切换预设或自定义色后实时与历史消息均即时刷新。代码语法高亮、Diff 和终端 ANSI 保留各自专业语义。
 
 | 角色 | 经典 A 浅 / 深 | 光谱 B 浅 / 深 | 跃色 C 浅 / 深 |
 | --- | --- | --- | --- |

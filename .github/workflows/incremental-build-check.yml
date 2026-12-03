@@ -85,7 +85,7 @@ jobs:
       - name: Run shared UI and terminal regression tests
         if: ${{ !cancelled() && !inputs.chat_previews && !inputs.runtime_only }}
         run: >-
-          ./gradlew :core-ui-components:testDebugUnitTest :core-ui-theme:testDebugUnitTest :core-terminal-view:testDebugUnitTest :core-designsystem:testDebugUnitTest :core-navigation:testDebugUnitTest
+          ./gradlew :core-ui-components:testDebugUnitTest :core-terminal-view:testDebugUnitTest :core-designsystem:testDebugUnitTest :core-navigation:testDebugUnitTest
           --no-parallel --max-workers=2 --console=plain
       - name: Run Agent provider and chat display regression tests
         if: steps.compile.outcome == 'success'
