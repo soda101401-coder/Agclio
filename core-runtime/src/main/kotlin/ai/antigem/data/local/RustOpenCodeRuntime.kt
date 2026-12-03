@@ -392,6 +392,7 @@ object RustOpenCodeRuntime {
                     val ticket = RuntimeEnvironments.acquireTicket(app, runtime)
                     val exited = AtomicBoolean()
                     val observationEnded = AtomicBoolean()
+                    var reused = false
                     val native = try {
                         val body = JSONObject().put("runtime_id", runtime.id)
                             .put("restart", restart).put("execution_id", ticket.executionId)
@@ -403,11 +404,17 @@ object RustOpenCodeRuntime {
                         body.put("config_directory", configDirectory(runtime))
                         warmupHost?.invoke()
                         ticket.arm()
-                        host.replayBind({ currentCoroutineContext().ensureActive() }) {
+                        val result = host.replayBind({ currentCoroutineContext().ensureActive() }) {
                             host.call("/api/local/opencode/bind", body, timeoutSeconds = 65)
                         }
+                        reused = result.getString("execution_id") != ticket.executionId
+                        if (reused) {
+                            ticket.finishSealedUnused()
+                            observationEnded.set(true)
+                        }
+                        result
                     } finally {
-                        ticket.watchUntilReaped(host, "opencode-stdio-lease", onTerminal = {
+                        if (!reused) ticket.watchUntilReaped(host, "opencode-stdio-lease", onTerminal = {
                             if (exited.compareAndSet(false, true)) _bindingRevision.update { it + 1 }
                         }, onObservationEnded = { observationEnded.set(true) })
                     }
