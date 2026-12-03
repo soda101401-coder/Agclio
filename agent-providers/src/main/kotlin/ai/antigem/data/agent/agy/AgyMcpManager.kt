@@ -243,16 +243,14 @@ class AgyMcpManager(
             _mcpErrorMessage.value = null
             _mcpStatusMessage.value = null
             try {
-                val hubUrl = AuthPreferences.currentHubUrl
-                val res = agyHubClient.refreshMcpServers(hubUrl)
+                val origin = readOrigin()
+                val res = agyHubClient.refreshMcpServers(origin.hub)
+                if (readOrigin() != origin) return@launch
                 if (res.isFailure) {
                     val err = res.exceptionOrNull()?.message ?: "刷新失败"
-                    _mcpServers.value = emptyList()
-                    _mcpErrorMessage.value = "守护进程刷新出错（$hubUrl）：$err"
+                    _mcpErrorMessage.value = "守护进程刷新出错（${origin.hub}）：$err"
                     return@launch
                 }
-                delay(600)
-                if (AuthPreferences.currentHubUrl != hubUrl) return@launch
                 loadMcpJob?.cancel()
                 if (!loadMcpServersNow()) return@launch
                 if (targetServer != null) {
@@ -279,35 +277,35 @@ class AgyMcpManager(
     }
 
     fun toggleMcpServer(serverName: String, enabled: Boolean) {
+        val origin = readOrigin()
         backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
-
-            // 1. Call daemon ToggleMcpServer
-            val bridgeUrl = AuthPreferences.currentBridgeHttpUrl
-            val response = agyHubClient.toggleMcpServer(serverName, enabled, hubUrl)
-            if (response.isFailure || AuthPreferences.currentHubUrl != hubUrl ||
-                AuthPreferences.currentBridgeHttpUrl != bridgeUrl) {
-                _mcpErrorMessage.value = "未确认当前 Hub 的 MCP 启停结果。"
-                loadMcpServers()
-                return@launch
-            }
-
-            // 2. Persist disabled state in mcp_config.json
-            try {
-                val rawConfig = ai.antigem.data.daemon.IdeApiClient.getMcpConfig() ?: "{}"
-                val json = if (rawConfig.trim().startsWith("{")) org.json.JSONObject(rawConfig) else org.json.JSONObject()
-                val mcpServers = json.optJSONObject("mcpServers") ?: org.json.JSONObject().also { json.put("mcpServers", it) }
-                val targetServer = mcpServers.optJSONObject(serverName)
-                if (targetServer != null) {
-                    targetServer.put("disabled", !enabled)
-                    ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(json.toString(2))
+            if (readOrigin() != origin) return@launch
+            val response = agyHubClient.toggleMcpServer(serverName, enabled, origin.hub)
+            if (readOrigin() != origin) return@launch
+            val persistenceError = if (response.isSuccess) {
+                try {
+                    val raw = ai.antigem.data.daemon.IdeApiClient.getMcpConfig()
+                        ?: error("无法读取原生 MCP 配置。")
+                    val config = org.json.JSONObject(raw)
+                    val target = config.optJSONObject("mcpServers")?.optJSONObject(serverName)
+                    if (readOrigin() != origin) return@launch
+                    if (target != null && target.optBoolean("disabled", false) == enabled) {
+                        target.put("disabled", !enabled)
+                        check(ai.antigem.data.daemon.IdeApiClient.saveMcpConfig(config.toString(2))) {
+                            "无法保存 MCP 启停配置。"
+                        }
+                    }
+                    null
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    "原生启停已返回，但持久配置未确认：${failure.message}"
                 }
-            } catch (e: Exception) {
-                Log.w("ChatViewModel", "Failed to update disabled flag in mcp_config.json: ${e.message}")
-            }
-
-            // Re-read the native RPC; do not fabricate a connection state.
-            loadMcpServers()
+            } else response.exceptionOrNull()?.message ?: "MCP 启停失败。"
+            if (readOrigin() != origin) return@launch
+            loadMcpJob?.cancel()
+            loadMcpServersNow()
+            if (readOrigin() == origin && persistenceError != null) _mcpErrorMessage.value = persistenceError
         }
     }
 
