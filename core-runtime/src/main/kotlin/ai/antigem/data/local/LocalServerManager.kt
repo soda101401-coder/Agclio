@@ -295,8 +295,13 @@ object LocalServerManager {
                 val context = checkNotNull(agyHubContext)
                 val previous = checkNotNull(instance.binding)
                 check(previous.selectionMatches(context) && isCurrentRustHost(previous.session))
-                val rpc = checkNotNull(previous.verifyRpc()) { "AGY 原生登录状态尚未确认" }
-                publishAgyHubPreview(AgyHubPreviewPhase.READY, previous, rpc, instance = instance)
+                val observed = if (action == "state" && instance.status.phase == AgyHubPreviewPhase.READY)
+                    currentAgyHubRpcBinding(instance.runtimeId)?.takeIf {
+                        it.loggedIn == false || (it.loggedIn == true && it.accountIdentity != null)
+                    } else null
+                val rpc = observed ?: checkNotNull(previous.verifyRpc()) { "AGY 原生登录状态尚未确认" }.also {
+                    publishAgyHubPreview(AgyHubPreviewPhase.READY, previous, it, instance = instance)
+                }
                 fun request(prepare: Boolean = false) =
                     previous.session.agyHubAccounts(previous.generation, action, body, rpc, prepare)
                 if (action !in setOf("switch", "clear")) {
