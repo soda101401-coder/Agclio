@@ -128,7 +128,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     it.obj("params")?.obj("update")?.takeIf { update -> update.str("sessionUpdate") == "usage_update" }
                 else null
             } else null
-            if (ctx == null && native == null) return ContextWindowState.EMPTY
+            val compacting = transcript.provider.id == "opencode" && connected && generating &&
+                !turnPhase.isTerminal && openCodeCompactionId != null
+            if (ctx == null && native == null && !compacting) return ContextWindowState.EMPTY
             fun nativeCount(key: String): Long? = (native?.get(key) as? JsonPrimitive)
                 ?.takeUnless { it.isString }?.longOrNull
             val used = (if (native != null) nativeCount("used") else ctx?.used)?.takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt()
@@ -137,6 +139,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             return ContextWindowState(
                 currentTokens = MetricValue(used, if (used == null) MetricSource.UNKNOWN else source, transcript.contextUsageAtMs),
                 maxContextTokens = MetricValue(limit, if (limit == null) MetricSource.UNKNOWN else source, transcript.contextUsageAtMs),
+                isCompacting = compacting,
                 modelId = controls.modelId.takeIf { it.isNotBlank() },
                 updatedAtMs = transcript.contextUsageAtMs
             )
@@ -220,6 +223,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 phase = phase,
                 label = label,
                 updatedAtMs = maxOf(conversation.updatedAt, nativeActivityAtMs, rootHook?.observedAtMs ?: 0L),
+                retryAttempt = if (phase == AgentRunPhase.RETRYING || phase == AgentRunPhase.RATE_LIMITED)
+                    (openCodeRetry?.get("attempt") as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+                        ?.coerceAtLeast(0) ?: 0 else 0,
                 notice = when (phase) {
                     AgentRunPhase.RETRYING, AgentRunPhase.RATE_LIMITED -> openCodeRetry?.let { retry ->
                         listOfNotNull(retry.str("attempt")?.let { "第 ${it} 次重试" },
