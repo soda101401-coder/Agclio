@@ -1979,24 +1979,34 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return null
     }
 
-    /** Global AGY startup settings affect every ACP process. Never interrupt a live turn
-     * or a known native background task just to change a preference. */
-    fun canReloadAgyPermissions(): Boolean = agyAuthOperations.isEmpty() &&
-        sessions.value.values.filter { it.transcript.provider.id == "agy" }.none {
+    /** Startup preferences are global; native files belong to their own runtime. */
+    private fun agySessions(runtimeId: String? = null): List<SessionState> =
+        sessions.value.values.filter {
+            it.transcript.provider.id == "agy" && (runtimeId == null || it.transcript.runtimeId == runtimeId)
+        }
+
+    fun canReloadAgyPermissions(runtimeId: String? = null): Boolean = !agyAuthBusy(runtimeId) &&
+        agySessions(runtimeId).none {
             it.busy || it.connecting || it.generating || it.approvals.isNotEmpty() ||
                 it.elicitations.isNotEmpty() || it.runSnapshot().phase.isActive ||
                 it.runSnapshot().allTasksIdle == false
         }
 
-    fun reloadAgyPermissions(fullAccess: Boolean? = null): Boolean {
-        if (!canReloadAgyPermissions()) return false
-        val preferences = AcpPreferences.get(app)
-        if (fullAccess != null) preferences.agyFullAccess = fullAccess
-        val connected = sessions.value.values.filter { it.transcript.provider.id == "agy" && it.connected }
-            .map { it.transcript.conversation.id }
-        disconnectProvider("agy")
+    fun reloadAgyPermissions(fullAccess: Boolean? = null, runtimeId: String? = null): Boolean {
+        val target = if (fullAccess != null) null else runtimeId
+        if (!canReloadAgyPermissions(target)) return false
+        if (fullAccess != null) AcpPreferences.get(app).agyFullAccess = fullAccess
+        val affected = agySessions(target)
+        val connected = affected.filter { it.connected }.map { it.transcript.conversation.id }
+        closeAgyTransports(target)
+        affected.forEach { disconnect(it.transcript.conversation.id) }
         connected.forEach(::ensureConnected)
-        if (AcpPreferences.get(app).selection(AgentKind.AGY) == "acp" && connected.isEmpty()) prepareAgyConnection()
+        if (AcpPreferences.get(app).selection(AgentKind.AGY) == "acp" && connected.isEmpty()) {
+            if (target == null) prepareAgyConnection()
+            else RuntimeEnvironments.byId(app, target)?.let { runtime ->
+                if (executionUnavailable(runtime) == null) warmAgyTransport(runtime, "")
+            }
+        }
         return true
     }
 
