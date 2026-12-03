@@ -13,8 +13,7 @@ private val EmptyRunStates: StateFlow<Map<String, AgentRunSnapshot>> =
 
 /**
  * Minimal read-only runtime observation contract consumed by background observers
- * ([ChatCompletionMonitor], [ai.antigem.data.memory.MemorySync]) so `data.agent` and `data.memory`
- * never depend on `ui.chat.ChatViewModel`.
+ * ([ChatCompletionMonitor]) so `data.agent` never depends on `ui.chat.ChatViewModel`.
  */
 interface AgentRuntimeObservation {
     val allConversations: StateFlow<List<Conversation>>
