@@ -405,15 +405,20 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         opencode = Some(proxy);
         remote_opencode_cleanup = Some(cleanup);
     }
+    // Android owns local component jobs and invokes the shared worker directly.
+    // Remote and standalone servers retain their existing component HTTP API.
+    let component_http = host_core.is_none() || server_managed;
     let mut capabilities = vec![
         "health",
         "status",
         "server-info",
         "shutdown",
-        "components",
         "component-tool",
         "version-repo",
     ];
+    if component_http {
+        capabilities.push("components");
+    }
     if server_managed {
         capabilities.push("server-managed-v1");
     }
@@ -464,8 +469,10 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         let mut protected = Router::new()
             .route("/api/shutdown", any(request_shutdown))
             .merge(permissions::routes())
-            .merge(cli_controls::routes())
-            .merge(components::ComponentsState::new(components_dir, server_managed).routes());
+            .merge(cli_controls::routes());
+        if component_http {
+            protected = protected.merge(components::ComponentsState::new(components_dir, server_managed).routes());
+        }
         if let Some(core) = host_core.as_ref() {
             let config = opencode_config::ConfigState::local(home_dir.clone());
             if let Some(proxy) = opencode.as_ref().filter(|proxy| proxy.manages_instances()) {
