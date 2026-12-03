@@ -811,7 +811,8 @@ object LocalServerManager {
         if (legacyCleanupDispatched.compareAndSet(false, true)) {
             val app = context.applicationContext
             managerScope.launch {
-                if (runtime is RuntimeEnvironment.Termux && TermuxBridgeAssets.packagedBridgeAbsent(app)) {
+                if (runtime is RuntimeEnvironment.Termux && TermuxBridgeAssets.packagedBridgeAbsent(app) &&
+                    !TermuxBridgeAssets.definitelyAbsent(app)) {
                     runCatching {
                         val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
                         if (port in 1..65535 && !compatibilityPortFree(port)) {
