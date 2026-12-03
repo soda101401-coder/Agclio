@@ -56,8 +56,6 @@ object RustLocalBridge {
 
         // A public /health alone cannot identify the process that owns the
         // current port. The per-launch credential and status contract can.
-        internal fun healthy(): Boolean = healthyVersion() != null
-
         internal fun healthyVersion(): String? =
             if (!isAlive || mode != "standalone") null else
                 healthClient.newCall(Request.Builder().url("$baseUrl/api/status")
@@ -338,8 +336,6 @@ object RustLocalBridge {
             tokenFile.delete()
         }
     }
-
-    internal fun startHost(context: Context): Session = start(context)
 
     private fun executable(context: Context): File = File(context.applicationInfo.nativeLibraryDir, LIBRARY)
 
