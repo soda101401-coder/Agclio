@@ -1,11 +1,8 @@
 package ai.antigem.ui.components
 
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Environment
-import android.provider.MediaStore
 import android.util.Base64
 import android.util.Log
 import androidx.compose.material3.SnackbarDuration
@@ -152,23 +149,9 @@ object ConversationShareHelper {
 
     private fun saveToDownloadsExports(context: Context, fileName: String, bytes: ByteArray): String {
         try {
-            val contentValues = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AntiGem/Exports")
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            val resolver = context.contentResolver
-            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            val itemUri = resolver.insert(collection, contentValues)
-            if (itemUri != null) {
-                resolver.openOutputStream(itemUri)?.use { out ->
-                    out.write(bytes)
-                    out.flush()
-                }
-                contentValues.clear()
-                contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                resolver.update(itemUri, contentValues, null, null)
+            writePublicDownload(context, fileName, "application/octet-stream", export = true) { out ->
+                out.write(bytes)
+                out.flush()
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed saving to Downloads/AntiGem/Exports: ${e.message}", e)

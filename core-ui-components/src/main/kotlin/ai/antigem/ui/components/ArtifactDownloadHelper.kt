@@ -1,11 +1,8 @@
 package ai.antigem.ui.components
 
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Environment
-import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -78,7 +75,6 @@ object ArtifactDownloadHelper {
         artifact: ArtifactSnapshot
     ): Triple<Uri?, String, String> = withContext(Dispatchers.IO) {
         var staged: File? = null
-        var pending: Uri? = null
         var fileName = artifact.name
         try {
             val rawSource = artifact.absoluteUri.ifBlank { artifact.name }
@@ -113,30 +109,16 @@ object ArtifactDownloadHelper {
                     else -> "application/octet-stream"
                 }
 
-            val resolver = context.contentResolver
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AntiGem")
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            val item = resolver.insert(collection, values) ?: return@withContext Triple(null, mimeType, fileName)
-            pending = item
-            val out = resolver.openOutputStream(item) ?: throw IOException("Cannot open download")
-            out.use { copyFile(temp, it) }
-            coroutineContext.ensureActive()
-            values.clear()
-            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-            if (resolver.update(item, values, null, null) != 1) throw IOException("Cannot publish download")
-            pending = null
+            val item = writePublicDownload(context, fileName, mimeType,
+                beforePublish = { coroutineContext.ensureActive() }) { out ->
+                copyFile(temp, out)
+            } ?: return@withContext Triple(null, mimeType, fileName)
             Triple(item, mimeType, fileName)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             Triple(null, "*/*", fileName)
         } finally {
-            pending?.let { runCatching { context.contentResolver.delete(it, null, null) } }
             staged?.delete()
         }
     }
