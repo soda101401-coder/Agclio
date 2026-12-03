@@ -577,7 +577,7 @@ class OpenCodeChatBackend(
         val sessionId = conv?.id?.takeIf { it in created }
         val binding = client.catalogLocation(sessionId)
         val dir = conv?.let { workspacePath(it) }
-            ?: defaultWorkspaceUri().removePrefix("file://").takeIf { it.startsWith("/") }
+            ?: ai.antigem.data.agent.activeWorkspaceUri().removePrefix("file://").takeIf { it.startsWith("/") }
         return OpenCodeBridgeClient.McpLocation(dir, binding.base, binding.native, binding.runtimeId, binding.connection)
     }
 
@@ -1338,7 +1338,7 @@ class OpenCodeChatBackend(
             title = "New Chat",
             modelId = _selectedModelId.value,
             sessionId = id,
-            workspaceUri = defaultWorkspaceUri(),
+            workspaceUri = ai.antigem.data.agent.activeWorkspaceUri(),
             agent = AgentKind.OPENCODE
         )
         _selectedModelId.value = prefs.model.value.takeIf { p -> _availableModels.value.any { it.id == p } }
@@ -1737,13 +1737,7 @@ class OpenCodeChatBackend(
     private fun titleIfMissing(sessionId: String) {
         val prompts = transcript.userPrompts()
         if (prompts.size != 1 || !titleChecked.add(sessionId)) return
-        val raw = prompts.first()
-        val typed = ai.antigem.data.remote.PromptExpansion.cleanTitle(raw).trim()
-        val files = ai.antigem.data.files.AttachedFiles.parse(raw).map { it.path.substringAfterLast('/') }
-        val subject = listOfNotNull(
-            typed.takeIf { it.isNotBlank() },
-            files.takeIf { it.isNotEmpty() }?.let { "Attached files: " + it.joinToString(", ") }
-        ).joinToString("\n").take(900)
+        val subject = ai.antigem.data.agent.titleSubject(prompts.first()).take(900)
         if (subject.isBlank()) return
         val model = modelRefJson(_selectedModelId.value)
         backendScope.launch {
@@ -1813,7 +1807,7 @@ class OpenCodeChatBackend(
         internal val submitted = java.util.concurrent.atomic.AtomicBoolean(false)
     }
 
-    private fun nativeTransferDirectory(): String? = defaultWorkspaceUri().removePrefix("file://")
+    private fun nativeTransferDirectory(): String? = ai.antigem.data.agent.activeWorkspaceUri().removePrefix("file://")
         .takeIf { it.startsWith("/") }
         ?.let { ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(application, it) }
 
@@ -2627,9 +2621,6 @@ class OpenCodeChatBackend(
 
     // ------------------------------------------------------------------ helpers
 
-    private fun defaultWorkspaceUri(): String {
-        return ai.antigem.data.agent.activeWorkspaceUri()
-    }
 
     private fun workspacePath(conv: Conversation): String? {
         val path = (conv.workingDirectory ?: conv.workspaceUri.removePrefix("file://")).takeIf { it.startsWith("/") }

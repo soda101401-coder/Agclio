@@ -18,3 +18,13 @@ internal fun renderTodoChecklist(input: JsonObject): String =
         }
         "$mark ${(todo["content"] as? JsonPrimitive)?.contentOrNull.orEmpty()}"
     }
+
+/** Visible first-message text and file names for an agent's own title-generation request. */
+internal fun titleSubject(raw: String): String {
+    val typed = ai.antigem.data.remote.PromptExpansion.cleanTitle(raw).trim()
+    val files = ai.antigem.data.files.AttachedFiles.parse(raw).map { it.path.substringAfterLast('/') }
+    return listOfNotNull(
+        typed.takeIf { it.isNotBlank() },
+        files.takeIf { it.isNotEmpty() }?.let { "Attached files: " + it.joinToString(", ") }
+    ).joinToString("\n")
+}

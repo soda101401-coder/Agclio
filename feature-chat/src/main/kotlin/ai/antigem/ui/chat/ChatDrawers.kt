@@ -96,11 +96,9 @@ import ai.antigem.ui.components.MessageBubble
 import ai.antigem.ui.components.RawPayloadDialog
 import ai.antigem.ui.components.LocalTerminalDialog
 import ai.antigem.ui.components.LocalTerminalContent
-import ai.antigem.ui.settings.LocalToolsInstallDialog
 import ai.antigem.ui.drawer.ChatHistoryDrawer
 import ai.antigem.ui.models.ModelSelectorBottomSheet
 import ai.antigem.ui.models.ThinkingSelectorBottomSheet
-import ai.antigem.ui.settings.SettingsDialog
 import ai.antigem.ui.components.MarkdownBlock
 import ai.antigem.ui.components.MarkdownBlockView
 import ai.antigem.ui.components.parseMarkdownBlocks
@@ -127,7 +125,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import ai.antigem.domain.model.Conversation
-import ai.antigem.ui.cloud.cloudProjectsSection
 
 
 /**

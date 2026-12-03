@@ -3782,13 +3782,7 @@ class CodexChatBackend(
         if (threadId !in created) return
         val prompts = transcript.prompts()
         if (prompts.size != 1 || !titleAsked.add(threadId)) return
-        val raw = prompts.first()
-        val typed = ai.antigem.data.remote.PromptExpansion.cleanTitle(raw).trim()
-        val files = ai.antigem.data.files.AttachedFiles.parse(raw).map { it.path.substringAfterLast('/') }
-        val subject = listOfNotNull(
-            typed.takeIf { it.isNotBlank() },
-            files.takeIf { it.isNotEmpty() }?.let { "Attached files: " + it.joinToString(", ") }
-        ).joinToString("\n")
+        val subject = ai.antigem.data.agent.titleSubject(prompts.first())
         if (subject.isBlank()) return
         val fallbackModel = _conversations.value.firstOrNull { it.id == threadId }?.modelId.orEmpty()
         backendScope.launch {

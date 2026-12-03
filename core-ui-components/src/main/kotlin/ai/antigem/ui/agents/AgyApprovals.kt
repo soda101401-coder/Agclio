@@ -3,13 +3,6 @@ package ai.antigem.ui.agents
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.TravelExplore
 import ai.antigem.data.remote.dto.PermissionScopes
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ToolCall

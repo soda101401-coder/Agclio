@@ -277,7 +277,7 @@ class ClaudeChatBackend(
             title = "New Chat",
             modelId = _selectedModelId.value,
             sessionId = id,
-            workspaceUri = defaultWorkspaceUri(),
+            workspaceUri = ai.antigem.data.agent.activeWorkspaceUri(),
             agent = AgentKind.CLAUDE
         )
         showConversation(conv, loading = false)
@@ -1085,7 +1085,7 @@ class ClaudeChatBackend(
     /** The folder whose skills and commands the "/" menu shows: the open Claude chat's project, else the active project. */
     private fun slashCwd(): String? =
         store.currentConversation.value?.takeIf { it.agent == AgentKind.CLAUDE }?.workspaceUri?.removePrefix("file://")?.takeIf { it.startsWith("/") }
-            ?: defaultWorkspaceUri().removePrefix("file://").takeIf { it.startsWith("/") }
+            ?: ai.antigem.data.agent.activeWorkspaceUri().removePrefix("file://").takeIf { it.startsWith("/") }
 
     /** The folder the commands on show were read in; the latest request (an older answer arriving late is dropped). */
     private data class InfoScope(val cwd: String?, val sessionId: String?, val runtimeId: String?, val endpoint: String)
@@ -1914,9 +1914,6 @@ class ClaudeChatBackend(
         _conversations.value = mergeAgentConversations(listOf(conv), _conversations.value)
     }
 
-    private fun defaultWorkspaceUri(): String {
-        return ai.antigem.data.agent.activeWorkspaceUri()
-    }
 
     /**
      * The prompt's content blocks. Images (already shrunk by the app) go inline, so Claude sees them directly. Other
