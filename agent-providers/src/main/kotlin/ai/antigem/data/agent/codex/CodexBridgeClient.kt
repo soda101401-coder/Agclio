@@ -106,9 +106,7 @@ class CodexBridgeClient(
             .pingInterval(15, TimeUnit.SECONDS).build()
     }
 
-    internal suspend fun usesRustRuntime(): Boolean = withContext(Dispatchers.IO) {
-        !AuthPreferences.isRemoteEndpoint()
-    }
+    internal suspend fun usesRustRuntime(): Boolean = !AuthPreferences.isRemoteEndpoint()
 
     private suspend fun direct(restart: Boolean = false) = withContext(Dispatchers.IO) {
         if (AuthPreferences.isRemoteEndpoint()) return@withContext null
@@ -116,9 +114,6 @@ class CodexBridgeClient(
             check(RustCodexRuntime.managesLocal(it)) { "Rust Codex 服务不可用，请检查本地运行环境。" }
             if (!RustCodexRuntime.isAgentEnabled(it)) {
                 throw CodexUnavailableException("Codex 已在智能体设置中停用。", disabled = true)
-            }
-            check(RustCodexRuntime.canRun(it)) {
-                "当前运行环境不可用，请先安装或选择支持 Codex 的运行环境。"
             }
             RustCodexRuntime.binding(it, restart)
         }
