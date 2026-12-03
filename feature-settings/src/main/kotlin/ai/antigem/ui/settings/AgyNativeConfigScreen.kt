@@ -104,12 +104,13 @@ internal fun AgyNativeConfigScreen(
                 var reloadNotice by remember { mutableStateOf<String?>(null) }
                 DsSettingsGroup(1) {
                     DsSettingsRow(title = "重新连接 ACP 以应用设置",
-                        subtitle = "原生配置保存后，可在任务空闲时重新启动已连接的 AGY ACP 会话",
+                        subtitle = "原生配置保存后，可在任务空闲时重新连接此环境的 AGY ACP 会话",
                         icon = DsRoundedIcons.Refresh, enabled = !busy && snapshot != null,
                         onClick = {
-                            reloadNotice = if (backend.reloadAgyPermissions())
-                                "已请求重新连接；最终权限由 CLI 确认。"
-                            else "AGY 仍有任务或权限请求，请完成或停止任务后重试。"
+                            val runtimeId = snapshot?.runtimeId ?: return@DsSettingsRow
+                            reloadNotice = if (backend.reloadAgyPermissions(runtimeId = runtimeId))
+                                "已请求重新连接此环境；最终权限由 CLI 确认。"
+                            else "此环境的 AGY 仍有任务或权限请求，请完成或停止任务后重试。"
                         })
                 }
                 reloadNotice?.let { DsHintBanner(text = it) }
