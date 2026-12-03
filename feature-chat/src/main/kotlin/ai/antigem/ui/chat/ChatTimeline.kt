@@ -444,12 +444,22 @@ internal fun ChatTimeline(
                                                         val acp = state.currentConv?.acpProvider == "agy"
                                                         val child = nativeChildren.firstOrNull { it.sessionId == sb.childConversationId }
                                                         val live = child?.toActivity()
-                                                        val display = if (!acp || sb.status.isTerminal || live == null) sb else sb.copy(
-                                                            status = live.status,
-                                                            role = live.role.ifBlank { sb.role },
-                                                            agentType = live.agentType.ifBlank { sb.agentType },
-                                                            resultSummary = if (state.showToolResults)
-                                                                live.resultSummary.ifBlank { sb.resultSummary } else sb.resultSummary)
+                                                        val openCodeChild = if (state.isOpenCodeChat && !acp)
+                                                            conversations.firstOrNull {
+                                                                it.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
+                                                                    it.id == sb.childConversationId && it.parentConversationId == currentConv?.id
+                                                            } else null
+                                                        val display = when {
+                                                            openCodeChild?.isRunning == true -> sb.copy(
+                                                                status = ai.antigem.domain.model.ExecutionState.RUNNING)
+                                                            acp && !sb.status.isTerminal && live != null -> sb.copy(
+                                                                status = live.status,
+                                                                role = live.role.ifBlank { sb.role },
+                                                                agentType = live.agentType.ifBlank { sb.agentType },
+                                                                resultSummary = if (state.showToolResults)
+                                                                    live.resultSummary.ifBlank { sb.resultSummary } else sb.resultSummary)
+                                                            else -> sb
+                                                        }
                                                         ai.antigem.ui.components.SubagentActivityCard(
                                                             block = display,
                                                             onOpenChild = when {
