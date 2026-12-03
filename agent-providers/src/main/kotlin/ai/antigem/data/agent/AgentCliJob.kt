@@ -170,21 +170,26 @@ internal class AgentCliJobObserver(
         if (origin.remote && remoteMonitor?.isActive == true) return
         val monitor = scope.launch {
             if (origin != owner()) return@launch
-            val started = startJob(action).getOrElse {
-                if (it is CancellationException) throw it
-                notify("无法启动 CLI 任务：${it.message}")
-                return@launch
-            }
             if (origin.remote) {
+                val started = startJob(action).getOrElse {
+                    if (it is CancellationException) throw it
+                    notify("无法启动 CLI 任务：${it.message}")
+                    return@launch
+                }
                 if (origin != owner()) return@launch
                 state.value = started
                 followRemote(origin, started)
             } else {
-                val runtime = started.runtime_id ?: return@launch
+                val started = LocalCliJobs.start(tool, action)
+                if (started == null) {
+                    notify("本地组件管理器不可用或已有 CLI 任务正在进行")
+                    return@launch
+                }
+                val runtime = started.runtimeId ?: return@launch
                 val terminal = LocalCliJobs.observeJob(runtime, tool)
                     .map { job -> job?.takeIf { it.id == started.id } }
                     .first { it?.running != true }
-                if (terminal != null) finish(origin.copy(identity = runtime), terminal.toAgentJob())
+                if (terminal != null) finish(origin.copy(identity = runtime), terminal.kind, terminal.exitCode)
                 else notify("CLI 任务已不可用，请刷新状态。")
             }
         }
@@ -207,9 +212,9 @@ internal class AgentCliJobObserver(
         }
     }
 
-    private suspend fun finish(origin: Owner, job: AgentCliJob) {
-        val ok = job.exit_code == 0
-        val verb = if (job.kind == "install") "安装" else "更新"
+    private suspend fun finish(origin: Owner, kind: String, exitCode: Int?) {
+        val ok = exitCode == 0
+        val verb = if (kind == "install") "安装" else "更新"
         notify("$agent ${if (ok) verb + "完成" else verb + "失败"}")
         if (origin == owner()) onFinished(ok)
     }
@@ -219,7 +224,7 @@ internal class AgentCliJobObserver(
         var job = started
         while (currentCoroutineContext().isActive && origin == owner()) {
             if (!job.running) {
-                finish(origin, job)
+                finish(origin, job.kind, job.exit_code)
                 return
             }
             if (id == null) delay(1_500)
