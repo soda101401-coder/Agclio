@@ -29,6 +29,7 @@ struct Host {
     account_scope: Arc<Mutex<Option<(u64, AccountScope, HeaderName)>>>,
     store_reservation: Arc<Mutex<Option<(u64, HubLease)>>>,
     observation: Arc<Mutex<Option<HubObservation>>>,
+    auth_operation: Arc<Mutex<()>>,
     shutdown: watch::Receiver<bool>,
 }
 
@@ -162,6 +163,7 @@ async fn status(State(host): State<Host>) -> Response {
     let mut body = host.manager.status().await.map(snapshot)
         .unwrap_or_else(|| json!({"success": true, "bound": false, "phase": "stopped", "rpcReady": false}));
     body["watchSupported"] = json!(true);
+    body["authRpcSupported"] = json!(true);
     reply(StatusCode::OK, body)
 }
 
@@ -549,6 +551,8 @@ async fn accounts(State(host): State<Host>, Json(request): Json<agy_hub_accounts
     let generation = request.generation;
     let result = tokio::spawn(async move {
         let _operation = host.operations.lock().await;
+        let _auth = request.replaces_live().then(|| host.auth_operation.try_lock()).transpose()
+            .map_err(|_| io::Error::other("Hub authentication operation already active"))?;
         if *host.shutdown.borrow() { return Err(io::Error::other("Bridge stopping")); }
         let status = host.manager.status().await.filter(|s| s.generation == generation)
             .ok_or_else(|| io::Error::other("Hub generation changed"))?;
@@ -639,6 +643,9 @@ async fn diagnostics(State(host): State<Host>, Json(request): Json<Generation>) 
 }
 
 async fn begin_login(State(host): State<Host>, Json(request): Json<Generation>) -> Response {
+    let Ok(_admission) = host.auth_operation.try_lock() else {
+        return failure(StatusCode::CONFLICT, "Hub authentication operation already active");
+    };
     match host.manager.begin_login(request.generation).await {
         Ok(attempt) => reply(StatusCode::OK, json!({
             "success": true, "generation": request.generation, "attempt": attempt
@@ -648,11 +655,110 @@ async fn begin_login(State(host): State<Host>, Json(request): Json<Generation>) 
 }
 
 async fn login_url(State(host): State<Host>, Json(request): Json<LoginAttempt>) -> Response {
-    match host.manager.take_login_url(request.generation, request.attempt, request.wait).await {
+    match host.manager.take_login_url(request.generation, request.attempt, request.wait.then_some(Duration::from_secs(8))).await {
         Ok(url) => reply(StatusCode::OK, json!({
             "success": true, "generation": request.generation, "attempt": request.attempt, "url": url
         })),
         Err(_) => failure(StatusCode::CONFLICT, "Hub generation changed"),
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AuthAction {
+    Login,
+    Logout,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+struct AuthQuery {
+    generation: u64,
+    action: AuthAction,
+}
+
+async fn manage_auth(State(host): State<Host>, Query(query): Query<AuthQuery>, ws: WebSocketUpgrade) -> Response {
+    if *host.shutdown.borrow() { return StatusCode::SERVICE_UNAVAILABLE.into_response(); }
+    ws.on_upgrade(move |mut socket| async move {
+        let result = host.run_auth(query, &mut socket).await;
+        let body = match result {
+            Ok(value) => json!({"type":"result","success":true,"generation":query.generation,"response":value}),
+            Err(error) => json!({"type":"result","success":false,"generation":query.generation,"error":error}),
+        };
+        let _ = tokio::time::timeout(Duration::from_secs(2), async {
+            socket.send(Message::Text(body.to_string().into())).await?;
+            socket.send(Message::Close(None)).await
+        }).await;
+    })
+}
+
+impl Host {
+    async fn run_auth(&self, query: AuthQuery, socket: &mut WebSocket) -> Result<Value, &'static str> {
+        let _admission = self.auth_operation.try_lock().map_err(|_| "Hub authentication operation already active")?;
+        let generation = query.generation;
+        let mut completion = self.manager.completion(generation).await.ok_or("Hub generation changed")?;
+        let mut stop = self.manager.stop_signal(generation).await.ok_or("Hub generation changed")?;
+        let status = self.manager.status().await.filter(|status| status.generation == generation)
+            .ok_or("Hub generation changed")?;
+        let framed = self.account_scope.lock().await.as_ref()
+            .filter(|(id, _, _)| *id == generation)
+            .map(|(_, _, framed)| framed.clone()).ok_or("Hub authentication scope missing")?;
+        let (csrf, _) = self.manager.probe(generation).await.map_err(|_| "Hub generation changed")?
+            .ok_or("Hub RPC is not ready")?;
+
+        if *self.shutdown.borrow() { return Err("Bridge stopping"); }
+        if *stop.borrow() || completion.borrow().is_some() { return Err("Hub stopped during authentication"); }
+        let login = matches!(query.action, AuthAction::Login);
+        let attempt = if login {
+            Some(self.manager.begin_login(generation).await.map_err(|_| "Hub login binding changed")?)
+        } else { None };
+        let rpc = async {
+            if login {
+                agy_hub_rpc::login(status.port, framed.clone(), &csrf).await
+            } else {
+                agy_hub_rpc::logout(status.port, framed.clone(), &csrf).await
+            }
+        };
+        tokio::pin!(rpc);
+        let url = async {
+            match attempt {
+                Some(attempt) => self.manager.take_login_url(generation, attempt, Some(Duration::from_secs(120))).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::pin!(url);
+        let mut url_sent = false;
+        loop {
+            tokio::select! {
+                result = &mut rpc => {
+                    let result = result.map_err(|_| "Hub native authentication RPC did not complete");
+                    if *stop.borrow() || completion.borrow().is_some() { return Err("Hub stopped during authentication"); }
+                    return result;
+                }
+                message = &mut url, if !url_sent => {
+                    url_sent = true;
+                    if let Ok(Some(url)) = message {
+                        let body = json!({"type":"url","generation":generation,"url":url});
+                        if !matches!(tokio::time::timeout(Duration::from_secs(2),
+                            socket.send(Message::Text(body.to_string().into()))).await, Ok(Ok(()))) { break; }
+                    }
+                }
+                _ = completion.wait_for(Option::is_some) => return Err("Hub stopped during authentication"),
+                _ = stop.wait_for(|stopping| *stopping) => return Err("Hub stopped during authentication"),
+                _ = crate::wait_for_shutdown(self.shutdown.clone()) => return Err("Bridge stopping"),
+                incoming = socket.recv() => {
+                    if matches!(incoming, None | Some(Ok(Message::Close(_))) | Some(Err(_))) { break; }
+                }
+            }
+        }
+        let running = !*stop.borrow() && completion.borrow().is_none();
+        if login && running {
+            tokio::select! {
+                _ = agy_hub_rpc::cancel_login(status.port, framed.clone(), &csrf) => {},
+                _ = stop.wait_for(|stopping| *stopping) => {},
+                _ = completion.wait_for(Option::is_some) => {},
+            }
+        }
+        Err("Hub authentication connection closed")
     }
 }
 
@@ -696,6 +802,8 @@ async fn remote_accounts(State(host):State<Host>,axum::Extension(deployment):axu
         let _operation=host.operations.lock().await;
         if *host.shutdown.borrow(){return Err(io::Error::other("Bridge stopping"));}
         let request=input.request;
+        let _auth = request.replaces_live().then(|| host.auth_operation.try_lock()).transpose()
+            .map_err(|_| io::Error::other("Hub authentication operation already active"))?;
         let generation=request.generation;
         if request.prepare_only || !matches!(request.action.as_str(),"state"|"save"|"delete"|"switch"|"clear"){
             return Err(io::Error::other("Invalid remote account operation"));
@@ -828,7 +936,7 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
     let host=Host{manager:Arc::new(HubManager::new(core)?),directory:Arc::new(directory),guest_scope:None,
         operations:Arc::new(Mutex::new(())),account_scope:Arc::new(Mutex::new(None)),
         store_reservation:Arc::new(Mutex::new(None)),
-        observation:Arc::new(Mutex::new(None)),shutdown};
+        observation:Arc::new(Mutex::new(None)),auth_operation:Arc::new(Mutex::new(())),shutdown};
     let (lease,image)=deployment.prepare().await?;
     if *host.shutdown.borrow(){return Err(io::Error::other("Bridge stopping"));}
     deployment.start(&host,lease,image).await?;
@@ -842,6 +950,7 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
         .route("/api/agy/hub/status",get(status))
         .route("/api/agy/hub/probe",post(probe))
         .route("/api/agy/hub/watch",get(watch_hub))
+        .route("/api/agy/hub/auth",get(manage_auth))
         .route("/api/agy/hub/diagnostics",post(diagnostics))
         .route("/api/agy/hub/begin-login",post(begin_login))
         .route("/api/agy/hub/login-url",post(login_url))
@@ -859,12 +968,11 @@ fn local_routes<S: Clone + Send + Sync + 'static>(host: Host, prefix: &str) -> R
         .route(&format!("{prefix}/status"), get(status))
         .route(&format!("{prefix}/probe"), post(probe))
         .route(&format!("{prefix}/watch"), get(watch_hub))
+        .route(&format!("{prefix}/auth"), get(manage_auth))
         .route(&format!("{prefix}/diagnostics"), post(diagnostics))
         .route(&format!("{prefix}/accounts"), post(accounts))
         .route(&format!("{prefix}/reserve-store"), post(reserve_store))
         .route(&format!("{prefix}/release-store"), post(release_store))
-        .route(&format!("{prefix}/begin-login"), post(begin_login))
-        .route(&format!("{prefix}/login-url"), post(login_url))
         .layer(DefaultBodyLimit::max(256 * 1024))
         .with_state(host)
 }
@@ -925,7 +1033,7 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
             directory: Arc::new(owner), guest_scope: scope.map(str::to_owned),
             operations: Arc::new(Mutex::new(())), account_scope: Arc::new(Mutex::new(None)),
             store_reservation: Arc::new(Mutex::new(None)),
-            observation: Arc::new(Mutex::new(None)), shutdown: shutdown.clone(),
+            observation: Arc::new(Mutex::new(None)), auth_operation: Arc::new(Mutex::new(())), shutdown: shutdown.clone(),
         };
         let prefix = scope.map(|id| format!("/api/local/agy/hub/{id}"))
             .unwrap_or_else(|| "/api/local/agy/hub".to_owned());
@@ -961,6 +1069,7 @@ mod observation_tests {
             account_scope: Arc::new(Mutex::new(None)),
             store_reservation: Arc::new(Mutex::new(None)),
             observation: Arc::new(Mutex::new(Some(HubObservation { generation: 7, snapshots }))),
+            auth_operation: Arc::new(Mutex::new(())),
             shutdown,
         };
 

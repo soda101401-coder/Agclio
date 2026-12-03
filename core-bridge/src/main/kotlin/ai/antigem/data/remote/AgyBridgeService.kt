@@ -133,6 +133,10 @@ class AgyBridgeService(
         }
         .build()
 
+    private val boundWsClient by lazy {
+        wsClient.newBuilder().apply { interceptors().clear() }.build()
+    }
+
     private val _systemConnectionState = MutableStateFlow<SystemConnectionState>(SystemConnectionState.Offline)
     val systemConnectionState: StateFlow<SystemConnectionState> = _systemConnectionState.asStateFlow()
 
@@ -370,26 +374,65 @@ class AgyBridgeService(
         checkedState(request(verified, "state", JSONObject()).getJSONObject("result"), verified)
     }
 
-    /** Only an explicit native Login RPC may arm login feedback. */
-    suspend fun beginNativeLoginFeedback(expected: LocalServerManager.AgyHubRpcBinding?) {
-        clearNativeLoginFeedback()
-        if (RemoteServerManager.usesManagedRustAgy()) {
-            val binding = checkNotNull(remoteBinding?.takeIf { it.selected() } ?: currentRemoteHubBinding()) {
-                "Remote Hub login binding unavailable"
-            }
-            val query = JSONObject().put("generation", binding.generation)
-            val attempt = remoteHubCall("begin-login", query).getLong("attempt")
-            query.put("attempt", attempt).put("wait", true)
-            observeLoginUrl({ isCurrentRemoteHubBinding(binding, strictAccount = false) }) {
-                val result = remoteHubCall("login-url", query)
-                check(result.getLong("generation") == binding.generation && result.getLong("attempt") == attempt)
-                result.optString("url").takeIf { !result.isNull("url") && it.isNotBlank() }
-            }
+    /** A null return means the selected external bridge uses the legacy Wire RPC. */
+    internal suspend fun managedAuthRpc(
+        expected: LocalServerManager.AgyHubRpcBinding?, login: Boolean
+    ): JSONObject? {
+        val request: Request
+        val local = LocalServerManager.ownsAgyHub()
+        val generation: Long
+        val current: () -> Boolean
+        if (local) {
+            val binding = expected ?: checkNotNull(LocalServerManager.currentAgyHubRpcBinding())
+            generation = binding.generation
+            current = { LocalServerManager.isCurrentAgyHubRpcBinding(binding) }
+            request = LocalServerManager.agyHubAuthRequest(binding, login)
         } else {
-            val attempt = LocalServerManager.beginAgyHubLogin(expected)
-            observeLoginUrl({ LocalServerManager.agyHubPreviewStatus.value.runtimeId == attempt.runtimeId }) {
-                LocalServerManager.pollAgyHubLogin(attempt)
+            if (!RemoteServerManager.usesManagedRustAgy()) return null
+            val binding = checkNotNull(remoteBinding?.takeIf { it.selected() } ?: currentRemoteHubBinding()) {
+                "Remote Hub authentication binding unavailable"
             }
+            generation = binding.generation
+            current = { isCurrentRemoteHubBinding(binding, strictAccount = false) }
+            val status = remoteHubCall("status")
+            check(current() && status.getLong("generation") == generation) { "Remote Hub binding changed" }
+            if (!status.optBoolean("authRpcSupported")) return null
+            val action = if (login) "login" else "logout"
+            request = Request.Builder().url("${binding.base}/api/agy/hub/auth?generation=$generation&action=$action")
+                .header(binding.header, "true").apply {
+                    binding.edge?.let { (name, value) -> header(name, value) }
+                }.build()
+        }
+        val result = try {
+            withTimeoutOrNull(if (login) 130_000L else 35_000L) {
+                hubSocketMessages(request, current).first { message ->
+                    check(current() && message.getLong("generation") == generation) { "Hub authentication binding changed" }
+                    if (login && message.optString("type") == "url") {
+                        message.getString("url").takeIf { it.isNotBlank() }?.let { _loginUrlEvents.emit(it) }
+                    }
+                    message.optString("type") == "result"
+                }
+            } ?: error("Hub authentication timed out")
+        } catch (rejected: HubUpgradeRejected) {
+            // An HTTP response before upgrade proves the native auth socket never ran.
+            if (!local && current() && rejected.code in setOf(400, 404, 405, 426)) return null
+            throw rejected
+        }
+        check(result.optBoolean("success")) { result.optString("error", "Hub authentication not confirmed") }
+        return result.getJSONObject("response")
+    }
+
+    /** Older Rust hosts expose only native login URL feedback. */
+    internal suspend fun beginLegacyRemoteLoginFeedback() {
+        clearNativeLoginFeedback()
+        val binding = checkNotNull(remoteBinding?.takeIf { it.selected() })
+        val query = JSONObject().put("generation", binding.generation)
+        val attempt = remoteHubCall("begin-login", query).getLong("attempt")
+        query.put("attempt", attempt).put("wait", true)
+        observeLoginUrl({ isCurrentRemoteHubBinding(binding, strictAccount = false) }) {
+            val result = remoteHubCall("login-url", query)
+            check(result.getLong("generation") == binding.generation && result.getLong("attempt") == attempt)
+            result.optString("url").takeIf { !result.isNull("url") && it.isNotBlank() }
         }
     }
 
@@ -692,7 +735,7 @@ class AgyBridgeService(
                         .header(header, "true").apply { edge?.let { (name, value) -> this.header(name, value) } }
                         .build()
                     var upgradeFailed = false
-                    remoteHubSnapshots(request, ::selected).catch { failure ->
+                    hubSocketMessages(request, ::selected).conflate().catch { failure ->
                         if (failure !is java.io.IOException) throw failure
                         upgradeFailed = true
                     }.collect { snapshot ->
@@ -749,8 +792,10 @@ class AgyBridgeService(
         }
     }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
-    private fun remoteHubSnapshots(request: Request, selected: () -> Boolean): Flow<JSONObject> = callbackFlow {
-        val socket = wsClient.newWebSocket(request, object : WebSocketListener() {
+    private class HubUpgradeRejected(val code: Int) : java.io.IOException("Hub WebSocket upgrade rejected: HTTP $code")
+
+    private fun hubSocketMessages(request: Request, selected: () -> Boolean): Flow<JSONObject> = callbackFlow {
+        val socket = boundWsClient.newWebSocket(request, object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 try {
                     trySend(JSONObject(text))
@@ -760,7 +805,7 @@ class AgyBridgeService(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                close(t)
+                close(response?.let { HubUpgradeRejected(it.code) } ?: t)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -781,7 +826,7 @@ class AgyBridgeService(
             selection.cancel()
             socket.cancel()
         }
-    }.conflate()
+    }
 
     private fun legacyHubSocket(wsUrl: String): Flow<AgyHubStatus> = callbackFlow {
         val request = Request.Builder().url(wsUrl).build()

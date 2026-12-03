@@ -12,11 +12,11 @@ pub(crate) fn header(token: &str) -> io::Result<HeaderName> {
 
 pub(crate) async fn auth(port: u16, framed: HeaderName, csrf: &str, include_identity: bool)
     -> Result<(Option<bool>, Option<String>), ()> {
-    let status = unary(port, framed.clone(), csrf, "GetAuthStatus", b"{}").await?;
+    let status = unary(port, framed.clone(), csrf, "GetAuthStatus", b"{}", Duration::from_secs(5)).await?;
     let logged_in = status.get("authResult").filter(|value| value.is_object())
         .map(|result| result["hasValidAuth"].as_bool().unwrap_or(false));
     let identity = if logged_in == Some(true) && include_identity {
-        unary(port, framed, csrf, "GetUserStatus", br#"{"metadata":{}}"#).await.ok()
+        unary(port, framed, csrf, "GetUserStatus", br#"{"metadata":{}}"#, Duration::from_secs(5)).await.ok()
             .and_then(|status| {
                 let email = status["userStatus"]["email"].as_str()?.trim().to_lowercase();
                 (!email.is_empty() && email != "null").then(|| hex::encode(Sha256::digest(email.as_bytes())))
@@ -25,7 +25,23 @@ pub(crate) async fn auth(port: u16, framed: HeaderName, csrf: &str, include_iden
     Ok((logged_in, identity))
 }
 
-async fn unary(port: u16, framed: HeaderName, csrf: &str, method: &str, json: &[u8]) -> Result<Value, ()> {
+pub(crate) async fn login(port: u16, framed: HeaderName, csrf: &str) -> Result<Value, ()> {
+    unary(port, framed, csrf, "Login", b"{}", Duration::from_secs(120)).await
+}
+
+pub(crate) async fn logout(port: u16, framed: HeaderName, csrf: &str) -> Result<Value, ()> {
+    let response = unary(port, framed.clone(), csrf, "AuthLogout", b"{}", Duration::from_secs(25)).await?;
+    match auth(port, framed, csrf, false).await? {
+        (Some(false), _) => Ok(response),
+        _ => Err(()),
+    }
+}
+
+pub(crate) async fn cancel_login(port: u16, framed: HeaderName, csrf: &str) {
+    let _ = unary(port, framed, csrf, "CancelLogin", b"{}", Duration::from_secs(5)).await;
+}
+
+async fn unary(port: u16, framed: HeaderName, csrf: &str, method: &str, json: &[u8], timeout: Duration) -> Result<Value, ()> {
     static CLIENT: OnceLock<Result<Client, reqwest::Error>> = OnceLock::new();
     let client = CLIENT.get_or_init(crate::loopback_proxy::loopback_client).as_ref().map_err(|_| ())?;
     let mut frame = Vec::with_capacity(5 + json.len());
@@ -36,8 +52,9 @@ async fn unary(port: u16, framed: HeaderName, csrf: &str, method: &str, json: &[
         .post(format!("http://127.0.0.1:{port}/exa.language_server_pb.LanguageServerService/{method}"))
         .header("content-type", "application/grpc-web+json")
         .header("x-grpc-web", "1")
+        .header("user-agent", "antiGem-Android-Native")
         .header(framed, csrf)
-        .timeout(Duration::from_secs(5))
+        .timeout(timeout)
         .body(frame).send().await.map_err(|_| ())?.error_for_status().map_err(|_| ())?;
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
@@ -69,6 +86,38 @@ fn decode(mut body: &[u8]) -> Result<Value, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn managed_auth_calls_native_methods_and_preserves_the_login_result() {
+        use axum::{Router, body::Bytes, extract::Path, http::HeaderMap, routing::post};
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let app = Router::new().route("/exa.language_server_pb.LanguageServerService/{method}", post(
+            |Path(method): Path<String>, headers: HeaderMap, body: Bytes| async move {
+                assert_eq!(headers["x-agabcdefghijkl_9qx"], "fixture-csrf");
+                assert_eq!(headers["content-type"], "application/grpc-web+json");
+                assert_eq!(&body[..], b"\0\0\0\0\x02{}");
+                let payload: &[u8] = match method.as_str() {
+                    "Login" => br#"{"authResult":{"hasValidAuth":false,"verificationRequired":{"verificationUrl":"https://example.invalid"}}}"#,
+                    "AuthLogout" => b"{}",
+                    "GetAuthStatus" => br#"{"authResult":{"hasValidAuth":false}}"#,
+                    _ => panic!("Unexpected native method"),
+                };
+                let mut frame = vec![0];
+                frame.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+                frame.extend_from_slice(payload);
+                frame.extend_from_slice(b"\x80\0\0\0\x10grpc-status: 0\r\n");
+                frame
+            }
+        ));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let framed = header("abcdefghijkl").unwrap();
+        let response = login(port, framed.clone(), "fixture-csrf").await.unwrap();
+        assert_eq!(response["authResult"]["hasValidAuth"], false);
+        assert_eq!(response["authResult"]["verificationRequired"]["verificationUrl"], "https://example.invalid");
+        assert_eq!(logout(port, framed, "fixture-csrf").await.unwrap(), serde_json::json!({}));
+        server.abort();
+    }
 
     #[test]
     fn unary_status_comes_from_the_native_trailer() {

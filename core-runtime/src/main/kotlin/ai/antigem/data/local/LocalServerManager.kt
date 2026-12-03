@@ -208,31 +208,13 @@ object LocalServerManager {
         }
     }
 
-    class AgyHubLoginAttempt internal constructor(
-        internal val rpc: AgyHubRpcBinding, internal val attempt: Long,
-    ) {
-        val runtimeId: String get() = rpc.runtimeId
-    }
-
-    suspend fun beginAgyHubLogin(expected: AgyHubRpcBinding? = null): AgyHubLoginAttempt = withContext(Dispatchers.IO) {
-        val instance = if (expected == null) foregroundHub else checkNotNull(hubInstances[expected.runtimeId])
-        instance.operation.withLock {
-            val rpc = checkNotNull(currentAgyHubRpcBinding(instance.runtimeId)) { "Rust Hub RPC not verified" }
-            check(expected == null || isCurrentAgyHubRpcBinding(expected)) { "Hub login binding changed" }
-            val binding = checkNotNull(instance.binding)
-            val attempt = binding.session.agyHubRequest(rpc.runtimeId, "begin-login", rpc.generation).getLong("attempt")
-            check(attempt > 0 && isCurrentAgyHubRpcBinding(rpc))
-            AgyHubLoginAttempt(rpc, attempt)
+    fun agyHubAuthRequest(expected: AgyHubRpcBinding, login: Boolean): okhttp3.Request {
+        check(isCurrentAgyHubRpcBinding(expected)) { "Hub authentication binding changed" }
+        val binding = checkNotNull(hubInstances[expected.runtimeId]?.binding)
+        check(binding.session.generation == expected.hostGeneration && binding.generation == expected.generation) {
+            "Hub authentication binding changed"
         }
-    }
-
-    suspend fun pollAgyHubLogin(attempt: AgyHubLoginAttempt): String? = withContext(Dispatchers.IO) {
-        // The native request waits for output; never hold the shared Hub lock while waiting.
-        check(isCurrentAgyHubRpcBinding(attempt.rpc)) { "Hub login binding changed" }
-        val binding = checkNotNull(hubInstances[attempt.runtimeId]?.binding)
-        binding.session.agyHubLoginUrl(attempt.runtimeId, attempt.rpc.generation, attempt.attempt).also {
-            check(isCurrentAgyHubRpcBinding(attempt.rpc))
-        }
+        return binding.session.agyHubAuthRequest(expected.runtimeId, expected.generation, login)
     }
 
     /**

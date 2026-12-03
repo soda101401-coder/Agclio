@@ -1,14 +1,14 @@
 package ai.antigem.data.remote.services
 
 import android.util.Log
-import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.remote.AgyBridgeService
 import kotlinx.coroutines.CancellationException
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient.AgyAuthInfo
 import ai.antigem.data.remote.AgyHubClient.AgyAuthStatus
+import ai.antigem.data.remote.AgyHubClient.AgyLoginResult
+import ai.antigem.data.remote.RemoteServerManager
 import exa.language_server_pb.AuthLogoutRequest
-import exa.language_server_pb.AuthResult
 import exa.language_server_pb.GetAuthStatusRequest
 import exa.language_server_pb.GetLocalUserInfoRequest
 import exa.language_server_pb.GetUserStatusRequest
@@ -16,6 +16,7 @@ import exa.language_server_pb.LoginRequest
 import exa.language_server_pb.Metadata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
  * Dedicated RPC service for authentication, OAuth status, and detailed user profile queries.
@@ -27,40 +28,67 @@ class AgyAuthService {
         val instance by lazy { AgyAuthService() }
     }
 
-    suspend fun login(hubUrl: String = AuthPreferences.currentHubUrl): Result<AuthResult?> = withContext(Dispatchers.IO) {
-        val req = LoginRequest(is_gcp_tos = false)
-        if (!LocalServerManager.ownsAgyHub() && !ai.antigem.data.remote.RemoteServerManager.usesManagedRustAgy()) return@withContext withAgyHubTimeout(hubUrl, 120) { it.Login().execute(req).auth_result }
+    suspend fun login(hubUrl: String = AuthPreferences.currentHubUrl): Result<AgyLoginResult?> = withContext(Dispatchers.IO) {
+        val bridge = AgyBridgeService.instance
+        val pinned = kotlinx.coroutines.currentCoroutineContext()[AgyHubPinnedOperation]
         try {
-            // URL feedback is a UI convenience, not a prerequisite for the native Login.
-            try {
-                AgyBridgeService.instance.beginNativeLoginFeedback(
-                    kotlinx.coroutines.currentCoroutineContext()[AgyHubPinnedOperation]?.binding
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                Log.w(TAG, "Login URL feedback unavailable: " + failure.javaClass.simpleName)
+            pinned?.verify()
+            val managed = bridge.managedAuthRpc(pinned?.binding, login = true)
+            if (managed != null) return@withContext Result.success(projectLogin(managed.optJSONObject("authResult")))
+            if (RemoteServerManager.usesManagedRustAgy()) {
+                try {
+                    bridge.beginLegacyRemoteLoginFeedback()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Login URL feedback unavailable: " + failure.javaClass.simpleName)
+                }
             }
-            // Login can wait on the browser; preserve native streaming client's
-            // existing timeout instead of the short unary management deadline.
-            withAgyHubTimeout(hubUrl, 120) { it.Login().execute(req).auth_result }.also {
-                if (it.getOrNull()?.has_valid_auth == true)
-                    AgyBridgeService.instance.clearNativeLoginFeedback()
+            withAgyHubTimeout(hubUrl, 120) { client ->
+                client.Login().execute(LoginRequest(is_gcp_tos = false)).auth_result?.let { native ->
+                    AgyLoginResult(
+                        native.has_valid_auth,
+                        firstPresent(native.ui_message, native.ineligible?.reason,
+                            native.general_error?.reason, native.tos_violation?.message),
+                        firstPresent(native.ineligible?.verification_url, native.verification_required?.verification_url)
+                    )
+                }
             }
         } catch (cancelled: CancellationException) {
-            AgyBridgeService.instance.clearNativeLoginFeedback()
             throw cancelled
         } catch (failure: Exception) {
-            AgyBridgeService.instance.clearNativeLoginFeedback()
             Result.failure(failure)
+        } finally {
+            bridge.clearNativeLoginFeedback()
         }
     }
 
     suspend fun authLogout(hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> = withContext(Dispatchers.IO) {
-        val req = AuthLogoutRequest()
-        if (LocalServerManager.ownsAgyHub() || ai.antigem.data.remote.RemoteServerManager.usesManagedRustAgy()) AgyBridgeService.instance.clearNativeLoginFeedback()
-        withAgyHub(hubUrl) { it.AuthLogout().execute(req); Unit }
+        val pinned = kotlinx.coroutines.currentCoroutineContext()[AgyHubPinnedOperation]
+        try {
+            pinned?.verify()
+            val managed = AgyBridgeService.instance.managedAuthRpc(pinned?.binding, login = false)
+            if (managed != null) Result.success(Unit)
+            else withAgyHub(hubUrl) { it.AuthLogout().execute(AuthLogoutRequest()); Unit }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Result.failure(failure)
+        }
     }
+
+    private fun projectLogin(native: JSONObject?): AgyLoginResult? = native?.let {
+        fun JSONObject?.text(key: String): String? = this?.opt(key) as? String
+        AgyLoginResult(
+            it.optBoolean("hasValidAuth"),
+            firstPresent(it.text("uiMessage"), it.optJSONObject("ineligible").text("reason"),
+                it.optJSONObject("generalError").text("reason"), it.optJSONObject("tosViolation").text("message")),
+            firstPresent(it.optJSONObject("ineligible").text("verificationUrl"),
+                it.optJSONObject("verificationRequired").text("verificationUrl"))
+        )
+    }
+
+    private fun firstPresent(vararg values: String?): String? = values.firstOrNull { !it.isNullOrBlank() }
 
     suspend fun getAuthStatus(hubUrl: String = AuthPreferences.currentHubUrl): Result<Boolean> = withContext(Dispatchers.IO) {
         val req = GetAuthStatusRequest()

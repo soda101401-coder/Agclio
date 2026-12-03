@@ -102,7 +102,9 @@ class AgyHubClient {
         val isOffline: Boolean = false
     )
 
-    suspend fun login(hubUrl: String = AuthPreferences.currentHubUrl): Result<exa.language_server_pb.AuthResult?> =
+    data class AgyLoginResult(val signedIn: Boolean, val message: String?, val verificationUrl: String?)
+
+    suspend fun login(hubUrl: String = AuthPreferences.currentHubUrl): Result<AgyLoginResult?> =
         authService.login(hubUrl)
 
     suspend fun authLogout(hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> =

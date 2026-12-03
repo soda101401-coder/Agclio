@@ -498,16 +498,12 @@ class AgyChatBackend(
                 _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_login_starting))
                 val result = withContext(pinned) { agyHubClient.login(origin.hub).getOrNull() }
                 if (!current()) return@launch
-                if (result?.has_valid_auth == true) {
+                if (result?.signedIn == true) {
                     finishHubLogin(origin.hub, ::current)
                     return@launch
                 }
-                val verificationUrl = result?.ineligible?.verification_url?.takeIf { it.isNotBlank() }
-                    ?: result?.verification_required?.verification_url?.takeIf { it.isNotBlank() }
-                val reason = listOfNotNull(
-                    result?.ui_message, result?.ineligible?.reason,
-                    result?.general_error?.reason, result?.tos_violation?.message
-                ).firstOrNull { it.isNotBlank() }
+                val verificationUrl = result?.verificationUrl
+                val reason = result?.message
                 if (verificationUrl != null || reason != null) {
                     _agyLoginIssue.value = AgyLoginIssue(reason ?: "需要验证账号后才能登录。", verificationUrl)
                     return@launch
@@ -536,7 +532,8 @@ class AgyChatBackend(
             val origin = loginOrigin()
             val hubUrl = origin.hub
             try {
-                agyHubClient.authLogout(hubUrl).getOrThrow()
+                val pinned = AgyHubPinnedOperation.capture(origin.runtimeId, strictAccount = false)
+                withContext(pinned) { agyHubClient.authLogout(hubUrl).getOrThrow() }
                 if (loginOrigin() != origin) return@launch
                 authReadRevision.incrementAndGet()
                 _agyAuthInfo.value = ai.antigem.data.remote.AgyHubClient.AgyAuthInfo(

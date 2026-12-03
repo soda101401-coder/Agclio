@@ -169,20 +169,20 @@ object RustLocalBridge {
 
         internal fun agyHubRequest(runtimeId: String, operation: String, generation: Long,
             includeAccountIdentity: Boolean = false): JSONObject {
-            require(operation in setOf("stop", "probe", "diagnostics", "begin-login", "reserve-store", "release-store") && generation > 0)
+            require(operation in setOf("stop", "probe", "diagnostics", "reserve-store", "release-store") && generation > 0)
             val body = JSONObject().put("generation", generation)
             if (operation == "probe") body.put("include_account_identity", includeAccountIdentity)
             return call(agyHubPath(runtimeId, operation), body, timeoutSeconds = 12L.takeIf { operation == "probe" })
                 .also { check(it.optLong("generation", -1L) == generation) { "Hub binding changed" } }
         }
 
-        internal fun agyHubLoginUrl(runtimeId: String, generation: Long, attempt: Long): String? {
-            require(generation > 0 && attempt > 0)
-            val value = call(agyHubPath(runtimeId, "login-url"),
-                JSONObject().put("generation", generation).put("attempt", attempt).put("wait", true),
-                timeoutSeconds = 12)
-            check(value.getLong("generation") == generation && value.getLong("attempt") == attempt)
-            return value.optString("url").takeIf { !value.isNull("url") && it.isNotBlank() }
+        internal fun agyHubAuthRequest(runtimeId: String, generation: Long, login: Boolean): Request {
+            check(isAlive)
+            val action = if (login) "login" else "logout"
+            return Request.Builder()
+                .url("$baseUrl${agyHubPath(runtimeId, "auth")}?generation=$generation&action=$action")
+                .header(authHeaderName, "1")
+                .build()
         }
 
         internal fun agyHubAccounts(generation: Long, action: String, body: JSONObject,

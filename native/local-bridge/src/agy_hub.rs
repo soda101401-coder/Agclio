@@ -185,6 +185,12 @@ impl HubManager {
             .map(|instance| instance.done.clone())
     }
 
+    pub(crate) async fn stop_signal(&self, generation: u64) -> Option<watch::Receiver<bool>> {
+        self.active.lock().await.as_ref()
+            .filter(|instance| instance.generation == generation)
+            .map(|instance| instance.stop.subscribe())
+    }
+
     /// Staged internal entry point. The eventual caller must first complete
     /// security-header preparation and acquire the exclusive Hub owner lease.
     /// Never adopt or kill an already listening external process.
@@ -366,20 +372,20 @@ impl HubManager {
         Ok(attempt)
     }
 
-    pub(crate) async fn take_login_url(&self, generation: u64, attempt: u64, wait: bool) -> io::Result<Option<String>> {
+    pub(crate) async fn take_login_url(&self, generation: u64, attempt: u64, wait: Option<Duration>) -> io::Result<Option<String>> {
         let (feedback, mut done, mut stop) = {
             let active = self.active.lock().await;
             let instance = active.as_ref().filter(|v| v.generation == generation)
                 .ok_or_else(|| io::Error::other("AGY Hub generation changed"))?;
             (instance.feedback.clone(), instance.done.clone(), instance.stop.subscribe())
         };
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+        let deadline = tokio::time::Instant::now() + wait.unwrap_or_default();
         loop {
             if done.borrow().is_some() || *stop.borrow() { return Ok(None); }
             let event = {
                 let state = feedback.lock().await;
                 let url = state.login_url(attempt);
-                if url.is_some() || !wait { return Ok(url); }
+                if url.is_some() || wait.is_none() { return Ok(url); }
                 state.login_event.clone()
             };
             tokio::select! {
