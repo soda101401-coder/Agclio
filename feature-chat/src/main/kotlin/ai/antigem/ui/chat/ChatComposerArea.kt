@@ -1058,7 +1058,7 @@ internal fun ChatComposerArea(
                             }?.tierId.orEmpty()
                             val speedOptions = ai.antigem.ui.codex.codexServiceTierOptions(tierCatalog[codexSelected])
                             if (currentConv != null && speedOptions.isNotEmpty()) {
-                                additionalOptions = listOf(ComposerOptionGroup("速度",
+                                additionalOptions = listOf(ComposerOptionGroup("单轮速度",
                                     speedOptions.map { option ->
                                         val speedLabel = when (option.name) {
                                         "跟随会话" -> "跟随"
