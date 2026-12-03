@@ -2135,10 +2135,13 @@ object LocalTerminalManager {
             val (host, port, user, pass) = ssh
             _isSyncingTmux.value = true
             Log.d(TAG, "[Manager] Creating new tmux window on server...")
-            val createdWin = withContext(Dispatchers.IO) {
-                createRemoteTmuxWindow(host, port, user, pass, workingDir)
+            val createdWin = try {
+                withContext(Dispatchers.IO) {
+                    createRemoteTmuxWindow(host, port, user, pass, workingDir)
+                }
+            } finally {
+                _isSyncingTmux.value = false
             }
-            _isSyncingTmux.value = false
 
             val nextWinIndex: Int
             val initialWinName: String
