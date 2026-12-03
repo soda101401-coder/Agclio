@@ -3,95 +3,77 @@ package ai.antigem.ui.components
 import androidx.compose.runtime.mutableStateMapOf
 import ai.antigem.domain.model.ToolCall
 
-/**
- * In-RAM expansion state cache for tool calls in chat.
- * Survives LazyColumn item recycling/scrolling.
- * Clears automatically when the user switches to a different conversation.
- */
-object ToolCallExpansionCache {
-    private var activeChatId: String? = null
-    val expansionMap = mutableStateMapOf<String, Boolean>()
+/** One observable expansion store per content type; retain values during list recycling. */
+internal class ConversationExpansionState {
+    private var chatId: String? = null
+    private val expanded = mutableStateMapOf<String, Boolean>()
 
-    fun setChat(chatId: String?) {
-        if (chatId != activeChatId) {
-            activeChatId = chatId
-            expansionMap.clear()
+    fun setChat(id: String?) {
+        if (id != chatId) {
+            chatId = id
+            expanded.clear()
         }
     }
 
+    // Tool calls can identify their trajectory before the screen sends its focus event.
+    // Keep the previous rule: an unbound store is not implicitly bound by a tool call.
+    fun checkTrajectory(id: String?) {
+        if (!id.isNullOrBlank() && chatId != null) setChat(id)
+    }
+
+    fun isExpanded(key: String, default: Boolean = false): Boolean = expanded[key] ?: default
+
+    fun setExpanded(key: String, value: Boolean) {
+        expanded[key] = value
+    }
+
+    fun toggle(key: String, default: Boolean = false): Boolean =
+        (!isExpanded(key, default)).also { setExpanded(key, it) }
+
+    fun clear() {
+        chatId = null
+        expanded.clear()
+    }
+}
+
+/** Tool-call expansion survives scrolling and resets on conversation changes. */
+object ToolCallExpansionCache {
+    private val state = ConversationExpansionState()
+
+    fun setChat(chatId: String?) = state.setChat(chatId)
+
     fun isExpanded(toolCall: ToolCall, default: Boolean = false): Boolean {
-        checkChatContext(toolCall)
-        val key = getKey(toolCall)
-        return expansionMap[key] ?: default
+        state.checkTrajectory(toolCall.trajectoryId)
+        return state.isExpanded(getKey(toolCall), default)
     }
 
     fun setExpanded(toolCall: ToolCall, expanded: Boolean) {
-        checkChatContext(toolCall)
-        val key = getKey(toolCall)
-        expansionMap[key] = expanded
+        state.checkTrajectory(toolCall.trajectoryId)
+        state.setExpanded(getKey(toolCall), expanded)
     }
 
     fun toggle(toolCall: ToolCall, default: Boolean = false): Boolean {
-        val next = !isExpanded(toolCall, default)
-        setExpanded(toolCall, next)
-        return next
+        state.checkTrajectory(toolCall.trajectoryId)
+        return state.toggle(getKey(toolCall), default)
     }
 
-    private fun checkChatContext(toolCall: ToolCall) {
-        val convId = toolCall.trajectoryId?.takeIf { it.isNotBlank() }
-        if (convId != null && activeChatId != null && convId != activeChatId) {
-            activeChatId = convId
-            expansionMap.clear()
-        }
-    }
+    fun getKey(toolCall: ToolCall): String =
+        if (toolCall.stepIndex != null) "step_${toolCall.stepIndex}" else "id_${toolCall.id}"
 
-    fun getKey(toolCall: ToolCall): String {
-        return if (toolCall.stepIndex != null) {
-            "step_${toolCall.stepIndex}"
-        } else {
-            "id_${toolCall.id}"
-        }
-    }
-
-    fun clear() {
-        activeChatId = null
-        expansionMap.clear()
-    }
+    fun clear() = state.clear()
 }
 
-/**
- * In-RAM expansion state cache for code blocks in chat.
- * Survives LazyColumn recycling when scrolled out of view.
- * Clears automatically when switching conversations.
- */
+/** Independent code-block expansion state using the same conversation lifecycle. */
 object CodeBlockExpansionCache {
-    private var activeChatId: String? = null
-    val expansionMap = mutableStateMapOf<String, Boolean>()
+    private val state = ConversationExpansionState()
 
-    fun setChat(chatId: String?) {
-        if (chatId != activeChatId) {
-            activeChatId = chatId
-            expansionMap.clear()
-        }
-    }
+    fun setChat(chatId: String?) = state.setChat(chatId)
 
-    fun isExpanded(key: String, default: Boolean = false): Boolean {
-        return expansionMap[key] ?: default
-    }
+    fun isExpanded(key: String, default: Boolean = false): Boolean = state.isExpanded(key, default)
 
-    fun setExpanded(key: String, expanded: Boolean) {
-        expansionMap[key] = expanded
-    }
+    fun setExpanded(key: String, expanded: Boolean) = state.setExpanded(key, expanded)
 
-    fun toggle(key: String, default: Boolean = false): Boolean {
-        val next = !isExpanded(key, default)
-        setExpanded(key, next)
-        return next
-    }
+    fun toggle(key: String, default: Boolean = false): Boolean = state.toggle(key, default)
 
-    fun clear() {
-        activeChatId = null
-        expansionMap.clear()
-    }
+    fun clear() = state.clear()
 }
-

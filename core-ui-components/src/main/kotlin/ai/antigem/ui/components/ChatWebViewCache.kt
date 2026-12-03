@@ -4,8 +4,6 @@ import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
-import android.util.Log
-import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.compose.runtime.Composable
@@ -84,27 +82,20 @@ class ChatWebViewCache(context: Context) {
     fun obtain(slot: String, owner: Any, create: () -> WebView): WebView {
         val entry = entries[slot]
         if (entry != null && (!entry.inUse || entry.view.parent == null)) {
-            val wasParked = !entry.inUse
             entry.owner = owner
-            val oldParent = entry.view.parent
             (entry.view.parent as? ViewGroup)?.removeView(entry.view)
             entry.view.onResume()
-            dlog { "obtain REUSE(${if (wasParked) "parked" else "put-aside"}) slot=$slot ${wvInfo(entry.view)} oldParent=${oldParent?.let { it.javaClass.simpleName + "@" + wvId(it) }} savedH=${heights[slot]}" }
             return entry.view
         }
         // the slot's view is already on screen (should not happen): a view of its own, not kept
         if (entry != null || closed) {
             val view = create()
-            watch(view)
-            dlog { "obtain UNCACHED slot=$slot closed=$closed busy=${entry?.let { wvInfo(it.view) }} new=${wvId(view)}" }
             return view
         }
         if (isMemoryLow()) dropParked(0)
         val view = create()
-        watch(view)
         entries[slot] = Entry(view, owner)
         owners[view] = this
-        dlog { "obtain NEW slot=$slot view=${wvId(view)} cached=${entries.size}" }
         return view
     }
 
@@ -115,24 +106,20 @@ class ChatWebViewCache(context: Context) {
     fun release(slot: String, view: WebView, owner: Any) {
         val entry = entries[slot]
         if (closed || entry == null || entry.view !== view) {
-            dlog { "release DESTROY slot=$slot ${wvInfo(view)} closed=$closed entry=${entry?.let { wvId(it.view) }}" }
             destroyView(view)
             return
         }
         if (entry.owner !== owner) {
-            dlog { "release STALE slot=$slot ${wvInfo(view)} (taken by another build)" }
             return
         }
         entry.owner = null
         runCatching { view.onPause() }
-        dlog { "release PARK slot=$slot ${wvInfo(view)} parked=${entries.values.count { !it.inUse }}" }
         dropParked(if (isMemoryLow()) 0 else MAX_PARKED)
     }
 
     fun height(slot: String): Int? = heights[slot]
 
     fun setHeight(slot: String, dp: Int) {
-        if (heights[slot] != dp) dlog { "height slot=$slot ${heights[slot]} -> $dp" }
         heights[slot] = dp
     }
 
@@ -142,7 +129,6 @@ class ChatWebViewCache(context: Context) {
     /** Destroys every view; called when the chat is left. */
     fun close() {
         if (closed) return
-        dlog { "close views=${entries.size}" }
         closed = true
         runCatching { appContext.unregisterComponentCallbacks(memoryCallbacks) }
         entries.values.forEach { destroyView(it.view) }
@@ -158,7 +144,6 @@ class ChatWebViewCache(context: Context) {
         while (iter.hasNext() && parked > keep) {
             val entry = iter.next()
             if (entry.inUse) continue
-            dlog { "dropParked keep=$keep ${wvInfo(entry.view)}" }
             iter.remove()
             destroyView(entry.view)
             parked--
@@ -167,7 +152,6 @@ class ChatWebViewCache(context: Context) {
 
     private fun dropDead(view: WebView) {
         val slot = entries.entries.firstOrNull { it.value.view === view }?.key
-        dlog { "rendererGone slot=$slot ${wvInfo(view)}" }
         if (slot != null) {
             val entry = entries.remove(slot)
             if (entry?.inUse == true) generations[slot] = generation(slot) + 1
@@ -181,35 +165,6 @@ class ChatWebViewCache(context: Context) {
     }
 
     companion object {
-        // ------------------------------------------------------------------ debug (temporary)
-        const val TAG = "AGWebKeep"
-
-        fun dlog(msg: String) {
-            if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, msg)
-        }
-
-        internal inline fun dlog(message: () -> String) {
-            if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, message())
-        }
-
-        fun wvId(o: Any): String = Integer.toHexString(System.identityHashCode(o))
-
-        fun wvInfo(v: View): String =
-            "view=${wvId(v)} ${v.width}x${v.height} attached=${v.isAttachedToWindow} shown=${v.isShown} " +
-                "parent=${v.parent?.let { it.javaClass.simpleName + "@" + wvId(it) }} tag=${(v.tag as? String)?.take(24)}"
-
-        /** Logs every attach / detach / resize of [v]. */
-        fun watch(v: View) {
-            if (!Log.isLoggable(TAG, Log.DEBUG)) return
-            v.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(view: View) = dlog { "attached ${wvInfo(view)}" }
-                override fun onViewDetachedFromWindow(view: View) = dlog { "detached ${wvInfo(view)}" }
-            })
-            v.addOnLayoutChangeListener { view, l, t, r, b, ol, ot, or, ob ->
-                if (r - l != or - ol || b - t != ob - ot) dlog { "resized ${wvId(view)} ${or - ol}x${ob - ot} -> ${r - l}x${b - t}" }
-            }
-        }
-
         /** Parked (off screen) views kept per chat. */
         const val MAX_PARKED = 12
 
@@ -257,7 +212,6 @@ fun KeptWebView(
     val cache = LocalChatWebViewCache.current
     val item = LocalWebViewSlot.current
     if (!keep || cache == null || item == null) {
-        ChatWebViewCache.dlog { "KeptWebView plain part=$part keep=$keep cache=${cache != null} item=$item" }
         AndroidView(factory = factory, update = update, onRelease = { ChatWebViewCache.destroyView(it) }, modifier = modifier)
         return
     }
@@ -267,10 +221,7 @@ fun KeptWebView(
         val owner = remember { Any() }
         AndroidView(
             factory = { ctx -> cache.obtain(slot, owner) { factory(ctx) } },
-            update = { wv ->
-                ChatWebViewCache.dlog { "update slot=$slot ${ChatWebViewCache.wvInfo(wv)}" }
-                update(wv)
-            },
+            update = update,
             onRelease = { cache.release(slot, it, owner) },
             modifier = modifier
         )
