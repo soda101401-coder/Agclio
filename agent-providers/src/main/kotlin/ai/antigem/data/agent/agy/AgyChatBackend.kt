@@ -10,6 +10,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.services.AgyHubPinnedOperation
 import ai.antigem.data.remote.RemoteServerManager
@@ -331,9 +332,9 @@ class AgyChatBackend(
     /** [accountChanged]: the agy login was swapped; quotas and models are reloaded for the new account. */
     fun checkAgyAuthStatus(userInitiated: Boolean = false, accountChanged: Boolean = false) {
         if (_isAuthBusy.value) return
-        if (ai.antigem.data.local.LocalServerManager.ownsAgyHub() && !userInitiated &&
-            ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding() == null) return
+        val local = LocalServerManager.ownsAgyHub()
         val origin = queueOrigin()
+        if (local && LocalServerManager.currentAgyHubRpcBinding(origin.runtimeId) == null) return
         projectAccount(origin)
         val revision = authReadRevision.incrementAndGet()
         val pinned = runCatching { AgyHubPinnedOperation.capture(origin.runtimeId) }.getOrNull() ?: return
@@ -345,7 +346,8 @@ class AgyChatBackend(
             // a confirmed sign-in stays silent: the status only changes if the answer differs (signed out).
             val alreadySignedIn = _agyAuthInfo.value.isLoggedIn && !_agyAuthInfo.value.isOffline
             if (userInitiated || !alreadySignedIn) agyBridgeService.updateAuthChecking(true)
-            if (!isNetworkConnected()) {
+            // Local CLI authentication is readable even when Internet access is unavailable.
+            if (!local && !isNetworkConnected()) {
                 android.util.Log.d("ChatViewModel", "Skipping auth status check: device is offline.")
                 _agyAuthInfo.value = _agyAuthInfo.value.copy(
                     status = ai.antigem.data.remote.AgyHubClient.AgyAuthStatus.OFFLINE,
@@ -359,10 +361,13 @@ class AgyChatBackend(
                 return@launch
             }
             val hubUrl = origin.hub
-            var res = agyHubClient.fetchDetailedAuthInfo(hubUrl)
+            val nativeAuth = if (local) LocalServerManager.currentAgyHubRpcBinding(origin.runtimeId)?.loggedIn else null
+            var res = if (!userInitiated && nativeAuth == false) {
+                Result.success(AgyHubClient.AgyAuthInfo(status = AgyHubClient.AgyAuthStatus.UNAUTHENTICATED))
+            } else agyHubClient.fetchDetailedAuthInfo(hubUrl)
 
-            // If failed on non-manual check during startup/connection phase, retry shortly
-            if (res.isFailure && !userInitiated) {
+            // Old remote bridges have no native readiness observation.
+            if (res.isFailure && !userInitiated && !local && !RemoteServerManager.usesManagedRustAgy()) {
                 delay(800)
                 if (!current()) return@launch
                 if (isNetworkConnected()) {
@@ -398,12 +403,19 @@ class AgyChatBackend(
                     _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_not_signed_in))
                 }
             } else {
-                _agyAuthInfo.value = _agyAuthInfo.value.copy(
-                    status = ai.antigem.data.remote.AgyHubClient.AgyAuthStatus.OFFLINE,
-                    isOffline = true
-                )
-                // Retain current auth state; only clear the isChecking flag on network/RPC failure
-                agyBridgeService.updateAuthChecking(false)
+                val observed = if (local) LocalServerManager.currentAgyHubRpcBinding(origin.runtimeId)?.loggedIn else null
+                // A profile read failure does not invalidate the native CLI's login result.
+                if (observed != null) {
+                    _agyAuthInfo.value = if (observed) _agyAuthInfo.value.copy(
+                        status = AgyHubClient.AgyAuthStatus.AUTHENTICATED, isLoggedIn = true, isOffline = false
+                    ) else AgyHubClient.AgyAuthInfo(status = AgyHubClient.AgyAuthStatus.UNAUTHENTICATED)
+                    agyBridgeService.updateAuthState(isAuth = observed, isChecking = false)
+                } else {
+                    _agyAuthInfo.value = _agyAuthInfo.value.copy(
+                        status = AgyHubClient.AgyAuthStatus.OFFLINE, isOffline = true
+                    )
+                    agyBridgeService.updateAuthChecking(false)
+                }
                 if (userInitiated) {
                     _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_server_unreachable))
                 }
@@ -449,7 +461,7 @@ class AgyChatBackend(
     /** An active login already observes its originating endpoint. */
     fun onLoginCallbackForwarded() {
         if (_isAuthBusy.value) return
-        if (ai.antigem.data.remote.RemoteServerManager.usesManagedRustAgy()) checkAgyAuthStatus()
+        if (LocalServerManager.ownsAgyHub() || RemoteServerManager.usesManagedRustAgy()) checkAgyAuthStatus()
         else observeExternalLegacyLogin()
     }
 
