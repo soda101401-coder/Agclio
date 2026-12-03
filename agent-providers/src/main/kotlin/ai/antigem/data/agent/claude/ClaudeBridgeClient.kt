@@ -1,8 +1,6 @@
 package ai.antigem.data.agent.claude
 
 import ai.antigem.data.preferences.AuthPreferences
-import ai.antigem.data.agent.startLocalAgentCliJob
-import ai.antigem.data.agent.readLocalAgentCliJob
 import android.content.Context
 import ai.antigem.data.local.RustClaudeRuntime
 import ai.antigem.data.local.RustClaudeSessionBinding
@@ -528,7 +526,7 @@ class ClaudeBridgeClient(
                 else job
             })
         } else if (AuthPreferences.isRemoteEndpoint()) get("/cli/job")
-        else runCatching { ClaudeCliJobResponse(success = true, job = readLocalAgentCliJob(context, "claude")) }
+        else Result.failure(IllegalStateException("Local CLI jobs belong to APP components"))
 
     /** Saves an attachment of chat [sessionId] on the bridge; Claude is given its path. */
     suspend fun saveAttachment(sessionId: String, name: String, mimeType: String, base64: String): Result<ClaudeSavedAttachment> =
@@ -544,7 +542,7 @@ class ClaudeBridgeClient(
             check(context?.let(RemoteServerManager::usesManagedRustClaudeComponent) == true) { "自定义 Claude 路径由服务器管理员更新。" }
             ClaudeCliJobResponse(success = true, job = checkNotNull(remoteComponentJob("claude", action)))
         } else if (AuthPreferences.isRemoteEndpoint()) post("/cli/$action")
-        else runCatching { ClaudeCliJobResponse(success = true, job = startLocalAgentCliJob(context, "claude", action)) }
+        else Result.failure(IllegalStateException("Local CLI jobs belong to APP components"))
     }
 
     /**
