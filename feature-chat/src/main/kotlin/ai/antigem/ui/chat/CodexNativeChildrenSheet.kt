@@ -32,15 +32,16 @@ private fun nativeChildStatusLabel(status: String): String = when (status) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: String, onDismiss: () -> Unit) {
-    var child by remember(parentId) { mutableStateOf<CodexChatBackend.NativeChild?>(null) }
+internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: String,
+    initialChildId: String? = null, onDismiss: () -> Unit) {
+    var childId by remember(parentId, initialChildId) { mutableStateOf(initialChildId) }
     var revision by remember(parentId) { mutableIntStateOf(0) }
     var inventory by remember(parentId) { mutableStateOf<CodexChatBackend.NativeChildInventory?>(null) }
-    var history by remember(parentId, child?.id) { mutableStateOf<CodexChatBackend.NativeChildHistory?>(null) }
-    var loading by remember(parentId, child?.id) { mutableStateOf(true) }
-    var failure by remember(parentId, child?.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(backend, parentId, child?.id, revision) {
-        val selected = child
+    var history by remember(parentId, childId) { mutableStateOf<CodexChatBackend.NativeChildHistory?>(null) }
+    var loading by remember(parentId, childId) { mutableStateOf(true) }
+    var failure by remember(parentId, childId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(backend, parentId, childId, revision) {
+        val selected = childId
         // Coalesce events while a read is in flight. The panel owns this collection;
         // no background polling or extra child thread subscription when closed.
         backend.nativeChildrenRevision.collect {
@@ -49,7 +50,7 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
             try {
                 if (selected == null) backend.nativeChildren(parentId).onSuccess { inventory = it }
                     .onFailure { failure = it.message ?: "读取原生子 Agent 失败" }
-                else backend.nativeChildHistory(parentId, selected.id).onSuccess { history = it }
+                else backend.nativeChildHistory(parentId, selected).onSuccess { history = it }
                     .onFailure { failure = it.message ?: "读取原生子会话失败" }
             } finally { loading = false }
             delay(1_000)
@@ -58,22 +59,24 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(child?.title ?: "原生子 Agent", style = MaterialTheme.typography.titleLarge)
-            child?.let {
-                SelectionContainer { Text(it.id, style = AntiGemDesign.typography.rowSubtitle) }
+            val selected = childId
+            Text(inventory?.children?.firstOrNull { it.id == selected }?.title
+                ?: if (selected == null) "原生子 Agent" else "子 Agent 会话", style = MaterialTheme.typography.titleLarge)
+            selected?.let {
+                SelectionContainer { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
                 history?.let { observed ->
                     Text(nativeChildStatusLabel(observed.status), style = AntiGemDesign.typography.rowSubtitle)
                 }
             }
             Text("只读官方会话记录 · 收到原生活动事件后刷新；不接管或重新启动子 Agent", style = AntiGemDesign.typography.rowSubtitle)
             DsActionGroup(actions = buildList {
-                if (child != null) add(DsAction("返回列表", { child = null }, DsButtonKind.TEXT,
+                if (childId != null) add(DsAction("返回列表", { childId = null }, DsButtonKind.TEXT,
                     leadingIcon = DsRoundedIcons.Back))
                 add(DsAction("刷新", { revision++ }, DsButtonKind.TEXT, enabled = !loading,
                     loading = loading, leadingIcon = DsRoundedIcons.Refresh))
             })
             failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            if (child == null) inventory?.let { data ->
+            if (childId == null) inventory?.let { data ->
                 if (data.truncated) DsHintBanner(text = "已达到查询上限，可能还有其他子会话。", tone = DsStatusTone.WARNING)
                 if (!loading && data.children.isEmpty()) DsEmptyState(icon = DsRoundedIcons.History, title = "未发现可确认的子 Agent。", kind = DsEmptyStateKind.INLINE)
                 data.children.forEach { entry ->
@@ -82,7 +85,7 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
                         subtitle = listOfNotNull(entry.role, entry.model, nativeChildStatusLabel(entry.status), if (entry.archived) "已归档" else null).joinToString(" · "),
                         leading = { androidx.compose.material3.Icon(DsRoundedIcons.Hub, null) },
                         trailing = { androidx.compose.material3.Icon(DsRoundedIcons.Right, null) },
-                        onClick = { child = entry }
+                        onClick = { childId = entry.id }
                     )
                 }
             } else history?.let { data ->
