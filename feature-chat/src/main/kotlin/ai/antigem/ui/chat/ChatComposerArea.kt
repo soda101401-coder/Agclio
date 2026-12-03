@@ -852,7 +852,7 @@ internal fun ChatComposerArea(
                                     (category == "mode" || opt.choices.any { it.id.equals("plan", true) || it.id.endsWith("-plan", true) })
                             }
                             workModes = workMode?.choices?.map { choice ->
-                                ComposerTierOption(choice.id, choice.label, choice.id == workMode.selectedId) {
+                                ComposerTierOption(choice.id, choice.label, choice.id == workMode.selectedId, description = choice.description) {
                                     viewModel.selectChatOption(workMode.id, choice.id)
                                 }
                             }.orEmpty()
@@ -871,6 +871,7 @@ internal fun ChatComposerArea(
                                     id = c.id,
                                     label = c.label,
                                     selected = c.id == effortControl.selectedId,
+                                    description = c.description,
                                     onSelect = {
                                         if (c.id != effortControl.selectedId) viewModel.selectChatOption(effortControl.id, c.id)
                                     }
@@ -882,6 +883,7 @@ internal fun ChatComposerArea(
                                     id = c.id,
                                     label = c.label,
                                     selected = c.id == modeControl.selectedId,
+                                    description = c.description,
                                     onSelect = {
                                         if (c.id != modeControl.selectedId) viewModel.selectChatOption(modeControl.id, c.id)
                                     }
@@ -892,7 +894,7 @@ internal fun ChatComposerArea(
                                 .filter { it.choices.isNotEmpty() }
                                 .map { option ->
                                     ComposerOptionGroup(option.label, option.choices.map { choice ->
-                                        ComposerTierOption(choice.id, choice.label, choice.id == option.selectedId) {
+                                        ComposerTierOption(choice.id, choice.label, choice.id == option.selectedId, description = choice.description) {
                                             if (choice.id != option.selectedId) viewModel.selectChatOption(option.id, choice.id)
                                         }
                                     })

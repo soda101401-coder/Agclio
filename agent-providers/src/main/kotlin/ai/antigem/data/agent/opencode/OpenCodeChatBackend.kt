@@ -1335,7 +1335,9 @@ class OpenCodeChatBackend(
             workspaceUri = defaultWorkspaceUri(),
             agent = AgentKind.OPENCODE
         )
-        _selectedModelId.value = prefs.model.value.takeIf { p -> _availableModels.value.any { it.id == p } } ?: _selectedModelId.value
+        _selectedModelId.value = prefs.model.value.takeIf { p -> _availableModels.value.any { it.id == p } }
+            ?: defaultModelId?.takeIf { d -> _availableModels.value.any { it.id == d } }
+            ?: _availableModels.value.firstOrNull()?.id.orEmpty()
         _variant.value = rememberedVariant(_selectedModelId.value)
         _agent.value = prefs.agent.value
         effectivePermissionMode.value = prefs.permissionMode.value
@@ -1587,7 +1589,7 @@ class OpenCodeChatBackend(
                     put("id", conv.id)
                     workspacePath(conv)?.let { dir -> put("location", buildJsonObject { put("directory", dir) }) }
                     modelRefJson(_selectedModelId.value, _variant.value)?.let { put("model", it) }
-                    if (_agent.value.isNotBlank() && _agent.value != "build") put("agent", _agent.value)
+                    if (_agent.value.isNotBlank()) put("agent", _agent.value)
                     sessionRules?.let { put("permissions", it) }
                 }
                 val r = client.post("/session", body, slashLocation)
@@ -2006,8 +2008,6 @@ class OpenCodeChatBackend(
             }
             if (!isCurrentNativeSession(conv.id) || !ownsFocusedSession(location)) return@launch
             val confirmedVariant = actual.str("variant")
-            prefs.setModel(confirmedModel)
-            prefs.setVariant(confirmedModel, confirmedVariant)
             store.currentConversation.value?.takeIf { it.id == conv.id }?.let {
                 _selectedModelId.value = confirmedModel
                 _variant.value = confirmedVariant

@@ -18,7 +18,7 @@ class AcpChatControlsTest {
         val state = state("""
             {"configOptions":[
               {"id":"engine","category":"model","currentValue":"m","options":[{"name":"Models","options":[{"value":"m","name":"Model M"}]}]},
-              {"id":"effort","name":"Thinking","currentValue":"high","options":[{"value":"high","name":"High"}]},
+              {"id":"effort","name":"Thinking","currentValue":"high","options":[{"value":"high","name":"High","description":"More reasoning"}]},
               {"id":"fast","currentValue":false}
             ],"modes":{"currentModeId":"plan","availableModes":[{"id":"plan","name":"Plan"}]}}
         """)
@@ -29,6 +29,7 @@ class AcpChatControlsTest {
         assertEquals("m", mapped.controls.modelId)
         assertEquals(listOf("effort", "fast", LEGACY_MODE), mapped.controls.options.map { it.id })
         assertEquals(JsonPrimitive(true), mapped.values.getValue("fast").getValue("true"))
+        assertEquals("More reasoning", mapped.controls.options.first { it.id == "effort" }.choices.single().description)
     }
 
     @Test

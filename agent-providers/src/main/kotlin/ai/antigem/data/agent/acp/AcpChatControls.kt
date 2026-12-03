@@ -28,7 +28,8 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
         val entries = option.acpSelectEntries()
         val pairs = entries.mapNotNull { entry ->
             val value = entry["value"] as? JsonPrimitive ?: return@mapNotNull null
-            AgentControlChoice(value.content, entry.text("name") ?: value.content) to value
+            AgentControlChoice(value.content, entry.text("name") ?: value.content,
+                description = entry.text("description").orEmpty()) to value
         }.ifEmpty {
             if (selected?.booleanOrNull != null && !selected.isString) listOf(
                 AgentControlChoice("true", "开启") to JsonPrimitive(true),
@@ -54,7 +55,7 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
     if (options.none { it.text("category") == "mode" || it.text("id") == "mode" }) {
         setup?.obj("modes")?.let { modes ->
             val choices = (modes["availableModes"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-                .mapNotNull { item -> item.text("id")?.let { AgentControlChoice(it, item.text("name") ?: it) } }
+                .mapNotNull { item -> item.text("id")?.let { AgentControlChoice(it, item.text("name") ?: it, description = item.text("description").orEmpty()) } }
             if (choices.isNotEmpty()) controls += AgentControl(LEGACY_MODE, "执行模式", modes.text("currentModeId"), choices, category = "mode")
         }
     }

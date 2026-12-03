@@ -79,6 +79,7 @@ internal data class ComposerTierOption(
     val label: String,
     val selected: Boolean,
     val onSelectWithResult: (((Boolean) -> Unit) -> Unit)? = null,
+    val description: String = "",
     val onSelect: () -> Unit = {},
 )
 
@@ -87,6 +88,7 @@ internal data class ComposerPermissionOption(
     val label: String,
     val selected: Boolean,
     val onSelectWithResult: (((Boolean) -> Unit) -> Unit)? = null,
+    val description: String = "",
     val onSelect: () -> Unit = {},
 )
 
@@ -246,7 +248,8 @@ internal fun ComposerModelCardPopover(
                             title = permissionTitle?.takeIf { it.isNotBlank() }
                                 ?: stringResource(R.string.chat_controls_permission),
                             options = permissionOptions.map { option ->
-                                ComposerTierOption(option.id, option.label, option.selected, option.onSelectWithResult, option.onSelect)
+                                ComposerTierOption(option.id, option.label, option.selected, option.onSelectWithResult,
+                                    description = option.description, onSelect = option.onSelect)
                             },
                             track = true,
                             compactPermissionLabels = true
@@ -271,6 +274,7 @@ private fun ControlOptions(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val optionStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+    Column(Modifier.fillMaxWidth()) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         val compactWidth = if (track && options.size <= 3) {
             val textWidth = options.sumOf { option ->
@@ -311,6 +315,11 @@ private fun ControlOptions(
                 ControlSelector(options, Modifier.fillMaxWidth().padding(horizontal = 4.dp), compactPermissionLabels)
             }
         }
+    }
+    options.firstOrNull { it.selected }?.description?.takeIf { it.isNotBlank() }?.let { description ->
+        Text(description, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+    }
     }
 }
 
