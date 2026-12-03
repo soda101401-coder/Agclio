@@ -4,6 +4,8 @@ plugins {
 
 android {
     namespace = "ai.antigem.agent.paseo"
+    // No module resources or resource-dependent host tests.
+    androidResources.enable = false
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
