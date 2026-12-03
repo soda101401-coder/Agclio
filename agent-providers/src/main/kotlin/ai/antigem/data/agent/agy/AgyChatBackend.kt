@@ -2725,137 +2725,101 @@ class AgyChatBackend(
         }
     }
 
+    /** A Hub interaction belongs to the native cascade that produced the displayed tool.
+     * Keep the existing trajectory acknowledgement marker, but let native updates determine completion.
+     */
+    private fun submitHubInteraction(
+        toolCall: ai.antigem.domain.model.ToolCall,
+        messageId: String,
+        failureLabel: String,
+        respondsToStep: Boolean = true,
+        action: suspend (String, Int, String, String) -> Result<Unit>
+    ) {
+        val conv = _currentConversation.value ?: return
+        val stepIndex = toolCall.stepIndex ?: return
+        if (trajectoryEngine.conversationId != conv.id ||
+            _messages.value.none { it.id == messageId && it.conversationId == conv.id }) return
+        val trajectoryId = toolCall.trajectoryId?.takeIf { it.isNotBlank() } ?: trajectoryEngine.trajectoryId
+        val pinned = pinCascadeAction(conv.id) ?: return
+        val origin = conversationQueueOrigin(conv.id)
+        if (respondsToStep) {
+            if (!trajectoryEngine.userRespondedStepIndices.add(stepIndex)) return
+            _messages.value = trajectoryEngine.toChatMessages(conv.id)
+        }
+
+        backendScope.launch(pinned) {
+            val result = try {
+                check(conversationQueueOrigin(conv.id) == origin) { "会话连接已切换。" }
+                action(conv.id, stepIndex, trajectoryId, origin.hub)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Result.failure(failure)
+            }
+            result.onFailure { failure ->
+                val error = "$failureLabel：${failure.message ?: "Hub 未确认操作"}"
+                Log.e("AgyChatBackend", error)
+                if (_currentConversation.value?.id == conv.id && trajectoryEngine.conversationId == conv.id &&
+                    conversationQueueOrigin(conv.id) == origin) {
+                    if (respondsToStep) trajectoryEngine.unmarkStepResponded(stepIndex)
+                    _messages.value = trajectoryEngine.toChatMessages(conv.id)
+                    _conversationError.value = error
+                }
+                android.widget.Toast.makeText(application, error, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun hubInteractionType(toolCall: ai.antigem.domain.model.ToolCall): String =
+        toolCall.interactionType ?: if (toolCall.name.startsWith("mcp_") ||
+            toolCall.name in setOf("call_mcp_tool", "read_resource", "list_resources")) "mcp" else "permission"
+
     fun approveAndExecuteTerminalTool(
         toolCall: ai.antigem.domain.model.ToolCall,
         messageId: String,
         scope: String? = null
     ) {
-        val conv = _currentConversation.value ?: return
-        val stepIndex = toolCall.stepIndex ?: return
-        val trajectoryId = toolCall.trajectoryId?.takeIf { it.isNotBlank() }
-            ?: trajectoryEngine.trajectoryId
-
-        if (!localCascadeMatches(conv.id, conv.isCloud)) return
-        val origin = conversationQueueOrigin(conv.id)
-        val pinned = runCatching { AgyHubPinnedOperation.capture(origin.runtimeId) }.getOrNull() ?: return
-
-        trajectoryEngine.markStepResponded(stepIndex)
-        trajectoryEngine.optimisticUpdateStepStatus(stepIndex, ai.antigem.data.remote.dto.CortexStepStatuses.RUNNING)
-        _messages.value = trajectoryEngine.toChatMessages(conv.id)
-
-        backendScope.launch(pinned) {
-            val hubUrl = origin.hub
+        submitHubInteraction(toolCall, messageId, "审批失败") { id, step, trajectory, hub ->
             val resolvedScope = scope ?: authPrefs.defaultApprovalScope.firstOrNull() ?: "PERMISSION_SCOPE_ONCE"
-            val resolvedInteractionType = toolCall.interactionType
-                ?: if (toolCall.name.startsWith("mcp_") || toolCall.name == "call_mcp_tool" || toolCall.name == "read_resource" || toolCall.name == "list_resources") "mcp" else "permission"
-            val res = agyHubClient.handleCascadeUserInteraction(
-                cascadeId = conv.id,
-                stepIndex = stepIndex,
-                trajectoryId = trajectoryId,
-                allow = true,
-                scope = resolvedScope,
-                interactionType = resolvedInteractionType,
-                hubUrl = hubUrl
+            agyHubClient.handleCascadeUserInteraction(
+                cascadeId = id, stepIndex = step, trajectoryId = trajectory, allow = true,
+                scope = resolvedScope, interactionType = hubInteractionType(toolCall), hubUrl = hub
             )
-            if (res.isFailure) {
-                val err = res.exceptionOrNull()?.message ?: "Failed to approve tool"
-                Log.e("ChatViewModel", "handleCascadeUserInteraction (approve) error: $err")
-                _conversationError.value = "审批失败：$err"
-                _isStreaming.value = false
-
-                // Roll back optimistic state on failure so UI accurately reflects reality
-                if (_currentConversation.value?.id == conv.id && trajectoryEngine.conversationId == conv.id) {
-                    trajectoryEngine.unmarkStepResponded(stepIndex)
-                    trajectoryEngine.optimisticUpdateStepStatus(stepIndex, ai.antigem.data.remote.dto.CortexStepStatuses.WAITING)
-                    _messages.value = trajectoryEngine.toChatMessages(conv.id)
-                }
-            }
         }
     }
 
     fun rejectTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, reason: String? = null) {
-        val conv = _currentConversation.value ?: return
-        val stepIndex = toolCall.stepIndex ?: return
-        val trajectoryId = toolCall.trajectoryId?.takeIf { it.isNotBlank() }
-            ?: trajectoryEngine.trajectoryId
-
-        val denyInstruction = reason ?: "User rejected this command."
-        trajectoryEngine.markStepResponded(stepIndex)
-        trajectoryEngine.optimisticUpdateStepStatus(stepIndex, ai.antigem.data.remote.dto.CortexStepStatuses.CANCELED, output = denyInstruction)
-        _messages.value = trajectoryEngine.toChatMessages(conv.id)
-        _isStreaming.value = false
-
-        backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
-            val resolvedInteractionType = toolCall.interactionType
-                ?: if (toolCall.name.startsWith("mcp_") || toolCall.name == "call_mcp_tool" || toolCall.name == "read_resource" || toolCall.name == "list_resources") "mcp" else "permission"
-            val res = agyHubClient.handleCascadeUserInteraction(
-                cascadeId = conv.id,
-                stepIndex = stepIndex,
-                trajectoryId = trajectoryId,
-                allow = false,
-                userDenyInstruction = denyInstruction,
-                interactionType = resolvedInteractionType,
-                hubUrl = hubUrl
+        submitHubInteraction(toolCall, messageId, "拒绝失败") { id, step, trajectory, hub ->
+            agyHubClient.handleCascadeUserInteraction(
+                cascadeId = id, stepIndex = step, trajectoryId = trajectory, allow = false,
+                userDenyInstruction = reason ?: "User rejected this command.",
+                interactionType = hubInteractionType(toolCall), hubUrl = hub
             )
-            if (res.isFailure) {
-                val err = res.exceptionOrNull()?.message ?: "Failed to reject tool"
-                Log.e("ChatViewModel", "handleCascadeUserInteraction (deny) error: $err")
-                _conversationError.value = "拒绝失败：$err"
-
-                // Roll back optimistic state on failure so UI accurately reflects reality
-                trajectoryEngine.unmarkStepResponded(stepIndex)
-                trajectoryEngine.optimisticUpdateStepStatus(stepIndex, ai.antigem.data.remote.dto.CortexStepStatuses.WAITING)
-                _messages.value = trajectoryEngine.toChatMessages(conv.id)
-            }
         }
     }
 
     fun approveAllPendingTools(list: List<PendingToolApproval>) {
-        list.forEach { approval ->
-            approveAndExecuteTerminalTool(approval.toolCall, approval.messageId)
-        }
+        list.forEach { approval -> approveAndExecuteTerminalTool(approval.toolCall, approval.messageId) }
     }
 
     fun rejectAllPendingTools(list: List<PendingToolApproval>, reason: String? = null) {
-        list.forEach { approval ->
-            rejectTerminalTool(approval.toolCall, approval.messageId, reason)
-        }
+        list.forEach { approval -> rejectTerminalTool(approval.toolCall, approval.messageId, reason) }
     }
 
     fun terminateRunningTerminalTool(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) {
-        val conv = _currentConversation.value ?: return
-        val stepIndex = toolCall.stepIndex ?: return
-
-        // Optimistically mark this specific step terminated so UI responds instantaneously
-        trajectoryEngine.optimisticUpdateStepStatus(
-            stepIndex = stepIndex,
-            status = ai.antigem.data.remote.dto.CortexStepStatuses.CANCELED,
-            output = "Command terminated by user."
-        )
-        _messages.value = trajectoryEngine.toChatMessages(conv.id)
-
-        backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
-            val res = agyHubClient.cancelCascadeSteps(
-                cascadeId = conv.id,
-                stepIndices = listOf(stepIndex),
-                hubUrl = hubUrl
-            )
-            if (res.isFailure) {
-                val err = res.exceptionOrNull()?.message ?: "Failed to cancel step"
-                Log.e("ChatViewModel", "cancelCascadeSteps error for step $stepIndex: $err")
-            }
+        submitHubInteraction(toolCall, messageId, "终止工具失败", respondsToStep = false) { id, step, _, hub ->
+            agyHubClient.cancelCascadeSteps(id, listOf(step), hub)
         }
     }
 
     fun proceedAfterTermination(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, userInstructions: String?) {
         _terminatedToolDialog.value = null
         val conv = _currentConversation.value?.copy(modelId = _selectedModelId.value) ?: return
-        val msg = _messages.value.find { it.id == messageId } ?: return
+        val msg = _messages.value.find { it.id == messageId && it.conversationId == conv.id } ?: return
+        val pinned = pinCascadeAction(conv.id) ?: return
+        val currentHistory = _messages.value.filter { it.id != messageId }
 
-        backendScope.launch {
-            val currentHistory = _messages.value.filter { it.id != messageId }
+        backendScope.launch(pinned) {
             val promptFeedback = if (!userInstructions.isNullOrBlank()) "\nUser Feedback: $userInstructions" else ""
             val syntheticHistory = currentHistory + listOf(
                 ChatMessage(
@@ -2875,7 +2839,8 @@ class AgyChatBackend(
                 currentHistory = syntheticHistory,
                 existingAssistantMsgId = messageId,
                 existingToolCalls = msg.toolCalls,
-                priorTextPrefix = msg.content
+                priorTextPrefix = msg.content,
+                pinnedOperation = pinned
             )
         }
     }
@@ -2886,50 +2851,8 @@ class AgyChatBackend(
         responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>,
         summaryDisplay: String
     ) {
-        val conv = _currentConversation.value ?: return
-        val stepIndex = toolCall.stepIndex
-
-        if (stepIndex != null) {
-            trajectoryEngine.markStepResponded(stepIndex)
-            trajectoryEngine.optimisticUpdateStepStatus(
-                stepIndex = stepIndex,
-                status = ai.antigem.data.remote.dto.CortexStepStatuses.DONE,
-                output = summaryDisplay
-            )
-            _messages.value = trajectoryEngine.toChatMessages(conv.id)
-        }
-
-        val msg = _messages.value.find { it.id == messageId }
-        val completedToolCall = toolCall.copy(
-            status = "SUCCESS",
-            output = summaryDisplay
-        )
-        if (msg != null) {
-            val updatedToolCalls = msg.toolCalls.map { if (it.stepIndex != null && it.stepIndex == toolCall.stepIndex) completedToolCall else it }
-            updateAssistantMessage(
-                msgId = messageId,
-                content = msg.content,
-                thought = msg.thoughtText ?: "",
-                thoughtDuration = msg.thoughtDurationMs,
-                toolCalls = updatedToolCalls,
-                isStreaming = true
-            )
-        }
-
-        backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
-            if (stepIndex != null) {
-                val res = agyHubClient.handleAskQuestionInteraction(
-                    cascadeId = conv.id,
-                    stepIndex = stepIndex,
-                    trajectoryId = toolCall.trajectoryId ?: "",
-                    responses = responses,
-                    hubUrl = hubUrl
-                )
-                if (res.isFailure) {
-                    Log.e("ChatViewModel", "handleAskQuestionInteraction failed: ${res.exceptionOrNull()}")
-                }
-            }
+        submitHubInteraction(toolCall, messageId, "提交问答失败") { id, step, trajectory, hub ->
+            agyHubClient.handleAskQuestionInteraction(id, step, trajectory, responses, hub)
         }
     }
 
@@ -2938,105 +2861,24 @@ class AgyChatBackend(
         messageId: String,
         responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto> = emptyList()
     ) {
-        val conv = _currentConversation.value ?: return
-        val stepIndex = toolCall.stepIndex
-        val skipSummary = "Skipped by user"
-
-        if (stepIndex != null) {
-            trajectoryEngine.markStepResponded(stepIndex)
-            trajectoryEngine.optimisticUpdateStepStatus(
-                stepIndex = stepIndex,
-                status = ai.antigem.data.remote.dto.CortexStepStatuses.DONE,
-                output = skipSummary
-            )
-            _messages.value = trajectoryEngine.toChatMessages(conv.id)
-        }
-
-        val msg = _messages.value.find { it.id == messageId }
-        val completedToolCall = toolCall.copy(
-            status = "SUCCESS",
-            output = skipSummary
-        )
-        if (msg != null) {
-            val updatedToolCalls = msg.toolCalls.map { if (it.stepIndex != null && it.stepIndex == toolCall.stepIndex) completedToolCall else it }
-            updateAssistantMessage(
-                msgId = messageId,
-                content = msg.content,
-                thought = msg.thoughtText ?: "",
-                thoughtDuration = msg.thoughtDurationMs,
-                toolCalls = updatedToolCalls,
-                isStreaming = true
-            )
-        }
-
-        backendScope.launch {
-            val hubUrl = AuthPreferences.currentHubUrl
-            if (stepIndex != null) {
-                val actualResponses = if (responses.isNotEmpty()) {
-                    responses
-                } else {
-                    val questionnaire = toolCall.questionnaire
-                    questionnaire?.questions?.map { q ->
-                        ai.antigem.data.remote.dto.AskQuestionResponseItemDto(
-                            question = q.prompt,
-                            options = q.options.map { ai.antigem.data.remote.dto.AskQuestionOptionDto(id = it.id, text = it.label) },
-                            isMultiSelect = if (q.isMultiSelect) true else null,
-                            skipped = true
-                        )
-                    } ?: emptyList()
-                }
-
-                val res = agyHubClient.handleAskQuestionInteraction(
-                    cascadeId = conv.id,
-                    stepIndex = stepIndex,
-                    trajectoryId = toolCall.trajectoryId ?: "",
-                    responses = actualResponses,
-                    hubUrl = hubUrl
+        val actualResponses = responses.ifEmpty {
+            toolCall.questionnaire?.questions?.map { q ->
+                ai.antigem.data.remote.dto.AskQuestionResponseItemDto(
+                    question = q.prompt,
+                    options = q.options.map { ai.antigem.data.remote.dto.AskQuestionOptionDto(id = it.id, text = it.label) },
+                    isMultiSelect = if (q.isMultiSelect) true else null,
+                    skipped = true
                 )
-                if (res.isFailure) {
-                    Log.e("ChatViewModel", "handleAskQuestionInteraction (skip) failed: ${res.exceptionOrNull()}")
-                }
-            }
+            }.orEmpty()
+        }
+        submitHubInteraction(toolCall, messageId, "跳过问答失败") { id, step, trajectory, hub ->
+            agyHubClient.handleAskQuestionInteraction(id, step, trajectory, actualResponses, hub)
         }
     }
 
     fun cancelUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) {
-        val conv = _currentConversation.value ?: return
-        val stepIndex = toolCall.stepIndex
-        val hubUrl = AuthPreferences.currentHubUrl
-
-        if (stepIndex != null) {
-            trajectoryEngine.markStepResponded(stepIndex)
-            trajectoryEngine.optimisticUpdateStepStatus(
-                stepIndex = stepIndex,
-                status = ai.antigem.data.remote.dto.CortexStepStatuses.CANCELED,
-                output = "Questionnaire cancelled by user."
-            )
-            _messages.value = trajectoryEngine.toChatMessages(conv.id)
-        }
-
-        val msg = _messages.value.find { it.id == messageId }
-        val canceledToolCall = toolCall.copy(
-            status = "CANCELED",
-            output = "Cancelled by user."
-        )
-        if (msg != null) {
-            val updatedToolCalls = msg.toolCalls.map { if (it.stepIndex != null && it.stepIndex == toolCall.stepIndex) canceledToolCall else it }
-            updateAssistantMessage(
-                msgId = messageId,
-                content = msg.content,
-                thought = msg.thoughtText ?: "",
-                thoughtDuration = msg.thoughtDurationMs,
-                toolCalls = updatedToolCalls,
-                isStreaming = false
-            )
-        }
-
-        backendScope.launch {
-            val res = agyHubClient.cancelCascadeInvocation(conv.id, hubUrl)
-            if (res.isFailure) {
-                Log.e("ChatViewModel", "cancelCascadeInvocation failed: ${res.exceptionOrNull()}")
-            }
+        submitHubInteraction(toolCall, messageId, "取消问答失败") { id, _, _, hub ->
+            agyHubClient.cancelCascadeInvocation(id, hub)
         }
     }
 
