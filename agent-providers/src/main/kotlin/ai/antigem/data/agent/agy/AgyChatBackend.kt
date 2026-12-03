@@ -523,8 +523,11 @@ class AgyChatBackend(
                     _agyLoginIssue.value = AgyLoginIssue(reason ?: "需要验证账号后才能登录。", verificationUrl)
                     return@launch
                 }
+                // A local Login response is not a second authentication state machine.
+                // The normal CLI status observation will present any later change.
+                if (managedLocal) return@launch
                 val confirmed = when {
-                    managedLocal || result?.confirmationComplete == true -> false
+                    result?.confirmationComplete == true -> false
                     observe != null -> kotlinx.coroutines.withTimeoutOrNull(120_000L) { observe() } == true
                     else -> awaitLegacyLogin(origin.hub, ::current)
                 }
@@ -536,7 +539,10 @@ class AgyChatBackend(
             } catch (failure: Exception) {
                 if (current()) _agyLoginIssue.value = AgyLoginIssue(failure.message ?: "Hub 登录未获确认。")
             } finally {
+                val refresh = current() && _isAuthBusy.value && LocalServerManager.ownsAgyHub()
                 clearLoginPresentation(revision)
+                // Status events received during the login dialog may have been coalesced.
+                if (refresh) checkAgyAuthStatus(userInitiated = false)
             }
         }
     }

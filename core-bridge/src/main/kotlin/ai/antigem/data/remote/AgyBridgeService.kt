@@ -389,8 +389,9 @@ class AgyBridgeService(
                 }.build()
         }
         val result = try {
-            // The Rust auth owner may await native login confirmation after Login returns.
-            withTimeoutOrNull(if (login) 260_000L else 35_000L) {
+            // Current local hosts return the native RPC result directly. Older remote
+            // hosts may still wait for a second confirmation.
+            withTimeoutOrNull(if (!login) 35_000L else if (local) 125_000L else 260_000L) {
                 hubSocketMessages(request, current).first { message ->
                     check(current() && message.getLong("generation") == generation) { "Hub authentication binding changed" }
                     if (login && message.optString("type") == "url") {
