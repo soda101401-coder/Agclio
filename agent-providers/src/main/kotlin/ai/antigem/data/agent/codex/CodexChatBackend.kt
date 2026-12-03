@@ -1382,6 +1382,39 @@ class CodexChatBackend(
             val skillInput = skill?.let { (n, path) -> buildJsonObject { put("type", "skill"); put("name", n); put("path", path) } }
             val input = JsonArray(listOf(textInput(promptText)) + listOfNotNull(skillInput) + inputs)
             if (busy) {
+                // Native queue entries have no model/effort override. Change the thread's
+                // future-turn settings only when they differ from the user's selection.
+                if (selectedModel.isNotBlank() || selectedEffort.isNotBlank()) {
+                    val observed = client.rpc("thread/read", buildJsonObject {
+                        put("threadId", conv.id)
+                    }, binding = binding).getOrElse {
+                        restoreBeforeSend("无法确认 Codex 队列的模型设置：${it.message}")
+                        return@launch
+                    }.obj().o("thread")
+                    val changes = buildJsonObject {
+                        if (selectedModel.isNotBlank() && selectedModel != observed.str("model"))
+                            put("model", selectedModel)
+                        if (selectedEffort.isNotBlank() && selectedEffort != observed.str("reasoningEffort"))
+                            put("effort", selectedEffort)
+                    }
+                    if (!sameService() || wantedId != conv.id || store.currentConversation.value?.id != conv.id) {
+                        restoreBeforeSend("Codex 会话已切换，消息未加入队列。")
+                        return@launch
+                    }
+                    if (changes.isNotEmpty()) {
+                        client.rpc("thread/settings/update", buildJsonObject {
+                            put("threadId", conv.id)
+                            changes.forEach { (key, value) -> put(key, value) }
+                        }, binding = binding).getOrElse {
+                            restoreBeforeSend("Codex 未确认后续轮次的模型设置，消息未加入队列：${it.message}")
+                            return@launch
+                        }
+                    }
+                }
+                if (!sameService() || wantedId != conv.id || store.currentConversation.value?.id != conv.id) {
+                    restoreBeforeSend("Codex 会话已切换，消息未加入队列。")
+                    return@launch
+                }
                 // Codex is working on this chat: the message waits in Codex's queue and runs after the current turn
                 // (its project checkpoint, when on, is marked mid-turn and never holds the reply up)
                 ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurnInBackground(AgentKind.CODEX, conv.id, updated.workspaceUri, clientId, text,
