@@ -77,10 +77,7 @@ fun IdeExecutionRunnerSheet(
         if (remoteRun) {
             val prefs = ai.antigem.data.preferences.AuthPreferences.getInstance(context)
             val (host, port, user, pass) = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-                listOf(
-                    prefs.termuxSshHost.first(), prefs.termuxSshPort.first().toString(),
-                    prefs.termuxSshUser.first(), prefs.termuxSshPass.first()
-                )
+                prefs.sshSettings.first()
             }
             val dir = request.workingDir?.takeIf { it.isNotBlank() }
             val cdPart = if (dir != null) "cd '" + dir.replace("'", "'\\''") + "' 2>/dev/null; " else ""
@@ -90,7 +87,7 @@ fun IdeExecutionRunnerSheet(
                 context = context,
                 isSsh = true,
                 sshHost = host,
-                sshPort = port.toIntOrNull() ?: 22,
+                sshPort = port,
                 sshUser = user,
                 sshPass = pass,
                 tmuxSessionName = runSessionName,

@@ -5,6 +5,7 @@ import android.util.Log
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.preferences.SshConnectionSettings
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.data.ssh.SshSessionFactory
 import com.jcraft.jsch.ChannelExec
@@ -74,17 +75,13 @@ object RemoteServerManager {
     // SSH control session
     // ---------------------------------------------------------------------------------------------------------
 
-    private data class Target(val host: String, val port: Int, val user: String, val pass: String)
-
-    private suspend fun target(context: Context): Target? {
-        val prefs = AuthPreferences.getInstance(context)
-        val host = prefs.termuxSshHost.firstOrNull().orEmpty().trim()
-        val port = prefs.termuxSshPort.firstOrNull() ?: 22
-        val user = prefs.termuxSshUser.firstOrNull().orEmpty().trim()
-        val pass = prefs.termuxSshPass.firstOrNull().orEmpty()
+    private suspend fun target(context: Context): SshConnectionSettings? {
+        val settings = AuthPreferences.getInstance(context).sshSettings.firstOrNull() ?: return null
+        val host = settings.host.trim()
+        val user = settings.user.trim()
         if (host.isBlank() || user.isBlank()) return null
-        if (pass.isBlank() && !SshSessionFactory.looksLikePrivateKey(AuthPreferences.currentSshPrivateKey)) return null
-        return Target(host, port, user, pass)
+        if (settings.password.isBlank() && !SshSessionFactory.looksLikePrivateKey(AuthPreferences.currentSshPrivateKey)) return null
+        return settings.copy(host = host, user = user)
     }
 
     /** Keeps the SSH control session (and the port forwards on it) alive for as long as Remote mode is on. */
@@ -145,7 +142,7 @@ object RemoteServerManager {
         control?.takeIf { it.isConnected }?.let { return@withContext it }
         val t = target(ctx) ?: throw IllegalStateException("请在 设置 › 服务器 里填写 SSH 主机、用户名，以及密码或密钥")
         _ssh.value = SshState(false, "正在连接 ${t.user}@${t.host}:${t.port}…")
-        val s = SshSessionFactory.open(t.host, t.port, t.user, t.pass, connectTimeoutMs = 12_000, keepAliveMs = 20_000)
+        val s = SshSessionFactory.open(t.host, t.port, t.user, t.password, connectTimeoutMs = 12_000, keepAliveMs = 20_000)
         control = s
         _ssh.value = SshState(true, "已连接 ${t.user}@${t.host}")
         AdbTunnel.onNewSession()

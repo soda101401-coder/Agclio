@@ -237,10 +237,7 @@ object RunManager {
         if (AuthPreferences.remoteShell) {
             val prefs = AuthPreferences.getInstance(context)
             val (host, port, user, pass) = runBlocking(Dispatchers.IO) {
-                listOf(
-                    prefs.termuxSshHost.first(), prefs.termuxSshPort.first().toString(),
-                    prefs.termuxSshUser.first(), prefs.termuxSshPass.first()
-                )
+                prefs.sshSettings.first()
             }
             val tmux = "antigem-run-" + id.take(8)
             val cd = if (dir != null) "cd ${quote(dir)} || exit 1; " else ""
@@ -253,7 +250,7 @@ object RunManager {
                 context = context,
                 isSsh = true,
                 sshHost = host,
-                sshPort = port.toIntOrNull() ?: 22,
+                sshPort = port,
                 sshUser = user,
                 sshPass = pass,
                 tmuxSessionName = tmux,

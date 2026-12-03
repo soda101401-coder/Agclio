@@ -2,6 +2,8 @@ package ai.antigem.data.preferences
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -14,6 +16,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 private val Context.dataStore by preferencesDataStore(name = "auth_prefs")
+
+/** A single persisted SSH target snapshot. Never include credentials in diagnostic text. */
+data class SshConnectionSettings(
+    val host: String,
+    val port: Int,
+    val user: String,
+    val password: String,
+    val useSshTerminal: Boolean
+) {
+    override fun toString() = "$user@$host:$port"
+}
 
 class AuthPreferences(context: Context) {
 
@@ -64,6 +77,14 @@ class AuthPreferences(context: Context) {
         val AGY_BRIDGE_HTTP_URL = stringPreferencesKey("agy_bridge_http_url")
         val AGY_HUB_URL = stringPreferencesKey("agy_hub_url")
         val USE_SSH_TERMINAL = androidx.datastore.preferences.core.booleanPreferencesKey("use_ssh_terminal")
+
+        internal fun decodeSshSettings(prefs: Preferences) = SshConnectionSettings(
+            host = prefs[TERMUX_SSH_HOST] ?: "127.0.0.1",
+            port = prefs[TERMUX_SSH_PORT]?.toIntOrNull() ?: 8022,
+            user = prefs[TERMUX_SSH_USER] ?: "root",
+            password = prefs[TERMUX_SSH_PASS] ?: "root",
+            useSshTerminal = prefs[USE_SSH_TERMINAL] ?: false
+        )
         val PREFERRED_MODEL_ID = stringPreferencesKey("preferred_model_id")
         val PREFERRED_MODEL_KEY = stringPreferencesKey("preferred_model_key")
         val PREFERRED_MODEL_NAME = stringPreferencesKey("preferred_model_name")
@@ -364,9 +385,8 @@ class AuthPreferences(context: Context) {
     val preferredModelId: Flow<String?> = context.dataStore.data.map { it[PREFERRED_MODEL_ID] }
     val preferredModelKey: Flow<String?> = context.dataStore.data.map { it[PREFERRED_MODEL_KEY] }
     val preferredModelName: Flow<String?> = context.dataStore.data.map { it[PREFERRED_MODEL_NAME] }
-    val useSshTerminal: Flow<Boolean> = context.dataStore.data.map { 
-        it[USE_SSH_TERMINAL] ?: false
-    }
+    val sshSettings: Flow<SshConnectionSettings> = context.dataStore.data.map(::decodeSshSettings)
+    val useSshTerminal: Flow<Boolean> = sshSettings.map { it.useSshTerminal }
     val isLocalToolsEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_LOCAL_TOOLS_ENABLED] ?: false }
     val agyBridgeHttpUrl: Flow<String> = context.dataStore.data.map { 
         val url = it[AGY_BRIDGE_HTTP_URL]?.let(::migrateBridgeUrl) ?: DEFAULT_BRIDGE_HTTP_URL
@@ -464,10 +484,10 @@ class AuthPreferences(context: Context) {
         th
     }
 
-    val termuxSshHost: Flow<String> = context.dataStore.data.map { it[TERMUX_SSH_HOST] ?: "127.0.0.1" }
-    val termuxSshPort: Flow<Int> = context.dataStore.data.map { it[TERMUX_SSH_PORT]?.toIntOrNull() ?: 8022 }
-    val termuxSshUser: Flow<String> = context.dataStore.data.map { it[TERMUX_SSH_USER] ?: "root" }
-    val termuxSshPass: Flow<String> = context.dataStore.data.map { it[TERMUX_SSH_PASS] ?: "root" }
+    val termuxSshHost: Flow<String> = sshSettings.map { it.host }
+    val termuxSshPort: Flow<Int> = sshSettings.map { it.port }
+    val termuxSshUser: Flow<String> = sshSettings.map { it.user }
+    val termuxSshPass: Flow<String> = sshSettings.map { it.password }
     val isTerminalToolEnabled: Flow<Boolean> = context.dataStore.data.map { it[IS_TERMINAL_TOOL_ENABLED] ?: false }
     val isAutoExecuteTerminal: Flow<Boolean> = context.dataStore.data.map { it[AUTO_EXECUTE_TERMINAL] ?: true }
 
@@ -554,10 +574,7 @@ class AuthPreferences(context: Context) {
         autoExecute: Boolean
     ) {
         context.dataStore.edit { prefs ->
-            prefs[TERMUX_SSH_HOST] = host
-            prefs[TERMUX_SSH_PORT] = port.toString()
-            prefs[TERMUX_SSH_USER] = user
-            prefs[TERMUX_SSH_PASS] = pass
+            prefs.setSshTarget(host, port, user, pass)
             prefs[IS_TERMINAL_TOOL_ENABLED] = enabled
             prefs[AUTO_EXECUTE_TERMINAL] = autoExecute
         }
@@ -575,12 +592,16 @@ class AuthPreferences(context: Context) {
         }
     }
 
+    private fun MutablePreferences.setSshTarget(host: String, port: Int, user: String, pass: String) {
+        this[TERMUX_SSH_HOST] = host
+        this[TERMUX_SSH_PORT] = port.toString()
+        this[TERMUX_SSH_USER] = user
+        this[TERMUX_SSH_PASS] = pass
+    }
+
     suspend fun saveSshSettings(host: String, port: Int, user: String, pass: String) {
         context.dataStore.edit { prefs ->
-            prefs[TERMUX_SSH_HOST] = host
-            prefs[TERMUX_SSH_PORT] = port.toString()
-            prefs[TERMUX_SSH_USER] = user
-            prefs[TERMUX_SSH_PASS] = pass
+            prefs.setSshTarget(host, port, user, pass)
         }
     }
 
