@@ -789,6 +789,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (workspace.isNotBlank() && store.currentConversation.value?.paseo != true) onProjectChanged(workspace)
         return store.currentConversation.value?.paseo != true
     }
+    fun openOpenCodeChild(parentId: String, childId: String) {
+        if (store.currentConversation.value?.id != parentId) return
+        val child = openCodeBackend.conversations.value.firstOrNull {
+            it.id == childId && it.parentConversationId == parentId
+        }
+        if (child != null) {
+            selectConversation(childId)
+            return
+        }
+        viewModelScope.launch {
+            openCodeBackend.discoverNativeChild(parentId, childId)
+                .onSuccess {
+                    if (store.currentConversation.value?.id == parentId) selectConversation(childId)
+                }
+                .onFailure {
+                    if (store.currentConversation.value?.id == parentId)
+                        agentUiHooks.onErrorMessage(it.message ?: "无法打开子 Agent。")
+                }
+        }
+    }
+
     fun selectConversation(id: String) {
         val target = requireConversation(id) ?: return
         target.siwcAccountId?.let { openSiwcChat(it, id); return }
