@@ -305,26 +305,6 @@ class CodexBridgeClient(
         RpcEnvelope(result, envelope?.long("event_next_seq")?.takeIf { it >= 0 })
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-    /** Explicit local Linux diagnostic, not a turn or an alternative Agent tool executor.
-     * The native server applies its configured permissions; never retry a failed dispatch. */
-    suspend fun inspectNativeToolExecution(workingDirectory: String? = null): CodexNativeToolReport {
-        val app = requireNotNull(context) { "A local Codex context is required" }
-        check(usesRustRuntime()) { "Native tool probe requires the local Rust Codex runtime" }
-        val binding = requireNotNull(captureLocalBinding()) { "Local Codex is unavailable" }
-        require(binding.runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX) {
-            "Native tool probe requires independent Linux"
-        }
-        val cwd = withContext(Dispatchers.IO) {
-            RustCodexRuntime.workingDirectory(app, binding.runtime, workingDirectory)
-        }
-        val response = rpc("command/exec", CodexNativeToolProbe.params(cwd),
-            timeoutMs = CodexNativeToolProbe.RPC_TIMEOUT_MS, binding = binding)
-        return response.fold(
-            onSuccess = { CodexNativeToolProbe.parse(binding.generation, it) },
-            onFailure = { CodexNativeToolProbe.failure(binding.generation, it) }
-        )
-    }
-
     /** Explicit user-initiated command; no model turn, retries, or permission overrides. */
     suspend fun nativeCommand(
         argv: List<String>, workingDirectory: String? = null, tty: Boolean = false,
