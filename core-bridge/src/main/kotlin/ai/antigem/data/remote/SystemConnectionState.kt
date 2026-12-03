@@ -10,19 +10,19 @@ enum class SystemStatus(
     val label: String,
     val canSend: Boolean
 ) {
-    /** Bridge (:1234) is offline or unreachable */
+    /** Bridge is offline or unreachable */
     OFFLINE("Offline", false),
 
-    /** Bridge (:1234) is connected, Antigravity Hub (:1235) is starting/idle */
+    /** Bridge is connected, Antigravity Hub is starting/idle */
     STARTING("Starting...", false),
 
-    /** Hub (:1235) is running, but CSRF token is not yet acquired */
+    /** Hub is running, but CSRF token is not yet acquired */
     ACQUIRING_CSRF("Acquiring Token...", false),
 
-    /** Hub (:1235) + CSRF token ready, actively verifying authentication */
+    /** Hub + CSRF token ready, actively verifying authentication */
     CHECKING_AUTH("Checking Auth...", true),
 
-    /** Hub (:1235) + CSRF token ready, but user is not logged in / auth failed */
+    /** Hub + CSRF token ready, but user is not logged in / auth failed */
     UNAUTHENTICATED("Sign In Required", true),
 
     /** Everything connected, token ready, user authenticated - fully operational */
@@ -33,25 +33,24 @@ enum class SystemStatus(
 }
 
 /**
- * Unified system connection state representing the true state of the Go IDE bridge (Layer 1)
- * and the Antigravity Hub daemon (Layer 2).
+ * Connection state projected from the configured bridge and Antigravity Hub.
  */
 sealed class SystemConnectionState {
     abstract val status: SystemStatus
 
     /**
-     * The Go IDE bridge is offline or unreachable.
+     * The bridge is offline or unreachable.
      */
     object Offline : SystemConnectionState() {
         override val status: SystemStatus get() = SystemStatus.OFFLINE
     }
 
     /**
-     * The Go IDE bridge is connected and actively reporting AGY Hub status.
+     * The bridge is connected and actively reporting AGY Hub status.
      *
      * @param hubStatus "starting", "online", "stopped", "error", or "idle"
      * @param hubUrl The configured AGY Hub endpoint URL
-     * @param bridgeUrl The configured IDE Bridge endpoint URL
+     * @param bridgeUrl The configured bridge endpoint URL
      * @param error Any error message reported by the hub supervisor
      * @param isAuth Whether the user is currently authenticated with the hub
      * @param isAuthChecking Whether an auth verification call is in progress
@@ -93,7 +92,11 @@ sealed class SystemConnectionState {
         get() = this is Connected
 
     val isHubOnline: Boolean
-        get() = status == SystemStatus.READY || status == SystemStatus.CHECKING_AUTH || status == SystemStatus.UNAUTHENTICATED || status == SystemStatus.ACQUIRING_CSRF
+        get() = when (status) {
+            SystemStatus.READY, SystemStatus.CHECKING_AUTH,
+            SystemStatus.UNAUTHENTICATED, SystemStatus.ACQUIRING_CSRF -> true
+            else -> false
+        }
 
     val isReady: Boolean
         get() = status == SystemStatus.READY
@@ -103,7 +106,6 @@ sealed class SystemConnectionState {
 
     val canSend: Boolean
         get() = status.canSend
-
 
     val label: String
         get() = status.label
