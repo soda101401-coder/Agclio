@@ -97,7 +97,8 @@ fun FullScreenLocalToolsInstaller(
     val ubuntuStatus = linuxStates[ubuntu]
     val ubuntuInstalled = remember(context, ubuntuStatus) { LinuxEnvironmentManager.installed(context, ubuntu) }
     val ubuntuAvailable = remember(context) { LinuxEnvironmentManager.supported(context) }
-    val ubuntuInstalling = ubuntuStatus?.phase in setOf(LinuxInstallPhase.DOWNLOADING, LinuxInstallPhase.EXTRACTING)
+    val ubuntuInstalling = ubuntuStatus?.phase?.busy == true
+    val ubuntuCancellable = ubuntuStatus?.phase?.cancellable == true
     var checkingUbuntu by remember { mutableStateOf(false) }
     var ubuntuError by remember { mutableStateOf<String?>(null) }
     val missingUbuntu = stringResource(R.string.linux_independent_install)
@@ -157,6 +158,11 @@ fun FullScreenLocalToolsInstaller(
     }
 
     fun installSelected(fallbackToAuto: Boolean) {
+        // Finish or cancel the running install before starting another source.
+        if (ubuntuInstalling) {
+            if (ubuntuCancellable) LinuxEnvironmentManager.cancel(ubuntu)
+            return
+        }
         when (selectedSourceType) {
             0 -> installFull()
             1 -> {
@@ -166,7 +172,6 @@ fun FullScreenLocalToolsInstaller(
             INDEPENDENT_UBUNTU_SOURCE -> {
                 ubuntuError = null
                 when {
-                    ubuntuInstalling -> LinuxEnvironmentManager.cancel(ubuntu)
                     !ubuntuInstalled -> LinuxEnvironmentManager.start(context, ubuntu)
                     !checkingUbuntu -> {
                         checkingUbuntu = true
@@ -210,7 +215,7 @@ fun FullScreenLocalToolsInstaller(
     }
 
     val canSkipTop = installerState !is LocalInstallerState.Downloading && installerState !is LocalInstallerState.Extracting &&
-        installerState !is LocalInstallerState.Success && !checkingUbuntu
+        installerState !is LocalInstallerState.Success && !ubuntuInstalling && !checkingUbuntu
 
     DsPageFrame(
         insets = WindowInsets.safeDrawing,
@@ -244,12 +249,13 @@ fun FullScreenLocalToolsInstaller(
                 when (val state = installerState) {
                     is LocalInstallerState.Idle -> {
                         PrimaryButton(
-                            text = when (selectedSourceType) {
+                            text = when (if (ubuntuInstalling) INDEPENDENT_UBUNTU_SOURCE else selectedSourceType) {
                                 0 -> stringResource(R.string.settings_install_full, LocalEnvironmentManager.ROOTFS_SIZE_LABEL)
                                 1 -> stringResource(R.string.settings_install_minimal)
                                 INDEPENDENT_UBUNTU_SOURCE -> stringResource(when {
                                     checkingUbuntu -> R.string.bridge_ui_checking
-                                    ubuntuInstalling -> R.string.accounts_ui_cancel
+                                    ubuntuCancellable -> R.string.accounts_ui_cancel
+                                    ubuntuInstalling -> R.string.linux_maintenance_working
                                     ubuntuInstalled -> R.string.settings_start_using
                                     ubuntuStatus?.phase in setOf(LinuxInstallPhase.FAILED, LinuxInstallPhase.CANCELLED) ->
                                         R.string.checkpoint_restore_sheet_try_again
@@ -257,12 +263,14 @@ fun FullScreenLocalToolsInstaller(
                                 })
                                 else -> if (selectedFileUri != null) stringResource(R.string.settings_install_zip) else stringResource(R.string.settings_choose_zip)
                             },
-                            icon = if (selectedSourceType == INDEPENDENT_UBUNTU_SOURCE && ubuntuInstalling)
-                                DsRoundedIcons.Stop else DsRoundedIcons.Download,
-                            enabled = !checkingUbuntu,
+                            icon = if (ubuntuCancellable) DsRoundedIcons.Stop else DsRoundedIcons.Download,
+                            enabled = !checkingUbuntu && (!ubuntuInstalling || ubuntuCancellable),
                             onClick = { installSelected(fallbackToAuto = false) }
                         )
-                        if (!checkingUbuntu) SecondaryButton(stringResource(R.string.settings_skip_for_now), onClick = onSkip)
+                        if (!checkingUbuntu) SecondaryButton(
+                            stringResource(if (ubuntuInstalling) R.string.settings_continue_background else R.string.settings_skip_for_now),
+                            onClick = onSkip
+                        )
                     }
 
                     is LocalInstallerState.AwaitingConfirmation -> {
@@ -318,21 +326,24 @@ fun FullScreenLocalToolsInstaller(
 
             when (val state = installerState) {
                     is LocalInstallerState.Idle -> SourcePicker(
-                        selected = selectedSourceType,
+                        selected = if (ubuntuInstalling) INDEPENDENT_UBUNTU_SOURCE else selectedSourceType,
                         selectedFileName = selectedFileUri?.toString()?.substringAfterLast("/"),
                         selectedMirror = selectedMirror,
                         hasExistingEnv = hasExistingEnv,
                         overwriteHomeFromZip = overwriteHomeFromZip,
                         onOverwriteHomeChange = { overwriteHomeFromZip = it },
                         onSelectMirror = { selectedMirror = it },
-                        onSelect = { if (!checkingUbuntu) selectedSourceType = it },
-                        onPickZip = { if (!checkingUbuntu) zipPickerLauncher.launch("*/*") },
-                        onOpenChroot = { if (!checkingUbuntu) showChrootSetup = true },
+                        onSelect = { if (!checkingUbuntu && !ubuntuInstalling) selectedSourceType = it },
+                        onPickZip = { if (!checkingUbuntu && !ubuntuInstalling) zipPickerLauncher.launch("*/*") },
+                        onOpenChroot = { if (!checkingUbuntu && !ubuntuInstalling) showChrootSetup = true },
                         showIndependentUbuntu = ubuntuAvailable,
                         independentUbuntuStatus = when (ubuntuStatus?.phase) {
                             LinuxInstallPhase.DOWNLOADING ->
                                 stringResource(R.string.linux_independent_downloading, ubuntuStatus.percent)
                             LinuxInstallPhase.EXTRACTING -> stringResource(R.string.linux_independent_extracting)
+                            LinuxInstallPhase.VERIFYING -> stringResource(R.string.linux_maintenance_verifying)
+                            LinuxInstallPhase.MAINTAINING -> stringResource(R.string.linux_maintenance_working)
+                            LinuxInstallPhase.READY -> ubuntuError ?: stringResource(R.string.settings_start_using)
                             LinuxInstallPhase.FAILED -> stringResource(R.string.linux_independent_failed, ubuntuStatus.error.orEmpty())
                             LinuxInstallPhase.CANCELLED -> stringResource(R.string.linux_independent_cancelled)
                             else -> ubuntuError
