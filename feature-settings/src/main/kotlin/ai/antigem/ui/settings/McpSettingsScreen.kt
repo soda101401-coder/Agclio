@@ -67,7 +67,6 @@ import androidx.compose.ui.unit.dp
 internal fun McpSettingsScreen(
     mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
     cardBg: Color,
-    cardBorder: BorderStroke,
     useNativeSettings: Boolean? = null,
     targetRuntimeId: String? = null,
     targetWorkspace: String? = null
@@ -150,7 +149,6 @@ internal fun McpSettingsScreen(
             statusMessage = mcpStatusMessage,
             onClearStatus = { mcpManager.clearMcpStatus() },
             cardBg = cardBg,
-            cardBorder = cardBorder,
             onRefreshAll = { streamRevision++; mcpManager.refreshMcpServers() },
             onRefreshServer = { name -> mcpManager.refreshMcpServers(name) },
             onToggleServer = { name, enabled -> mcpManager.toggleMcpServer(name, enabled) },
@@ -297,7 +295,6 @@ private fun McpSubScreen(
     nativeStateNotice: String? = null,
     onClearStatus: () -> Unit = {},
     cardBg: Color,
-    @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke,
     onRefreshAll: () -> Unit,
     onRefreshServer: (String) -> Unit,
     onToggleServer: (String, Boolean) -> Unit,

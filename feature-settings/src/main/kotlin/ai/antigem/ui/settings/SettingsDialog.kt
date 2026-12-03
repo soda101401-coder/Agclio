@@ -435,7 +435,6 @@ fun SettingsDialog(
                         SettingsSection.MCP -> McpSettingsScreen(
                             mcpManager = mcpManager,
                             cardBg = cardBg,
-                            cardBorder = cardBorder,
                             useNativeSettings = agySettingsUseAcp,
                             targetRuntimeId = agyConfigRuntimeId,
                             targetWorkspace = agyConfigWorkspace
@@ -458,10 +457,7 @@ fun SettingsDialog(
                             cardBorder = cardBorder
                         )
 
-                        SettingsSection.DATA_PROTECTION -> DataProtectionSubScreen(
-                            cardBg = cardBg,
-                            cardBorder = cardBorder
-                        )
+                        SettingsSection.DATA_PROTECTION -> DataProtectionSubScreen(cardBg = cardBg)
 
                         SettingsSection.COMMANDS -> if (agySettingsUseAcp ?: usesNativeAgySettings()) {
                             AgyNativeConfigScreen(ai.antigem.data.agent.agy.AgyNativeConfigKind.SETTINGS,
@@ -606,10 +602,7 @@ fun SettingsDialog(
                             cardBorder = cardBorder
                         )
 
-                        SettingsSection.ABOUT -> AboutSubScreen(
-                            cardBg = cardBg,
-                            cardBorder = cardBorder
-                        )
+                        SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)
 
                         SettingsSection.CHANGELOG -> ai.antigem.ui.components.CodeBlockHooks.changelogScreen?.invoke(
                             cardBg,

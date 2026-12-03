@@ -140,8 +140,7 @@ internal fun CommandsSettingsScreen(
 // ==========================================
 @Composable
 internal fun DataProtectionSubScreen(
-    cardBg: Color,
-    @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke
+    cardBg: Color
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

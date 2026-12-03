@@ -20,7 +20,6 @@ import ai.antigem.ui.updater.AppUpdateDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,8 +43,7 @@ private const val UPSTREAM_URL = "https://github.com/santoshkurmi/antigem"
 
 @Composable
 internal fun AboutSubScreen(
-    cardBg: Color,
-    @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke
+    cardBg: Color
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
