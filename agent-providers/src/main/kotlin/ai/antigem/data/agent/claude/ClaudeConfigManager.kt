@@ -486,19 +486,8 @@ class ClaudeConfigManager(
     /** Called when an install/update finishes. */
     var onCliChanged: () -> Unit = {}
 
-    private suspend fun readCliJob(): Result<ClaudeCliJob?> = client.cliJob().mapCatching { response ->
-        check(response.success) { response.error ?: "CLI 任务不可用" }
-        response.job
-    }
-
-    private suspend fun launchCliJob(action: String): Result<ClaudeCliJob> =
-        client.startCliJob(action).mapCatching { response ->
-            check(response.success) { response.error ?: "${actionZh(action)}无法启动" }
-            checkNotNull(response.job) { "CLI 未返回组件任务" }
-        }
-
     private val cliObserver by lazy {
-        AgentCliJobObserver(scope, "Claude", _cliJob, ::launchCliJob, ::readCliJob,
+        AgentCliJobObserver(scope, "Claude", _cliJob, client::startCliJob, client::cliJob,
             waitThroughMissing = false, notify = { _messages.tryEmit(it) },
             onFinished = { onCliChanged() })
     }
