@@ -272,21 +272,6 @@ struct DeployCli {
     termux: Option<import::TermuxLauncher>,
     existing: Option<import::ExistingCli>,
     action: DeployAction,
-    verification: Option<CliVerification>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CliVerification {
-    core: PathBuf,
-    runtime_home: PathBuf,
-}
-
-#[derive(Deserialize)]
-struct VerificationLaunch {
-    cwd: PathBuf,
-    argv: Vec<String>,
-    env: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -355,28 +340,6 @@ where L: FnMut(&str) {
     import::import_cli(store, tool, import).map(Deployment::Imported).map_err(|e| e.to_string())
 }
 
-async fn verify_deployment(verification: CliVerification, executable: &Path) -> i32 {
-    let launch = read_verification_launch(io::stdin().lock(), executable);
-    let result = match launch {
-        Ok(launch) => run_verification(&verification.core, launch).await,
-        Err(error) => Err(error),
-    };
-    result.unwrap_or_else(|error| {
-        eprintln!("CLI execution verification failed: {error}");
-        1
-    })
-}
-
-fn read_verification_launch(input: impl BufRead, executable: &Path) -> io::Result<VerificationLaunch> {
-    let launch: VerificationLaunch = read_deployment_reply(input, 256 * 1024)?;
-    if !launch.cwd.is_absolute() ||
-        !launch.argv.first().is_some_and(|arg| Path::new(arg).is_absolute()) ||
-        !launch.argv.windows(2).any(|args| Path::new(&args[0]) == executable && args[1] == "--version") {
-        return Err(io::Error::other("Verification plan does not target the deployed CLI"));
-    }
-    Ok(launch)
-}
-
 fn read_deployment_reply<T: serde::de::DeserializeOwned>(input: impl BufRead, limit: usize) -> io::Result<T> {
     let mut encoded = Vec::new();
     input.take((limit + 1) as u64).read_until(b'\n', &mut encoded)?;
@@ -384,52 +347,6 @@ fn read_deployment_reply<T: serde::de::DeserializeOwned>(input: impl BufRead, li
         return Err(io::Error::other("Missing or oversized component worker reply"));
     }
     serde_json::from_slice(&encoded).map_err(io::Error::other)
-}
-
-async fn run_verification(core: &Path, launch: VerificationLaunch) -> io::Result<i32> {
-    use std::os::unix::process::ExitStatusExt;
-    let frame = serde_json::to_vec(&serde_json::json!({
-        "argv": launch.argv, "env": launch.env, "owned_tree": true
-    })).map_err(io::Error::other)?;
-    let (mut child, input, stdout, stderr) =
-        crate::runtime_stdio::launch_runtime(core, &launch.cwd, &frame, None).await?;
-    drop(input);
-    let result = tokio::time::timeout(Duration::from_secs(30), async {
-        tokio::try_join!(child.wait(), verification_output(stdout), verification_output(stderr))
-    }).await;
-    let (status, stdout, stderr) = match result {
-        Ok(Ok(output)) => output,
-        Ok(Err(error)) => {
-            crate::runtime_stdio::terminate(&mut child).await?;
-            return Err(error);
-        }
-        Err(_) => {
-            crate::runtime_stdio::terminate(&mut child).await?;
-            eprintln!("CLI execution verification timed out after 30 seconds");
-            return Ok(124);
-        }
-    };
-    let code = status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or_default());
-    if code != 0 {
-        eprintln!("CLI execution verification failed (exit {code}): stdout={:?}, stderr={:?}",
-            String::from_utf8_lossy(&stdout), String::from_utf8_lossy(&stderr));
-    }
-    Ok(code)
-}
-
-async fn verification_output(mut input: impl tokio::io::AsyncRead + Unpin) -> io::Result<Vec<u8>> {
-    use tokio::io::AsyncReadExt;
-    let mut tail = Vec::new();
-    let mut buffer = [0; 1024];
-    loop {
-        let count = input.read(&mut buffer).await?;
-        if count == 0 { return Ok(tail); }
-        tail.extend_from_slice(&buffer[..count]);
-        if tail.len() > buffer.len() {
-            let start = tail.len() - buffer.len();
-            tail.drain(..start);
-        }
-    }
 }
 
 async fn install_with_workspace<L>(
@@ -686,7 +603,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
     }
     if let Some(body) = args.get(2).and_then(|flag| flag.strip_prefix("--deploy-cli-json=")) {
         if server_managed || !is_cli_tool(tool) { return 2; }
-        let mut request: DeployCli = match serde_json::from_str(body) {
+        let request: DeployCli = match serde_json::from_str(body) {
             Ok(request) => request,
             Err(error) => { eprintln!("{error}"); return 2; }
         };
@@ -700,18 +617,13 @@ pub async fn tool_main(args: &[String]) -> i32 {
                 return if error.kind() == io::ErrorKind::WouldBlock { 75 } else { 1 };
             }
         };
-        let verification = request.verification.take();
         return match deploy_cli(&store, tool, request, |line| {
             println!("{line}");
             let _ = io::stdout().flush();
         }).await {
             Ok(imported) => {
                 println!("AGCLIO_CLI_DEPLOYMENT {}", serde_json::json!(imported));
-                if let (Some(verification), Deployment::Imported(imported)) = (verification, imported) {
-                    let executable = verification.runtime_home.join(imported.payload);
-                    if let Err(error) = io::stdout().flush() { eprintln!("{error}"); return 1; }
-                    verify_deployment(verification, &executable).await
-                } else { 0 }
+                0
             }
             Err(error) => { eprintln!("{error}"); 1 }
         };
@@ -1253,27 +1165,6 @@ async fn http_job_by_tool(
 mod cli_worker_tests {
     use super::*;
 
-    #[test]
-    fn verification_plan_targets_the_imported_executable() {
-        let target = Path::new("/root/.local/share/agclio/cli/opencode/generation/package/opencode");
-        let line = format!("{}\n", serde_json::json!({
-            "cwd": "/host/files", "argv": ["/host/proot", "-0", target.to_str().unwrap(), "--version"],
-            "env": {"HOME": "/host/files"}
-        }));
-        assert!(read_verification_launch(line.as_bytes(), target).is_ok());
-        assert!(read_verification_launch(line.as_bytes(), Path::new("/root/.local/bin/opencode")).is_err());
-        assert!(read_verification_launch(line.trim_end().as_bytes(), target).is_err());
-    }
-
-    #[tokio::test]
-    async fn verification_output_retains_only_the_diagnostic_tail() {
-        let mut data = vec![b'a'; 4096];
-        data[4095] = b'z';
-        let tail = verification_output(data.as_slice()).await.unwrap();
-        assert_eq!(tail.len(), 1024);
-        assert_eq!(tail.last(), Some(&b'z'));
-    }
-
     #[tokio::test]
     async fn offline_deployment_preserves_external_script_without_repository_release() {
         let temp = tempfile::tempdir().unwrap();
@@ -1285,7 +1176,7 @@ mod cli_worker_tests {
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
         let request = |existing| DeployCli {
             home: home.clone(), preparation_lock: None, termux: None, existing,
-            action: DeployAction::Import, verification: None,
+            action: DeployAction::Import,
             query: store::CliReleaseQuery {
                 abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false, version: None,
             },
@@ -1318,7 +1209,7 @@ mod cli_worker_tests {
         let request = |version: &str| DeployCli {
             home: home.clone(),
             preparation_lock: Some(temp.path().join("preparation.lock")), termux: None, existing: None,
-            action: DeployAction::Select, verification: None,
+            action: DeployAction::Select,
             query: store::CliReleaseQuery {
                 abi: "arm64-v8a".into(), libc: "glibc".into(), allow_glibc_loader: false,
                 version: Some(version.into()),
