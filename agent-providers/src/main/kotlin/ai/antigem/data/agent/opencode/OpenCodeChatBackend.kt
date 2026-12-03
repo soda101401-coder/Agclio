@@ -2157,24 +2157,28 @@ class OpenCodeChatBackend(
                 _toasts.tryEmit("无法切换到 $agentId：${result.exceptionOrNull()?.message}")
                 return@launch
             }
-            if (store.currentConversation.value?.id == conv.id) _agent.value = agentId
-            prefs.setAgent(agentId)
+            // Existing sessions own their selected agent, not the new-chat default.
             if (mode in setOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_DEFAULT, OpenCodePreferences.MODE_AUTO)) {
                 client.api("PATCH", "/session/${conv.id}", buildJsonObject {
                     put("permissions", sessionRules ?: JsonArray(emptyList()))
                 }, location).onFailure { _toasts.tryEmit("无法同步审批设置：${it.message}") }
             }
-            refreshEffectivePermission(conv.id, location)
+            if (!refreshEffectivePermission(conv.id, location) && isCurrentNativeSession(conv.id))
+                _toasts.tryEmit("Agent 已切换，实际会话设置暂未确认。")
         }
     }
 
-    private suspend fun refreshEffectivePermission(id: String, location: OpenCodeBridgeClient.McpLocation) {
-        val session = client.get("/session/$id", location).getOrNull().obj().o("data") ?: return
+    private suspend fun refreshEffectivePermission(id: String, location: OpenCodeBridgeClient.McpLocation): Boolean {
+        val session = client.get("/session/$id", location).getOrNull().obj().o("data") ?: return false
         val rules = (session["permissions"] as? JsonArray)?.let { org.json.JSONArray(it.toString()) }
+        val nativeAgent = session.str("agent").orEmpty()
         val mode = RustPermissionManager.openCodeEffectiveMode(application, rules,
-            session.str("agent").orEmpty()).getOrNull().orEmpty()
-        if (attachedId == id && store.currentConversation.value?.id == id && ownsFocusedSession(location))
+            nativeAgent).getOrNull().orEmpty()
+        if (isCurrentNativeSession(id) && ownsFocusedSession(location)) {
+            if (nativeAgent.isNotBlank()) _agent.value = nativeAgent
             effectivePermissionMode.value = mode
+        }
+        return true
     }
 
     fun setPermissionMode(mode: String) {
@@ -2198,8 +2202,8 @@ class OpenCodeChatBackend(
                 put("permissions", sessionRules ?: JsonArray(emptyList()))
             }, location)
             if (result.isSuccess) {
-                prefs.setPermissionMode(mode)
-                refreshEffectivePermission(conv.id, location)
+                if (!refreshEffectivePermission(conv.id, location) && isCurrentNativeSession(conv.id))
+                    _toasts.tryEmit("审批设置已提交，实际权限暂未确认。")
             } else _toasts.tryEmit("无法更改审批设置：${result.exceptionOrNull()?.message}")
         }
     }
