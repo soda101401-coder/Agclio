@@ -9,6 +9,7 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
 import org.json.JSONObject
 
 enum class SharedTool(val id: String, val title: String, val source: String, val executable: String = id,
@@ -583,6 +584,7 @@ object SharedTools {
         val message: String = "",
         val executablePath: String? = null,
         val activated: Boolean = false,
+        val executionVerified: Boolean = false,
     )
 
     fun installedEnvironment(context: Context, runtimeId: String): EnvironmentTarget? {
@@ -859,8 +861,10 @@ object SharedTools {
      * The caller holds the existing environment use lease. */
     internal suspend fun deployCli(
         context: Context, toolId: String, env: EnvironmentTarget, requestedVersion: String?,
-        action: String, preserveExisting: Boolean = false,
+        action: String, targetRuntime: RuntimeEnvironment, preserveExisting: Boolean = false,
+        verifyExecution: Boolean = false,
         onVersion: (String) -> Unit = {}, onOutput: (String) -> Unit = {},
+        onImported: (ImportOutcome) -> Unit = {},
     ): ImportOutcome {
         val app = context.applicationContext
         val home = checkNotNull(hostHomeDir(app, env)).canonicalFile
@@ -877,6 +881,20 @@ object SharedTools {
         val existing = if (preserveExisting) locateEnvironmentCli(app, env, toolId)?.let {
             JSONObject().put("path", it.file.canonicalPath).put("executable", it.path).put("version", it.version)
         } else null
+        val launchHome = if (env.distro != null) "/root" else home.absolutePath
+        require(targetRuntime.id == env.id)
+        val verification = if (verifyExecution) JSONObject().put("runtimeHome", launchHome)
+            .put("core", checkNotNull(RustProcessRuntime.executable(app)).absolutePath) else null
+        fun importedOutcome(imported: JSONObject, verified: Boolean = false): ImportOutcome {
+            val version = imported.getString("version")
+            val payload = imported.getString("payload")
+            val message = if (imported.getBoolean("reused")) "已复用 ${env.title} 中完整且未修改的 $toolId $version"
+                else "已导入 $toolId $version 到 ${env.title}"
+            return ImportOutcome(toolId, env.id, env.title, true, version = version, message = message,
+                executablePath = File(launchHome, payload).absolutePath, activated = imported.getBoolean("activated"),
+                executionVerified = verified)
+        }
+        var verified = false
         suspend fun deploy(version: String?, operation: String): JSONObject {
             val request = JSONObject().put("home", home.absolutePath)
                 .put("query", cliReleaseQuery(target, version))
@@ -884,19 +902,38 @@ object SharedTools {
                 .put("preparationLock", env.distro?.let { LinuxPreparationGate.lockFile(app, it).absolutePath })
                 .put("termux", platform)
                 .put("existing", existing)
-            val result = ComponentTasks.execute(app, listOf(toolId, "--deploy-cli-json=$request"), 3600,
+                .put("verification", verification)
+            var imported: JSONObject? = null
+            val timeout = if (verifyExecution) 3635L else 3600L
+            val result = ComponentTasks.execute(app, listOf(toolId, "--deploy-cli-json=$request"), timeout,
+                outputTailChars = 2048, targetRuntime = targetRuntime,
+                replyToLine = if (verifyExecution) {
+                    { line: String ->
+                        val payload = imported
+                        if (line.startsWith("AGCLIO_CLI_DEPLOYMENT ") && payload?.has("payload") == true) {
+                            val outcome = importedOutcome(payload)
+                            onImported(outcome)
+                            val launch = targetRuntime.buildLaunchPlan(RuntimeLaunchRequest(
+                                listOf(checkNotNull(outcome.executablePath), "--version"), targetRuntime.homePath))
+                            JSONObject().put("cwd", launch.cwd)
+                                .put("argv", JSONArray(listOf(launch.executable) + launch.args.drop(1)))
+                                .put("env", JSONObject(launch.environment.associate {
+                                    it.substringBefore('=') to it.substringAfter('=')
+                                })).toString().toByteArray(Charsets.UTF_8)
+                        } else null
+                    }
+                } else null,
                 onOutput = { line ->
                     when {
                         line.startsWith("AGCLIO_CLI_VERSION ") -> onVersion(line.substringAfter(' '))
-                        !line.startsWith("AGCLIO_CLI_DEPLOYMENT ") -> onOutput(line)
+                        line.startsWith("AGCLIO_CLI_DEPLOYMENT ") -> imported = JSONObject(line.substringAfter(' '))
+                        line == "AGCLIO_CLI_VERIFIED" -> verified = true
+                        else -> onOutput(line)
                     }
                 })
             if (result.exitCode != 0) throw ComponentTasks.CommandFailed(result.exitCode,
                 result.output.takeLast(2048).ifBlank { "CLI 安装失败 (exit ${result.exitCode})" })
-            val payload = checkNotNull(result.output.lineSequence().lastOrNull {
-                it.startsWith("AGCLIO_CLI_DEPLOYMENT ")
-            }?.substringAfter(' ')) { "CLI 未返回安装结果" }
-            return JSONObject(payload)
+            return checkNotNull(imported) { "CLI 未返回安装结果" }
         }
         var imported = deploy(requestedVersion, action)
         if (imported.optBoolean("needsLoader")) {
@@ -911,13 +948,8 @@ object SharedTools {
             executablePath = imported.getString("executable"))
         if (imported.optBoolean("missing")) return ImportOutcome(toolId, env.id, env.title, false,
             missingInStore = true, message = "软件仓库缺少兼容 ${env.title} 的 $toolId 安装包，请先下载。")
-        val version = imported.getString("version")
-        val payload = imported.getString("payload")
-        val path = if (env.distro != null) "/root/$payload" else File(home, payload).absolutePath
-        val message = if (imported.getBoolean("reused")) "已复用 ${env.title} 中完整且未修改的 $toolId $version"
-            else "已导入 $toolId $version 到 ${env.title}"
-        return ImportOutcome(toolId, env.id, env.title, true, version = version,
-            message = message, executablePath = path, activated = imported.getBoolean("activated"))
+        check(!verifyExecution || verified) { "CLI 未返回实际执行结果" }
+        return importedOutcome(imported, verified)
     }
 
     /** Offline import preserves an existing compatible user installation unless requested otherwise. */
@@ -931,7 +963,8 @@ object SharedTools {
                 "目标环境不可用：${env.title}"
             }
             RuntimeEnvironments.withUse(runtime) {
-                deployCli(app, toolId, env, requestedVersion, action = "import", preserveExisting = !force)
+                deployCli(app, toolId, env, requestedVersion, action = "import", targetRuntime = runtime,
+                    preserveExisting = !force)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

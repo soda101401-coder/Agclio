@@ -156,8 +156,9 @@ sealed class RuntimeEnvironment {
         final override fun start(request: RuntimeLaunchRequest): RuntimeExecutionHandle =
             startOwned(request)
 
+        /** A host worker can hold this environment's lease while preparing or verifying its files. */
         internal fun startOwned(request: RuntimeLaunchRequest, recordNative: Boolean = false,
-            beforeLaunch: () -> Unit = {}): RuntimeExecutionHandle {
+            hostLaunch: LocalPtyLaunch? = null, beforeLaunch: () -> Unit = {}): RuntimeExecutionHandle {
             val linux = this as? IndependentLinux
             val lease = if (linux != null) LinuxEnvironmentLease.use(context, linux.distro)
                 else LinuxEnvironmentLease.useTermux(context)
@@ -168,8 +169,9 @@ sealed class RuntimeEnvironment {
                 throw failure
             }
             try {
-                val launch = plan(request)
-                val executor = if (linux != null) checkNotNull(linux.executorSelection().executor).id else "android"
+                val launch = hostLaunch ?: plan(request)
+                val executor = if (hostLaunch == null && linux != null)
+                    checkNotNull(linux.executorSelection().executor).id else "android"
                 val execution = AndroidHostRuntime.startStdio(context, launch, request.redirectErrorStream, recordId, id, request.owner,
                     environmentLock = lease.supervisorUseLock(), beforeLaunch = {
                         beforeLaunch()

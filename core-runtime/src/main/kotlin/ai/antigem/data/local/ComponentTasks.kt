@@ -5,8 +5,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 
 /**
  * App-owned component operations. The tool and Agent UI adapters retain their
@@ -60,13 +63,26 @@ object ComponentTasks {
 
     internal suspend fun execute(
         context: Context, args: List<String>, timeoutSeconds: Long,
-        trimOutput: Boolean = false, onOutput: suspend (String) -> Unit = {}
+        trimOutput: Boolean = false, outputTailChars: Int? = null,
+        targetRuntime: RuntimeEnvironment? = null, replyToLine: ((String) -> ByteArray?)? = null,
+        onOutput: suspend (String) -> Unit = {}
     ): LocalCommandResult {
         val app = context.applicationContext
         val binary = RustLocalBridge.componentExecutable(app)
-        val handle = AndroidHostRuntime.startStdio(app,
-            listOf(binary.absolutePath, "component-tool", SharedTools.root(app).absolutePath) + args,
-            redirectErrorStream = true)
-        return collectRuntimeCommand(handle, System.nanoTime(), timeoutSeconds, trimOutput, onLine = onOutput)
+        val argv = listOf(binary.absolutePath, "component-tool", SharedTools.root(app).absolutePath) + args
+        val handle = if (targetRuntime == null) AndroidHostRuntime.startStdio(app, argv, redirectErrorStream = true)
+        else {
+            val owner = targetRuntime as RuntimeEnvironment.Owned
+            val request = RuntimeLaunchRequest(argv, redirectErrorStream = true)
+            owner.startOwned(request, hostLaunch = AndroidHostRuntime.plan(app, request))
+        }
+        try {
+            return collectRuntimeCommand(handle, System.nanoTime(), timeoutSeconds, trimOutput,
+                outputTailChars = outputTailChars, replyToLine = replyToLine, onLine = onOutput)
+        } finally {
+            if (handle.process.isAlive) withContext(NonCancellable + Dispatchers.IO) {
+                check(handle.process.waitFor(15, TimeUnit.SECONDS)) { "Component worker cleanup unconfirmed" }
+            }
+        }
     }
 }

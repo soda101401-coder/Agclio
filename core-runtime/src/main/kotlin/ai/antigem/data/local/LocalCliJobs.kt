@@ -198,22 +198,20 @@ object LocalCliJobs {
                 _states.value = jobs + (key to jobs.getValue(key).copy(repositoryVersion = version))
             }
             val imported = SharedTools.deployCli(context, agent, target, selectedVersion,
-                action = action,
-                onVersion = ::repositoryVersion, onOutput = { append(key, it) })
-            append(key, imported.message)
+                action = action, targetRuntime = runtime, verifyExecution = true,
+                onVersion = ::repositoryVersion, onOutput = { append(key, it) },
+                onImported = { outcome ->
+                    append(key, outcome.message)
+                    synchronized(lock) {
+                        val job = jobs.getValue(key)
+                        _states.value = jobs + (key to job.copy(
+                            repositoryVersion = outcome.version, importedVersion = outcome.version,
+                            activationPending = job.activationPending || (agent == "agy" && outcome.activated)))
+                    }
+                })
             check(imported.success) { imported.message }
             synchronized(lock) {
-                val job = jobs.getValue(key)
-                _states.value = jobs + (key to job.copy(
-                    repositoryVersion = imported.version, importedVersion = imported.version,
-                    activationPending = job.activationPending || (agent == "agy" && imported.activated)))
-            }
-            val path = checkNotNull(imported.executablePath) { "CLI 未返回已安装的执行文件" }
-            val result = runtime.executeArgv(listOf(path, "--version"), timeoutSeconds = 30)
-            if (result.exitCode != 0) throw ComponentTasks.CommandFailed(result.exitCode,
-                "$agent 实际执行失败：${result.output.takeLast(2048)}")
-            synchronized(lock) {
-                _states.value = jobs + (key to jobs.getValue(key).copy(executionVerified = true))
+                _states.value = jobs + (key to jobs.getValue(key).copy(executionVerified = imported.executionVerified))
             }
             append(key, "$agent --version executed successfully in ${target.title}.")
         }

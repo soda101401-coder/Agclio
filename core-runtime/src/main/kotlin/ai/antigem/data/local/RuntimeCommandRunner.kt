@@ -14,6 +14,8 @@ internal suspend fun collectRuntimeCommand(
     trimOutput: Boolean,
     stdin: ByteArray? = null,
     maxOutputBytes: Int? = null,
+    outputTailChars: Int? = null,
+    replyToLine: ((String) -> ByteArray?)? = null,
     onLine: suspend (String) -> Unit
 ): LocalCommandResult {
     val process = execution.process
@@ -26,12 +28,25 @@ internal suspend fun collectRuntimeCommand(
         val text = line.toString(Charsets.UTF_8.name()).removeSuffix("\r")
         line.reset()
         output.appendLine(text)
+        if (outputTailChars != null && output.length > outputTailChars) {
+            output.delete(0, output.length - outputTailChars)
+        }
         onLine(text)
+        replyToLine?.invoke(text)?.let { response ->
+            process.outputStream.use { stream ->
+                stream.write(response)
+                stream.write('\n'.code)
+                stream.flush()
+            }
+        }
     }
 
     try {
-        process.outputStream.use { stream ->
-            stdin?.let { stream.write(it); stream.flush() }
+        require(stdin == null || replyToLine == null)
+        if (replyToLine == null) {
+            process.outputStream.use { stream ->
+                stdin?.let { stream.write(it); stream.flush() }
+            }
         }
         val input = process.inputStream
         val timeoutNanos = timeoutSeconds?.let(TimeUnit.SECONDS::toNanos)
