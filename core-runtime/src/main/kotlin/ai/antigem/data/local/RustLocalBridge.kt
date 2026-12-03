@@ -140,13 +140,11 @@ object RustLocalBridge {
             return agyHubBindResult(result)
         }
 
-        internal fun agyHubBinding(plan: RustAgyHubRuntime.Plan): AgyHubBindResult? {
-            val result = call(agyHubPath(plan.runtime.id, "binding"),
+        internal fun agyHubBinding(plan: RustAgyHubRuntime.Plan): JSONObject =
+            call(agyHubPath(plan.runtime.id, "binding"),
                 JSONObject().put("execution_id", plan.ticket.executionId), timeoutSeconds = 90)
-            return if (result.optBoolean("bound")) agyHubBindResult(result) else null
-        }
 
-        private fun agyHubBindResult(result: JSONObject): AgyHubBindResult {
+        internal fun agyHubBindResult(result: JSONObject): AgyHubBindResult {
             val generation = result.getLong("generation").also { require(it > 0) }
             return AgyHubBindResult(
                 generation = generation,
