@@ -81,8 +81,7 @@ impl Host {
         if let Some(current) = instance.current() {
             let same_execution = plan.execution_id().is_some()
                 && plan.execution_id() == current.execution_id();
-            let running = current.running().await;
-            if same_execution || (!restart && running) {
+            if same_execution || (!restart && current.running().await) {
                 if let Some(id) = plan.execution_id().filter(|id| Some(*id) != current.execution_id()) {
                     crate::runtime_stdio::seal_unused_execution(std::path::Path::new(self.core.as_ref()), id).await?;
                 }
