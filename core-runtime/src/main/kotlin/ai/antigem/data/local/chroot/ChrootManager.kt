@@ -39,7 +39,6 @@ object ChrootManager {
 
     const val BASE_DIR = "/data/local/antigem"
     const val LEGACY_DIR = "/data/local/ubuntu"
-    const val BRIDGE_IN_CHROOT = "/usr/local/bin/agy_ide_bridge"
     private const val CTL_ASSET = "chroot/chrootctl.sh"
 
     private val PLAIN_PATH = Regex("^/[A-Za-z0-9._/-]*$")
@@ -445,19 +444,19 @@ object ChrootManager {
 
     private fun tzArg(): String? = java.util.TimeZone.getDefault().id.takeIf { Regex("^[A-Za-z0-9_+/-]{1,64}$").matches(it) }
 
-    data class StartResult(val ok: Boolean, val message: String, val bridgeUpdated: Boolean, val bridgePid: Int?)
+    data class StartResult(val ok: Boolean, val message: String)
 
     /**
      * Mounts the chroot, updates DNS/time zone and migrates the user UID on reinstall.
      */
     suspend fun start(context: Context, install: ChrootInstall? = activeInstall(context),
                       onLine: ((String) -> Unit)? = null): StartResult {
-        install ?: return StartResult(false, "未安装 Ubuntu chroot。", false, null)
+        install ?: return StartResult(false, "未安装 Ubuntu chroot。")
         val myUid = android.os.Process.myUid()
         if (!install.legacy && install.uid != myUid && install.uid >= 0) {
             // AntiGem was reinstalled with a new uid: the chroot's user follows it (its processes must be stopped)
             val stopped = stop(context, install)
-            if (!stopped.ok) return StartResult(false, "无法确认旧 Chroot 进程已停止：" + stopped.message(), false, null)
+            if (!stopped.ok) return StartResult(false, "无法确认旧 Chroot 进程已停止：" + stopped.message())
             val r = execAsRoot(context, install.path,
                 ChrootScripts.userScript(install.user, myUid, password = "", sudoNoPassword = true, keepSudoers = true), onLine)
             if (r.ok) {
@@ -465,28 +464,27 @@ object ChrootManager {
                 val verified = runCtl(context, listOf("exec", "--root", moved.path, "--user", moved.user,
                     "--term", "dumb", "--cmd", b64("exec /usr/bin/id -u")), timeoutMs = 30_000L)
                 if (!verified.ok || verified.out.lastOrNull()?.trim()?.toIntOrNull() != myUid) {
-                    return StartResult(false, "Chroot 用户 UID 迁移未通过实际验证：" + verified.message(), false, null)
+                    return StartResult(false, "Chroot 用户 UID 迁移未通过实际验证：" + verified.message())
                 }
                 val manifest = writeMeta(context, moved.path, "manifest", moved.toManifest())
-                if (!manifest.ok) return StartResult(false, "Chroot UID 记录写入失败：" + manifest.message(), false, null)
+                if (!manifest.ok) return StartResult(false, "Chroot UID 记录写入失败：" + manifest.message())
                 addOrUpdate(context, moved)
             } else {
                 Log.w(TAG, "uid migration failed: ${r.message()}")
-                return StartResult(false, "Chroot UID 迁移失败：" + r.message(), false, null)
+                return StartResult(false, "Chroot UID 迁移失败：" + r.message())
             }
         }
         val args = mutableListOf("start", "--root", install.path, "--dns", dnsArg(context))
         tzArg()?.let { args += listOf("--tz", it) }
         val r = runCtl(context, args, onLine = onLine, timeoutMs = 60_000L)
-        val v = r.values()
         if (r.ok && !install.legacy) {
             val verified = runCtl(context, listOf("exec", "--root", install.path, "--user", install.user,
                 "--term", "dumb", "--cmd", b64("exec /usr/bin/id -u")), timeoutMs = 30_000L)
             if (!verified.ok || verified.out.lastOrNull()?.trim()?.toIntOrNull() != myUid) {
-                return StartResult(false, "Chroot 用户 UID 与 Android 宿主不一致，拒绝确认启动：" + verified.message(), false, null)
+                return StartResult(false, "Chroot 用户 UID 与 Android 宿主不一致，拒绝确认启动：" + verified.message())
             }
         }
-        return StartResult(r.ok, if (r.ok) "已启动。" else r.message(), v["bridge"] == "updated", v["bridge_pid"]?.toIntOrNull())
+        return StartResult(r.ok, if (r.ok) "已启动。" else r.message())
     }
 
     /** Stops every process of the chroot and unmounts it. */
@@ -499,7 +497,7 @@ object ChrootManager {
         install ?: return null.also { _status.value = null }
         val r = runCtl(context, listOf("status", "--root", install.path), timeoutMs = 30_000L)
         if (!r.ok) {
-            val s = ChrootStatus(false, ChrootNsMode.PRIVATE, null, null, null, 0, emptyList(), emptyList(), ChrootConfig(), emptyMap(), r.message(), install.path)
+            val s = ChrootStatus(false, ChrootNsMode.PRIVATE, null, null, 0, emptyList(), emptyList(), ChrootConfig(), emptyMap(), r.message(), install.path)
             _status.value = s
             return s
         }
@@ -520,7 +518,6 @@ object ChrootManager {
             nsMode = ChrootNsMode.of(v["ns_mode"]),
             holderPid = holder,
             sinceEpochSec = v["since"]?.toLongOrNull(),
-            bridgePid = v["bridge"]?.toIntOrNull(),
             processCount = v["procs"]?.toIntOrNull() ?: procs.size,
             mounts = mounts,
             processes = procs,
@@ -636,13 +633,6 @@ object ChrootManager {
 
     fun clearTask() {
         if (_task.value?.running != true) _task.value = null
-    }
-
-    // ------------------------------------------------------------------ the bridge
-
-    suspend fun stopBridge(context: Context, install: ChrootInstall? = activeInstall(context)): SuResult {
-        install ?: return SuResult(-1, emptyList(), "未安装 Ubuntu chroot。")
-        return runCtl(context, listOf("bridge-stop", "--root", install.path), timeoutMs = 30_000L)
     }
 
     // ------------------------------------------------------------------ terminals
@@ -789,7 +779,6 @@ object ChrootManager {
         runBlocking {
             withTimeoutOrNull(6_000L) {
                 when (behavior) {
-                    ChrootExitBehavior.STOP_BRIDGE -> stopBridge(context)
                     ChrootExitBehavior.STOP_ALL -> stop(context)
                     else -> Unit
                 }
