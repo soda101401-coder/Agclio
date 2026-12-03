@@ -516,7 +516,7 @@
     <string name="settings_dialog_stop_it_before_backing_up_or_restoring">"在备份或恢复之前停止它，这样在归档时不会写入数据库。"</string>
     <string name="settings_dialog_stop_server">"停止服务器"</string>
     <string name="settings_dialog_stop_the_server_first">"首先停止服务器"</string>
-    <string name="settings_dialog_the_agy_ide_bridge_and_hub_server">"执行“%1$s”前需停止 AGY IDE Bridge 和 Hub，避免归档期间写入数据库。现在停止服务器？"</string>
+    <string name="settings_dialog_the_agy_ide_bridge_and_hub_server">"执行“%1$s”前需停止正在运行的服务，避免归档期间写入数据库。现在停止服务？"</string>
     <string name="settings_dialog_back_up_chats">"备份聊天记录"</string>
     <string name="settings_dialog_optionally_enter_a_password_to_encrypt_your">"（可选）输入密码来加密你的备份 zip 存档。对于未加密的标准 zip，留空。"</string>
     <string name="settings_dialog_encryption_password_optional">"加密密码（可选）"</string>
