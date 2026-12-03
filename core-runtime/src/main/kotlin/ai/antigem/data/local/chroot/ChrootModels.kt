@@ -24,7 +24,6 @@ enum class ChrootDnsMode(val conf: String) {
 /** What happens to the chroot when AntiGem is exited (notification or drawer Exit). */
 enum class ChrootExitBehavior(val label: String, val description: String) {
     KEEP_RUNNING("保持运行", "AntiGem 关闭期间，桥接与智能体继续工作；再次打开 AntiGem 时会自动重连。"),
-    STOP_BRIDGE("停止桥接与智能体", "chroot 的挂载会保留，因此下次启动很快。"),
     STOP_ALL("全部停止", "chroot 的所有进程都会停止，其目录也会被卸载。")
 }
 
@@ -183,7 +182,6 @@ data class ChrootStatus(
     val nsMode: ChrootNsMode,
     val holderPid: Int?,
     val sinceEpochSec: Long?,
-    val bridgePid: Int?,
     val processCount: Int,
     val mounts: List<ChrootMount>,
     val processes: List<ChrootProcess>,
