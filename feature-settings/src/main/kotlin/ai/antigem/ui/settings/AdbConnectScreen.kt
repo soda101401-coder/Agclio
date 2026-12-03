@@ -32,7 +32,6 @@ import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -65,7 +64,7 @@ import kotlinx.coroutines.delay
 internal val Amber: Color get() = AppColors.warning
 
 @Composable
-fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
+fun AdbConnectScreen(cardBg: Color) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { AdbConnectManager.init(context) }
     val state by AdbConnectManager.state.collectAsState()
@@ -117,7 +116,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
         ), cardBg)
 
         // Step 4: connect
-        StepCard(4, stringResource(R.string.agy_cloud_ui_connect), if (connected != null) stringResource(R.string.connection_status_connected) else null, cardBg, cardBorder) {
+        StepCard(stringResource(R.string.agy_cloud_ui_connect), if (connected != null) stringResource(R.string.connection_status_connected) else null, cardBg) {
             var host by remember(state.host) { mutableStateOf(state.host) }
             var port by remember { mutableStateOf("") }
             Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
@@ -200,11 +199,9 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
                 "ADB 工具" -> {
         // Step 1: adb in the terminal
         StepCard(
-            1,
             stringResource(R.string.adb_connect_screen_install_adb),
             if (installed) stringResource(R.string.claude_settings_screen_installed) else if (state.adbBroken != null) stringResource(R.string.adb_connect_screen_broken) else null,
             cardBg,
-            cardBorder,
             badgeColor = if (installed) QuotaGreen else AppColors.danger
         ) {
             when {
@@ -248,7 +245,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
                 }
                 "无线调试" -> {
         // Step 2: Wireless debugging
-        StepCard(2, stringResource(R.string.adb_connect_screen_turn_on_wireless_debugging), if (wirelessReady) "已开启" else null, cardBg, cardBorder) {
+        StepCard(stringResource(R.string.adb_connect_screen_turn_on_wireless_debugging), if (wirelessReady) "已开启" else null, cardBg) {
             if (!AdbConnectManager.isWirelessDebuggingSupported()) {
                 Hint(stringResource(R.string.adb_connect_screen_wireless_debugging_needs_android_11_or_newer))
                 return@StepCard
@@ -275,7 +272,7 @@ fun AdbConnectScreen(cardBg: Color, cardBorder: BorderStroke) {
                 }
                 "设备配对" -> {
         // Step 3: one-time pairing through the notification
-        StepCard(3, stringResource(R.string.adb_connect_screen_pair_this_device), if (state.pairedOnce) stringResource(R.string.adb_connect_screen_paired) else stringResource(R.string.adb_connect_screen_once), cardBg, cardBorder, badgeColor = if (state.pairedOnce) QuotaGreen else Amber) {
+        StepCard(stringResource(R.string.adb_connect_screen_pair_this_device), if (state.pairedOnce) stringResource(R.string.adb_connect_screen_paired) else stringResource(R.string.adb_connect_screen_once), cardBg, badgeColor = if (state.pairedOnce) QuotaGreen else Amber) {
             PairingSteps()
             if (!notificationsOn) {
                 DsHintBanner(
@@ -352,11 +349,9 @@ private fun StatusCard(state: AdbConnectManager.State, cardBg: Color) {
 
 @Composable
 internal fun StepCard(
-    @Suppress("UNUSED_PARAMETER") number: Int,
     title: String,
     badge: String?,
     cardBg: Color,
-    @Suppress("UNUSED_PARAMETER") cardBorder: BorderStroke,
     badgeColor: Color = QuotaGreen,
     content: @Composable ColumnScope.() -> Unit
 ) {

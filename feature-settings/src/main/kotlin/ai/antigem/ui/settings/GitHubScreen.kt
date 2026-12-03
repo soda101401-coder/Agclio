@@ -11,7 +11,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -61,7 +60,7 @@ import ai.antigem.ui.designsystem.DsTextField
  * repositories (clone one to open it as a project). In server mode all of it is the server's gh and git.
  */
 @Composable
-fun GitHubScreen(cardBg: Color, cardBorder: BorderStroke, onBack: () -> Unit, onOpenProject: (ProjectItem) -> Unit) {
+fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem) -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         GitHubManager.init(context)
@@ -115,8 +114,8 @@ fun GitHubScreen(cardBg: Color, cardBorder: BorderStroke, onBack: () -> Unit, on
                 if (state.runtimeLabel.isNotBlank()) Hint("运行环境："+state.runtimeLabel)
                 when {
                     state.ghInstalled == null -> Hint(if (GitHubManager.remote) stringResource(R.string.git_hub_screen_checking_the_server_for_the_github_cli) else stringResource(R.string.git_hub_screen_checking_the_terminal_for_the_github_cli))
-                    state.ghInstalled == false || state.installing -> InstallCard(state, cardBg, cardBorder)
-                    !state.signedIn -> SignInCard(state, cardBg, cardBorder)
+                    state.ghInstalled == false || state.installing -> InstallCard(state, cardBg)
+                    !state.signedIn -> SignInCard(state, cardBg)
                     else -> {
                         DevToolMenu(listOf(
                             DevToolEntry("账号详情", DsRoundedIcons.Account) { showAccount = true },
@@ -203,9 +202,9 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
 }
 
 @Composable
-private fun InstallCard(state: GitHubManager.State, cardBg: Color, cardBorder: BorderStroke) {
+private fun InstallCard(state: GitHubManager.State, cardBg: Color) {
     val context = LocalContext.current
-    StepCard(1, stringResource(R.string.git_hub_screen_install_github_cli), null, cardBg, cardBorder) {
+    StepCard(stringResource(R.string.git_hub_screen_install_github_cli), null, cardBg) {
         if (GitHubManager.remote) {
             Hint(stringResource(R.string.git_hub_screen_the_github_cli_gh_isn_t_installed))
             Mono("sudo apt install gh        # Debian / Ubuntu\nsudo dnf install gh        # Fedora\nbrew install gh            # macOS / Homebrew")
@@ -239,10 +238,10 @@ private fun InstallCard(state: GitHubManager.State, cardBg: Color, cardBorder: B
 }
 
 @Composable
-private fun SignInCard(state: GitHubManager.State, cardBg: Color, cardBorder: BorderStroke) {
+private fun SignInCard(state: GitHubManager.State, cardBg: Color) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    StepCard(1, stringResource(R.string.git_hub_screen_sign_in_to_github), null, cardBg, cardBorder) {
+    StepCard(stringResource(R.string.git_hub_screen_sign_in_to_github), null, cardBg) {
         state.ghVersion?.let { Hint(it) }
         state.authProblem?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         when (val login = state.login) {

@@ -578,7 +578,6 @@ fun SettingsDialog(
 
                         SettingsSection.GITHUB -> GitHubScreen(
                             cardBg = cardBg,
-                            cardBorder = cardBorder,
                             onBack = { currentSection = SettingsSection.DEV_TOOLS },
                             onOpenProject = { project ->
                                 onOpenProject(project)
@@ -586,10 +585,7 @@ fun SettingsDialog(
                             }
                         )
 
-                        SettingsSection.ADB_CONNECT -> AdbConnectScreen(
-                            cardBg = cardBg,
-                            cardBorder = cardBorder
-                        )
+                        SettingsSection.ADB_CONNECT -> AdbConnectScreen(cardBg = cardBg)
 
                         SettingsSection.ANDROID_AUTOMATION -> AndroidAutomationScreen(
                             cardBg = cardBg,
