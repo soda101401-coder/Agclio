@@ -103,7 +103,6 @@ object RustPermissionManager {
     data class CodexTurnControlsResult(
         val params: JSONObject,
         val collaborationMode: JSONObject?,
-        val serviceTierForTurn: String?,
     )
 
     data class ClaudeEffortControlResult(
@@ -119,7 +118,7 @@ object RustPermissionManager {
         val spawnThinking: String,
     )
 
-    /** Build Codex `thread/start` (`forTurn = false`) or `turn/start` (`forTurn = true`) permission, collaborationMode & serviceTier JSON params. */
+    /** Build native Codex permission and collaboration parameters. */
     suspend fun codexPermissionParams(
         context: Context,
         mode: String,
@@ -127,8 +126,6 @@ object RustPermissionManager {
         model: String? = null,
         effort: String? = null,
         planMode: Boolean = false,
-        serviceTierForTurn: String? = null,
-        availableServiceTiers: List<String> = emptyList(),
     ): Result<CodexTurnControlsResult> =
         callParams(
             context,
@@ -140,15 +137,12 @@ object RustPermissionManager {
                 .apply {
                     model?.takeIf { it.isNotBlank() }?.let { put("model", it) }
                     effort?.takeIf { it.isNotBlank() }?.let { put("effort", it) }
-                    serviceTierForTurn?.takeIf { it.isNotBlank() }?.let { put("serviceTierForTurn", it) }
-                    if (availableServiceTiers.isNotEmpty()) put("availableServiceTiers", JSONArray(availableServiceTiers))
                 },
         ).mapCatching { data ->
             val params = data.optJSONObject("params") ?: error("Rust 未返回 Codex 权限参数")
             CodexTurnControlsResult(
                 params = params,
                 collaborationMode = data.optJSONObject("collaborationMode"),
-                serviceTierForTurn = data.optNullableString("serviceTierForTurn"),
             )
         }
 

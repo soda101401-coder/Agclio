@@ -1280,7 +1280,6 @@ class CodexChatBackend(
         val selectedTier = _nativeServiceTierChoice.value?.takeIf {
             it.conversationId == conv.id && it.modelId == selectedModel
         }
-        val selectedAvailableTiers = _nativeServiceTiers.value[selectedModel]?.map { it.id }.orEmpty()
         store.attachments.value = emptyList()
         val text = content.trim()
         val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
@@ -1407,15 +1406,12 @@ class CodexChatBackend(
             val checkpoint = ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CODEX, threadId, updated.workspaceUri, clientId, text,
                 storage = ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope(binding?.runtime?.id))
             val mode = requestedMode
-            val requestedTierForModel = requestedTier?.tierId
             val turnControls = resolveRustTurnControls(
                 mode = mode,
                 forTurn = true,
                 model = selectedModel,
                 effort = selectedEffort,
-                planMode = selectedPlanMode,
-                serviceTierForTurn = requestedTierForModel,
-                availableServiceTiers = selectedAvailableTiers
+                planMode = selectedPlanMode
             ).getOrElse { err ->
                 fail(clientId, "无法解析 Codex 权限参数", err)
                 return@launch
@@ -1435,7 +1431,7 @@ class CodexChatBackend(
                 selectedEffort.takeIf { it.isNotBlank() }?.let { put("effort", it) }
                 // the model's thinking comes as a summary only when asked for: the chat shows it as the thinking block
                 put("summary", "detailed")
-                turnControls.serviceTierForTurn?.let { put("serviceTierForTurn", it) }
+                requestedTier?.tierId?.let { put("serviceTierForTurn", it) }
                 turnControls.params.forEach { (k, v) -> put(k, v) }
                 turnControls.collaborationMode?.let { put("collaborationMode", it) }
             }, binding = binding)
@@ -1809,8 +1805,7 @@ class CodexChatBackend(
 
     private data class ResolvedCodexTurnControls(
         val params: JsonObject,
-        val collaborationMode: JsonObject?,
-        val serviceTierForTurn: String?
+        val collaborationMode: JsonObject?
     )
 
     private suspend fun resolveRustTurnControls(
@@ -1818,17 +1813,14 @@ class CodexChatBackend(
         forTurn: Boolean,
         model: String? = null,
         effort: String? = null,
-        planMode: Boolean = false,
-        serviceTierForTurn: String? = null,
-        availableServiceTiers: List<String> = emptyList()
+        planMode: Boolean = false
     ): Result<ResolvedCodexTurnControls> =
         RustPermissionManager.codexPermissionParams(
-            application, mode, forTurn, model, effort, planMode, serviceTierForTurn, availableServiceTiers
+            application, mode, forTurn, model, effort, planMode
         ).mapCatching { result ->
             ResolvedCodexTurnControls(
                 params = Json.parseToJsonElement(result.params.toString()).jsonObject,
-                collaborationMode = result.collaborationMode?.let { Json.parseToJsonElement(it.toString()).jsonObject },
-                serviceTierForTurn = result.serviceTierForTurn
+                collaborationMode = result.collaborationMode?.let { Json.parseToJsonElement(it.toString()).jsonObject }
             )
         }
 
