@@ -35,7 +35,7 @@ DOCUMENTED_EXCEPTIONS = {
     "feature-chat/src/main/kotlin/ai/antigem/ui/chat/ChatTopBar.kt": {"TopAppBar"},
     "feature-workspace/src/main/kotlin/ai/antigem/ui/files/ExplorerDialogs.kt": {"OutlinedTextField"},
     "feature-ide/src/main/kotlin/ai/antigem/ui/ide/IdeScreen.kt": {"TopAppBar"},
-    "feature-settings/src/main/kotlin/ai/antigem/ui/models/ModelChoiceSheet.kt": {"ModalBottomSheet"},
+    "core-ui-components/src/main/kotlin/ai/antigem/ui/models/ModelChoiceSheet.kt": {"ModalBottomSheet"},
 }
 
 LEGACY_PATTERN = re.compile(

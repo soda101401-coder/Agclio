@@ -346,39 +346,6 @@ fun AgentStatusDot(colors: List<Color>, modifier: Modifier = Modifier, size: Dp 
     }
 }
 
-/** Round agent mark rendering the authentic brand SVG logo with an optional independent status badge. */
-@Composable
-fun AgentMark(agent: AgentKind, modifier: Modifier = Modifier, size: Dp = 32.dp, statusColor: Color? = null) {
-    Box(modifier.size(size)) {
-        Box(
-            Modifier
-                .size(size)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center
-        ) {
-            ai.antigem.ui.components.AgentBrandLogo(
-                agent = agent,
-                size = size * 0.56f,
-                tone = ai.antigem.ui.components.BrandLogoTone.BrandColor,
-                contentDescription = agent.label()
-            )
-        }
-        if (statusColor != null) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(size * 0.34f)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(1.5.dp)
-                    .clip(CircleShape)
-                    .background(statusColor)
-            )
-        }
-    }
-}
-
 /** One agent row: mark, name, state, detail and its action. */
 @Composable
 fun AgentStatusRow(entry: AgentStatusEntry, modifier: Modifier = Modifier, onActionDone: () -> Unit = {}) {

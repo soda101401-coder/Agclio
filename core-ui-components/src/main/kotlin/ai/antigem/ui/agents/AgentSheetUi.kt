@@ -4,6 +4,12 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
@@ -79,5 +85,38 @@ fun SheetSectionLabel(text: String, modifier: Modifier = Modifier, trailing: Str
             modifier = Modifier.weight(1f)
         )
         trailing?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)) }
+    }
+}
+
+/** Round agent mark rendering the authentic brand SVG logo with an optional independent status badge. */
+@Composable
+fun AgentMark(agent: AgentKind, modifier: Modifier = Modifier, size: Dp = 32.dp, statusColor: Color? = null) {
+    Box(modifier.size(size)) {
+        Box(
+            Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            ai.antigem.ui.components.AgentBrandLogo(
+                agent = agent,
+                size = size * 0.56f,
+                tone = ai.antigem.ui.components.BrandLogoTone.BrandColor,
+                contentDescription = agent.label()
+            )
+        }
+        if (statusColor != null) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(size * 0.34f)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(1.5.dp)
+                    .clip(CircleShape)
+                    .background(statusColor)
+            )
+        }
     }
 }
