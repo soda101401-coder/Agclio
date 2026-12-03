@@ -486,8 +486,17 @@ class AgyChatBackend(
         if (loginRpcJob?.isCompleted == false || _isAuthBusy.value) return
         val revision = loginRevision.incrementAndGet()
         authReadRevision.incrementAndGet()
-        val origin = loginOrigin()
-        fun current() = loginRevision.get() == revision && loginOrigin() == origin
+        val requestedRuntime = if (LocalServerManager.ownsAgyHub())
+            ai.antigem.data.local.RuntimeEnvironments.current(application).id else null
+        var origin = loginOrigin()
+        var bound = requestedRuntime == null
+        fun current() = loginRevision.get() == revision && if (requestedRuntime == null) {
+            !LocalServerManager.ownsAgyHub() && loginOrigin() == origin
+        } else {
+            LocalServerManager.ownsAgyHub() &&
+                ai.antigem.data.local.RuntimeEnvironments.current(application).id == requestedRuntime &&
+                (!bound || loginOrigin() == origin)
+        }
         _isAuthBusy.value = true
         agyBridgeService.updateAuthChecking(true)
         _agyLoginIssue.value = null
@@ -495,6 +504,36 @@ class AgyChatBackend(
 
         loginRpcJob = backendScope.launch {
             try {
+                if (!current()) return@launch
+                if (requestedRuntime != null) {
+                    if (LocalServerManager.currentAgyHubRpcBinding(requestedRuntime) == null) {
+                        _authFeedbackMessage.tryEmit("正在启动 AGY 原生服务…")
+                        val ready = kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+                            val startup = LocalServerManager.ensureAgyHubStarted(application, requestedRuntime)
+                                ?: error("当前环境未启用 AGY 或 Rust 宿主不可用。")
+                            startup.join()
+                            if (LocalServerManager.currentAgyHubRpcBinding(requestedRuntime) == null && current()) {
+                                LocalServerManager.agyHubPreviewStatus.first { status ->
+                                    !current() || (status.runtimeId == requestedRuntime &&
+                                        (LocalServerManager.currentAgyHubRpcBinding(requestedRuntime) != null ||
+                                            status.phase in setOf(LocalServerManager.AgyHubPreviewPhase.FAILED,
+                                                LocalServerManager.AgyHubPreviewPhase.EXITED,
+                                                LocalServerManager.AgyHubPreviewPhase.STOPPED,
+                                                LocalServerManager.AgyHubPreviewPhase.UNREACHABLE)))
+                                }
+                            }
+                            LocalServerManager.currentAgyHubRpcBinding(requestedRuntime) != null
+                        } == true
+                        if (!current()) return@launch
+                        check(ready) {
+                            LocalServerManager.agyHubStatusForRuntime(requestedRuntime).error
+                                ?: "AGY 原生服务尚未就绪，请检查运行环境及服务状态。"
+                        }
+                    }
+                    origin = loginOrigin()
+                    check(origin.runtimeId == requestedRuntime) { "AGY 登录环境已切换。" }
+                    bound = true
+                }
                 if (!current()) return@launch
                 val pinned = AgyHubPinnedOperation.capture(origin.runtimeId, strictAccount = false)
                 val managedLocal = ai.antigem.data.local.LocalServerManager.ownsAgyHub()

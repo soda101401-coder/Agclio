@@ -24,6 +24,7 @@ object LinuxBrowserBridge {
     private val observers = mutableListOf<FileObserver>()
     private val main = Handler(Looper.getMainLooper())
     private var resumed: Activity? = null
+    private val pendingOpeners = mutableMapOf<java.nio.file.Path, Runnable>()
 
     internal fun openerScript(directory: String = GUEST_DIR): String = """
         #!/bin/sh
@@ -72,7 +73,12 @@ object LinuxBrowserBridge {
     fun attach(app: Application) {
         if (observers.isNotEmpty()) return
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityResumed(activity: Activity) { resumed = activity }
+            override fun onActivityResumed(activity: Activity) {
+                resumed = activity
+                val waiting = pendingOpeners.values.toList()
+                pendingOpeners.clear()
+                waiting.forEach { it.run() }
+            }
             override fun onActivityPaused(activity: Activity) {
                 if (resumed === activity) resumed = null
             }
@@ -86,7 +92,9 @@ object LinuxBrowserBridge {
         })
         for (distro in LinuxTerminalRuntime.entries) {
             try {
-                val dir = directory(app, distro)
+                // Install opener scripts only when this guest actually launches.
+                val dir = File(app.filesDir, "linux-browser/" + distro.container)
+                Files.createDirectories(dir.toPath())
                 // Do not replay old authorization URLs after process death.
                 dir.listFiles()?.filter { it.name.startsWith(".request.") }?.forEach { it.delete() }
                 @Suppress("DEPRECATION")
@@ -104,9 +112,9 @@ object LinuxBrowserBridge {
                                 it.scheme in setOf("https", "http") &&
                                     !it.host.isNullOrBlank() && it.userInfo == null
                             }
-                        main.post {
-                            // The request is removed by the caller if it times out or is cancelled.
-                            if (!Files.isRegularFile(request, NOFOLLOW_LINKS)) return@post
+                        val open = Runnable {
+                            // The CLI removes the request when it times out or is cancelled.
+                            if (!Files.isRegularFile(request, NOFOLLOW_LINKS)) return@Runnable
                             val activity = resumed
                             val opened = uri != null && activity != null && runCatching {
                                 activity.startActivity(Intent(Intent.ACTION_VIEW, uri)
@@ -116,6 +124,14 @@ object LinuxBrowserBridge {
                                 Files.deleteIfExists(request)
                                 Files.createFile(File(dir, path.removeSuffix(".url") +
                                     if (opened) ".ok" else ".fail").toPath())
+                            }
+                        }
+                        main.post {
+                            if (uri == null || resumed != null) open.run()
+                            else {
+                                // Allow a short activity transition, within the CLI's existing deadline.
+                                pendingOpeners[request] = open
+                                main.postDelayed({ pendingOpeners.remove(request) }, 5_000L)
                             }
                         }
                     }

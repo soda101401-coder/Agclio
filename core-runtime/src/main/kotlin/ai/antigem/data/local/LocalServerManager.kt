@@ -685,7 +685,7 @@ object LocalServerManager {
     }
 
     // Track whether auto-start has already run during the lifetime of this app process
-    private var hasInitialAutoStarted = false
+    @Volatile private var hasInitialAutoStarted = false
 
     /**
      * Cancel UI-owned local startup work; service-owned native commands have explicit stop actions.
@@ -716,13 +716,10 @@ object LocalServerManager {
             RuntimeBridgeHooks.remoteAutoStart(context)
             return
         }
-        if (hasInitialAutoStarted) {
-            Log.d(
-                TAG,
-                "[ServerManager] Initial auto-start already executed for this process, skipping autoStartOnAppLaunch"
-            )
-            return
-        }
+        // Recover a failed/exited host on the next visible activity entry,
+        // without restarting a deliberately stopped host or duplicating startup.
+        if (hasInitialAutoStarted &&
+            (rustHostPaused || activeJob?.isActive == true || activeRustHost() != null)) return
         if (!RuntimeEnvironments.current(context).isInstalled) {
             Log.d(TAG, "[ServerManager] Bootstrap not installed yet, deferring auto-start until installation completes")
             return

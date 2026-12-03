@@ -9,9 +9,31 @@ use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::{g
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, io::{self, Read}, net::{Ipv4Addr, TcpListener}, path::PathBuf, sync::{Arc, Mutex}, time::Duration};
+use tokio::io::AsyncReadExt;
 use tokio::sync::{Mutex as AsyncMutex, watch};
 
 type Slot = Arc<AsyncMutex<Option<Running>>>;
+const STARTUP_LOG_LIMIT: usize = 4096;
+
+fn append_startup_tail(tail: &mut Vec<u8>, chunk: &[u8]) {
+    tail.extend_from_slice(chunk);
+    let excess = tail.len().saturating_sub(STARTUP_LOG_LIMIT);
+    if excess > 0 { drop(tail.drain(..excess)); }
+}
+
+fn startup_error(error: io::Error, tail: &[u8], password: &str) -> io::Error {
+    let raw = String::from_utf8_lossy(tail);
+    let diagnostic = raw.lines().filter(|line| {
+        let lower = line.to_ascii_lowercase();
+        !["token", "authorization", "api_key", "apikey", "password", "secret", "cookie", "://"]
+            .iter().any(|key| lower.contains(*key))
+    }).map(|line| line.chars().filter(|ch| !ch.is_control()).collect::<String>())
+        .collect::<Vec<_>>().join("\n");
+    let diagnostic = if password.is_empty() { diagnostic } else { diagnostic.replace(password, "[redacted]") };
+    if diagnostic.trim().is_empty() { error } else {
+        io::Error::new(error.kind(), format!("{error}; CLI stderr:\n{}", diagnostic.trim()))
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct Host {
@@ -146,7 +168,18 @@ impl Host {
                 Ok(())
             }).await?;
         let stdout = tokio::spawn(async move { let _ = tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await; });
-        let stderr = tokio::spawn(async move { let _ = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await; });
+        // Keep only a bounded startup diagnostic; continue draining after readiness.
+        let startup_tail = Arc::new(Mutex::new(Some(Vec::new())));
+        let diagnostic = startup_tail.clone();
+        let mut stderr = tokio::spawn(async move {
+            let mut buf = [0u8; 1024];
+            while let Ok(n) = stderr.read(&mut buf).await {
+                if n == 0 { break; }
+                if let Some(tail) = diagnostic.lock().unwrap().as_mut() {
+                    append_startup_tail(tail, &buf[..n]);
+                }
+            }
+        });
         let ready = tokio::select! {
             status = child.wait() => status.and_then(|status|
                 Err(io::Error::other(format!("OpenCode exited during startup: {status}")))),
@@ -168,7 +201,11 @@ impl Host {
                 drop(input);
                 let status = terminate(&mut child).await;
                 stdout.abort();
-                stderr.abort();
+                // Drain final stderr without indefinitely waiting for an inherited pipe.
+                if tokio::time::timeout(Duration::from_millis(200), &mut stderr).await.is_err() {
+                    stderr.abort();
+                }
+                let error = startup_error(error, &startup_tail.lock().unwrap().take().unwrap_or_default(), &password);
                 if let Err(cleanup) = finish_process(status) {
                     // Preserve the same failed native instance state used when
                     // an already-ready process cannot be reaped.
@@ -186,6 +223,7 @@ impl Host {
         };
         let (stop, stopping) = watch::channel(false);
         let (done, completion) = watch::channel(None);
+        let _ = startup_tail.lock().unwrap().take();
         let proxy = self.proxy.clone();
         let owned_generation = generation.clone();
         let execution_id = plan.execution_id;
@@ -316,6 +354,19 @@ async fn stop_all(State(host): State<Host>) -> impl IntoResponse {
 
 async fn stop(State(host): State<Host>, Json(request): Json<Stop>) -> impl IntoResponse {
     result(tokio::spawn(async move { host.stop(request).await }).await.map_err(io::Error::other).and_then(|value| value))
+}
+
+#[cfg(test)]
+#[test]
+fn startup_diagnostics_keep_bounded_safe_tail() {
+    let mut tail = Vec::new();
+    append_startup_tail(&mut tail, &vec![b'x'; STARTUP_LOG_LIMIT + 8]);
+    assert_eq!(tail.len(), STARTUP_LOG_LIMIT);
+    let output = b"missing shared library\nAuthorization: test-token\npassword=private\n";
+    let error = startup_error(io::Error::other("startup failed"), output, "private").to_string();
+    assert!(error.contains("missing shared library"));
+    assert!(!error.contains("test-token"));
+    assert!(!error.contains("private"));
 }
 
 #[cfg(test)]
