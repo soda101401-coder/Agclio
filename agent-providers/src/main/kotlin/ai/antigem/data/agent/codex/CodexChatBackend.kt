@@ -2615,7 +2615,7 @@ class CodexChatBackend(
         NativeMemorySummary(id, summary, binding.generation, accountBefore, storageScope)
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-    private fun existingBackgroundTerminalBinding(threadId: String): RustCodexRuntime.Binding? =
+    private suspend fun existingBackgroundTerminalBinding(threadId: String): RustCodexRuntime.Binding? =
         if (!client.usesRustRuntime()) null else
             checkNotNull(RustCodexRuntime.existingBinding(application, checkNotNull(client.runtimeIdForThread(threadId)) {
                 "无法确认 Codex 会话所属运行环境。"
