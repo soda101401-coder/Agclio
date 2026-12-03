@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /** Application projection of native component operations for the selected environment. */
@@ -20,7 +21,7 @@ object LocalCliJobs {
         states.filterKeys { it.first == runtime.id }.mapKeys { it.key.second }
     }
 
-    fun observeJob(runtimeId: String, agent: String) = _states.map { it[runtimeId to agent] }
+    fun observeJob(runtimeId: String, agent: String) = _states.map { it[runtimeId to agent] }.distinctUntilChanged()
 
     fun currentJob(context: Context, agent: String): JobState? =
         jobs[RuntimeEnvironments.current(context).id to agent]
@@ -54,9 +55,11 @@ object LocalCliJobs {
     /** Returns the version actually installed in the currently selected runtime
      * environment (or "已安装" for user-installed binaries without a version marker).
      * Never reports another environment's or unimported App Repo release as installed. */
-    fun installedVersion(context: Context, agent: String): String? {
+    fun installedVersion(context: Context, agent: String,
+        runtimeId: String = RuntimeEnvironments.current(context).id): String? {
         if (agent !in supportedAgents || !available(context)) return null
-        val envStatus = SharedTools.inspectCurrentEnvironmentCli(context, agent) ?: return null
+        val target = SharedTools.installedEnvironment(context, runtimeId) ?: return null
+        val envStatus = SharedTools.inspectEnvironmentCli(context, target, agent)
         if (!envStatus.installed || !envStatus.compatible) return null
         return envStatus.version ?: "已安装"
     }
