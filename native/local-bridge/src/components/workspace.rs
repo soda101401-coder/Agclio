@@ -39,8 +39,9 @@ impl ToolWorkspace {
         Self::lock_file(&dir.join(format!("deploy-{key}.lock")), false)
     }
 
-    pub(super) fn lock_termux_preparation(&self) -> io::Result<File> {
-        Self::lock_file(&self.root.join(".tool-work/termux-glibc.lock"), true)
+    pub(super) fn lock_termux_preparation(store: &Store, name: &str) -> io::Result<File> {
+        Self::directory(store, name)?;
+        Self::lock_file(&store.root.join(".tool-work/termux-glibc.lock"), true)
     }
 
     fn open_inner(store: &Store, name: &str, wait: bool) -> io::Result<Self> {

@@ -309,31 +309,34 @@ enum Deployment {
 async fn deploy_cli<L>(store: &Store, tool: &str, request: DeployCli, mut log: L)
     -> Result<Deployment, String>
 where L: FnMut(&str) {
-    // Keep the existing per-tool workspace through selection and publication.
-    let work = ToolWorkspace::open_wait(store, tool).map_err(|e| e.to_string())?;
     if matches!(request.action, DeployAction::Import) {
         let loader_available = if let Some(platform) = request.termux.as_ref() {
-            let _preparation = work.lock_termux_preparation().map_err(|error| error.to_string())?;
+            let _preparation = ToolWorkspace::lock_termux_preparation(store, tool).map_err(|error| error.to_string())?;
             platform.available()
         } else { false };
         if let Some(existing) = request.existing.filter(|existing| existing.compatible(tool, &request.query, loader_available)) {
             return Ok(Deployment::Existing { existing: true, version: existing.version, executable: existing.executable });
         }
     }
-    let release = if request.query.version.is_some()
-        || matches!(request.action, DeployAction::Select | DeployAction::Import) {
-        let Some(release) = store.resolve_cli_release(tool, &request.query).map_err(|e| e.to_string())? else {
-            return Ok(Deployment::Missing { missing: true });
-        };
-        release
-    } else {
-        prepare_cli_release(store, tool, &work, request.query,
-            matches!(request.action, DeployAction::Install), &mut log).await?
+    // Published releases are immutable. Keep the repository lock only while
+    // choosing or publishing one; environment deployment owns its own lock.
+    let release = {
+        let work = ToolWorkspace::open_wait(store, tool).map_err(|e| e.to_string())?;
+        if request.query.version.is_some()
+            || matches!(request.action, DeployAction::Select | DeployAction::Import) {
+            let Some(release) = store.resolve_cli_release(tool, &request.query).map_err(|e| e.to_string())? else {
+                return Ok(Deployment::Missing { missing: true });
+            };
+            release
+        } else {
+            prepare_cli_release(store, tool, &work, request.query,
+                matches!(request.action, DeployAction::Install), &mut log).await?
+        }
     };
     log(&format!("AGCLIO_CLI_VERSION {}", release.version));
     let platform = request.termux.filter(|_| release.requires_glibc);
     if let Some(platform) = platform.as_ref() {
-        let _preparation = work.lock_termux_preparation().map_err(|error| error.to_string())?;
+        let _preparation = ToolWorkspace::lock_termux_preparation(store, tool).map_err(|error| error.to_string())?;
         if !platform.available() {
             log("AGCLIO_CLI_PREPARE_TERMUX_GLIBC");
             let ready: bool = read_deployment_reply(io::stdin().lock(), 128).map_err(|error| error.to_string())?;
