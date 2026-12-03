@@ -1089,6 +1089,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             _attachments.update { list -> list.filterNot { it.id in sentIds } }
             return SendMessageResult.SUBMITTED
         }
+        val recovered = java.util.concurrent.atomic.AtomicBoolean(false)
+        val recoverUnsent: (String) -> Unit = { failedId ->
+            if (recovered.compareAndSet(false, true)) viewModelScope.launch(Dispatchers.Main) {
+                val focused = store.currentConversation.value?.id == failedId
+                if (focused) {
+                    _attachments.update { current -> (batchAttachments + current).distinctBy { it.id } }
+                } else if (batchAttachments.isNotEmpty()) {
+                    _conversationAttachments.compute(failedId) { _, current ->
+                        (batchAttachments + current.orEmpty()).distinctBy { it.id }
+                    }
+                }
+                if (onUndelivered != null) onUndelivered(failedId, content)
+                else restoreFailedDraft(failedId, content, null)
+                agentUiHooks.onErrorMessage("消息未发送，原内容已恢复到草稿。")
+            }
+        }
         if (origin.acpProvider != null) {
             val record = origin.conversationId?.let { acpBackend.sessions.value[it] }
             if (record?.transcript?.provider?.id != origin.acpProvider ||
@@ -1102,7 +1118,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 val nativeAgy = acpBackend.sessions.value[id]?.transcript?.provider?.id == "agy"
                 // Native AGY owns slash commands and skills, including their arguments.
                 val prompt = if (nativeAgy) content else PromptExpansion.expand(content)
-                val ok = runCatching { backend.sendPrompt(id, prompt, batchAttachments) }.getOrDefault(false)
+                val ok = runCatching {
+                    if (backend === acpBackend) acpBackend.sendPromptWithReceipt(id, prompt, batchAttachments, recoverUnsent)
+                    else backend.sendPrompt(id, prompt, batchAttachments)
+                }.getOrDefault(false)
                 if (!ok) return SendMessageResult.REJECTED
                 val sentIds = batchAttachments.map { it.id }.toSet()
                 _attachments.update { list -> list.filterNot { it.id in sentIds } }
@@ -1157,23 +1176,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val nativeSlash = content.trimStart().startsWith("/")
         val (prompt, fp) = if (nativeSlash) expanded to null else
             gc.prepare(chatId, messages.value.any { it.role == MessageRole.USER }, expanded, includeBuiltIn = localFacts, facts = facts)
-        val recovered = java.util.concurrent.atomic.AtomicBoolean(false)
         val dispatched = runCatching {
-            backendRegistry.backendOf(origin.agent).sendMessageWithReceipt(prompt, onNotSent = { failedId ->
-                if (recovered.compareAndSet(false, true)) viewModelScope.launch(Dispatchers.Main) {
-                    val focused = store.currentConversation.value?.id == failedId
-                    if (focused) {
-                        _attachments.update { current -> (batchAttachments + current).distinctBy { it.id } }
-                    } else if (batchAttachments.isNotEmpty()) {
-                        _conversationAttachments.compute(failedId) { _, current ->
-                            (batchAttachments + current.orEmpty()).distinctBy { it.id }
-                        }
-                    }
-                    if (onUndelivered != null) onUndelivered(failedId, content)
-                    else restoreFailedDraft(failedId, content, null)
-                    agentUiHooks.onErrorMessage("消息未发送，原内容已恢复到草稿。")
-                }
-            }) { acceptedId ->
+            backendRegistry.backendOf(origin.agent).sendMessageWithReceipt(prompt, onNotSent = recoverUnsent) { acceptedId ->
                 if (fp != null && currentSendOrigin().hostKey == origin.hostKey)
                     gc.markAccepted(acceptedId, fp, includeBuiltIn = localFacts, facts = facts)
             }

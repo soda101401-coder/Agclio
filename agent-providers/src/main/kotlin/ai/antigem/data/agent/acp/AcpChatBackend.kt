@@ -1317,7 +1317,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (approval.id == requestId) resolveApproval(conversationId, approval.request, choiceId)
     }
 
-    override fun sendPrompt(conversationId: String, content: String, attachments: List<ChatAttachment>): Boolean {
+    override fun sendPrompt(conversationId: String, content: String, attachments: List<ChatAttachment>): Boolean =
+        sendPromptWithReceipt(conversationId, content, attachments) {}
+
+    fun sendPromptWithReceipt(conversationId: String, content: String, attachments: List<ChatAttachment>,
+        onNotSent: (String) -> Unit): Boolean {
         val session = stateOrNull(conversationId) ?: return false
         if (session.elicitations.isNotEmpty() || (session.transcript.provider.id == "agy" && session.approvals.isNotEmpty()) ||
             executionUnavailable(conversationId) != null || (content.isBlank() && attachments.isEmpty())) return false
@@ -1326,15 +1330,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         if (executor?.cancel?.isActive == true) return false
         if (session.busy) {
             if (!session.canSteer || attachments.isNotEmpty() || executor?.steering?.isActive == true) return false
-            steer(conversationId, content)
+            return steer(conversationId, content, onNotSent)
         } else {
             if (executor?.turn?.isActive == true || executor?.steering?.isActive == true) return false
-            send(conversationId, content, attachments)
+            return send(conversationId, content, attachments, onNotSent)
         }
-        return true
     }
 
-    fun open(id: String) = run(id, connecting = true) { _, _ -> }
+    fun open(id: String) { run(id, connecting = true) { _, _, _ -> } }
 
     /** Explicit read-only inspection. Never opens/prompts a child session. */
     suspend fun inspectAgyNativeChildren(id: String, childId: String? = null): AgyNativeChildSnapshot =
@@ -1385,7 +1388,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         open(id)
     }
 
-    fun send(id: String, text: String, attachments: List<ChatAttachment>) = run(id, generating = true) { executor, client ->
+    fun send(id: String, text: String, attachments: List<ChatAttachment>, onNotSent: (String) -> Unit = {}) =
+        run(id, generating = true, onNotSent = onNotSent) { executor, client, retained ->
         val current = state(id).transcript
         val prepared = withContext(Dispatchers.IO) { attachments.map { prepareAttachment(id, it, client.capabilities) } }
         val embedded = if (current.provider.id == "agy" &&
@@ -1490,6 +1494,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 ),
             ))
         }
+        // The original user message is now retained in the transcript. A later
+        // transport error must not also resurrect it as an unsent draft.
+        retained()
         executor.backgroundMessageId = null
         val result = if (current.provider.id == "agy" && client.supportsAgyPromptSteering) coroutineScope {
             val chain = AgyAcpPromptChain(
@@ -1591,18 +1598,19 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         executor.cancel?.cancel()
     }
 
-    fun steer(id: String, text: String) {
-        executionUnavailable(id)?.let { message -> change(id) { it.copy(error = message) }; return }
-        val executor = executors[id] ?: return
-        val client = executor.client ?: return
-        val session = stateOrNull(id) ?: return
+    fun steer(id: String, text: String, onNotSent: (String) -> Unit = {}): Boolean {
+        executionUnavailable(id)?.let { message -> change(id) { it.copy(error = message) }; return false }
+        val executor = executors[id] ?: return false
+        val client = executor.client?.takeIf { it.isOpen } ?: return false
+        val session = stateOrNull(id) ?: return false
         if (!session.canSteer || text.isBlank() || executor.steering?.isActive == true ||
             executor.cancel?.isActive == true || session.elicitations.isNotEmpty() ||
-            (session.transcript.provider.id == "agy" && session.approvals.isNotEmpty())) return
+            (session.transcript.provider.id == "agy" && session.approvals.isNotEmpty())) return false
         val turn = executor.turn
         val chain = executor.nativePromptChain
         change(id) { it.copy(canSteer = false) }
-        executor.steering = scope.launch {
+        var deliveryAttempted = false
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             val conversation = session.transcript.conversation
             val content = buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) }
             try {
@@ -1620,11 +1628,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     ProjectCheckpoints.mayCheckpoint(conversation.workspaceUri, checkpointStorage)
                 if (chain != null) {
                     check(executor.nativePromptChain === chain && chain.start(content)) { "当前回合已结束，请重新发送" }
+                    deliveryAttempted = true
                 } else {
+                    deliveryAttempted = true
                     val result = client.steer(conversation.sessionId, content)
                     when (result.str("outcome")) {
                         "injected" -> Unit
-                        "promptRequired" -> error("当前回合已结束，请重新发送")
+                        "promptRequired" -> {
+                            deliveryAttempted = false
+                            error("当前回合已结束，请重新发送")
+                        }
                         else -> error("Agent 未确认追加指令")
                     }
                 }
@@ -1650,6 +1663,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
             }
         }
+        executor.steering = job
+        if (!job.start()) return false
+        job.invokeOnCompletion { if (!deliveryAttempted) onNotSent(id) }
+        return true
     }
 
     /** ACP embeddedContext: send user-selected small UTF-8 files as real resources, not synthetic prompts. */
@@ -1726,7 +1743,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 if (state.busy || state.connecting || executor?.turn?.isActive == true || executor?.steering?.isActive == true) {
                     controlNotice("会话尚未准备好，请稍后修改设置。")
                 } else {
-                    run(id) { owner, connected ->
+                    run(id) { owner, connected, _ ->
                         try { block(owner, connected) }
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (failure: Exception) {
@@ -1898,7 +1915,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             change(id) { it.copy(error = "当前 ACP 未声明可安全使用的原生分叉、关闭及历史加载能力，或会话尚未空闲。") }
             return
         }
-        run(id) { executor, client ->
+        run(id) { executor, client, _ ->
             val source = state(id)
             val record = source.transcript
             val nativeId = record.conversation.sessionId
@@ -2115,20 +2132,22 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         id: String,
         connecting: Boolean = false,
         generating: Boolean = false,
-        block: suspend (Executor, AcpClient) -> Unit,
-    ) {
+        onNotSent: ((String) -> Unit)? = null,
+        block: suspend (Executor, AcpClient, () -> Unit) -> Unit,
+    ): Boolean {
         executionUnavailable(id)?.let { message ->
             change(id) { it.copy(error = message) }
-            return
+            return false
         }
-        val state = stateOrNull(id) ?: return
+        val state = stateOrNull(id) ?: return false
         if (state.transcript.provider.usesManagedAgyAccount && agyAuthBusy(state.transcript.runtimeId)) {
             change(id) { it.copy(error = "AGY 正在登录或退出，请完成账号操作后重试") }
-            return
+            return false
         }
         val executor = executors.getOrPut(id) { Executor() }
-        if (executor.turn?.isActive == true) return
-        if (executor.steering?.isActive == true) return
+        if (executor.turn?.isActive == true) return false
+        if (executor.steering?.isActive == true) return false
+        var retained = false
         val job = scope.launch(start = CoroutineStart.LAZY) {
             change(id) { it.copy(
                 busy = true, generating = generating, connecting = connecting, error = null,
@@ -2146,7 +2165,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 if (existing != null && executor.sharedAgy == null && !state(id).transcript.provider.usesManagedAgyAccount) refreshAgentAccount(id, executor, client)
                 checkAccount(id)
                 executionUnavailable(id)?.let { error(it) }
-                block(executor, client)
+                block(executor, client) { retained = true }
                 completedNormally = true
             } catch (cancelled: CancellationException) {
                 if (generating && executors[id] === executor) {
@@ -2189,7 +2208,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
         }
         executor.turn = job
-        job.start()
+        if (!job.start()) return false
+        if (onNotSent != null) job.invokeOnCompletion { if (!retained) onNotSent(id) }
+        return true
     }
 
     private fun finishTurn(id: String, connected: Boolean, preserveNativeWork: Boolean = false) = change(id, persist = true) { state ->
