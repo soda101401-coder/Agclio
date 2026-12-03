@@ -127,7 +127,8 @@ object LocalCliJobs {
     fun cancel(runtimeId: String, agent: String): Boolean =
         ComponentTasks.cancel(taskId(runtimeId to agent))
 
-    fun startAgy(action: String): JobState? = app?.let { start(it, "agy", action) }
+    fun start(agent: String, action: String): JobState? = app?.let { start(it, agent, action) }
+    fun startAgy(action: String): JobState? = start("agy", action)
 
     fun agyStatus(): AgyStatus {
         val context = checkNotNull(app) { "本地组件管理器不可用" }
