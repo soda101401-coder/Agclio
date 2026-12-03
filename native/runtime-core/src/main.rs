@@ -2,7 +2,6 @@ mod process;
 mod pty;
 mod session;
 mod terminal;
-mod native_feedback;
 
 use process::{guard_parent, SupervisedChild};
 use serde::Deserialize;
@@ -117,36 +116,12 @@ fn install_signals() -> io::Result<()> {
     Ok(())
 }
 
-fn publish_noreplace(source: &Path, target: &Path) -> io::Result<bool> {
-    let source = std::ffi::CString::new(source.as_os_str().as_encoded_bytes())?;
-    let target = std::ffi::CString::new(target.as_os_str().as_encoded_bytes())?;
-    // Android untrusted apps can rename their own files but cannot hard-link them.
-    let result = unsafe {
-        libc::syscall(libc::SYS_renameat2, libc::AT_FDCWD, source.as_ptr(),
-            libc::AT_FDCWD, target.as_ptr(), libc::RENAME_NOREPLACE)
-    };
-    if result == 0 {
-        return Ok(true);
-    }
-    let failure = io::Error::last_os_error();
-    if failure.kind() == io::ErrorKind::AlreadyExists { Ok(false) } else { Err(failure) }
-}
-
-#[cfg(test)]
-mod publish_tests;
-
 fn run() -> io::Result<i32> {
     let args: Vec<_> = env::args().skip(1).collect();
-    if args.first().is_some_and(|mode| mode == "native-feedback-v1") {
-        return native_feedback::run(&args[1..]);
-    }
     if args.first().is_some_and(|mode| mode == "terminal-v1") {
         return terminal::run(&args[1..]);
     }
     if let [query, directory, mode] = args.as_slice() {
-        if query == "publish-noreplace-v1" {
-            return Ok(if publish_noreplace(Path::new(directory), Path::new(mode))? { 0 } else { 3 });
-        }
         if query == "session-seal-unstarted-v1" {
             session::seal_unstarted(Path::new(directory), mode)?;
             return Ok(0);
