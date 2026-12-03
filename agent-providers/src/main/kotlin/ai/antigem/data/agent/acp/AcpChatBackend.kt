@@ -1724,11 +1724,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val result = client.setConfigOption(state(id).transcript.conversation.sessionId, configId, value)
         change(id, persist = true) {
             val setup = it.transcript.setup.orEmpty() + result
-            val category = (it.transcript.setup?.get("configOptions") as? JsonArray)
-                ?.filterIsInstance<JsonObject>()?.firstOrNull { option -> option.str("id") == configId }?.str("category")
+            val previousOptions = (it.transcript.setup?.get("configOptions") as? JsonArray).orEmpty()
+                .filterIsInstance<JsonObject>()
+            val changedMode = configId == "mode" ||
+                previousOptions.any { option -> option.str("id") == configId && option.str("category") == "mode" }
+            val nativeMode = (result["configOptions"] as? JsonArray)?.filterIsInstance<JsonObject>()
+                ?.firstOrNull { option -> option.str("category") == "mode" || option.str("id") == "mode" }
+                ?.str("currentValue")
             it.copy(transcript = it.transcript.copy(
                 setup = JsonObject(setup),
-                selectedMode = if (category == "mode" || configId == "mode") value.content else it.transcript.selectedMode,
+                selectedMode = if (changedMode) nativeMode else it.transcript.selectedMode,
             ))
         }
     }
