@@ -553,22 +553,25 @@ class PaseoChatBackend(
     }
 
     private fun applySessionControls(conv: Conversation, settings: PaseoAgentSettings) {
-        val server = client.serverId ?: return
+        val target = client.captureConnectedSocket() ?: run {
+            _error.value = "Paseo 未连接，无法修改会话设置。"
+            return
+        }
         scope.launch {
-            if (!client.connected || client.serverId != server) return@launch
             runCatching {
-                client.updateAgent(conv.id, settings = settings).forEach { response ->
+                client.updateAgent(conv.id, settings = settings, expectedSocket = target).forEach { response ->
                     val payload = response.optJSONObject("payload") ?: response
                     check(payload.optBoolean("accepted")) {
                         payload.optString("error").takeUnless { it.isBlank() || it == "null" } ?: "Paseo 未接受设置修改"
                     }
                 }
-                if (client.serverId == server) {
-                    val response = client.request("fetch_agent_request", JSONObject().put("agentId", conv.id))
-                    val agent = (response.optJSONObject("payload") ?: response).optJSONObject("agent")
-                    if (client.serverId == server && agent?.optString("id") == conv.id) applySnapshot(agent)
-                }
-            }.onFailure { _error.value = it.message ?: "Paseo 会话设置修改失败" }
+                val response = client.request("fetch_agent_request", JSONObject().put("agentId", conv.id), expectedSocket = target)
+                val agent = (response.optJSONObject("payload") ?: response).optJSONObject("agent")
+                if (client.ownsSocket(target) && agent?.optString("id") == conv.id) applySnapshot(agent)
+            }.onFailure {
+                if (it is CancellationException) throw it
+                _error.value = it.message ?: "Paseo 会话设置修改失败"
+            }
         }
     }
 
@@ -829,9 +832,8 @@ class PaseoChatBackend(
         slashCommandsJob?.cancel()
         _slashCommands.value = emptyList()
         val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
-        if (!client.connected) return
+        val target = client.captureConnectedSocket() ?: return
         val expectedId = conv.id
-        val expectedServer = client.serverId
         slashCommandsJob = scope.launch(Dispatchers.IO) {
             try {
                 val draftConfig = if (conv.id.startsWith("paseo-draft:")) {
@@ -848,11 +850,12 @@ class PaseoChatBackend(
                 } else null
                 val response = client.listCommands(
                     agentId = if (draftConfig != null) "" else conv.id,
-                    draftConfig = draftConfig
+                    draftConfig = draftConfig,
+                    expectedSocket = target
                 )
                 val payload = response.optJSONObject("payload") ?: response
                 if (!payload.isNull("error")) return@launch
-                if (store.currentConversation.value?.id != expectedId || client.serverId != expectedServer) return@launch
+                if (store.currentConversation.value?.id != expectedId || !client.ownsSocket(target)) return@launch
                 val arr = payload.optJSONArray("commands") ?: JSONArray()
                 val mapped = (0 until arr.length()).mapNotNull { idx ->
                     val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
@@ -873,7 +876,7 @@ class PaseoChatBackend(
                 throw cancelled
             } catch (_: Throwable) {
                 // Gracefully degrade when connected Daemon or Provider does not expose list_commands_request.
-                if (store.currentConversation.value?.id == expectedId && client.serverId == expectedServer) _slashCommands.value = emptyList()
+                if (store.currentConversation.value?.id == expectedId && client.ownsSocket(target)) _slashCommands.value = emptyList()
             }
         }
     }

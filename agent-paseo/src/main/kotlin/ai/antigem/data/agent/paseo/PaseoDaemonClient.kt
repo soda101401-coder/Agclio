@@ -313,8 +313,8 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
         agentId, prompt, messageId, activeTurnBehavior, sourceAgentId, sourceAgentServerId, sessionMode, images, attachments
     ))
 
-    suspend fun listCommands(agentId: String, draftConfig: Map<String, Any?>? = null) =
-        request(PaseoProtocol.listCommands(agentId, draftConfig))
+    suspend fun listCommands(agentId: String, draftConfig: Map<String, Any?>? = null, expectedSocket: WebSocket? = null) =
+        request(PaseoProtocol.listCommands(agentId, draftConfig), expectedSocket = expectedSocket)
 
     internal suspend fun uploadFile(file: File, name: String, mime: String, expectedServer: String): JSONObject =
         withContext(Dispatchers.IO) {
@@ -379,8 +379,9 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
         agentId: String,
         name: String? = null,
         labels: Map<String, String>? = null,
-        settings: PaseoAgentSettings? = null
-    ): List<JSONObject> = PaseoProtocol.agentUpdate(agentId, name, labels, settings).map { request(it) }
+        settings: PaseoAgentSettings? = null,
+        expectedSocket: WebSocket? = null
+    ): List<JSONObject> = PaseoProtocol.agentUpdate(agentId, name, labels, settings).map { request(it, expectedSocket = expectedSocket) }
 
     suspend fun stopAgent(agentId: String, expectedSocket: WebSocket? = null) = request(PaseoProtocol.agentStop(agentId), expectedSocket = expectedSocket)
     suspend fun detachAgent(agentId: String) = request(PaseoProtocol.agentDetach(agentId))

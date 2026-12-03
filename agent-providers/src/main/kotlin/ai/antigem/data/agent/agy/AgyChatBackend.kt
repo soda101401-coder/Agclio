@@ -2137,24 +2137,19 @@ class AgyChatBackend(
         return targetMsg.content
     }
 
-    /**
-     * Reverts a user message: restores prompt text and attachments to the input box,
-     * immediately prunes it from the local UI, and sends an undo RPC to the AGY hub daemon.
-     */
+    /** Restore the input only after the owning Hub confirms the native rewind. */
     fun revertAndEditLastUserMessage(targetMsg: ChatMessage, onRestored: (String) -> Unit) {
-        val conv = _currentConversation.value ?: return
+        val conv = _currentConversation.value?.takeIf { it.id == targetMsg.conversationId } ?: return
         val current = _messages.value
-        val index = current.indexOfFirst { it.id == targetMsg.id }
+        val index = current.indexOfFirst { it.id == targetMsg.id && it.role == MessageRole.USER }
         if (index < 0) return
-
-        persistentStreamJob?.cancel()
-        persistentStreamJob = null
-        _isStreaming.value = false
-        isPromptInFlight = false
-
-        val truncated = current.take(index)
-        _messages.value = truncated
-
+        val step = targetMsg.stepIndex ?: run {
+            uiHooks.onErrorMessage("无法确认要回退的原生用户消息。")
+            return
+        }
+        val pinned = pinCascadeAction(conv.id) ?: return
+        val origin = conversationQueueOrigin(conv.id)
+        val model = modelOfChat(conv.id)
         val imageRegex = Regex("""\[Attached Image:\s*([^\]]+)\]\([^\)]+\)""", RegexOption.IGNORE_CASE)
         val fileRegex = Regex("""\[Attached File:\s*([^\]]+)\]\([^\)]+\)""", RegexOption.IGNORE_CASE)
         var cleanText = targetMsg.content
@@ -2165,64 +2160,43 @@ class AgyChatBackend(
             cleanText = ""
         }
 
-        if (targetMsg.attachments.isNotEmpty()) {
-            _attachments.value = targetMsg.attachments
-        }
-
-        onRestored(cleanText)
-
-        val isFirstUserMsg = index == 0 || current.none { it.role == MessageRole.USER && it.id != targetMsg.id }
-        if (isFirstUserMsg) {
-            // Optimistically clean up sidebar & switch to fresh new chat right away
-            _conversations.value = _conversations.value.filter { it.id != conv.id }
-            knownDaemonCascadeIds.remove(conv.id)
-            activeStreamConversationId = null
-            val modelToUse = if (_selectedModelId.value.isNotBlank()) {
-                ai.antigem.data.remote.AgyHubClient.resolveModelEnum(_selectedModelId.value)
-            } else {
-                (_enabledModels.value.firstOrNull()?.id ?: "")
+        backendScope.launch(pinned) {
+            if (conversationQueueOrigin(conv.id) != origin || _currentConversation.value?.id != conv.id) {
+                uiHooks.onErrorMessage("会话或连接已变化，未执行回退。")
+                return@launch
             }
-            val defaultProjPath = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path ?: ""
-            val defaultWorkspaceUri = if (defaultProjPath.isNotBlank()) {
-                if (defaultProjPath.startsWith("file://")) defaultProjPath else "file://$defaultProjPath"
-            } else ""
-            val draft = Conversation(
-                id = UUID.randomUUID().toString(),
-                title = "New Chat",
-                modelId = modelToUse,
-                sessionId = UUID.randomUUID().toString(),
-                workspaceUri = defaultWorkspaceUri
-            )
-            unstartedCascadeIds.add(draft.id)
-            _currentConversation.value = draft
-        }
-
-        backendScope.launch(Dispatchers.IO) {
-            val hubUrl = AuthPreferences.currentHubUrl
-            val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(_selectedModelId.value)
-            val res = agyHubClient.revertUserMessage(conv.id, modelEnum, targetMsg.stepIndex, hubUrl)
-            if (res.isSuccess) {
-                val targetStep = res.getOrThrow()
+            val result = agyHubClient.revertUserMessage(conv.id,
+                ai.antigem.data.remote.AgyHubClient.resolveModelEnum(model), step, origin.hub)
+            result.onSuccess { targetStep ->
                 if (targetStep < 0) {
-                    withContext(Dispatchers.Main) {
-                        _conversations.value = _conversations.value.filter { it.id != conv.id }
-                        knownDaemonCascadeIds.remove(conv.id)
-                        if (_currentConversation.value?.id == conv.id) {
-                            startNewChat()
-                        }
-                    }
-                } else {
-                    withContext(Dispatchers.Main) {
-                        startPersistentStream(conv.id)
-                    }
+                    _conversations.value = _conversations.value.filter { it.id != conv.id }
+                    knownDaemonCascadeIds.remove(conv.id)
                 }
-            } else {
-                android.util.Log.w("ChatViewModel", "revertUserMessage failed on hub: ${res.exceptionOrNull()?.message}")
-                if (!isFirstUserMsg) {
-                    withContext(Dispatchers.Main) {
-                        startPersistentStream(conv.id)
-                    }
-                }
+                if (_currentConversation.value?.id != conv.id || conversationQueueOrigin(conv.id) != origin) return@onSuccess
+                persistentStreamJob?.cancel()
+                persistentStreamJob = null
+                activeStreamConversationId = null
+                _isStreaming.value = false
+                isPromptInFlight = false
+                _messages.value = current.take(index)
+                if (targetMsg.attachments.isNotEmpty()) _attachments.value = targetMsg.attachments
+                onRestored(cleanText)
+                if (targetStep < 0) {
+                    val draft = Conversation(
+                        id = UUID.randomUUID().toString(),
+                        title = "New Chat",
+                        modelId = model,
+                        sessionId = UUID.randomUUID().toString(),
+                        workspaceUri = conv.workspaceUri,
+                        cloudProjectId = conv.cloudProjectId
+                    )
+                    unstartedCascadeIds.add(draft.id)
+                    _currentConversation.value = draft
+                    trajectoryEngine.reset(draft.id, force = true)
+                    uiHooks.onChatFocusChanged(draft.id)
+                } else startPersistentStream(conv.id)
+            }.onFailure {
+                uiHooks.onErrorMessage("回退未获确认：${it.message}")
             }
         }
     }
