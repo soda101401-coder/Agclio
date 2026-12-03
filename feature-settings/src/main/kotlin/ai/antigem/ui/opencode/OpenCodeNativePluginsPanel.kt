@@ -21,6 +21,20 @@ import kotlinx.coroutines.launch
 /** OpenCode owns the plugin runtime; shared Skills remain a separate inventory. */
 @Composable
 internal fun OpenCodeNativePluginsPanel(backend: OpenCodeChatBackend) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
+    val remote by remember(auth) { auth.observeRemoteMode() }
+        .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+    key(backend, runtime.id, remote, endpoint) {
+        OpenCodeNativePluginsContent(backend)
+    }
+}
+
+@Composable
+private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend) {
     val project by IdeDaemonManager.activeProject.collectAsState()
     val revision by backend.nativePluginRevision.collectAsState()
     val scope = rememberCoroutineScope()
