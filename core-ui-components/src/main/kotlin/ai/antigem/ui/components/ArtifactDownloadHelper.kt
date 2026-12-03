@@ -4,14 +4,12 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.core.content.FileProvider
 import ai.antigem.data.remote.HubMediaResolver
 import ai.antigem.domain.model.ArtifactSnapshot
 import kotlinx.coroutines.CoroutineScope
@@ -115,46 +113,24 @@ object ArtifactDownloadHelper {
                     else -> "application/octet-stream"
                 }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val resolver = context.contentResolver
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AntiGem")
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-                val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                val item = resolver.insert(collection, values) ?: return@withContext Triple(null, mimeType, fileName)
-                pending = item
-                val out = resolver.openOutputStream(item) ?: throw IOException("Cannot open download")
-                out.use { copyFile(temp, it) }
-                coroutineContext.ensureActive()
-                values.clear()
-                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                if (resolver.update(item, values, null, null) != 1) throw IOException("Cannot publish download")
-                pending = null
-                Triple(item, mimeType, fileName)
-            } else {
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AntiGem")
-                if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Cannot create download directory")
-                // Reserve an unused file rather than overwrite an earlier download.
-                var target: File? = null
-                for (index in 1..10000) {
-                    val candidate = if (index == 1) fileName else fileName.substringBeforeLast('.', fileName) + " ($index)." + extension
-                    val file = File(dir, candidate)
-                    if (file.createNewFile()) { target = file; break }
-                }
-                val file = target ?: throw IOException("Cannot reserve download name")
-                try {
-                    file.outputStream().use { out -> copyFile(temp, out); out.fd.sync() }
-                    coroutineContext.ensureActive()
-                    val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
-                    Triple(uri, mimeType, file.name)
-                } catch (failure: Exception) {
-                    file.delete()
-                    throw failure
-                }
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AntiGem")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
+            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val item = resolver.insert(collection, values) ?: return@withContext Triple(null, mimeType, fileName)
+            pending = item
+            val out = resolver.openOutputStream(item) ?: throw IOException("Cannot open download")
+            out.use { copyFile(temp, it) }
+            coroutineContext.ensureActive()
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            if (resolver.update(item, values, null, null) != 1) throw IOException("Cannot publish download")
+            pending = null
+            Triple(item, mimeType, fileName)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

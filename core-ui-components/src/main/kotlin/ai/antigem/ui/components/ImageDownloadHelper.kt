@@ -4,7 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
@@ -12,7 +11,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.core.content.FileProvider
 import ai.antigem.data.remote.HubMediaResolver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -112,26 +110,19 @@ object ImageDownloadHelper {
             else -> context.contentResolver.openInputStream(media.uri)
         }
         input?.use { stream ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AntiGem")
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-                val resolver = context.contentResolver
-                val itemUri = resolver.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
-                itemUri?.also { uri ->
-                    resolver.openOutputStream(uri)?.use { out -> stream.copyTo(out) }
-                    values.clear()
-                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                }
-            } else {
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AntiGem").apply { mkdirs() }
-                val target = File(dir, fileName)
-                target.outputStream().use { out -> stream.copyTo(out) }
-                Uri.fromFile(target)
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AntiGem")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val itemUri = resolver.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+            itemUri?.also { uri ->
+                resolver.openOutputStream(uri)?.use { out -> stream.copyTo(out) }
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
             }
         }
     } catch (_: Exception) {
@@ -168,41 +159,27 @@ object ImageDownloadHelper {
                 .trimEnd('_')
             val fileName = if (safeTitle.isNotBlank()) "IMG_${safeTitle}_$timestamp$extension" else "IMG_$timestamp$extension"
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val contentValues = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AntiGem")
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-
-                val resolver = context.contentResolver
-                val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                val itemUri = resolver.insert(collection, contentValues) ?: return@withContext Pair(null, mimeType)
-
-                resolver.openOutputStream(itemUri)?.use { out ->
-                    out.write(bytes)
-                    out.flush()
-                }
-
-                contentValues.clear()
-                contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                resolver.update(itemUri, contentValues, null, null)
-
-                Pair(itemUri, mimeType)
-            } else {
-                val downloadsDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AntiGem")
-                if (!downloadsDir.exists()) downloadsDir.mkdirs()
-                val targetFile = File(downloadsDir, fileName)
-                targetFile.writeBytes(bytes)
-
-                val fileUri = try {
-                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile)
-                } catch (_: Exception) {
-                    Uri.fromFile(targetFile)
-                }
-                Pair(fileUri, mimeType)
+            val contentValues = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AntiGem")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
+
+            val resolver = context.contentResolver
+            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val itemUri = resolver.insert(collection, contentValues) ?: return@withContext Pair(null, mimeType)
+
+            resolver.openOutputStream(itemUri)?.use { out ->
+                out.write(bytes)
+                out.flush()
+            }
+
+            contentValues.clear()
+            contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            resolver.update(itemUri, contentValues, null, null)
+
+            Pair(itemUri, mimeType)
         } catch (e: Exception) {
             Pair(null, "image/png")
         }

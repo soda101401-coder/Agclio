@@ -5,7 +5,6 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
-import android.os.Build
 import android.view.Surface
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -187,7 +186,7 @@ class VideoPlayerController(context: Context, val source: String) {
     private fun seekInternal(p: MediaPlayer, t: Int) {
         seekTarget = t
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) p.seekTo(t.toLong(), MediaPlayer.SEEK_CLOSEST) else p.seekTo(t)
+            p.seekTo(t.toLong(), MediaPlayer.SEEK_CLOSEST)
         } catch (_: Exception) {
             seekTarget = null
         }

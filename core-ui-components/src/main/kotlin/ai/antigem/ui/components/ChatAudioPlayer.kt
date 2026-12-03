@@ -35,13 +35,10 @@ import ai.antigem.domain.model.ChatAttachment
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import android.os.Build
-import androidx.annotation.RequiresApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-@RequiresApi(Build.VERSION_CODES.M)
 private class InMemoryMediaDataSource(private val data: ByteArray) : android.media.MediaDataSource() {
     override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
         if (position >= data.size) return -1
@@ -150,7 +147,7 @@ fun ChatAudioPlayer(
                     if (directLocalFile != null && directLocalFile.exists()) {
                         mediaPlayer.setDataSource(directLocalFile.absolutePath)
                         mediaPlayer.prepare()
-                    } else if (!attachment.base64.isNullOrBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    } else if (!attachment.base64.isNullOrBlank()) {
                         // 2. In-memory playback for base64 without writing files to disk
                         val bytes = Base64.decode(attachment.base64, Base64.DEFAULT)
                         if (bytes.isNotEmpty()) {

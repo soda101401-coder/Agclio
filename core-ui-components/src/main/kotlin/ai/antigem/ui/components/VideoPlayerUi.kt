@@ -24,7 +24,6 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.ColorDrawable
-import android.os.Build
 import android.view.Surface
 import android.view.TextureView
 import android.view.ViewGroup
@@ -167,9 +166,7 @@ private fun FullscreenVideoDialog(c: VideoPlayerController, title: String, onClo
                 w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 w.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
                 w.setDimAmount(0f)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    w.attributes = w.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
-                }
+                w.attributes = w.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
                 WindowCompat.setDecorFitsSystemWindows(w, false)
                 WindowCompat.getInsetsController(w, w.decorView).apply {
                     systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

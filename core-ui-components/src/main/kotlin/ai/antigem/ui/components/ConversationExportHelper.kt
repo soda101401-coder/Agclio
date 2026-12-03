@@ -4,14 +4,12 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.core.content.FileProvider
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.domain.chat.TrajectoryEngine
 import ai.antigem.domain.model.ChatMessage
@@ -19,8 +17,6 @@ import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ToolCall
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -151,45 +147,31 @@ object ConversationExportHelper {
     ): Triple<Uri?, String, String> {
         val bytes = content.toByteArray(Charsets.UTF_8)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val contentValues = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AntiGem/Exports")
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-
-                val resolver = context.contentResolver
-                val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                val itemUri = resolver.insert(collection, contentValues) ?: return Triple(null, mimeType, fileName)
-
-                try {
-                    checkNotNull(resolver.openOutputStream(itemUri)).use { out ->
-                        out.write(bytes)
-                        out.flush()
-                    }
-                    contentValues.clear()
-                    contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                    check(resolver.update(itemUri, contentValues, null, null) == 1)
-                } catch (failure: Exception) {
-                    runCatching { resolver.delete(itemUri, null, null) }
-                    throw failure
-                }
-
-                return Triple(itemUri, mimeType, fileName)
-            } else {
-                val downloadsDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AntiGem/Exports")
-                if (!downloadsDir.exists()) downloadsDir.mkdirs()
-                val targetFile = File(downloadsDir, fileName)
-                targetFile.writeBytes(bytes)
-
-                val fileUri = try {
-                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", targetFile)
-                } catch (_: Exception) {
-                    Uri.fromFile(targetFile)
-                }
-                return Triple(fileUri, mimeType, fileName)
+            val contentValues = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AntiGem/Exports")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
+
+            val resolver = context.contentResolver
+            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val itemUri = resolver.insert(collection, contentValues) ?: return Triple(null, mimeType, fileName)
+
+            try {
+                checkNotNull(resolver.openOutputStream(itemUri)).use { out ->
+                    out.write(bytes)
+                    out.flush()
+                }
+                contentValues.clear()
+                contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                check(resolver.update(itemUri, contentValues, null, null) == 1)
+            } catch (failure: Exception) {
+                runCatching { resolver.delete(itemUri, null, null) }
+                throw failure
+            }
+
+            return Triple(itemUri, mimeType, fileName)
         } catch (e: Exception) {
             Log.e(TAG, "Failed saving to AntiGem/Exports: ${e.message}", e)
             return Triple(null, mimeType, fileName)

@@ -3,7 +3,6 @@ package ai.antigem.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
-import android.os.Build
 import android.util.LruCache
 import ai.antigem.data.remote.HubMediaResolver
 import kotlinx.coroutines.CoroutineScope
@@ -82,17 +81,5 @@ internal object VideoThumbnailCache {
     }
 
     private fun frameOf(retriever: MediaMetadataRetriever): Bitmap? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 480)
-        } else {
-            retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { frame ->
-                val scale = minOf(480f / frame.width, 480f / frame.height, 1f)
-                if (scale < 1f) {
-                    Bitmap.createScaledBitmap(
-                        frame, (frame.width * scale).toInt().coerceAtLeast(1),
-                        (frame.height * scale).toInt().coerceAtLeast(1), true
-                    ).also { if (it !== frame) frame.recycle() }
-                } else frame
-            }
-        }
+        retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 480, 480)
 }
