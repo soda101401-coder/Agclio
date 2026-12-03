@@ -463,6 +463,8 @@ internal fun ChatTimeline(
                                                         ai.antigem.ui.components.SubagentActivityCard(
                                                             block = display,
                                                             onOpenChild = when {
+                                                                state.isOpenCodeChat && !acp && currentConv != null ->
+                                                                    { childId -> viewModel.openOpenCodeChild(currentConv.id, childId) }
                                                                 !acp -> { childId -> viewModel.selectConversation(childId) }
                                                                 child != null && !state.isReadOnlyChat -> callbacks.onOpenAgyNativeChild
                                                                 else -> null
