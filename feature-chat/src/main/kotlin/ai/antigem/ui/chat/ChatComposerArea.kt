@@ -889,14 +889,7 @@ internal fun ChatComposerArea(
                             }.orEmpty()
                             additionalOptions = controls.options
                                 .filterNot { it == workMode || it == effortControl || it == modeControl }
-                                .filter { option ->
-                                    val id = option.id.lowercase()
-                                    option.choices.isNotEmpty() && (
-                                        option.category in setOf("speed", "model_config", "thought_level") ||
-                                            id.contains("permission") || id.contains("approval") || id.contains("review") ||
-                                            id.contains("speed") || id.contains("service_tier")
-                                        )
-                                }
+                                .filter { it.choices.isNotEmpty() }
                                 .map { option ->
                                     ComposerOptionGroup(option.label, option.choices.map { choice ->
                                         ComposerTierOption(choice.id, choice.label, choice.id == option.selectedId) {
