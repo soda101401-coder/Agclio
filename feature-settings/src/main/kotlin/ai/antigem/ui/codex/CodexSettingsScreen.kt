@@ -223,15 +223,15 @@ fun CodexSettingsScreen(
     val login by backend.login.collectAsState()
     val observedJob by backend.cliJob.collectAsState()
     val job = observedJob?.takeIf { ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() }
-    val nativeJobs by remember(context) { ai.antigem.data.local.LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
-    val nativeJobsAvailable = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
-    val nativeJob = nativeJobs["codex"].takeIf { nativeJobsAvailable }
-    val jobRunning = nativeJob?.running ?: (job?.running == true)
     var loading by remember { mutableStateOf(false) }
     var restarting by remember { mutableStateOf(false) }
     val remote = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "codex") }.collectAsState(initial = null)
+    val nativeJobsAvailable = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
+    val nativeJob = selectedJob.takeIf { nativeJobsAvailable }
+    val jobRunning = nativeJob?.running ?: (job?.running == true)
     val headless = !remote && runtime.identity.type == ai.antigem.data.local.RuntimeEnvironmentType.INDEPENDENT_LINUX
     var alternateLogin by remember(runtime.identity, remote) { mutableStateOf(false) }
 
@@ -464,7 +464,7 @@ fun CodexSettingsScreen(
             Spacer(Modifier.height(10.dp))
             var confirmRestart by remember { mutableStateOf(false) }
             val managed = ai.antigem.data.local.LocalCliJobs.available(context)
-            val managedVersion = ai.antigem.ui.settings.managedCliVersion("codex", nativeJob?.inventoryRevision ?: 0L)
+            val managedVersion = ai.antigem.ui.settings.managedCliVersion("codex", runtime.id, nativeJob?.inventoryRevision ?: 0L)
             if (status?.installed != true && managedVersion == null &&
                 (managed || state == CodexState.NOT_INSTALLED)
             ) {
