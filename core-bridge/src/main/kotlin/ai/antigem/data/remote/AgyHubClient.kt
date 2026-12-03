@@ -12,7 +12,6 @@ import ai.antigem.domain.model.McpServerState
 import ai.antigem.domain.model.QuotaSummaryResponse
 import ai.antigem.domain.model.ToolCall
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,7 +47,6 @@ class AgyHubClient {
 
     // ==================== CORE DELEGATES ====================
 
-    private val csrfManager = AgyCsrfManager.instance
     private val authService = AgyAuthService.instance
     private val conversationService = AgyConversationService.instance
     private val chatService = AgyChatService.instance
@@ -57,17 +55,7 @@ class AgyHubClient {
     private val mcpService = AgyMcpService.instance
     private val pluginService = AgyPluginService.instance
 
-    val csrfEvents: SharedFlow<String>
-        get() = csrfManager.csrfEvents
-
-    suspend fun getOrFetchCsrfToken(
-        hubUrl: String = AuthPreferences.currentHubUrl,
-        forceRefresh: Boolean = false
-    ): String = csrfManager.getCsrfToken(hubUrl, forceRefresh)
-
-    fun clearCsrfToken() {
-        csrfManager.clearToken()
-    }
+    fun clearCsrfToken() = AgyCsrfManager.clearToken()
 
     // ==================== AUTHENTICATION & USER PROFILE ====================
 

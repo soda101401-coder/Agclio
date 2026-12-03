@@ -331,7 +331,7 @@ class AgyBridgeService(
         val value = response.getJSONObject("result")
         if (!value.optBoolean("success")) return@withContext value
         if (action !in setOf("switch", "clear")) return@withContext checkedState(value, before)
-        AgyCsrfManager.instance.clearToken()
+        AgyCsrfManager.clearToken()
         val generation = response.getLong("generation")
         val expected = if (action == "switch") digest(body.optString("email")) else null
         if (generation == before.generation) {
@@ -484,7 +484,7 @@ class AgyBridgeService(
             return
         }
         val hasCsrf = if (localOwned) LocalServerManager.currentAgyHubRpcBinding() != null
-            else AgyCsrfManager.instance.token.isNotBlank()
+            else AgyCsrfManager.token.isNotBlank()
         _systemConnectionState.value = SystemConnectionState.Connected(
             hubStatus = currentHubStatus,
             error = currentHubError,
@@ -531,11 +531,11 @@ class AgyBridgeService(
         if (LocalServerManager.ownsAgyHub()) {
             // Rust credentials are scoped to a live host and generation, never
             // stored in the legacy global credential cache.
-            AgyCsrfManager.instance.clearToken()
+            AgyCsrfManager.clearToken()
         } else if (!newStatus.csrfToken.isNullOrBlank()) {
-            AgyCsrfManager.instance.setCachedToken(AuthPreferences.currentHubUrl, newStatus.csrfToken)
+            AgyCsrfManager.setCachedToken(newStatus.csrfToken)
         } else if (RemoteServerManager.usesManagedRustAgy() || newStatus.status == "stopped" || newStatus.status == "error") {
-            AgyCsrfManager.instance.clearToken()
+            AgyCsrfManager.clearToken()
         }
         recomputeSystemConnectionState()
     }
@@ -550,7 +550,7 @@ class AgyBridgeService(
         currentAuthState = true
         currentAuthChecking = false
         _systemConnectionState.value = SystemConnectionState.Offline
-        AgyCsrfManager.instance.clearToken()
+        AgyCsrfManager.clearToken()
     }
 
     fun notifyLocalStopped() {
@@ -598,9 +598,9 @@ class AgyBridgeService(
                     // publish its token after Rust became the owner.
                     if (LocalServerManager.ownsAgyHub()) return@withContext rustHubStatus()
                     if (!csrf.isNullOrBlank()) {
-                        AgyCsrfManager.instance.setCachedToken(hubUrl, csrf)
+                        AgyCsrfManager.setCachedToken(csrf)
                     } else if (st == "stopped" || st == "error") {
-                        AgyCsrfManager.instance.clearToken(hubUrl)
+                        AgyCsrfManager.clearToken()
                     }
                     AgyHubStatus(status = st, port = p, csrfToken = csrf, error = err, logs = logsList)
                 }
@@ -774,7 +774,7 @@ class AgyBridgeService(
                 remoteBinding = null
             }
             isBridgeConnected = false
-            AgyCsrfManager.instance.clearToken(endpoint)
+            AgyCsrfManager.clearToken()
             recomputeSystemConnectionState()
         }
     }.distinctUntilChanged().flowOn(Dispatchers.IO)
@@ -986,8 +986,8 @@ class AgyBridgeService(
                         }
                 } finally {
                     if (RemoteServerManager.usesManagedRustAgy() && base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
-                        framed == AuthPreferences.currentFramedHeader && AgyCsrfManager.instance.token == observed.csrf)
-                        AgyCsrfManager.instance.clearToken()
+                        framed == AuthPreferences.currentFramedHeader)
+                        AgyCsrfManager.clearIfCurrent(observed.csrf)
                 }
                 verify()
                 val title = java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->
