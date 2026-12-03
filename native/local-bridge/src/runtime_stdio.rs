@@ -107,15 +107,8 @@ pub(crate) async fn seal_unused_execution(core: &FsPath, id: &str) -> io::Result
     let sealed = timeout(Duration::from_secs(3), Command::new(core)
         .arg("session-seal-unstarted-v1").arg(&record).arg("stdio-v1")
         .env_clear().kill_on_drop(true).output()).await??;
-    if sealed.status.success() { return Ok(()); }
-    // The same bind may be retried after its response was lost.
-    if let Ok(value) = execution_receipt(core, &record).await {
-        if verified_cleanup(&value, id) && value["registered_at_ms"].is_null()
-            && value["phase"] == "cancelled" && value["exit_code"] == 143 {
-            return Ok(());
-        }
-    }
-    Err(io::Error::other("Unused execution record could not be sealed"))
+    if sealed.status.success() { Ok(()) }
+    else { Err(io::Error::other("Unused execution record could not be sealed")) }
 }
 
 async fn execution_receipt(core: &FsPath, record: &FsPath) -> io::Result<serde_json::Value> {
