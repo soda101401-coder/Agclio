@@ -61,8 +61,8 @@ object LocalServerManager {
         var startupMetrics: AgyHubStartupMetrics? = null
         @Volatile var rpc: AgyHubRpcBinding? = null
         var observedAccount: String? = null
-        @Volatile var accountRevision = 0L
-        @Volatile var status = AgyHubPreviewStatus(runtimeId = runtimeId)
+        val status: AgyHubPreviewStatus
+            get() = LocalServerManager._agyHubStatuses.value[runtimeId] ?: AgyHubPreviewStatus(runtimeId = runtimeId)
     }
 
     private val hubInstances = java.util.concurrent.ConcurrentHashMap<String, HubInstance>()
@@ -145,7 +145,7 @@ object LocalServerManager {
             current.port == value.port && current.framedHeader == value.framedHeader && current.csrf == value.csrf
     }
 
-    fun agyHubAccountRevision(runtimeId: String): Long = hubInstances[runtimeId]?.accountRevision ?: -1L
+    fun agyHubAccountRevision(runtimeId: String): Long = hubInstances[runtimeId]?.status?.accountRevision ?: -1L
 
     fun agyHubStatusForRuntime(runtimeId: String): AgyHubPreviewStatus =
         hubInstances[runtimeId]?.status ?: AgyHubPreviewStatus(runtimeId = runtimeId)
@@ -363,6 +363,7 @@ object LocalServerManager {
     private fun publishAgyHubPreview(phase: AgyHubPreviewPhase, binding: RustAgyHubRuntime.Binding? = null,
                                      rpc: AgyHubRpcBinding? = null, error: String? = null,
                                       instance: HubInstance = foregroundHub, observation: JSONObject? = null) {
+        val previous = instance.status
         instance.rpc = rpc
         // Unknown auth (loggedIn == null) is not evidence of an account switch.
         val identity = when (rpc?.loggedIn) {
@@ -370,26 +371,25 @@ object LocalServerManager {
             false -> "signed-out"
             null -> null
         }
-        if (identity != null && instance.observedAccount != identity) {
-            instance.observedAccount = identity
-            instance.accountRevision++
-        }
+        val accountChanged = identity != null && instance.observedAccount != identity
+        if (accountChanged) instance.observedAccount = identity
         if (instance.port == null) instance.observedAccount = null
         val preservedError = when (phase) {
             AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STOPPED -> null
             AgyHubPreviewPhase.STARTING -> error?.takeIf { it.isNotBlank() }
-            else -> error?.takeIf { it.isNotBlank() } ?: instance.status.error
+            else -> error?.takeIf { it.isNotBlank() } ?: previous.error
         }
         val activeBinding = binding ?: instance.binding
         val plan = activeBinding?.plan
-        instance.status = AgyHubPreviewStatus(
+        val retainTiming = (activeBinding != null && previous.generation == activeBinding.generation) || phase == AgyHubPreviewPhase.STOPPED
+        val status = AgyHubPreviewStatus(
             phase = phase,
             generation = activeBinding?.generation,
             loggedIn = rpc?.loggedIn,
             selected = instance.port != null || instance.pending != null || phase == AgyHubPreviewPhase.STARTING,
             port = instance.port,
             hostGeneration = activeBinding?.session?.generation,
-            accountRevision = instance.accountRevision,
+            accountRevision = previous.accountRevision + if (accountChanged) 1L else 0L,
             componentVersion = plan?.componentVersion,
             lsVersion = activeBinding?.lsVersion.takeIf { rpc != null },
             error = preservedError,
@@ -399,15 +399,16 @@ object LocalServerManager {
             cliPath = plan?.cliPath?.takeIf { it.isNotBlank() },
             startupMetrics = instance.startupMetrics,
             startedAtMs = observation?.optLong("startedAtMs")?.takeIf { it > 0 }
-                ?: instance.status.startedAtMs.takeIf { (activeBinding != null && instance.status.generation == activeBinding.generation) || phase == AgyHubPreviewPhase.STOPPED },
+                ?: previous.startedAtMs.takeIf { retainTiming },
             exitedAtMs = observation?.optLong("exitedAtMs")?.takeIf { it > 0 }
-                ?: instance.status.exitedAtMs.takeIf { (activeBinding != null && instance.status.generation == activeBinding.generation) || phase == AgyHubPreviewPhase.STOPPED },
+                ?: previous.exitedAtMs.takeIf { retainTiming },
             exitCode = observation?.takeUnless { it.isNull("exitCode") }?.optInt("exitCode")
-                ?: instance.status.exitCode.takeIf { (activeBinding != null && instance.status.generation == activeBinding.generation) || phase == AgyHubPreviewPhase.STOPPED },
+                ?: previous.exitCode.takeIf { retainTiming },
         )
         synchronized(hubProjectionLock) {
-            _agyHubStatuses.value = _agyHubStatuses.value + (instance.runtimeId to instance.status)
-            if (foregroundHub === instance) _agyHubPreviewStatus.value = instance.status
+            if (_agyHubStatuses.value[instance.runtimeId] != status)
+                _agyHubStatuses.value = _agyHubStatuses.value + (instance.runtimeId to status)
+            if (foregroundHub === instance) _agyHubPreviewStatus.value = status
         }
     }
     private val _agyHubStatuses = MutableStateFlow<Map<String, AgyHubPreviewStatus>>(emptyMap())
