@@ -8,6 +8,10 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import org.json.JSONObject
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.callbackFlow
 
 /** Launch AGY Hub in the selected runtime using the Rust host. */
 internal object RustAgyHubRuntime {
@@ -90,28 +94,31 @@ internal object RustAgyHubRuntime {
         }
         fun probe(includeAccountIdentity: Boolean): JSONObject =
             session.agyHubRequest(plan.runtime.id, "probe", generation, includeAccountIdentity).also { plan.observe(it) }
-        fun watch(onObservation: (JSONObject) -> Unit, onClosed: (String?) -> Unit): okhttp3.WebSocket =
-            RustLocalBridge.healthClient.newWebSocket(
+        fun observations() = callbackFlow<JSONObject> {
+            val socket = RustLocalBridge.healthClient.newWebSocket(
                 session.agyHubWatchRequest(plan.runtime.id, generation),
                 object : okhttp3.WebSocketListener() {
                     override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
                         val observation = runCatching { JSONObject(text) }.getOrNull() ?: return
                         if (observation.optLong("generation", -1L) == generation) {
-                            onObservation(observation)
+                            trySend(observation)
                         }
                     }
                     override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
                         webSocket.close(1000, null)
-                        onClosed(reason.ifBlank { null })
+                        channel.close(reason.takeIf { it.isNotBlank() }?.let { java.io.IOException(it) })
                     }
                     override fun onClosed(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
-                        onClosed(reason.ifBlank { null })
+                        channel.close(reason.takeIf { it.isNotBlank() }?.let { java.io.IOException(it) })
                     }
                     override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {
-                        onClosed(t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName)
+                        channel.close(java.io.IOException(t.message ?: "Hub observation disconnected", t))
                     }
                 }
             )
+            awaitClose { socket.close(1000, null) }
+        }.buffer(Channel.CONFLATED)
+
         fun stop() = session.agyHubRequest(plan.runtime.id, "stop", generation).also {
             plan.observe(it)
             check(it.optString("phase") in setOf("stopped", "exited")) { "Hub stop not confirmed" }

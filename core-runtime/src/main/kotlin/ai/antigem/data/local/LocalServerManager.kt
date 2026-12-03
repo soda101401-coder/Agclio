@@ -2,7 +2,7 @@ package ai.antigem.data.local
 
 import android.content.Context
 import android.util.Log
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -336,22 +336,19 @@ object LocalServerManager {
                             val expected = if (action == "switch") sha256Email(body.optString("email")) else null
                             // A successful file update is not successful sign-in.
                             val verified = withTimeoutOrNull(30_000L) {
-                                while (true) {
-                                    val observed = runCatching { resumed.verifyRpc() }.getOrNull()
-                                    if (observed != null && (if (expected == null) observed.loggedIn == false
-                                            else observed.loggedIn == true && observed.accountIdentity == expected)) {
-                                        publishAgyHubPreview(AgyHubPreviewPhase.READY, resumed, observed, instance = instance)
-                                        return@withTimeoutOrNull observed
-                                    }
-                                    delay(500L)
-                                }
-                                @Suppress("UNREACHABLE_CODE")
-                                null
+                                try {
+                                    resumed.observations().firstOrNull { status ->
+                                        status.optBoolean("rpcReady") &&
+                                            (if (expected == null) status.opt("loggedIn") == false
+                                            else status.opt("loggedIn") == true && status.optString("accountIdentity") == expected)
+                                    }?.let { resumed.verifyRpc(observation = it) }
+                                } catch (_: java.io.IOException) { null }
                             }
                             if (verified == null) {
                                 return@withContext JSONObject().put("success", false)
                                     .put("error", "账户文件已更新，但原生登录尚未确认；请检查登录状态")
                             }
+                            publishAgyHubPreview(AgyHubPreviewPhase.READY, resumed, verified, instance = instance)
                             resumed.session.agyHubAccounts(resumed.generation, "state", JSONObject(), verified)
                         } finally {
                             observeAgyHubPreview(resumed)
@@ -1136,23 +1133,10 @@ object LocalServerManager {
         instance.observer?.cancel()
         instance.observer = managerScope.launch {
             while (isActive && instance.binding === initial) {
-                val updates = Channel<JSONObject>(Channel.CONFLATED)
                 var closeReason: String? = null
-                val socket = initial.watch(
-                    onObservation = { updates.trySend(it) },
-                    onClosed = { reason ->
-                        closeReason = reason
-                        // Closing the channel retains the final native observation.
-                        updates.close()
-                    }
-                )
-                var terminated = false
-                try {
-                    for (status in updates) {
-                        if (!isActive || instance.binding !== initial) {
-                            terminated = true
-                            break
-                        }
+                val terminated = try {
+                    initial.observations().firstOrNull { status ->
+                        if (!isActive || instance.binding !== initial) return@firstOrNull true
                         val probeFailure = status.optString("probeError").takeIf { !status.isNull("probeError") && it.isNotBlank() }
                             ?: status.optString("error").takeIf { !status.isNull("error") && it.isNotBlank() }
                         val terminal = when (status.optString("phase")) {
@@ -1193,7 +1177,7 @@ object LocalServerManager {
                             }
                         }
                         instance.operation.withLock {
-                            if (instance.binding !== initial) return@launch
+                            if (instance.binding !== initial) return@firstOrNull true
                             if (terminal != null) {
                                 // The UI must receive the native exit even when
                                 // reading its durable cleanup receipt fails.
@@ -1215,14 +1199,11 @@ object LocalServerManager {
                                 publishAgyHubPreview(phase, initial, error = observedError, instance = instance, observation = status)
                             }
                         }
-                        if (terminal != null) {
-                            terminated = true
-                            break
-                        }
-                    }
-                } finally {
-                    socket.close(1000, null)
-                    updates.close()
+                        terminal != null
+                    } != null
+                } catch (failure: java.io.IOException) {
+                    closeReason = failure.message
+                    false
                 }
                 if (terminated) break
                 instance.operation.withLock {
