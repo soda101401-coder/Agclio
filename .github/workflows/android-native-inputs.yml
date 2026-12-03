@@ -32,6 +32,8 @@ jobs:
           path: ${{ runner.temp }}/agclio-rust-jni
           key: rust-jni-out-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', '.cargo/**', 'scripts/build-rust-android.sh', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/local-bridge/build.rs') }}
 
+      # Release validation also builds host test binaries; keep its immutable
+      # cache distinct from the Android-only cache, with the same restore prefix.
       - name: Restore Rust cargo build cache
         id: rust-cargo-cache
         if: inputs.release_validation || steps.rust-jni-out.outputs.cache-hit != 'true'
@@ -41,7 +43,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/target
-          key: core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}
+          key: core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}${{ inputs.release_validation && format('-validated-{0}', hashFiles('scripts/test-rust-workspace.sh', 'native/**/tests/**', 'native/runtime-core/smoke.py', 'native/local-bridge/smoke.py')) || '' }}
           restore-keys: |
             core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-
 
@@ -70,7 +72,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/target
-          key: core-rust-workspace-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'scripts/build-rust-android.sh') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}
+          key: ${{ steps.rust-cargo-cache.outputs.cache-primary-key }}
 
       - name: Upload Rust ARM64 JNI artifact
         uses: actions/upload-artifact@v4
