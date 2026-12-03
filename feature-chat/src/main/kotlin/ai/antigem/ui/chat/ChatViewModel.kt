@@ -865,8 +865,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         // files the app copied for this chat go with it (never the user's own files picked in Files)
         val copies = ai.antigem.data.files.AttachedFiles.takeCopiesOf(getApplication(), id)
         if (copies.isNotEmpty()) viewModelScope.launch(Dispatchers.IO) { ai.antigem.data.files.FileExplorerApi.delete(copies) }
-        // Agent memory: its history file goes too (memories it saved stay)
-        ai.antigem.data.memory.MemorySync.onChatDeleted(id)
     }
     fun forkConversation(id: String) {
         val target = requireConversation(id) ?: return
