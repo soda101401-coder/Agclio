@@ -4,7 +4,7 @@ use crate::opencode_proxy::OpenCodeProxy;
 use axum::{extract::State, http::{header, HeaderMap, StatusCode}, response::{IntoResponse, Response}, routing::post, Extension, Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::{fs::{self, File, OpenOptions}, io::{self, Read, Write}, os::{fd::AsRawFd, unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt}}, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::{SystemTime, UNIX_EPOCH}};
+use std::{fs::{self, File, OpenOptions}, io::{self, Read, Write}, os::{fd::AsRawFd, unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt}}, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::{SystemTime, UNIX_EPOCH}};
 
 const LIMIT: u64 = 8 * 1024 * 1024;
 const PROVIDERS: &str = "custom_providers.json";
@@ -88,7 +88,7 @@ fn command_directory(state: &ConfigState, c: &Command) -> io::Result<(PathBuf, O
     // Android supplies the actual environment directory and holds its use lease.
     let dir = c.directory.as_ref().filter(|path| path.is_absolute())
         .ok_or_else(|| err("Missing OpenCode configuration directory"))?;
-    fs::create_dir_all(dir)?;
+    fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     Ok((dir.clone(), None))
 }
 

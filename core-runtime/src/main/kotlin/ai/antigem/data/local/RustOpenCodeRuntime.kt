@@ -145,8 +145,15 @@ object RustOpenCodeRuntime {
         } catch (_: RuntimeExecutableNotFound) { null }
     }
 
-    private fun configDirectory(runtime: RuntimeEnvironment): String =
-        checkNotNull(runtime.hostFile("${runtime.homePath}/.antigem_bridge/opencode")).absolutePath
+    private fun configDirectory(runtime: RuntimeEnvironment): String {
+        val home = when (runtime) {
+            is RuntimeEnvironment.IndependentLinux -> java.io.File(
+                LinuxEnvironmentManager.rootfs(runtime.context, runtime.distro), runtime.homePath.removePrefix("/"))
+            is RuntimeEnvironment.Termux -> java.io.File(runtime.homePath)
+            else -> error("Unsupported OpenCode runtime")
+        }
+        return java.io.File(home, ".antigem_bridge/opencode").absolutePath
+    }
 
     suspend fun config(context: Context, action: String, id: String = "", value: JSONObject? = null,
         runtimeId: String? = null): JSONObject =
