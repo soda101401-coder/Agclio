@@ -299,6 +299,32 @@ class OpenCodeTranscriptTest {
     }
 
     @Test
+    fun nativeSubagentMetadataLinksNewChildInEventsAndHistory() {
+        val sid = "ses_parent"
+        val t = OpenCodeTranscript(sid)
+        t.addLocalPrompt("msg_u1", "Delegate the task", emptyList())
+        t.apply("session.execution.started", obj("""{"sessionID":"$sid"}"""))
+        t.apply("session.step.started", obj("""{"sessionID":"$sid","assistantMessageID":"msg_a1","model":{"id":"model","providerID":"provider"}}"""))
+        t.apply("session.tool.called", obj("""{"sessionID":"$sid","assistantMessageID":"msg_a1","id":"t_child","name":"subagent","input":{"agent":"explore","prompt":"Inspect"}}"""))
+        t.apply("session.tool.progress", obj("""{"sessionID":"$sid","assistantMessageID":"msg_a1","id":"t_child","metadata":{"sessionID":"ses_child","status":"running"}}"""))
+        fun child(transcript: OpenCodeTranscript) = transcript.toChatMessages(sid)
+            .flatMap { it.structuredBlocks }.filterIsInstance<StructuredBlock.SubagentActivity>().single()
+        assertEquals("ses_child", child(t).childConversationId)
+        t.apply("session.tool.success", obj("""{"sessionID":"$sid","assistantMessageID":"msg_a1","id":"t_child","content":[{"type":"text","text":"Done"}]}"""))
+        assertEquals("ses_child", child(t).childConversationId)
+
+        val history = listOf(
+            obj("""{"id":"msg_u1","type":"user","time":{"created":1},"text":"Delegate the task"}"""),
+            obj("""{"id":"msg_a1","type":"assistant","time":{"created":2},"content":[{"type":"tool","id":"t_child","name":"subagent","state":{"status":"completed","input":{"agent":"explore"},"content":[{"type":"text","text":"Done"}]}}]}""")
+        )
+        t.loadHistory(history, active = false)
+        assertEquals("ses_child", child(t).childConversationId)
+        val stored = OpenCodeTranscript(sid)
+        stored.loadHistory(listOf(history[0], obj("""{"id":"msg_a1","type":"assistant","time":{"created":2},"content":[{"type":"tool","id":"t_child","name":"subagent","state":{"status":"completed","input":{"agent":"explore"},"metadata":{"sessionID":"ses_child"},"content":[{"type":"text","text":"Done"}]}}]}""")), active = false)
+        assertEquals("ses_child", child(stored).childConversationId)
+    }
+
+    @Test
     fun structuredBlocksLiveUsageReasoningSeparationAndSnapshots() {
         val sid = "ses_struct"
         val t = OpenCodeTranscript(sid)
