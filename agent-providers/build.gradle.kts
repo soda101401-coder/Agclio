@@ -20,7 +20,6 @@ dependencies {
     api(project(":core-bridge"))
     api(project(":core-prefs"))
     api(project(":core-platform"))
-    api(project(":core-bridge-api"))
     api(project(":protocol-agy-proto"))
     api(project(":core-protocol"))
     implementation(project(":core-ui-resources"))

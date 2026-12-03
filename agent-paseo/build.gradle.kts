@@ -18,7 +18,6 @@ dependencies {
     api(project(":core-agent-api"))
     api(project(":core-protocol"))
     implementation(project(":core-prefs"))
-    implementation(project(":core-bridge-api"))
     implementation(project(":core-platform"))
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.core)

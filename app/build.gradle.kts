@@ -251,7 +251,6 @@ dependencies {
   implementation(project(":protocol-agy-proto"))
   implementation(project(":core-ui-resources"))
   implementation(project(":core-agent-api"))
-  implementation(project(":core-bridge-api"))
   implementation(project(":core-prefs"))
   implementation(project(":core-platform"))
   implementation(project(":core-designsystem"))

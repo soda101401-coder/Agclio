@@ -90,7 +90,8 @@ bash scripts/build_all_apks.sh --release
 
 | 现有模块 | 候选归属 | 职责 |
 | --- | --- | --- |
-| core-domain、core-agent-api、core-bridge-api | core-contracts | 稳定公共模型和接口，保留各自包结构 |
+| core-domain、core-agent-api | core-contracts | 稳定公共模型和接口，保留各自包结构 |
+| core-bridge-api | core-platform | Android 宿主回调 DataUiBridge 及其测试迁入平台模块，保留包名与注册方式 |
 | protocol-acp、protocol-paseo | core-protocol | 已迁移源码、测试和构建入口，保留独立协议实现；待编译验证及 JVM 化评估 |
 | core-runtime、core-device、core-network | core-platform | Android 系统、网络与外接运行环境能力 |
 | core-bridge、core-engine | core-bridge | 应用层后端连接、事件和数据适配 |
@@ -107,8 +108,8 @@ bash scripts/build_all_apks.sh --release
 
 | 实施组 | 负责模块与边界 |
 | --- | --- |
-| 公共契约与协议 | core-domain、core-agent-api、core-bridge-api、core-protocol；AGY Protobuf 保持独立，核查 JVM 化与公共 API |
-| 平台与后端连接 | core-runtime、core-device、core-network、core-prefs、core-bridge、core-engine；保留现有 APP/Rust 职责，核查资源和系统入口 |
+| 公共契约与协议 | core-domain、core-agent-api、core-protocol；AGY Protobuf 保持独立，核查 JVM 化与公共 API |
+| 平台与后端连接 | core-platform、core-prefs、core-bridge；保留现有 APP/Rust 职责，核查资源和系统入口 |
 | 公共 UI | core-designsystem、core-ui-theme、core-navigation、core-ui-components、core-ui-resources、core-terminal-view；保留已定稿交互和独立资源、渲染边界 |
 | 应用业务 | feature-files、feature-run、feature-ide、feature-chat、feature-settings、agent-providers、agent-paseo；合并工作区，精简重复应用业务，保留 CLI 原生差异 |
 | 构建与整合 | settings.gradle.kts、根 Gradle 配置、版本目录、公共构建约定、CI、脚本及 app 组装；维护全局模块图、汇总跨组迁移并集中验收 |

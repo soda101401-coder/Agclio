@@ -25,7 +25,6 @@ dependencies {
     implementation(project(":core-ui-components"))
     implementation(project(":core-designsystem"))
     implementation(project(":core-ui-resources"))
-    implementation(project(":core-bridge-api"))
     implementation(project(":core-terminal-view"))
     implementation(project(":feature-workspace"))
     implementation(project(":feature-settings"))

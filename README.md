@@ -75,8 +75,8 @@
 
 项目采用多模块 Gradle 架构，职责边界清晰：
 
-- **核心层**：`:core-domain`、`:core-prefs`、`:core-platform`、`:core-bridge-api`、`:core-bridge`
-  - `:core-platform` 统一 Android 系统能力、运行环境、路径映射与 SSH 等网络能力；`:core-bridge` 统一后端连接、应用侧协议适配与数据转换；`:core-prefs` 独立维护用户设置和持久化配置。
+- **核心层**：`:core-domain`、`:core-prefs`、`:core-platform`、`:core-bridge`
+  - `:core-platform` 统一 Android 系统能力、运行环境、路径映射与 SSH 等网络能力及 Android 宿主回调；`:core-bridge` 统一后端连接、应用侧协议适配与数据转换；`:core-prefs` 独立维护用户设置和持久化配置。
 - **协议与 Agent 层**：`:core-protocol`、`:protocol-agy-proto`、`:core-agent-api`、`:agent-paseo`、`:agent-providers`
 - **UI 基础层**：`:core-ui-resources`、`:core-designsystem`、`:core-navigation`、`:core-ui-components`、`:core-terminal-view`
 - **功能模块层**：`:feature-chat`、`:feature-settings`、`:feature-ide`、`:feature-workspace`
