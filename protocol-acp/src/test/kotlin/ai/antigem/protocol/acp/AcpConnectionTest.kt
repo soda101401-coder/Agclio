@@ -188,7 +188,7 @@ class AcpConnectionTest {
             printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}'
             read -r request
             case "${'$'}request" in
-                *'"method":"session/restore"'*'"_meta":{"antigravity":{"disabledTools":["run_command"]}}'*) ;;
+                *'"method":"session/load"'*'"_meta":{"antigravity":{"disabledTools":["run_command"]}}'*) ;;
                 *) exit 12 ;;
             esac
             printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"sessionId":"s"}}'
@@ -372,7 +372,6 @@ class AcpConnectionTest {
                 }
             }
 
-            override fun sendSetup(message: String) = send(message)
 
             override suspend fun receive(onMessage: suspend (String) -> Unit, onDiagnostic: (String) -> Unit): String {
                 val finished = CompletableDeferred<String>()

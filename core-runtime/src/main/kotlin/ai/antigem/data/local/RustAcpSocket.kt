@@ -37,7 +37,6 @@ class RustAcpSocket private constructor(
         if (!isOpen || !socket.send(message)) throw EOFException("ACP connection is closed")
     }
 
-    fun sendSetup(message: String) = send("AGCLIO_ACP_SETUP $message")
 
     suspend fun receive(onMessage: suspend (String) -> Unit, onDiagnostic: (String) -> Unit): String? {
         for (frame in frames) {
