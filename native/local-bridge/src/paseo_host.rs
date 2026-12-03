@@ -94,8 +94,12 @@ impl Host {
         self.daemons.lock().unwrap().get(runtime_id).cloned()
     }
 
-    async fn seal_unstarted(&self, id: &str) {
-        seal_failed_unstarted(&self.core, id).await;
+    async fn retire(current: &mut Option<Daemon>, execution_id: Option<&str>) -> io::Result<()> {
+        if let Some(daemon) = current.as_mut().filter(|daemon| execution_id.is_none_or(|id| daemon.execution_id == id)) {
+            daemon.stop().await?;
+            *current = None;
+        }
+        Ok(())
     }
 
     async fn bind(&self, launch: Launch) -> io::Result<Value> {
@@ -104,7 +108,7 @@ impl Host {
         if *self.shutdown.borrow() {
             return Err(io::Error::other("Bridge is stopping"));
         }
-        if let Some(daemon) = current.as_mut() {
+        if let Some(daemon) = current.as_ref() {
             if daemon.execution_id == launch.execution_id {
                 if daemon.live() {
                     return Ok(json!({"success": true}));
@@ -114,9 +118,8 @@ impl Host {
             if daemon.live() {
                 return Err(io::Error::other("Paseo is already running in this environment"));
             }
-            daemon.stop().await?;
-            *current = None;
         }
+        Self::retire(&mut current, None).await?;
         let record = fresh_execution_record(&launch.execution_id)?;
         paseo_config::prepare_app(&launch.home, launch.default_port)?;
         let home = launch.home.canonicalize()?;
@@ -210,12 +213,7 @@ impl Host {
     pub(crate) async fn stop_all(&self) -> io::Result<()> {
         let slots: Vec<_> = self.daemons.lock().unwrap().values().cloned().collect();
         futures_util::future::join_all(slots.into_iter().map(|slot| async move {
-            let mut current = slot.lock().await;
-            if let Some(daemon) = current.as_mut() {
-                daemon.stop().await?;
-                *current = None;
-            }
-            Ok(())
+            Self::retire(&mut *slot.lock().await, None).await
         })).await.into_iter().collect::<io::Result<Vec<_>>>().map(|_| ())
     }
 }
@@ -287,7 +285,7 @@ async fn bind(State(host): State<Host>, Json(launch): Json<Launch>) -> impl Into
         let id = launch.execution_id.clone();
         let result = host.bind(launch).await;
         if result.is_err() {
-            host.seal_unstarted(&id).await;
+            seal_failed_unstarted(&host.core, &id).await;
         }
         result
     }).await.map_err(io::Error::other).and_then(|result| result))
@@ -324,13 +322,9 @@ async fn wait(State(host): State<Host>, Json(request): Json<Stop>) -> Json<Value
 async fn stop(State(host): State<Host>, Json(request): Json<Stop>) -> impl IntoResponse {
     response(tokio::spawn(async move {
         if let Some(slot) = host.slot(&request.runtime_id) {
-            let mut current = slot.lock().await;
-            if let Some(daemon) = current.as_mut().filter(|daemon| daemon.execution_id == request.execution_id) {
-                daemon.stop().await?;
-                *current = None;
-            }
+            Host::retire(&mut *slot.lock().await, Some(&request.execution_id)).await?;
         }
-        host.seal_unstarted(&request.execution_id).await;
+        seal_failed_unstarted(&host.core, &request.execution_id).await;
         Ok(json!({"success": true}))
     }).await.map_err(io::Error::other).and_then(|result| result))
 }
