@@ -870,16 +870,13 @@ object SharedTools {
         } else null
         val launchHome = if (env.distro != null) "/root" else home.absolutePath
         require(targetRuntime.id == env.id)
-        val verification = if (verifyExecution) JSONObject().put("runtimeHome", launchHome)
-            .put("core", checkNotNull(RustProcessRuntime.executable(app)).absolutePath) else null
-        fun importedOutcome(imported: JSONObject, verified: Boolean = false): ImportOutcome {
+        fun importedOutcome(imported: JSONObject): ImportOutcome {
             val version = imported.getString("version")
             val payload = imported.getString("payload")
             val message = if (imported.getBoolean("reused")) "已复用 ${env.title} 中完整且未修改的 $toolId $version"
                 else "已导入 $toolId $version 到 ${env.title}"
             return ImportOutcome(toolId, env.id, env.title, true, version = version, message = message,
-                executablePath = File(launchHome, payload).absolutePath, activated = imported.getBoolean("activated"),
-                executionVerified = verified)
+                executablePath = File(launchHome, payload).absolutePath, activated = imported.getBoolean("activated"))
         }
         val request = JSONObject().put("home", home.absolutePath)
             .put("query", cliReleaseQuery(target, requestedVersion))
@@ -887,28 +884,14 @@ object SharedTools {
             .put("preparationLock", env.distro?.let { LinuxPreparationGate.lockFile(app, it).absolutePath })
             .put("termux", platform)
             .put("existing", existing)
-            .put("verification", verification)
         var deployment: JSONObject? = null
-        val timeout = if (verifyExecution) 3635L else 3600L
-        val result = ComponentTasks.execute(app, listOf(toolId, "--deploy-cli-json=$request"), timeout,
+        val result = ComponentTasks.execute(app, listOf(toolId, "--deploy-cli-json=$request"), 3600L,
             outputTailChars = 2048, targetRuntime = targetRuntime, executionId = executionId,
             replyToLine = { line ->
                 when {
                     line == "AGCLIO_CLI_PREPARE_TERMUX_GLIBC" -> {
                         check(termux) { "The component worker requested Termux support for another environment" }
                         LocalEnvironmentManager.ensureTermuxGlibcEnvironment(app).toString().toByteArray(Charsets.US_ASCII)
-                    }
-                    verifyExecution && line.startsWith("AGCLIO_CLI_DEPLOYMENT ") &&
-                        deployment?.has("payload") == true -> {
-                        val outcome = importedOutcome(checkNotNull(deployment))
-                        onImported(outcome)
-                        val launch = targetRuntime.buildLaunchPlan(RuntimeLaunchRequest(
-                            listOf(checkNotNull(outcome.executablePath), "--version"), targetRuntime.homePath))
-                        JSONObject().put("cwd", launch.cwd)
-                            .put("argv", JSONArray(listOf(launch.executable) + launch.args.drop(1)))
-                            .put("env", JSONObject(launch.environment.associate {
-                                it.substringBefore('=') to it.substringAfter('=')
-                            })).toString().toByteArray(Charsets.UTF_8)
                     }
                     else -> null
                 }
@@ -930,8 +913,14 @@ object SharedTools {
             executablePath = imported.getString("executable"))
         if (imported.optBoolean("missing")) return ImportOutcome(toolId, env.id, env.title, false,
             missingInStore = true, message = "软件仓库缺少兼容 ${env.title} 的 $toolId 安装包，请先下载。")
-        // The native worker's exit code already includes the requested CLI execution.
-        return importedOutcome(imported, verifyExecution)
+        val outcome = importedOutcome(imported)
+        if (!verifyExecution) return outcome
+        onImported(outcome)
+        val execution = targetRuntime.executeArgv(
+            listOf(checkNotNull(outcome.executablePath), "--version"), timeoutSeconds = 30)
+        if (execution.exitCode != 0) throw ComponentTasks.CommandFailed(execution.exitCode,
+            execution.output.takeLast(2048).ifBlank { "CLI 执行失败 (exit ${execution.exitCode})" })
+        return outcome.copy(executionVerified = true)
     }
 
     /** Offline import preserves an existing compatible user installation unless requested otherwise. */
