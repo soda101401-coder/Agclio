@@ -136,7 +136,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: app/build/termux-jni
-          key: termux-jni-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('native/termux-jni/**', 'scripts/build-termux-jni.sh') }}
+          key: termux-jni-v1-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('native/termux-jni/**', 'scripts/build-termux-jni.sh', 'native/runtime-core/verify_elf.py') }}
 
       - name: Install Android NDK when needed
         if: steps.proot-cache.outputs.cache-hit != 'true' || steps.termux-jni-cache.outputs.cache-hit != 'true'
@@ -161,6 +161,10 @@ jobs:
       - name: Build Termux JNI library
         if: steps.termux-jni-cache.outputs.cache-hit != 'true'
         run: bash scripts/build-termux-jni.sh "$ANDROID_HOME/ndk/28.2.13676358" "$PWD/app/build/termux-jni"
+
+      - name: Verify restored Termux JNI library
+        if: steps.termux-jni-cache.outputs.cache-hit == 'true'
+        run: python3 native/runtime-core/verify_elf.py --role shared --soname libtermux.so app/build/termux-jni/jniLibs/arm64-v8a/libtermux.so
 
       - name: Package native executor bundle
         run: |
