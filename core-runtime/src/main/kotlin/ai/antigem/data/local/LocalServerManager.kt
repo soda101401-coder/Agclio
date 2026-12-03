@@ -47,7 +47,6 @@ object LocalServerManager {
     private val hubProjectionLock = Any()
     @Volatile private var rustHost: RustLocalBridge.Session? = null
     @Volatile private var rustHostPaused = false
-    private val legacyCleanupDispatched = java.util.concurrent.atomic.AtomicBoolean(false)
     // The UI projects one foreground Hub; native execution belongs to its runtime.
     private class PendingHubBind(val session: RustLocalBridge.Session, val plan: RustAgyHubRuntime.Plan)
 
@@ -688,25 +687,6 @@ object LocalServerManager {
     // Track whether auto-start has already run during the lifetime of this app process
     private var hasInitialAutoStarted = false
 
-    private fun compatibilityPortFree(port: Int): Boolean {
-        // Bind, rather than infer absence from a failed HTTP request.
-        return try {
-            java.net.ServerSocket().use { socket ->
-                socket.reuseAddress = false
-                socket.bind(java.net.InetSocketAddress("127.0.0.1", port))
-            }
-            // IPv6 loopback may be unavailable on a device. If available,
-            // an occupied IPv6 endpoint must also reject standalone admission.
-            val loopback6 = java.net.InetAddress.getByName("::1")
-            val ipv6 = java.net.NetworkInterface.getByInetAddress(loopback6)
-            if (ipv6 != null) java.net.ServerSocket().use { socket ->
-                socket.reuseAddress = false
-                socket.bind(java.net.InetSocketAddress(loopback6, port))
-            }
-            true
-        } catch (_: Exception) { false }
-    }
-
     /**
      * Cancel UI-owned local startup work; service-owned native commands have explicit stop actions.
      */
@@ -791,26 +771,6 @@ object LocalServerManager {
         rustHostLock.withLock {
             rustHostPaused = false
             startRustHostLocked(context.applicationContext, runtime.id)
-        }
-        // One-shot async cleanup of retired legacy Go binaries so startup never blocks.
-        if (legacyCleanupDispatched.compareAndSet(false, true)) {
-            val app = context.applicationContext
-            managerScope.launch {
-                if (runtime is RuntimeEnvironment.Termux && TermuxBridgeAssets.packagedBridgeAbsent(app) &&
-                    !TermuxBridgeAssets.definitelyAbsent(app)) {
-                    runCatching {
-                        val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
-                        if (port in 1..65535 && !compatibilityPortFree(port)) {
-                            LegacyBridgeRetirement.stopUntrackedTermux(
-                                app, runtime, AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-                            )
-                        }
-                        TermuxBridgeAssets.retireVerifiedUnpackedBridge(app)
-                    }.onFailure { Log.w(TAG, "Legacy Termux Bridge retirement deferred", it) }
-                } else if (runtime is RuntimeEnvironment.Ubuntu && runtime.install != null) {
-                    runCatching { ai.antigem.data.local.chroot.ChrootManager.stopBridge(app, runtime.install) }
-                }
-            }
         }
         startEnabledLocalServices(context.applicationContext, runtime, forceRestart)
         if (!localAgyEnabled(context)) managerScope.launch {
