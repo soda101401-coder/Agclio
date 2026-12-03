@@ -30,16 +30,14 @@ ROLES = {
     "libagclio_proot_shmem.so": "shared",
 }
 REQUIRED = {ROOT + n for n in ROLES if n != "libagclio_codex_cloud.so"}
-GO = {
-    "assets/bin/agy_ide_bridge.xz": "android-go",
-    "assets/bin/agy_ide_bridge_linux.xz": "guest-go",
-}
-RETIRED_BRIDGE_ASSETS = set(GO) | {
+RETIRED_BRIDGE_ASSETS = {
+    "assets/bin/agy_ide_bridge.xz",
+    "assets/bin/agy_ide_bridge_linux.xz",
     "assets/bin/agy_ide_bridge",
     "assets/bin/agy_ide_bridge_linux",
     "assets/bin/agy_ide_bridge.sha256",
 }
-# Historical APKs can still be inspected explicitly; formal ARM64 APKs must not contain the retired bridge.
+# Formal ARM64 APKs must not contain the retired bridge.
 MAX_ELF = 128 * 1024 * 1024
 GUEST_ARCHIVE = "assets/glibc-min-arm64.tar.xz"
 
@@ -51,14 +49,7 @@ def bounded_read(stream):
 
 
 def describe(data, role, name):
-    if role in ("android-go", "guest-go"):
-        info = inspect_elf(data)
-        require(info["executable_entry"] and not info["soname"], "Expected Go executable")
-        if role == "android-go":
-            require(info["interpreter"] in (None, b"/system/bin/linker64"), "Unexpected Android interpreter")
-        else:
-            require(info["interpreter"] is None and not info["needed"], "Expected static Linux Go bridge")
-    elif role == "jni":
+    if role == "jni":
         info = inspect_elf(data)
         require(info["kind"] == 3 and info["entry"] == 0 and info["interpreter"] is None,
                 "Unclassified native executable or invalid JNI library")
@@ -186,7 +177,7 @@ class NativeSymbols:
 
 
 def audit_symbols(rows, tables, checker, pending, failures):
-    android = [r for r in rows if r["role"] not in ("guest-go", "guest-archive")]
+    android = [r for r in rows if r["role"] != "guest-archive"]
     packaged = {}
     for row in android:
         if row["path"].startswith(ROOT) and row.get("geometry_16k") == "pass":
@@ -197,7 +188,7 @@ def audit_symbols(rows, tables, checker, pending, failures):
                     pending.append(row["path"] + ": SONAME differs from APK filename: " + soname)
     for row in rows:
         path = row["path"]
-        guest = row["role"] in ("guest-go", "guest-archive")
+        guest = row["role"] == "guest-archive"
         if "needed" not in row and not guest:
             continue
         imports, exports = tables.get(path, (None, None))
@@ -255,7 +246,7 @@ def audit_symbols(rows, tables, checker, pending, failures):
     # may be provided by the real load context; never call them device failures.
 
 
-def audit(apk, expected=None, checker=None, *, legacy_go=False, require_cloud=False):
+def audit(apk, expected=None, checker=None, *, require_cloud=False):
     expected = expected or {}
     rows, failures, pending = [], [], []
     tables = {}
@@ -272,9 +263,8 @@ def audit(apk, expected=None, checker=None, *, legacy_go=False, require_cloud=Fa
         required.add(ROOT + "libagclio_codex_cloud.so")
     elif ROOT + "libagclio_codex_cloud.so" in names:
         failures.append("Retired standalone Codex Cloud helper in APK")
-    if not legacy_go:
-        for name in sorted(set(names) & RETIRED_BRIDGE_ASSETS):
-            failures.append(f"Retired local Go Bridge asset in APK: {name}")
+    for name in sorted(set(names) & RETIRED_BRIDGE_ASSETS):
+        failures.append(f"Retired local Go Bridge asset in APK: {name}")
     for name in sorted(required):
         if names.count(name) != 1:
             failures.append(f"Missing or duplicate required member: {name}")
@@ -288,23 +278,16 @@ def audit(apk, expected=None, checker=None, *, legacy_go=False, require_cloud=Fa
                 continue
             name = path.rsplit("/", 1)[-1]
             role = ROLES.get(name, "jni")
-        elif path in GO:
-            name = path.rsplit("/", 1)[-1]
-            role = GO[path]
         else:
             continue
         row = {"path": path, "role": role}
         rows.append(row)
         try:
             require(names.count(path) == 1, "Duplicate member")
-            if path.startswith(ROOT):
-                require(member.compress_type == zipfile.ZIP_DEFLATED,
-                        "Expected extracted-library packaging")
-                with apk.open(member) as stream:
-                    data = bounded_read(stream)
-            else:
-                with apk.open(member) as source, lzma.LZMAFile(source) as stream:
-                    data = bounded_read(stream)
+            require(member.compress_type == zipfile.ZIP_DEFLATED,
+                    "Expected extracted-library packaging")
+            with apk.open(member) as stream:
+                data = bounded_read(stream)
             row["sha256"] = hashlib.sha256(data).hexdigest()
             if path in expected:
                 with expected[path].open("rb") as source:
@@ -312,11 +295,6 @@ def audit(apk, expected=None, checker=None, *, legacy_go=False, require_cloud=Fa
                 row["source_copy"] = "pass"
             else:
                 row["source_copy"] = "not-supplied"
-            if role == "android-go":
-                digest_name = "assets/bin/agy_ide_bridge.sha256"
-                require(names.count(digest_name) == 1, "Missing or duplicate Go digest")
-                with apk.open(digest_name) as source:
-                    require(source.read(128).decode("ascii").strip() == row["sha256"], "Go digest mismatch")
             row.update(describe(data, role, name))
             if checker is not None:
                 try:
@@ -388,7 +366,6 @@ def main():
     parser.add_argument("--ndk", type=pathlib.Path, help="Existing local NDK; never downloads or builds")
     parser.add_argument("--api", type=int, help="Exact ARM64 stub API to compare, not targetSdk")
     parser.add_argument("--host-tag", default="linux-x86_64")
-    parser.add_argument("--legacy-go", action="store_true", help="Inspect historical APKs containing a local Go bridge")
     parser.add_argument("--with-cloud", action="store_true", help="Inspect historical APKs with the retired Cloud helper")
     args = parser.parse_args()
     if bool(args.ndk) != bool(args.api) or (args.api is not None and args.api < 21):
@@ -397,11 +374,11 @@ def main():
     expected = {}
     for item in args.expect:
         path, sep, file = item.partition("=")
-        if not sep or not file or path in expected or not (path.startswith(ROOT) or path in GO):
+        if not sep or not file or path in expected or not path.startswith(ROOT):
             parser.error("Invalid or duplicate --expect")
         expected[path] = pathlib.Path(file)
     with zipfile.ZipFile(args.apk) as apk:
-        result = audit(apk, expected, checker, legacy_go=args.legacy_go, require_cloud=args.with_cloud)
+        result = audit(apk, expected, checker, require_cloud=args.with_cloud)
     print(json.dumps(result, indent=2, ensure_ascii=False))
     return bool(result["static_failures"])
 
