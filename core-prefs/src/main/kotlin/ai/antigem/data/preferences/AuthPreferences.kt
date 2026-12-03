@@ -861,24 +861,24 @@ class AuthPreferences(context: Context) {
     }
 
     suspend fun saveAgyHubUrl(url: String) {
-        val trimmed = url.trim()
-        if (trimmed.isNotBlank()) {
-            currentHubUrl = trimmed
-            commitSyncPrefs { putString("agy_hub_url", trimmed) }
-            context.dataStore.edit { prefs ->
-                prefs[AGY_HUB_URL] = trimmed
-            }
-        }
+        saveAgyUrls(hub = url.trim().takeIf { it.isNotBlank() })
     }
 
     suspend fun saveAgyBridgeHttpUrl(url: String) {
-        val trimmed = url.trim()
-        if (trimmed.isNotBlank()) {
-            currentBridgeHttpUrl = trimmed
-            commitSyncPrefs { putString("agy_bridge_http_url", trimmed) }
-            context.dataStore.edit { prefs ->
-                prefs[AGY_BRIDGE_HTTP_URL] = trimmed
-            }
+        saveAgyUrls(bridge = url.trim().takeIf { it.isNotBlank() })
+    }
+
+    private suspend fun saveAgyUrls(hub: String? = null, bridge: String? = null) {
+        if (hub == null && bridge == null) return
+        hub?.let { currentHubUrl = it }
+        bridge?.let { currentBridgeHttpUrl = it }
+        commitSyncPrefs {
+            hub?.let { putString("agy_hub_url", it) }
+            bridge?.let { putString("agy_bridge_http_url", it) }
+        }
+        context.dataStore.edit { prefs ->
+            hub?.let { prefs[AGY_HUB_URL] = it }
+            bridge?.let { prefs[AGY_BRIDGE_HTTP_URL] = it }
         }
     }
 
@@ -892,17 +892,7 @@ class AuthPreferences(context: Context) {
         val bridge = storedBridgeHttpUrl.trim().trimEnd('/')
         val nextHub = if (hub.isEmpty() || hub == defaultLocalHubUrl(!chroot)) defaultLocalHubUrl(chroot) else null
         val nextBridge = if (bridge.isEmpty() || bridge == defaultLocalBridgeUrl(!chroot)) defaultLocalBridgeUrl(chroot) else null
-        if (nextHub == null && nextBridge == null) return
-        nextHub?.let { currentHubUrl = it }
-        nextBridge?.let { currentBridgeHttpUrl = it }
-        commitSyncPrefs {
-            nextHub?.let { putString("agy_hub_url", it) }
-            nextBridge?.let { putString("agy_bridge_http_url", it) }
-        }
-        context.dataStore.edit { prefs ->
-            nextHub?.let { prefs[AGY_HUB_URL] = it }
-            nextBridge?.let { prefs[AGY_BRIDGE_HTTP_URL] = it }
-        }
+        saveAgyUrls(hub = nextHub, bridge = nextBridge)
     }
 
     suspend fun saveThemeMode(mode: String) {
