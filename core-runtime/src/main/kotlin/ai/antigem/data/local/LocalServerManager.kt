@@ -133,7 +133,7 @@ object LocalServerManager {
         val current = instance.binding ?: return null
         val context = agyHubContext ?: return null
         if (!current.selectionMatches(context)) return null
-        return rpc.takeIf { ownsAgyHub() && ownsRustHostProcess(current.session) &&
+        return rpc.takeIf { ownsRustHostProcess(current.session) &&
             rpc.hostGeneration == current.session.generation && rpc.generation == current.generation &&
             rpc.port == current.port &&
             rpc.framedHeader == AuthPreferences.currentFramedHeader }
@@ -229,8 +229,7 @@ object LocalServerManager {
                 check(!isBusy()) { "AGY is running a task; stop it before using a native archive" }
                 val context = checkNotNull(agyHubContext) { "Rust Hub is not ready" }
                 val previous = checkNotNull(instance.binding) { "Rust Hub is not ready" }
-                check(ownsAgyHub() && previous.selectionMatches(context) && isCurrentRustHost(previous.session))
-                checkNotNull(previous.verifyRpc()) { "Rust Hub RPC is not ready" }
+                check(previous.selectionMatches(context) && isCurrentRustHost(previous.session))
                 val runtime = previous.plan.environment
                 val lease = (runtime as? RuntimeEnvironment.IndependentLinux)?.let {
                     LinuxEnvironmentLease.use(context, it.distro)
@@ -295,7 +294,7 @@ object LocalServerManager {
                 require(action in setOf("state", "save", "switch", "clear", "delete"))
                 val context = checkNotNull(agyHubContext)
                 val previous = checkNotNull(instance.binding)
-                check(ownsAgyHub() && previous.selectionMatches(context) && isCurrentRustHost(previous.session))
+                check(previous.selectionMatches(context) && isCurrentRustHost(previous.session))
                 val rpc = checkNotNull(previous.verifyRpc()) { "AGY 原生登录状态尚未确认" }
                 publishAgyHubPreview(AgyHubPreviewPhase.READY, previous, rpc, instance = instance)
                 fun request(prepare: Boolean = false) =
@@ -1000,7 +999,6 @@ object LocalServerManager {
         instance.operation.withLock { stopLocalAgyHubLocked(instance) }
     }
 
-    /** No compatibility bridge is started or required to bind a local Hub. */
     /** Reattach a lost bind response without submitting a new execution. */
     private fun recoverPendingHub(instance: HubInstance): Boolean {
         val pending = instance.pending ?: return false
