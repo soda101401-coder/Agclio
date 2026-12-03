@@ -39,7 +39,7 @@ dependencies {
     api(project(":core-prefs"))
     api(project(":core-bridge"))
     api(project(":core-runtime"))
-    api(project(":core-network"))
+    implementation(project(":core-network"))
     api(project(":core-engine"))
     api(project(":protocol-paseo"))
     api(project(":protocol-agy-proto"))
