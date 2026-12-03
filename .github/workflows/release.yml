@@ -182,7 +182,7 @@ jobs:
 
       - name: Run unit tests
         run: |
-          ./gradlew --continue :core-platform:testDebugUnitTest :core-protocol:testDebugUnitTest \
+          ./gradlew --continue :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest :core-protocol:testDebugUnitTest \
             :agent-providers:testDebugUnitTest :agent-paseo:testDebugUnitTest :app:testReleaseUnitTest \
             -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
 
