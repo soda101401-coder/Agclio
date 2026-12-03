@@ -36,14 +36,13 @@ kotlin {
 
 dependencies {
     api(project(":core-domain"))
-    api(project(":core-runtime"))
+    api(project(":core-platform"))
     api("com.github.termux.termux-app:terminal-emulator:v0.118.3")
 
     implementation(project(":core-designsystem"))
     implementation(project(":core-ui-resources"))
     implementation(project(":core-prefs"))
     implementation(project(":core-bridge"))
-    implementation(project(":core-device"))
 
     val composeBom = platform(libs.androidx.compose.bom)
     api(composeBom)

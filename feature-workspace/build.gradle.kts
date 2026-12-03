@@ -38,8 +38,7 @@ dependencies {
     implementation(project(":core-ui-components"))
     implementation(project(":core-ui-resources"))
     implementation(project(":core-prefs"))
-    api(project(":core-runtime"))
-    implementation(project(":core-device"))
+    api(project(":core-platform"))
     implementation(project(":core-designsystem"))
     implementation(project(":core-terminal-view"))
 

@@ -25,7 +25,7 @@ dependencies {
     api(project(":core-engine"))
     api(project(":core-bridge"))
     api(project(":core-prefs"))
-    api(project(":core-runtime"))
+    api(project(":core-platform"))
     api(project(":core-bridge-api"))
     api(project(":protocol-agy-proto"))
     api(project(":core-protocol"))

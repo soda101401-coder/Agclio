@@ -61,7 +61,7 @@ dependencies {
 
     implementation(project(":core-engine"))
     implementation(project(":core-prefs"))
-    implementation(project(":core-runtime"))
+    implementation(project(":core-platform"))
     implementation(project(":core-bridge"))
     implementation(project(":protocol-agy-proto"))
 

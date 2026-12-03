@@ -24,7 +24,7 @@ dependencies {
     api(project(":core-protocol"))
     implementation(project(":core-prefs"))
     implementation(project(":core-bridge-api"))
-    implementation(project(":core-runtime"))
+    implementation(project(":core-platform"))
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)

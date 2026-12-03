@@ -37,7 +37,7 @@ dependencies {
     implementation(project(":core-designsystem"))
     implementation(project(":core-ui-resources"))
     implementation(project(":core-prefs"))
-    implementation(project(":core-runtime"))
+    implementation(project(":core-platform"))
     implementation(project(":core-bridge"))
     implementation(project(":core-terminal-view"))
     implementation(project(":feature-workspace"))

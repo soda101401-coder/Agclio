@@ -74,13 +74,13 @@ jobs:
       - name: Compile runtime consumers and test runtime
         if: ${{ inputs.runtime_only }}
         run: >-
-          ./gradlew :core-terminal-view:compileDebugKotlin :feature-settings:compileDebugKotlin :core-runtime:testDebugUnitTest :agent-paseo:testDebugUnitTest
+          ./gradlew :core-terminal-view:compileDebugKotlin :feature-settings:compileDebugKotlin :core-platform:testDebugUnitTest :agent-paseo:testDebugUnitTest
           --no-parallel --max-workers=2 --console=plain
 
       - name: Run runtime and Paseo regression tests
         if: steps.compile.outcome == 'success'
         run: >-
-          ./gradlew :core-runtime:testDebugUnitTest :agent-paseo:testDebugUnitTest
+          ./gradlew :core-platform:testDebugUnitTest :agent-paseo:testDebugUnitTest
           --no-parallel --max-workers=2 --console=plain
       - name: Run shared UI and terminal regression tests
         if: ${{ !cancelled() && !inputs.chat_previews && !inputs.runtime_only }}

@@ -38,8 +38,7 @@ dependencies {
     api(project(":agent-providers"))
     api(project(":core-prefs"))
     api(project(":core-bridge"))
-    api(project(":core-runtime"))
-    implementation(project(":core-network"))
+    api(project(":core-platform"))
     api(project(":core-engine"))
     api(project(":core-protocol"))
     api(project(":protocol-agy-proto"))
@@ -49,7 +48,6 @@ dependencies {
     implementation(project(":core-designsystem"))
     implementation(project(":core-navigation"))
     implementation(project(":core-ui-resources"))
-    implementation(project(":core-device"))
     implementation(project(":core-bridge-api"))
 
     val composeBom = platform(libs.androidx.compose.bom)

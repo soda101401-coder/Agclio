@@ -40,7 +40,7 @@ scratch resources. No automatic installation, launch, test, or promotion.
 | guest-hardlink-probe.sh | isolated disposable rootfs only; contents, inode/count, rename, tar extraction and concurrent behavior |
 | guest-hardlink-boundary.c | separate caller-provisioned root and external bind dirs; host lstat independently, EXDEV, no existing files |
 
-Fixtures are in core-runtime/src/test/resources/linux. Guest compilers must
+Fixtures are in core-platform/src/test/resources/linux. Guest compilers must
 already be installed. Consult each fixture's argument contract before running.
 0001 is experimental even with a successful compile; its transaction/lease
 gaps prohibit activation in a shared rootfs or project. For 0004/0006 compare
