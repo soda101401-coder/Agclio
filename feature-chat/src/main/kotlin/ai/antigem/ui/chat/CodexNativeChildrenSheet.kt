@@ -17,6 +17,19 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 
+private fun nativeChildStatusLabel(status: String): String = when (status) {
+    "active" -> "运行中"
+    "waitingOnApproval" -> "等待审批"
+    "waitingOnUserInput" -> "等待回复"
+    "completed" -> "已完成"
+    "failed", "systemError" -> "失败"
+    "interrupted" -> "已中断"
+    "idle" -> "空闲"
+    "notLoaded" -> "未加载"
+    "unknown" -> "状态未知"
+    else -> status
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: String, onDismiss: () -> Unit) {
@@ -46,7 +59,12 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(child?.title ?: "原生子 Agent", style = MaterialTheme.typography.titleLarge)
-            child?.let { SelectionContainer { Text(it.id, style = AntiGemDesign.typography.rowSubtitle) } }
+            child?.let {
+                SelectionContainer { Text(it.id, style = AntiGemDesign.typography.rowSubtitle) }
+                history?.let { observed ->
+                    Text(nativeChildStatusLabel(observed.status), style = AntiGemDesign.typography.rowSubtitle)
+                }
+            }
             Text("只读官方会话记录 · 收到原生活动事件后刷新；不接管或重新启动子 Agent", style = AntiGemDesign.typography.rowSubtitle)
             DsActionGroup(actions = buildList {
                 if (child != null) add(DsAction("返回列表", { child = null }, DsButtonKind.TEXT,
@@ -61,7 +79,7 @@ internal fun CodexNativeChildrenSheet(backend: CodexChatBackend, parentId: Strin
                 data.children.forEach { entry ->
                     DsCompactRow(
                         title = entry.title,
-                        subtitle = listOfNotNull(entry.role, entry.model, entry.status, if (entry.archived) "已归档" else null).joinToString(" · "),
+                        subtitle = listOfNotNull(entry.role, entry.model, nativeChildStatusLabel(entry.status), if (entry.archived) "已归档" else null).joinToString(" · "),
                         leading = { androidx.compose.material3.Icon(DsRoundedIcons.Hub, null) },
                         trailing = { androidx.compose.material3.Icon(DsRoundedIcons.Right, null) },
                         onClick = { child = entry }
