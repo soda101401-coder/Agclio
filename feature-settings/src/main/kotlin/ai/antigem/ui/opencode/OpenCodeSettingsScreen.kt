@@ -302,7 +302,7 @@ fun OpenCodeSettingsScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val selectedJob by remember(settingsRuntime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(settingsRuntime.id, "opencode") }.collectAsState(initial = null)
     val nativeJobsAvailable = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
-    val nativeJob = selectedJob.takeIf { nativeJobsAvailable }
+    val nativeJob = selectedJob?.takeIf { it.runtimeId == settingsRuntime.id && nativeJobsAvailable }
     val jobRunning = nativeJob?.running ?: (job?.running == true)
 
     Column(
