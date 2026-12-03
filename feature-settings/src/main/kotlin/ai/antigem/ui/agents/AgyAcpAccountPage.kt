@@ -45,8 +45,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     val scope = rememberCoroutineScope()
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))
-    val jobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
-    val installJob = jobs["agy"]
+    val installJob by remember(runtime.id) { LocalCliJobs.observeJob(runtime.id, "agy") }.collectAsState(initial = null)
     val installing = installJob?.running == true
     val managedInstall = RuntimeEnvironments.supportsManagedAgy(context, runtime)
     val observedHub by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
@@ -176,7 +175,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             }
         }
         if (managedInstall && !installing) {
-            val selected = releases?.active ?: LocalCliJobs.installedVersion(context, "agy")
+            val selected = releases?.active ?: ai.antigem.ui.settings.managedCliVersion("agy", runtime.id, installJob?.inventoryRevision ?: 0L)
             DsSettingsGroup(2) { index ->
                 if (index == 0) DsSettingsRow(title = "已选 CLI 版本", trailingText = selected ?: "未安装")
                 else DsSettingsRow(title = "Hub 绑定版本", trailingText = hub.componentVersion ?: "未确认",
