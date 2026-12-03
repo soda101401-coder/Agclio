@@ -1004,8 +1004,10 @@ object LocalServerManager {
     private fun recoverPendingHub(instance: HubInstance): Boolean {
         val pending = instance.pending ?: return false
         if (pending.session.isAlive) {
-            val binding = RustAgyHubRuntime.recoverBinding(pending.session, pending.plan)
-            if (binding != null) {
+            val status = pending.session.agyHubBinding(pending.plan)
+            if (status.optBoolean("bound")) {
+                val native = pending.session.agyHubBindResult(status)
+                val binding = RustAgyHubRuntime.Binding(pending.session, native.generation, pending.plan, native)
                 instance.binding?.plan?.takeIf { it !== binding.plan }?.let { previous ->
                     runCatching { previous.finishFromRecord() }
                         .onFailure { Log.w(TAG, "Previous Hub receipt unavailable", it) }
@@ -1017,7 +1019,6 @@ object LocalServerManager {
                 observeAgyHubPreview(binding)
                 return true
             }
-            val status = pending.session.agyHubStatus(instance.runtimeId)
             // A failed restart may have left the previous generation intact.
             // Let the ordinary binding path reuse it instead of blocking on
             // an unused pending execution record.
