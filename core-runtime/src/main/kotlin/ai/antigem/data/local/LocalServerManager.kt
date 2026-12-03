@@ -303,35 +303,10 @@ object LocalServerManager {
                 if (action !in setOf("switch", "clear")) {
                     return@withLock request().also {
                         check(isCurrentAgyHubRpcBinding(rpc)) { "Hub binding changed" }
-                        if (action == "state" && it.optBoolean("success")) {
-                            val current = it.optJSONObject("current") ?: JSONObject()
-                            val email = current.optString("email").trim().lowercase(java.util.Locale.ROOT)
-                            val digest = sha256Email(email)
-                            // A local file does not establish that AGY actually uses it.
-                            val nativeLoggedIn = rpc.loggedIn
-                            if (nativeLoggedIn != null && (nativeLoggedIn != current.optBoolean("signedIn") ||
-                                (nativeLoggedIn && (email.isEmpty() || rpc.accountIdentity != digest)))) {
-                                it.put("supported", false)
-                                current.put("signedIn", nativeLoggedIn).put("saved", false)
-                                current.remove("email")
-                                current.put("error", "原生认证与本地账户文件不一致")
-                            }
-                        }
                     }
                 }
                 val preflight = request(prepare = true)
-                if (!preflight.optBoolean("success")) return@withLock preflight
-                val current = preflight.optJSONObject("current")
-                if (action == "switch" && current?.optBoolean("signedIn") == true &&
-                    current.optString("email").equals(body.optString("email"), ignoreCase = true)) {
-                    val accounts = preflight.optJSONArray("accounts")
-                    if (accounts != null && (0 until accounts.length()).any { index ->
-                            accounts.optJSONObject(index)?.let {
-                                it.optBoolean("active") && it.optString("email").equals(body.optString("email"), true)
-                            } == true
-                        }) return@withLock preflight
-                }
-                if (action == "clear" && rpc.loggedIn == false && current?.optBoolean("signedIn") != true)
+                if (!preflight.optBoolean("success") || !preflight.optBoolean("requiresRestart", true))
                     return@withLock preflight
 
                 withContext(NonCancellable) {

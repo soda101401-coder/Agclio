@@ -208,7 +208,7 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
     let target = saved.iter().find(|v| v.email().eq_ignore_ascii_case(request.email.trim()));
     let verified = live.as_ref().is_some_and(|v| !email(v).is_empty() &&
         request.expected_account.as_deref() == Some(identity(email(v)).as_str()));
-    let current = state(live.as_ref(), &saved);
+    let mut current = state(live.as_ref(), &saved);
     match request.action.as_str() {
         "state" => {
             // Maintain only an explicitly saved account, and only after the
@@ -222,6 +222,15 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
                         let (live, saved) = load(&root)?;
                         return Ok(state(live.as_ref(), &saved));
                     }
+                }
+            }
+            // The running CLI is the authority, not the presence of a token file.
+            if request.native_signed_in != live.is_some() || (request.native_signed_in && !verified) {
+                current["supported"] = json!(false);
+                current["current"] = json!({"signedIn":request.native_signed_in,"saved":false,
+                    "error":"原生认证与本地账户文件不一致"});
+                if let Some(accounts) = current["accounts"].as_array_mut() {
+                    for account in accounts { account["active"] = json!(false); }
                 }
             }
             return Ok(current);
@@ -240,7 +249,9 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
             if (live.is_some() || request.native_signed_in) && !verified {
                 return Ok(failure("native_account_unconfirmed"));
             }
-            if request.action == "switch" && live.as_ref().zip(target).is_some_and(|(a,b)| same_login(a,b.token())) {
+            if (request.action == "switch" && live.as_ref().zip(target).is_some_and(|(a,b)| same_login(a,b.token())))
+                || (request.action == "clear" && live.is_none() && !request.native_signed_in) {
+                current["requiresRestart"] = json!(false);
                 return Ok(current);
             }
             if let Some(value) = live.as_ref() {
@@ -248,7 +259,10 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
                     return Ok(json!({"success":false,"error":"current_not_saved","email":email(value)}));
                 }
             }
-            if request.prepare_only { return Ok(current); }
+            if request.prepare_only {
+                current["requiresRestart"] = json!(true);
+                return Ok(current);
+            }
             if let Some(value) = live.as_ref() {
                 if request.save_current && !is_saved(value, &saved) { save(&root, value, &saved)?; }
             }
@@ -292,7 +306,11 @@ mod tests {
         let scope = AccountScope::new(home).unwrap();
         let mut request = Request { generation: 1, action: "state".into(), email: String::new(),
             save_current: false, force: false, prepare_only: false, expected_account: None, native_signed_in: true };
-        assert_eq!(execute(&scope, &request).unwrap()["current"]["saved"], false);
+        let unconfirmed = execute(&scope, &request).unwrap();
+        assert_eq!(unconfirmed["current"]["saved"], false);
+        assert_eq!(unconfirmed["supported"], false);
+        assert!(unconfirmed["current"]["email"].is_null());
+        assert_eq!(unconfirmed["accounts"][0]["active"], false);
         request.expected_account = Some(identity(email(&new)));
         request.prepare_only = true;
         assert_eq!(execute(&scope, &request).unwrap()["current"]["saved"], false);
@@ -305,6 +323,27 @@ mod tests {
         request.expected_account = Some(identity(email(&different)));
         assert_eq!(execute(&scope, &request).unwrap()["current"]["saved"], false);
         assert_eq!(load(&root).unwrap().1.len(), 1);
+    }
+
+    #[test]
+    fn account_preflight_reports_whether_native_restart_is_needed() {
+        let dir = tempfile::tempdir().unwrap();
+        let scope = AccountScope::new(dir.path().to_path_buf()).unwrap();
+        let mut request = Request { generation: 1, action: "clear".into(), email: String::new(),
+            save_current: false, force: true, prepare_only: true, expected_account: None, native_signed_in: false };
+        assert_eq!(execute(&scope, &request).unwrap()["requiresRestart"], false);
+
+        let root = dir.path().join(".gemini");
+        let token = json!({"id_token_email":"fixture@example.invalid","token":{"refresh_token":"fixture"}});
+        write(&root.join(LIVE), &token).unwrap();
+        save(&root, &token, &[]).unwrap();
+        request.native_signed_in = true;
+        request.expected_account = Some(identity(email(&token)));
+        assert_eq!(execute(&scope, &request).unwrap()["requiresRestart"], true);
+        request.action = "switch".into();
+        request.email = email(&token).to_owned();
+        assert_eq!(execute(&scope, &request).unwrap()["requiresRestart"], false);
+        assert_eq!(load(&root).unwrap().0, Some(token));
     }
 
     #[test]
