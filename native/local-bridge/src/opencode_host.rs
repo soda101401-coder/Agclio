@@ -63,8 +63,6 @@ fn finish_process(status: io::Result<std::process::ExitStatus>) -> io::Result<()
 #[derive(Deserialize)]
 struct Bind {
     runtime_id: String,
-    #[serde(default)]
-    generation: String,
     execution_id: String,
     executable: String,
     #[serde(default)]
@@ -72,10 +70,6 @@ struct Bind {
     argv: Vec<String>,
     cwd: PathBuf,
     env: BTreeMap<String, String>,
-    #[serde(default)]
-    port: u16,
-    #[serde(default)]
-    password: String,
     config_directory: PathBuf,
 }
 
@@ -85,21 +79,20 @@ const PASSWORD_ARGUMENT: &str = "__AGCLIO_OPENCODE_PASSWORD__";
 impl Bind {
     /// Materialize the endpoint only after the owner has decided to start a
     /// new process. The Android executor plan may contain guest env arguments.
-    fn prepare_endpoint(&mut self) -> io::Result<Option<TcpListener>> {
-        if self.port != 0 { return Ok(None); }
+    fn prepare_endpoint(&mut self) -> io::Result<(TcpListener, u16, String)> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-        self.port = listener.local_addr()?.port();
+        let port = listener.local_addr()?.port();
         let mut secret = [0u8; 32];
         std::fs::File::open("/dev/urandom")?.read_exact(&mut secret)?;
-        self.password = hex::encode(secret);
-        let port = self.port.to_string();
+        let password = hex::encode(secret);
+        let port_argument = port.to_string();
         for value in self.argv.iter_mut().chain(self.env.values_mut()) {
             if value.contains(PORT_ARGUMENT) || value.contains(PASSWORD_ARGUMENT) {
-                *value = value.replace(PORT_ARGUMENT, &port)
-                    .replace(PASSWORD_ARGUMENT, &self.password);
+                *value = value.replace(PORT_ARGUMENT, &port_argument)
+                    .replace(PASSWORD_ARGUMENT, &password);
             }
         }
-        Ok(Some(listener))
+        Ok((listener, port, password))
     }
 }
 
@@ -121,10 +114,6 @@ impl Host {
     }
 
     async fn bind(&self, mut plan: Bind) -> io::Result<Value> {
-        if !plan.generation.is_empty() && (plan.generation.len() != 36
-            || !plan.generation.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')) {
-            return Err(io::Error::other("Invalid OpenCode binding"));
-        }
         let slot = self.instances.lock().unwrap().entry(plan.runtime_id.clone()).or_default().clone();
         let mut current = slot.lock().await;
         if *self.shutdown.borrow() {
@@ -144,18 +133,16 @@ impl Host {
             *current = None;
         }
         let record = fresh_execution_record(&plan.execution_id)?;
-        if plan.generation.is_empty() {
-            let id = &plan.execution_id;
-            plan.generation = format!("{}-{}-{}-{}-{}", &id[..8], &id[8..12],
-                &id[12..16], &id[16..20], &id[20..]);
-        }
-        let mut endpoint_reservation = plan.prepare_endpoint()?;
+        let id = &plan.execution_id;
+        let generation = format!("{}-{}-{}-{}-{}", &id[..8], &id[8..12],
+            &id[12..16], &id[16..20], &id[20..]);
+        let (reservation, port, password) = plan.prepare_endpoint()?;
         self.config.prepare(plan.config_directory.clone())?;
         let frame = serde_json::to_vec(&json!({"argv": plan.argv, "env": plan.env, "owned_tree": true}))?;
         let (mut child, input, mut stdout, mut stderr) =
             launch_runtime_admitted(&self.core, &plan.cwd, &frame, Some(&record), || {
                 // Release the port as the supervisor delivers the launch frame.
-                drop(endpoint_reservation.take());
+                drop(reservation);
                 Ok(())
             }).await?;
         let stdout = tokio::spawn(async move { let _ = tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await; });
@@ -166,14 +153,14 @@ impl Host {
             _ = wait_for_shutdown(self.shutdown.clone()) => Err(io::Error::other("Bridge is stopping")),
             result = tokio::time::timeout(Duration::from_secs(45), async {
                 loop {
-                    if let Some(version) = self.proxy.startup_version(plan.port, &plan.password).await {
+                    if let Some(version) = self.proxy.startup_version(port, &password).await {
                         return version;
                     }
                     tokio::time::sleep(Duration::from_millis(300)).await;
                 }
             }) => result.map_err(|_| io::Error::other("OpenCode native readiness timed out")),
         };
-        let publication = ready.and_then(|version| self.proxy.publish(plan.port, &plan.password, &plan.generation)
+        let publication = ready.and_then(|version| self.proxy.publish(port, &password, &generation)
             .map(|()| version));
         let version = match publication {
             Ok(publication) => publication,
@@ -188,8 +175,8 @@ impl Host {
                     let (stop, _) = watch::channel(true);
                     let (_, done) = watch::channel(Some(Err(cleanup.to_string())));
                     *current = Some(Running {
-                        generation: plan.generation, execution_id: plan.execution_id,
-                        executable: plan.executable, port: plan.port, password: plan.password,
+                        generation, execution_id: plan.execution_id,
+                        executable: plan.executable, port, password,
                         version: String::new(), stop, done,
                     });
                     return Err(io::Error::other(format!("{error}; cleanup: {cleanup}")));
@@ -200,8 +187,8 @@ impl Host {
         let (stop, stopping) = watch::channel(false);
         let (done, completion) = watch::channel(None);
         let proxy = self.proxy.clone();
-        let generation = plan.generation.clone();
-        let execution_id = plan.execution_id.clone();
+        let owned_generation = generation.clone();
+        let execution_id = plan.execution_id;
         let shutdown = self.shutdown.clone();
         tokio::spawn(async move {
             let status = tokio::select! {
@@ -210,14 +197,14 @@ impl Host {
                 _ = wait_for_shutdown(shutdown) => terminate(&mut child).await,
             };
             drop(input);
-            proxy.unpublish(&generation);
+            proxy.unpublish(&owned_generation);
             stdout.abort();
             stderr.abort();
             let cleanup = finish_process(status);
             done.send_replace(Some(cleanup.map_err(|error| error.to_string())));
         });
-        let running = Running { generation: plan.generation, execution_id,
-            executable: plan.executable, port: plan.port, password: plan.password,
+        let running = Running { generation, execution_id,
+            executable: plan.executable, port, password,
             version, stop, done: completion };
         let result = running.binding();
         *current = Some(running);
@@ -362,11 +349,11 @@ mod lifecycle_tests {
         let replacement = "00000000-0000-0000-0000-000000000002";
         let (stop, _done) = insert_running(&host, "app:termux", current);
         let request = |generation: &str| Bind {
-            runtime_id: "app:termux".into(), generation: generation.into(),
+            runtime_id: "app:termux".into(),
             execution_id: if generation == current { "original-record" } else { "unused" }.into(),
             executable: "/bin/opencode".into(), restart: false, argv: Vec::new(),
             cwd: temp.path().to_owned(), env: BTreeMap::new(),
-            port: 12345, password: "test".into(), config_directory: PathBuf::from("/tmp/opencode"),
+            config_directory: PathBuf::from("/tmp/opencode"),
         };
         assert_eq!(host.bind(request(current)).await.unwrap()["version"], "test");
         assert_eq!(host.bind(request(replacement)).await.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
@@ -378,18 +365,18 @@ mod lifecycle_tests {
     #[test]
     fn materializes_native_endpoint_for_termux_and_guest_arguments() {
         let mut plan = Bind {
-            runtime_id: "app:termux".into(), generation: String::new(), execution_id: String::new(),
+            runtime_id: "app:termux".into(), execution_id: String::new(),
             executable: "/bin/opencode".into(), restart: false,
             argv: vec!["--port".into(), PORT_ARGUMENT.into(), format!("OPENCODE_PASSWORD={PASSWORD_ARGUMENT}")],
             cwd: PathBuf::from("/"), env: BTreeMap::from([("OPENCODE_SERVER_PASSWORD".into(), PASSWORD_ARGUMENT.into())]),
-            port: 0, password: String::new(), config_directory: PathBuf::from("/tmp/opencode"),
+            config_directory: PathBuf::from("/tmp/opencode"),
         };
-        let reservation = plan.prepare_endpoint().unwrap().unwrap();
-        assert_eq!(reservation.local_addr().unwrap().port(), plan.port);
-        assert_eq!(plan.password.len(), 64);
-        assert_eq!(plan.argv[1], plan.port.to_string());
-        assert_eq!(plan.argv[2], format!("OPENCODE_PASSWORD={}", plan.password));
-        assert_eq!(plan.env["OPENCODE_SERVER_PASSWORD"], plan.password);
+        let (reservation, port, password) = plan.prepare_endpoint().unwrap();
+        assert_eq!(reservation.local_addr().unwrap().port(), port);
+        assert_eq!(password.len(), 64);
+        assert_eq!(plan.argv[1], port.to_string());
+        assert_eq!(plan.argv[2], format!("OPENCODE_PASSWORD={}", password));
+        assert_eq!(plan.env["OPENCODE_SERVER_PASSWORD"], password);
     }
 
     #[tokio::test]
