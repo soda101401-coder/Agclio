@@ -681,15 +681,21 @@ class OpenCodeChatBackend(
         return runtimeId == scope.runtimeId
     }
 
+    private fun ownsSettingsOrFocusedSession(scope: OpenCodeBridgeClient.McpLocation): Boolean =
+        ownsFocusedSession(scope) || (scope.native &&
+            scope.runtimeId == ai.antigem.data.local.RuntimeEnvironments.current(application).id)
+
     private suspend fun followEvents(pinned: OpenCodeBridgeClient.McpLocation) {
         client.events(
                 onConnected = { scope ->
                     withContext(worker) {
                         scheduleHistoryRefresh(scope)
+                        if (ownsSettingsOrFocusedSession(scope)) {
+                            _mcpRevision.value += 1
+                            _nativePluginRevision.value += 1
+                        }
                         if (!ownsFocusedSession(scope)) return@withContext
                         connected = true
-                        _mcpRevision.value += 1
-                        _nativePluginRevision.value += 1
                         if (_state.value != OpenCodeState.READY) refreshStatus()
                         if (isFocusedNativeChat()) {
                             backendScope.launch {
@@ -704,6 +710,10 @@ class OpenCodeChatBackend(
                 },
                 onDisconnected = { e ->
                     withContext(worker) {
+                        if (ownsSettingsOrFocusedSession(pinned)) {
+                            _mcpRevision.value += 1
+                            _nativePluginRevision.value += 1
+                        }
                         if (!ownsFocusedSession(pinned)) return@withContext
                         connected = false
                         focusedCatalog.value?.takeIf { client.sameServer(it.location, pinned) }?.let {
@@ -711,8 +721,6 @@ class OpenCodeChatBackend(
                         }
                         permissionScope = null
                         formScope = null
-                        _mcpRevision.value += 1
-                        _nativePluginRevision.value += 1
                         if (e is OpenCodeUnavailableException) {
                             _state.value = if (e.disabled) OpenCodeState.DISABLED else OpenCodeState.OUTDATED
                         } else if (pinned.native) {
@@ -2376,6 +2384,16 @@ class OpenCodeChatBackend(
     private suspend fun handleEvent(e: JsonObject, scope: OpenCodeBridgeClient.McpLocation) {
         val type = e.str("type") ?: return
         val d = e.o("data") ?: JsonObject(emptyMap())
+        when (type) {
+            "mcp.status.changed", "mcp.tools.changed", "mcp.resources.changed" -> {
+                if (ownsSettingsOrFocusedSession(scope)) _mcpRevision.value += 1
+                return
+            }
+            "plugin.updated" -> {
+                if (ownsSettingsOrFocusedSession(scope)) _nativePluginRevision.value += 1
+                return
+            }
+        }
         val sid = d.str("sessionID") ?: d.o("form").str("sessionID")
         if (sid != null && scope.native) {
             client.rememberSessionRuntime(sid, scope.runtimeId)
@@ -2383,11 +2401,6 @@ class OpenCodeChatBackend(
         } else if (!ownsFocusedSession(scope)) return
         when (type) {
             "server.connected" -> return
-            "mcp.status.changed", "mcp.tools.changed", "mcp.resources.changed" -> {
-                _mcpRevision.value += 1
-                return
-            }
-            "plugin.updated" -> { _nativePluginRevision.value += 1; return }
             "config.updated" -> { refreshConfig(); return }
             "skill.updated", "command.updated" -> refreshSlashCommands()
             "session.created", "session.deleted", "session.forked", "session.archived", "session.unarchived" -> scheduleHistoryRefresh(scope)
