@@ -43,7 +43,7 @@ enum class RuntimeHostKind { COMMAND, ANDROID_PTY, LINUX_PTY, TERMUX, SSH, TERMU
 
 enum class RuntimeHostPhase {
     STARTING, RUNNING, STOPPING, EXITED, NONZERO, CANCELLED, FAILED, LOST, UNKNOWN;
-    val active get() = this in setOf(STARTING, RUNNING, STOPPING)
+    val active get() = this == STARTING || this == RUNNING || this == STOPPING
 }
 
 /** No interpretation of 128+n as signal: stdio exit code alone is ambiguous. */

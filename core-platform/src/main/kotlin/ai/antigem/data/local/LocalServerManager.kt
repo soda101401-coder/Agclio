@@ -448,7 +448,7 @@ object LocalServerManager {
     fun rustHostConnection(): RustHostConnection {
         val session = rustHost
         val status = _rustHostStatus.value
-        return if (session == null || session !== rustHost || !session.isAlive || AuthPreferences.isRemoteEndpoint())
+        return if (session == null || !ownsRustHostProcess(session))
             RustHostConnection(null, if (status is LocalServerStatus.Running) LocalServerStatus.Idle else status, emptyList())
         else RustHostConnection(session.generation, status, session.capabilities.toList(), session.baseUrl)
     }
@@ -472,7 +472,7 @@ object LocalServerManager {
     /** Query only the existing authenticated host. Do not invoke ensureRustHost,
      * acquire the launch lock, or touch native session streams. */
     suspend fun nativeServiceInventory(): NativeServiceInventory = withContext(Dispatchers.IO) {
-        val host = rustHost?.takeIf(::isCurrentRustHost)
+        val host = activeRustHost()
             ?: return@withContext NativeServiceInventory(null, emptyList())
         val rows = try {
             NativeServiceInventoryReader.aggregated(host.serviceInventory())
