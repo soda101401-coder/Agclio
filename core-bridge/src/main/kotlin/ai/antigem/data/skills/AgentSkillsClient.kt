@@ -88,6 +88,7 @@ private data class SimpleReply(val success: Boolean = false, val error: String? 
  * work where the agents run (this phone, or the PC in server mode).
  */
 object AgentSkillsClient {
+    data class Target(val runtimeId: String?, val remoteUrl: String?)
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
     private val _changes = kotlinx.coroutines.flow.MutableSharedFlow<AgentKind>(extraBufferCapacity = 8)
@@ -109,7 +110,13 @@ object AgentSkillsClient {
         AgentKind.OPENCODE -> "opencode"
     }
 
-    private fun url(path: String) = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/agent-skills" + path
+    private fun url(path: String, target: Target? = null): String {
+        val current = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+        if (target != null) check(target.runtimeId == null && target.remoteUrl == current && AuthPreferences.isRemoteEndpoint()) {
+            "Skills 运行环境已切换，请刷新。"
+        }
+        return current + "/api/agent-skills" + path
+    }
 
     private suspend fun send(request: Request, slow: Boolean): String = withContext(Dispatchers.IO) {
         (if (slow) slowClient else AgyBridgeService.instance.client).newCall(request).execute().use { resp ->
@@ -123,53 +130,56 @@ object AgentSkillsClient {
         }
     }
 
-    private suspend inline fun <reified T> post(path: String, body: kotlinx.serialization.json.JsonObject, slow: Boolean = true): T =
-        json.decodeFromString(LocalSkillsService.request(path, body.toString()) ?:
-            send(Request.Builder().url(url(path)).post(body.toString().toRequestBody(jsonType)).build(), slow))
+    private suspend inline fun <reified T> post(path: String, body: kotlinx.serialization.json.JsonObject,
+        slow: Boolean = true, target: Target? = null): T {
+        val local = if (target?.remoteUrl != null) null else LocalSkillsService.request(path, body.toString(), target?.runtimeId)
+        return json.decodeFromString(local ?: send(Request.Builder().url(url(path, target))
+            .post(body.toString().toRequestBody(jsonType)).build(), slow))
+    }
 
-    suspend fun list(agent: AgentKind?): Result<AgentSkillsListResponse> = runCatching {
-        val res: AgentSkillsListResponse = json.decodeFromString(
-            LocalSkillsService.list(agentId(agent)) ?:
-                send(Request.Builder().url(url("/?agent=" + agentId(agent))).get().build(), slow = false))
+    suspend fun list(agent: AgentKind?, target: Target? = null): Result<AgentSkillsListResponse> = runCatching {
+        val local = if (target?.remoteUrl != null) null else LocalSkillsService.list(agentId(agent), target?.runtimeId)
+        val res: AgentSkillsListResponse = json.decodeFromString(local ?:
+            send(Request.Builder().url(url("/?agent=" + agentId(agent), target)).get().build(), slow = false))
         if (!res.success) error(res.error ?: "Could not list the skills")
         res
     }
 
-    suspend fun inspect(agent: AgentKind?, source: String): Result<RepoSkillsInspectResponse> = runCatching {
-        val res: RepoSkillsInspectResponse = post("/inspect", buildJsonObject { put("source", source); put("agent", agentId(agent)) })
+    suspend fun inspect(agent: AgentKind?, source: String, target: Target? = null): Result<RepoSkillsInspectResponse> = runCatching {
+        val res: RepoSkillsInspectResponse = post("/inspect", buildJsonObject { put("source", source); put("agent", agentId(agent)) }, target = target)
         if (!res.success) error(res.error ?: "无法读取仓库")
         res
     }
 
     /** [paths]: repository folders of the skills to add (empty = all); [replace]: also replace different skills of the same name. */
-    suspend fun install(agent: AgentKind?, source: String, paths: List<String>, replace: Boolean): Result<AgentSkillsInstallResponse> = runCatching {
+    suspend fun install(agent: AgentKind?, source: String, paths: List<String>, replace: Boolean, target: Target? = null): Result<AgentSkillsInstallResponse> = runCatching {
         val res: AgentSkillsInstallResponse = post("/install", buildJsonObject {
             put("agent", agentId(agent))
             put("source", source)
             put("paths", JsonArray(paths.map { JsonPrimitive(it) }))
             put("replace", replace)
-        })
+        }, target = target)
         if (!res.success) error(res.error ?: "Could not add the skills")
         if (agent != null) _changes.tryEmit(agent) else AgentKind.entries.forEach { _changes.tryEmit(it) }
         res
     }
 
-    suspend fun update(agent: AgentKind?, id: String): Result<Unit> = runCatching {
-        val res: SimpleReply = post("/update", buildJsonObject { put("agent", agentId(agent)); put("id", id) })
+    suspend fun update(agent: AgentKind?, id: String, target: Target? = null): Result<Unit> = runCatching {
+        val res: SimpleReply = post("/update", buildJsonObject { put("agent", agentId(agent)); put("id", id) }, target = target)
         if (!res.success) error(res.error ?: "Could not update $id")
         if (agent != null) _changes.tryEmit(agent) else AgentKind.entries.forEach { _changes.tryEmit(it) }
     }
 
-    suspend fun remove(agent: AgentKind?, id: String): Result<Unit> = runCatching {
-        val res: SimpleReply = post("/remove", buildJsonObject { put("agent", agentId(agent)); put("id", id) }, slow = false)
+    suspend fun remove(agent: AgentKind?, id: String, target: Target? = null): Result<Unit> = runCatching {
+        val res: SimpleReply = post("/remove", buildJsonObject { put("agent", agentId(agent)); put("id", id) }, slow = false, target = target)
         if (!res.success) error(res.error ?: "Could not remove $id")
         if (agent != null) _changes.tryEmit(agent) else AgentKind.entries.forEach { _changes.tryEmit(it) }
     }
 
-    suspend fun assignShared(agent: AgentKind, id: String, enabled: Boolean): Result<Unit> = runCatching {
+    suspend fun assignShared(agent: AgentKind, id: String, enabled: Boolean, target: Target? = null): Result<Unit> = runCatching {
         val res: SimpleReply = post("/assign", buildJsonObject {
             put("agent", agentId(agent)); put("id", id); put("enabled", enabled)
-        }, slow = false)
+        }, slow = false, target = target)
         if (!res.success) error(res.error ?: "Could not change skill assignment")
         _changes.tryEmit(agent)
     }

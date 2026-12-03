@@ -17,7 +17,8 @@ internal data class McpDraft(
     val headers: String = "",
     val command: String = "",
     val env: String = "",
-    val isNew: Boolean = true
+    val isNew: Boolean = true,
+    val disabled: Boolean? = null
 )
 
 internal fun splitMcpCommand(text: String): List<String> {
@@ -60,6 +61,13 @@ internal fun AgentMcpServerEditor(initial: McpDraft, serverHint: String, onDismi
             SettingsSegments(listOf(
                 true to stringResource(R.string.codex_mcp_page_remote_http),
                 false to stringResource(R.string.codex_mcp_page_local_command)), d.remote, { d = d.copy(remote = it) })
+            d.disabled?.let { disabled ->
+                ai.antigem.ui.designsystem.DsSettingsRow(
+                    title = "配置中启用", subtitle = "与当前连接状态独立，重启后仍生效",
+                    trailing = { ai.antigem.ui.designsystem.DsSwitch(checked = !disabled,
+                        enabled = !saving, onCheckedChange = { d = d.copy(disabled = !it) }) }
+                )
+            }
             if (d.remote) {
                 DsTextField(
                     value = d.url,

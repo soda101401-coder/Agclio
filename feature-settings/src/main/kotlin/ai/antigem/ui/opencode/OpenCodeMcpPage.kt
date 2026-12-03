@@ -84,6 +84,7 @@ import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
 import ai.antigem.data.agent.opencode.OpenCodeAuth
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.agent.opencode.a
+import ai.antigem.data.agent.opencode.bool
 import ai.antigem.data.agent.opencode.o
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.ui.components.AppToastHelper
@@ -195,6 +196,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
                 backend.client.setMcpConnected(srv.name, enable, current).getOrThrow()
                 val after = backend.client.mcpList(current).getOrThrow()
                 servers = after
+                error = null
                 val actual = after.firstOrNull { it.name == srv.name }
                 val actualIntegrationId = actual?.integrationId
                 if (enable && actual?.status == "needs_auth" && actualIntegrationId != null) {
@@ -244,14 +246,14 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
             val (label, color) = when (srv.status) {
                 "connected" -> "已连接" to AppColors.success
                 "failed" -> "失败" to MaterialTheme.colorScheme.error
-                "disabled" -> "已停用" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                "disabled" -> "已断开" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                 "needs_auth", "needs_client_registration" -> "需要登录" to ai.antigem.theme.AppColors.warning
                 "pending" -> "连接中…" to ai.antigem.theme.AppColors.warning
                 null -> "实时状态未知" to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                 else -> srv.status to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             }
             DsSettingsRow(
-                title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = color) }, subtitle = label + if (!srv.saved) " · 来自你的 OpenCode 配置" else "",
+                title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = color) }, subtitle = label + if (!srv.saved) " · 来自你的 OpenCode 配置" else if (srv.config.bool("disabled") == true) " · 配置已停用" else " · 配置已启用",
                 trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
                     val current = location
                     if (current != null && current.directory == directory && srv.status in setOf("connected", "disabled", "failed", "needs_auth") &&
@@ -274,11 +276,11 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
                                 name = srv.name, remote = false,
                                 command = c.a("command").orEmpty().joinToString(" ") { e -> (e as? JsonPrimitive)?.content.orEmpty().let { if (it.contains(' ')) "\"$it\"" else it } },
                                 env = c.o("environment")?.entries?.joinToString("\n") { "${it.key}=${(it.value as? JsonPrimitive)?.content.orEmpty()}" }.orEmpty(),
-                                isNew = false
+                                isNew = false, disabled = c.bool("disabled") == true
                             ) else McpDraft(
                                 name = srv.name, url = c.str("url").orEmpty(),
                                 headers = c.o("headers")?.entries?.joinToString("\n") { "${it.key}: ${(it.value as? JsonPrimitive)?.content.orEmpty()}" }.orEmpty(),
-                                isNew = false
+                                isNew = false, disabled = c.bool("disabled") == true
                             )
                         }
                     )
@@ -403,10 +405,10 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
 
     draft?.let { d ->
         val target = location
-        if (target != null) AgentMcpServerEditor(d, serverHint = stringResource(R.string.open_code_mcp_page_it_runs_on_the_server_in_opencode), onDismiss = { draft = null }) { saved, done ->
+        if (target != null) AgentMcpServerEditor(d.copy(disabled = d.disabled ?: false), serverHint = stringResource(R.string.open_code_mcp_page_it_runs_on_the_server_in_opencode), onDismiss = { draft = null }) { saved, done ->
             scope.launch {
-                val r = if (saved.remote) backend.client.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'), target)
-                else backend.client.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='), target)
+                val r = if (saved.remote) backend.client.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'), target, disabled = saved.disabled)
+                else backend.client.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='), target, disabled = saved.disabled)
                 r.onSuccess {
                     AppToastHelper.showToast("${saved.name.trim()} 已保存", ChatToastType.SUCCESS)
                     draft = null

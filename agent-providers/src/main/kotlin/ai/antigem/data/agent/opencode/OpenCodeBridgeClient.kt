@@ -867,7 +867,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     suspend fun mcpList(location: McpLocation? = null): Result<List<McpServer>> = runCatching {
         if (location != null) checkLocation(location, requireRunning = false)
         val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp")).get().build(),
-            runtimeId = location?.runtimeId)).obj()
+            runtimeId = location?.runtimeId, scopedNative = location?.native)).obj()
         if (o.bool("success") == false) error(o.str("error") ?: "Could not list the MCP servers")
         val saved = o.o("servers") ?: JsonObject(emptyMap())
         val liveStatus = if (managedRemote()) get("/mcp", location).getOrThrow().obj()
@@ -892,12 +892,13 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     /** Adds (or replaces) a local MCP server (a command OpenCode starts) for every OpenCode chat. */
     suspend fun addLocalMcp(name: String, command: List<String>, env: Map<String, String>,
-        location: McpLocation? = null): Result<Unit> = runCatching {
+        location: McpLocation? = null, disabled: Boolean? = null): Result<Unit> = runCatching {
         if (location != null) checkLocation(location, requireRunning = false)
         val body = kotlinx.serialization.json.buildJsonObject {
             put("type", kotlinx.serialization.json.JsonPrimitive("local"))
             put("command", kotlinx.serialization.json.JsonArray(command.map { kotlinx.serialization.json.JsonPrimitive(it) }))
             if (env.isNotEmpty()) put("environment", JsonObject(env.mapValues { kotlinx.serialization.json.JsonPrimitive(it.value) }))
+            disabled?.let { put("disabled", JsonPrimitive(it)) }
         }
         val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp/$name"))
             .put(OpenCodeJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build(),
@@ -914,12 +915,13 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
 
     /** Adds (or replaces) a remote MCP server for every OpenCode chat. */
     suspend fun addRemoteMcp(name: String, url: String, headers: Map<String, String>,
-        location: McpLocation? = null): Result<Unit> = runCatching {
+        location: McpLocation? = null, disabled: Boolean? = null): Result<Unit> = runCatching {
         if (location != null) checkLocation(location, requireRunning = false)
         val body = kotlinx.serialization.json.buildJsonObject {
             put("type", kotlinx.serialization.json.JsonPrimitive("remote"))
             put("url", kotlinx.serialization.json.JsonPrimitive(url))
             if (headers.isNotEmpty()) put("headers", kotlinx.serialization.json.JsonObject(headers.mapValues { kotlinx.serialization.json.JsonPrimitive(it.value) }))
+            disabled?.let { put("disabled", JsonPrimitive(it)) }
         }
         val o = OpenCodeJson.parseToJsonElement(execute(Request.Builder().url(url("/mcp/$name"))
             .put(OpenCodeJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build(),

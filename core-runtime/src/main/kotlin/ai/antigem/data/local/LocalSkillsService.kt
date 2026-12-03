@@ -83,13 +83,17 @@ object LocalSkillsService {
 
     private val configKeys = setOf("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME")
 
-    suspend fun list(agent: String): String? =
-        request("/list", JSONObject().put("agent", agent).toString())
+    suspend fun list(agent: String, expectedRuntimeId: String? = null): String? =
+        request("/list", JSONObject().put("agent", agent).toString(), expectedRuntimeId)
 
-    suspend fun request(path: String, body: String): String? = withContext(Dispatchers.IO) {
-        if (AuthPreferences.isRemoteEndpoint()) return@withContext null
+    suspend fun request(path: String, body: String, expectedRuntimeId: String? = null): String? = withContext(Dispatchers.IO) {
+        if (AuthPreferences.isRemoteEndpoint()) {
+            check(expectedRuntimeId == null) { "Skills 运行环境已切换，请刷新。" }
+            return@withContext null
+        }
         val context = checkNotNull(app) { "Local skills service is not initialized" }
         val runtime = RuntimeEnvironments.current(context)
+        check(expectedRuntimeId == null || runtime.id == expectedRuntimeId) { "Skills 运行环境已切换，请刷新。" }
         val distro = RuntimeEnvironments.independentDistro(runtime)
         val termux = runtime is RuntimeEnvironment.Termux
         check(termux || distro != null) { "Skills are unavailable in the selected local runtime" }

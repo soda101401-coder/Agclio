@@ -41,6 +41,10 @@ import ai.antigem.ui.designsystem.DsStatusPill
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import androidx.compose.ui.platform.LocalContext
+import ai.antigem.data.local.RuntimeEnvironments
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -162,6 +166,20 @@ private fun localCatalogParams() = buildJsonObject {
  */
 @Composable
 fun CodexPluginsPage(backend: CodexChatBackend) {
+    val context = LocalContext.current
+    val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = RuntimeEnvironments.current(context))
+    val auth = remember(context) { AuthPreferences.getInstance(context) }
+    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
+    key(backend, runtime.id, remote, endpoint) {
+        CodexPluginsContent(backend, runtime.id, remote, endpoint)
+    }
+}
+
+@Composable
+private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, remote: Boolean, endpoint: String) {
+    val context = LocalContext.current
     val oldCodexMessage = stringResource(R.string.upgrade_201_controls_codex_too_old_to_manage_plugins)
     val scope = rememberCoroutineScope()
     val dataByTab = remember { mutableStateMapOf<Int, CxPluginData>() }
@@ -193,8 +211,13 @@ fun CodexPluginsPage(backend: CodexChatBackend) {
     suspend fun pluginRpc(method: String, params: JsonObject, timeoutMs: Long): Result<JsonElement> =
         runCatching {
             val binding = targetLock.withLock {
+                check(if (remote) AuthPreferences.isRemoteEndpoint() && AuthPreferences.currentBridgeHttpUrl == endpoint
+                    else !AuthPreferences.isRemoteEndpoint() && RuntimeEnvironments.current(context).id == runtimeId) {
+                    "Codex 运行环境已切换，请刷新插件页面。"
+                }
                 if (!targetReady) {
                     targetBinding = backend.client.captureLocalBinding()
+                    check(targetBinding?.runtime?.id?.let { it == runtimeId } != false) { "Codex 运行环境已切换。" }
                     targetRemoteUrl = if (targetBinding == null) AuthPreferences.currentBridgeHttpUrl else null
                     targetReady = true
                 }

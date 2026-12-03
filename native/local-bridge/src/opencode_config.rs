@@ -278,6 +278,20 @@ fn update_provider(previous: Value, p: &Value) -> Value {
     next["models"] = Value::Object(models);
     next
 }
+fn update_mcp_server(previous: Option<&Value>, patch: Value) -> io::Result<Value> {
+    let fields = patch.as_object().ok_or_else(|| err("Invalid MCP server configuration"))?;
+    let kind = fields.get("type").and_then(Value::as_str).ok_or_else(|| err("Missing MCP transport"))?;
+    if !matches!(kind, "local" | "remote") { return Err(err("Invalid MCP transport")); }
+    let mut next = previous.and_then(Value::as_object).cloned().unwrap_or_default();
+    // Remove transport-specific fields only if they cannot apply to the selected transport.
+    let incompatible: &[&str] = if kind == "local" { &["url", "headers", "oauth"] } else { &["command", "environment", "cwd"] };
+    for key in incompatible { next.remove(*key); }
+    // An omitted editable map means the user cleared it; unknown native fields stay intact.
+    next.remove(if kind == "local" { "environment" } else { "headers" });
+    for (key, value) in fields { next.insert(key.clone(), value.clone()); }
+    Ok(Value::Object(next))
+}
+
 fn run(state: &ConfigState, c: Command) -> io::Result<Value> {
     let _guard = state.lock.lock().map_err(|_| err("OpenCode config lock unavailable"))?;
     let (dir, _owner) = command_directory(state, &c)?;
@@ -335,7 +349,9 @@ fn run(state: &ConfigState, c: Command) -> io::Result<Value> {
             json!({"success":true})
         }
         "mcp.put" => {
-            object_field(object_field(&mut config, "mcp")?, "servers")?.insert(c.id, c.value);
+            let servers = object_field(object_field(&mut config, "mcp")?, "servers")?;
+            let next = update_mcp_server(servers.get(&c.id), c.value)?;
+            servers.insert(c.id, next);
             json!({"success":true})
         }
         "mcp.delete" => {
@@ -458,6 +474,29 @@ mod tests {
         assert_eq!(saved["providers"]["user"]["name"], "untouched");
         assert_eq!(saved["other"], true);
         assert_eq!(read_json(&config.join(PROVIDERS), Value::Null).unwrap(), json!([]));
+    }
+
+    #[test]
+    fn mcp_edit_preserves_native_fields_and_clears_edited_maps() {
+        let previous = json!({"type":"remote","url":"https://example.org/mcp","headers":{"old":"value"},
+            "disabled":true,"oauth":false,"timeout":12000,"codemode":false,"protocol":"auto","pool":true});
+        let edited = update_mcp_server(Some(&previous), json!({"type":"remote","url":"https://example.org/new"})).unwrap();
+        assert_eq!(edited["disabled"], true);
+        assert_eq!(edited["oauth"], false);
+        assert_eq!(edited["timeout"], 12000);
+        assert_eq!(edited["codemode"], false);
+        assert_eq!(edited["protocol"], "auto");
+        assert_eq!(edited["pool"], true);
+        assert!(edited.get("headers").is_none());
+        let local = update_mcp_server(Some(&edited), json!({"type":"local","command":["demo"],"disabled":false})).unwrap();
+        assert_eq!(local["disabled"], false);
+        assert_eq!(local["timeout"], 12000);
+        assert!(local.get("oauth").is_none());
+        assert!(local.get("url").is_none());
+        let previous_local = json!({"type":"local","command":["demo"],"environment":{"A":"B"},"cwd":"/work","timeout":1000});
+        let edited_local = update_mcp_server(Some(&previous_local), json!({"type":"local","command":["next"]})).unwrap();
+        assert_eq!(edited_local["cwd"], "/work");
+        assert!(edited_local.get("environment").is_none());
     }
 
     #[test]

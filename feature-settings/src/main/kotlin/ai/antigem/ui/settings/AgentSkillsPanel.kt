@@ -25,6 +25,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -104,6 +106,23 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
 
 @Composable
 private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, onChanged: () -> Unit = {}) {
+    val context = LocalContext.current
+    val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = RuntimeEnvironments.current(context))
+    val auth = remember(context) { AuthPreferences.getInstance(context) }
+    val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = AuthPreferences.currentBridgeHttpUrl)
+    key(agent, runtime.id, remote, endpoint) {
+        val target = remember(runtime.id, remote, endpoint) {
+            AgentSkillsClient.Target(if (remote) null else runtime.id, if (remote) endpoint.trimEnd('/') else null)
+        }
+        AgentSkillsScopedContent(agent, accent, showAdd, showInstalled, target, onChanged)
+    }
+}
+
+@Composable
+private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean,
+    skillsTarget: AgentSkillsClient.Target, onChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     var skillQuery by remember(agent) { mutableStateOf("") }
     var skills by remember { mutableStateOf<List<AgentSkillDto>?>(null) }
@@ -124,7 +143,7 @@ private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolea
 
     suspend fun reload() {
         loading = true
-        AgentSkillsClient.list(agent)
+        AgentSkillsClient.list(agent, skillsTarget)
             .onSuccess { skills = it.skills; dir = it.dir; loadError = null }
             .onFailure { loadError = it.message ?: "无法列出技能" }
         loading = false
@@ -138,7 +157,7 @@ private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolea
         found = null
         findError = null
         scope.launch {
-            AgentSkillsClient.inspect(agent, text)
+            AgentSkillsClient.inspect(agent, text, skillsTarget)
                 .onSuccess { res ->
                     found = res
                     picked.clear()
@@ -247,7 +266,7 @@ private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolea
                             val paths = res.skills.filter { picked[it.path] == true }.map { it.path }
                             installing = true
                             scope.launch {
-                                AgentSkillsClient.install(agent, source.trim(), paths, replace = true)
+                                AgentSkillsClient.install(agent, source.trim(), paths, replace = true, target = skillsTarget)
                                     .onSuccess { r ->
                                         val updated = r.replaced.size
                                         toast(buildString {
@@ -346,7 +365,7 @@ private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolea
                         onClick = {
                             busy[s.id] = "update"
                             scope.launch {
-                                AgentSkillsClient.update(agent, s.id)
+                                AgentSkillsClient.update(agent, s.id, skillsTarget)
                                     .onSuccess { toast("${s.name} 已更新。开始新对话即可使用。"); reload(); onChanged() }
                                     .onFailure { toast(it.message ?: "无法更新 ${s.name}", ok = false) }
                                 busy.remove(s.id)
@@ -375,7 +394,7 @@ private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolea
                             if (busy[s.id] == null) {
                                 busy[s.id] = "assign"
                                 scope.launch {
-                                    AgentSkillsClient.assignShared(target, s.id, next)
+                                    AgentSkillsClient.assignShared(target, s.id, next, target = skillsTarget)
                                         .onSuccess { reload(); onChanged() }
                                         .onFailure { toast(it.message ?: "无法修改技能分配", ok = false) }
                                     busy.remove(s.id)
@@ -402,7 +421,7 @@ private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolea
                 confirmRemove = null
                 busy[s.id] = "remove"
                 scope.launch {
-                    AgentSkillsClient.remove(agent, s.id)
+                    AgentSkillsClient.remove(agent, s.id, skillsTarget)
                         .onSuccess { toast("${s.name} 已移除"); reload(); onChanged() }
                         .onFailure { toast(it.message ?: "无法移除 ${s.name}", ok = false) }
                     busy.remove(s.id)
