@@ -360,36 +360,18 @@ for line in sys.stdin:
 
 
 
-def host_codex_lifecycle(binary, core):
-    """The host stays available across missing CLI, child exits, and binding changes."""
-    import time
+def component_lifecycle(binary):
+    """Remote/standalone component HTTP and APP one-shot tools share the store."""
     with tempfile.TemporaryDirectory() as work:
         token = Path(work) / "token"
         token.write_text("Abcd01234567\n")
         auth = {"X-AgABCD01234567_9QX": "1", "Content-Type": "application/json"}
-        cli = """import sys, json
-for line in sys.stdin:
-    request = json.loads(line)
-    if request["method"] == "fixture/exit":
-        sys.exit(1)
-    if "id" in request:
-        print(json.dumps({"id": request["id"], "result": {}}), flush=True)
-"""
-        plan = {"argv": [sys.executable, "-u", "-c", cli], "cwd": work,
-                "label": "fixture", "env": dict(os.environ)}
-        with start(binary, "--token-file", str(token),
-                   env=dict(os.environ, AGCLIO_RUNTIME_CORE=core, HOME=work)) as (port, process):
+        env = dict(os.environ, HOME=work)
+        env.pop("AGCLIO_RUNTIME_CORE", None)
+        with start(binary, "--token-file", str(token), env=env) as (port, _):
             def post(path, body):
                 status, _, payload = request(port, path, auth, "POST", json.dumps(body))
                 return status, json.loads(payload)
-            def status():
-                return json.loads(request(port, "/api/codex/status", auth)[2])
-            def healthy():
-                assert process.poll() is None
-                assert request(port, "/api/health")[0] == 200
-
-            assert request(port, "/api/local/codex/bind", method="POST")[0] == 401
-            assert status()["bound"] is False
             assert request(port, "/api/components/inventory")[0] == 401
             def inventory():
                 return next(item for item in json.loads(request(port, "/api/components/inventory", auth)[2])["components"] if item["tool"] == "node")
@@ -466,6 +448,41 @@ for line in sys.stdin:
             assert post("/api/components/clear-cache", {"tool": "node"})[1]["success"]
             assert inventory()["cacheBytes"] == 0
             assert len(inventory()["releases"]) == 2
+    print("Component worker and standalone HTTP compatibility passed")
+
+
+def host_codex_lifecycle(binary, core):
+    """The host stays available across missing CLI, child exits, and binding changes."""
+    import time
+    with tempfile.TemporaryDirectory() as work:
+        token = Path(work) / "token"
+        token.write_text("Abcd01234567\n")
+        auth = {"X-AgABCD01234567_9QX": "1", "Content-Type": "application/json"}
+        cli = """import sys, json
+for line in sys.stdin:
+    request = json.loads(line)
+    if request["method"] == "fixture/exit":
+        sys.exit(1)
+    if "id" in request:
+        print(json.dumps({"id": request["id"], "result": {}}), flush=True)
+"""
+        plan = {"argv": [sys.executable, "-u", "-c", cli], "cwd": work,
+                "label": "fixture", "env": dict(os.environ)}
+        with start(binary, "--token-file", str(token),
+                   env=dict(os.environ, AGCLIO_RUNTIME_CORE=core, HOME=work)) as (port, process):
+            def post(path, body):
+                status, _, payload = request(port, path, auth, "POST", json.dumps(body))
+                return status, json.loads(payload)
+            def status():
+                return json.loads(request(port, "/api/codex/status", auth)[2])
+            def healthy():
+                assert process.poll() is None
+                assert request(port, "/api/health")[0] == 200
+
+            assert request(port, "/api/local/codex/bind", method="POST")[0] == 401
+            assert status()["bound"] is False
+            assert request(port, "/api/components/install", auth, "POST", "{}")[0] == 404
+            assert request(port, "/api/components/jobs", auth)[0] == 404
             healthy()
             assert post("/api/codex/rpc", {"method": "account/read"})[0] == 503
             bad = dict(plan, argv=["/nonexistent-agclio-cli"])
@@ -1468,6 +1485,7 @@ if __name__ == "__main__":
     if len(sys.argv) >= 3:
         host_opencode_instances(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         host_codex_instances(sys.argv[1], str(Path(sys.argv[2]).resolve()))
+        component_lifecycle(sys.argv[1])
         host_codex_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         host_opencode_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
         remote_claude_lifecycle(sys.argv[1], str(Path(sys.argv[2]).resolve()))
