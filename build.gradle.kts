@@ -21,6 +21,27 @@ val androidxNavigationeventVersion = libs.versions.androidxNavigationevent.get()
 val okioVersion = libs.versions.okio.get()
 
 subprojects {
+  // Shared Compose host-test convention. Keep specialized screenshot suites local.
+  val module = this
+  pluginManager.withPlugin("com.android.library") {
+    module.pluginManager.withPlugin("org.jetbrains.kotlin.plugin.compose") {
+      module.extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+        testOptions {
+          unitTests.isIncludeAndroidResources = true
+          unitTests.isReturnDefaultValues = true
+        }
+      }
+      module.extensions.configure<com.android.build.api.variant.LibraryAndroidComponentsExtension> {
+        beforeVariants(selector().withBuildType("release")) { variant ->
+          variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.apply {
+            enable = true
+            includeAndroidResources = true
+          }
+        }
+      }
+    }
+  }
+
   configurations.configureEach {
     resolutionStrategy {
       force(

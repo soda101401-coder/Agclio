@@ -9,20 +9,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    testOptions {
-        // Compose Preview needs the compiled host-test resource APK.
-        unitTests.isIncludeAndroidResources = true
-        unitTests.isReturnDefaultValues = true
-    }
-}
-
-androidComponents {
-    beforeVariants(selector().withBuildType("release")) { variant ->
-        variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.apply {
-            enable = true
-            includeAndroidResources = true
-        }
-    }
 }
 
 kotlin {

@@ -7,20 +7,6 @@ plugins {
 android {
     namespace = "ai.antigem.core.navigation"
     buildFeatures { compose = true }
-    testOptions {
-        // AGP 9.5 Compose Preview requires the unit-test resource APK.
-        unitTests.isIncludeAndroidResources = true
-        unitTests.isReturnDefaultValues = true
-    }
-}
-
-androidComponents {
-    beforeVariants(selector().withBuildType("release")) { variant ->
-        variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.apply {
-            enable = true
-            includeAndroidResources = true
-        }
-    }
 }
 
 kotlin {
