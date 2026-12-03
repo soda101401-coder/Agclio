@@ -514,46 +514,24 @@ object LocalServerManager {
     fun startRustHost(context: Context, restart: Boolean = false) {
         val app = context.applicationContext
         if (!rustHostAvailable(app)) return
-        managerScope.launch {
-            operationLock.withLock {
-                try {
-                    val previousHost = rustHost
-                    val recovering = previousHost != null && (restart || (!previousHost.isAlive && !rustHostPaused))
-                    val retired = if (recovering || previousHost?.let { !it.isAlive && !it.processExited } == true) {
-                        shutdownSharedHost(captureRecoveryTargets = recovering)
-                    } else RetiredLocalServices()
-                    val selected = RuntimeEnvironments.current(app)
-                    rustHostLock.withLock {
-                        rustHostPaused = false
-                        startRustHostLocked(app, selected.id)
-                    }
-                    startEnabledLocalServices(app, selected)
-                    restoreLocalServices(app, retired, selected.id)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    Log.e(TAG, "Rust host could not start", failure)
-                    if (_rustHostStatus.value !is LocalServerStatus.Running) {
-                        publishRustHostStatus(LocalServerStatus.Error(failure.message ?: "Rust host startup failed"))
-                    }
-                }
+        scheduleLocalOperation {
+            val previousHost = rustHost
+            val recovering = previousHost != null && (restart || (!previousHost.isAlive && !rustHostPaused))
+            val retired = if (recovering || previousHost?.let { !it.isAlive && !it.processExited } == true) {
+                shutdownSharedHost(captureRecoveryTargets = recovering)
+            } else RetiredLocalServices()
+            val selected = RuntimeEnvironments.current(app)
+            rustHostLock.withLock {
+                rustHostPaused = false
+                startRustHostLocked(app, selected.id)
             }
+            startEnabledLocalServices(app, selected)
+            restoreLocalServices(app, retired, selected.id)
         }
     }
 
     fun stopRustHost() {
-        managerScope.launch {
-            operationLock.withLock {
-                try {
-                    shutdownSharedHost()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    Log.e(TAG, "Rust host could not stop", failure)
-                    publishRustHostStatus(LocalServerStatus.Error(failure.message ?: "Rust host shutdown failed"))
-                }
-            }
-        }
+        scheduleLocalOperation { shutdownSharedHost() }
     }
 
     private data class RetiredLocalServices(
@@ -694,7 +672,9 @@ object LocalServerManager {
                     throw cancelled
                 } catch (failure: Exception) {
                     Log.e(TAG, "Local server operation failed", failure)
-                    _status.value = LocalServerStatus.Error(failure.message ?: "本地服务操作失败")
+                    val error = LocalServerStatus.Error(failure.message ?: "本地服务操作失败")
+                    if (_rustHostStatus.value !is LocalServerStatus.Running) publishRustHostStatus(error)
+                    else if (!AuthPreferences.isRemoteEndpoint()) _status.value = error
                 }
             }
         }
