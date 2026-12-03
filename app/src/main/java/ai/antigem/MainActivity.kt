@@ -555,7 +555,7 @@ class MainActivity : ComponentActivity() {
     private fun resetTerminalLauncherOnce() {
         val prefs = appAuthPrefs
         if (!prefs.takeTerminalLauncherResetSync()) return
-        val launcher = ai.antigem.data.preferences.TerminalLauncherManager
+        val launcher = ai.antigem.data.device.TerminalLauncherManager
         if (!launcher.isLauncherEnabled(this)) return
         launcher.applyLauncherSetting(this, enabled = false, style = launcher.getLauncherStyle(this))
         lifecycleScope.launch {

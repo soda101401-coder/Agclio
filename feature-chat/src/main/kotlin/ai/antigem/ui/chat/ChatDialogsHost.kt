@@ -424,14 +424,14 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         ai.antigem.ui.onboarding.TerminalLauncherOnboardingDialog(
             step = if (setupSteps == 2) 2 else 1,
             total = if (setupSteps == 2) 2 else 1,
-            initialEnabled = remember(context) { ai.antigem.data.preferences.TerminalLauncherManager.isLauncherEnabled(context) },
-            initialStyle = remember(context) { ai.antigem.data.preferences.TerminalLauncherManager.getLauncherStyle(context) },
+            initialEnabled = remember(context) { ai.antigem.data.device.TerminalLauncherManager.isLauncherEnabled(context) },
+            initialStyle = remember(context) { ai.antigem.data.device.TerminalLauncherManager.getLauncherStyle(context) },
             onConfirm = { enabled, style ->
                 scope.launch {
                     viewModel.authPreferences.setTerminalLauncherEnabled(enabled)
                     viewModel.authPreferences.setTerminalLauncherStyle(style)
                     viewModel.authPreferences.setHasSeenTerminalLauncherOnboarding(true)
-                    ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(
+                    ai.antigem.data.device.TerminalLauncherManager.applyLauncherSetting(
                         context = context,
                         enabled = enabled,
                         style = style

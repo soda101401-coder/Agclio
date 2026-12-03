@@ -69,7 +69,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.core.resources.R
-import ai.antigem.data.preferences.TerminalLauncherManager
+import ai.antigem.data.device.TerminalLauncherManager
 
 @Composable
 fun TerminalLauncherOnboardingDialog(

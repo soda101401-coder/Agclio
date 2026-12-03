@@ -1,4 +1,4 @@
-package ai.antigem.data.preferences
+package ai.antigem.data.device
 
 import android.content.ComponentName
 import android.content.Context

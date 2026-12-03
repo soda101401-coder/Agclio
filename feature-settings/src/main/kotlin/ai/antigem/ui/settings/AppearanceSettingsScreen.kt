@@ -401,15 +401,15 @@ internal fun ChatMessageDisplaySettings(cardBg: Color) {
 internal fun TerminalLauncherSettings(authPrefs: AuthPreferences, cardBg: Color) {
     val context = LocalContext.current
     var isTerminalLauncherEnabled by remember(context) {
-        mutableStateOf(ai.antigem.data.preferences.TerminalLauncherManager.isLauncherEnabled(context))
+        mutableStateOf(ai.antigem.data.device.TerminalLauncherManager.isLauncherEnabled(context))
     }
     var terminalLauncherStyle by remember(context) {
-        mutableStateOf(ai.antigem.data.preferences.TerminalLauncherManager.getLauncherStyle(context))
+        mutableStateOf(ai.antigem.data.device.TerminalLauncherManager.getLauncherStyle(context))
     }
     val coroutineScope = rememberCoroutineScope()
     fun setTerminalStyle(style: String) {
         terminalLauncherStyle = style
-        ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(context = context, enabled = true, style = style)
+        ai.antigem.data.device.TerminalLauncherManager.applyLauncherSetting(context = context, enabled = true, style = style)
         coroutineScope.launch { authPrefs.setTerminalLauncherStyle(style) }
     }
     DsSectionHeader(stringResource(R.string.agclio_ui_terminal))
@@ -418,13 +418,13 @@ internal fun TerminalLauncherSettings(authPrefs: AuthPreferences, cardBg: Color)
             0 -> DsSettingsRow(stringResource(R.string.settings_dialog_separate_terminal_app_icon),
                 trailing = { DsSwitch(isTerminalLauncherEnabled, { enable ->
                     isTerminalLauncherEnabled = enable
-                    ai.antigem.data.preferences.TerminalLauncherManager.applyLauncherSetting(
+                    ai.antigem.data.device.TerminalLauncherManager.applyLauncherSetting(
                         context = context, enabled = enable, style = terminalLauncherStyle)
                     coroutineScope.launch { authPrefs.setTerminalLauncherEnabled(enable) }
                 }) })
             1 -> DsAnchoredChoiceRow(stringResource(R.string.agclio_ui_icon_style), listOf(
-                DsSegmentOption(ai.antigem.data.preferences.TerminalLauncherManager.STYLE_ANTITERM, "AntiTerm"),
-                DsSegmentOption(ai.antigem.data.preferences.TerminalLauncherManager.STYLE_TERMUX, "Termux")
+                DsSegmentOption(ai.antigem.data.device.TerminalLauncherManager.STYLE_ANTITERM, "AntiTerm"),
+                DsSegmentOption(ai.antigem.data.device.TerminalLauncherManager.STYLE_TERMUX, "Termux")
             ), terminalLauncherStyle, ::setTerminalStyle)
         }
     }
