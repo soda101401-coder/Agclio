@@ -87,6 +87,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
         var toolName: String = ""
         var toolStatus: String = "RUNNING"
         var toolInput: JsonObject = JsonObject(emptyMap())
+        var nativeChildId: String? = null
         var toolOutput: String = ""
         var toolError: String? = null
         var startedAt: Long? = null
@@ -209,10 +210,16 @@ class OpenCodeTranscript(var sessionId: String = "") {
         // to the answer before it
         val storedIds = items.mapNotNull { it.str("id") }.toHashSet()
         val keep = messages.values.filter { (it.local || it.pending) && it.id !in storedIds }
+        val childIds = messages.values.flatMap { msg ->
+            msg.parts.mapNotNull { part -> part.nativeChildId?.let { (msg.id to part.key) to it } }
+        }.toMap()
         completedProjections.clear()
         messages.clear()
         val sorted = items.sortedWith(compareBy({ it.o("time").long("created") ?: 0L }, { it.str("id") ?: "" }))
         for (m in sorted) applyStored(m)
+        for (msg in messages.values) for (part in msg.parts) {
+            if (part.nativeChildId == null) part.nativeChildId = childIds[msg.id to part.key]
+        }
         if (keep.isNotEmpty()) {
             val merged = (messages.values + keep).sortedBy { it.created }
             messages.clear()
@@ -269,6 +276,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                             p.toolName = co.str("name").orEmpty()
                             val state = co.o("state")
                             state.o("input")?.let { p.toolInput = it }
+                            p.nativeChildId = childIdFromMetadata(state.o("metadata"))
                             p.toolOutput = contentText(state.a("content"))
                             p.toolStatus = when (state.str("status")) {
                                 "completed" -> "SUCCESS"
@@ -460,6 +468,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 val key = "tool:$toolId"
                 val part = msg.parts.find { it.key == key } ?: Part(key, Part.Kind.TOOL).also { msg.parts.add(it) }
                 d.str("name")?.let { part.toolName = it }
+                childIdFromMetadata(d.o("metadata"))?.let { part.nativeChildId = it }
                 when (type) {
                     "session.tool.input.started" -> { part.toolStatus = "RUNNING"; part.startedAt = System.currentTimeMillis() }
                     "session.tool.input.ended" -> d.str("text")?.let { t ->
@@ -924,6 +933,9 @@ class OpenCodeTranscript(var sessionId: String = "") {
         )
     }
 
+    private fun childIdFromMetadata(metadata: JsonObject?): String? =
+        (metadata.str("sessionID") ?: metadata.str("sessionId"))?.takeIf { it.isNotBlank() }
+
     private fun structuredBlockForTool(step: Msg, p: Part, call: ToolCall, form: Form?, sequence: Int): StructuredBlock {
         val ts = p.startedAt ?: step.created
         val execState = ExecutionState.fromLegacyStatus(call.status)
@@ -964,7 +976,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 timestampMs = ts,
                 status = execState,
                 nativeEventId = p.key,
-                childConversationId = p.toolInput.str("sessionID") ?: p.toolInput.str("session_id"),
+                childConversationId = p.nativeChildId ?: p.toolInput.str("sessionID") ?: p.toolInput.str("session_id"),
                 role = p.toolInput.str("subagent_type") ?: p.toolInput.str("agent") ?: p.toolName,
                 agentType = p.toolInput.str("subagent_type") ?: p.toolInput.str("agent") ?: p.toolName,
                 taskPrompt = p.toolInput.str("description") ?: p.toolInput.str("prompt").orEmpty(),
