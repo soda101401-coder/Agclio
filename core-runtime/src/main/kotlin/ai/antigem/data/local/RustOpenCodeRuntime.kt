@@ -188,9 +188,13 @@ object RustOpenCodeRuntime {
         instances[id]?.binding?.takeIf { it.host === host && it.live && !it.observationEnded.get() }?.let {
             return@withContext it.connection
         }
-        val runtime = RuntimeEnvironments.byId(context, id) ?: return@withContext null
-        instanceFor(id).startup.lock.withLock {
+        val instance = instanceFor(id)
+        instance.startup.lock.withLock {
             if (!LocalServerManager.isCurrentRustHost(host)) return@withLock null
+            instance.binding?.takeIf { it.host === host && it.live && !it.observationEnded.get() }?.let {
+                return@withLock it.connection
+            }
+            val runtime = RuntimeEnvironments.byId(context, id) ?: return@withLock null
             try {
                 nativeBinding(host, runtime)?.connection
             } catch (cancelled: CancellationException) {
