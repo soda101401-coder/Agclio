@@ -13,8 +13,8 @@ pub(crate) fn header(token: &str) -> io::Result<HeaderName> {
 pub(crate) async fn auth(port: u16, framed: HeaderName, csrf: &str, include_identity: bool)
     -> Result<(Option<bool>, Option<String>), ()> {
     let status = unary(port, framed.clone(), csrf, "GetAuthStatus", b"{}", Duration::from_secs(5)).await?;
-    let logged_in = status.get("authResult").filter(|value| value.is_object())
-        .map(|result| result["hasValidAuth"].as_bool().unwrap_or(false));
+    let logged_in = status.get("authResult")
+        .and_then(|result| result["hasValidAuth"].as_bool());
     let identity = if logged_in == Some(true) && include_identity {
         unary(port, framed, csrf, "GetUserStatus", br#"{"metadata":{}}"#, Duration::from_secs(5)).await.ok()
             .and_then(|status| {
@@ -30,11 +30,7 @@ pub(crate) async fn login(port: u16, framed: HeaderName, csrf: &str) -> Result<V
 }
 
 pub(crate) async fn logout(port: u16, framed: HeaderName, csrf: &str) -> Result<Value, ()> {
-    let response = unary(port, framed.clone(), csrf, "AuthLogout", b"{}", Duration::from_secs(25)).await?;
-    match auth(port, framed, csrf, false).await? {
-        (Some(false), _) => Ok(response),
-        _ => Err(()),
-    }
+    unary(port, framed, csrf, "AuthLogout", b"{}", Duration::from_secs(25)).await
 }
 
 pub(crate) async fn cancel_login(port: u16, framed: HeaderName, csrf: &str) {
@@ -100,7 +96,6 @@ mod tests {
                 let payload: &[u8] = match method.as_str() {
                     "Login" => br#"{"authResult":{"hasValidAuth":false,"verificationRequired":{"verificationUrl":"https://example.invalid"}}}"#,
                     "AuthLogout" => b"{}",
-                    "GetAuthStatus" => br#"{"authResult":{"hasValidAuth":false}}"#,
                     _ => panic!("Unexpected native method"),
                 };
                 let mut frame = vec![0];

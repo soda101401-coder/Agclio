@@ -399,8 +399,11 @@ class AgyChatBackend(
                         _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_account_switched, info.email))
                     }
                     refreshQuotas(force = accountChanged)
-                } else if (userInitiated) {
-                    _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_not_signed_in))
+                } else {
+                    resetQuotaState()
+                    _availableModels.value = emptyList()
+                    recomputeEnabledModels()
+                    if (userInitiated) _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_not_signed_in))
                 }
             } else {
                 val observed = if (local) LocalServerManager.currentAgyHubRpcBinding(origin.runtimeId)?.loggedIn else null
@@ -550,30 +553,23 @@ class AgyChatBackend(
     fun logoutFromAgyHub() {
         if (_isAuthBusy.value) return
         _isAuthBusy.value = true
+        authReadRevision.incrementAndGet()
 
         backendScope.launch {
             val origin = loginOrigin()
             val hubUrl = origin.hub
+            var refresh = false
             try {
                 val pinned = AgyHubPinnedOperation.capture(origin.runtimeId, strictAccount = false)
                 withContext(pinned) { agyHubClient.authLogout(hubUrl).getOrThrow() }
-                if (loginOrigin() != origin) return@launch
-                authReadRevision.incrementAndGet()
-                _agyAuthInfo.value = ai.antigem.data.remote.AgyHubClient.AgyAuthInfo(
-                    status = ai.antigem.data.remote.AgyHubClient.AgyAuthStatus.UNAUTHENTICATED,
-                    isLoggedIn = false
-                )
-                agyBridgeService.updateAuthState(isAuth = false, isChecking = false)
-                _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_signed_out))
-                resetQuotaState()
-                _availableModels.value = emptyList()
-                recomputeEnabledModels()
+                refresh = loginOrigin() == origin
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
                 if (loginOrigin() == origin) _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_sign_out_failed, e.message.orEmpty()))
             } finally {
                 _isAuthBusy.value = false
+                if (refresh && loginOrigin() == origin) checkAgyAuthStatus(userInitiated = true)
             }
         }
     }
