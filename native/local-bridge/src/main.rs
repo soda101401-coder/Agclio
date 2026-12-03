@@ -11,6 +11,7 @@ mod agy_hub;
 mod agy_hub_owner;
 mod agy_hub_image;
 mod agy_hub_feedback;
+mod agy_native_feedback;
 mod agy_hub_host;
 mod agy_hub_accounts;
 mod agy_hub_rpc;
@@ -130,9 +131,24 @@ struct Ready {
     codex_error: Option<String>,
 }
 
-#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
-async fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
+    // The CLI invokes feedback hooks as one-shot commands, not a new host.
+    // Dispatch before creating the asynchronous server runtime.
+    if args.first().is_some_and(|mode| mode == "native-feedback-v1") {
+        std::process::exit(match agy_native_feedback::run(&args[1..]) {
+            Ok(code) => code,
+            Err(error) => {
+                eprintln!("AGY native feedback: {error}");
+                125
+            }
+        });
+    }
+    run_bridge(args)
+}
+
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
+async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     if args.first().map(String::as_str) == Some("paseo-config") {
         match services::paseo_config::run(&args[1..]) {
             Ok(true) => return Ok(()),
