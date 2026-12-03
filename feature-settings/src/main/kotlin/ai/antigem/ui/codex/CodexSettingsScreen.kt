@@ -260,7 +260,9 @@ fun CodexSettingsScreen(
         backend.refreshCliJob()
         reload()
     }
-    LaunchedEffect(jobRunning) { if (!jobRunning && (job != null || nativeJob != null)) reload() }
+    LaunchedEffect(nativeJob?.id, nativeJob?.running) {
+        if (nativeJob?.running == false) reload()
+    }
 
     AutoOpenAgentSignIn(login?.loginId, login?.url, enabled = page == CodexSettingsPage.ACCOUNT)
 
@@ -381,7 +383,7 @@ fun CodexSettingsScreen(
                     }
                 }
             }
-            ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "codex")
+            ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "codex", local = nativeJob)
         }
 
         // ---- usage
@@ -465,7 +467,7 @@ fun CodexSettingsScreen(
             Spacer(Modifier.height(10.dp))
             var confirmRestart by remember { mutableStateOf(false) }
             val managed = ai.antigem.data.local.LocalCliJobs.available(context)
-            val managedVersion = ai.antigem.ui.settings.managedCliVersion("codex", jobRunning)
+            val managedVersion = ai.antigem.ui.settings.managedCliVersion("codex", nativeJob?.inventoryRevision ?: 0L)
             if (status?.installed != true && managedVersion == null &&
                 (managed || state == CodexState.NOT_INSTALLED)
             ) {
@@ -495,7 +497,7 @@ fun CodexSettingsScreen(
                             if (err == null) ai.antigem.ui.components.ChatToastType.SUCCESS else ai.antigem.ui.components.ChatToastType.ERROR)
                     }
                 })
-            ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "codex")
+            ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "codex", local = nativeJob)
             status?.error?.takeIf { state != CodexState.READY }?.let {
                 Spacer(Modifier.height(6.dp))
                 DsHintBanner(text = it, tone = DsStatusTone.DANGER)
