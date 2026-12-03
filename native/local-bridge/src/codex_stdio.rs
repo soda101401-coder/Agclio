@@ -428,44 +428,38 @@ impl Codex {
             session.calls.insert(id, (method.to_owned(), login_id, tx));
             (id, rx)
         };
-        // A disconnected HTTP client must not interrupt a partial stdio write.
+        // RPC admission owns this entire call, including the serialized stdio write.
         let request = if params.is_null() {
             json!({"id": id, "method": method})
         } else {
             json!({"id": id, "method": method, "params": params})
         };
-        let server = self.clone();
-        let operation = tokio::spawn(async move {
-            let write_deadline = deadline.min(Instant::now() + Duration::from_secs(10));
-            let result = match server.write_until(&request, write_deadline).await {
-                Ok(()) => match timeout_at(deadline, rx).await {
-                    Ok(Ok(reply)) => match reply.get("error") {
-                        Some(error) => json!({
-                            "success": false, "error": error["message"], "code": error["code"],
-                            "data": error["data"],
-                        }),
-                        None => json!({"success": true, "result": reply["result"],
-                            "event_next_seq": reply["_agclio_event_next_seq"]}),
-                    },
-                    Ok(Err(_)) => {
-                        let session = server.inner.lock().await;
-                        let reason = session.exit_reason.unwrap_or("Codex app-server response channel closed");
-                        unknown_outcome(&format!("{}: {reason}", request["method"].as_str().unwrap_or("Codex RPC")))
-                    }
-                    Err(_) => unknown_outcome(&format!(
-                        "{}: Codex RPC response timed out", request["method"].as_str().unwrap_or("Codex RPC")
-                    )),
+        let write_deadline = deadline.min(Instant::now() + Duration::from_secs(10));
+        let result = match self.write_until(&request, write_deadline).await {
+            Ok(()) => match timeout_at(deadline, rx).await {
+                Ok(Ok(reply)) => match reply.get("error") {
+                    Some(error) => json!({
+                        "success": false, "error": error["message"], "code": error["code"],
+                        "data": error["data"],
+                    }),
+                    None => json!({"success": true, "result": reply["result"],
+                        "event_next_seq": reply["_agclio_event_next_seq"]}),
                 },
-                Err(error) => unknown_outcome(&format!(
-                    "{}: {error}", request["method"].as_str().unwrap_or("Codex RPC")
+                Ok(Err(_)) => {
+                    let session = self.inner.lock().await;
+                    let reason = session.exit_reason.unwrap_or("Codex app-server response channel closed");
+                    unknown_outcome(&format!("{}: {reason}", request["method"].as_str().unwrap_or("Codex RPC")))
+                }
+                Err(_) => unknown_outcome(&format!(
+                    "{}: Codex RPC response timed out", request["method"].as_str().unwrap_or("Codex RPC")
                 )),
-            };
-            server.inner.lock().await.calls.remove(&id);
-            result
-        });
-        operation
-            .await
-            .unwrap_or_else(|_| failed("Codex app-server transport stopped"))
+            },
+            Err(error) => unknown_outcome(&format!(
+                "{}: {error}", request["method"].as_str().unwrap_or("Codex RPC")
+            )),
+        };
+        self.inner.lock().await.calls.remove(&id);
+        result
     }
 
     async fn call_subscribed(&self, method: &str, params: Value, deadline: Instant) -> Value {
@@ -558,11 +552,11 @@ impl Codex {
                     | "applyPatchApproval"
                     | "execCommandApproval"
             );
-            if !supported || session.pending.len() >= 64 {
+            if !supported {
                 drop(session);
                 let _ = self
                     .write(&json!({"id": id, "error": {
-                        "code": -32601, "message": "Unsupported or busy Codex request",
+                        "code": -32601, "message": "Unsupported Codex request",
                     }}))
                     .await;
                 return;
