@@ -159,11 +159,7 @@ object RustOpenCodeRuntime {
         runtimeId: String? = null): JSONObject =
         withContext(Dispatchers.IO) {
             val runtime = selected(context, runtimeId)
-            val instance = instanceFor(runtime.id)
-            instance.startup.lock.withLock {
-                val host = LocalServerManager.ensureRustHost(context)
-                val binding = instance.binding?.takeIf { it.host === host && it.live && !it.observationEnded.get() }
-                    ?: nativeBinding(host, runtime)
+            suspend fun request(host: RustLocalBridge.Session, binding: Binding? = null): JSONObject =
                 RuntimeEnvironments.withUse(runtime) {
                     val body = JSONObject().put("action", action).put("id", id)
                         .put("value", value ?: JSONObject.NULL).put("directory", configDirectory(runtime))
@@ -171,6 +167,16 @@ object RustOpenCodeRuntime {
                         timeoutSeconds = 60L.takeIf { action == "models.fetch" },
                         headers = binding?.let { mapOf("X-Agclio-OpenCode-Generation" to it.connection.generation) }.orEmpty())
                 }
+            // Config reads and provider discovery do not depend on a running CLI.
+            if (action in setOf("providers.list", "mcp.list", "models.fetch")) {
+                return@withContext request(LocalServerManager.ensureRustHost(context))
+            }
+            val instance = instanceFor(runtime.id)
+            instance.startup.lock.withLock {
+                val host = LocalServerManager.ensureRustHost(context)
+                val binding = instance.binding?.takeIf { it.host === host && it.live && !it.observationEnded.get() }
+                    ?: nativeBinding(host, runtime)
+                request(host, binding)
             }
         }
 
