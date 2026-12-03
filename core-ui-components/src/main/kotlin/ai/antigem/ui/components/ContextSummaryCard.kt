@@ -18,7 +18,6 @@ import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsTextField
-import ai.antigem.ui.designsystem.dsGroupedCardColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
@@ -29,7 +28,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -37,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.ui.designsystem.DsModalDialog
@@ -61,7 +58,7 @@ fun ActiveContextSummaryCard(
         title = stringResource(R.string.context_summary_card_context_memory),
         summary = stringResource(R.string.context_summary_card_active_summary),
         expanded = isExpanded, onToggle = { isExpanded = !isExpanded }, compact = true, modifier = modifier,
-        leading = { Icon(DsRoundedIcons.Context, null, tint = agentThinkingForeground(), modifier = Modifier.size(16.dp)) }
+        leading = { Icon(DsRoundedIcons.Context, null, tint = agentThinkingForeground(), modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) }
     ) {
         androidx.compose.foundation.text.selection.SelectionContainer {
             Text(summaryText, style = MaterialTheme.typography.bodyMedium)
@@ -106,7 +103,7 @@ fun ContextSummarizeAlertBanner(
             .fillMaxWidth()
             .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(AntiGemDesign.spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = DsRoundedIcons.Context,
@@ -114,27 +111,25 @@ fun ContextSummarizeAlertBanner(
                     tint = DsRoundedIcons.foreground(),
                     modifier = Modifier.size(DsRoundedIcons.messageSize)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
                 Text(
                     text = stringResource(R.string.context_summary_card_context_threshold_reached_msgs, messageCount.toString()),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = AntiGemDesign.typography.sectionTitle,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
             Text(
                 text = stringResource(R.string.context_summary_card_summarizing_older_conversation_turns_keeps_replies_fas, windowLimit.toString()),
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp,
+                style = AntiGemDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box {
@@ -142,7 +137,7 @@ fun ContextSummarizeAlertBanner(
                         text = stringResource(R.string.context_summary_card_not_now),
                         onClick = { showPostponeMenu = true },
                         kind = DsButtonKind.TEXT,
-                        minHeight = 36.dp
+                        minHeight = AntiGemDesign.sizes.composerActionButton
                     )
 
                     DsAnchoredPopup(
@@ -185,7 +180,7 @@ fun ContextSummarizeAlertBanner(
                     onClick = onSummarizeNow,
                     kind = DsButtonKind.PRIMARY,
                     leadingIcon = DsRoundedIcons.Agent,
-                    minHeight = 36.dp
+                    minHeight = AntiGemDesign.sizes.composerActionButton
                 )
             }
         }
@@ -210,7 +205,7 @@ fun LiveSummarizingCard(
             }
 
             if (!pendingQueuedMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
                 Text(
                     text = stringResource(R.string.context_summary_card_queued_will_send_immediately_after_summary, (pendingQueuedMessage.take(80)), (if (pendingQueuedMessage.length > 80) "..." else "")),
                     fontSize = 11.sp,
@@ -232,64 +227,61 @@ fun EditSummaryDialog(
 ) {
     var editedText by remember { mutableStateOf(initialText) }
 
-    DsModalDialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.sheet),
-            color = dsGroupedCardColor(),
+    DsModalDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier
+            .fillMaxWidth(0.95f)
+            .fillMaxHeight(0.75f)
+            .padding(AntiGemDesign.spacing.lg)
+    ) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.75f)
+                .fillMaxSize()
                 .padding(AntiGemDesign.spacing.lg)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(AntiGemDesign.spacing.lg)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = DsRoundedIcons.Edit,
-                        contentDescription = null,
-                        tint = DsRoundedIcons.foreground(),
-                        modifier = Modifier.size(DsRoundedIcons.popoverSize)
-                    )
-                    Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
-                    Text(
-                        text = stringResource(R.string.context_summary_card_edit_context_memory),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = DsRoundedIcons.Edit,
+                    contentDescription = null,
+                    tint = DsRoundedIcons.foreground(),
+                    modifier = Modifier.size(DsRoundedIcons.popoverSize)
+                )
+                Spacer(modifier = Modifier.width(AntiGemDesign.spacing.sm))
                 Text(
-                    text = stringResource(R.string.context_summary_card_modify_or_add_custom_notes_to_this),
-                    style = AntiGemDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
-
-                DsTextField(
-                    value = editedText,
-                    onValueChange = { editedText = it },
-                    singleLine = false,
-                    minLines = 8,
-                    maxLines = 20,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                )
-
-                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
-
-                DsActionPair(
-                    secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                    primaryLabel = stringResource(R.string.context_summary_card_save_summary),
-                    onSecondary = onDismiss,
-                    onPrimary = { onSave(editedText.trim()) }
+                    text = stringResource(R.string.context_summary_card_edit_context_memory),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
+
+            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.sm))
+            Text(
+                text = stringResource(R.string.context_summary_card_modify_or_add_custom_notes_to_this),
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+
+            DsTextField(
+                value = editedText,
+                onValueChange = { editedText = it },
+                singleLine = false,
+                minLines = 8,
+                maxLines = 20,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+
+            Spacer(modifier = Modifier.height(AntiGemDesign.spacing.md))
+
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = stringResource(R.string.context_summary_card_save_summary),
+                onSecondary = onDismiss,
+                onPrimary = { onSave(editedText.trim()) }
+            )
         }
     }
 }

@@ -11,7 +11,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -27,8 +26,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -53,6 +50,8 @@ import ai.antigem.data.changelog.Changelog
 import ai.antigem.data.changelog.ChangelogVersion
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
+import ai.antigem.ui.designsystem.DsCard
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsMetricTile
@@ -124,33 +123,23 @@ fun ChangelogScreen(cardBg: Color, cardBorder: BorderStroke) {
 
 @Composable
 private fun HeroCard(releases: Int, changes: Int, since: String?, latest: ChangelogVersion?) {
-    val primary = MaterialTheme.colorScheme.primary
     val upToDate = latest == null || latest.versionCode <= BuildConfig.VERSION_CODE
-    Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(primary.copy(alpha = 0.22f), AppColors.accentAlt.copy(alpha = 0.14f), AppColors.accentTeal.copy(alpha = 0.10f))
-                )
-            )
-            .border(1.dp, primary.copy(alpha = 0.22f), RoundedCornerShape(22.dp))
-            .padding(20.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    DsCard {
+        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(46.dp).clip(RoundedCornerShape(14.dp))
-                        .background(Brush.linearGradient(listOf(primary, AppColors.accentAlt))),
+                    Modifier.size(AntiGemDesign.sizes.touchTarget).clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                        .background(MaterialTheme.colorScheme.primary),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Outlined.NewReleases, null, tint = Color.White, modifier = Modifier.size(26.dp))
+                    Icon(DsRoundedIcons.History, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(26.dp))
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.changelog_screen_what_s_new), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.changelog_screen_what_s_new), style = AntiGemDesign.typography.pageTitle)
                     Text(
                         if (upToDate) stringResource(R.string.changelog_screen_you_re_on_v_the_latest, BuildConfig.VERSION_NAME.toString()) else stringResource(R.string.changelog_screen_you_re_on_v, BuildConfig.VERSION_NAME.toString()),
-                        fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -252,14 +241,12 @@ private fun VersionCard(
     modifier: Modifier
 ) {
     val primary = MaterialTheme.colorScheme.primary
-    val border = if (version.isLatest) BorderStroke(1.2.dp, Brush.linearGradient(listOf(primary.copy(alpha = 0.7f), AppColors.accentAlt.copy(alpha = 0.5f))))
-    else cardBorder
-    val chevron by animateFloatAsState(if (expanded) 180f else 0f, AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion), label = "chevron")
+    val chevron by AppMotion.disclosureRotation(expanded)
 
-    Surface(modifier = modifier, shape = RoundedCornerShape(16.dp), color = cardBg, border = border) {
-        Column(Modifier.clickable(onClick = onToggle).padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)) {
+    DsGroupedCard(modifier = modifier, containerColor = cardBg) {
+        Column(Modifier.clickable(onClick = onToggle).padding(AntiGemDesign.spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("v${version.versionName}", fontSize = 16.5.sp, fontWeight = FontWeight.Bold)
+                Text("v${version.versionName}", style = AntiGemDesign.typography.rowTitle)
                 Spacer(Modifier.width(8.dp))
                 if (version.isLatest) VersionBadge("最新", primary)
                 if (version.isInstalled) {
@@ -274,7 +261,7 @@ private fun VersionCard(
             }
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.CalendarToday, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.size(12.dp))
+                Icon(DsRoundedIcons.Clock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.size(12.dp))
                 Spacer(Modifier.width(5.dp))
                 Text(
                     when {
@@ -301,7 +288,7 @@ private fun VersionCard(
 private fun VersionBadge(text: String, color: Color) {
     Text(
         text, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = color,
-        modifier = Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 2.5.dp)
+        modifier = Modifier.clip(RoundedCornerShape(AntiGemDesign.radii.pill)).background(color.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 2.5.dp)
     )
 }
 
@@ -312,7 +299,7 @@ private fun KindSummary(version: ChangelogVersion) {
         ChangeKind.entries.forEach { kind ->
             val n = version.counts[kind] ?: return@forEach
             Row(
-                Modifier.clip(RoundedCornerShape(50)).background(kind.color().copy(alpha = 0.10f)).padding(horizontal = 8.dp, vertical = 3.dp),
+                Modifier.clip(RoundedCornerShape(AntiGemDesign.radii.pill)).background(kind.color().copy(alpha = 0.10f)).padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(6.dp).clip(CircleShape).background(kind.color()))
@@ -327,13 +314,13 @@ private fun KindSummary(version: ChangelogVersion) {
 private fun ChangeRow(text: String, kind: ChangeKind) {
     Row(verticalAlignment = Alignment.Top) {
         Box(
-            Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(kind.color().copy(alpha = 0.13f)),
+            Modifier.size(24.dp).clip(RoundedCornerShape(AntiGemDesign.radii.xs)).background(kind.color().copy(alpha = 0.13f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(kind.icon(), kind.label, tint = kind.color(), modifier = Modifier.size(14.dp))
         }
         Spacer(Modifier.width(10.dp))
-        Text(text, fontSize = 13.5.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f).padding(top = 2.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(top = AntiGemDesign.spacing.xxs))
     }
 }
 
@@ -350,12 +337,12 @@ private fun OriginMarker(firstDate: String?, railColor: Color) {
                     .background(AppColors.success.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Outlined.Eco, null, tint = AppColors.success, modifier = Modifier.size(12.dp))
+                Icon(DsRoundedIcons.Check, null, tint = AppColors.success, modifier = Modifier.size(12.dp))
             }
         }
         Column(Modifier.padding(top = 8.dp)) {
             Text(stringResource(R.string.changelog_screen_where_it_all_began), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            if (firstDate != null) Text(firstDate, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (firstDate != null) Text(firstDate, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -366,25 +353,20 @@ internal fun WhatsNewCard(cardBg: Color, cardBorder: BorderStroke, onClick: () -
     val versions = remember { Changelog.versions }
     val current = remember { versions.firstOrNull { it.isInstalled } ?: versions.firstOrNull() } ?: return
     val primary = MaterialTheme.colorScheme.primary
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = cardBg,
-        border = BorderStroke(1.dp, Brush.linearGradient(listOf(primary.copy(alpha = 0.55f), AppColors.accentAlt.copy(alpha = 0.35f)))),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.clickable(onClick = onClick).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    DsGroupedCard(containerColor = cardBg) {
+        Column(Modifier.clickable(onClick = onClick).padding(AntiGemDesign.spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.listItemGap)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
-                        .background(Brush.linearGradient(listOf(primary, AppColors.accentAlt))),
+                    Modifier.size(AntiGemDesign.sizes.composerActionButton).clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                        .background(primary),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Outlined.NewReleases, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                    Icon(DsRoundedIcons.History, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(19.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.changelog_screen_what_s_new_in_v, current.versionName.toString()), fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
-                    current.dateLabel?.let { Text(it, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    Text(stringResource(R.string.changelog_screen_what_s_new_in_v, current.versionName.toString()), style = AntiGemDesign.typography.rowTitle)
+                    current.dateLabel?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 Icon(DsRoundedIcons.Right, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
