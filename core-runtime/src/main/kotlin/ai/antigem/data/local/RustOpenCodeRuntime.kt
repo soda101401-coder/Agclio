@@ -375,9 +375,11 @@ object RustOpenCodeRuntime {
     suspend fun bindForRuntime(context: Context, runtimeId: String, restart: Boolean = false): Connection =
         bind(context, restart = restart, runtimeId = runtimeId)
 
-    private suspend fun bind(context: Context, restart: Boolean, runtimeId: String?): Connection = withContext(Dispatchers.IO) {
+    internal suspend fun bind(context: Context, restart: Boolean, runtimeId: String?,
+        warmupHost: (() -> RustLocalBridge.Session)? = null): Connection = withContext(Dispatchers.IO) {
         val id = runtimeId ?: RuntimeEnvironments.current(context).id
         startupFor(id).start(restart) {
+            val capturedHost = warmupHost?.invoke()
             val app = context.applicationContext
             check(isAgentEnabled(app) && LocalServerManager.rustHostAvailable(app))
             bindings[id]?.let {
@@ -390,7 +392,7 @@ object RustOpenCodeRuntime {
             _bindingRevision.update { it + 1 }
             try {
                 val runtime = selected(app, id)
-                val host = LocalServerManager.ensureRustHost(app)
+                val host = capturedHost ?: LocalServerManager.ensureRustHost(app)
                 if (!restart) {
                     nativeBinding(host, runtime, timeoutSeconds = 65)?.let {
                         return@start it.connection
@@ -422,6 +424,7 @@ object RustOpenCodeRuntime {
                         if (runtime is RuntimeEnvironment.Termux) {
                             body.put("termux_home_identity", termuxHomeIdentity(app, runtime))
                         }
+                        warmupHost?.invoke()
                         ticket.arm()
                         try {
                             host.call("/api/local/opencode/bind", body, timeoutSeconds = 65)

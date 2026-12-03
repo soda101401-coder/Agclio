@@ -560,6 +560,19 @@ pub async fn tool_main(args: &[String]) -> i32 {
             return 0;
         }
     }
+    if !server_managed && args.len() == 3 && args[1] == "paseo" && Path::new(&args[0]).is_absolute()
+        && let Some(body) = args[2].strip_prefix("--service-package-json=")
+    {
+        let request = match serde_json::from_str::<import::ServicePackage>(body) {
+            Ok(request) => request,
+            Err(error) => { eprintln!("{error}"); return 2; }
+        };
+        return match import::service_package(&make_store(&args[0]), request) {
+            Ok(true) => 0,
+            Ok(false) => 3,
+            Err(error) => { eprintln!("{error}"); 1 }
+        };
+    }
     if args.len() < 2 || args.len() > 3 || !known_tool(&args[1]) || !Path::new(&args[0]).is_absolute() {
         eprintln!(
             "usage: component-tool [--server-managed] <absolute-store> <tool> [--inventory|--active-path|--accept-android-sdk-license|--clear-cache|--latest-version|--list-versions|--version=VERSION|--select=VERSION|--deactivate|--target=linux-arm64-musl|--deploy-cli-json=JSON|--capture-json=JSON] or component-tool [--server-managed] <absolute-store> --inventory|--inventory-cli|--inventory-shared"

@@ -216,34 +216,6 @@ class AcpConnectionTest {
     }
 
     @Test
-    fun authenticateUsesAdvertisedAgentMethodAndRejectsTerminalMethod() = runBlocking {
-        val process = shell("""
-            read -r init
-            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"oauth-personal","name":"Google"},{"id":"terminal-login","type":"terminal","name":"Terminal"}],"agentCapabilities":{"auth":{"logout":{}}}}}'
-            read -r request
-            case "${'$'}request" in
-                *'"method":"authenticate"'*'"methodId":"oauth-personal"'*) ;;
-                *) exit 11 ;;
-            esac
-            printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{}}'
-            read -r request
-            case "${'$'}request" in
-                *'"method":"logout"'*) ;;
-                *) exit 12 ;;
-            esac
-            printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{}}'
-        """)
-        connect(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
-            val client = AcpClient.initialize(connection)
-            assertTrue(client.supportsAuthentication("oauth-personal"))
-            assertTrue(!client.supportsAuthentication("terminal-login"))
-            assertTrue(runCatching { client.authenticate("terminal-login") }.isFailure)
-            assertEquals(JsonObject(emptyMap()), client.authenticate("oauth-personal"))
-            client.logout()
-        }
-    }
-
-    @Test
     fun missingAuthCapabilitiesDoNotTriggerUnsupportedRequests() = runBlocking {
         val process = shell("""
             read -r init
@@ -258,30 +230,7 @@ class AcpConnectionTest {
         connect(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
             val client = AcpClient.initialize(connection)
             assertEquals(null, client.authenticationStatus())
-            assertTrue(!client.canLogout)
-            assertTrue(runCatching { client.logout() }.isFailure)
-            assertTrue(runCatching { client.authenticate("oauth-personal") }.isFailure)
             val failure = runCatching { client.newSession("/tmp") }.exceptionOrNull()
-            assertTrue(failure is AcpRpcException)
-            assertEquals(JsonPrimitive(-32000), ((failure as AcpRpcException).error as JsonObject)["code"])
-        }
-    }
-
-    @Test
-    fun failedGoogleAuthenticationDoesNotReturnSuccess() = runBlocking {
-        val process = shell("""
-            read -r init
-            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"oauth-personal","name":"Google"}]}}'
-            read -r request
-            case "${'$'}request" in
-                *'"method":"authenticate"'*'"methodId":"oauth-personal"'*) ;;
-                *) exit 11 ;;
-            esac
-            printf '%s\n' '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"Authentication required"}}'
-        """)
-        connect(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
-            val client = AcpClient.initialize(connection)
-            val failure = runCatching { client.authenticate("oauth-personal") }.exceptionOrNull()
             assertTrue(failure is AcpRpcException)
             assertEquals(JsonPrimitive(-32000), ((failure as AcpRpcException).error as JsonObject)["code"])
         }

@@ -561,7 +561,7 @@ fun ChatScreen(
             isAuthBusy = isAuthBusy,
             inStartupGrace = isInitialGracePeriod,
             serverRestarting = serverRestarting,
-            onSignIn = { viewModel.loginToAgyHub(force = true) },
+            onSignIn = { viewModel.loginToAgyHub() },
             onCheckAuth = { viewModel.checkAgyAuthStatus(userInitiated = true) },
             onRetry = {
                 ai.antigem.ui.components.AppToastHelper.showToast(context.getString(R.string.main_ui_reconnecting_to_antigravity), ai.antigem.ui.components.ChatToastType.INFO)

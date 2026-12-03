@@ -494,7 +494,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun onDrawerOpened() = agyBackend.onDrawerOpened()
     fun cancelAgyLogin() = agyBackend.cancelAgyLogin()
     fun checkAgyAuthStatus(userInitiated: Boolean = false) = agyBackend.checkAgyAuthStatus(userInitiated)
-    fun loginToAgyHub(force: Boolean = false) = agyBackend.loginToAgyHub(force)
+    fun loginToAgyHub() = agyBackend.loginToAgyHub()
     fun logoutFromAgyHub() = agyBackend.logoutFromAgyHub()
     val activeInstances = agyBackend.activeInstances
     /**

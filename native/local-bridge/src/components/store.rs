@@ -161,11 +161,16 @@ fn read_small(path: &Path, max: u64) -> io::Result<String> {
 }
 
 pub(super) fn checked_marker(release: &Path) -> io::Result<()> {
+    source_digest(release).map(drop)
+}
+
+pub(super) fn source_digest(release: &Path) -> io::Result<String> {
     let value = read_small(&release.join(".agclio-source-sha256"), 65)?;
-    if !is_valid_sha256(value.trim()) {
+    let digest = value.trim();
+    if !is_valid_sha256(digest) {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid component checksum"));
     }
-    Ok(())
+    Ok(digest.to_owned())
 }
 
 pub fn require_component(name: &str, filename: &Path) -> io::Result<()> {

@@ -153,13 +153,11 @@ class AgyBridgeService(
         }
     )
     private var nativeLoginFeedback: kotlinx.coroutines.Job? = null
-    private var nativeLoginRuntimeId: String? = null
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun clearNativeLoginFeedback() {
         nativeLoginFeedback?.cancel()
         nativeLoginFeedback = null
-        nativeLoginRuntimeId = null
         _loginUrlEvents.resetReplayCache()
     }
 
@@ -193,7 +191,43 @@ class AgyBridgeService(
             endpoint == AuthPreferences.currentHubUrl
     }
     private val remoteBindingLock = Mutex()
-    @Volatile private var remoteBinding: RemoteHubBinding? = null
+    private val remoteBindings = MutableStateFlow<RemoteHubBinding?>(null)
+    private var remoteBinding: RemoteHubBinding?
+        get() = remoteBindings.value
+        set(value) { remoteBindings.value = value }
+
+    /** Observe the same native auth snapshot as the connection monitor. */
+    suspend fun captureManagedLoginConfirmation(): (suspend () -> Boolean)? {
+        if (LocalServerManager.ownsAgyHub()) {
+            val binding = checkNotNull(LocalServerManager.currentAgyHubRpcBinding()) {
+                "Hub login binding unavailable"
+            }
+            val revision = LocalServerManager.agyHubAccountRevision(binding.runtimeId)
+            return {
+                val observed = LocalServerManager.agyHubPreviewStatus.first {
+                    it.runtimeId != binding.runtimeId || it.hostGeneration != binding.hostGeneration ||
+                        it.generation != binding.generation ||
+                        (it.loggedIn == true && (binding.loggedIn != true || it.accountRevision != revision))
+                }
+                observed.loggedIn == true && LocalServerManager.isCurrentAgyHubRpcBinding(binding) &&
+                    observed.runtimeId == binding.runtimeId
+            }
+        }
+        if (!RemoteServerManager.usesManagedRustAgy()) return null
+        val binding = checkNotNull(remoteBinding?.takeIf { it.selected() } ?: currentRemoteHubBinding()) {
+            "Remote Hub login binding unavailable"
+        }
+        return {
+            fun sameHub(observed: RemoteHubBinding) = observed.selected() &&
+                observed.generation == binding.generation && observed.csrf == binding.csrf &&
+                observed.base == binding.base && observed.header == binding.header && observed.endpoint == binding.endpoint
+            fun confirmed(observed: RemoteHubBinding) = observed.auth.loggedIn == true &&
+                (binding.auth.loggedIn != true || (observed.auth.accountIdentity != null &&
+                    observed.auth.accountIdentity != binding.auth.accountIdentity))
+            val observed = remoteBindings.first { it != null && (!sameHub(it) || confirmed(it)) }
+            observed != null && sameHub(observed) && confirmed(observed)
+        }
+    }
 
     internal fun isCurrentRemoteHubBinding(binding: RemoteHubBinding, strictAccount: Boolean): Boolean {
         val current = remoteBinding ?: return false
@@ -253,7 +287,6 @@ class AgyBridgeService(
         observed.auth.loggedIn?.let {
             currentAuthState = it
             currentAuthChecking = false
-            if (it) clearNativeLoginFeedback()
         }
         return AgyHubStatus(status = "online", port = port, csrfToken = observed.csrf)
     }
@@ -344,11 +377,10 @@ class AgyBridgeService(
     }
 
     /** Only an explicit native Login RPC may arm login feedback. */
-    suspend fun beginNativeLoginFeedback() {
+    suspend fun beginNativeLoginFeedback(expected: LocalServerManager.AgyHubRpcBinding?) {
         clearNativeLoginFeedback()
         if (RemoteServerManager.usesManagedRustAgy()) { beginRemoteLoginFeedback(); return }
-        val attempt = LocalServerManager.beginAgyHubLogin()
-        nativeLoginRuntimeId = attempt.runtimeId
+        val attempt = LocalServerManager.beginAgyHubLogin(expected)
         nativeLoginFeedback = loginFeedbackScope.launch {
             withTimeoutOrNull(120_000L) {
                 while (true) {
@@ -573,7 +605,6 @@ class AgyBridgeService(
                         if (!LocalServerManager.ownsAgyHub()) return@collect
                         val current = rustHubStatus() ?: return@collect
                         currentAuthState = state.loggedIn == true
-                        if (state.loggedIn == true && nativeLoginRuntimeId == state.runtimeId) clearNativeLoginFeedback()
                         if (state.loggedIn != null) currentAuthChecking = false
                         applyHubStatus(current)
                         val bridgeOnline = _systemConnectionState.value.isBridgeOnline

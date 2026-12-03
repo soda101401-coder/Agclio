@@ -37,6 +37,7 @@ pub(crate) struct Host {
 struct Connection {
     runtime_id: Option<String>,
     phase: &'static str,
+    modifies_account: bool,
 }
 
 #[derive(Deserialize)]
@@ -53,6 +54,7 @@ struct Launch {
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum AccountAction {
+    Probe,
     Status,
     Login,
     Logout,
@@ -76,9 +78,28 @@ impl Host {
         json!({"success": true, "instances": instances})
     }
 
-    fn stopping(&self, id: &str) {
+    fn admit(&self, plan: &Launch) -> io::Result<()> {
+        let mut connections = self.connections.lock().unwrap();
+        if connections.contains_key(&plan.execution_id) {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "ACP execution already admitted"));
+        }
+        let modifies_account = matches!(plan.account_action, Some(AccountAction::Login | AccountAction::Logout));
+        if modifies_account && connections.values().any(|connection|
+            connection.modifies_account && connection.runtime_id == plan.runtime_id
+        ) {
+            return Err(io::Error::other("ACP account operation already active in this runtime"));
+        }
+        connections.insert(plan.execution_id.clone(), Connection {
+            runtime_id: plan.runtime_id.clone(),
+            phase: "starting",
+            modifies_account,
+        });
+        Ok(())
+    }
+
+    fn set_phase(&self, id: &str, phase: &'static str) {
         if let Some(connection) = self.connections.lock().unwrap().get_mut(id) {
-            connection.phase = "stopping";
+            connection.phase = phase;
         }
     }
 
@@ -124,6 +145,12 @@ async fn serve(host: Host, mut socket: WebSocket) {
             return Err(io::Error::other("ACP launch plan too large"));
         }
         let plan: Launch = serde_json::from_str(plan.as_str()).map_err(io::Error::other)?;
+        if let Err(error) = host.admit(&plan) {
+            if error.kind() != io::ErrorKind::AlreadyExists {
+                seal_failed_unstarted(&host.core, &plan.execution_id).await;
+            }
+            return Err(error);
+        }
         let result = async {
             let record = fresh_execution_record(&plan.execution_id)?;
             let frame = serde_json::to_vec(&json!({"argv": plan.argv, "env": plan.env, "owned_tree": true}))
@@ -132,13 +159,12 @@ async fn serve(host: Host, mut socket: WebSocket) {
                 return Err(io::Error::other("ACP launch plan unavailable"));
             }
             let child = launch_runtime(&host.core, &plan.cwd, &frame, Some(&record)).await?;
-            host.connections.lock().unwrap().insert(plan.execution_id.clone(), Connection {
-                runtime_id: plan.runtime_id.clone(), phase: "live",
-            });
+            host.set_phase(&plan.execution_id, "live");
             Ok::<_, io::Error>((child, plan.account_action, plan.execution_id.clone()))
         }.await;
         if result.is_err() {
             seal_failed_unstarted(&host.core, &plan.execution_id).await;
+            host.connections.lock().unwrap().remove(&plan.execution_id);
         }
         result
     }.await;
@@ -188,7 +214,7 @@ async fn serve(host: Host, mut socket: WebSocket) {
             };
             let _ = timeout(Duration::from_secs(1), sender.send(Message::Text(value.to_string().into()))).await;
         }
-        host.stopping(&execution_id);
+        host.set_phase(&execution_id, "stopping");
         drop(stdin);
         let exit = terminate(&mut child).await.ok();
         let confirmed = host.finish(&execution_id, exit.as_ref());
@@ -254,7 +280,7 @@ async fn serve(host: Host, mut socket: WebSocket) {
             _ = wait_for_shutdown(host.shutdown.clone()) => None,
         }
     };
-    host.stopping(&execution_id);
+    host.set_phase(&execution_id, "stopping");
     drop(stdin);
     let exit = match exit {
         Some(exit) => Some(exit),
@@ -330,7 +356,7 @@ where W: tokio::io::AsyncWrite + Unpin, R: tokio::io::AsyncBufRead + Unpin {
     let auth = &initialization["agentCapabilities"]["auth"];
     let mut status_id = 2;
     match action {
-        AccountAction::Status => {}
+        AccountAction::Probe | AccountAction::Status => {}
         AccountAction::Login => {
             let offered = initialization["authMethods"].as_array().is_some_and(|methods|
                 methods.iter().any(|method| method["id"] == "oauth-personal"
@@ -349,10 +375,17 @@ where W: tokio::io::AsyncWrite + Unpin, R: tokio::io::AsyncBufRead + Unpin {
     }
     let status = if auth["status"].is_object() {
         match timeout(Duration::from_secs(5), account_rpc(input, &mut output, status_id, "auth/status", json!({}))).await {
-            Ok(Ok(reply)) if reply.get("error").is_none() => reply["result"].clone(),
-            Ok(Ok(reply)) if reply["error"]["code"] == -32601 => Value::Null,
+            Ok(Ok(reply)) if reply.get("error").is_none() => {
+                if matches!(action, AccountAction::Probe) && !reply["result"].is_object() {
+                    return Err(io::Error::other("Expected a JSON object from auth/status"));
+                }
+                reply["result"].clone()
+            }
+            Ok(Ok(reply)) if matches!(action, AccountAction::Probe) || reply["error"]["code"] == -32601 => Value::Null,
             Ok(Ok(reply)) => return Ok(json!({"initialization": initialization, "statusError": reply["error"]})),
+            Ok(Err(error)) if matches!(action, AccountAction::Probe) => return Err(error),
             Ok(Err(error)) => return Ok(json!({"initialization": initialization, "statusError": error.to_string()})),
+            Err(error) if matches!(action, AccountAction::Probe) => return Err(io::Error::other(error)),
             Err(error) => return Ok(json!({"initialization": initialization, "statusError": error.to_string()})),
         }
     } else { Value::Null };
@@ -371,11 +404,11 @@ mod account_tests {
         let host = Host::new(PathBuf::from("runtime-core"), receiver);
         for (id, runtime) in [("first", "app:termux"), ("second", "app:linux:ubuntu")] {
             host.connections.lock().unwrap().insert(id.into(), Connection {
-                runtime_id: Some(runtime.into()), phase: "live",
+                runtime_id: Some(runtime.into()), phase: "live", modifies_account: false,
             });
         }
         assert_eq!(host.snapshot()["instances"].as_array().unwrap().len(), 2);
-        host.stopping("first");
+        host.set_phase("first", "stopping");
         assert_eq!(host.snapshot()["instances"][0]["phase"], "stopping");
         assert_eq!(host.snapshot()["instances"][1]["phase"], "live");
         assert!(host.finish("first", Some(&std::process::ExitStatus::from_raw(143 << 8))));
@@ -384,6 +417,32 @@ mod account_tests {
         assert_eq!(inventory["instances"][0]["runtimeId"], "app:linux:ubuntu");
         assert_eq!(inventory["instances"][0]["phase"], "failed");
         assert!(host.wait_idle().await.is_err());
+    }
+
+    #[test]
+    fn native_account_writes_hold_the_runtime_until_cleanup() {
+        use std::os::unix::process::ExitStatusExt;
+        let (_shutdown, receiver) = watch::channel(false);
+        let host = Host::new(PathBuf::from("runtime-core"), receiver);
+        let plan = |id: &str, runtime: &str, action| Launch {
+            argv: vec!["agy".into(), "acp".into()],
+            cwd: PathBuf::from("/"),
+            env: BTreeMap::new(),
+            execution_id: id.into(),
+            runtime_id: Some(runtime.into()),
+            account_action: Some(action),
+        };
+        let login = plan("first", "app:termux", AccountAction::Login);
+        let logout = plan("second", "app:termux", AccountAction::Logout);
+        host.admit(&login).unwrap();
+        assert_eq!(host.snapshot()["instances"][0]["phase"], "starting");
+        assert_eq!(host.admit(&login).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert!(host.admit(&logout).is_err());
+        host.admit(&plan("third", "app:linux:ubuntu", AccountAction::Login)).unwrap();
+        host.set_phase("first", "stopping");
+        assert!(host.admit(&logout).is_err());
+        assert!(host.finish("first", Some(&std::process::ExitStatus::from_raw(143 << 8))));
+        host.admit(&logout).unwrap();
     }
 
     #[test]
@@ -446,5 +505,41 @@ mod account_tests {
         assert!(result["authentication"].is_null());
         assert_eq!(result["statusError"]["message"], "unavailable");
         assert!(result["nativeError"].is_null());
+    }
+
+    #[tokio::test]
+    async fn native_login_rejects_terminal_methods_and_preserves_authentication_errors() {
+        let terminal = json!({"id":1,"result":{"protocolVersion":1,
+            "authMethods":[{"id":"oauth-personal","type":"terminal"}]}});
+        let output = replies(&[terminal]);
+        let mut input = Vec::new();
+        assert!(native_account(AccountAction::Login, &mut input,
+            BufReader::new(output.as_slice())).await.is_err());
+        assert_eq!(String::from_utf8(input).unwrap().lines().count(), 1);
+
+        let error = json!({"code":-32000,"message":"Authentication required"});
+        let output = replies(&[json!({"id":1,"result":{"protocolVersion":1,
+            "authMethods":[{"id":"oauth-personal"}]}}), json!({"id":2,"error":error})]);
+        let result = native_account(AccountAction::Login, &mut Vec::new(),
+            BufReader::new(output.as_slice())).await.unwrap();
+        assert_eq!(result["nativeError"], error);
+    }
+
+    #[tokio::test]
+    async fn native_provider_probe_preserves_capabilities_when_account_status_is_rejected() {
+        let init = json!({"protocolVersion":1,"agentInfo":{"version":"1.2.3"},
+            "authMethods":[{"id":"terminal-login","type":"terminal"}],
+            "agentCapabilities":{"auth":{"status":{}}}});
+        let output = replies(&[json!({"id":1,"result":init}),
+            json!({"id":2,"error":{"code":-32000,"message":"unavailable"}})]);
+        let result = native_account(AccountAction::Probe, &mut Vec::new(),
+            BufReader::new(output.as_slice())).await.unwrap();
+        assert_eq!(result["initialization"], init);
+        assert!(result["authentication"].is_null());
+        assert!(result.get("statusError").is_none());
+
+        let output = replies(&[json!({"id":1,"result":init})]);
+        assert!(native_account(AccountAction::Probe, &mut Vec::new(),
+            BufReader::new(output.as_slice())).await.is_err());
     }
 }

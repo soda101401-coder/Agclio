@@ -43,6 +43,49 @@ fn component_tool_cli_rejects_invalid_args_and_clears_cache() {
     assert!(!archive.exists());
 }
 
+#[test]
+fn component_tool_reuses_legacy_paseo_package_and_rejects_corruption() {
+    let bin = env!("CARGO_BIN_EXE_agclio-local-bridge");
+    let workspace = TempDir::new().unwrap();
+    let store = workspace.path().canonicalize().unwrap();
+    let fingerprint = "a".repeat(64);
+    let release = store.join(format!("paseo/npm-{fingerprint}/1.2.3"));
+    fs::create_dir_all(&release).unwrap();
+    let content = release.join("package-lock.json");
+    fs::write(&content, "{}").unwrap();
+    fs::write(release.join(".agclio-source-sha256"),
+        "c5bdba06f0685d81564b7600ffd66a8973c75dec43452d0ff752090022863162\n").unwrap();
+    let candidate = store.join("candidate");
+    let run = |action, path: &std::path::Path| {
+        let request = serde_json::json!({
+            "action": action, "fingerprint": fingerprint, "version": "1.2.3", "path": path
+        });
+        Command::new(bin)
+            .args(["component-tool", store.to_str().unwrap(), "paseo",
+                &format!("--service-package-json={request}")])
+            .output()
+            .unwrap()
+    };
+    let restored = run("restore", &candidate);
+    assert!(restored.status.success(), "{:?}", restored);
+    assert_eq!(fs::read_to_string(candidate.join("package-lock.json")).unwrap(), "{}");
+    assert!(!candidate.join(".agclio-source-sha256").exists());
+
+    fs::remove_dir_all(&candidate).unwrap();
+    fs::write(&content, "changed").unwrap();
+    let corrupted = run("restore", &candidate);
+    assert_eq!(corrupted.status.code(), Some(3));
+    assert!(!candidate.exists());
+
+    fs::remove_dir_all(&release).unwrap();
+    let source = store.join("source");
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("package-lock.json"), "{}").unwrap();
+    assert!(run("retain", &source).status.success());
+    assert!(run("retain", &source).status.success());
+    assert!(run("restore", &candidate).status.success());
+}
+
 #[tokio::test]
 async fn standalone_bridge_end_to_end_lifecycle_and_public_services() {
     let bin = env!("CARGO_BIN_EXE_agclio-local-bridge");

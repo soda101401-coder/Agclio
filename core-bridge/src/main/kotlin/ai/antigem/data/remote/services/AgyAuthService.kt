@@ -33,7 +33,9 @@ class AgyAuthService {
         try {
             // URL feedback is a UI convenience, not a prerequisite for the native Login.
             try {
-                AgyBridgeService.instance.beginNativeLoginFeedback()
+                AgyBridgeService.instance.beginNativeLoginFeedback(
+                    kotlinx.coroutines.currentCoroutineContext()[AgyHubPinnedOperation]?.binding
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

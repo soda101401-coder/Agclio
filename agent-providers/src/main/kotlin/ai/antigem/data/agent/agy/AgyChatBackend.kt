@@ -297,7 +297,6 @@ class AgyChatBackend(
         _agyLoginIssue.value = null
     }
 
-    private var loginPollJob: Job? = null
     private var loginRpcJob: Job? = null
     private val loginRevision = java.util.concurrent.atomic.AtomicLong()
     private val authReadRevision = java.util.concurrent.atomic.AtomicLong()
@@ -325,11 +324,7 @@ class AgyChatBackend(
         loginRevision.incrementAndGet()
         authReadRevision.incrementAndGet()
         loginRpcJob?.cancel()
-        agyBridgeService.clearNativeLoginFeedback()
-        loginPollJob?.cancel()
-        loginPollJob = null
-        _isAuthBusy.value = false
-        _pendingLoginUrl.value = null
+        clearLoginPresentation(loginRevision.get())
         checkAgyAuthStatus(userInitiated = false)
     }
 
@@ -385,14 +380,12 @@ class AgyChatBackend(
             if (!current()) return@launch
             if (res.isSuccess) {
                 val info = res.getOrThrow()
-                if (!info.isLoggedIn && _isAuthBusy.value && loginPollJob?.isActive == true) return@launch
                 _agyAuthInfo.value = info
                 agyBridgeService.updateAuthState(isAuth = info.isLoggedIn, isChecking = false)
                 if (info.isLoggedIn) {
                     lastAuthCheckTimeMs = System.currentTimeMillis()
                     _isAuthBusy.value = false
                     _pendingLoginUrl.value = null
-                    loginPollJob?.cancel()
                     if (userInitiated) {
                         _authFeedbackMessage.tryEmit(
                             application.getString(R.string.agy_auth_signed_in_as, info.displayName.ifBlank { info.email })
@@ -432,9 +425,9 @@ class AgyChatBackend(
         _pendingLoginUrl.value = null
         _agyLoginIssue.value = null
         agyBridgeService.clearNativeLoginFeedback()
-        loginPollJob?.cancel()
         _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_login_success))
-        backendScope.launch {
+        val pinned = runCatching { AgyHubPinnedOperation.capture(loginOrigin().runtimeId) }.getOrNull() ?: return
+        backendScope.launch(pinned) {
             val info = agyHubClient.fetchDetailedAuthInfo(hubUrl).getOrNull()
             if (!current()) return@launch
             if (info?.isLoggedIn == true) _agyAuthInfo.value = info
@@ -442,106 +435,95 @@ class AgyChatBackend(
         }
     }
 
-    private fun startLoginPoll(hubUrl: String) {
-        val origin = loginOrigin()
-        val revision = loginRevision.get()
-        fun current() = loginRevision.get() == revision && loginOrigin() == origin && origin.hub == hubUrl
-        _isAuthBusy.value = true
-        agyBridgeService.updateAuthChecking(true)
-        loginPollJob?.cancel()
-        loginPollJob = backendScope.launch {
-            val startTime = System.currentTimeMillis()
-            val maxWaitMs = if (AuthPreferences.currentRemoteMode) 420_000L else 120_000L
-            while (isActive && current() && System.currentTimeMillis() - startTime < maxWaitMs) {
+    /** The installed legacy bridge has no managed native auth observation. */
+    private suspend fun awaitLegacyLogin(hubUrl: String, current: () -> Boolean): Boolean =
+        kotlinx.coroutines.withTimeoutOrNull(420_000L) {
+            while (current()) {
                 delay(3_000)
                 if (!current()) break
-                val status = agyHubClient.getAuthStatus(hubUrl)
-                if (!current()) break
-                if (status.getOrNull() == true) {
-                    finishHubLogin(hubUrl, ::current)
-                    return@launch
-                }
+                if (agyHubClient.getAuthStatus(hubUrl).getOrNull() == true) return@withTimeoutOrNull true
             }
-            if (loginRevision.get() == revision) {
-                _isAuthBusy.value = false
-                _pendingLoginUrl.value = null
-                agyBridgeService.clearNativeLoginFeedback()
-                agyBridgeService.updateAuthChecking(false)
-                if (current()) _agyLoginIssue.value = AgyLoginIssue("登录尚未获得原生确认，请重新登录或检查 Hub 状态。")
+            false
+        } == true
+
+    /** An active login already observes its originating endpoint. */
+    fun onLoginCallbackForwarded() {
+        if (_isAuthBusy.value) return
+        if (ai.antigem.data.remote.RemoteServerManager.usesManagedRustAgy()) checkAgyAuthStatus()
+        else observeExternalLegacyLogin()
+    }
+
+    private fun observeExternalLegacyLogin() {
+        if (_isAuthBusy.value || loginRpcJob?.isCompleted == false) return
+        val revision = loginRevision.incrementAndGet()
+        val origin = loginOrigin()
+        fun current() = loginRevision.get() == revision && loginOrigin() == origin
+        authReadRevision.incrementAndGet()
+        _isAuthBusy.value = true
+        agyBridgeService.updateAuthChecking(true)
+        loginRpcJob = backendScope.launch {
+            try {
+                if (awaitLegacyLogin(origin.hub, ::current) && current()) finishHubLogin(origin.hub, ::current)
+            } finally {
+                clearLoginPresentation(revision)
             }
         }
     }
 
-    /** Remote sign-in: the pasted address reached the server, so the sign-in is finishing: show "Signing in…" until it is done. */
-    fun onLoginCallbackForwarded() {
-        startLoginPoll(AuthPreferences.currentHubUrl)
+    private fun clearLoginPresentation(revision: Long) {
+        if (loginRevision.get() != revision) return
+        _isAuthBusy.value = false
+        _pendingLoginUrl.value = null
+        agyBridgeService.clearNativeLoginFeedback()
+        agyBridgeService.updateAuthChecking(false)
     }
 
-    fun loginToAgyHub(force: Boolean = false) {
-        // Do not overlap native login RPCs even when the UI requests force.
-        if (loginRpcJob?.isCompleted == false || (_isAuthBusy.value && !force)) return
-        _isAuthBusy.value = true
-        agyBridgeService.updateAuthChecking(true)
-        loginPollJob?.cancel()
+    fun loginToAgyHub() {
+        if (loginRpcJob?.isCompleted == false || _isAuthBusy.value) return
         val revision = loginRevision.incrementAndGet()
         authReadRevision.incrementAndGet()
         val origin = loginOrigin()
         fun current() = loginRevision.get() == revision && loginOrigin() == origin
+        _isAuthBusy.value = true
+        agyBridgeService.updateAuthChecking(true)
         _agyLoginIssue.value = null
         _pendingLoginUrl.value = null
 
         loginRpcJob = backendScope.launch {
-            val hubUrl = origin.hub
-            if (!current()) return@launch
-
-            _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_login_starting))
-
-            // Native Login owns the result. Read native status only if Login returns without confirmation.
-            launch {
-                try {
-                    val result = agyHubClient.login(hubUrl)
-                    if (!current() || !_isAuthBusy.value) return@launch
-                    // An interrupted RPC is not an authentication rejection.
-                    if (result.isFailure) {
-                        startLoginPoll(hubUrl)
-                        return@launch
-                    }
-                    val authResult = result.getOrNull()
-                    if (authResult?.has_valid_auth == true) {
-                        finishHubLogin(hubUrl, ::current)
-                        return@launch
-                    }
-                    if (authResult != null && !authResult.has_valid_auth) {
-                        val verificationUrl = authResult.ineligible?.verification_url?.takeIf { it.isNotBlank() }
-                            ?: authResult.verification_required?.verification_url?.takeIf { it.isNotBlank() }
-                        // Google sign-in worked but agy refused the account (e.g. "not eligible: must be 18 or
-                        // older", often with no link): say why instead of polling on until "not signed in".
-                        val reason = listOfNotNull(
-                            authResult.ui_message,
-                            authResult.ineligible?.reason,
-                            authResult.general_error?.reason,
-                            authResult.tos_violation?.message
-                        ).firstOrNull { it.isNotBlank() }
-                        if (verificationUrl != null || reason != null) {
-                            loginPollJob?.cancel()
-                            _isAuthBusy.value = false
-                            _pendingLoginUrl.value = null
-                            agyBridgeService.clearNativeLoginFeedback()
-                            agyBridgeService.updateAuthChecking(false)
-                            _agyLoginIssue.value = AgyLoginIssue(
-                                message = reason ?: "需要验证账号后才能登录。",
-                                verificationUrl = verificationUrl
-                            )
-                            return@launch
-                        }
-                    }
-                    if (current() && _isAuthBusy.value) startLoginPoll(hubUrl)
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (e: Exception) {
-                    android.util.Log.d("ChatViewModel", "Hub login RPC finished/interrupted: ${e.javaClass.simpleName}")
-                    if (current() && _isAuthBusy.value) startLoginPoll(hubUrl)
+            try {
+                if (!current()) return@launch
+                val pinned = AgyHubPinnedOperation.capture(origin.runtimeId, strictAccount = false)
+                val observe = agyBridgeService.captureManagedLoginConfirmation()
+                if (!current()) return@launch
+                _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_login_starting))
+                val result = withContext(pinned) { agyHubClient.login(origin.hub).getOrNull() }
+                if (!current()) return@launch
+                if (result?.has_valid_auth == true) {
+                    finishHubLogin(origin.hub, ::current)
+                    return@launch
                 }
+                val verificationUrl = result?.ineligible?.verification_url?.takeIf { it.isNotBlank() }
+                    ?: result?.verification_required?.verification_url?.takeIf { it.isNotBlank() }
+                val reason = listOfNotNull(
+                    result?.ui_message, result?.ineligible?.reason,
+                    result?.general_error?.reason, result?.tos_violation?.message
+                ).firstOrNull { it.isNotBlank() }
+                if (verificationUrl != null || reason != null) {
+                    _agyLoginIssue.value = AgyLoginIssue(reason ?: "需要验证账号后才能登录。", verificationUrl)
+                    return@launch
+                }
+                val confirmed = if (observe != null) {
+                    kotlinx.coroutines.withTimeoutOrNull(120_000L) { observe() } == true
+                } else awaitLegacyLogin(origin.hub, ::current)
+                if (!current()) return@launch
+                if (confirmed) finishHubLogin(origin.hub, ::current)
+                else _agyLoginIssue.value = AgyLoginIssue("登录尚未获得原生确认，请重新登录或检查 Hub 状态。")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (current()) _agyLoginIssue.value = AgyLoginIssue(failure.message ?: "Hub 登录未获确认。")
+            } finally {
+                clearLoginPresentation(revision)
             }
         }
     }
@@ -549,7 +531,6 @@ class AgyChatBackend(
     fun logoutFromAgyHub() {
         if (_isAuthBusy.value) return
         _isAuthBusy.value = true
-        loginPollJob?.cancel()
 
         backendScope.launch {
             val origin = loginOrigin()
@@ -875,8 +856,11 @@ class AgyChatBackend(
             agyBridgeService.loginUrlEvents.collect { url ->
                 if (url.isNotBlank() && (!ai.antigem.data.local.LocalServerManager.ownsAgyHub() || _isAuthBusy.value)) {
                     _pendingLoginUrl.value = url
-                    // a sign-in has started (even one the server started): show "Signing in…" until it finishes
-                    if (!_isAuthBusy.value && !_agyAuthInfo.value.isLoggedIn) startLoginPoll(AuthPreferences.currentHubUrl)
+                    if (!_agyAuthInfo.value.isLoggedIn &&
+                        !ai.antigem.data.local.LocalServerManager.ownsAgyHub() &&
+                        !ai.antigem.data.remote.RemoteServerManager.usesManagedRustAgy()) {
+                        observeExternalLegacyLogin()
+                    }
                 }
             }
         }
@@ -3091,7 +3075,6 @@ class AgyChatBackend(
         authReadRevision.incrementAndGet()
         quotaReadRevision.incrementAndGet()
         loginRpcJob?.cancel()
-        loginPollJob?.cancel()
         quotaAfterRunJobs.values.forEach { it.cancel() }
         quotaAfterRunJobs.clear()
         agyBridgeService.clearNativeLoginFeedback()

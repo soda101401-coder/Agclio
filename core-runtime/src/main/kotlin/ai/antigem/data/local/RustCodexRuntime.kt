@@ -150,10 +150,6 @@ object RustCodexRuntime {
         return "/" + root.toPath().relativize(host.toPath()).toString()
     }
 
-    suspend fun stop() = withContext(Dispatchers.IO) {
-        stopNativeInstances { true }
-    }
-
     fun isAgentEnabled(context: Context): Boolean =
         !AgentPreferences.hasChosenSync(context) || AgentKind.CODEX in AgentPreferences.enabledSync(context)
 
@@ -242,9 +238,6 @@ object RustCodexRuntime {
             }
         }
 
-    suspend fun session(context: Context, restart: Boolean = false): RustLocalBridge.Session? =
-        binding(context, restart)?.session
-
     suspend fun binding(context: Context, restart: Boolean = false): Binding? =
         bind(context, restart, runtimeId = null)
 
@@ -254,25 +247,23 @@ object RustCodexRuntime {
     suspend fun bindForRuntime(context: Context, runtimeId: String, restart: Boolean = false): Binding? =
         bind(context, restart = restart, runtimeId = runtimeId)
 
-    private suspend fun bind(context: Context, restart: Boolean, runtimeId: String?): Binding? =
+    internal suspend fun bind(context: Context, restart: Boolean, runtimeId: String?,
+        warmupHost: (() -> RustLocalBridge.Session)? = null): Binding? =
         withContext(Dispatchers.IO) {
             val id = runtimeId ?: RuntimeEnvironments.current(context).identity.id
             val instance = instances.computeIfAbsent(id) { Instance() }
             instance.startup.start(restart) {
+                val capturedHost = warmupHost?.invoke()
                 if (!managesLocal(context)) return@start null
                 check(isAgentEnabled(context)) { "Codex is disabled in Agent settings." }
                 instance.binding?.let { binding ->
-                    if (!restart && isActiveBinding(context, binding) &&
-                        (!binding.observationEnded.get() ||
-                            runCatching { binding.session.codexRunning(binding.generation) }.getOrDefault(false))) {
+                    if (!restart && isActiveBinding(context, binding) && !binding.observationEnded.get()) {
                         return@start binding
                     }
-                    // Binding replacement is decided by the Rust Host. A lost
-                    // status connection is not a request to stop the old CLI.
                 }
                 val runtime = selectedRuntime(context, id)
                     ?: throw java.io.IOException("Codex 原运行环境不可用或不支持受监管 stdio：$id")
-                val session = LocalServerManager.ensureRustHost(context)
+                val session = capturedHost ?: LocalServerManager.ensureRustHost(context)
                 if (!restart) nativeBinding(instance, runtime, session)?.let { return@start it }
                 val environment = runtime.processEnvironmentDefaults()
                 RuntimeEnvironments.withUse(runtime) {
@@ -327,6 +318,7 @@ object RustCodexRuntime {
                     val observationEnded = java.util.concurrent.atomic.AtomicBoolean()
                     var reused = false
                     val native = try {
+                        warmupHost?.invoke()
                         ticket.arm()
                         val result = try {
                             session.bindCodex(plan, executable, codexHome, hostCodexHome,

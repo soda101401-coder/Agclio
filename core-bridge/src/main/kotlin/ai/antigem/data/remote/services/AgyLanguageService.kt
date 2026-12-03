@@ -46,18 +46,19 @@ private class BoundAgyHub(
 class AgyHubPinnedOperation private constructor(
     internal val binding: LocalServerManager.AgyHubRpcBinding?,
     private val local: Boolean,
+    private val strictAccount: Boolean,
     private val accountRevision: Long,
     private val executionRevision: Long,
     private val endpoint: String,
     private val bridge: String,
 ) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
     companion object Key : kotlin.coroutines.CoroutineContext.Key<AgyHubPinnedOperation> {
-        fun capture(runtimeId: String? = null): AgyHubPinnedOperation {
+        fun capture(runtimeId: String? = null, strictAccount: Boolean = true): AgyHubPinnedOperation {
             val local = LocalServerManager.ownsAgyHub()
             val binding = if (local) checkNotNull(LocalServerManager.currentAgyHubRpcBinding(runtimeId)) {
                 "AGY Hub 实例尚未确认。"
             } else null
-            return AgyHubPinnedOperation(binding, local,
+            return AgyHubPinnedOperation(binding, local, strictAccount,
                 binding?.let { LocalServerManager.agyHubAccountRevision(it.runtimeId) }
                     ?: LocalServerManager.agyHubPreviewStatus.value.accountRevision,
                 ai.antigem.data.remote.AgyAccounts.executionGeneration,
@@ -70,9 +71,9 @@ class AgyHubPinnedOperation private constructor(
     fun verify() {
         check(local == LocalServerManager.ownsAgyHub() &&
             (if (binding != null) LocalServerManager.isCurrentAgyHubRpcBinding(binding) &&
-                accountRevision == LocalServerManager.agyHubAccountRevision(binding.runtimeId)
-             else accountRevision == LocalServerManager.agyHubPreviewStatus.value.accountRevision &&
-                executionRevision == ai.antigem.data.remote.AgyAccounts.executionGeneration &&
+                (!strictAccount || accountRevision == LocalServerManager.agyHubAccountRevision(binding.runtimeId))
+             else (!strictAccount || (accountRevision == LocalServerManager.agyHubPreviewStatus.value.accountRevision &&
+                executionRevision == ai.antigem.data.remote.AgyAccounts.executionGeneration)) &&
                 endpoint == AuthPreferences.currentHubUrl && bridge == AuthPreferences.currentBridgeHttpUrl)) {
             "AGY Hub 实例或账号已变化，请重新连接原会话。"
         }

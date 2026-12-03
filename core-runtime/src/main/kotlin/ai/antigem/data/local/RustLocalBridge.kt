@@ -77,10 +77,6 @@ object RustLocalBridge {
                     }
                 }
 
-        internal fun codexRunning(generation: Long): Boolean =
-            call("/api/codex/status", headers = mapOf("x-agclio-codex-generation" to generation.toString()))
-                .let { it.optBoolean("running") && it.optLong("generation", -1L) == generation }
-
         internal fun bindCodex(plan: LocalPtyLaunch, executable: String, guestHome: String, hostHome: File,
                                instanceId: String, executionId: String, restart: Boolean,
                                sharedServerUrl: String?, componentVersion: String?): CodexBindResult {
@@ -200,10 +196,6 @@ object RustLocalBridge {
             val response = call(agyHubPath(rpc.runtimeId, "accounts"), request)
             check(response.getLong("generation") == generation) { "Hub binding changed" }
             return response.getJSONObject("result")
-        }
-
-        internal fun stopCodex(generation: Long) {
-            call("/api/local/codex/stop", JSONObject().put("generation", generation))
         }
 
         /** Fast metadata-only reads. No binding, restart, credentials or CLI dispatch. */

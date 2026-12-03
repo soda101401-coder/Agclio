@@ -118,7 +118,7 @@ internal object PaseoManagedInstallation {
         val script = File.createTempFile(".paseo-install-", ".sh", scriptDirectory)
         try {
             val restored = if (Files.notExists(File(runtimes, requestedVersion).toPath(), NOFOLLOW_LINKS)) {
-                SharedTools.restoreServicePackage(context, "paseo", fingerprint, requestedVersion, candidate)
+                SharedTools.restorePaseoPackage(context, fingerprint, requestedVersion, candidate)
             } else false
             if (restored) onOutput("Paseo: 已从公共软件仓库恢复整包，正在验证目标运行环境")
 
@@ -160,7 +160,7 @@ internal object PaseoManagedInstallation {
                 abiMarker.length() in 64L..65L && abiMarker.readText().trim() == fingerprint &&
                 Files.isRegularFile(File(packageDir, "package-lock.json").toPath(), NOFOLLOW_LINKS)) {
                 try {
-                    SharedTools.retainServicePackage(context, "paseo", fingerprint, release.version, packageDir)
+                    SharedTools.retainPaseoPackage(context, fingerprint, release.version, packageDir)
                     onOutput("Paseo: 完整 npm 发行包已保留在公共软件仓库")
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled

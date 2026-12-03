@@ -285,6 +285,93 @@ fn package_digest(root: &Path) -> io::Result<String> {
     Ok(hex::encode(hash.finalize()))
 }
 
+#[derive(Deserialize)]
+pub(super) struct ServicePackage {
+    action: ServicePackageAction,
+    fingerprint: String,
+    version: String,
+    path: PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ServicePackageAction {
+    Retain,
+    Restore,
+}
+
+/// Preserve the existing npm cache layout and content markers so a package
+/// retained by Android before the worker took ownership is still reusable.
+pub(super) fn service_package(store: &Store, request: ServicePackage) -> io::Result<bool> {
+    use super::store::{is_valid_sha256, source_digest};
+
+    if !is_valid_segment(&request.version) || !is_valid_sha256(&request.fingerprint) {
+        return Err(invalid("Invalid Paseo package identity"));
+    }
+    let root = store.root.parent().ok_or_else(|| invalid("Missing component repository parent"))?
+        .canonicalize()?.join(store.root.file_name().ok_or_else(|| invalid("Missing component repository"))?);
+    let parent = root.join("paseo").join(format!("npm-{}", request.fingerprint));
+    let release = parent.join(request.version);
+
+    match request.action {
+        ServicePackageAction::Retain => {
+            prepare_directory(&parent)?;
+            let valid_release = || -> io::Result<bool> {
+                canonical_directory(&release)?;
+                Ok(source_digest(&release)? == package_digest(&release)?)
+            };
+            match release.symlink_metadata() {
+                Ok(_) if valid_release().unwrap_or(false) => return Ok(true),
+                Ok(_) => return Err(invalid("Cached Paseo package is incomplete")),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+            canonical_directory(&request.path)?;
+            let stage = tempfile::Builder::new().prefix(".retain-").tempdir_in(parent)?;
+            let package = stage.path().join("package");
+            copy_package(&request.path, &package, &request.path)?;
+            let digest = package_digest(&package)?;
+            if package_digest(&request.path)? != digest {
+                return Err(invalid("Paseo package changed during retention"));
+            }
+            let marker = package.join(SOURCE_MARKER);
+            match fs::remove_file(&marker) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+            fs::write(&marker, format!("{digest}\n"))?;
+            match fs::rename(&package, &release) {
+                Ok(()) => Ok(true),
+                Err(_) if valid_release().unwrap_or(false) => Ok(true),
+                Err(error) => Err(error),
+            }
+        }
+        ServicePackageAction::Restore => {
+            match canonical_directory(&release) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+                Err(error) => return Err(error),
+            }
+            let Ok(digest) = source_digest(&release) else { return Ok(false); };
+            let destination = request.path.parent().ok_or_else(|| invalid("Missing Paseo restore directory"))?;
+            canonical_directory(destination)?;
+            if request.path.symlink_metadata().is_ok() {
+                return Err(invalid("Paseo restore destination already exists"));
+            }
+            let stage = tempfile::Builder::new().prefix(".restore-").tempdir_in(destination)?;
+            let package = stage.path().join("package");
+            copy_package(&release, &package, &release)?;
+            if package_digest(&package)? != digest {
+                return Ok(false);
+            }
+            fs::remove_file(package.join(SOURCE_MARKER))?;
+            fs::rename(&package, request.path)?;
+            Ok(true)
+        }
+    }
+}
+
 fn codex_metadata_target(target: &str) -> &'static str {
     if target.starts_with("linux-x64") || target.starts_with("android-x64") {
         "x86_64-unknown-linux-musl"

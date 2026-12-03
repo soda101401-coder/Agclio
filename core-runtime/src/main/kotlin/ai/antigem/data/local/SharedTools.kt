@@ -310,9 +310,8 @@ object SharedTools {
                     else progress.copy(message = line.take(512))
                 update(tool, progress)
             }
-            val selected = version(app, tool)
-            val ok = result.exitCode == 0 && selected != null &&
-                (requestedVersion == null || selected == requestedVersion)
+            // The worker returns success only after validating and activating the requested release.
+            val ok = result.exitCode == 0
             val message = result.output.lineSequence().filterNot { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
                 .joinToString("\n").takeLast(512)
             val outcome = if (ok) SharedToolState() else failureState.copy(failed = true)
@@ -834,103 +833,25 @@ object SharedTools {
             .put("allowGlibcLoader", env.supportsGlibcLoader)
             .put("version", requestedVersion)
 
-    private fun copyDirectoryClean(sourceDir: File, destDir: File) {
-        val srcPath = sourceDir.canonicalFile.toPath()
-        val parent = checkNotNull(destDir.parentFile)
-        Files.createDirectories(parent.toPath())
-        val stage = Files.createTempDirectory(parent.toPath(), ".import-")
-        try {
-            Files.walkFileTree(srcPath, object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
-                override fun preVisitDirectory(dir: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
-                    Files.createDirectories(stage.resolve(srcPath.relativize(dir)))
-                    return java.nio.file.FileVisitResult.CONTINUE
-                }
-                override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
-                    val out = stage.resolve(srcPath.relativize(file))
-                    if (attrs.isSymbolicLink) {
-                        val link = Files.readSymbolicLink(file)
-                        require(!link.isAbsolute && file.parent.resolve(link).normalize().startsWith(srcPath) &&
-                            Files.exists(file) && file.toRealPath().startsWith(srcPath)) {
-                            "Unsafe symlink in package"
-                        }
-                        Files.createSymbolicLink(out, link)
-                    } else if (attrs.isRegularFile) {
-                        Files.copy(file, out)
-                        if (Files.isExecutable(file)) check(out.toFile().setExecutable(true, true))
-                    } else {
-                        error("Unsupported package entry: $file")
-                    }
-                    return java.nio.file.FileVisitResult.CONTINUE
-                }
-            })
-            // Never replace an existing package (it may be used by a live instance).
-            check(Files.notExists(destDir.toPath(), NOFOLLOW_LINKS)) { "Package destination already exists" }
-            Files.move(stage, destDir.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-        } finally {
-            if (Files.exists(stage, NOFOLLOW_LINKS)) stage.toFile().deleteRecursively()
-        }
+    /** Import or retain a verified Paseo npm tree through the component worker. */
+    suspend fun restorePaseoPackage(context: Context, fingerprint: String, version: String, candidate: File): Boolean =
+        paseoPackage(context, "restore", fingerprint, version, candidate)
+
+    suspend fun retainPaseoPackage(context: Context, fingerprint: String, version: String, source: File) {
+        check(paseoPackage(context, "retain", fingerprint, version, source))
     }
 
-    /**
-     * Complete service packages use the same repository, safe whole-tree
-     * copy and content identity as CLI packages. The caller supplies an exact
-     * runtime compatibility fingerprint and must validate execution before
-     * publishing the imported generation in its service environment.
-     * Neither service state nor credentials belong in this interface.
-     */
-    private fun servicePackageTarget(context: Context, service: String, fingerprint: String, version: String): File {
-        require(segment.matches(service) && segment.matches(version) &&
-            fingerprint.matches(Regex("[a-f0-9]{64}")))
-        val repository = File(context.filesDir.canonicalFile, "components")
-        val release = File(repository, "$service/npm-$fingerprint/$version")
-        require(release.canonicalFile == release.absoluteFile)
-        return release
-    }
-
-    fun restoreServicePackage(context: Context, service: String, fingerprint: String,
-        version: String, candidate: File): Boolean {
-        val release = servicePackageTarget(context, service, fingerprint, version)
-        val marker = File(release, ".agclio-source-sha256")
-        if (!Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) ||
-            marker.length() !in 64L..65L) return false
-        val digest = marker.readText().trim()
-        if (!digest.matches(Regex("[a-f0-9]{64}")) || packageDigest(release) != digest) return false
-        copyDirectoryClean(release, candidate)
-        try {
-            check(packageDigest(candidate) == digest) { "Service package copy verification failed" }
-            Files.delete(File(candidate, marker.name).toPath())
-            return true
-        } catch (failure: Exception) {
-            candidate.deleteRecursively()
-            throw failure
-        }
-    }
-
-    fun retainServicePackage(context: Context, service: String, fingerprint: String,
-        version: String, source: File) {
-        val release = servicePackageTarget(context, service, fingerprint, version)
-        val marker = File(release, ".agclio-source-sha256")
-        // A concurrent publisher may have already retained the same release.
-        if (Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) &&
-            marker.length() in 64L..65L && marker.readText().trim() == packageDigest(release)) return
-        check(Files.notExists(release.toPath(), NOFOLLOW_LINKS)) { "Cached service release is incomplete" }
-        val parent = checkNotNull(release.parentFile)
-        Files.createDirectories(parent.toPath())
-        val stage = Files.createTempDirectory(parent.toPath(), ".retain-").toFile()
-        try {
-            val packageDir = File(stage, "package")
-            copyDirectoryClean(source, packageDir)
-            val digest = packageDigest(packageDir)
-            check(packageDigest(source) == digest) { "Service package changed during capture" }
-            File(packageDir, marker.name).writeText("$digest\n")
-            try {
-                Files.move(packageDir.toPath(), release.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-            } catch (failure: java.io.IOException) {
-                if (!Files.isRegularFile(marker.toPath(), NOFOLLOW_LINKS) ||
-                    marker.length() !in 64L..65L || marker.readText().trim() != packageDigest(release)) throw failure
-            }
-        } finally {
-            stage.deleteRecursively()
+    private suspend fun paseoPackage(
+        context: Context, action: String, fingerprint: String, version: String, path: File,
+    ): Boolean {
+        val request = JSONObject().put("action", action).put("fingerprint", fingerprint)
+            .put("version", version).put("path", path.absolutePath)
+        val result = ComponentTasks.execute(context, listOf("paseo", "--service-package-json=$request"), 3600)
+        return when (result.exitCode) {
+            0 -> true
+            3 -> false
+            else -> throw ComponentTasks.CommandFailed(result.exitCode,
+                result.output.takeLast(2048).ifBlank { "Paseo package operation failed" })
         }
     }
 
@@ -1066,43 +987,4 @@ object SharedTools {
             ImportOutcome(toolId, env.id, env.title, false, message = failure.message ?: failure.javaClass.simpleName)
         }
     }
-
-    /** Local identity includes the entire package, not merely the CLI ELF.
-     * This does not claim publisher provenance for a locally captured release. */
-    private fun packageDigest(bundle: File): String {
-        val md = java.security.MessageDigest.getInstance("SHA-256")
-        val base = bundle.toPath()
-        fun field(value: String) {
-            md.update(value.toByteArray(Charsets.UTF_8))
-            md.update(0.toByte())
-        }
-        Files.walk(base).use { paths ->
-            paths.sorted().forEach { file ->
-                if (file == base || base.relativize(file).toString() == ".agclio-source-sha256") return@forEach
-                field(base.relativize(file).toString())
-                when {
-                    Files.isSymbolicLink(file) -> {
-                        field("link")
-                        field(Files.readSymbolicLink(file).toString())
-                    }
-                    Files.isDirectory(file, NOFOLLOW_LINKS) -> field("directory")
-                    Files.isRegularFile(file, NOFOLLOW_LINKS) -> {
-                        field(if (Files.isExecutable(file)) "executable" else "file")
-                        field(Files.size(file).toString())
-                        Files.newInputStream(file).use { input ->
-                            val buf = ByteArray(128 * 1024)
-                            while (true) {
-                                val count = input.read(buf)
-                                if (count < 0) break
-                                md.update(buf, 0, count)
-                            }
-                        }
-                    }
-                    else -> error("Unsupported Codex package entry: $file")
-                }
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
-    }
-
 }
