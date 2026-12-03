@@ -876,7 +876,7 @@ internal fun ChatComposerArea(
                                     }
                                 )
                             }.orEmpty()
-                            permissionTitle = "权限"
+                            permissionTitle = if (modeControl?.id == "agy-tool-approval") "全局工具审批" else "权限"
                             permissionOptions = modeControl?.choices?.map { c ->
                                 ComposerPermissionOption(
                                     id = c.id,
