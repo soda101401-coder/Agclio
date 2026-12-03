@@ -53,8 +53,6 @@ struct Launch {
     #[serde(default)]
     account_mutation: bool,
     shared_workspace: Option<PathBuf>,
-    #[serde(default)]
-    ready_ack: bool,
 }
 
 impl Launch {
@@ -197,7 +195,7 @@ async fn serve(host: Host, mut socket: WebSocket) {
         let mut plan: Launch = serde_json::from_str(plan.as_str()).map_err(io::Error::other)?;
         let admission = async {
             plan.normalize_shared_workspace()?;
-            if !plan.ready_ack || plan.shared_workspace.is_none() {
+            if plan.shared_workspace.is_none() {
                 return host.admit(&plan);
             }
             tokio::select! {
@@ -226,7 +224,7 @@ async fn serve(host: Host, mut socket: WebSocket) {
             started_supervisor = true;
             let child = launch_runtime(&host.core, &plan.cwd, &frame, Some(&record)).await?;
             host.set_phase(&plan.execution_id, "live");
-            Ok::<_, io::Error>((child, plan.execution_id.clone(), plan.ready_ack))
+            Ok::<_, io::Error>((child, plan.execution_id.clone()))
         }.await;
         if result.is_err() {
             if !started_supervisor {
@@ -240,7 +238,7 @@ async fn serve(host: Host, mut socket: WebSocket) {
         }
         result
     }.await;
-    let ((mut child, mut stdin, stdout, stderr), execution_id, ready_ack) = match launched {
+    let ((mut child, mut stdin, stdout, stderr), execution_id) = match launched {
         Ok(child) => child,
         Err(error) => {
             let _ = timeout(Duration::from_secs(1), socket.send(Message::Close(Some(CloseFrame {
@@ -251,7 +249,7 @@ async fn serve(host: Host, mut socket: WebSocket) {
         }
     };
 
-    if ready_ack && !matches!(
+    if !matches!(
         timeout(Duration::from_secs(2), socket.send(Message::Text(READY_ACK.into()))).await, Ok(Ok(()))
     ) {
         host.set_phase(&execution_id, "stopping");
@@ -379,7 +377,7 @@ mod tests {
             env: BTreeMap::new(),
             execution_id: id.into(),
             runtime_id: Some(runtime.into()),
-            account_mutation: true, shared_workspace: None, ready_ack: false,
+            account_mutation: true, shared_workspace: None,
         };
         let login = plan("first", "app:termux");
         let logout = plan("second", "app:termux");
@@ -409,7 +407,7 @@ mod tests {
             let mut plan = Launch {
                 argv: vec!["agy".into(), "acp".into()], cwd: "/".into(), env: BTreeMap::new(),
                 execution_id: id.into(), runtime_id: Some(runtime.into()), account_mutation: false,
-                shared_workspace: Some(workspace), ready_ack: true,
+                shared_workspace: Some(workspace),
             };
             plan.normalize_shared_workspace().unwrap();
             plan

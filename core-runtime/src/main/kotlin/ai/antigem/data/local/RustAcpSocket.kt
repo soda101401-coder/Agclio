@@ -22,7 +22,6 @@ import org.json.JSONObject
 class RustAcpSocket private constructor(
     private val host: RustLocalBridge.Session,
     private val ticket: RuntimeEnvironments.SupervisedTicket,
-    private val launch: String,
 ) {
     private data class Frame(val text: String, val diagnostic: Boolean = false)
     private val frames = Channel<Frame>(32)
@@ -75,16 +74,20 @@ class RustAcpSocket private constructor(
         }
     }
 
-    private fun connect() {
+    private fun connect(launch: String) {
         val request = Request.Builder().url(host.baseUrl + "/api/local/acp/socket")
             .header(host.authHeaderName, "1").build()
         socket = RustLocalBridge.healthClient.newWebSocket(request, object : WebSocketListener() {
+            private var initialRequest: String? = launch
+
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 synchronized(this@RustAcpSocket) {
+                    val request = initialRequest ?: return
+                    initialRequest = null
                     if (closed) return
                     try {
                         ticket.arm()
-                        check(webSocket.send(launch)) { "ACP launch request could not be sent" }
+                        check(webSocket.send(request)) { "ACP launch request could not be sent" }
                     } catch (failure: Exception) {
                         finish(failure.message ?: "ACP launch failed")
                         webSocket.cancel()
@@ -107,8 +110,10 @@ class RustAcpSocket private constructor(
                 webSocket.close(1000, null)
             }
 
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                initialRequest = null
                 finish(t.message?.takeIf { it.isNotBlank() } ?: "ACP host connection failed")
+            }
         })
     }
 
@@ -123,7 +128,6 @@ class RustAcpSocket private constructor(
                     val plan = runtime.buildLaunchPlan(request)
                     val launch = JSONObject().put("execution_id", ticket.executionId)
                         .put("runtime_id", runtime.id)
-                        .put("ready_ack", true)
                         .put("shared_workspace", sharedWorkspace)
                         .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
                         .put("cwd", plan.cwd)
@@ -131,7 +135,7 @@ class RustAcpSocket private constructor(
                             it.substringBefore('=') to it.substringAfter('=')
                         }))
                     if (accountMutation) launch.put("account_mutation", true)
-                    RustAcpSocket(host, ticket, launch.toString()).also { it.connect() }
+                    RustAcpSocket(host, ticket).also { it.connect(launch.toString()) }
                 } catch (failure: Exception) {
                     ticket.close()
                     throw failure
