@@ -490,9 +490,10 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                     }
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
                     val source = resp.body?.source() ?: error("响应为空")
-                    backoff = 1_000L
                     checkLocation(location, requireRunning = true)
                     onConnected(location)
+                    // Do not reset the backoff until the reconnect snapshot succeeded.
+                    backoff = 1_000L
                     val data = StringBuilder()
                     while (currentCoroutineContext().isActive) {
                         val line = source.readUtf8Line() ?: break

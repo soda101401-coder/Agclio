@@ -640,11 +640,11 @@ class OpenCodeChatBackend(
                 withContext(worker) {
                     val id = attachedId
                     val runtimeId = client.sessionRuntimeId(id)
-                    if (id != null && runtimeId != null &&
-                        (!connected || client.activeLocations().none { it.runtimeId == runtimeId })) {
-                        // Resolve the durable session owner before the event inventory
-                        // is read again. Reload reads history; it never submits a turn.
-                        reload(id)
+                    if (id != null && runtimeId != null && !connected) {
+                        // Passive history recovery must not start a stopped CLI.
+                        // Foreground/open/retry operations can still bind its owner.
+                        client.activeLocations().firstOrNull { it.native && it.runtimeId == runtimeId }
+                            ?.let { reload(id, it) }
                     }
                 }
                 refreshSessionsPeriodically()
@@ -700,7 +700,6 @@ class OpenCodeChatBackend(
                             _nativePluginRevision.value += 1
                         }
                         if (!ownsFocusedSession(scope)) return@withContext
-                        connected = true
                         if (_state.value != OpenCodeState.READY) refreshStatus()
                         if (isFocusedNativeChat()) {
                             backendScope.launch {
@@ -710,7 +709,14 @@ class OpenCodeChatBackend(
                                 refreshSlashCommands()
                             }
                         }
-                        attachedId?.takeIf { it in created }?.let { reload(it, scope) }
+                        val id = attachedId?.takeIf { it in created }
+                        if (id != null && !reload(id, scope) && attachedId == id && ownsFocusedSession(scope)) {
+                            // A live SSE socket does not establish that the missed
+                            // messages, execution and approval state were recovered.
+                            // Retry through the existing stream backoff.
+                            throw java.io.IOException("OpenCode 会话状态尚未同步")
+                        }
+                        if (ownsFocusedSession(scope)) connected = true
                     }
                 },
                 onDisconnected = { e ->
