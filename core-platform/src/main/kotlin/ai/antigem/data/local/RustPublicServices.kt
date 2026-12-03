@@ -46,22 +46,16 @@ object RustPublicServices {
 
     /** Local public files and Git belong to Rust, regardless of legacy assets.
      * Remote protocol compatibility is selected separately. */
-    fun managesLocal(context: Context): Boolean {
-        if (AuthPreferences.isRemoteEndpoint() || !LocalServerManager.rustHostAvailable(context)) return false
-        return when (val runtime = RuntimeEnvironments.current(context)) {
-            is RuntimeEnvironment.IndependentLinux -> runtime.isInstalled
-            is RuntimeEnvironment.Termux -> runtime.isInstalled && RustProcessRuntime.packaged(context)
-            else -> false
-        }
-    }
+    fun managesLocal(context: Context): Boolean =
+        !AuthPreferences.isRemoteEndpoint() && localServicesAvailable(context)
 
-    // Selection identifies the intended native store. Admission is checked
-    // separately at dispatch, never inferred from an executable or a timeout.
-    private fun managesPersistence(context: Context, runtime: RuntimeEnvironment): Boolean =
+    // Persistence callers pass their own runtime rather than implicitly using
+    // the currently selected environment. Host admission is shared.
+    private fun localServicesAvailable(context: Context, runtime: RuntimeEnvironment? = null): Boolean =
         LocalServerManager.rustHostAvailable(context) &&
-            when (runtime) {
-                is RuntimeEnvironment.IndependentLinux -> runtime.isInstalled
-                is RuntimeEnvironment.Termux -> runtime.isInstalled && RustProcessRuntime.packaged(context)
+            when (val target = runtime ?: RuntimeEnvironments.current(context)) {
+                is RuntimeEnvironment.IndependentLinux -> target.isInstalled
+                is RuntimeEnvironment.Termux -> target.isInstalled && RustProcessRuntime.packaged(context)
                 else -> false
             }
 
@@ -118,7 +112,7 @@ object RustPublicServices {
         val runtime = context?.let {
             if (runtimeId == null) RuntimeEnvironments.current(it) else RuntimeEnvironments.byId(it, runtimeId)
         }
-        val rust = context != null && runtime != null && managesPersistence(context, runtime)
+        val rust = context != null && runtime != null && localServicesAvailable(context, runtime)
         val identity = if (rust && context != null && runtime != null)
             runCatching { persistenceHomeIdentity(context, runtime) }.getOrDefault("unavailable")
         else ""
@@ -136,7 +130,7 @@ object RustPublicServices {
         if (!scope.startsWith(prefix)) return null
         val id = scope.removePrefix(prefix).substringBeforeLast(':').substringBeforeLast(':').substringBeforeLast(':')
         val runtime = RuntimeEnvironments.byId(context, id) ?: return null
-        return runtime.takeIf { managesPersistence(context, it) &&
+        return runtime.takeIf { localServicesAvailable(context, it) &&
             scope == memoryScope(it.id) && !scope.endsWith(":unavailable") }
     }
 
@@ -191,7 +185,7 @@ object RustPublicServices {
         if (AuthPreferences.isRemoteEndpoint()) return null
         val runtime = persistenceRuntime(context, tag.scope)
             ?: throw IOException("历史存储所属运行环境不可用。")
-        if (!managesPersistence(context, runtime))
+        if (!localServicesAvailable(context, runtime))
             throw IOException("当前运行环境或 Rust 持久化服务不可用，请检查本地运行服务。")
         val distro = RuntimeEnvironments.independentDistro(runtime)
         val termux = runtime is RuntimeEnvironment.Termux
@@ -215,7 +209,7 @@ object RustPublicServices {
         val environment = distro?.container ?: "termux"
         val session = host(context)
         if ((if (checkpoint) "checkpoint-runtime-scope-v1" else "memory-runtime-scope-v1") !in session.capabilities) throw IOException("Rust 宿主缺少历史存储绑定能力。")
-        if (!isPersistenceScopeCurrent(tag.scope) || !tag.scope.endsWith(":$homeIdentity") || !managesPersistence(context, runtime))
+        if (!isPersistenceScopeCurrent(tag.scope) || !tag.scope.endsWith(":$homeIdentity") || !localServicesAvailable(context, runtime))
             throw IOException("历史存储环境已切换，请重试。")
         if (termux && "termux-persistence-scope-v1" !in session.capabilities) throw IOException("Rust 宿主缺少 Termux 存储能力。")
         if (checkpoint && operation == "restore") {
