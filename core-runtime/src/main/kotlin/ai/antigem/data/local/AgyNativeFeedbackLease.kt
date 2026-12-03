@@ -100,8 +100,8 @@ class AgyNativeFeedbackLease private constructor(
             if (AuthPreferences.currentRemoteMode || runtime.identity.type != RuntimeEnvironmentType.TERMUX ||
                 !runtime.supportsStdio ||
                 (requireHooks && !hooksEnabled(app, runtime.id))) return null
-            val binary = RustProcessRuntime.executable(app)?.takeIf(File::canExecute) ?: return null
             return runCatching {
+                val binary = RustLocalBridge.componentExecutable(app)
                 val directory = File(app.cacheDir, "agy-feedback-" + UUID.randomUUID())
                 Os.mkdir(directory.absolutePath, 448)
                 AgyNativeFeedbackLease(app, runtime.id, binary.absolutePath, directory)
