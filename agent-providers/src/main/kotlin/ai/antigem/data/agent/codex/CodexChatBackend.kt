@@ -191,6 +191,7 @@ class CodexChatBackend(
     // not server settings, and must survive unrelated native notifications.
     private fun controlRevisions() = Triple(modelSelectionRevision.get(), effortSelectionRevision.get(), planSelectionRevision.get())
     @Volatile private var submittedControls = Triple(0L, 0L, 0L)
+    private var nativeControlsRevision = 0L
     /** Reasoning effort of the chat on screen. */
     val effort: StateFlow<String> = _effort.asStateFlow()
     private val requestedPermission = MutableStateFlow("inherit")
@@ -1217,6 +1218,8 @@ class CodexChatBackend(
     private suspend fun reload(id: String, restoreChoices: Boolean = false): Boolean {
         val effortRevisionAtStart = effortSelectionRevision.get()
         val modelRevisionAtStart = modelSelectionRevision.get()
+        val planRevisionAtStart = planSelectionRevision.get()
+        val nativeRevisionAtStart = nativeControlsRevision
         val reloadStartedAt = System.nanoTime()
         val binding = try {
             client.captureLocalBinding(id)
@@ -1261,18 +1264,25 @@ class CodexChatBackend(
         transcript.model = read.str("model")
         transcript.loadHistory(turns.asReversed(), active)
         meta?.let { transcript.applyMeta(it) }
-        if (restoreChoices) {
-            // the picker shows what the chat last ran on: its newest turn's model and effort (the thread's own setting
-            // can differ, e.g. changed elsewhere without a message)
+        if (restoreChoices && nativeControlsRevision == nativeRevisionAtStart) {
+            // Current thread settings take precedence over historical turn metadata.
+            // Preserve any next-turn choice that has not yet been dispatched.
             val last = turns.firstNotNullOfOrNull { t -> t.str("id")?.let { meta?.get(it) }?.takeIf { it.model != null } }
-            if (modelSelectionRevision.get() == modelRevisionAtStart) {
+            if (modelSelectionRevision.get() == modelRevisionAtStart && modelRevisionAtStart == submittedControls.first) {
                 (read.str("model") ?: readResponse.str("model") ?: last?.model)?.takeIf { it.isNotBlank() }?.let { _selectedModelId.value = it }
             }
             // A thread read can finish after the user has chosen the effort for the next turn.
-            if (effortSelectionRevision.get() == effortRevisionAtStart) {
+            if (modelSelectionRevision.get() == submittedControls.first &&
+                effortSelectionRevision.get() == effortRevisionAtStart && effortRevisionAtStart == submittedControls.second) {
                 (read.str("reasoningEffort") ?: readResponse.str("reasoningEffort") ?: last?.effort)?.takeIf { it.isNotBlank() }?.let { _effort.value = it }
             }
-            syncEfforts()
+            if (planSelectionRevision.get() == planRevisionAtStart && planRevisionAtStart == submittedControls.third) {
+                when ((read.o("collaborationMode") ?: readResponse.o("collaborationMode")).str("mode")) {
+                    "plan" -> _planMode.value = true
+                    "default" -> _planMode.value = false
+                }
+            }
+            _efforts.value = modelEfforts[_selectedModelId.value].orEmpty()
         }
         if (active) running.add(id) else running.remove(id)
         val catalogUpdated = updateThreadSummary(id, read, binding)
@@ -1899,6 +1909,7 @@ class CodexChatBackend(
             publishConversations()
         }
         if (wantedId != threadId || store.currentConversation.value?.id != threadId || settings == null) return
+        nativeControlsRevision++
         val submitted = submittedControls
         val followModel = modelSelectionRevision.get() == submitted.first
         if (followModel && model != null) {
@@ -1906,17 +1917,14 @@ class CodexChatBackend(
             _selectedModelId.value = model
             _efforts.value = modelEfforts[model].orEmpty()
             store.currentConversation.updateFocusedConversation(threadId) { it.copy(modelId = model) }
-            submittedControls = submittedControls.copy(first = modelSelectionRevision.incrementAndGet())
         }
         if (followModel && effortSelectionRevision.get() == submitted.second && settings.containsKey("effort")) {
             _effort.value = settings.str("effort").orEmpty()
-            submittedControls = submittedControls.copy(second = effortSelectionRevision.incrementAndGet())
         }
         if (planSelectionRevision.get() == submitted.third) {
             when (settings.o("collaborationMode").str("mode")) {
                 "plan", "default" -> {
                     _planMode.value = settings.o("collaborationMode").str("mode") == "plan"
-                    submittedControls = submittedControls.copy(third = planSelectionRevision.incrementAndGet())
                 }
             }
         }
