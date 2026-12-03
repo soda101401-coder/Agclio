@@ -8,7 +8,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import ai.antigem.data.remote.AgyHubClient
-import ai.antigem.domain.chat.TrajectoryEngine
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ToolCall
@@ -40,21 +39,9 @@ object ConversationExportHelper {
         allowAgyFallback: Boolean = true
     ) = withContext(Dispatchers.IO) {
         try {
-            val messages: List<ChatMessage> = if (!allowAgyFallback || !activeMessages.isNullOrEmpty()) {
-                activeMessages.orEmpty()
-            } else {
-                // Fetch trajectory steps from hub and parse
-                val stepsRes = agyHubClient.getCascadeTrajectorySteps(conversationId)
-                if (stepsRes.isSuccess) {
-                    val engine = TrajectoryEngine()
-                    engine.ingestStepsDirect(stepsRes.getOrThrow(), conversationId)
-                } else {
-                    withContext(Dispatchers.Main) {
-                        AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.conversation_export_failed_load, stepsRes.exceptionOrNull()?.message.orEmpty()), ChatToastType.ERROR)
-                    }
-                    return@withContext
-                }
-            }
+            val (_, messages) = resolveConversationExportContent(
+                context, conversationId, activeMessages, allowAgyFallback, agyHubClient
+            ) ?: return@withContext
 
             if (messages.isEmpty()) {
                 withContext(Dispatchers.Main) {

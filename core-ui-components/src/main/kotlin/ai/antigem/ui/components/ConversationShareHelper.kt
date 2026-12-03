@@ -27,6 +27,34 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Export and sharing use the same message-selection and legacy AGY fallback.
+ * Preserve raw steps for native archive compatibility; text exports consume only messages.
+ */
+internal suspend fun resolveConversationExportContent(
+    context: Context,
+    conversationId: String,
+    activeMessages: List<ChatMessage>?,
+    allowAgyFallback: Boolean,
+    agyHubClient: AgyHubClient
+): Pair<List<Step>?, List<ChatMessage>>? {
+    if (!allowAgyFallback || !activeMessages.isNullOrEmpty()) {
+        return null to activeMessages.orEmpty()
+    }
+    val stepsRes = agyHubClient.getCascadeTrajectorySteps(conversationId)
+    if (stepsRes.isFailure) {
+        withContext(Dispatchers.Main) {
+            AppToastHelper.showToast(
+                context.getString(ai.antigem.core.resources.R.string.conversation_export_failed_load, stepsRes.exceptionOrNull()?.message.orEmpty()),
+                ChatToastType.ERROR
+            )
+        }
+        return null
+    }
+    val steps = stepsRes.getOrThrow()
+    return steps to TrajectoryEngine().ingestStepsDirect(steps, conversationId)
+}
+
 data class SharedConversationData(
     val title: String,
     val conversationId: String,
@@ -56,24 +84,10 @@ object ConversationShareHelper {
                 val res = bridgeArchiveRes.getOrThrow()
                 Pair(res.bytes, res.filename)
             } else {
-                // Fallback to client-side trajectory assembly if bridge server is unreachable
-                var rawSteps: List<Step>? = null
-                val messages: List<ChatMessage> = if (!allowAgyFallback || !activeMessages.isNullOrEmpty()) {
-                    activeMessages.orEmpty()
-                } else {
-                    val stepsRes = agyHubClient.getCascadeTrajectorySteps(conversationId)
-                    if (stepsRes.isSuccess) {
-                        val steps = stepsRes.getOrThrow()
-                        rawSteps = steps
-                        val engine = TrajectoryEngine()
-                        engine.ingestStepsDirect(steps, conversationId)
-                    } else {
-                        withContext(Dispatchers.Main) {
-                            AppToastHelper.showToast(context.getString(ai.antigem.core.resources.R.string.conversation_export_failed_load, stepsRes.exceptionOrNull()?.message.orEmpty()), ChatToastType.ERROR)
-                        }
-                        return@withContext
-                    }
-                }
+                // Fallback to client-side trajectory assembly if bridge server is unreachable.
+                val (rawSteps, messages) = resolveConversationExportContent(
+                    context, conversationId, activeMessages, allowAgyFallback, agyHubClient
+                ) ?: return@withContext
 
                 if (messages.isEmpty()) {
                     withContext(Dispatchers.Main) {
