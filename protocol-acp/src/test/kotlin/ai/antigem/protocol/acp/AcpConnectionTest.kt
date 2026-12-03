@@ -293,12 +293,15 @@ class AcpConnectionTest {
     @Test
     fun subagentsAreOptInOnlyForTheSessionReceiver() = runBlocking {
         for (enabled in listOf(false, true)) {
-            val expected = if (enabled) "\"subagents\":{}" else "\"session\":{\"configOptions\":{\"boolean\":{}}}"
             val process = shell("""
                 read -r init
                 case "${'$'}init" in
-                    *'$expected'*) ;;
+                    *'"session":{"configOptions":{"boolean":{}}}'*) ;;
                     *) exit 19 ;;
+                esac
+                case "${'$'}init" in
+                    *'"subagents":{}'*) [ "$enabled" = true ] || exit 20 ;;
+                    *) [ "$enabled" = false ] || exit 20 ;;
                 esac
                 printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
                 read -r done
