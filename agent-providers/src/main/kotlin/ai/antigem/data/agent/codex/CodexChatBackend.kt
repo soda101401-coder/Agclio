@@ -2572,7 +2572,24 @@ class CodexChatBackend(
         val status: String, val archived: Boolean
     )
     data class NativeChildInventory(val children: List<NativeChild>, val truncated: Boolean)
-    data class NativeChildHistory(val messages: List<ChatMessage>, val truncated: Boolean)
+    data class NativeChildHistory(val messages: List<ChatMessage>, val truncated: Boolean, val status: String)
+
+    private fun nativeChildStatus(status: JsonObject?, latestTurn: JsonObject? = null): String =
+        when (val type = status.str("type")) {
+            "active" -> {
+                val flags = status.a("activeFlags").orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                when {
+                    "waitingOnApproval" in flags -> "waitingOnApproval"
+                    "waitingOnUserInput" in flags -> "waitingOnUserInput"
+                    else -> "active"
+                }
+            }
+            "idle", "notLoaded" -> when (val outcome = latestTurn.str("status")) {
+                "completed", "failed", "interrupted" -> outcome
+                else -> type
+            }
+            else -> type ?: "unknown"
+        }
 
     // Only server-confirmed ancestry enters this index. Tool activity is a discovery signal,
     // never authority to read a receiver's transcript.
@@ -2651,7 +2668,7 @@ class CodexChatBackend(
                     client.rememberThreadBinding(child.id, binding)
                     rememberNativeChild(child.id, parentId)
                     children[child.id] = NativeChild(child.id, child.title, child.subagentRole,
-                        child.modelId.takeIf { it.isNotBlank() }, thread.o("status").str("type") ?: "unknown", archived)
+                        child.modelId.takeIf { it.isNotBlank() }, nativeChildStatus(thread.o("status")), archived)
                 }
                 val next = result.str("nextCursor")
                 if (next.isNullOrBlank() || next == "null") break
@@ -2702,7 +2719,8 @@ class CodexChatBackend(
         val transcript = CodexTranscript(childId)
         transcript.model = thread.str("model")
         transcript.loadHistory(turns.asReversed(), thread.o("status").str("type") == "active")
-        NativeChildHistory(transcript.toChatMessages(childId, emptySet(), null), truncated)
+        NativeChildHistory(transcript.toChatMessages(childId, emptySet(), null), truncated,
+            nativeChildStatus(thread.o("status"), turns.firstOrNull()))
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     data class NativeRuleFile(val path: String, val layer: String, val bindingId: String, val cwd: String?)
