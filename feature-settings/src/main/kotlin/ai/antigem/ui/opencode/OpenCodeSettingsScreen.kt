@@ -300,9 +300,9 @@ fun OpenCodeSettingsScreen(
     val observedJob by backend.cliJob.collectAsState()
     val job = observedJob?.takeIf { ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val nativeJobs by remember(context) { ai.antigem.data.local.LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
+    val selectedJob by remember(settingsRuntime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(settingsRuntime.id, "opencode") }.collectAsState(initial = null)
     val nativeJobsAvailable = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
-    val nativeJob = nativeJobs["opencode"].takeIf { nativeJobsAvailable }
+    val nativeJob = selectedJob.takeIf { nativeJobsAvailable }
     val jobRunning = nativeJob?.running ?: (job?.running == true)
 
     Column(
@@ -327,7 +327,7 @@ fun OpenCodeSettingsScreen(
             }
             AgentCliPath(status?.binary)
             val managed = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
-            val managedVersion = ai.antigem.ui.settings.managedCliVersion("opencode", nativeJob?.inventoryRevision ?: 0L)
+            val managedVersion = ai.antigem.ui.settings.managedCliVersion("opencode", settingsRuntime.id, nativeJob?.inventoryRevision ?: 0L)
             if (managed || state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
                 Spacer(Modifier.height(10.dp))
                 if (status?.installed != true && managedVersion == null && state != OpenCodeState.READY) {
