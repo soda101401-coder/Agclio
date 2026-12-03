@@ -14,7 +14,6 @@ use std::{collections::BTreeMap, io, path::PathBuf, sync::{Arc, RwLock}};
 use tokio::sync::{Mutex, watch};
 
 const LEGACY_INSTANCE: &str = "";
-const MAX_INSTANCES: usize = 32;
 
 #[derive(Default)]
 struct Instance {
@@ -63,9 +62,6 @@ impl Host {
         if let Some(instance) = instances.get(id) {
             return Ok(instance.clone());
         }
-        if instances.len() >= MAX_INSTANCES {
-            return Err(io::Error::other("Codex instance limit reached"));
-        }
         Ok(instances.entry(id.to_owned()).or_default().clone())
     }
 
@@ -85,13 +81,13 @@ impl Host {
         if let Some(current) = instance.current() {
             let same_execution = plan.execution_id().is_some()
                 && plan.execution_id() == current.execution_id();
-            if same_execution || (!restart && current.running().await) {
-                let same_launch = current.matches_launch(&plan);
+            let running = current.running().await;
+            if same_execution || (!restart && running) {
                 if let Some(id) = plan.execution_id().filter(|id| Some(*id) != current.execution_id()) {
                     crate::runtime_stdio::seal_unused_execution(std::path::Path::new(self.core.as_ref()), id).await?;
                 }
-                if same_launch && current.running().await {
-                    return Ok(binding_result(&current));
+                if current.running().await {
+                    return Ok(current.binding());
                 }
                 return Err(io::Error::new(io::ErrorKind::AlreadyExists,
                     "Codex instance already exists; reconnect or explicitly restart"));
@@ -104,7 +100,7 @@ impl Host {
             codex.stop().await?;
             return Err(io::Error::other("Bridge is stopping"));
         }
-        let result = binding_result(&codex);
+        let result = codex.binding();
         *instance.child.write().unwrap() = Some(codex);
         Ok(result)
     }
@@ -142,10 +138,6 @@ impl Host {
             instance.retire(None).await
         })).await.into_iter().collect::<io::Result<Vec<_>>>().map(|_| ())
     }
-}
-
-fn binding_result(codex: &Codex) -> Value {
-    codex.binding()
 }
 
 fn outcome(result: io::Result<()>) -> (StatusCode, Json<Value>) {

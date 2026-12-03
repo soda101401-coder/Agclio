@@ -44,7 +44,7 @@ pub(crate) struct Codex {
     inner: Arc<Mutex<Session>>,
     writer: Arc<Mutex<Option<ChildStdin>>>,
     events: broadcast::Sender<Utf8Bytes>,
-    launch: Arc<LaunchPlan>,
+    binding: Arc<Binding>,
     generation: u64,
     subscription_gate: Arc<Mutex<()>>,
     stop_requested: watch::Sender<bool>,
@@ -136,6 +136,15 @@ fn track_subscription(session: &mut Session, method: &str, params: &Value, resul
     }
 }
 
+// Keep only the information required to address a running CLI.
+struct Binding {
+    label: String,
+    shared_server_url: Option<String>,
+    component_version: Option<String>,
+    rollout: Option<RolloutPaths>,
+    execution_id: Option<String>,
+}
+
 #[derive(Deserialize)]
 pub(crate) struct LaunchPlan {
     argv: Vec<String>,
@@ -169,14 +178,6 @@ impl LaunchPlan {
         let Some(url) = self.shared_server_url() else { return self.argv.clone(); };
         let socket = url.strip_prefix("unix://").unwrap_or(template);
         self.argv.iter().map(|arg| arg.replace(template, socket)).collect()
-    }
-
-    fn same_launch(&self, other: &Self) -> bool {
-        self.argv == other.argv && self.cwd == other.cwd && self.env == other.env
-            && self.label == other.label
-            && self.shared_server_url == other.shared_server_url
-            && self.rollout.as_ref().map(|p| (&p.guest, &p.host))
-                == other.rollout.as_ref().map(|p| (&p.guest, &p.host))
     }
 
     fn execution_record(&self) -> io::Result<Option<std::path::PathBuf>> {
@@ -246,13 +247,12 @@ fn unknown_outcome(message: &str) -> Value {
 
 impl Codex {
     pub(crate) fn generation(&self) -> u64 { self.generation }
-    pub(crate) fn execution_id(&self) -> Option<&str> { self.launch.execution_id() }
-    pub(crate) fn matches_launch(&self, plan: &LaunchPlan) -> bool { self.launch.same_launch(plan) }
+    pub(crate) fn execution_id(&self) -> Option<&str> { self.binding.execution_id.as_deref() }
     pub(crate) fn binding(&self) -> Value {
         json!({"success": true, "bound": true, "generation": self.generation(),
-            "execution_id": self.execution_id(), "executable": self.launch.label,
-            "shared_server_url": self.launch.shared_server_url(),
-            "component_version": self.launch.component_version})
+            "execution_id": self.execution_id(), "executable": self.binding.label,
+            "shared_server_url": self.binding.shared_server_url,
+            "component_version": self.binding.component_version})
     }
     pub(crate) async fn running(&self) -> bool {
         self.inner.lock().await.running && !*self.stop_requested.borrow()
@@ -297,7 +297,13 @@ impl Codex {
             })),
             writer: Arc::new(Mutex::new(Some(writer))),
             events,
-            launch: Arc::new(plan),
+            binding: Arc::new(Binding {
+                shared_server_url: plan.shared_server_url(),
+                label: plan.label,
+                component_version: plan.component_version,
+                rollout: plan.rollout,
+                execution_id: plan.execution_id,
+            }),
             generation: next_generation(),
             subscription_gate: Arc::new(Mutex::new(())),
             stop_requested: shutdown.clone(),
@@ -645,7 +651,7 @@ async fn status(Extension(codex): Extension<Codex>) -> Json<Value> {
 
 pub(crate) async fn codex_status(codex: &Codex) -> Value {
     let session = codex.inner.lock().await;
-    json!({"success": true, "installed": true, "running": session.running, "generation": codex.generation(), "binary": codex.launch.label.as_str(),
+    json!({"success": true, "installed": true, "running": session.running, "generation": codex.generation(), "binary": codex.binding.label.as_str(),
         "bound": true, "stopping": *codex.stop_requested.borrow(), "reaped": *codex.reaped.borrow()})
 }
 
@@ -659,7 +665,7 @@ async fn save_attachment(
     Query(query): Query<AttachmentQuery>,
     bytes: Bytes,
 ) -> (StatusCode, Json<Value>) {
-    let Some(home) = codex.launch.rollout.clone() else {
+    let Some(home) = codex.binding.rollout.clone() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({"error": "Codex home is unavailable"})),
@@ -711,7 +717,7 @@ async fn turns_meta(
     let path = reply["result"]["thread"]["path"]
         .as_str()
         .map(std::path::PathBuf::from);
-    let turns = if let (Some(rollout), Some(path)) = (codex.launch.rollout.clone(), path) {
+    let turns = if let (Some(rollout), Some(path)) = (codex.binding.rollout.clone(), path) {
         tokio::task::spawn_blocking(move || rollout.read(&path))
             .await
             .ok()
@@ -875,8 +881,7 @@ mod subscription_tests {
             inner: Arc::new(Mutex::new(Session { running: true, ..Session::default() })),
             writer: Arc::new(Mutex::new(None)),
             events,
-            launch: Arc::new(LaunchPlan {
-                argv: vec![], cwd: String::new(), env: BTreeMap::new(),
+            binding: Arc::new(Binding {
                 label: "test-codex".into(), rollout: None, execution_id: None,
                 shared_server_url: None, component_version: None,
             }),
@@ -901,7 +906,6 @@ mod subscription_tests {
         assert_eq!(first.shared_server_url().as_deref(), Some("unix:///tmp/agc-0123456789abcdef/c.sock"));
         assert_eq!(first.launch_argv()[2], "/tmp/agc-0123456789abcdef/c.sock");
         assert_ne!(first.launch_argv(), second.launch_argv());
-        assert!(first.same_launch(&second), "the endpoint is not a launch configuration difference");
         assert_eq!(first.argv[2], template, "replay retains the original template");
     }
 
