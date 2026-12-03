@@ -374,6 +374,17 @@ internal fun ChatComposerArea(
                 }
 
                 if (isOpenCodeChat && !isReadOnlyChat) {
+                    val childInteractions by openCodeBackend.childInteractions.collectAsStateWithLifecycle()
+                    childInteractions.filter { it.parentId == currentConv?.id }.forEach { request ->
+                        ai.antigem.ui.designsystem.DsHintBanner(
+                            text = request.title + " · " + listOfNotNull(
+                                "等待审批".takeIf { request.needsApproval },
+                                "等待回复".takeIf { request.needsInput }
+                            ).joinToString(" / "),
+                            actionLabel = "打开子 Agent",
+                            onAction = { viewModel.selectConversation(request.sessionId) }
+                        )
+                    }
                     ai.antigem.ui.opencode.OpenCodeInboxPanel(openCodeBackend, currentConv?.id)
                     ai.antigem.ui.opencode.OpenCodeNativeRevertPanel(openCodeBackend, currentConv?.id, isActivelyRunning)
                 }
