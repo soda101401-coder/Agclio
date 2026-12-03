@@ -328,7 +328,7 @@ object RustCodexRuntime {
                         if (reused) {
                             // Rust sealed the unused ticket. The existing process
                             // retains its original execution receipt and observer.
-                            ticket.finish(143)
+                            ticket.finishSealedUnused()
                             observationEnded.set(true)
                         }
                         result
