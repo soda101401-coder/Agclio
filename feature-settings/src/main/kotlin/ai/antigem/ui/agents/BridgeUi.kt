@@ -138,13 +138,12 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
     val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     var showDetails by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val preferences = remember(context) { AuthPreferences.getInstance(context) }
-    val environment by remember(preferences) { preferences.observeEnvironmentType() }
-        .collectAsState(initial = preferences.getEnvironmentTypeSync())
-    val nativeJobs by remember(context) { ai.antigem.data.local.LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
-    val nativeJob = nativeJobs["agy"].takeIf { !remote }
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "agy") }.collectAsState(initial = null)
+    val nativeJob = selectedJob.takeIf { !remote }
     val job = remoteJob.takeIf { remote }
-    LaunchedEffect(remote, environment, nativeJob?.inventoryRevision) { BridgeInfo.refreshAgyCli() }
+    LaunchedEffect(remote, runtime.id, runtime.isInstalled, nativeJob?.inventoryRevision) { BridgeInfo.refreshAgyCli() }
 
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
@@ -156,10 +155,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
             }
             val running = nativeJob?.running ?: (job?.running == true)
             val managed = ai.antigem.data.local.LocalCliJobs.available(context)
-            val managedVersion = ai.antigem.ui.settings.managedCliVersion("agy", nativeJob?.inventoryRevision ?: 0L)
             when {
-                managedVersion != null && cli?.installed != true ->
-                    Text(managedVersion, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                 error != null -> DsHintBanner(text = error!!, tone = DsStatusTone.DANGER)
                 cli == null -> DsLoadingRow(stringResource(R.string.bridge_ui_checking))
                 cli!!.installed -> {
@@ -172,7 +168,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                     )
                 }
             }
-            val installed = cli?.installed == true || managedVersion != null
+            val installed = cli?.installed == true
             if (!installed && (managed || (cli?.installed == false && error == null))) {
                 Spacer(Modifier.height(8.dp))
                 DsButton(
@@ -189,7 +185,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
                     enabled = !running, busy = running) { BridgeInfo.updateAgy(context) }
                 // a newer agy was installed: the server was restarted so the hub runs it
-                updatedTo?.let {
+                updatedTo?.takeIf { remote }?.let {
                     Spacer(Modifier.height(6.dp))
                     DsHintBanner(text = stringResource(R.string.bridge_ui_updated_to_agy_the_server_restarted_to, it.toString()), tone = DsStatusTone.SUCCESS)
                 }
