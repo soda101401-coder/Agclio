@@ -3417,10 +3417,26 @@ class CodexChatBackend(
 
     // ------------------------------------------------------------------ queue
 
+    private suspend fun readNativeQueue(threadId: String): Result<List<JsonObject>> = runCatching {
+        val entries = mutableListOf<JsonObject>()
+        val cursors = mutableSetOf<String>()
+        var cursor: String? = null
+        do {
+            val page = client.rpc("thread/queue/list", buildJsonObject {
+                put("threadId", threadId)
+                cursor?.let { put("cursor", it) }
+            }).getOrThrow().obj() ?: error("Codex 未返回队列。")
+            entries += page.a("data").orEmpty().mapNotNull { it.obj() }
+            cursor = page.str("nextCursor")
+            check(cursor == null || cursors.add(cursor)) { "Codex 队列分页未推进。" }
+        } while (cursor != null)
+        entries
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
     private suspend fun refreshQueue(threadId: String) {
-        val res = client.rpc("thread/queue/list", buildJsonObject { put("threadId", threadId) }).getOrNull() ?: return
+        val entries = readNativeQueue(threadId).getOrNull() ?: return
         if (attachedId != threadId) return
-        _queuedMessages.value = res.obj().a("data").orEmpty().mapNotNull { it.obj() }.mapNotNull { q ->
+        _queuedMessages.value = entries.mapNotNull { q ->
             val id = q.str("id") ?: return@mapNotNull null
             val parts = q.a("input").orEmpty().mapNotNull { it.obj() }
             QueuedMessage(
@@ -3443,10 +3459,15 @@ class CodexChatBackend(
                 refreshQueue(tid)
                 return@launch
             }
-            val item = client.rpc("thread/queue/list", buildJsonObject { put("threadId", tid) }).getOrElse {
+            val item = readNativeQueue(tid).getOrElse {
                 _toasts.tryEmit("无法读取待发送消息：${it.message}")
                 return@launch
-            }.obj().a("data").orEmpty().mapNotNull { it.obj() }.firstOrNull { it.str("id") == id }
+            }.firstOrNull { it.str("id") == id }
+            if (attachedId != tid || wantedId != tid || transcript.activeTurnId != turnId) {
+                _toasts.tryEmit("当前轮次已变化，消息仍保留在原生队列。")
+                refreshQueue(tid)
+                return@launch
+            }
             val input = item.a("input")
             if (item == null || input == null || input.isEmpty()) {
                 _toasts.tryEmit("待发送消息已变化，请查看最新队列。")

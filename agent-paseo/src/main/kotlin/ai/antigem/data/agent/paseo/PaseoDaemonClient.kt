@@ -46,6 +46,8 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
     val connected: Boolean get() = isConnected
     internal val activeConnection get() = configuredConnection.takeIf { isConnected }
     internal val discoveredLocally: Boolean get() = configuredConnection?.discoveredLocally == true
+    internal fun captureConnectedSocket(): WebSocket? = socket?.takeIf { isConnected }
+    internal fun ownsSocket(target: WebSocket): Boolean = isConnected && socket === target
 
     internal fun configure(connection: PaseoLocalDaemonAccess.Connection) {
         if (configuredConnection == connection && socket != null) return
@@ -212,9 +214,12 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
         type: String,
         fields: JSONObject = JSONObject(),
         timeoutMs: Long = 12_000,
-        expectedResponseType: String? = null
+        expectedResponseType: String? = null,
+        expectedSocket: WebSocket? = null
     ): JSONObject = withContext(Dispatchers.IO) {
-        awaitHandshake(timeoutMs)
+        if (expectedSocket == null) awaitHandshake(timeoutMs)
+        val target = expectedSocket ?: socket ?: error("Paseo WebSocket 不可用")
+        check(ownsSocket(target)) { "Paseo 连接已切换。" }
         val id = fields.optString("requestId").ifBlank { UUID.randomUUID().toString() }
         fields.put("requestId", id)
         val deferred = CompletableDeferred<JSONObject>()
@@ -222,21 +227,24 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
         expectedResponses[id] = expectedResponseType ?: expectedResponseType(type)
         val message = JSONObject().put("type", type).put("requestId", id)
         fields.keys().forEach { key -> if (key != "requestId") message.put(key, fields.get(key)) }
-        if (socket?.send(JSONObject().put("type", "session").put("message", message).toString()) != true) {
+        if (!ownsSocket(target) || !target.send(JSONObject().put("type", "session").put("message", message).toString())) {
             pending.remove(id)
             expectedResponses.remove(id)
             throw IllegalStateException("Paseo WebSocket 不可用")
         }
         try {
-            kotlinx.coroutines.withTimeout(timeoutMs) { deferred.await() }
+            kotlinx.coroutines.withTimeout(timeoutMs) { deferred.await() }.also {
+                check(ownsSocket(target)) { "Paseo 连接已切换，操作结果未确认。" }
+            }
         } finally { pending.remove(id); expectedResponses.remove(id) }
     }
 
-    suspend fun request(spec: PaseoRequestSpec, timeoutMs: Long = 12_000): JSONObject = request(
+    suspend fun request(spec: PaseoRequestSpec, timeoutMs: Long = 12_000, expectedSocket: WebSocket? = null): JSONObject = request(
         type = spec.type,
         fields = spec.fields.toJsonObject(),
         timeoutMs = timeoutMs,
-        expectedResponseType = spec.expectedResponseType
+        expectedResponseType = spec.expectedResponseType,
+        expectedSocket = expectedSocket
     )
 
     internal suspend fun listAgentUsage(agentId: String): List<JSONObject> {
@@ -374,7 +382,7 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
         settings: PaseoAgentSettings? = null
     ): List<JSONObject> = PaseoProtocol.agentUpdate(agentId, name, labels, settings).map { request(it) }
 
-    suspend fun stopAgent(agentId: String) = request(PaseoProtocol.agentStop(agentId))
+    suspend fun stopAgent(agentId: String, expectedSocket: WebSocket? = null) = request(PaseoProtocol.agentStop(agentId), expectedSocket = expectedSocket)
     suspend fun detachAgent(agentId: String) = request(PaseoProtocol.agentDetach(agentId))
     suspend fun archiveAgent(agentId: String) = request(PaseoProtocol.agentArchive(agentId))
     suspend fun killAgent(agentId: String) = request(PaseoProtocol.agentKill(agentId))

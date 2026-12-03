@@ -341,6 +341,7 @@
     <string name="shared_chat_viewer_modal_read_only">只读</string>
     <string name="file_details_dialog_path_copied">路径已复制</string>
     <string name="queued_messages_card_send_early">提前发送</string>
+    <string name="queued_messages_card_interrupt_and_send">中断并发送</string>
     <string name="queued_messages_card_pending">待确认</string>
     <string name="agclio_reader_formatted">格式化</string>
     <string name="agclio_reader_read">阅读</string>

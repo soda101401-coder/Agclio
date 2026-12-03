@@ -196,12 +196,14 @@ data class QueuedMessage(
     val id: String,
     val text: String,
     val attachmentCount: Int = 0,
-    /** "Send now" is offered (interrupts the current work and delivers this message). */
+    /** Whether the owning agent supports accelerating this queued message. */
     val canSendNow: Boolean = true,
     /** "Delete" is offered (the message is removed from the queue). */
     val canDelete: Boolean = true,
     /** Not confirmed by the agent yet (just sent from this app). */
-    val isPending: Boolean = false
+    val isPending: Boolean = false,
+    /** This action interrupts the current turn rather than steering it. */
+    val interruptsCurrentTurn: Boolean = false
 )
 
 enum class ModelFamily {

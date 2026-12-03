@@ -130,7 +130,7 @@ private fun QueuedRow(
         )
         if (msg.canSendNow) {
             DsButton(
-                text = stringResource(R.string.queued_messages_card_send_early),
+                text = stringResource(if (msg.interruptsCurrentTurn) R.string.queued_messages_card_interrupt_and_send else R.string.queued_messages_card_send_early),
                 onClick = { onSendNow(msg.id) },
                 modifier = Modifier.align(Alignment.End),
                 kind = DsButtonKind.TEXT,

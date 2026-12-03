@@ -385,7 +385,8 @@ class ClaudeChatBackend(
                         text = displayText,
                         attachmentCount = atts.size,
                         canSendNow = true, // interrupts the current reply; the CLI then runs the queued message
-                        canDelete = false
+                        canDelete = false,
+                        interruptsCurrentTurn = true
                     )
                 }
                 publishQueue()

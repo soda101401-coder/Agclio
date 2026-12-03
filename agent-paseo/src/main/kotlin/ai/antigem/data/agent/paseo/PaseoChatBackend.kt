@@ -1058,8 +1058,12 @@ class PaseoChatBackend(
 
     fun stopAgent(id: String) {
         if (id.startsWith("paseo-draft:")) return
+        val target = client.captureConnectedSocket() ?: run {
+            _error.value = "Paseo 未连接，无法停止 Agent。"
+            return
+        }
         scope.launch {
-            val stopped = cancelAndVerify(id)
+            val stopped = cancelAndVerify(id, target)
             if (!stopped) _error.value = "Paseo 未确认停止；Agent 仍可能运行，请检查运行时连接。"
         }
     }
@@ -1221,20 +1225,27 @@ class PaseoChatBackend(
     }
 
     fun stopTeam(rootId: String) {
-        val serverId = client.serverId?.takeIf { client.connected } ?: return
+        val target = client.captureConnectedSocket() ?: run {
+            _error.value = "Paseo 未连接，无法停止团队。"
+            return
+        }
+        val serverId = client.serverId ?: return
         scope.launch {
             try {
                 var active = emptyList<String>()
                 repeat(3) {
-                    syncAgents()
-                    check(client.connected && client.serverId == serverId) { "Paseo 连接已变化，已中止停止团队操作。" }
+                    check(client.ownsSocket(target) && client.serverId == serverId) { "Paseo 连接已变化，已中止停止团队操作。" }
+                    syncAgents(startIfMissing = false)
+                    check(client.ownsSocket(target) && client.serverId == serverId) { "Paseo 连接已变化，已中止停止团队操作。" }
                     val tree = descendants(rootId) + rootId
                     for (id in tree) {
-                        check(client.connected && client.serverId == serverId) { "Paseo 连接已变化，已中止停止团队操作。" }
+                        check(client.ownsSocket(target) && client.serverId == serverId) { "Paseo 连接已变化，已中止停止团队操作。" }
                         val agent = _conversations.value.firstOrNull { it.id == id }
-                        if (agent?.isRunning == true && !cancelAndVerify(id)) continue
+                        if (agent?.isRunning == true && !cancelAndVerify(id, target)) continue
                     }
-                    syncAgents()
+                    check(client.ownsSocket(target)) { "Paseo 连接已变化，停止结果未确认。" }
+                    syncAgents(startIfMissing = false)
+                    check(client.ownsSocket(target)) { "Paseo 连接已变化，停止结果未确认。" }
                     active = (descendants(rootId) + rootId).filter { id -> _conversations.value.any { it.id == id && it.isRunning } }
                     if (active.isEmpty()) return@launch
                 }
@@ -1296,15 +1307,17 @@ class PaseoChatBackend(
 
     fun close() = client.close()
 
-    private suspend fun cancelAndVerify(id: String): Boolean {
+    private suspend fun cancelAndVerify(id: String, target: okhttp3.WebSocket): Boolean {
         return try {
-            val response = client.stopAgent(id)
+            val response = client.stopAgent(id, expectedSocket = target)
+            if (!client.ownsSocket(target)) return false
             val payload = response.optJSONObject("payload") ?: response
             if (!payload.isNull("error") && payload.optString("error").isNotBlank()) return false
             payload.optJSONObject("agent")?.let(::applySnapshot)
             repeat(8) { attempt ->
                 if (attempt > 0) kotlinx.coroutines.delay(350)
-                val fetched = client.request("fetch_agent_request", JSONObject().put("agentId", id), timeoutMs = 5_000)
+                val fetched = client.request("fetch_agent_request", JSONObject().put("agentId", id), timeoutMs = 5_000, expectedSocket = target)
+                if (!client.ownsSocket(target)) return false
                 val current = (fetched.optJSONObject("payload") ?: fetched).optJSONObject("agent") ?: return false
                 applySnapshot(current)
                 if (isFinalStoppedSnapshot(current)) {
@@ -1313,7 +1326,8 @@ class PaseoChatBackend(
                 }
             }
             false
-        } catch (_: Throwable) { false }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { false }
     }
 
     private fun isFinalStoppedSnapshot(agent: JSONObject): Boolean =
