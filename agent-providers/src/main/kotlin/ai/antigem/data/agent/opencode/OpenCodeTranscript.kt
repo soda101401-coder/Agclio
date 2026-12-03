@@ -19,7 +19,6 @@ import ai.antigem.domain.model.OperationSummaryCount
 import ai.antigem.domain.model.PlanStepItem
 import ai.antigem.domain.model.SessionUsageSummary
 import ai.antigem.domain.model.StructuredBlock
-import ai.antigem.domain.model.TokenUsage
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolSemanticCategory
 import ai.antigem.domain.model.ToolType

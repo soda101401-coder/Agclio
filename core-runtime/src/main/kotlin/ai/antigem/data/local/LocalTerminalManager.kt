@@ -2,7 +2,6 @@ package ai.antigem.data.local
 
 import ai.antigem.core.runtime.R
 import android.content.Context
-import android.system.Os
 import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
 import com.jcraft.jsch.ChannelExec

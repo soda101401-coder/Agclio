@@ -2,12 +2,7 @@ package ai.antigem.data.agent.agy
 
 import ai.antigem.core.resources.R
 import android.app.Application
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import android.net.Uri
-import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.LocalServerManager
@@ -17,7 +12,6 @@ import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.chat.ChatErrorPresentation
 import ai.antigem.domain.model.ChatMessage
-import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ModelQuota
@@ -32,10 +26,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
 import android.util.Log
-import org.json.JSONObject
 import java.util.UUID
 import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.updateConversationRow

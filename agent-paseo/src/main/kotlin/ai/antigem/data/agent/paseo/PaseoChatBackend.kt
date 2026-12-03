@@ -18,8 +18,6 @@ import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ModelQuota
 import ai.antigem.domain.model.QueuedMessage
-import ai.antigem.domain.model.ToolCall
-import ai.antigem.domain.model.ToolType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

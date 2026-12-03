@@ -10,7 +10,6 @@ import ai.antigem.ui.settings.AgentModeSetting
 import ai.antigem.ui.settings.SettingsDesign
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Logout
 import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.ui.agents.agentStatusColor
@@ -27,7 +26,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -49,16 +47,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -71,7 +63,6 @@ import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsPasswordField
-import ai.antigem.ui.designsystem.DsRadioButton
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.runtime.Composable
@@ -91,16 +82,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeCustomModel
 import ai.antigem.data.agent.opencode.OpenCodeCustomProvider
-import ai.antigem.data.agent.opencode.OpenCodePreferences
 import ai.antigem.data.agent.opencode.OpenCodeState
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.obj

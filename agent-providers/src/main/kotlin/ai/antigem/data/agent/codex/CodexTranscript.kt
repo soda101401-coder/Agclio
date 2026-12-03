@@ -32,7 +32,6 @@ import ai.antigem.domain.model.ToolSemanticCategory
 import ai.antigem.domain.model.ToolType
 import ai.antigem.domain.model.TurnUsageStats
 import ai.antigem.domain.model.toSemanticCategory
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject

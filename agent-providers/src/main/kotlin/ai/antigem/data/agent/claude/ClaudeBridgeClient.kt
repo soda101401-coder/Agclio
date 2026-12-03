@@ -3,7 +3,6 @@ package ai.antigem.data.agent.claude
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import ai.antigem.data.local.RustClaudeRuntime
-import ai.antigem.data.local.RustClaudeSessionBinding
 import kotlinx.coroutines.CancellationException
 import ai.antigem.data.remote.AgyBridgeService
 import ai.antigem.data.remote.RemoteServerManager

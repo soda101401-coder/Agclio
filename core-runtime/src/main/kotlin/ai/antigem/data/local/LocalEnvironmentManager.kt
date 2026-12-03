@@ -33,7 +33,6 @@ import org.apache.commons.compress.archivers.ar.ArArchiveEntry
 import org.apache.commons.compress.archivers.ar.ArArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipFile as CommonsZipFile
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
@@ -44,7 +43,6 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.text.DecimalFormat
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipInputStream
 
 data class LocalCommandResult(
     val exitCode: Int,
