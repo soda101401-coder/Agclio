@@ -273,87 +273,37 @@ object RustLocalBridge {
         return executable(context)
     }
 
-    class OpenCodeUpstream(val port: Int, val passwordFile: File) {
-        init {
-            require(port in 1..65535) { "Invalid OpenCode port" }
-            require(passwordFile.isAbsolute && passwordFile.isFile) { "Missing OpenCode password file" }
-        }
-    }
-
-    fun start(
-        context: Context,
-        workspace: File? = null,
-        opencode: OpenCodeUpstream? = null,
-        opencodeEndpointFile: File? = null,
-        port: Int = 0,
-        homeDir: File? = null,
-        projectsDir: File? = null,
-        componentsDir: File? = null
-    ): Session = startBridge(context, workspace, opencode, opencodeEndpointFile,
-        port = port, homeDir = homeDir, projectsDir = projectsDir, componentsDir = componentsDir)
-
-    internal fun startHost(context: Context): Session {
-        val projects = File(context.filesDir.canonicalFile, "home/projects")
-        check(projects.canonicalFile == projects) { "Shared projects directory must not be redirected" }
-        check(projects.isDirectory || projects.mkdirs()) { "Cannot prepare shared projects directory" }
-        return startBridge(context, workspace = projects, projectsDir = projects, hostMode = true)
-    }
-
-    /** Blocking startup. The caller owns the session and closes it on a worker thread. */
-    private fun startBridge(
-        context: Context,
-        workspace: File? = null,
-        opencode: OpenCodeUpstream? = null,
-        opencodeEndpointFile: File? = null,
-        hostMode: Boolean = false,
-        port: Int = 0,
-        homeDir: File? = null,
-        projectsDir: File? = null,
-        componentsDir: File? = null
-    ): Session {
+    /** Start the single Android Rust host. The caller owns the returned session. */
+    fun start(context: Context): Session {
         val app = context.applicationContext
         check(packaged(app)) { "Rust local bridge is unavailable in this APK" }
-        require(workspace == null || (workspace.isAbsolute && workspace.isDirectory)) { "Invalid bridge workspace" }
-        require(opencodeEndpointFile == null || (opencode == null && opencodeEndpointFile.isAbsolute)) {
-            "OpenCode requires one upstream source and an absolute endpoint path"
-        }
-        require(port in 0..65535)
-        require(homeDir == null || (homeDir.isAbsolute && homeDir.isDirectory))
-        require(projectsDir == null || projectsDir.isAbsolute)
-        require(componentsDir == null || componentsDir.isAbsolute)
-        val resolvedHome = homeDir ?: app.filesDir
-        val resolvedComponents = componentsDir ?: SharedTools.root(app)
+        val home = app.filesDir
+        val projects = File(home.canonicalFile, "home/projects")
+        check(projects.canonicalFile == projects) { "Shared projects directory must not be redirected" }
+        check(projects.isDirectory || projects.mkdirs()) { "Cannot prepare shared projects directory" }
+        val components = SharedTools.root(app)
         val token = AuthPreferences.generateRandomToken()
         val nonce = UUID.randomUUID().toString().replace("-", "")
         val tokenFile = File.createTempFile("rust-bridge-", ".token", app.cacheDir)
         try {
             tokenFile.writeText(token)
-            val env = buildMap {
-                put("HOME", resolvedHome.absolutePath)
-                put("AGCLIO_COMPONENTS_DIR", resolvedComponents.absolutePath)
-                projectsDir?.let { put("AGCLIO_PROJECTS_DIR", it.absolutePath) }
-                put("PATH", "/system/bin")
-                put("AGCLIO_BRIDGE_READY_NONCE", nonce)
-                workspace?.let { put("WORKSPACE_DIR", it.absolutePath) }
-                if (hostMode) {
-                    put("AGCLIO_RUNTIME_CORE", checkNotNull(RustProcessRuntime.executable(app)).absolutePath)
-                    put("AGCLIO_CLAUDE_PREVIEW", "1")
-                    val hub = RustAgyHubRuntime.ownerDirectory(app)
-                    put("AGCLIO_AGY_HUB_PREVIEW_DIR", hub.absolutePath)
-                    put("AGCLIO_SHARED_MCP_CATALOG", File(app.noBackupFilesDir.canonicalFile, "shared-mcp.json").absolutePath)
-                    put("AGCLIO_PERSISTENCE_LEASE_ROOT", File(app.noBackupFilesDir.canonicalFile, "linux-environment-leases-v1").absolutePath)
-                }
-            }
-            val argv = buildList {
-                addAll(listOf(executable(app).absolutePath, "--port", port.toString(), "--token-file", tokenFile.absolutePath,
-                    "--home-dir", resolvedHome.absolutePath, "--components-dir", resolvedComponents.absolutePath))
-                workspace?.let { addAll(listOf("--workspace-dir", it.absolutePath)) }
-                projectsDir?.let { addAll(listOf("--projects-dir", it.absolutePath)) }
-                opencodeEndpointFile?.let { addAll(listOf("--opencode-endpoint-file", it.absolutePath)) }
-                opencode?.let {
-                    addAll(listOf("--opencode-port", it.port.toString(), "--opencode-password-file", it.passwordFile.absolutePath))
-                }
-            }
+            val env = mapOf(
+                "HOME" to home.absolutePath,
+                "AGCLIO_COMPONENTS_DIR" to components.absolutePath,
+                "AGCLIO_PROJECTS_DIR" to projects.absolutePath,
+                "PATH" to "/system/bin",
+                "AGCLIO_BRIDGE_READY_NONCE" to nonce,
+                "WORKSPACE_DIR" to projects.absolutePath,
+                "AGCLIO_RUNTIME_CORE" to checkNotNull(RustProcessRuntime.executable(app)).absolutePath,
+                "AGCLIO_CLAUDE_PREVIEW" to "1",
+                "AGCLIO_AGY_HUB_PREVIEW_DIR" to RustAgyHubRuntime.ownerDirectory(app).absolutePath,
+                "AGCLIO_SHARED_MCP_CATALOG" to File(app.noBackupFilesDir.canonicalFile, "shared-mcp.json").absolutePath,
+                "AGCLIO_PERSISTENCE_LEASE_ROOT" to File(app.noBackupFilesDir.canonicalFile, "linux-environment-leases-v1").absolutePath
+            )
+            val argv = listOf(executable(app).absolutePath, "--port", "0",
+                "--token-file", tokenFile.absolutePath, "--home-dir", home.absolutePath,
+                "--components-dir", components.absolutePath, "--workspace-dir", projects.absolutePath,
+                "--projects-dir", projects.absolutePath)
             val handle = RuntimeExecutions.start(runtimeId = "app:android",
                 owner = RuntimeExecutionOwner(RuntimeExecutionRole.SHARED_BRIDGE)) {
                 RustProcessRuntime.start(
@@ -390,6 +340,8 @@ object RustLocalBridge {
             tokenFile.delete()
         }
     }
+
+    internal fun startHost(context: Context): Session = start(context)
 
     private fun executable(context: Context): File = File(context.applicationInfo.nativeLibraryDir, LIBRARY)
 
