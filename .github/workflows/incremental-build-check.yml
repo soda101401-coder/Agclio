@@ -79,11 +79,11 @@ jobs:
               ;;
             daemon)
               jvm_args="-Xmx2048m -XX:+UseG1GC -Dfile.encoding=UTF-8"
-              compiler_args=(-Pkotlin.daemon.jvmargs=-Xmx3072m)
+              compiler_args=(-Pkotlin.daemon.jvmargs=-Xmx3072m -Pkotlin.daemon.useFallbackStrategy=false)
               ;;
             *) exit 2 ;;
           esac
-          ./gradlew :app:compileDebugKotlin --no-parallel --max-workers=2 --console=plain --profile --no-build-cache \
+          ./gradlew :app:compileDebugKotlin --no-parallel --max-workers=2 --console=plain --profile --no-build-cache --no-configuration-cache \
             "-Dorg.gradle.jvmargs=$jvm_args" "-Pkotlin.compiler.execution.strategy=$KOTLIN_STRATEGY" \
             "${compiler_args[@]}" -Pkotlin.build.report.output=file -Pkotlin.build.report.file.output_dir="$RUNNER_TEMP/kotlin-build-reports"
       - name: Upload compiler performance reports
@@ -123,7 +123,8 @@ jobs:
         run: >-
           ./gradlew --continue
           :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest
-          :core-protocol:testDebugUnitTest
+          :core-domain:testDebugUnitTest :core-agent-api:testDebugUnitTest
+          :core-protocol:testDebugUnitTest :protocol-agy-proto:testDebugUnitTest
           :agent-paseo:testDebugUnitTest :agent-providers:testDebugUnitTest
           :core-ui-components:testDebugUnitTest :core-terminal-view:testDebugUnitTest
           :core-designsystem:testDebugUnitTest :core-navigation:testDebugUnitTest
@@ -134,7 +135,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: module-unit-tests
-          path: '**/build/test-results/testDebugUnitTest/'
+          path: |
+            **/build/test-results/testDebugUnitTest/
+            **/build/test-results/test/
+
           if-no-files-found: ignore
           retention-days: 3
       - name: Render chat style previews
