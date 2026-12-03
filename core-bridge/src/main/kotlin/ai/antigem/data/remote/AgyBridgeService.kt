@@ -209,24 +209,9 @@ class AgyBridgeService(
         get() = remoteBindings.value
         set(value) { remoteBindings.value = value }
 
-    /** Observe the same native auth snapshot as the connection monitor. */
+    /** Compatibility for external bridges that do not return native login confirmation. */
     suspend fun captureManagedLoginConfirmation(): (suspend () -> Boolean)? {
-        if (LocalServerManager.ownsAgyHub()) {
-            val binding = checkNotNull(LocalServerManager.currentAgyHubRpcBinding()) {
-                "Hub login binding unavailable"
-            }
-            val revision = LocalServerManager.agyHubAccountRevision(binding.runtimeId)
-            return {
-                val observed = LocalServerManager.agyHubPreviewStatus.first {
-                    it.runtimeId != binding.runtimeId || it.hostGeneration != binding.hostGeneration ||
-                        it.generation != binding.generation ||
-                        (it.loggedIn == true && (binding.loggedIn != true || it.accountRevision != revision))
-                }
-                observed.loggedIn == true && LocalServerManager.isCurrentAgyHubRpcBinding(binding) &&
-                    observed.runtimeId == binding.runtimeId
-            }
-        }
-        if (!RemoteServerManager.usesManagedRustAgy()) return null
+        if (LocalServerManager.ownsAgyHub() || !RemoteServerManager.usesManagedRustAgy()) return null
         val binding = checkNotNull(remoteBinding?.takeIf { it.selected() } ?: currentRemoteHubBinding()) {
             "Remote Hub login binding unavailable"
         }
