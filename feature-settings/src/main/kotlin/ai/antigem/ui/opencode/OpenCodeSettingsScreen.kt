@@ -305,7 +305,9 @@ fun OpenCodeSettingsScreen(
     val nativeJob = nativeJobs["opencode"].takeIf { nativeJobsAvailable }
     val jobRunning = nativeJob?.running ?: (job?.running == true)
     // a finished install changes everything on this page
-    LaunchedEffect(jobRunning) { if (page == OpenCodeSettingsPage.SERVER && !jobRunning && (job != null || nativeJob != null)) reload() }
+    LaunchedEffect(page, nativeJob?.id, nativeJob?.running) {
+        if (page == OpenCodeSettingsPage.SERVER && nativeJob?.running == false) reload()
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
@@ -329,7 +331,7 @@ fun OpenCodeSettingsScreen(
             }
             AgentCliPath(status?.binary)
             val managed = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
-            val managedVersion = ai.antigem.ui.settings.managedCliVersion("opencode", jobRunning)
+            val managedVersion = ai.antigem.ui.settings.managedCliVersion("opencode", nativeJob?.inventoryRevision ?: 0L)
             if (managed || state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
                 Spacer(Modifier.height(10.dp))
                 if (status?.installed != true && managedVersion == null && state != OpenCodeState.READY) {
@@ -340,7 +342,7 @@ fun OpenCodeSettingsScreen(
                         enabled = !jobRunning && !restarting, busy = jobRunning) { backend.startCliJob("update") }
                 }
             }
-            ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "opencode")
+            ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "opencode", local = nativeJob)
             status?.error?.takeIf { state != OpenCodeState.READY || status?.running == false }?.let {
                 Spacer(Modifier.height(6.dp))
                 DsHintBanner(text = it, tone = DsStatusTone.DANGER)
