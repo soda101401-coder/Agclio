@@ -1358,7 +1358,9 @@ class AgyChatBackend(
             _currentConversation.value = conv
             // this app's pending queued sends for the chat (the daemon's queue arrives with the first frame)
             refreshQueuedMessages(id)
-            chatModels[id]?.let { _selectedModelId.value = it }
+            _selectedModelId.value = chatModels[id] ?: conv.modelId.takeIf { it.isNotBlank() }
+                ?: _availableModels.value.firstOrNull { it.id == pickedModelId || it.key == pickedModelId }?.id
+                ?: _availableModels.value.firstOrNull { it.isDefault }?.id.orEmpty()
             // Reuse the recorded owner rather than the currently selected environment.
             if (!conv.isCloud && ai.antigem.data.local.LocalServerManager.ownsAgyHub()) {
                 val owner = nativeRuntimeId(id)
@@ -1902,7 +1904,7 @@ class AgyChatBackend(
             updatedConv = updatedConv.copy(title = cleanTitle)
         }
 
-        updatedConv = updatedConv.copy(updatedAt = System.currentTimeMillis())
+        updatedConv = updatedConv.copy(updatedAt = System.currentTimeMillis(), modelId = _selectedModelId.value)
         _currentConversation.value = updatedConv
 
         // Like the hub web UI: a fully idle chat runs the message now; otherwise it is queued and the daemon sends it
@@ -2015,6 +2017,7 @@ class AgyChatBackend(
      */
     fun sendQueuedNow(id: String) {
         val conv = _currentConversation.value ?: return
+        val selectedModelId = _selectedModelId.value
         if (trajectoryEngine.conversationId != conv.id) return
         val entry = trajectoryEngine.queuedMessages().singleOrNull { it.id == id } ?: return
         if (entry.deliveryStrategy != exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE) return
@@ -2032,7 +2035,7 @@ class AgyChatBackend(
         backendScope.launch(Dispatchers.IO + pinned) {
             var notice: String? = null
             try {
-                val (modelEnum, thinkingBudget, policy) = promptSettings()
+                val (modelEnum, thinkingBudget, policy) = promptSettings(conv, selectedModelId)
                 check(conversationQueueOrigin(conv.id) == origin && _currentConversation.value?.id == conv.id &&
                     trajectoryEngine.conversationId == conv.id &&
                     trajectoryEngine.queuedMessages().singleOrNull { it.id == id } == entry) { "队列已变化" }
@@ -2097,17 +2100,17 @@ class AgyChatBackend(
     }
 
     /** Model, thinking budget and command auto-execution policy a prompt is sent with. */
-    private suspend fun promptSettings(): Triple<String, Int, String> {
-        val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(_selectedModelId.value)
+    private suspend fun promptSettings(conv: Conversation, modelId: String): Triple<String, Int, String> {
+        val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(modelId)
         val selectedModel = _enabledModels.value.find { it.id == modelEnum }
         val supportsThinking = selectedModel?.supportsThinking ?: (modelEnum.contains("thinking", ignoreCase = true) || modelEnum.contains("flash", ignoreCase = true) || modelEnum.contains("pro", ignoreCase = true))
-        val policy = securityManager.commandPolicy(_currentConversation.value)
+        val policy = securityManager.commandPolicy(conv)
         return Triple(modelEnum, if (supportsThinking) 8192 else 0, policy)
     }
 
     fun retryMessage(messageId: String) {
         if (_isStreaming.value) return
-        val conv = _currentConversation.value ?: return
+        val conv = _currentConversation.value?.copy(modelId = _selectedModelId.value) ?: return
         val current = _messages.value
         val index = current.indexOfFirst { it.id == messageId }
         if (index < 0) return
@@ -2298,7 +2301,7 @@ class AgyChatBackend(
         val userPrompt = promptText ?: currentHistory.lastOrNull { it.role == MessageRole.USER }?.content ?: ""
         val deliveryStrategy = if (queued) exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE
             else exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION
-        val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(_selectedModelId.value)
+        val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(conv.modelId)
         val selectedModel = _enabledModels.value.find { it.id == modelEnum }
         val supportsThinking = selectedModel?.supportsThinking ?: (modelEnum.contains("thinking", ignoreCase = true) || modelEnum.contains("flash", ignoreCase = true) || modelEnum.contains("pro", ignoreCase = true))
         val thinkingBudget = if (supportsThinking) 8192 else 0
@@ -2861,7 +2864,7 @@ class AgyChatBackend(
 
     fun proceedAfterTermination(toolCall: ai.antigem.domain.model.ToolCall, messageId: String, userInstructions: String?) {
         _terminatedToolDialog.value = null
-        val conv = _currentConversation.value ?: return
+        val conv = _currentConversation.value?.copy(modelId = _selectedModelId.value) ?: return
         val msg = _messages.value.find { it.id == messageId } ?: return
 
         backendScope.launch {
