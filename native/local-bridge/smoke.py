@@ -415,6 +415,22 @@ def component_lifecycle(binary):
             (fixture_cli.parent.parent / ".agclio-source-sha256").write_text("a" * 64 + "\n")
             (cli_target / "active").write_text("fixture\n")
             write_cli_elf_fixture(fixture_cli, native_target, "/system/bin/linker64")
+            # An executable alone is not a complete standalone Codex package.
+            result = subprocess.run(native_command, capture_output=True, text=True, timeout=20)
+            assert result.returncode == 1 and "Incomplete CLI release" in result.stderr, result
+            # Supply the same metadata and resources required of real Codex packages
+            # so the next assertion reaches ELF/loader validation.
+            package = fixture_cli.parent.parent
+            package_target = {"linux-x64": "x86_64-unknown-linux-musl",
+                              "linux-arm64": "aarch64-unknown-linux-musl"}[native_target]
+            (package / "codex-package.json").write_text(json.dumps({
+                "version": "fixture", "target": package_target, "entrypoint": "bin/codex",
+            }))
+            for resource in ("codex-path/rg", "codex-resources/bwrap"):
+                entry = package / resource
+                entry.parent.mkdir(parents=True)
+                entry.write_bytes(b"fixture")
+                entry.chmod(0o700)
             result = subprocess.run(native_command, capture_output=True, text=True, timeout=20)
             assert result.returncode == 1 and "not compatible with glibc Linux" in result.stderr, result
             loader = {"linux-x64": "/lib64/ld-linux-x86-64.so.2",
