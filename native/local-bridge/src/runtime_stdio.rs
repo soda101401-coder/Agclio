@@ -109,19 +109,43 @@ pub(crate) async fn seal_unused_execution(core: &FsPath, id: &str) -> io::Result
         .env_clear().kill_on_drop(true).output()).await??;
     if sealed.status.success() { return Ok(()); }
     // The same bind may be retried after its response was lost.
-    let receipt = timeout(Duration::from_secs(3), Command::new(core)
-        .arg("session-status-v1").arg(&record)
-        .env_clear().kill_on_drop(true).output()).await??;
-    if receipt.status.success() {
-        let value: serde_json::Value = serde_json::from_slice(&receipt.stdout)?;
-        if value["id"] == id && value["transport"] == "stdio-v1"
-            && value["registered_at_ms"].is_null() && value["phase"] == "cancelled"
-            && value["exit_code"] == 143 && value["cleanup_confirmed"] == true
-            && value["lease_inactive"] == true {
+    if let Ok(value) = execution_receipt(core, &record).await {
+        if verified_cleanup(&value, id) && value["registered_at_ms"].is_null()
+            && value["phase"] == "cancelled" && value["exit_code"] == 143 {
             return Ok(());
         }
     }
     Err(io::Error::other("Unused Codex execution record could not be sealed"))
+}
+
+async fn execution_receipt(core: &FsPath, record: &FsPath) -> io::Result<serde_json::Value> {
+    let result = timeout(Duration::from_secs(3), Command::new(core)
+        .arg("session-status-v1").arg(record)
+        .env_clear().kill_on_drop(true).output()).await??;
+    if !result.status.success() { return Err(invalid("Execution receipt unavailable")); }
+    serde_json::from_slice(&result.stdout).map_err(io::Error::other)
+}
+
+fn verified_cleanup(value: &serde_json::Value, id: &str) -> bool {
+    value["id"] == id && value["transport"] == "stdio-v1" &&
+        value["cleanup_confirmed"] == true && value["lease_inactive"] == true
+}
+
+pub(crate) async fn confirm_failed_start_cleanup(core: &FsPath, id: &str) -> bool {
+    if fresh_execution_record(id).is_ok() {
+        return seal_unused_execution(core, id).await.is_ok();
+    }
+    let Ok(record) = scoped_execution_record(id) else { return false; };
+    execution_receipt(core, &record).await.is_ok_and(|value| {
+        if !verified_cleanup(&value, id) || !value["revision"].as_u64().is_some_and(|revision| revision >= 3) {
+            return false;
+        }
+        match (value["phase"].as_str(), value["exit_code"].as_i64()) {
+            (Some("exited"), Some(code)) => (0..=255).contains(&code) && code != 125,
+            (Some("cancelled"), Some(143)) => true,
+            _ => false,
+        }
+    })
 }
 
 /// Failure before native registration must not leave an unused admission ticket.

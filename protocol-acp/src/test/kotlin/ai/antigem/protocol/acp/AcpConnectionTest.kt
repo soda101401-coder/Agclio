@@ -21,18 +21,18 @@ class AcpConnectionTest {
     fun oneInitializationCarriesTwoIndependentSessions() = runBlocking {
         val process = shell("""
             read -r init
-            case "$init" in *'"method":"initialize"'*) ;; *) exit 11 ;; esac
+            case "${'$'}init" in *'"method":"initialize"'*) ;; *) exit 11 ;; esac
             printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
             read -r first
-            case "$first" in *'"method":"session/new"'*) ;; *) exit 12 ;; esac
+            case "${'$'}first" in *'"method":"session/new"'*) ;; *) exit 12 ;; esac
             printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"a"}}'
             read -r second
-            case "$second" in *'"method":"session/new"'*) ;; *) exit 13 ;; esac
+            case "${'$'}second" in *'"method":"session/new"'*) ;; *) exit 13 ;; esac
             printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"sessionId":"b"}}'
             read -r promptA
-            case "$promptA" in *'"method":"session/prompt"'*'"sessionId":"a"'*) ;; *) exit 14 ;; esac
+            case "${'$'}promptA" in *'"method":"session/prompt"'*'"sessionId":"a"'*) ;; *) exit 14 ;; esac
             read -r promptB
-            case "$promptB" in *'"method":"session/prompt"'*'"sessionId":"b"'*) ;; *) exit 15 ;; esac
+            case "${'$'}promptB" in *'"method":"session/prompt"'*'"sessionId":"b"'*) ;; *) exit 15 ;; esac
             printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"b"}}'
             printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"a"}}'
             printf '%s\n' '{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn","owner":"b"}}'

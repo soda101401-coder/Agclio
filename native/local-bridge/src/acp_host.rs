@@ -1,6 +1,6 @@
 //! Android ACP connections use Runtime Core's owned stdio supervisor.
 use crate::{
-    runtime_stdio::{fresh_execution_record, launch_runtime, seal_failed_unstarted, terminate},
+    runtime_stdio::{confirm_failed_start_cleanup, fresh_execution_record, launch_runtime, seal_failed_unstarted, terminate},
     wait_for_shutdown,
 };
 use axum::{
@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, io, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    sync::{RwLock, mpsc, watch},
+    sync::{Notify, RwLock, mpsc, watch},
     time::timeout,
 };
 
@@ -27,6 +27,7 @@ const LAUNCH_LIMIT: usize = 256 * 1024;
 const MESSAGE_LIMIT: usize = 32 * 1024 * 1024;
 const ACP_VERSION: u64 = 1;
 const SETUP_PREFIX: &str = "AGCLIO_ACP_SETUP ";
+const READY_ACK: &str = "AGCLIO_ACP_READY";
 
 #[derive(Clone)]
 pub(crate) struct Host {
@@ -34,12 +35,14 @@ pub(crate) struct Host {
     shutdown: watch::Receiver<bool>,
     active: Arc<RwLock<()>>,
     connections: Arc<std::sync::Mutex<BTreeMap<String, Connection>>>,
+    released: Arc<Notify>,
 }
 
 struct Connection {
     runtime_id: Option<String>,
     phase: &'static str,
     modifies_account: bool,
+    shared_workspace: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -51,6 +54,28 @@ struct Launch {
     runtime_id: Option<String>,
     #[serde(default)]
     account_action: Option<AccountAction>,
+    shared_workspace: Option<PathBuf>,
+    #[serde(default)]
+    ready_ack: bool,
+}
+
+impl Launch {
+    fn normalize_shared_workspace(&mut self) -> io::Result<()> {
+        let Some(workspace) = self.shared_workspace.as_mut() else { return Ok(()); };
+        if self.account_action.is_some() || self.runtime_id.as_deref().is_none_or(str::is_empty) {
+            return Err(io::Error::other("ACP shared connection requires a runtime scope"));
+        }
+        if !workspace.as_os_str().is_empty() {
+            if !workspace.is_absolute() {
+                return Err(io::Error::other("ACP shared workspace must be absolute"));
+            }
+            *workspace = workspace.canonicalize()?;
+            if !workspace.is_dir() {
+                return Err(io::Error::other("ACP shared workspace is unavailable"));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -64,7 +89,7 @@ enum AccountAction {
 
 impl Host {
     pub(crate) fn new(core: PathBuf, shutdown: watch::Receiver<bool>) -> Self {
-        Self { core, shutdown, active: Arc::default(), connections: Arc::default() }
+        Self { core, shutdown, active: Arc::default(), connections: Arc::default(), released: Arc::default() }
     }
 
     pub(crate) fn routes<S: Clone + Send + Sync + 'static>(&self) -> Router<S> {
@@ -85,6 +110,17 @@ impl Host {
         if connections.contains_key(&plan.execution_id) {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "ACP execution already admitted"));
         }
+        if plan.shared_workspace.is_some() {
+            if let Some(owner) = connections.values().find(|connection|
+                connection.runtime_id == plan.runtime_id && connection.shared_workspace == plan.shared_workspace)
+            {
+                return Err(if owner.phase == "failed" {
+                    io::Error::other("Previous shared ACP connection cleanup is unconfirmed")
+                } else {
+                    io::Error::new(io::ErrorKind::WouldBlock, "Shared ACP connection already active")
+                });
+            }
+        }
         let modifies_account = matches!(plan.account_action, Some(AccountAction::Login | AccountAction::Logout));
         if modifies_account && connections.values().any(|connection|
             connection.modifies_account && connection.runtime_id == plan.runtime_id
@@ -95,8 +131,31 @@ impl Host {
             runtime_id: plan.runtime_id.clone(),
             phase: "starting",
             modifies_account,
+            shared_workspace: plan.shared_workspace.clone(),
         });
         Ok(())
+    }
+
+    async fn wait_for_admission(&self, plan: &Launch) -> io::Result<()> {
+        let pending = async {
+            loop {
+                let released = self.released.notified();
+                tokio::pin!(released);
+                // Subscribe before admission to avoid missing a concurrent release.
+                released.as_mut().enable();
+                match self.admit(plan) {
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => released.await,
+                    result => return result,
+                }
+            }
+        };
+        timeout(Duration::from_secs(4), pending).await
+            .map_err(|_| io::Error::other("Previous shared ACP connection is still active"))?
+    }
+
+    fn remove(&self, id: &str) {
+        let removed = self.connections.lock().unwrap().remove(id);
+        if removed.is_some() { self.released.notify_waiters(); }
     }
 
     fn set_phase(&self, id: &str, phase: &'static str) {
@@ -107,11 +166,11 @@ impl Host {
 
     fn finish(&self, id: &str, exit: Option<&std::process::ExitStatus>) -> bool {
         let confirmed = exit.and_then(|status| status.code()).is_some_and(|code| code != 125);
-        let mut connections = self.connections.lock().unwrap();
         if confirmed {
-            connections.remove(id);
-        } else if let Some(connection) = connections.get_mut(id) {
-            connection.phase = "failed";
+            self.remove(id);
+        } else {
+            self.set_phase(id, "failed");
+            self.released.notify_waiters();
         }
         confirmed
     }
@@ -146,13 +205,28 @@ async fn serve(host: Host, mut socket: WebSocket) {
         if plan.len() > LAUNCH_LIMIT {
             return Err(io::Error::other("ACP launch plan too large"));
         }
-        let plan: Launch = serde_json::from_str(plan.as_str()).map_err(io::Error::other)?;
-        if let Err(error) = host.admit(&plan) {
+        let mut plan: Launch = serde_json::from_str(plan.as_str()).map_err(io::Error::other)?;
+        let admission = async {
+            plan.normalize_shared_workspace()?;
+            if !plan.ready_ack || plan.shared_workspace.is_none() {
+                return host.admit(&plan);
+            }
+            tokio::select! {
+                biased;
+                _ = wait_for_shutdown(host.shutdown.clone()) => Err(io::Error::other("Bridge stopping")),
+                _ = async {
+                    while matches!(socket.recv().await, Some(Ok(Message::Ping(_) | Message::Pong(_)))) {}
+                } => Err(io::Error::other("ACP connection closed before admission")),
+                result = host.wait_for_admission(&plan) => result,
+            }
+        }.await;
+        if let Err(error) = admission {
             if error.kind() != io::ErrorKind::AlreadyExists {
                 seal_failed_unstarted(&host.core, &plan.execution_id).await;
             }
             return Err(error);
         }
+        let mut started_supervisor = false;
         let result = async {
             let record = fresh_execution_record(&plan.execution_id)?;
             let frame = serde_json::to_vec(&json!({"argv": plan.argv, "env": plan.env, "owned_tree": true}))
@@ -160,17 +234,24 @@ async fn serve(host: Host, mut socket: WebSocket) {
             if frame.len() > LAUNCH_LIMIT || *host.shutdown.borrow() {
                 return Err(io::Error::other("ACP launch plan unavailable"));
             }
+            started_supervisor = true;
             let child = launch_runtime(&host.core, &plan.cwd, &frame, Some(&record)).await?;
             host.set_phase(&plan.execution_id, "live");
-            Ok::<_, io::Error>((child, plan.account_action, plan.execution_id.clone()))
+            Ok::<_, io::Error>((child, plan.account_action, plan.execution_id.clone(), plan.ready_ack))
         }.await;
         if result.is_err() {
-            seal_failed_unstarted(&host.core, &plan.execution_id).await;
-            host.connections.lock().unwrap().remove(&plan.execution_id);
+            if !started_supervisor {
+                seal_failed_unstarted(&host.core, &plan.execution_id).await;
+                host.remove(&plan.execution_id);
+            } else if confirm_failed_start_cleanup(&host.core, &plan.execution_id).await {
+                host.remove(&plan.execution_id);
+            } else {
+                host.finish(&plan.execution_id, None);
+            }
         }
         result
     }.await;
-    let ((mut child, mut stdin, stdout, stderr), account_action, execution_id) = match launched {
+    let ((mut child, mut stdin, stdout, stderr), account_action, execution_id, ready_ack) = match launched {
         Ok(child) => child,
         Err(error) => {
             let _ = timeout(Duration::from_secs(1), socket.send(Message::Close(Some(CloseFrame {
@@ -180,6 +261,16 @@ async fn serve(host: Host, mut socket: WebSocket) {
             return;
         }
     };
+
+    if ready_ack && !matches!(
+        timeout(Duration::from_secs(2), socket.send(Message::Text(READY_ACK.into()))).await, Ok(Ok(()))
+    ) {
+        host.set_phase(&execution_id, "stopping");
+        drop(stdin);
+        let exit = terminate(&mut child).await.ok();
+        host.finish(&execution_id, exit.as_ref());
+        return;
+    }
 
     if let Some(action) = account_action {
         let (mut sender, mut receiver) = socket.split();
@@ -533,7 +624,7 @@ mod tests {
         let host = Host::new(PathBuf::from("runtime-core"), receiver);
         for (id, runtime) in [("first", "app:termux"), ("second", "app:linux:ubuntu")] {
             host.connections.lock().unwrap().insert(id.into(), Connection {
-                runtime_id: Some(runtime.into()), phase: "live", modifies_account: false,
+                runtime_id: Some(runtime.into()), phase: "live", modifies_account: false, shared_workspace: None,
             });
         }
         assert_eq!(host.snapshot()["instances"].as_array().unwrap().len(), 2);
@@ -559,7 +650,7 @@ mod tests {
             env: BTreeMap::new(),
             execution_id: id.into(),
             runtime_id: Some(runtime.into()),
-            account_action: Some(action),
+            account_action: Some(action), shared_workspace: None, ready_ack: false,
         };
         let login = plan("first", "app:termux", AccountAction::Login);
         let logout = plan("second", "app:termux", AccountAction::Logout);
@@ -572,6 +663,45 @@ mod tests {
         assert!(host.admit(&logout).is_err());
         assert!(host.finish("first", Some(&std::process::ExitStatus::from_raw(143 << 8))));
         host.admit(&logout).unwrap();
+    }
+
+    #[tokio::test]
+    async fn shared_workspace_owner_releases_only_after_confirmed_cleanup() {
+        use std::os::unix::process::ExitStatusExt;
+        let directory = tempfile::tempdir().unwrap();
+        let project = directory.path().join("project");
+        let alias = directory.path().join("alias");
+        std::fs::create_dir(&project).unwrap();
+        std::os::unix::fs::symlink(&project, &alias).unwrap();
+        let (_shutdown, receiver) = watch::channel(false);
+        let host = Host::new(PathBuf::from("runtime-core"), receiver);
+
+        let plan = |id: &str, runtime: &str, workspace: PathBuf| {
+            let mut plan = Launch {
+                argv: vec!["agy".into(), "acp".into()], cwd: "/".into(), env: BTreeMap::new(),
+                execution_id: id.into(), runtime_id: Some(runtime.into()), account_action: None,
+                shared_workspace: Some(workspace), ready_ack: true,
+            };
+            plan.normalize_shared_workspace().unwrap();
+            plan
+        };
+        let first = plan("first", "app:linux:ubuntu", project.clone());
+        let next = plan("next", "app:linux:ubuntu", alias);
+        host.admit(&first).unwrap();
+        assert_eq!(host.admit(&next).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        host.admit(&plan("other-runtime", "app:linux:debian", project)).unwrap();
+        host.admit(&plan("default-workspace", "app:linux:ubuntu", PathBuf::new())).unwrap();
+
+        host.set_phase("first", "stopping");
+        let owner = host.clone();
+        let replacement = tokio::spawn(async move { owner.wait_for_admission(&next).await });
+        tokio::task::yield_now().await;
+        assert!(!replacement.is_finished());
+        assert!(host.finish("first", Some(&std::process::ExitStatus::from_raw(143 << 8))));
+        timeout(Duration::from_secs(1), replacement).await.unwrap().unwrap().unwrap();
+
+        assert!(!host.finish("next", None));
+        assert!(host.wait_for_admission(&first).await.unwrap_err().to_string().contains("cleanup is unconfirmed"));
     }
 
     #[test]

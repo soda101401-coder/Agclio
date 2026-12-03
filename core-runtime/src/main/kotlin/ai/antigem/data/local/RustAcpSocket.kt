@@ -86,7 +86,6 @@ class RustAcpSocket private constructor(
                     try {
                         ticket.arm()
                         check(webSocket.send(launch)) { "ACP launch request could not be sent" }
-                        opened.complete(Unit)
                     } catch (failure: Exception) {
                         finish(failure.message ?: "ACP launch failed")
                         webSocket.cancel()
@@ -94,7 +93,13 @@ class RustAcpSocket private constructor(
                 }
             }
 
-            override fun onMessage(webSocket: WebSocket, text: String) = deliver(Frame(text))
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (!opened.isCompleted && text == "AGCLIO_ACP_READY") {
+                    opened.complete(Unit)
+                } else {
+                    deliver(Frame(text))
+                }
+            }
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) =
                 deliver(Frame(bytes.utf8().trimEnd('\r'), diagnostic = true))
 
@@ -110,15 +115,17 @@ class RustAcpSocket private constructor(
 
     companion object {
         suspend fun open(context: Context, runtime: RuntimeEnvironment, request: RuntimeLaunchRequest,
-            accountAction: String? = null): RustAcpSocket =
+            accountAction: String? = null, sharedWorkspace: String? = null): RustAcpSocket =
             withContext(Dispatchers.IO) {
                 val host = LocalServerManager.ensureRustHost(context)
-                check("acp-native-setup-v1" in host.capabilities) { "Rust Host 不支持 ACP 连接初始化。" }
+                check("acp-owned-connection-v1" in host.capabilities) { "Rust Host 不支持 ACP 连接初始化。" }
                 val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
                 val connection = try {
                     val plan = runtime.buildLaunchPlan(request)
                     val launch = JSONObject().put("execution_id", ticket.executionId)
                         .put("runtime_id", runtime.id)
+                        .put("ready_ack", true)
+                        .put("shared_workspace", sharedWorkspace)
                         .put("argv", JSONArray(listOf(plan.executable) + plan.args.drop(1)))
                         .put("cwd", plan.cwd)
                         .put("env", JSONObject(plan.environment.associate {

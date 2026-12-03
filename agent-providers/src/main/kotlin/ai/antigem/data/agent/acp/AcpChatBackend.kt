@@ -274,7 +274,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun agyTransportKey(runtime: RuntimeEnvironment, selection: String): AgyTransportKey {
         val mount = if (RuntimeEnvironments.independentDistro(runtime) != null &&
             RuntimeEnvironments.projectPathForRuntime(app, runtime, selection) == selection)
-            hostWorkspace(selection)?.absolutePath else null
+            hostWorkspace(selection)?.canonicalPath else null
         return AgyTransportKey(runtime.id, mount)
     }
 
@@ -325,8 +325,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 val feedback = AgyNativeFeedbackLease.open(app, runtime, requireHooks = true)
                 transport.feedback = feedback
                 val process = try {
-                    launch(runtime, provider, key.mountedWorkspace.orEmpty(),
-                        feedbackEnvironment = feedback?.environment().orEmpty())
+                    val workspace = key.mountedWorkspace.orEmpty()
+                    launch(runtime, provider, workspace, feedbackEnvironment = feedback?.environment().orEmpty(),
+                        sharedWorkspace = workspace)
                 } catch (failure: Throwable) {
                     feedback?.close()
                     throw failure
@@ -684,13 +685,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private suspend fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String,
         applyPermissionMode: Boolean = true,
         feedbackEnvironment: Map<String, String> = emptyMap(),
-        accountAction: String? = null): AcpConnection.Transport {
+        accountAction: String? = null,
+        sharedWorkspace: String? = null): AcpConnection.Transport {
         require(provider.id == "agy" || !provider.usesManagedAgyAccount) {
             "AGY 账号仅使用官方内置 ACP Provider。"
         }
         val independent = RuntimeEnvironments.independentDistro(runtime) != null
-        val providerRuntime = cliRuntime(runtime, selection)
-        val selected = providerRuntime
+        val selected = if (sharedWorkspace.isNullOrEmpty()) cliRuntime(runtime, selection) else {
+            val workspace = checkNotNull(hostWorkspace(sharedWorkspace)) { "AGY ACP 工作区不可用。" }
+            RuntimeEnvironments.withWorkspace(runtime, workspace)
+        }
         val directory = resolveDirectory(selection, selected)
         if (provider.id == "agy" && !selected.supportsStdio) {
             throw java.io.IOException("AGY ACP 需要当前运行环境支持 Rust 执行引擎；不会回退到旧执行器。")
@@ -717,7 +721,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             if (opener != null) config.environment + ("BROWSER" to opener) else config.environment
         } else config.environment
         val socket = RustAcpSocket.open(app, selected, RuntimeLaunchRequest(command, directory,
-            environment + if (provider.id == "agy") feedbackEnvironment else emptyMap()), accountAction)
+            environment + if (provider.id == "agy") feedbackEnvironment else emptyMap()), accountAction, sharedWorkspace)
         return object : AcpConnection.Transport {
             override val isOpen: Boolean get() = socket.isOpen
             override fun send(message: String) = socket.send(message)
