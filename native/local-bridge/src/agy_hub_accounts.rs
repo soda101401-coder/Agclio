@@ -222,7 +222,6 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
     let target = saved.iter().find(|v| v.email().eq_ignore_ascii_case(request.email.trim()));
     let verified = live.as_ref().is_some_and(|v| !email(v).is_empty() &&
         request.expected_account.as_deref() == Some(identity(email(v)).as_str()));
-    let mut current = state(live.as_ref(), &saved);
     match request.action.as_str() {
         "state" => {
             // Maintain only an explicitly saved account, and only after the
@@ -256,6 +255,7 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
             }
             if (request.action == "switch" && live.as_ref().zip(target).is_some_and(|(a,b)| same_login(a,b.token())))
                 || (request.action == "clear" && live.is_none() && !request.native_signed_in) {
+                let mut current = native_state(live.as_ref(), &saved, request);
                 current["requiresRestart"] = json!(false);
                 return Ok(current);
             }
@@ -265,6 +265,7 @@ pub(crate) fn execute(scope: &AccountScope, request: &Request) -> io::Result<Val
                 }
             }
             if request.prepare_only {
+                let mut current = native_state(live.as_ref(), &saved, request);
                 current["requiresRestart"] = json!(true);
                 return Ok(current);
             }
