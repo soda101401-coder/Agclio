@@ -119,19 +119,16 @@ impl Host {
         if *self.shutdown.borrow() {
             return Err(io::Error::other("Bridge is stopping"));
         }
-        if let Some(running) = current.as_mut() {
-            if running.live() {
-                if running.execution_id == plan.execution_id {
-                    return Ok(running.binding());
-                }
-                if !plan.restart {
-                    return Err(io::Error::new(io::ErrorKind::AlreadyExists,
-                        "OpenCode instance already exists; reconnect or explicitly restart"));
-                }
+        if let Some(running) = current.as_ref().filter(|running| running.live()) {
+            if running.execution_id == plan.execution_id {
+                return Ok(running.binding());
             }
-            running.stop().await?;
-            *current = None;
+            if !plan.restart {
+                return Err(io::Error::new(io::ErrorKind::AlreadyExists,
+                    "OpenCode instance already exists; reconnect or explicitly restart"));
+            }
         }
+        Self::retire(&mut current, None).await?;
         let record = fresh_execution_record(&plan.execution_id)?;
         let id = &plan.execution_id;
         let generation = format!("{}-{}-{}-{}-{}", &id[..8], &id[8..12],
