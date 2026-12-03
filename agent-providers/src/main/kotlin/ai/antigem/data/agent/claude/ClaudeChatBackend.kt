@@ -6,7 +6,7 @@ import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.updateConversationRow
 import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.agent.ChatSessionStore
-import ai.antigem.data.agent.ChatProjectionScheduler
+import ai.antigem.data.agent.AgentCoalescingTask
 import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.data.preferences.AuthPreferences
@@ -205,7 +205,7 @@ class ClaudeChatBackend(
     private var attachedId: String? = null
     private var socket: ClaudeSocket? = null
     private var socketJob: Job? = null
-    private val messagePublisher = ChatProjectionScheduler(backendScope, worker, 40, ::emitNow)
+    private val messagePublisher = AgentCoalescingTask(backendScope, worker, 40, ::emitNow)
     private var lastSeq = -1L
     private var processLive = false
     private val outbox = ArrayDeque<String>()

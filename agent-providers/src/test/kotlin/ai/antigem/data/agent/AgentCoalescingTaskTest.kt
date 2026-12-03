@@ -5,7 +5,7 @@ import kotlinx.coroutines.*
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class ChatProjectionSchedulerTest {
+class AgentCoalescingTaskTest {
     @Test
     fun coalescesChangesAndCanCancelPendingPublication() = runBlocking {
         Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { worker ->
@@ -14,7 +14,7 @@ class ChatProjectionSchedulerTest {
                 val publications = mutableListOf<Int>()
                 var latest = 0
                 val published = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
-                val scheduler = ChatProjectionScheduler(scope, worker, 40) {
+                val scheduler = AgentCoalescingTask(scope, worker, 40) {
                     publications += latest
                     published.trySend(Unit)
                 }

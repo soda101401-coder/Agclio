@@ -13,7 +13,7 @@ import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.withUpdatedConversation
 import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.agent.ChatSessionStore
-import ai.antigem.data.agent.ChatProjectionScheduler
+import ai.antigem.data.agent.AgentCoalescingTask
 import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.data.agent.AgentCliJobObserver
 import ai.antigem.data.agent.claude.BridgeStartup
@@ -305,8 +305,8 @@ class CodexChatBackend(
     private var turnStartedAt = 0L
     private var loopJob: Job? = null
     private var eventsJob: Job? = null
-    private val messagePublisher = ChatProjectionScheduler(backendScope, worker, 80, ::emitNow)
-    private var refreshJob: Job? = null
+    private val messagePublisher = AgentCoalescingTask(backendScope, worker, 80, ::emitNow)
+    private val historyPublisher = AgentCoalescingTask(backendScope, kotlin.coroutines.EmptyCoroutineContext, 700) { refreshThreads() }
     // reasoning efforts per model id, and each model's default
     @Volatile private var modelEfforts: Map<String, List<String>> = emptyMap()
     @Volatile private var modelDefaultEffort: Map<String, String> = emptyMap()
@@ -417,7 +417,7 @@ class CodexChatBackend(
     fun stop() {
         loopJob?.cancel(); loopJob = null
         eventsJob?.cancel(); eventsJob = null
-        refreshJob?.cancel(); refreshJob = null
+        historyPublisher.cancel()
         limitsJob?.cancel(); limitsJob = null
         messagePublisher.cancel()
         historyRefreshQueue.cancel()
@@ -3886,13 +3886,7 @@ class CodexChatBackend(
         if (loopJob?.isActive == true) historyRefreshQueue.schedule(binding)
     }
 
-    private fun scheduleRefresh() {
-        if (refreshJob?.isActive == true) return
-        refreshJob = backendScope.launch {
-            delay(700)
-            refreshThreads()
-        }
-    }
+    private fun scheduleRefresh() = historyPublisher.schedule()
 
     // streaming deltas arrive many times a second: the UI is updated at most every 80 ms
     private fun emitNow() {
