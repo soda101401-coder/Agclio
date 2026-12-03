@@ -796,48 +796,41 @@ object LocalServerManager {
             hasInitialAutoStarted = true
         }
         scheduleLocalOperation {
-            startServerSafely(context, forceRestart)
+            startLocalServices(context, forceRestart)
         }
     }
 
-    private suspend fun startServerSafely(context: Context, forceRestart: Boolean) {
-        try {
-            check(rustHostAvailable(context)) { "Rust local bridge is unavailable in this APK" }
-            val runtime = RuntimeEnvironments.current(context)
-            // Use the same selected environment for recovery exclusion and warmup.
-            rustHostLock.withLock {
-                rustHostPaused = false
-                startRustHostLocked(context.applicationContext, runtime.id)
-            }
-            // One-shot async cleanup of retired legacy Go binaries so startup never blocks.
-            if (legacyCleanupDispatched.compareAndSet(false, true)) {
-                val app = context.applicationContext
-                managerScope.launch {
-                    if (runtime is RuntimeEnvironment.Termux && TermuxBridgeAssets.packagedBridgeAbsent(app)) {
-                        runCatching {
-                            val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
-                            if (port in 1..65535 && !compatibilityPortFree(port)) {
-                                LegacyBridgeRetirement.stopUntrackedTermux(
-                                    app, runtime, AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-                                )
-                            }
-                            TermuxBridgeAssets.retireVerifiedUnpackedBridge(app)
-                        }.onFailure { Log.w(TAG, "Legacy Termux Bridge retirement deferred", it) }
-                    } else if (runtime is RuntimeEnvironment.Ubuntu && runtime.install != null) {
-                        runCatching { ai.antigem.data.local.chroot.ChrootManager.stopBridge(app, runtime.install) }
-                    }
+    private suspend fun startLocalServices(context: Context, forceRestart: Boolean) {
+        check(rustHostAvailable(context)) { "Rust local bridge is unavailable in this APK" }
+        val runtime = RuntimeEnvironments.current(context)
+        // Use the same selected environment for recovery exclusion and warmup.
+        rustHostLock.withLock {
+            rustHostPaused = false
+            startRustHostLocked(context.applicationContext, runtime.id)
+        }
+        // One-shot async cleanup of retired legacy Go binaries so startup never blocks.
+        if (legacyCleanupDispatched.compareAndSet(false, true)) {
+            val app = context.applicationContext
+            managerScope.launch {
+                if (runtime is RuntimeEnvironment.Termux && TermuxBridgeAssets.packagedBridgeAbsent(app)) {
+                    runCatching {
+                        val port = java.net.URI(AuthPreferences.currentBridgeHttpUrl).port
+                        if (port in 1..65535 && !compatibilityPortFree(port)) {
+                            LegacyBridgeRetirement.stopUntrackedTermux(
+                                app, runtime, AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+                            )
+                        }
+                        TermuxBridgeAssets.retireVerifiedUnpackedBridge(app)
+                    }.onFailure { Log.w(TAG, "Legacy Termux Bridge retirement deferred", it) }
+                } else if (runtime is RuntimeEnvironment.Ubuntu && runtime.install != null) {
+                    runCatching { ai.antigem.data.local.chroot.ChrootManager.stopBridge(app, runtime.install) }
                 }
             }
-            startEnabledLocalServices(context.applicationContext, runtime, forceRestart)
-            if (!localAgyEnabled(context)) managerScope.launch {
-                // A disabled Agent must not delay another Agent's startup.
-                stopAllAgyHubs { !localAgyEnabled(context) }
-            }
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (failure: Exception) {
-            Log.e(TAG, "[ServerManager] Could not start the bridge", failure)
-            _status.value = LocalServerStatus.Error(failure.message ?: "桥接服务启动失败")
+        }
+        startEnabledLocalServices(context.applicationContext, runtime, forceRestart)
+        if (!localAgyEnabled(context)) managerScope.launch {
+            // A disabled Agent must not delay another Agent's startup.
+            stopAllAgyHubs { !localAgyEnabled(context) }
         }
     }
 
@@ -952,21 +945,7 @@ object LocalServerManager {
             RuntimeBridgeHooks.remoteStop()
             return
         }
-        scheduleLocalOperation {
-            try {
-                stopNativeServicesLocked()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                Log.e(TAG, "Local native services could not stop", failure)
-                _status.value = LocalServerStatus.Error(failure.message ?: "Native service shutdown failed")
-            }
-        }
-    }
-
-    /** Explicit full stop, not a Hub-only selection update. */
-    private suspend fun stopNativeServicesLocked() {
-        shutdownSharedHost()
+        scheduleLocalOperation { shutdownSharedHost() }
     }
 
     /** Select the default for future executions; existing handles keep their runtime. */
@@ -1385,7 +1364,7 @@ object LocalServerManager {
         hasInitialAutoStarted = true
         activeJob?.cancelAndJoin()
         operationLock.withLock {
-            stopNativeServicesLocked()
+            shutdownSharedHost()
         }
     }
 
@@ -1397,7 +1376,7 @@ object LocalServerManager {
         }
         hasInitialAutoStarted = true
         scheduleLocalOperation {
-            startServerSafely(context, forceRestart = true)
+            startLocalServices(context, forceRestart = true)
         }
     }
 }
