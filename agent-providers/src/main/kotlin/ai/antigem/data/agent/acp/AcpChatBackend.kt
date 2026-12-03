@@ -685,7 +685,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private suspend fun launch(runtime: RuntimeEnvironment, provider: AcpProvider, selection: String,
         applyPermissionMode: Boolean = true,
         feedbackEnvironment: Map<String, String> = emptyMap(),
-        accountAction: String? = null,
+        accountMutation: Boolean = false,
         sharedWorkspace: String? = null): AcpConnection.Transport {
         require(provider.id == "agy" || !provider.usesManagedAgyAccount) {
             "AGY 账号仅使用官方内置 ACP Provider。"
@@ -721,7 +721,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             if (opener != null) config.environment + ("BROWSER" to opener) else config.environment
         } else config.environment
         val socket = RustAcpSocket.open(app, selected, RuntimeLaunchRequest(command, directory,
-            environment + if (provider.id == "agy") feedbackEnvironment else emptyMap()), accountAction, sharedWorkspace)
+            environment + if (provider.id == "agy") feedbackEnvironment else emptyMap()), accountMutation, sharedWorkspace)
         return object : AcpConnection.Transport {
             override val isOpen: Boolean get() = socket.isOpen
             override fun send(message: String) = socket.send(message)
@@ -1048,7 +1048,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             mutableAgyLoginUrl.value = null
     }
 
-    /** Account-only operations run in the existing Rust ACP host. */
+    /** Account-only operations use the same native ACP connection as chats. */
     private suspend fun nativeAgyAccount(runtimeId: String, action: String,
         onDiagnostic: (String) -> Unit = {}): AgyAcpAccount = withContext(Dispatchers.IO) {
         val runtime = checkNotNull(RuntimeEnvironments.byId(app, runtimeId)) { "原运行环境不可用。" }
@@ -1076,17 +1076,36 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private suspend fun nativeAccountOperation(runtime: RuntimeEnvironment, provider: AcpProvider,
         selection: String, action: String, applyPermissionMode: Boolean = true,
         onDiagnostic: (String) -> Unit = {}): JsonObject {
-        val connection = launch(runtime, provider, selection, applyPermissionMode = applyPermissionMode,
-            accountAction = action)
+        val transport = launch(runtime, provider, selection, applyPermissionMode = applyPermissionMode,
+            accountMutation = action == "login" || action == "logout")
+        val connection = AcpConnection(transport, onNotification = {}, onPermission = { permissionResult(null) },
+            onDiagnostic = onDiagnostic)
         try {
-            var response: JsonObject? = null
-            val reason = connection.receive({ line -> response = Json.parseToJsonElement(line) as? JsonObject }, onDiagnostic)
-            val result = checkNotNull(response) { reason ?: "ACP 未返回原生账户结果" }
-            result["nativeError"]?.let { throw AcpRpcException(it) }
-            result.str("error")?.let { throw java.io.IOException(it) }
-            return result
+            val client = AcpClient.initialize(connection)
+            when (action) {
+                "login" -> client.authenticate("oauth-personal")
+                "logout" -> client.logout()
+            }
+            var statusError: JsonElement? = null
+            val auth = try {
+                client.authenticationStatus()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: AcpRpcException) {
+                if (action != "probe" && rpcCode(failure) != -32601) statusError = failure.error
+                null
+            } catch (failure: Exception) {
+                if (action == "probe") throw failure
+                statusError = JsonPrimitive(failure.message ?: "ACP 账户状态不可用")
+                null
+            }
+            return buildJsonObject {
+                put("initialization", client.initialization)
+                put("authentication", auth ?: JsonNull)
+                statusError?.let { put("statusError", it) }
+            }
         } finally {
-            connection.close(force = true)
+            connection.close()
         }
     }
 

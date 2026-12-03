@@ -114,7 +114,7 @@ class RustAcpSocket private constructor(
 
     companion object {
         suspend fun open(context: Context, runtime: RuntimeEnvironment, request: RuntimeLaunchRequest,
-            accountAction: String? = null, sharedWorkspace: String? = null): RustAcpSocket =
+            accountMutation: Boolean = false, sharedWorkspace: String? = null): RustAcpSocket =
             withContext(Dispatchers.IO) {
                 val host = LocalServerManager.ensureRustHost(context)
                 check("acp-owned-connection-v1" in host.capabilities) { "Rust Host 不支持 ACP 连接初始化。" }
@@ -130,7 +130,7 @@ class RustAcpSocket private constructor(
                         .put("env", JSONObject(plan.environment.associate {
                             it.substringBefore('=') to it.substringAfter('=')
                         }))
-                    if (accountAction != null) launch.put("account_action", accountAction)
+                    if (accountMutation) launch.put("account_mutation", true)
                     RustAcpSocket(host, ticket, launch.toString()).also { it.connect() }
                 } catch (failure: Exception) {
                     ticket.close()
