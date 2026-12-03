@@ -41,9 +41,9 @@ class AcpClient private constructor(
     /** Only invoke the agent's advertised interactive authentication method. */
     suspend fun authenticate(methodId: String) {
         require((initialization["authMethods"] as? JsonArray)?.any { method ->
-            val entry = method as? JsonObject
-            entry?.get("id") == JsonPrimitive(methodId) &&
-                (entry?.get("type") == null || entry["type"] == JsonPrimitive("agent"))
+            val entry = method as? JsonObject ?: return@any false
+            entry["id"] == JsonPrimitive(methodId) &&
+                (entry["type"] == null || entry["type"] == JsonPrimitive("agent"))
         } == true) { "ACP agent does not advertise $methodId" }
         connection.request("authenticate", buildJsonObject { put("methodId", methodId) }, timeoutMillis = null)
     }
