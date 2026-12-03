@@ -305,9 +305,6 @@ internal object RustAgyHubRuntime {
         }
     }
 
-    fun recoverBinding(session: RustLocalBridge.Session, plan: Plan): Binding? =
-        session.agyHubBinding(plan)?.let { Binding(session, it.generation, plan, it) }
-
     fun bind(session: RustLocalBridge.Session, plan: Plan, expectedDigest: String = "",
         restart: Boolean = false, beforeRequest: () -> Unit = {}): Binding {
         var requested = false
