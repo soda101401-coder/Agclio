@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="daemon_logs_dialog_go_daemon_status_logs">"Go 守护进程状态和日志"</string>
+    <string name="daemon_logs_dialog_service_status_logs">"服务状态与日志"</string>
     <string name="daemon_logs_dialog_live_log_output">"实时日志输出："</string>
     <string name="daemon_logs_dialog_no_log_entries_yet">"还没有日志条目"</string>
     <string name="git_source_control_view_create_new_branch">"+ 创建新分支"</string>

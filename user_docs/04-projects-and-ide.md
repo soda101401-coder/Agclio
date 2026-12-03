@@ -163,14 +163,14 @@ When a command runs, the interactive execution runner view opens:
 
 ---
 
-## 🔍 6. Go Daemon Logs (`DaemonLogsDialog.kt`)
+## 🔍 6. Service Status & Logs (`DaemonLogsDialog.kt`)
 
-When troubleshooting daemon communication or local tool startup:
-- The dialog title is **"Go Daemon Status & Logs"**.
+When troubleshooting local Rust public services or a remote service connection:
+- The dialog title is **"Service Status & Logs"**.
 - Displays **"Live Log Output:"** with colored log traces.
 - Displays **"SSH Execution Output"** when running over a remote server bridge.
 - Empty state: *"No log entries yet"*.
-- Actions: **Retry** button (re-polls daemon output) and **Close** button.
+- Actions: **Retry** button (requests service startup or reconnection) and **Close** button.
 
 ---
 

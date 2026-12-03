@@ -105,8 +105,8 @@
 | feature-chat | ChatTopBar、ChatComposerArea、ChatTimeline、ChatDialogsHost、ChatHistoryDrawer、各 Agent overlay、工作区选择、附件与状态 |
 | feature-settings | SettingsRows/SettingsDesign 重复职责；全部保留 Provider 的登录、模型、MCP、权限、提问、额度、安装、主题 |
 | core-ui-components | Markdown/代码/公式/图表、结构化执行成果、回复操作、媒体预览、统计、共享/导出、权限、首次引导 |
-| feature-files / feature-ide | 文件管理、文件树、工作区、Git/Diff、编辑器、日志、导入与分享 |
-| core-terminal-view / feature-run | 原生终端外围、快捷键与标签、运行控制 |
+| feature-workspace / feature-ide | 文件管理、文件树、工作区、Git/Diff、编辑器、日志、导入与分享 |
+| core-terminal-view / feature-workspace | 原生终端外围、快捷键与标签、运行控制 |
 | core-designsystem | 公共控件、主题、焦点、回弹、浮窗、动效；收口旧重复代码 |
 
 迁移原则：业务默认直接引用公共组件，已有控件不在功能页面重复实现；缺失能力优先补充对应公共层的内容插槽、语义状态或尺寸规格。特殊平台窗口、终端、媒体、协议原生渲染等保留必要的原生调用，并在新增调用处以 `// ui-native: 具体原因` 标记。先验证公共组件与依赖编译，再按实际入口替换；不重写业务、渲染或原生协议。扫描直接 AlertDialog/ModalBottomSheet/DropdownMenu/TextField/Button/局部动画/固定颜色和圆角，逐项分类为替换、平台原生、专用渲染或已删除。保留有理由的例外并记录，而非机械禁止所有原语。删除确认无引用的旧实现。现有静态检查支持全量候选审计以及基线差异门禁：新增非公共组件调用与应用 UI/资源中的 Emoji 触发失败，后端文本候选需要人工核查；颜色及其他动画原语按语义审查，新增局部硬编码动效参数按差异门禁检查。使用现有 UI 静态检查工作流与基线差异检查进行验证。既有复合组件声明、局部语义色及直接表面调用进入全量审查报告，新增复合组件和局部语义色候选进入差异审查；候选按真实职责核对，不机械作为违规。既有残留继续逐项迁移，不能把基线豁免视为验收。建立静态检查和实际回归；覆盖深浅色、横竖屏、大字体、TalkBack、减少动效、IME/系统返回、运行中切换、权限审批、失败重试以及原生 CLI。未编译、未迁移、未真机验收不能标为已完成。

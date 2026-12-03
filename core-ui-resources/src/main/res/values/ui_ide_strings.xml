@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="daemon_logs_dialog_go_daemon_status_logs">"Go Daemon Status &amp; Logs"</string>
+    <string name="daemon_logs_dialog_service_status_logs">"Service Status &amp; Logs"</string>
     <string name="daemon_logs_dialog_live_log_output">"Live Log Output:"</string>
     <string name="daemon_logs_dialog_no_log_entries_yet">"No log entries yet"</string>
     <string name="git_source_control_view_create_new_branch">"+ Create New Branch"</string>

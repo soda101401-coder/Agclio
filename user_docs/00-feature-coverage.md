@@ -6,7 +6,7 @@ This is a partial map of user guides and their implementation references. The cu
 
 The following references use package-relative Kotlin paths across the current Gradle modules:
 
-| Doc File | User Guide Title | Source Files Audited Against (`app/src/main/java/ai/antigem/`) | Interactive Elements Audited |
+| Doc File | User Guide Title | Source References (package-relative `ai/antigem/`) | Interactive Elements Audited |
 | :--- | :--- | :--- | :--- |
 | `01-getting-started-and-onboarding.md` | Getting Started & First Launch | `ui/onboarding/OnboardingStep.kt`<br>`ui/onboarding/TerminalLauncherOnboardingDialog.kt`<br>`ui/settings/FullScreenLocalToolsInstaller.kt`<br>`ui/settings/LocalToolsInstallDialog.kt`<br>`ui/updater/AppUpdateDialog.kt` | Welcome permissions dialog (Notifications, Files, Microphone), install modes, launcher icon picker, and in-app updater dialog. |
 | `02-chat-and-ai-conversations.md` | Chat & AI Conversations | `ui/chat/ChatScreen.kt`<br>`ui/chat/ChatViewModel.kt`<br>`ui/chat/SlashCommandOverlay.kt`<br>`ui/components/ChatInputBar.kt`<br>`ui/components/MessageBubble.kt`<br>`ui/components/AgentToolCallCard.kt`<br>`ui/components/ChoiceQuestionnaireCard.kt`<br>`ui/components/QueuedMessagesCard.kt`<br>`ui/components/ChatAudioPlayer.kt`<br>`ui/components/ChatTelemetryDialog.kt`<br>`ui/components/ConversationExportHelper.kt`<br>`ui/drawer/ChatHistoryDrawer.kt` | Chat input bar, attachment selector (Photo/Image, Document/File), live dictation and voice recording bar, message bubbles (copy prompt/response, retry, edit prompt, regenerate, show details), tool cards, questionnaires, queued messages, telemetry, audio player, export, and chat history drawer. |
@@ -24,7 +24,7 @@ The following references use package-relative Kotlin paths across the current Gr
 
 ---
 
-## 2. UI Screen Packages (`app/src/main/java/ai/antigem/ui/*`)
+## 2. UI Screen Packages (across current Gradle modules)
 
 | Package / Folder | Description in Code | Documented In | Section Reference |
 | :--- | :--- | :--- | :--- |
