@@ -95,27 +95,19 @@ abstract class VerifyNativeInputsTask : DefaultTask() {
         }
     }
 }
-val verifyDebugNativeInputs = tasks.register<VerifyNativeInputsTask>("verifyDebugNativeInputs") {
-    formalRelease.set(false)
-    enhancedStaged.set(enhancedSourceStaged)
-    runtimePath.set(runtimeCoreInput?.absolutePath.orEmpty())
-    bridgePath.set(localBridgeInput?.absolutePath.orEmpty())
-    crestPath.set(crestLauncherInput.absolutePath)
-}
-val verifyReleaseNativeInputs = tasks.register<VerifyNativeInputsTask>("verifyReleaseNativeInputs") {
-    formalRelease.set(true)
-    enhancedStaged.set(enhancedSourceStaged)
-    runtimePath.set(runtimeCoreInput?.absolutePath.orEmpty())
-    bridgePath.set(localBridgeInput?.absolutePath.orEmpty())
-    crestPath.set(crestLauncherInput.absolutePath)
-}
-tasks.configureEach {
-    when (name) {
-        "mergeDebugJniLibFolders", "mergeDebugNativeLibs", "mergeDebugAssets", "packageDebug" ->
-            dependsOn(verifyDebugNativeInputs, verifyProotCandidate)
-        "mergeReleaseJniLibFolders", "mergeReleaseNativeLibs", "mergeReleaseAssets", "packageRelease" ->
-            dependsOn(verifyReleaseNativeInputs, verifyProotCandidate)
-        else -> Unit
+// Both APK variants use the same managed inputs and task wiring.
+listOf("Debug", "Release").forEach { variant ->
+    val verifyNativeInputs = tasks.register<VerifyNativeInputsTask>("verify${variant}NativeInputs") {
+        formalRelease.set(variant == "Release")
+        enhancedStaged.set(enhancedSourceStaged)
+        runtimePath.set(runtimeCoreInput?.absolutePath.orEmpty())
+        bridgePath.set(localBridgeInput?.absolutePath.orEmpty())
+        crestPath.set(crestLauncherInput.absolutePath)
+    }
+    val consumers = setOf("merge${variant}JniLibFolders", "merge${variant}NativeLibs",
+        "merge${variant}Assets", "package$variant")
+    tasks.configureEach {
+        if (name in consumers) dependsOn(verifyNativeInputs, verifyProotCandidate)
     }
 }
 val releaseKeystorePath = System.getenv("ANTIGEM_KEYSTORE")?.trim()?.takeIf { it.isNotEmpty() }

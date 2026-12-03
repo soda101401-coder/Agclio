@@ -76,22 +76,17 @@ fi
 
 end_stage
 begin_stage native-inputs
-if [[ -z "$RUST_JNI_DIR" ]]; then
-    echo "ARM64 builds require --rust-jni-dir=/absolute/path/to/jniLibs or AGCLIO_RUST_JNI_DIR." >&2
-    exit 1
-fi
 if [[ "$RUST_JNI_DIR" != /* ]]; then
-    echo "The ARM64 Rust JNI directory must be an absolute path." >&2
+    echo "ARM64 builds require an absolute --rust-jni-dir or AGCLIO_RUST_JNI_DIR." >&2
     exit 1
 fi
-# Fail before downloading or compiling PRoot if another required input is missing.
-required_native=(
-    "$RUST_JNI_DIR/arm64-v8a/libagclio_runtime_core.so"
-    "$RUST_JNI_DIR/arm64-v8a/libagclio_local_bridge.so"
-    "$ROOT_DIR/app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so"
-    "$ROOT_DIR/app/build/termux-jni/jniLibs/arm64-v8a/libtermux.so"
-)
-for library in "${required_native[@]}"; do
+RUNTIME_CORE="$RUST_JNI_DIR/arm64-v8a/libagclio_runtime_core.so"
+LOCAL_BRIDGE="$RUST_JNI_DIR/arm64-v8a/libagclio_local_bridge.so"
+CREST_DIR="$ROOT_DIR/app/build/crest"
+CREST="$CREST_DIR/jniLibs/arm64-v8a/libcrest_chroot.so"
+TERMUX_JNI="$ROOT_DIR/app/build/termux-jni/jniLibs/arm64-v8a/libtermux.so"
+# Check supplied inputs before spending time building PRoot.
+for library in "$RUNTIME_CORE" "$LOCAL_BRIDGE" "$CREST" "$TERMUX_JNI"; do
     if [[ ! -s "$library" || ! -r "$library" ]]; then
         printf 'Missing ARM64 runtime input: %s\n' "$library" >&2
         exit 1
@@ -143,35 +138,15 @@ else
     [[ "$PROOT_DIR" == /* ]] || { echo "PRoot source bundle must use an absolute path" >&2; exit 1; }
     PROOT_DIGEST=${AGCLIO_PROOT_SHA256:-$(sha256sum "$PROOT_DIR/assets/proot/provenance.json" | cut -d ' ' -f 1)}
 fi
-# A cache hit is never an alternative to source/ELF verification.
+# PRoot verification includes the complete required native file set.
 python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$PROOT_DIR" --profile enhanced --provenance-sha256 "$PROOT_DIGEST"
-RUNTIME_LIBRARIES=(
-    "$RUST_JNI_DIR/arm64-v8a/libagclio_runtime_core.so"
-    "$RUST_JNI_DIR/arm64-v8a/libagclio_local_bridge.so"
-    "$ROOT_DIR/app/build/crest/jniLibs/arm64-v8a/libcrest_chroot.so"
-    "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot.so"
-    "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_loader.so"
-    "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_shmem.so"
-    "$PROOT_DIR/jniLibs/arm64-v8a/libagclio_proot_talloc.so"
-)
-missing=0
-for library in "${RUNTIME_LIBRARIES[@]}"; do
-    if [[ ! -s "$library" || ! -r "$library" ]]; then
-        printf 'Missing ARM64 runtime input: %s\n' "$library" >&2
-        missing=1
-    fi
-done
-if (( missing )); then
-    echo "Stage the native build outputs for this checkout before running Gradle. See docs/build-zh-cn.md." >&2
-    exit 1
-fi
-python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}"
-python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}"
-bash "$ROOT_DIR/scripts/build-crest-executor.sh" --verify "$ROOT_DIR/app/build/crest"
+python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "$RUNTIME_CORE"
+python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "$LOCAL_BRIDGE"
+bash "$ROOT_DIR/scripts/build-crest-executor.sh" --verify "$CREST_DIR"
 end_stage
 
 verify_runtime_apk() {
-    local apk=$1 entry name
+    local apk=$1 name
     unzip -Z1 "$apk" > "$OUTPUT_DIR/apk-entries.txt"
     grep -Fxq classes.dex "$OUTPUT_DIR/apk-entries.txt"
     grep -Fxq assets/bin/am.apk "$OUTPUT_DIR/apk-entries.txt"
@@ -179,13 +154,13 @@ verify_runtime_apk() {
         echo "Retired Go Bridge asset in APK." >&2
         return 1
     fi
-    python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[0]}" "$apk"
-    python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "${RUNTIME_LIBRARIES[1]}" "$apk"
+    python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "$RUNTIME_CORE" "$apk"
+    python3 "$ROOT_DIR/native/runtime-core/verify_elf.py" "$LOCAL_BRIDGE" "$apk"
     python3 "$ROOT_DIR/scripts/verify-proot-bundle.py" "$PROOT_DIR" --profile enhanced --provenance-sha256 "$PROOT_DIGEST" --apk "$apk"
-    unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - "${RUNTIME_LIBRARIES[2]}"
-    unzip -p "$apk" lib/arm64-v8a/libtermux.so | cmp - "$ROOT_DIR/app/build/termux-jni/jniLibs/arm64-v8a/libtermux.so"
+    unzip -p "$apk" lib/arm64-v8a/libcrest_chroot.so | cmp - "$CREST"
+    unzip -p "$apk" lib/arm64-v8a/libtermux.so | cmp - "$TERMUX_JNI"
     for name in LICENSE NOTICE source.txt; do
-        unzip -p "$apk" "assets/crest/$name" | cmp - "$ROOT_DIR/app/build/crest/assets/crest/$name"
+        unzip -p "$apk" "assets/crest/$name" | cmp - "$CREST_DIR/assets/crest/$name"
     done
     "$AAPT2" dump badging "$apk" > "$OUTPUT_DIR/apk-badging.txt"
     grep -Fq "package: name='$EXPECTED_PACKAGE' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" "$OUTPUT_DIR/apk-badging.txt"
@@ -227,53 +202,45 @@ echo "================================================================="
 echo "🚀 Building AntiGem Packages in [${MODE^^}] mode for arm64${SUFFIX:+ (${SUFFIX#-})}"
 echo "================================================================="
 
-# Extract version from version.json
-VERSION_NAME="1.0.0"
-VERSION_CODE="1"
-if [[ -f "${ROOT_DIR}/version.json" ]]; then
-    VERSION_NAME=$(python3 -c "import json; print(json.load(open('${ROOT_DIR}/version.json')).get('version_name', '1.0.0'))" 2>/dev/null || echo "1.0.0")
-    VERSION_CODE=$(python3 -c "import json; print(json.load(open('${ROOT_DIR}/version.json')).get('version_code', 1))" 2>/dev/null || echo "1")
-fi
-
+# The Gradle build and artifact naming use the same version metadata.
+version=$(python3 - "$ROOT_DIR/version.json" <<'PY'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1])
+v = json.loads(path.read_text()) if path.exists() else {}
+print(v.get("version_name", "1.0.0"))
+print(v.get("version_code", 1))
+PY
+)
+VERSION_NAME=${version%%$'\n'*}
+VERSION_CODE=${version##*$'\n'}
 echo "📦 Version Name: v${VERSION_NAME} (Code: ${VERSION_CODE})"
-mkdir -p "${OUTPUT_DIR}"
+mkdir -p "$OUTPUT_DIR"
 
-APKS_SRC="${ROOT_DIR}/app/build/outputs/apk"
-if [[ "${MODE}" == "release" ]]; then
-    echo "🔨 Compiling Release (:app:assembleRelease)..."
-    begin_stage gradle-release
-    "${ROOT_DIR}/gradlew" -p "${ROOT_DIR}" :app:assembleRelease "${GRADLE_ARGS[@]}"
-    end_stage
-    begin_stage release-verification
-    RELEASE_APK="${APKS_SRC}/release/${ARCHIVE}-release.apk"
-    verify_runtime_apk "$RELEASE_APK"
-    "$ZIPALIGN" -c -P 16 4 "$RELEASE_APK"
-    CERT_INFO=$("$APKSIGNER" verify --verbose --print-certs "$RELEASE_APK")
+begin_stage "gradle-$MODE"
+"$ROOT_DIR/gradlew" -p "$ROOT_DIR" ":app:assemble${MODE^}" "${GRADLE_ARGS[@]}"
+end_stage
+
+begin_stage "$MODE-verification"
+apk="$ROOT_DIR/app/build/outputs/apk/$MODE/$ARCHIVE-$MODE.apk"
+verify_runtime_apk "$apk"
+artifact_suffix="$SUFFIX"
+if [[ "$MODE" == release ]]; then
+    "$ZIPALIGN" -c -P 16 4 "$apk"
+    CERT_INFO=$("$APKSIGNER" verify --verbose --print-certs "$apk")
     printf '%s\n' "$CERT_INFO" > "$OUTPUT_DIR/apk-signature.txt"
     ACTUAL_CERT=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$CERT_INFO")
     if [[ "${ACTUAL_CERT,,}" != "$EXPECTED_CERT" ]]; then
         echo "Built APK certificate does not match the AntiGem CN signing certificate." >&2
         exit 1
     fi
-    # the release asset; the in-app updater downloads releases/download/v<version>/AntiGem-v<version><suffix>.apk
-    tar -czf "${OUTPUT_DIR}/Agclio-v${VERSION_NAME}-proot-source.tar.gz" -C "$PROOT_DIR" sources assets/proot
-    cp "$RELEASE_APK" "${OUTPUT_DIR}/AntiGem-v${VERSION_NAME}${SUFFIX}.apk"
-    end_stage
+    tar -czf "$OUTPUT_DIR/Agclio-v$VERSION_NAME-proot-source.tar.gz" -C "$PROOT_DIR" sources assets/proot
+elif [[ "$ISOLATED_PREVIEW" == true ]]; then
+    artifact_suffix+="-isolated-preview"
 else
-    echo "🔨 Compiling Debug (:app:assembleDebug)..."
-    begin_stage gradle-debug
-    "${ROOT_DIR}/gradlew" -p "${ROOT_DIR}" :app:assembleDebug "${GRADLE_ARGS[@]}"
-    end_stage
-    begin_stage debug-verification
-    DEBUG_APK="${APKS_SRC}/debug/${ARCHIVE}-debug.apk"
-    verify_runtime_apk "$DEBUG_APK"
-    if [[ "$ISOLATED_PREVIEW" == true ]]; then
-        cp "$DEBUG_APK" "${OUTPUT_DIR}/AntiGem-v${VERSION_NAME}${SUFFIX}-isolated-preview.apk"
-    else
-        cp "$DEBUG_APK" "${OUTPUT_DIR}/AntiGem-v${VERSION_NAME}${SUFFIX}-debug.apk"
-    fi
-    end_stage
+    artifact_suffix+="-debug"
 fi
+cp "$apk" "$OUTPUT_DIR/AntiGem-v$VERSION_NAME$artifact_suffix.apk"
+end_stage
 
 echo ""
 echo "================================================================="
