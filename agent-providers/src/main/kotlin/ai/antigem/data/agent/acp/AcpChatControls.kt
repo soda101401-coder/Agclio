@@ -24,8 +24,7 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
     fun choices(option: JsonObject): List<AgentControlChoice> {
         val id = option.text("id") ?: return emptyList()
         val selected = option["currentValue"] as? JsonPrimitive
-        val entries = (option["options"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-            .flatMap { group -> (group["options"] as? JsonArray)?.filterIsInstance<JsonObject>() ?: listOf(group) }
+        val entries = option.acpSelectEntries()
         val pairs = entries.mapNotNull { entry ->
             val value = entry["value"] as? JsonPrimitive ?: return@mapNotNull null
             AgentControlChoice(value.content, entry.text("name") ?: value.content) to value
@@ -111,6 +110,11 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
         values,
     )
 }
+
+/** Select choices have the same shape whether grouped or ungrouped. */
+internal fun JsonObject.acpSelectEntries(): List<JsonObject> =
+    (get("options") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        .flatMap { group -> (group["options"] as? JsonArray)?.filterIsInstance<JsonObject>() ?: listOf(group) }
 
 internal const val LEGACY_MODE = "session/set_mode"
 
