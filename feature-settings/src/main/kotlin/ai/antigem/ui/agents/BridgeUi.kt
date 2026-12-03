@@ -141,7 +141,7 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "agy") }.collectAsState(initial = null)
-    val nativeJob = selectedJob.takeIf { !remote }
+    val nativeJob = selectedJob?.takeIf { it.runtimeId == runtime.id && !remote }
     val job = remoteJob.takeIf { remote }
     LaunchedEffect(remote, runtime.id, runtime.isInstalled, nativeJob?.inventoryRevision) { BridgeInfo.refreshAgyCli() }
 
