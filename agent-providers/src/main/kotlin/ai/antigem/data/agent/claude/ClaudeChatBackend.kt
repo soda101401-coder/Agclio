@@ -296,7 +296,7 @@ class ClaudeChatBackend(
     fun setWorkspaceOfNewChat(path: String) {
         val conv = store.currentConversation.value ?: return
         if (conv.agent != AgentKind.CLAUDE || _messages.value.isNotEmpty() || path.isBlank()) return
-        val uri = if (path.startsWith("file://")) path else "file://$path"
+        val uri = ai.antigem.data.agent.workspaceUri(path)
         val updated = conv.copy(workspaceUri = uri)
         store.currentConversation.value = updated
         upsertLocal(updated)
@@ -313,8 +313,6 @@ class ClaudeChatBackend(
             loadAndAttach(id)
         }
     }
-
-    override fun sendMessage(content: String) { sendMessageWithReceipt(content) {} }
 
     override fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean {
         val atts = store.attachments.value
@@ -1917,8 +1915,7 @@ class ClaudeChatBackend(
     }
 
     private fun defaultWorkspaceUri(): String {
-        val path = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path.orEmpty()
-        return if (path.isBlank()) "" else if (path.startsWith("file://")) path else "file://$path"
+        return ai.antigem.data.agent.activeWorkspaceUri()
     }
 
     /**

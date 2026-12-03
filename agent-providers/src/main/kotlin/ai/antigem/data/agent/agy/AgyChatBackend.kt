@@ -1884,8 +1884,6 @@ class AgyChatBackend(
     }
 
 
-    override fun sendMessage(content: String) { sendMessageWithReceipt(content) {} }
-
     override fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean {
         if (content.isBlank() && _attachments.value.isEmpty()) return false
         if (!AuthPreferences.currentRemoteMode && ai.antigem.data.remote.AgyAccounts.versionChanging) {

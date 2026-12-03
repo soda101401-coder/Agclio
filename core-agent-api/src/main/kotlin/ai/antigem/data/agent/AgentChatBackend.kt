@@ -42,7 +42,7 @@ interface AgentChatBackend {
 
     fun startNewChat()
     fun selectConversation(id: String)
-    fun sendMessage(content: String)
+    fun sendMessage(content: String) { sendMessageWithReceipt(content) {} }
     /** True means local submission was retained; false leaves the input untouched.
      * onAccepted means native acceptance. onNotSent means a definitive asynchronous
      * rejection before prompt delivery, never an ambiguous transport result. */

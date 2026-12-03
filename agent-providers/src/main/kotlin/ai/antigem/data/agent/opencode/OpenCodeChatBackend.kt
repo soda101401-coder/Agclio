@@ -1369,7 +1369,7 @@ class OpenCodeChatBackend(
     fun setWorkspaceOfNewChat(path: String) {
         val conv = store.currentConversation.value ?: return
         if (conv.agent != AgentKind.OPENCODE || conv.id in created || path.isBlank()) return
-        store.currentConversation.value = conv.copy(workspaceUri = if (path.startsWith("file://")) path else "file://$path")
+        store.currentConversation.value = conv.copy(workspaceUri = ai.antigem.data.agent.workspaceUri(path))
     }
 
     override fun selectConversation(id: String) {
@@ -1498,8 +1498,6 @@ class OpenCodeChatBackend(
     }
 
     /** Everything that may have been missed while the event stream was down. */
-    override fun sendMessage(content: String) { sendMessageWithReceipt(content) {} }
-
     override fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean {
         val atts = store.attachments.value
         if (content.isBlank() && atts.isEmpty()) return false
@@ -2636,8 +2634,7 @@ class OpenCodeChatBackend(
     // ------------------------------------------------------------------ helpers
 
     private fun defaultWorkspaceUri(): String {
-        val path = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path.orEmpty()
-        return if (path.isBlank()) "" else if (path.startsWith("file://")) path else "file://$path"
+        return ai.antigem.data.agent.activeWorkspaceUri()
     }
 
     private fun workspacePath(conv: Conversation): String? {
