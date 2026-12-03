@@ -341,7 +341,9 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
     val state by deps.account.state.collectAsState()
     var showLogin by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    LaunchedEffect(runtime.id, ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
         deps.config.refreshCliJob()
         deps.account.refreshStatus()
         deps.account.refreshUsage(force = true)
@@ -371,9 +373,6 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         val nativeJobs by remember(context) { ai.antigem.data.local.LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
         val nativeJob = nativeJobs["claude"].takeIf { managed }
         val running = nativeJob?.running ?: (job?.running == true)
-        LaunchedEffect(nativeJob?.running, nativeJob?.exitCode) {
-            if (nativeJob != null && !nativeJob.running) deps.account.refreshStatus()
-        }
         val managedVersion = ai.antigem.ui.settings.managedCliVersion("claude", nativeJob?.inventoryRevision ?: 0L)
         if (status?.installed != true && managedVersion == null &&
             (managed || state == ClaudeStatus.NOT_INSTALLED)
