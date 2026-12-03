@@ -225,6 +225,11 @@ class OpenCodeChatBackend(
     private val _pendingPermissions = MutableStateFlow<List<OpenCodeTranscript.Permission>>(emptyList())
     val pendingPermissions: StateFlow<List<OpenCodeTranscript.Permission>> = _pendingPermissions.asStateFlow()
 
+    data class ChildInteraction(val parentId: String, val sessionId: String, val title: String,
+        val needsApproval: Boolean, val needsInput: Boolean)
+    private val _childInteractions = MutableStateFlow<List<ChildInteraction>>(emptyList())
+    val childInteractions = _childInteractions.asStateFlow()
+
     private val _notice = MutableStateFlow<String?>(null)
     /** Retry / compaction notice of the chat on screen. */
     val notice: StateFlow<String?> = _notice.asStateFlow()
@@ -769,6 +774,7 @@ class OpenCodeChatBackend(
     override fun detach() {
         _nativeInbox.value = NativeInboxState()
         _nativeRevert.value = null
+        _childInteractions.value = emptyList()
         _isStreaming.value = false
         _isLoadingConversation.value = false
         _pendingPermissions.value = emptyList()
@@ -1263,6 +1269,40 @@ class OpenCodeChatBackend(
         )
     }
 
+    /** Resolve a native descendant even if its creation event preceded the session directory refresh. */
+    private suspend fun findInteractionChild(root: String, childId: String,
+        scope: OpenCodeBridgeClient.McpLocation): Conversation? {
+        var id = childId
+        var child: Conversation? = null
+        val seen = mutableSetOf<String>()
+        while (id != root && seen.add(id)) {
+            val existing = lastServerList.firstOrNull {
+                it.id == id && (!scope.native || client.sessionRuntimeId(id) == scope.runtimeId)
+            }
+            val session = existing ?: client.get("/session/$id", scope).getOrNull().obj().o("data")
+                ?.let { native -> conversationOf(native, null) } ?: return null
+            if (child == null) child = session
+            id = session.parentConversationId ?: return null
+        }
+        return child?.takeIf { id == root }
+    }
+
+    private suspend fun refreshChildInteraction(root: String, childId: String,
+        scope: OpenCodeBridgeClient.McpLocation) {
+        if (root == childId || !isCurrentNativeSession(root) || !ownsFocusedSession(scope)) return
+        val child = findInteractionChild(root, childId, scope) ?: return
+        val permissions = client.get("/session/$childId/permission", scope).getOrNull().obj().a("data")
+        val forms = client.get("/session/$childId/form", scope).getOrNull().obj().a("data")
+        if (!isCurrentNativeSession(root) || !ownsFocusedSession(scope)) return
+        val old = _childInteractions.value.firstOrNull { it.parentId == root && it.sessionId == childId }
+        val approval = permissions?.isNotEmpty() ?: old?.needsApproval ?: false
+        val input = forms?.any { it.obj().o("state").str("status")?.let { status -> status == "pending" } ?: true }
+            ?: old?.needsInput ?: false
+        val others = _childInteractions.value.filter { it.parentId == root && it.sessionId != childId }
+        _childInteractions.value = if (approval || input) others + ChildInteraction(root, childId, child.title, approval, input) else others
+        if (lastServerList.none { it.id == childId }) publishConversations(lastServerList + child)
+    }
+
     /** A new child can be linked by its tool event before the next history inventory. */
     suspend fun discoverNativeChild(parentId: String, childId: String): Result<Unit> = withContext(worker) {
         runCatching {
@@ -1283,6 +1323,7 @@ class OpenCodeChatBackend(
     // ------------------------------------------------------------------ AgentChatBackend
 
     override fun startNewChat() {
+        _childInteractions.value = emptyList()
         _nativeInbox.value = NativeInboxState()
         _nativeRevert.value = null
         val id = newId("ses", descending = true)
@@ -1324,6 +1365,7 @@ class OpenCodeChatBackend(
     }
 
     override fun selectConversation(id: String) {
+        _childInteractions.value = emptyList()
         _nativeInbox.value = NativeInboxState()
         _nativeRevert.value = null
         val conv = _conversations.value.find { it.id == id }
@@ -1422,6 +1464,14 @@ class OpenCodeChatBackend(
         val catalogUpdated = updateSessionSummary(id, sessionInfo, activeStatus, scope)
         if (!catalogUpdated) publishConversations()
         emitNow()
+        // Only active or previously observed requests need recovery; idle children are not queried.
+        val candidates = activeStatus.keys.filter { childId ->
+            lastServerList.any { it.id == childId && it.parentConversationId != null }
+        } + _childInteractions.value.filter { it.parentId == id }.map { it.sessionId }
+        for (childId in candidates.distinct()) {
+            if (!isCurrentNativeSession(id)) break
+            refreshChildInteraction(id, childId, scope)
+        }
         return catalogUpdated
     }
 
@@ -2449,7 +2499,15 @@ class OpenCodeChatBackend(
                 }
             }
         }
-        if (sid == null || sid != attachedId) return
+        if (sid == null || sid != attachedId) {
+            val root = attachedId
+            if (sid != null && root != null && ownsFocusedSession(scope) &&
+                type in setOf("permission.asked", "permission.replied", "form.created", "form.replied", "form.cancelled",
+                    "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted", "session.idle")) {
+                refreshChildInteraction(root, sid, scope)
+            }
+            return
+        }
         if (type.startsWith("session.revert.")) {
             revertRefreshJob?.cancel()
             revertRefreshJob = backendScope.launch(worker) {
