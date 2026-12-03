@@ -370,10 +370,10 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         }
         Spacer(Modifier.height(8.dp))
         val managed = ai.antigem.data.local.LocalCliJobs.available(context)
-        val nativeJobs by remember(context) { ai.antigem.data.local.LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
-        val nativeJob = nativeJobs["claude"].takeIf { managed }
+        val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "claude") }.collectAsState(initial = null)
+        val nativeJob = selectedJob.takeIf { managed }
         val running = nativeJob?.running ?: (job?.running == true)
-        val managedVersion = ai.antigem.ui.settings.managedCliVersion("claude", nativeJob?.inventoryRevision ?: 0L)
+        val managedVersion = ai.antigem.ui.settings.managedCliVersion("claude", runtime.id, nativeJob?.inventoryRevision ?: 0L)
         if (status?.installed != true && managedVersion == null &&
             (managed || state == ClaudeStatus.NOT_INSTALLED)
         ) {
