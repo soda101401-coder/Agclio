@@ -134,6 +134,7 @@ internal class ChatTimelineCallbacks(
     val onPauseFollowTail: () -> Unit,
     val onQuote: (String) -> Unit,
     val onOpenAgyNativeChild: (String) -> Unit = {},
+    val onOpenCodexNativeChild: (String) -> Unit = {},
     val onOpenBackgroundTasks: (() -> Unit)? = null
 )
 
@@ -465,6 +466,7 @@ internal fun ChatTimeline(
                                                             onOpenChild = when {
                                                                 state.isOpenCodeChat && !acp && currentConv != null ->
                                                                     { childId -> viewModel.openOpenCodeChild(currentConv.id, childId) }
+                                                                state.isCodexChat && !acp -> callbacks.onOpenCodexNativeChild
                                                                 !acp -> { childId -> viewModel.selectConversation(childId) }
                                                                 child != null && !state.isReadOnlyChat -> callbacks.onOpenAgyNativeChild
                                                                 else -> null
