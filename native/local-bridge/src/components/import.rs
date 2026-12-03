@@ -845,7 +845,7 @@ mod tests {
         assert!(!import_cli(&store, "opencode", request(&termux, "1.2.4", "second"))?.reused);
         assert_ne!(termux.join(alias).canonicalize()?, pinned_termux);
         assert_eq!(fs::read(termux.join(alias))?, b"new-release");
-        assert_eq!(fs::read(pinned_termux)?, b"old-release");
+        assert_eq!(fs::read(&pinned_termux)?, b"old-release");
         assert_eq!(linux.join(alias).canonicalize()?, pinned_linux);
         assert_eq!(fs::read(linux.join(alias))?, b"old-release");
         assert_eq!(fs::read(termux.join(auth_path))?, b"termux-account");

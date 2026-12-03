@@ -345,8 +345,7 @@ fn operation(state: &Store, request: Request) -> io::Result<Value> {
         }
         return scoped_operation(state, home, request);
     }
-    // Reuse the same process-scoped POSIX lock gate as Memory/Checkpoint.
-    // The lease lives inside the blocking worker, even if Android times out.
+    // Resolve the guest HOME using the same persistence scope as Memory and Checkpoint.
     use super::mcp_memory::{persistence_scope, SharedStoreState};
     use axum::http::{HeaderMap, HeaderValue};
     let mut headers = HeaderMap::new();
@@ -355,7 +354,7 @@ fn operation(state: &Store, request: Request) -> io::Result<Value> {
     headers.insert("x-agclio-persistence-home-identity", HeaderValue::from_str(&request.home_identity)
         .map_err(|_| invalid("Invalid Skills HOME identity"))?);
     let shared = SharedStoreState { home_dir: state.home.clone() };
-    persistence_scope::with_scope(&shared, &headers, false, |scope| {
+    persistence_scope::with_scope(&shared, &headers, |scope| {
         scoped_operation(state, Layout::independent(&scope.home_dir), request)
     })
 }

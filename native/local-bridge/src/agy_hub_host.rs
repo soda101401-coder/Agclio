@@ -468,7 +468,7 @@ async fn observe_hub(
             if now >= deadline { break; }
             let step = (deadline - now).min(Duration::from_millis(700));
             tokio::select! {
-                _ = completion.wait_for(Option::is_some) => break,
+                _ = async { let _ = completion.wait_for(Option::is_some).await; } => break,
                 _ = tokio::time::sleep(step) => {
                     if !keep_observing(&host, generation, &publisher).await { return; }
                     if let Some(ref scope) = scope {
@@ -695,8 +695,8 @@ impl Host {
                             socket.send(Message::Text(body.to_string().into()))).await, Ok(Ok(()))) { break; }
                     }
                 }
-                _ = completion.wait_for(Option::is_some) => return Err("Hub stopped during authentication"),
-                _ = stop.wait_for(|stopping| *stopping) => return Err("Hub stopped during authentication"),
+                _ = async { let _ = completion.wait_for(Option::is_some).await; } => return Err("Hub stopped during authentication"),
+                _ = async { let _ = stop.wait_for(|stopping| *stopping).await; } => return Err("Hub stopped during authentication"),
                 _ = crate::wait_for_shutdown(self.shutdown.clone()) => return Err("Bridge stopping"),
                 incoming = socket.recv() => {
                     if matches!(incoming, None | Some(Ok(Message::Close(_))) | Some(Err(_))) { break; }
@@ -707,8 +707,8 @@ impl Host {
         if login && running {
             tokio::select! {
                 _ = agy_hub_rpc::cancel_login(status.port, framed.clone(), &csrf) => {},
-                _ = stop.wait_for(|stopping| *stopping) => {},
-                _ = completion.wait_for(Option::is_some) => {},
+                _ = async { let _ = stop.wait_for(|stopping| *stopping).await; } => {},
+                _ = async { let _ = completion.wait_for(Option::is_some).await; } => {},
             }
         }
         Err("Hub authentication connection closed")
