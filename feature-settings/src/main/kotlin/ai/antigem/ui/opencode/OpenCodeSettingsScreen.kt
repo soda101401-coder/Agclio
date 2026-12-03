@@ -304,10 +304,6 @@ fun OpenCodeSettingsScreen(
     val nativeJobsAvailable = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
     val nativeJob = nativeJobs["opencode"].takeIf { nativeJobsAvailable }
     val jobRunning = nativeJob?.running ?: (job?.running == true)
-    // a finished install changes everything on this page
-    LaunchedEffect(page, nativeJob?.id, nativeJob?.running) {
-        if (page == OpenCodeSettingsPage.SERVER && nativeJob?.running == false) reload()
-    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
