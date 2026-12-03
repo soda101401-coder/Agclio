@@ -1030,8 +1030,6 @@ object LinuxEnvironmentManager {
             args.toTypedArray(), environment.map { "${it.key}=${it.value}" }.toTypedArray())
     }
 
-    internal const val GUEST_BRIDGE = "/opt/agclio/bridge/agy_ide_bridge"
-
     internal fun launchPlan(
         context: Context, distro: LinuxTerminalRuntime, request: RuntimeLaunchRequest,
         mode: LinuxExecutorMode, tools: SharedTools.Binding,
