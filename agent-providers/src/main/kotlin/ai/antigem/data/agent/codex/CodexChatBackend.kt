@@ -3385,25 +3385,43 @@ class CodexChatBackend(
             val turnId = transcript.activeTurnId
             if (turnId == null) {
                 client.rpc("thread/queue/start", buildJsonObject { put("threadId", tid); put("queuedSubmissionId", id) })
+                    .onFailure { _toasts.tryEmit("Codex 未确认立即发送：${it.message}") }
+                refreshQueue(tid)
                 return@launch
             }
-            val item = client.rpc("thread/queue/list", buildJsonObject { put("threadId", tid) }).getOrNull()
-                .obj().a("data").orEmpty().mapNotNull { it.obj() }.firstOrNull { it.str("id") == id } ?: return@launch
+            val item = client.rpc("thread/queue/list", buildJsonObject { put("threadId", tid) }).getOrElse {
+                _toasts.tryEmit("无法读取待发送消息：${it.message}")
+                return@launch
+            }.obj().a("data").orEmpty().mapNotNull { it.obj() }.firstOrNull { it.str("id") == id }
+            val input = item.a("input")
+            if (item == null || input == null || input.isEmpty()) {
+                _toasts.tryEmit("待发送消息已变化，请查看最新队列。")
+                refreshQueue(tid)
+                return@launch
+            }
             val removed = client.rpc("thread/queue/delete", buildJsonObject { put("threadId", tid); put("queuedSubmissionId", id) })
-            if (removed.isFailure) {
-                _toasts.tryEmit("无法移除消息：${removed.exceptionOrNull()?.message}")
+            if (removed.getOrNull().obj().str("deleted") != "true") {
+                _toasts.tryEmit(removed.exceptionOrNull()?.message ?: "该消息已不在队列中，请查看最新状态。")
                 refreshQueue(tid)
                 return@launch
             }
             client.rpc("turn/steer", buildJsonObject {
-                put("threadId", tid); put("expectedTurnId", turnId); put("input", item.a("input") ?: JsonArray(emptyList()))
+                put("threadId", tid); put("expectedTurnId", turnId); put("input", input)
                 item.str("clientUserMessageId")?.let { put("clientUserMessageId", it) }
-            }).onFailure {
-                // the turn ended meanwhile: queue it again so it runs next
-                client.rpc("thread/queue/add", buildJsonObject {
-                    put("threadId", tid); put("input", item.a("input") ?: JsonArray(emptyList()))
-                    put("clientUserMessageId", item.str("clientUserMessageId") ?: ("agm_" + UUID.randomUUID()))
-                })
+            }).onFailure { error ->
+                if ((error is CodexRpcException && error.outcomeUnknown) || error is java.io.IOException) {
+                    _toasts.tryEmit("补充消息接收结果尚未确认，请查看对话，不要重复发送。")
+                } else {
+                    // A rejected steer can be restored to the native queue.
+                    client.rpc("thread/queue/add", buildJsonObject {
+                        put("threadId", tid); put("input", input)
+                        put("clientUserMessageId", item.str("clientUserMessageId") ?: ("agm_" + UUID.randomUUID()))
+                    }).onSuccess {
+                        _toasts.tryEmit("未能补充到当前轮次，已重新加入 Codex 队列。")
+                    }.onFailure {
+                        _toasts.tryEmit("补充消息未发送，重新入队结果未确认：${it.message}")
+                    }
+                }
             }
             refreshQueue(tid)
         }
