@@ -19,8 +19,11 @@ internal fun rememberRustSettingsPermissionModes(
 ): List<String> {
     val status by LocalServerManager.rustHostStatus.collectAsState()
     val generation = remember(status) { LocalServerManager.rustHostConnection().generation }
-    var modes by remember(source, generation, fallbackModes) { mutableStateOf(fallbackModes) }
-    LaunchedEffect(source, generation, fallbackModes, currentMode) {
+    val capabilityKey = claudeContext?.toString()
+    var modes by remember(source, generation, fallbackModes, currentMode, capabilityKey) {
+        mutableStateOf(fallbackModes)
+    }
+    LaunchedEffect(source, generation, fallbackModes, currentMode, capabilityKey) {
         if (generation == null) return@LaunchedEffect
         val resolved = try {
             RustPermissionManager.catalog(
@@ -34,8 +37,9 @@ internal fun rememberRustSettingsPermissionModes(
         } catch (_: Exception) {
             null
         }
-        val optionIds = resolved?.options?.filter { it.supported }?.map { it.id }.orEmpty()
-        if (optionIds.isNotEmpty()) modes = optionIds
+        resolved?.let { catalog ->
+            modes = catalog.options.filter { it.supported }.map { it.id }
+        }
     }
     return modes
 }

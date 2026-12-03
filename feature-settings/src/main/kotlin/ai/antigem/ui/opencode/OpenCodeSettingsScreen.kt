@@ -376,8 +376,7 @@ fun OpenCodeSettingsScreen(
         if (page == OpenCodeSettingsPage.DEFAULTS) {
         val permissionModes = ai.antigem.ui.settings.rememberRustSettingsPermissionModes(
             source = "opencode",
-            fallbackModes = emptyList(),
-            currentMode = mode
+            fallbackModes = emptyList()
         )
         if (permissionModes.isNotEmpty()) {
             SectionTitle("新会话默认审批")

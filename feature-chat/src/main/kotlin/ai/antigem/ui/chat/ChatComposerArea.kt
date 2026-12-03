@@ -1371,7 +1371,6 @@ internal fun ChatComposerArea(
                     } else {
                         rememberRustPermissionShortcuts(
                             source = permissionSource,
-                            conversationId = currentConv?.id,
                             nativeOptions = permissionOptions,
                         )
                     }

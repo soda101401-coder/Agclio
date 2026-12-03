@@ -35,16 +35,15 @@ internal fun quickPermissionLabel(context: Context, kind: String): String? {
 @Composable
 internal fun rememberRustPermissionShortcuts(
     source: String?,
-    conversationId: String?,
     nativeOptions: List<ComposerPermissionOption>,
 ): List<ComposerPermissionOption> {
     val status by LocalServerManager.rustHostStatus.collectAsState()
     val generation = remember(status) { LocalServerManager.rustHostConnection().generation }
     val ids = nativeOptions.map { it.id }
-    var catalog by remember(source, conversationId, generation, ids) {
+    var catalog by remember(source, generation, ids) {
         mutableStateOf<List<Pair<String, String>>>(emptyList())
     }
-    LaunchedEffect(source, conversationId, generation, ids) {
+    LaunchedEffect(source, generation, ids) {
         if (source != null && generation != null && ids.isNotEmpty()) {
             catalog = try {
                 RustPermissionManager.shortcuts(source, ids)
