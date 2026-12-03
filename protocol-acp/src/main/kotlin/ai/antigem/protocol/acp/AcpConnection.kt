@@ -46,6 +46,7 @@ class AcpConnection(
     interface Transport {
         val isOpen: Boolean
         fun send(message: String)
+        fun sendSetup(message: String)
         suspend fun receive(onMessage: suspend (String) -> Unit, onDiagnostic: (String) -> Unit): String?
         fun close(force: Boolean)
     }
@@ -90,6 +91,7 @@ class AcpConnection(
         timeoutMillis: Long? = 30_000,
         onDispatched: (() -> Unit)? = null,
         beforeReply: (suspend (JsonElement) -> Unit)? = null,
+        nativeSetup: Boolean = false,
     ): JsonElement {
         if (closed.get()) throw EOFException("ACP connection is closed")
         val id = nextId.incrementAndGet()
@@ -102,7 +104,7 @@ class AcpConnection(
         try {
             // Shutdown may have raced with registration after the initial check.
             if (closed.get()) throw EOFException("ACP connection is closed")
-            write(message(method, params, id))
+            write(message(method, params, id), nativeSetup)
             writeDeadline.cancel()
             onDispatched?.invoke()
             return if (timeoutMillis == null) reply.await()
@@ -132,9 +134,10 @@ class AcpConnection(
         if (id != null) put("id", id)
     }
 
-    private suspend fun write(message: JsonObject) = withContext(Dispatchers.IO) {
+    private suspend fun write(message: JsonObject, nativeSetup: Boolean = false) = withContext(Dispatchers.IO) {
         if (closed.get()) throw EOFException("ACP connection is closed")
-        transport.send(message.toString())
+        val encoded = message.toString()
+        if (nativeSetup) transport.sendSetup(encoded) else transport.send(encoded)
     }
 
     private suspend fun receive(line: String) {

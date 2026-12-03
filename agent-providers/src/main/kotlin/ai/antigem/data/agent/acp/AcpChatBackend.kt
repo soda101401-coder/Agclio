@@ -721,6 +721,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return object : AcpConnection.Transport {
             override val isOpen: Boolean get() = socket.isOpen
             override fun send(message: String) = socket.send(message)
+            override fun sendSetup(message: String) = socket.sendSetup(message)
             override suspend fun receive(onMessage: suspend (String) -> Unit, onDiagnostic: (String) -> Unit): String? =
                 socket.receive(onMessage, onDiagnostic)
             override fun close(force: Boolean) = socket.close(force)

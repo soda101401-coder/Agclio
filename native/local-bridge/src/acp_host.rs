@@ -19,12 +19,14 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, io, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    sync::{RwLock, watch},
+    sync::{RwLock, mpsc, watch},
     time::timeout,
 };
 
 const LAUNCH_LIMIT: usize = 256 * 1024;
 const MESSAGE_LIMIT: usize = 32 * 1024 * 1024;
+const ACP_VERSION: u64 = 1;
+const SETUP_PREFIX: &str = "AGCLIO_ACP_SETUP ";
 
 #[derive(Clone)]
 pub(crate) struct Host {
@@ -226,13 +228,30 @@ async fn serve(host: Host, mut socket: WebSocket) {
     }
 
     let (mut sender, mut receiver) = socket.split();
+    let setup = std::sync::Mutex::new(NativeSetup::default());
+    let (setup_errors, mut setup_replies) = mpsc::channel(8);
     let exit = {
         let write = async {
             while let Some(Ok(message)) = receiver.next().await {
                 match message {
                     Message::Text(line) => {
+                        let prepared = if let Some(payload) = line.strip_prefix(SETUP_PREFIX) {
+                            let request: Value = serde_json::from_str(payload).map_err(io::Error::other)?;
+                            let id = request["id"].as_u64().ok_or_else(|| io::Error::other("Missing ACP setup request ID"))?;
+                            let operation = setup.lock().unwrap().prepare(id, request);
+                            match operation {
+                                Ok(prepared) => Some(prepared),
+                                Err(error) => {
+                                    let reply = json!({"jsonrpc":"2.0","id":id,
+                                        "error":{"code":-32603,"message":error.to_string()}});
+                                    setup_errors.send(reply.to_string()).await.map_err(io::Error::other)?;
+                                    continue;
+                                }
+                            }
+                        } else { None };
+                        let bytes = prepared.as_deref().unwrap_or(line.as_bytes());
                         timeout(Duration::from_secs(30), async {
-                            stdin.write_all(line.as_bytes()).await?;
+                            stdin.write_all(bytes).await?;
                             stdin.write_all(b"\n").await
                         }).await??;
                     }
@@ -248,8 +267,12 @@ async fn serve(host: Host, mut socket: WebSocket) {
             let mut diagnostics_open = true;
             loop {
                 let message = tokio::select! {
+                    Some(reply) = setup_replies.recv() => Message::Text(reply.into()),
                     line = stdout.next_line() => match line? {
-                        Some(line) => Message::Text(line.into()),
+                        Some(line) => {
+                            setup.lock().unwrap().observe(&line);
+                            Message::Text(line.into())
+                        }
                         None => break,
                     },
                     line = stderr.next_segment(), if diagnostics_open => match line? {
@@ -299,6 +322,70 @@ async fn serve(host: Host, mut socket: WebSocket) {
 }
 
 
+#[derive(Clone, Copy)]
+enum SetupRequest {
+    Initialize,
+    Session,
+}
+
+#[derive(Default)]
+struct NativeSetup {
+    pending: Option<(u64, SetupRequest)>,
+    ready: bool,
+    restore_method: Option<&'static str>,
+}
+
+fn initialization_params(capabilities: Value) -> Value {
+    json!({"protocolVersion": ACP_VERSION, "clientCapabilities": capabilities})
+}
+
+impl NativeSetup {
+    fn prepare(&mut self, id: u64, mut request: Value) -> io::Result<Vec<u8>> {
+        if self.pending.is_some() {
+            return Err(io::Error::other("ACP connection setup already active"));
+        }
+        let operation = match request["method"].as_str() {
+            Some("initialize") if !self.ready => {
+                let capabilities = request["params"]["clientCapabilities"].take();
+                request["params"] = initialization_params(capabilities);
+                SetupRequest::Initialize
+            }
+            Some("session/new") if self.ready => SetupRequest::Session,
+            Some("session/restore") if self.ready => {
+                let method = self.restore_method.ok_or_else(|| io::Error::other("ACP agent cannot restore sessions"))?;
+                request["method"] = json!(method);
+                SetupRequest::Session
+            }
+            _ => return Err(io::Error::other("Invalid ACP setup operation for this connection")),
+        };
+        let frame = serde_json::to_vec(&request).map_err(io::Error::other)?;
+        self.pending = Some((id, operation));
+        Ok(frame)
+    }
+
+    // Update the connection at the native response boundary, without
+    // consuming or reordering any reply, notification or provider request.
+    fn observe(&mut self, line: &str) {
+        let Some((id, operation)) = self.pending else { return; };
+        let Ok(message) = serde_json::from_str::<Value>(line) else { return; };
+        if message["id"].as_u64() != Some(id) || message.get("method").is_some() {
+            return;
+        }
+        self.pending = None;
+        if matches!(operation, SetupRequest::Initialize) &&
+            message.get("error").is_none() && message["result"]["protocolVersion"].as_u64() == Some(ACP_VERSION)
+        {
+            self.ready = true;
+            let capabilities = &message["result"]["agentCapabilities"];
+            self.restore_method = if capabilities["loadSession"] == true {
+                Some("session/load")
+            } else if capabilities["sessionCapabilities"]["resume"].is_object() {
+                Some("session/resume")
+            } else { None };
+        }
+    }
+}
+
 // WebSocket close frames allow 123 UTF-8 bytes for the reason.
 fn close_reason(reason: &str) -> String {
     let mut end = reason.len().min(123);
@@ -347,10 +434,10 @@ async fn native_account<W, R>(action: AccountAction, input: &mut W, output: R) -
 where W: tokio::io::AsyncWrite + Unpin, R: tokio::io::AsyncBufRead + Unpin {
     let mut output = output.lines();
     let init = timeout(Duration::from_secs(30), account_rpc(input, &mut output, 1,
-        "initialize", json!({"protocolVersion": 1, "clientCapabilities": {}}))).await.map_err(io::Error::other)??;
+        "initialize", initialization_params(json!({})))).await.map_err(io::Error::other)??;
     if let Some(error) = init.get("error") { return Ok(json!({"nativeError": error})); }
     let initialization = &init["result"];
-    if initialization["protocolVersion"] != 1 {
+    if initialization["protocolVersion"].as_u64() != Some(ACP_VERSION) {
         return Err(io::Error::other("Unsupported ACP version"));
     }
     let auth = &initialization["agentCapabilities"]["auth"];
@@ -394,8 +481,50 @@ where W: tokio::io::AsyncWrite + Unpin, R: tokio::io::AsyncBufRead + Unpin {
 
 
 #[cfg(test)]
-mod account_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn native_setup_negotiates_and_restores_without_replacing_session_parameters() {
+        for (capabilities, method) in [
+            (json!({"loadSession":true,"sessionCapabilities":{"resume":{}}}), Some("session/load")),
+            (json!({"sessionCapabilities":{"resume":{}}}), Some("session/resume")),
+            (json!({"sessionCapabilities":{"resume":true}}), None),
+        ] {
+            let mut state = NativeSetup::default();
+            let init = state.prepare(1, json!({"id":1,"method":"initialize",
+                "params":{"clientCapabilities":{"terminal":true,"elicitation":{"form":{}}}}})).unwrap();
+            let init: Value = serde_json::from_slice(&init).unwrap();
+            assert_eq!(init["params"]["protocolVersion"], 1);
+            assert_eq!(init["params"]["clientCapabilities"]["elicitation"], json!({"form":{}}));
+
+            let params = json!({"sessionId":"existing","cwd":"/root","mcpServers":[],"_meta":{"example":true}});
+            let restore = json!({"id":2,"method":"session/restore","params":params});
+            state.observe(r#"{"id":1,"method":"session/request_permission","params":{}}"#);
+            assert!(state.prepare(2, restore.clone()).is_err());
+            state.observe(&json!({"id":1,"result":{"protocolVersion":1,"agentCapabilities":capabilities}}).to_string());
+            if let Some(method) = method {
+                let reply = state.prepare(2, restore.clone()).unwrap();
+                let reply: Value = serde_json::from_slice(&reply).unwrap();
+                assert_eq!(reply["method"], method);
+                assert_eq!(reply["params"], params);
+                state.observe(r#"{"method":"session/update","params":{"sessionId":"existing"}}"#);
+                assert!(state.prepare(3, json!({"id":3,"method":"session/new","params":{}})).is_err());
+                state.observe(r#"{"id":2,"error":{"code":-32000,"message":"native session unavailable"}}"#);
+            } else {
+                assert!(state.prepare(2, restore).is_err());
+            }
+            assert!(state.prepare(3, json!({"id":3,"method":"session/new","params":{}})).is_ok());
+        }
+    }
+
+    #[test]
+    fn unsupported_native_version_does_not_admit_session_setup() {
+        let mut state = NativeSetup::default();
+        state.prepare(1, json!({"id":1,"method":"initialize","params":{"clientCapabilities":{}}})).unwrap();
+        state.observe(r#"{"id":1,"result":{"protocolVersion":2,"agentCapabilities":{"loadSession":true}}}"#);
+        assert!(state.prepare(2, json!({"id":2,"method":"session/new","params":{}})).is_err());
+    }
 
     #[tokio::test]
     async fn native_owner_inventory_and_shutdown_preserve_unconfirmed_cleanup() {

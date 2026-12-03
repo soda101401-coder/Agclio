@@ -37,6 +37,8 @@ class RustAcpSocket private constructor(
         if (!isOpen || !socket.send(message)) throw EOFException("ACP connection is closed")
     }
 
+    fun sendSetup(message: String) = send("AGCLIO_ACP_SETUP $message")
+
     suspend fun receive(onMessage: suspend (String) -> Unit, onDiagnostic: (String) -> Unit): String? {
         for (frame in frames) {
             if (frame.diagnostic) onDiagnostic(frame.text) else onMessage(frame.text)
@@ -111,7 +113,7 @@ class RustAcpSocket private constructor(
             accountAction: String? = null): RustAcpSocket =
             withContext(Dispatchers.IO) {
                 val host = LocalServerManager.ensureRustHost(context)
-                check("acp-stdio-host-v1" in host.capabilities) { "Rust Host 不支持 ACP 标准输入输出。" }
+                check("acp-native-setup-v1" in host.capabilities) { "Rust Host 不支持 ACP 连接初始化。" }
                 val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
                 val connection = try {
                     val plan = runtime.buildLaunchPlan(request)

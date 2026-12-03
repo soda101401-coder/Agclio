@@ -175,43 +175,39 @@ class AcpConnectionTest {
     }
 
     @Test
-    fun nativeSessionMetadataSurvivesNewLoadAndResume() = runBlocking {
+    fun nativeSessionMetadataSurvivesNewAndRestoreRequests() = runBlocking {
         // Real JSON-RPC framing, no AGY process, network or model requests.
-        for (restoreMethod in listOf("load", "resume")) {
-            val capability = if (restoreMethod == "load") """{"loadSession":true}"""
-                else """{"sessionCapabilities":{"resume":{}}}"""
-            val process = shell("""
-                read -r initialization
-                printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":$capability}}'
-                read -r request
-                case "${'$'}request" in
-                    *'"method":"session/new"'*'"_meta":{"antigravity":{"disabledTools":["run_command"]}}'*) ;;
-                    *) exit 11 ;;
-                esac
-                printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}'
-                read -r request
-                case "${'$'}request" in
-                    *'"method":"session/$restoreMethod"'*'"_meta":{"antigravity":{"disabledTools":["run_command"]}}'*) ;;
-                    *) exit 12 ;;
-                esac
-                printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"sessionId":"s"}}'
-                read -r request
-                case "${'$'}request" in
-                    *'"method":"session/new"'*'"_meta"'*) exit 13 ;;
-                    *'"method":"session/new"'*) ;;
-                    *) exit 14 ;;
-                esac
-                printf '%s\n' '{"jsonrpc":"2.0","id":4,"result":{"sessionId":"native"}}'
-            """)
-            val metadata = kotlinx.serialization.json.Json.parseToJsonElement(
-                """{"antigravity":{"disabledTools":["run_command"]}}"""
-            ) as JsonObject
-            connect(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
-                val client = AcpClient.initialize(connection)
-                assertEquals(JsonPrimitive("s"), client.newSession("/tmp", metadata = metadata)["sessionId"])
-                assertEquals(JsonPrimitive("s"), client.restoreSession("s", "/tmp", metadata = metadata)["sessionId"])
-                assertEquals(JsonPrimitive("native"), client.newSession("/tmp")["sessionId"])
-            }
+        val process = shell("""
+            read -r initialization
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}'
+            read -r request
+            case "${'$'}request" in
+                *'"method":"session/new"'*'"_meta":{"antigravity":{"disabledTools":["run_command"]}}'*) ;;
+                *) exit 11 ;;
+            esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}'
+            read -r request
+            case "${'$'}request" in
+                *'"method":"session/restore"'*'"_meta":{"antigravity":{"disabledTools":["run_command"]}}'*) ;;
+                *) exit 12 ;;
+            esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":3,"result":{"sessionId":"s"}}'
+            read -r request
+            case "${'$'}request" in
+                *'"method":"session/new"'*'"_meta"'*) exit 13 ;;
+                *'"method":"session/new"'*) ;;
+                *) exit 14 ;;
+            esac
+            printf '%s\n' '{"jsonrpc":"2.0","id":4,"result":{"sessionId":"native"}}'
+        """)
+        val metadata = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"antigravity":{"disabledTools":["run_command"]}}"""
+        ) as JsonObject
+        connect(process, {}, { error("Unexpected permission request") }, {}).use { connection ->
+            val client = AcpClient.initialize(connection)
+            assertEquals(JsonPrimitive("s"), client.newSession("/tmp", metadata = metadata)["sessionId"])
+            assertEquals(JsonPrimitive("s"), client.restoreSession("s", "/tmp", metadata = metadata)["sessionId"])
+            assertEquals(JsonPrimitive("native"), client.newSession("/tmp")["sessionId"])
         }
     }
 
@@ -375,6 +371,8 @@ class AcpConnectionTest {
                     writer.flush()
                 }
             }
+
+            override fun sendSetup(message: String) = send(message)
 
             override suspend fun receive(onMessage: suspend (String) -> Unit, onDiagnostic: (String) -> Unit): String {
                 val finished = CompletableDeferred<String>()

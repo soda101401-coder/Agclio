@@ -29,7 +29,7 @@ class AcpClient private constructor(
     suspend fun forkSession(sessionId: String, cwd: String, mcpServers: JsonArray = JsonArray(emptyList())): JsonObject {
         require(canForkSession) { "ACP agent does not advertise session/fork" }
         require(sessionId.isNotBlank() && cwd.startsWith("/"))
-        return sessionSetup("session/fork", cwd, mcpServers, sessionId)
+        return sessionSetup("session/fork", cwd, mcpServers, sessionId, nativeSetup = false)
     }
 
     suspend fun closeSessionIfSupported(sessionId: String) {
@@ -75,15 +75,7 @@ class AcpClient private constructor(
         mcpServers: JsonArray = JsonArray(emptyList()),
         metadata: JsonObject? = null,
         onSetupResponse: (suspend (JsonObject) -> Unit)? = null,
-    ): JsonObject {
-        val sessionCapabilities = capabilities["sessionCapabilities"] as? JsonObject
-        val method = when {
-            canLoadSession -> "session/load"
-            sessionCapabilities?.get("resume") is JsonObject -> "session/resume"
-            else -> throw IOException("This ACP agent does not support restoring sessions")
-        }
-        return sessionSetup(method, cwd, mcpServers, sessionId, metadata, onSetupResponse)
-    }
+    ): JsonObject = sessionSetup("session/restore", cwd, mcpServers, sessionId, metadata, onSetupResponse)
 
     private suspend fun sessionSetup(
         method: String,
@@ -92,12 +84,13 @@ class AcpClient private constructor(
         sessionId: String? = null,
         metadata: JsonObject? = null,
         onSetupResponse: (suspend (JsonObject) -> Unit)? = null,
+        nativeSetup: Boolean = true,
     ) = requestObject(method, buildJsonObject {
         put("cwd", cwd)
         put("mcpServers", mcpServers)
         if (sessionId != null) put("sessionId", sessionId)
         if (metadata != null) put("_meta", metadata)
-    }, onResponse = onSetupResponse)
+    }, onResponse = onSetupResponse, nativeSetup = nativeSetup)
 
     suspend fun prompt(sessionId: String, content: JsonArray, onDispatched: (() -> Unit)? = null): JsonObject =
         requestObject("session/prompt", buildJsonObject {
@@ -152,10 +145,11 @@ class AcpClient private constructor(
         timeoutMillis: Long? = 30_000,
         onDispatched: (() -> Unit)? = null,
         onResponse: (suspend (JsonObject) -> Unit)? = null,
+        nativeSetup: Boolean = false,
     ) = connection.request(method, params, timeoutMillis, onDispatched,
         beforeReply = if (onResponse != null) { result ->
             onResponse(result as? JsonObject ?: throw IOException("Expected a JSON object from $method"))
-        } else null) as? JsonObject
+        } else null, nativeSetup = nativeSetup) as? JsonObject
         ?: throw IOException("Expected a JSON object from $method")
 
     override fun close() = connection.close()
@@ -164,7 +158,6 @@ class AcpClient private constructor(
         suspend fun initialize(connection: AcpConnection, supportsSubagents: Boolean = false): AcpClient {
             try {
                 val result = connection.request("initialize", buildJsonObject {
-                    put("protocolVersion", 1)
                     put("clientCapabilities", buildJsonObject {
                         if (supportsSubagents) put("subagents", buildJsonObject {})
                         if (connection.canAdvertiseTerminals) put("terminal", true)
@@ -178,7 +171,7 @@ class AcpClient private constructor(
                     if ((response as? JsonObject)?.get("protocolVersion") == JsonPrimitive(1)) {
                         connection.enableNegotiatedTerminals()
                     }
-                }) as? JsonObject ?: throw IOException("Invalid ACP initialize response")
+                }, nativeSetup = true) as? JsonObject ?: throw IOException("Invalid ACP initialize response")
                 if (result["protocolVersion"] != JsonPrimitive(1)) {
                     throw IOException("Unsupported ACP version: ${result["protocolVersion"]}")
                 }
