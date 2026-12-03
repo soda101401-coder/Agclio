@@ -12,7 +12,8 @@ private val termuxAm = rootProject.file("termux-am/app/src/main")
 
 android {
     namespace = "com.termux.termuxam"
-    compileSdk = 36
+    // Override the shared 37.1 SDK, including the minor API level.
+    compileSdk { version = release(36) }
     defaultConfig {
         applicationId = "com.termux.termuxam"
         minSdk = 21

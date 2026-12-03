@@ -1,4 +1,8 @@
 pluginManagement {
+    plugins {
+        // Keep aligned with androidGradlePlugin in gradle/libs.versions.toml.
+        id("com.android.settings") version "9.5.1" apply false
+    }
     repositories {
         google {
             content {
@@ -11,6 +15,18 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
+plugins {
+    id("com.android.settings")
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+
+android {
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
+    minSdk { version = release(37) }
+}
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
@@ -26,9 +42,6 @@ dependencyResolutionManagement {
     }
 }
 
-plugins {
-    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
-}
 
 rootProject.name = "Agclio"
 include(":core-domain")
