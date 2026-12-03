@@ -33,11 +33,10 @@ internal suspend fun collectRuntimeCommand(
         }
         onLine(text)
         replyToLine?.invoke(text)?.let { response ->
-            process.outputStream.use { stream ->
-                stream.write(response)
-                stream.write('\n'.code)
-                stream.flush()
-            }
+            val stream = process.outputStream
+            stream.write(response)
+            stream.write('\n'.code)
+            stream.flush()
         }
     }
 

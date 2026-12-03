@@ -894,54 +894,51 @@ object SharedTools {
                 executablePath = File(launchHome, payload).absolutePath, activated = imported.getBoolean("activated"),
                 executionVerified = verified)
         }
+        val request = JSONObject().put("home", home.absolutePath)
+            .put("query", cliReleaseQuery(target, requestedVersion))
+            .put("action", action)
+            .put("preparationLock", env.distro?.let { LinuxPreparationGate.lockFile(app, it).absolutePath })
+            .put("termux", platform)
+            .put("existing", existing)
+            .put("verification", verification)
+        var deployment: JSONObject? = null
         var verified = false
-        suspend fun deploy(version: String?, operation: String): JSONObject {
-            val request = JSONObject().put("home", home.absolutePath)
-                .put("query", cliReleaseQuery(target, version))
-                .put("action", operation)
-                .put("preparationLock", env.distro?.let { LinuxPreparationGate.lockFile(app, it).absolutePath })
-                .put("termux", platform)
-                .put("existing", existing)
-                .put("verification", verification)
-            var imported: JSONObject? = null
-            val timeout = if (verifyExecution) 3635L else 3600L
-            val result = ComponentTasks.execute(app, listOf(toolId, "--deploy-cli-json=$request"), timeout,
-                outputTailChars = 2048, targetRuntime = targetRuntime,
-                replyToLine = if (verifyExecution) {
-                    { line: String ->
-                        val payload = imported
-                        if (line.startsWith("AGCLIO_CLI_DEPLOYMENT ") && payload?.has("payload") == true) {
-                            val outcome = importedOutcome(payload)
-                            onImported(outcome)
-                            val launch = targetRuntime.buildLaunchPlan(RuntimeLaunchRequest(
-                                listOf(checkNotNull(outcome.executablePath), "--version"), targetRuntime.homePath))
-                            JSONObject().put("cwd", launch.cwd)
-                                .put("argv", JSONArray(listOf(launch.executable) + launch.args.drop(1)))
-                                .put("env", JSONObject(launch.environment.associate {
-                                    it.substringBefore('=') to it.substringAfter('=')
-                                })).toString().toByteArray(Charsets.UTF_8)
-                        } else null
+        val timeout = if (verifyExecution) 3635L else 3600L
+        val result = ComponentTasks.execute(app, listOf(toolId, "--deploy-cli-json=$request"), timeout,
+            outputTailChars = 2048, targetRuntime = targetRuntime,
+            replyToLine = { line ->
+                when {
+                    line == "AGCLIO_CLI_PREPARE_TERMUX_GLIBC" -> {
+                        check(termux) { "The component worker requested Termux support for another environment" }
+                        LocalEnvironmentManager.ensureTermuxGlibcEnvironment(app).toString().toByteArray(Charsets.US_ASCII)
                     }
-                } else null,
-                onOutput = { line ->
-                    when {
-                        line.startsWith("AGCLIO_CLI_VERSION ") -> onVersion(line.substringAfter(' '))
-                        line.startsWith("AGCLIO_CLI_DEPLOYMENT ") -> imported = JSONObject(line.substringAfter(' '))
-                        line == "AGCLIO_CLI_VERIFIED" -> verified = true
-                        else -> onOutput(line)
+                    verifyExecution && line.startsWith("AGCLIO_CLI_DEPLOYMENT ") &&
+                        deployment?.has("payload") == true -> {
+                        val outcome = importedOutcome(checkNotNull(deployment))
+                        onImported(outcome)
+                        val launch = targetRuntime.buildLaunchPlan(RuntimeLaunchRequest(
+                            listOf(checkNotNull(outcome.executablePath), "--version"), targetRuntime.homePath))
+                        JSONObject().put("cwd", launch.cwd)
+                            .put("argv", JSONArray(listOf(launch.executable) + launch.args.drop(1)))
+                            .put("env", JSONObject(launch.environment.associate {
+                                it.substringBefore('=') to it.substringAfter('=')
+                            })).toString().toByteArray(Charsets.UTF_8)
                     }
-                })
-            if (result.exitCode != 0) throw ComponentTasks.CommandFailed(result.exitCode,
-                result.output.takeLast(2048).ifBlank { "CLI 安装失败 (exit ${result.exitCode})" })
-            return checkNotNull(imported) { "CLI 未返回安装结果" }
-        }
-        var imported = deploy(requestedVersion, action)
-        if (imported.optBoolean("needsLoader")) {
-            // Only Android installs the bundled system compatibility environment.
-            check(LocalEnvironmentManager.ensureTermuxGlibcEnvironment(app)) { "Termux glibc 环境不可用" }
-            imported = deploy(imported.getString("version"), "select")
-            check(!imported.optBoolean("needsLoader")) { "Termux glibc 环境不可用" }
-        }
+                    else -> null
+                }
+            },
+            onOutput = { line ->
+                when {
+                    line.startsWith("AGCLIO_CLI_VERSION ") -> onVersion(line.substringAfter(' '))
+                    line.startsWith("AGCLIO_CLI_DEPLOYMENT ") -> deployment = JSONObject(line.substringAfter(' '))
+                    line == "AGCLIO_CLI_VERIFIED" -> verified = true
+                    line == "AGCLIO_CLI_PREPARE_TERMUX_GLIBC" -> onOutput("Preparing Termux glibc")
+                    else -> onOutput(line)
+                }
+            })
+        if (result.exitCode != 0) throw ComponentTasks.CommandFailed(result.exitCode,
+            result.output.takeLast(2048).ifBlank { "CLI 安装失败 (exit ${result.exitCode})" })
+        val imported = checkNotNull(deployment) { "CLI 未返回安装结果" }
         if (imported.optBoolean("existing")) return ImportOutcome(toolId, env.id, env.title, true,
             version = imported.optString("version").takeIf { it.isNotBlank() && it != "null" },
             message = "${env.title} 已有兼容安装文件 $toolId，跳过重复导入",

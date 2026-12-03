@@ -1,4 +1,5 @@
 use crate::components::{sources::ToolRelease, store::Store};
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     fs::{self, File},
@@ -8,7 +9,7 @@ use std::{
         fs::PermissionsExt,
         io::{AsRawFd, FromRawFd},
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 /// Per-tool OS file lock surviving independent processes and released by the
@@ -31,7 +32,26 @@ impl ToolWorkspace {
         Self::open_inner(store, name, true)
     }
 
+    pub(super) fn lock_deployment(store: &Store, name: &str, home: &Path) -> io::Result<File> {
+        let home = home.canonicalize()?;
+        let key = hex::encode(Sha256::digest(home.as_os_str().as_bytes()));
+        let dir = Self::directory(store, name)?;
+        Self::lock_file(&dir.join(format!("deploy-{key}.lock")), false)
+    }
+
+    pub(super) fn lock_termux_preparation(&self) -> io::Result<File> {
+        Self::lock_file(&self.root.join(".tool-work/termux-glibc.lock"), true)
+    }
+
     fn open_inner(store: &Store, name: &str, wait: bool) -> io::Result<Self> {
+        let dir = Self::directory(store, name)?;
+        let lock = Self::lock_file(&dir.join("lock"), wait)?;
+        let ws = Self { root: store.root.clone(), name: name.to_owned(), dir, _lock: lock };
+        ws.clean_interrupted()?;
+        Ok(ws)
+    }
+
+    fn directory(store: &Store, name: &str) -> io::Result<PathBuf> {
         if !store.root.is_absolute() || !crate::components::known_tool(name) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -67,7 +87,10 @@ impl ToolWorkspace {
             }
         }
 
-        let lock_path = dir.join("lock");
+        Ok(dir)
+    }
+
+    fn lock_file(lock_path: &Path, wait: bool) -> io::Result<File> {
         let mut c_path = lock_path.as_os_str().as_bytes().to_vec();
         c_path.push(0);
         let fd = unsafe {
@@ -97,14 +120,7 @@ impl ToolWorkspace {
             return Err(err);
         }
 
-        let ws = Self {
-            root: store.root.clone(),
-            name: name.to_owned(),
-            dir,
-            _lock: file,
-        };
-        ws.clean_interrupted()?;
-        Ok(ws)
+        Ok(file)
     }
 
     pub fn stage_prefix(&self) -> String {
@@ -196,4 +212,30 @@ pub fn archive_digest(value: &str) -> &str {
         .strip_prefix("sha512:")
         .or_else(|| value.strip_prefix("sha1:"))
         .unwrap_or(value)
+}
+
+#[cfg(test)]
+mod deployment_tests {
+    use super::*;
+
+    #[test]
+    fn deployment_admission_is_scoped_to_the_same_tool_and_canonical_home() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::new(root.path().join("store"));
+        let home = root.path().join("termux");
+        let guest = root.path().join("guest");
+        let alias = root.path().join("alias");
+        fs::create_dir(&home).unwrap();
+        fs::create_dir(&guest).unwrap();
+        std::os::unix::fs::symlink(&home, &alias).unwrap();
+
+        let owner = ToolWorkspace::lock_deployment(&store, "agy", &home).unwrap();
+        let blocked = ToolWorkspace::lock_deployment(&store, "agy", &alias).unwrap_err();
+        assert_eq!(blocked.kind(), io::ErrorKind::WouldBlock);
+        let _guest = ToolWorkspace::lock_deployment(&store, "agy", &guest).unwrap();
+        let _other = ToolWorkspace::lock_deployment(&store, "opencode", &home).unwrap();
+
+        drop(owner);
+        assert!(ToolWorkspace::lock_deployment(&store, "agy", &alias).is_ok());
+    }
 }

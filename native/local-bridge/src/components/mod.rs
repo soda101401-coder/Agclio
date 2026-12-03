@@ -304,11 +304,6 @@ enum Deployment {
     Imported(import::ImportedCli),
     Existing { existing: bool, version: Option<String>, executable: String },
     Missing { missing: bool },
-    LoaderRequired {
-        #[serde(rename = "needsLoader")]
-        needs_loader: bool,
-        version: String,
-    },
 }
 
 async fn deploy_cli<L>(store: &Store, tool: &str, request: DeployCli, mut log: L)
@@ -317,7 +312,10 @@ where L: FnMut(&str) {
     // Keep the existing per-tool workspace through selection and publication.
     let work = ToolWorkspace::open_wait(store, tool).map_err(|e| e.to_string())?;
     if matches!(request.action, DeployAction::Import) {
-        let loader_available = request.termux.as_ref().is_some_and(|platform| platform.available());
+        let loader_available = if let Some(platform) = request.termux.as_ref() {
+            let _preparation = work.lock_termux_preparation().map_err(|error| error.to_string())?;
+            platform.available()
+        } else { false };
         if let Some(existing) = request.existing.filter(|existing| existing.compatible(tool, &request.query, loader_available)) {
             return Ok(Deployment::Existing { existing: true, version: existing.version, executable: existing.executable });
         }
@@ -334,8 +332,15 @@ where L: FnMut(&str) {
     };
     log(&format!("AGCLIO_CLI_VERSION {}", release.version));
     let platform = request.termux.filter(|_| release.requires_glibc);
-    if platform.as_ref().is_some_and(|p| !p.available()) {
-        return Ok(Deployment::LoaderRequired { needs_loader: true, version: release.version });
+    if let Some(platform) = platform.as_ref() {
+        let _preparation = work.lock_termux_preparation().map_err(|error| error.to_string())?;
+        if !platform.available() {
+            log("AGCLIO_CLI_PREPARE_TERMUX_GLIBC");
+            let ready: bool = read_deployment_reply(io::stdin().lock(), 128).map_err(|error| error.to_string())?;
+            if !ready || !platform.available() {
+                return Err("Termux glibc environment is unavailable".into());
+            }
+        }
     }
     let mut import = import::ImportRequest::from_release(request.home, release)
         .map_err(|e| e.to_string())?;
@@ -360,19 +365,22 @@ async fn verify_deployment(verification: CliVerification, executable: &Path) -> 
 }
 
 fn read_verification_launch(input: impl BufRead, executable: &Path) -> io::Result<VerificationLaunch> {
-    const LIMIT: usize = 256 * 1024;
-    let mut encoded = Vec::new();
-    input.take((LIMIT + 1) as u64).read_until(b'\n', &mut encoded)?;
-    if encoded.len() > LIMIT || encoded.last() != Some(&b'\n') {
-        return Err(io::Error::other("Missing or oversized CLI verification plan"));
-    }
-    let launch: VerificationLaunch = serde_json::from_slice(&encoded).map_err(io::Error::other)?;
+    let launch: VerificationLaunch = read_deployment_reply(input, 256 * 1024)?;
     if !launch.cwd.is_absolute() ||
         !launch.argv.first().is_some_and(|arg| Path::new(arg).is_absolute()) ||
         !launch.argv.windows(2).any(|args| Path::new(&args[0]) == executable && args[1] == "--version") {
         return Err(io::Error::other("Verification plan does not target the deployed CLI"));
     }
     Ok(launch)
+}
+
+fn read_deployment_reply<T: serde::de::DeserializeOwned>(input: impl BufRead, limit: usize) -> io::Result<T> {
+    let mut encoded = Vec::new();
+    input.take((limit + 1) as u64).read_until(b'\n', &mut encoded)?;
+    if encoded.len() > limit || encoded.last() != Some(&b'\n') {
+        return Err(io::Error::other("Missing or oversized component worker reply"));
+    }
+    serde_json::from_slice(&encoded).map_err(io::Error::other)
 }
 
 async fn run_verification(core: &Path, launch: VerificationLaunch) -> io::Result<i32> {
@@ -684,6 +692,13 @@ pub async fn tool_main(args: &[String]) -> i32 {
         let store = if request.query.abi == "arm64-v8a" && request.query.libc == "musl" {
             Store::for_arm64_musl(args[0].as_str())
         } else { make_store(&args[0]) };
+        let _deployment = match ToolWorkspace::lock_deployment(&store, tool, &request.home) {
+            Ok(lock) => lock,
+            Err(error) => {
+                eprintln!("Cannot start {tool} deployment: {error}");
+                return if error.kind() == io::ErrorKind::WouldBlock { 75 } else { 1 };
+            }
+        };
         let verification = request.verification.take();
         return match deploy_cli(&store, tool, request, |line| {
             println!("{line}");

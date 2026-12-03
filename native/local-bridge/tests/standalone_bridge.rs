@@ -1,6 +1,6 @@
 use std::{
     fs,
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Write},
     process::{Command, Stdio},
 };
 use tempfile::TempDir;
@@ -84,6 +84,59 @@ fn component_tool_reuses_legacy_paseo_package_and_rejects_corruption() {
     assert!(run("retain", &source).status.success());
     assert!(run("retain", &source).status.success());
     assert!(run("restore", &candidate).status.success());
+}
+
+#[test]
+fn cli_deployment_owns_its_environment_through_verification() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let binary = env!("CARGO_BIN_EXE_agclio-local-bridge");
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let store = root.join("store");
+    let release = store.join("opencode/linux-arm64/1.2.3");
+    fs::create_dir_all(&release).unwrap();
+    let mut elf = [0u8; 64];
+    elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    elf[16..18].copy_from_slice(&3u16.to_le_bytes());
+    elf[18..20].copy_from_slice(&183u16.to_le_bytes());
+    elf[54..56].copy_from_slice(&56u16.to_le_bytes());
+    fs::write(release.join("opencode"), elf).unwrap();
+    fs::set_permissions(release.join("opencode"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(release.join(".agclio-source-sha256"), format!("{}\n", "a".repeat(64))).unwrap();
+
+    let home = root.join("home");
+    let other = root.join("other");
+    fs::create_dir(&home).unwrap();
+    fs::create_dir(&other).unwrap();
+    let deployment = |home: &std::path::Path, verify| {
+        let mut request = serde_json::json!({
+            "home": home, "action": "select",
+            "query": {"abi": "arm64-v8a", "libc": "glibc", "allowGlibcLoader": false, "version": "1.2.3"}
+        });
+        if verify {
+            request["verification"] = serde_json::json!({"core": root.join("unused"), "runtimeHome": home});
+        }
+        let mut command = Command::new(binary);
+        command.arg("component-tool").arg(&store).arg("opencode")
+            .arg(format!("--deploy-cli-json={request}"));
+        command
+    };
+    let mut owner = deployment(&home, true).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut output = BufReader::new(owner.stdout.take().unwrap());
+    let mut line = String::new();
+    loop {
+        line.clear();
+        assert!(output.read_line(&mut line).unwrap() > 0, "Worker did not reach execution verification");
+        if line.starts_with("AGCLIO_CLI_DEPLOYMENT ") { break; }
+    }
+    let same = deployment(&home, false).output().unwrap();
+    let independent = deployment(&other, false).output().unwrap();
+    owner.stdin.take().unwrap().write_all(b"{}\n").unwrap();
+    assert_eq!(owner.wait().unwrap().code(), Some(1));
+    assert_eq!(same.status.code(), Some(75), "{same:?}");
+    assert!(independent.status.success(), "{independent:?}");
+    assert!(deployment(&home, false).output().unwrap().status.success());
 }
 
 #[tokio::test]
