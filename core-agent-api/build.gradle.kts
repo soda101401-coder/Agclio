@@ -4,12 +4,6 @@ plugins {
 
 android {
     namespace = "ai.antigem.core.agent.api"
-    compileSdk = 37
-    compileSdkMinor = 1
-
-    defaultConfig {
-        minSdk = 37
-    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

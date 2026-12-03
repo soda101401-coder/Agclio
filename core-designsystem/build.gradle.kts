@@ -5,11 +5,6 @@ plugins {
 
 android {
     namespace = "ai.antigem.core.designsystem"
-    compileSdk = 37
-    compileSdkMinor = 1
-    defaultConfig {
-        minSdk = 37
-    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

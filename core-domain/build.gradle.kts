@@ -5,12 +5,6 @@ plugins {
 
 android {
     namespace = "ai.antigem.core.domain"
-    compileSdk = 37
-    compileSdkMinor = 1
-
-    defaultConfig {
-        minSdk = 37
-    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
