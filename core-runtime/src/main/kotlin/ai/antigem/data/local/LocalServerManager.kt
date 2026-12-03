@@ -640,7 +640,7 @@ object LocalServerManager {
         publishRustHostStatus(LocalServerStatus.Starting)
         try {
             retired?.close()
-            val session = RustLocalBridge.startHost(context.applicationContext)
+            val session = RustLocalBridge.start(context.applicationContext)
             rustHost = session
             publishRustHostStatus(LocalServerStatus.Running())
             managerScope.launch {
