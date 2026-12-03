@@ -564,7 +564,9 @@ for line in sys.stdin:
             code, result = post(bind, plan("environment-a"))
             assert code == 200 and result["generation"] == a, (code, result)
             changed = dict(plan("environment-a"), argv=["/nonexistent-agclio-cli"])
-            assert post(bind, changed)[0] == 409
+            # Reconnect to the existing process unless an explicit restart is requested.
+            code, result = post(bind, changed)
+            assert code == 200 and result["generation"] == a, (code, result)
             for name, generation in [("environment-a", a), ("environment-b", b)]:
                 status, value = post(rpc, {"method": "account/read"}, generation)
                 assert status == 200 and value["result"]["fixture"] == name, (status, value)
