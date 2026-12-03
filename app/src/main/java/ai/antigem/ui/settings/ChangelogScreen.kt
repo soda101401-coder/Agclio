@@ -255,8 +255,8 @@ private fun VersionCard(
                 }
                 Spacer(Modifier.weight(1f))
                 Icon(
-                    DsRoundedIcons.Down, if (expanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp).rotate(chevron)
+                    DsRoundedIcons.Right, if (expanded) stringResource(R.string.agent_tool_call_card_collapse) else stringResource(R.string.agent_tool_call_card_expand),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(AntiGemDesign.iconSizes.md).rotate(chevron)
                 )
             }
             Spacer(Modifier.height(3.dp))
