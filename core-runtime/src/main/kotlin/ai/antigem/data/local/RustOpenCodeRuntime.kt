@@ -300,10 +300,7 @@ object RustOpenCodeRuntime {
 
     suspend fun connectionHealthy(context: Context, runtimeId: String): Boolean = withContext(Dispatchers.IO) {
         val connection = activeConnection(context, runtimeId) ?: return@withContext false
-        val instance = instances[runtimeId] ?: return@withContext false
-        val binding = instance.binding?.takeIf { it.connection == connection } ?: return@withContext false
-        probeVersion(binding.connection) != null && instance.binding === binding &&
-            binding.live && LocalServerManager.isCurrentRustHost(binding.host)
+        probeVersion(connection) != null && LocalServerManager.isCurrentRustHost(connection.host)
     }
 
     suspend fun status(context: Context): Status = withContext(Dispatchers.IO) {
@@ -311,7 +308,7 @@ object RustOpenCodeRuntime {
         if (isStarting(id)) return@withContext Status(installed = false, running = false, starting = true)
         val connection = activeConnection(context, id)
         val binding = instances[id]?.binding?.takeIf { it.connection == connection }
-        val runtime = binding?.terminal?.runtime ?: selected(context)
+        val runtime = binding?.terminal?.runtime ?: selected(context, id)
         val binary = binding?.executable ?: resolve(runtime)
         val reported = binding?.let { probeVersion(it.connection) }
         // A version belongs to the actual executable, not another active alias.
