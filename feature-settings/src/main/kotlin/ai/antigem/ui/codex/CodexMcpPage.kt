@@ -179,8 +179,10 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
                     else -> "认证状态未知"
                 }
                 DsSettingsRow(
-                    title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = color) }, subtitle = listOfNotNull(label, authLabel).joinToString(" · "),
-                    trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
+                    title = srv.name, leading = { Icon(DsRoundedIcons.Mcp, contentDescription = null, tint = color) },
+                    subtitle = listOfNotNull(label, authLabel, srv.pluginId?.let { "插件：$it" },
+                        "原生服务".takeIf { !srv.configurable && srv.pluginId == null }).joinToString(" · "),
+                    trailing = { if (srv.configurable) Row(verticalAlignment = Alignment.CenterVertically) {
                         DsButton(
                         text = stringResource(R.string.chat_screen_edit),
                         kind = DsButtonKind.TEXT,
@@ -213,7 +215,7 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
                     )
                     } }
                 )
-                if (!c.str("url").isNullOrBlank() &&
+                if ((!c.str("url").isNullOrBlank() || !srv.httpOrigin.isNullOrBlank()) &&
                     (srv.authStatus == "notLoggedIn" || srv.status == "authenticationRequired")) {
                     DsSettingsRow(title = "授权", trailing = {
                         DsButton(text = "打开浏览器", kind = DsButtonKind.TEXT, onClick = {
