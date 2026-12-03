@@ -1,6 +1,6 @@
 # 构建 Agclio
 
-正式 ARM64 构建使用 JDK 21、Android SDK、NDK 28.2.13676358、Rust 1.99.1（根目录 rust-toolchain.toml）、Python ≥3.12、Git、make 和必要 Linux 工具。正式 APK 由 GitHub Actions 构建。本地与远程受管 Bridge 均由 Rust Workspace 提供；Go 工程已退出当前源码树与构建任务。Linux 服务器使用独立的 Linux server artifacts 工作流，不复用 Android ELF。
+正式 ARM64 构建使用 JDK 21、Android SDK、NDK 28.2.13676358、Rust 1.99.1（根目录 rust-toolchain.toml）、Python ≥3.12、Git、make 和必要 Linux 工具。当前全部 APK 构建及工程编译验证由 GitHub Actions 执行；手机不安装构建工具链，仅用于安装和真机验收。以下本地命令仅供具备完整工具链的 Linux 构建宿主复现云端流程。本地与远程受管 Bridge 均由 Rust Workspace 提供；Go 工程已退出当前源码树与构建任务。Linux 服务器使用独立的 Linux server artifacts 工作流，不复用 Android ELF。
 安装 SDK Platform 37.1、Termux:AM 所需的 SDK Platform 36 和 Build Tools 36.0.0，并通过 `ANDROID_HOME` 指定 SDK 路径。
 Gradle 版本由仓库中的 Wrapper 固定。
 
@@ -26,13 +26,7 @@ git fetch upstream --tags
 构建直接使用 `ANTIGEM_KEYSTORE` 指向的密钥文件；未设置时兼容仓库忽略的 `app/release.jks`。密钥别名默认 `antigem`，可用 `RELEASE_KEY_ALIAS` 指定，口令取自 `RELEASE_KEYSTORE_PASSWORD` / `RELEASE_KEY_PASSWORD`。
 请保留同一签名密钥以供后续构建，并妥善备份。Android 只允许同包名、同证书的 APK 原地升级；本地与 CI 构建须共享同一密钥，换一次密钥就意味着所有用户卸载重装。严禁将密钥文件、Base64 内容或口令提交到 Git、Issue 或发布附件。完整规则见 [`SIGNING.md`](SIGNING.md)。
 
-在手机上先运行一次 `adev` 进入交互式 Ubuntu 会话，再在同一会话内串行执行 Gradle 命令。逐条从外层运行 `adev '<命令>'` 会结束对应 PRoot 会话，实测下一次调用需要启动新的 Gradle Daemon。依赖缓存已准备好时可加 `--offline`。日常只跑当前模块所需的测试，改动跨模块后再运行应用级测试。现有 APK 脚本在本地 F2FS 工作树自动开启 Gradle 文件监视，可以用 `--no-watch-fs` 关闭。直接使用 Gradle 时，在手机的 F2FS 工作树加 `--watch-fs`。
-
-```sh
-./gradlew :core-domain:testDebugUnitTest --watch-fs
-./gradlew :app:assembleDebug -Pchroot=false --watch-fs
-./gradlew :app:testDebugUnitTest --watch-fs
-```
+云端日常验证使用现有增量检查工作流，集中编译、测试和打包；不为每组迁移单独触发 APK。完整 APK 使用 `Build zh-CN ARM64 APK` 或正式发布工作流，下载 Actions Artifact 后在手机安装验证。
 
 ARM64 正式本地打包前，先准备与当前提交一致的 Rust Runtime、Rust Local Bridge 两个 ELF，并放到同一个 `jniLibs/arm64-v8a/`；Crest 放到 `app/build/crest`，Termux JNI 放到 `app/build/termux-jni`。两个自研 Rust 组件均继承根目录 Rust 1.99.1；Runtime Core 和 Local Bridge 强制共享 `native/Cargo.lock` 和 `native/target`，不再支持旧独立工程回退。两个 build-android.sh 委托 scripts/build-rust-android.sh。云端任务复用已安装的 Codex CLI。PRoot 正式使用当前锁定 c0b2d09 + enhanced（含 0011），本地脚本未指定 bundle 时按源码锁、补丁、构建器、校验器和 minSdk 摘要复用仓库外缓存（默认 `$XDG_CACHE_HOME/agclio/native` 或 `$HOME/.cache/agclio/native`），缺失时加锁构建并记录独立 provenance 摘要；缓存命中仍完整校验。可用 `AGCLIO_NATIVE_CACHE_DIR` 自定义缓存，`AGCLIO_NATIVE_JOBS` 控制 PRoot 编译并发，或用 `--proot-dir` / `AGCLIO_PROOT_DIR` 指定已验证产物。缓存校验失败时停止，检查或移走该条缓存后重建；如本机不是锁定的 Linux x86_64 NDK 构建宿主，先在匹配宿主准备并传入 `--proot-dir=/absolute/source-bundle`。不使用旧 deb 回退，不要求隔离预览，不关闭 release variant。可以用云端工作流的原生编译步骤准备这些输入，然后在本地运行：
 
@@ -50,21 +44,16 @@ bash scripts/build-crest-executor.sh --fetch "$PWD/app/build/crest"
 bash scripts/build-termux-jni.sh "$ANDROID_NDK_HOME" "$PWD/app/build/termux-jni"
 ```
 
-自研 core 一次 Cargo 调用构建两个 Workspace 包；Cargo 自身管理增量产物，不要在普通构建前执行 clean。Cloud 无需单独编译；预制输入在手机端继续使用原有参数显式传入。不要把手机的 ARM64 宿主与 NDK 的 Android ARM64 目标混为一谈。
+自研 core 一次 Cargo 调用构建两个 Workspace 包；Cargo 自身管理增量产物，不要在普通构建前执行 clean。Cloud 无需单独编译；预制输入在独立 Linux 构建宿主可使用原有参数显式传入。不要把手机的 ARM64 宿主与 NDK 的 Android ARM64 目标混为一谈。
 
-- `AGCLIO_NATIVE_JOBS=2` 可限制 Cargo、Crest 和 PRoot 的编译并发；高性能 Linux 宿主可按内存提高。Gradle 默认 5 GiB 堆、Kotlin in-process、最多 4 个 worker，用户级 Gradle 属性可按实际内存覆盖。优先在同一 adev 会话内复用 JVM；必要时用 --max-workers=2 降低并发。
+- `AGCLIO_NATIVE_JOBS=2` 可限制 Cargo、Crest 和 PRoot 的编译并发；高性能 Linux 宿主可按内存提高。Gradle 默认 5 GiB 堆、Kotlin in-process、最多 4 个 worker，用户级 Gradle 属性可按实际内存覆盖。CI 当前 APK 构建限制为 2 workers 并关闭并行；根据同一 runner 的实测结果调整。
 - 可选 `AGCLIO_USE_SCCACHE=1`，要求宿主已安装 sccache；启用时关闭该 Rust 调用的增量编译模式。默认复用 Cargo 的本地 target，不自动安装 sccache。
 - 正式与调试 CI 共用 `android-native-inputs.yml` 准备 Rust、Crest、PRoot、Termux JNI 产物，正式发布额外执行 Rust 单测和进程 smoke；源码、锁、相关构建器或锁定工具链身份变化才使相应缓存失效。命中仍校验来源、ELF 和 APK。
 - 本地脚本接受 `--max-workers=4`、`--offline`、`--profile`、`--[no-]configuration-cache`、`--[no-]build-cache`；只在依赖已齐备时使用离线模式。阶段日志分别记录签名前置检查、原生输入、Gradle 和产物验证。Changelog 和 Termux AM 资产复制任务允许 Gradle Build Cache 按真实输入复用；Debug 与 Release 共用同一份脚本和扩展文档生成资产。AM 自身仍由对应 variant 的 Gradle 增量构建负责（两个目标包名不同），原生输入和最终 APK 校验保持完整，Rust/PRoot APK 内容不再重复通过 unzip/cmp 比对。Gradle 任务图可先用 `./gradlew tasks --all` 检查，不触发完整 APK 构建。
 
-正式包加 `--release`。脚本也接受 `AGCLIO_RUST_JNI_DIR`，在 `adev` 会话内设置即可。脚本启动 Gradle 前检查原生输入及来源摘要，正式包复制前校验 APK 内实际 ELF、PRoot provenance/license、禁止 Go Bridge 资产；保留对应 PRoot 源码归档。直接 Gradle 打包须传 `-PrustRuntimeJniDir`、`-PprootProfile=enhanced`、`-PprootCandidateDir`、`-PprootProvenanceSha256`。Android APK 只支持 ARM64，PRoot 只接受锁定源码产物（enhanced 或供调试比较的 upstream）；Linux 服务的 x86_64 构建不受影响。所有静态校验不代表设备验收。
+正式包加 `--release`。脚本也接受 `AGCLIO_RUST_JNI_DIR`，由构建宿主设置。脚本启动 Gradle 前检查原生输入及来源摘要，正式包复制前校验 APK 内实际 ELF、PRoot provenance/license、禁止 Go Bridge 资产；保留对应 PRoot 源码归档。直接 Gradle 打包须传 `-PrustRuntimeJniDir`、`-PprootProfile=enhanced`、`-PprootCandidateDir`、`-PprootProvenanceSha256`。Android APK 只支持 ARM64，PRoot 只接受锁定源码产物（enhanced 或供调试比较的 upstream）；Linux 服务的 x86_64 构建不受影响。所有静态校验不代表设备验收。
 
-本机正式打包也在 `adev` 会话内执行。启动器使用环境变量白名单，因此要在进入会话后加载仓库外的私有签名配置。私有配置应导出本页列出的签名变量，并由密钥持有人提供。签名配置路径须能从容器内读取。
-
-```sh
-source /签名配置的绝对路径
-bash scripts/build_all_apks.sh --release
-```
+云端正式签名由 Actions Secret 提供；具备完整工具链的独立 Linux 宿主如需复现，使用仓库外的私有签名配置。
 
 脚本启动 Gradle 前比对 keystore 的证书，产出后通过 `apksigner` 校验证书再复制到 `output/`。
 
@@ -130,16 +119,16 @@ bash scripts/build_all_apks.sh --release
 
 公共 Android Library 的 SDK 默认值由 `settings.gradle.kts` 中的 Android Settings 插件统一提供；Termux AM 保留独立 SDK，APP 保留原生打包脚本所读取的显式 minSdk。公共 Compose Library Host Test 约定由根 Gradle 配置提供，截图测试等专用配置仍留在所属模块。
 
-CI 编译策略对比使用现有 `Incremental build configuration and compilation check` 的 `compiler_profile` 选项：`normal` 维持原有回归流程，`in-process` 与 `daemon` 只编译 `:app:compileDebugKotlin`，不打包、不运行 Rust 或回归测试。两种模式均限制为 2 workers、关闭并行与 Gradle Build Cache，分别使用 5 GiB Gradle 堆及 2 GiB Gradle + 3 GiB Kotlin daemon 堆，上传 Gradle profile 与 Kotlin build report。比较同一源码、runner 和依赖缓存条件下实际执行的任务，避免把缓存命中误判为编译器加速；该参数仅用于测量，不改变正常 CI 或手机 adev 的默认策略。新版 Kotlin Build Tools API 支持 in-process 增量编译，实际收益以 Kotlin 报告为准。
+CI 编译策略对比使用现有 `Incremental build configuration and compilation check` 的 `compiler_profile` 选项：`normal` 维持原有回归流程，`in-process` 与 `daemon` 只编译 `:app:compileDebugKotlin`，不打包、不运行 Rust 或回归测试。两种模式均限制为 2 workers、关闭并行与 Gradle Build Cache，分别使用 5 GiB Gradle 堆及 2 GiB Gradle + 3 GiB Kotlin daemon 堆，上传 Gradle profile 与 Kotlin build report。比较同一源码、runner 和依赖缓存条件下实际执行的任务，避免把缓存命中误判为编译器加速；该参数仅用于测量，不改变正常 CI 的默认策略。新版 Kotlin Build Tools API 支持 in-process 增量编译，实际收益以 Kotlin 报告为准。
 
 - 使用现有版本目录与 Wrapper 统一版本；将真正重复的 Android Library、JVM、Compose 配置收敛为最小的 Gradle convention plugins 或等效公共配置，保留模块自身差异。优先采用惰性任务注册、精确输入输出和可缓存任务，避免新增重复构建编排。
-- CI 与手机 adev 使用适合各自 CPU、内存及 JVM 环境的参数；实测 Kotlin Daemon/in-process、worker 数和 GC 后选型。保留 Build Cache、Configuration Cache 和有效增量编译，日常不执行 clean。
+- 以 GitHub Actions runner 实际 CPU、内存为依据，实测 Kotlin Daemon/in-process、worker 数和 GC 后选型；不为手机建立编译参数体系。保留 Build Cache、Configuration Cache 和有效增量编译，日常不执行 clean。
 - 复用现有 android-native-inputs.yml、Rust Workspace 和 build_all_apks.sh 共用入口。Rust、Crest、PRoot、Termux JNI 按各自产物的完整输入指纹复用，Kotlin/UI 修改不使未变化的原生组件重新编译。Rust 宿主测试与 Android 交叉编译按验证目的分别执行；正式发布继续执行必要的回归与产物完整性校验。Linux rootfs 与 CLI 独立更新。
 - 缓存命中仍校验来源及兼容性；新仓库首次冷构建与同仓库热缓存构建分别统计。sccache 等辅助工具仅在实测有收益且不重复现有缓存能力时启用。
 
 ### 实施和验收
 
-历史性能参照：第二账户 [2026-12-03 ARM64 Debug 构建](https://github.com/soda101401-coder/Agclio/actions/runs/47195457641/job/144572200638) 中，Gradle 初始配置检查 127 秒、Rust Dev 编译 94 秒、Android Release Rust 编译 230 秒、APK Gradle 构建 1069 秒（528 个任务：400 执行、127 从缓存恢复、1 已最新）；后续应用单测 51 秒且失败。Rust、Crest、PRoot 缓存均未命中。这是旧工作流的部分冷缓存参照，不是当前提交的全冷或热构建实测。后续固定提交、工具链、runner 规格和任务入口，分别记录无缓存、同输入重建、Kotlin 局部修改、Rust 局部修改的时间和执行/恢复/已最新任务数量。优先使用已有阶段日志、setup-gradle 构建摘要和按需 --profile，不额外触发发布。手动 staging APK 构建允许保存 Gradle User Home 缓存；配置 GRADLE_ENCRYPTION_KEY（GitHub Actions Secret）后才可跨 CI 运行保存和恢复 Configuration Cache。手机继续使用同一 adev 会话和本地缓存。
+历史性能参照：第二账户 [2026-12-03 ARM64 Debug 构建](https://github.com/soda101401-coder/Agclio/actions/runs/47195457641/job/144572200638) 中，Gradle 初始配置检查 127 秒、Rust Dev 编译 94 秒、Android Release Rust 编译 230 秒、APK Gradle 构建 1069 秒（528 个任务：400 执行、127 从缓存恢复、1 已最新）；后续应用单测 51 秒且失败。Rust、Crest、PRoot 缓存均未命中。这是旧工作流的部分冷缓存参照，不是当前提交的全冷或热构建实测。后续固定提交、工具链、runner 规格和任务入口，分别记录无缓存、同输入重建、Kotlin 局部修改、Rust 局部修改的时间和执行/恢复/已最新任务数量。优先使用已有阶段日志、setup-gradle 构建摘要和按需 --profile，不额外触发发布。手动 staging APK 构建允许保存 Gradle User Home 缓存；配置 GRADLE_ENCRYPTION_KEY（GitHub Actions Secret）后才可跨 CI 运行保存和恢复 Configuration Cache。手机不参与构建性能测量。签名工作流不跨运行保存 Configuration Cache。
 
 1. 核对共同分支最新模块依赖图、源码、资源、测试与 CI 路径；记录同一工具链下现有冷构建、无改动重建、单功能修改及 Rust 修改的任务范围和耗时，优先复用已有 Actions 日志、Gradle --profile 或按需使用 Gradle Profiler。
 2. 分组迁移薄模块和关联职责，同步完成上面的精简及依赖收敛；每组更新 settings.gradle.kts、项目依赖、资源命名空间、测试入口、构建脚本、工作流及相关文档，确认无旧模块引用、循环依赖、重复实现或丢失功能。提交粒度以完整迁移组为准，便于回溯。

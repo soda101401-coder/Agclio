@@ -33,7 +33,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          # Generate the complete in-app changelog from version.json history.
+          fetch-depth: 0
 
       - name: Fetch termux-am submodule
         run: git submodule update --init --depth 1 termux-am
@@ -53,7 +54,8 @@ jobs:
         with:
           # The shared staging branch is built manually; retain its reusable Gradle state.
           cache-read-only: false
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+          # Signing builds must not persist configuration state containing credentials.
+          cache-encryption-key: ${{ inputs.build_type != 'signed-release' && secrets.GRADLE_ENCRYPTION_KEY || '' }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -79,9 +81,9 @@ jobs:
       - name: Build and verify ARM64 APK
         env:
           BUILD_TYPE: ${{ inputs.build_type || 'signed-release' }}
-          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEYSTORE_BASE64: ${{ inputs.build_type == 'signed-release' && (secrets.RELEASE_KEYSTORE_BASE64) || '' }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ inputs.build_type == 'signed-release' && (secrets.RELEASE_KEYSTORE_PASSWORD) || '' }}
+          RELEASE_KEY_PASSWORD: ${{ inputs.build_type == 'signed-release' && (secrets.RELEASE_KEY_PASSWORD || secrets.RELEASE_KEYSTORE_PASSWORD) || '' }}
           RELEASE_KEY_ALIAS: ${{ vars.RELEASE_KEY_ALIAS || 'antigem' }}
         run: |
           set -euo pipefail
