@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   native-inputs:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/') || (!inputs.publish && contains(fromJSON('["refactor/rust-local-backend","staging/go-free-apk-packaging","integrate/build-source-closure"]'), github.ref_name))
     uses: ./.github/workflows/android-native-inputs.yml
     with:
       source_sha: ${{ inputs.source_sha || github.sha }}
