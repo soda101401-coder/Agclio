@@ -581,6 +581,14 @@ object RuntimeEnvironments {
             check(confirmed) { "Runtime cleanup not confirmed" }
         }
 
+        /** A successful native bind reused another execution and atomically
+         * sealed this unused ticket. The native response is the completion. */
+        internal fun finishSealedUnused() {
+            if (released) return
+            check(armed)
+            try { lease.complete(true) } finally { close() }
+        }
+
         /** The native owner has exited; consume the durable receipt even
          * when its transport closed before delivering the terminal event. */
         internal fun finishFromRecord() {
