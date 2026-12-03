@@ -164,28 +164,6 @@ kill_pids() {  # TERM, up to 3 s, then KILL
     $SLEEP 0.2
 }
 
-# $1 and all its descendants
-tree_pids() {
-    tp_root=$1
-    pairs=""
-    for d in /proc/[0-9]*; do
-        read -r line 2>/dev/null < "$d/stat" || continue
-        rest=${line##*) }
-        set -- $rest
-        pairs="$pairs ${d#/proc/}:$2"
-    done
-    want=" $tp_root "
-    changed=1
-    while [ $changed = 1 ]; do
-        changed=0
-        for pair in $pairs; do
-            p=${pair%:*}; pp=${pair#*:}
-            case "$want" in *" $pp "*) case "$want" in *" $p "*) ;; *) want="$want$p "; changed=1;; esac;; esac
-        done
-    done
-    echo $want
-}
-
 # leave the app's cgroup: Android kills an app's whole process group when it stops the app, and the chroot may keep running
 leave_app_cgroup() {
     for cg in /sys/fs/cgroup /acct; do
@@ -563,118 +541,6 @@ ensure_hosts() {
     printf '127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n' | write_file "$ROOT/etc/hosts"
 }
 
-# PID alone is not ownership: it can be reused, including after reboot.
-process_identity() {
-    pi_boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) || return 1
-    read -r pi_stat 2>/dev/null < "/proc/$1/stat" || return 1
-    pi_rest=${pi_stat##*) }
-    set -- $pi_rest
-    [ "$#" -ge 20 ] || return 1
-    case "$1" in Z|X|x) return 1;; esac
-    shift 19
-    case "$1" in ''|*[!0-9]*) return 1;; esac
-    [ -n "$pi_boot" ] || return 1
-    printf '%s:%s\n' "$pi_boot" "$1"
-}
-
-bridge_pid() {
-    bp=$(cat "$RUN/bridge.pid" 2>/dev/null)
-    case "$bp" in ''|*[!0-9]*) return 1;; esac
-    [ "$bp" -gt 1 ] && [ -d "/proc/$bp" ] || return 1
-    case " $(chroot_pids | tr '\n' ' ') " in *" $bp "*) ;; *) return 1;; esac
-    bi=$(process_identity "$bp") || return 1
-    if [ -f "$RUN/bridge.identity" ]; then
-        [ "$(cat "$RUN/bridge.identity" 2>/dev/null)" = "$bi" ] || return 1
-    else
-        # Pre-receipt install: require the managed executable inside this rootfs.
-        found=0
-        for p in $(tree_pids "$bp"); do
-            if [ "/proc/$p/root" -ef "$ROOT" ] &&
-                [ "/proc/$p/exe" -ef "$ROOT/usr/local/bin/agy_ide_bridge" ]; then
-                found=1; break
-            fi
-        done
-        [ "$found" = 1 ] || return 1
-    fi
-    [ "$(process_identity "$bp")" = "$bi" ] || return 1
-    echo "$bp"
-}
-
-# Check the exact old app-managed executable in this rootfs, including
-# an unlinked/replaced inode. No signal is authorized by this scan alone.
-bridge_process_absent() {
-    for p in $(chroot_pids); do
-        [ "/proc/$p/root" -ef "$ROOT" ] || continue
-        [ -d "/proc/$p" ] || continue
-        target=$(readlink "/proc/$p/exe" 2>/dev/null) || {
-            process_identity "$p" >/dev/null && return 1
-            continue
-        }
-        target=${target% (deleted)}
-        case "$target" in
-            "$ROOT/usr/local/bin/agy_ide_bridge"|/usr/local/bin/agy_ide_bridge) return 1;;
-        esac
-        [ "/proc/$p/exe" -ef "$ROOT/usr/local/bin/agy_ide_bridge" ] && return 1
-    done
-    return 0
-}
-
-bridge_stop() {
-    if [ ! -e "$RUN/bridge.pid" ]; then
-        bridge_process_absent || { echo "Untracked old Bridge; no process was signalled." >&2; return 1; }
-        rm -f "$RUN/bridge.identity"
-        return 0
-    fi
-    bp=$(cat "$RUN/bridge.pid" 2>/dev/null)
-    case "$bp" in ''|*[!0-9]*) return 1;; esac
-    [ "$bp" -gt 1 ] || return 1
-    bi=$(process_identity "$bp")
-    if [ ! -d "/proc/$bp" ] || {
-        [ -n "$bi" ] && [ -f "$RUN/bridge.identity" ] &&
-        [ "$(cat "$RUN/bridge.identity" 2>/dev/null)" != "$bi" ]
-    }; then
-        # Stale/reused PID: don't signal its current owner. Only discard
-        # the stale receipt after an independent scan of this rootfs.
-        bridge_process_absent || return 1
-        rm -f "$RUN/bridge.pid" "$RUN/bridge.identity"
-        return 0
-    fi
-    bp=$(bridge_pid) || { echo "Bridge ownership could not be verified; no process was signalled." >&2; return 1; }
-    bi=$(process_identity "$bp") || return 1
-    owned=""
-    for p in $(tree_pids "$bp"); do
-        pi=$(process_identity "$p") || return 1
-        owned="$owned $p/$pi"
-    done
-    [ "$(bridge_pid)" = "$bp" ] && [ "$(process_identity "$bp")" = "$bi" ] || return 1
-    for entry in $owned; do
-        p=${entry%%/*}; pi=${entry#*/}
-        [ "$(process_identity "$p")" = "$pi" ] && kill -TERM "$p" 2>/dev/null
-    done
-    i=0
-    while [ "$i" -lt 30 ]; do
-        alive=""
-        for entry in $owned; do
-            p=${entry%%/*}; pi=${entry#*/}
-            [ "$(process_identity "$p")" = "$pi" ] && alive="$alive $entry"
-        done
-        [ -z "$alive" ] && break
-        $SLEEP 0.1
-        i=$((i + 1))
-    done
-    for entry in $alive; do
-        p=${entry%%/*}; pi=${entry#*/}
-        [ "$(process_identity "$p")" = "$pi" ] && kill -KILL "$p" 2>/dev/null
-    done
-    $SLEEP 0.2
-    for entry in $owned; do
-        p=${entry%%/*}; pi=${entry#*/}
-        [ "$(process_identity "$p")" = "$pi" ] && return 1
-    done
-    bridge_process_absent || { echo "Old Bridge still present after stop." >&2; return 1; }
-    rm -f "$RUN/bridge.pid" "$RUN/bridge.identity"
-}
-
 # commands that start, enter or read a rootfs: one must be there (never create a folder where one used to be)
 require_rootfs() {
     [ -d "$ROOT" ] && { [ -e "$ROOT/bin/sh" ] || [ -e "$ROOT/usr/bin/sh" ]; } || die "there is no rootfs at $ROOT"
@@ -790,7 +656,6 @@ cmd_start() {
     [ -n "$TZ_ARG" ] && set_tz
     ensure_hosts
     start_mounts
-    bp=$(bridge_pid) && echo "bridge_pid=$bp"
     echo "started ns=$NS_MODE"
 }
 
@@ -827,7 +692,6 @@ cmd_status() {
     echo "ctl=$CTL_VERSION"
     echo "ns_mode=$NS_MODE"
     hp=$(holder_pid) && echo "holder=$hp" && echo "since=$(stat -c %Y "$RUN/holder.pid" 2>/dev/null)"
-    bp=$(bridge_pid) && echo "bridge=$bp"
     pids=$(chroot_pids)
     echo "procs=$(echo $pids | wc -w)"
     if [ -n "$hp" ]; then src_pid=$hp; else src_pid=1; fi
@@ -863,7 +727,6 @@ cmd_du() {
 
 cmd_stop() {
     read_conf
-    bridge_stop
     kill_pids "$(chroot_pids)"
     hp=$(holder_pid) && kill -KILL "$hp" 2>/dev/null && $SLEEP 0.3
     rm -f "$RUN/holder.pid" "$RUN/holder.ns"
@@ -876,10 +739,6 @@ cmd_stop() {
         echo "$left"
         exit 2
     fi
-    # Full environment stop is allowed to retire its entire process tree.
-    # Keep receipts if an executable from that tree still survives.
-    bridge_process_absent || die "old Bridge process remains after environment stop"
-    rm -f "$RUN/bridge.pid" "$RUN/bridge.identity"
     echo "stopped"
 }
 
@@ -1006,7 +865,6 @@ case "$CMD" in
             put-meta) cmd_put_meta;;
             start) require_rootfs; cmd_start;;
             exec) require_rootfs; cmd_exec;;
-            bridge-stop) read_conf; bridge_stop || die "Bridge retirement not confirmed"; echo "bridge stopped";;
             status) cmd_status;;
             du) require_rootfs; cmd_du;;
             stop) cmd_stop;;
