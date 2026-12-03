@@ -29,7 +29,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/agclio-rust-jni
-          key: rust-jni-out-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', '.cargo/**', 'native/.cargo/**', 'native/proot/source-lock.json', 'native/runtime-core/verify_elf.py', 'scripts/build-rust-android.sh', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/local-bridge/build.rs') }}${{ inputs.release_validation && '-release-validated' || '' }}
+          key: rust-jni-out-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'version.json', '.cargo/**', 'native/.cargo/**', 'native/proot/source-lock.json', 'native/runtime-core/verify_elf.py', 'scripts/build-rust-android.sh', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/local-bridge/build.rs') }}${{ inputs.release_validation && '-release-validated' || '' }}
 
       # Release validation also builds host test binaries; keep its immutable
       # cache distinct from the Android-only cache, with the same restore prefix.
