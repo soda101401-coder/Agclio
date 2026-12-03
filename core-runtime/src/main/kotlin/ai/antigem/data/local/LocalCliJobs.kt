@@ -23,9 +23,6 @@ object LocalCliJobs {
 
     fun observeJob(runtimeId: String, agent: String) = _states.map { it[runtimeId to agent] }.distinctUntilChanged()
 
-    fun currentJob(context: Context, agent: String): JobState? =
-        jobs[RuntimeEnvironments.current(context).id to agent]
-
     /** The application's selected environment, independent of running jobs. */
     fun selectedRuntimeId(): String? = app?.let { RuntimeEnvironments.current(it).id }
 
@@ -45,7 +42,7 @@ object LocalCliJobs {
     )
 
     data class AgyStatus(val installed: Boolean, val path: String, val version: String,
-        val executionVerified: Boolean, val job: JobState?)
+        val executionVerified: Boolean)
 
     fun initialize(context: Context) { app = context.applicationContext }
 
@@ -131,12 +128,10 @@ object LocalCliJobs {
         ComponentTasks.cancel(taskId(runtimeId to agent))
 
     fun start(agent: String, action: String): JobState? = app?.let { start(it, agent, action) }
-    fun startAgy(action: String): JobState? = start("agy", action)
 
     fun agyStatus(): AgyStatus {
         val context = checkNotNull(app) { "本地组件管理器不可用" }
         val runtime = RuntimeEnvironments.current(context)
-        val job = jobs[runtime.id to "agy"]
         val envStatus = SharedTools.installedEnvironment(context, runtime.id)
             ?.let { SharedTools.inspectEnvironmentCli(context, it, "agy") }
         val path = envStatus?.takeIf { it.installed && it.compatible }?.path ?: if (runtime.isInstalled) runCatching {
@@ -153,7 +148,7 @@ object LocalCliJobs {
         val verified = hub != null && hub.phase == LocalServerManager.AgyHubPreviewPhase.READY &&
             LocalServerManager.currentAgyHubRpcBinding() != null &&
             hub.cliPath == path && hub.componentVersion == installedVersion
-        return AgyStatus(path != null, path.orEmpty(), installedVersion.orEmpty(), verified, job)
+        return AgyStatus(path != null, path.orEmpty(), installedVersion.orEmpty(), verified)
     }
 
     private fun append(key: Pair<String, String>, text: String) = synchronized(lock) {
