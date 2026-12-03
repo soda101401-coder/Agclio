@@ -53,7 +53,8 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     val hub = observedHub.takeIf { it.runtimeId == runtime.id }
         ?: ai.antigem.data.local.LocalServerManager.AgyHubPreviewStatus()
     var cliAvailable by remember(runtime.id) { mutableStateOf<Boolean?>(null) }
-    var account by remember(runtime.id) { mutableStateOf<AcpChatBackend.AgyAcpAccount?>(null) }
+    val observedAccount by backend.agyAcpAccount.collectAsState()
+    val account = observedAccount?.takeIf { it.runtimeId == runtime.id && cliAvailable == true && !AuthPreferences.currentRemoteMode }
     var operation by remember { mutableStateOf<Job?>(null) }
     var busy by remember { mutableStateOf(false) }
     var signingIn by remember { mutableStateOf(false) }
@@ -81,13 +82,11 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             try {
                 action()
                 if (RuntimeEnvironments.current(context).id != runtimeId) {
-                    account = null
                     failure = "运行环境已切换，请重新检查"
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                account = null
                 failure = when {
                     login && error.cause is kotlinx.coroutines.TimeoutCancellationException -> "AGY 授权等待超时，请重新登录或使用终端验证码登录。"
                     login -> "登录未完成。可以重试，或使用终端验证码登录。"
@@ -105,7 +104,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         val selected = RuntimeEnvironments.current(context)
         if (!selected.isInstalled || !selected.supportsStdio || AuthPreferences.currentRemoteMode) {
             cliAvailable = null
-            account = null
             failure = "当前运行环境不可用，请先安装或选择支持 Rust 执行的环境。"
             return@run
         }
@@ -119,10 +117,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 false
             }
         }
-        if (cliAvailable == true) {
-            val observed = backend.probeAgyAccount(targetRuntimeId = selected.id)
-            account = observed.takeIf { it.runtimeId == RuntimeEnvironments.current(context).id }
-        } else account = null
+        if (cliAvailable == true) backend.probeAgyAccount(targetRuntimeId = selected.id)
     }
 
     LaunchedEffect(runtime.id, runtime.isInstalled, installing, installJob?.exitCode) {
@@ -191,7 +186,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                             backend.applySelectedAgyRelease(runtime.identity,
                                 startIfStopped = installJob?.let { it.kind == "install" && it.activationPending } == true)
                             LocalCliJobs.markAgyActivationApplied(runtime.id)
-                            account = backend.probeAgyAccount()
+                            backend.probeAgyAccount(targetRuntimeId = runtime.id)
                         } })
                 }
             }
@@ -257,7 +252,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                                     check(RuntimeEnvironments.current(context).id == selected.id)
                                     val token = backend.prepareAgyTerminalLogin()
                                     try {
-                                        account = null
                                         val id = "agy-login-" + UUID.randomUUID()
                                         terminal = ai.antigem.data.local.LocalTerminalManager.openDedicatedSession(
                                             context = context.applicationContext,
@@ -276,9 +270,9 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                                 }
                         } else {
                             run(login = true) {
-                                account = backend.signInAgy()
-                                if (account?.state != "authenticated")
-                                    failure = account?.verificationError ?: "CLI 尚未返回已登录状态。"
+                                val result = backend.signInAgy()
+                                if (result.state != "authenticated")
+                                    failure = result.verificationError ?: "CLI 尚未返回已登录状态。"
                             }
                         }
                     })
@@ -346,12 +340,11 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                     try {
                         LocalCliJobs.selectInstalledVersion(context, "agy", version, runtime.identity)
                         releases = LocalCliJobs.installedReleases(context, "agy")
-                        account = backend.probeAgyAccount()
+                        backend.probeAgyAccount(targetRuntimeId = runtime.id)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (e: Exception) {
                         releases = null
-                        account = null
                         failure = e.message ?: "版本切换失败，请重新检查。"
                     }
                 }
@@ -362,7 +355,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             confirmLabel = "退出登录", dismissLabel = "取消", destructive = true,
             confirmEnabled = !busy && !installing && terminal == null && !showQuotaTerminal, onConfirm = {
                 confirmLogout = false
-                run { account = backend.signOutAgy() }
+                run { backend.signOutAgy() }
             }, onDismiss = { confirmLogout = false })
     }
     terminal?.let { session ->
