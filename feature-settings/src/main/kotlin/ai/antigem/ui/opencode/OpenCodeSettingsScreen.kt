@@ -326,16 +326,15 @@ fun OpenCodeSettingsScreen(
                     onClick = { scope.launch { reload() } }, enabled = !loading, loading = loading)
             }
             AgentCliPath(status?.binary)
-            val managed = ai.antigem.data.local.LocalCliJobs.available(androidx.compose.ui.platform.LocalContext.current)
-            val managedVersion = ai.antigem.ui.settings.managedCliVersion("opencode", settingsRuntime.id, nativeJob?.inventoryRevision ?: 0L)
-            if (managed || state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
+            if (nativeJobsAvailable || state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
                 Spacer(Modifier.height(10.dp))
-                if (status?.installed != true && managedVersion == null && state != OpenCodeState.READY) {
-                    AgentSettingAction(stringResource(R.string.open_code_settings_screen_install_opencode), DsRoundedIcons.Download,
-                        enabled = !jobRunning, busy = jobRunning) { backend.startCliJob("install") }
-                } else {
-                    AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
-                        enabled = !jobRunning && !restarting, busy = jobRunning) { backend.startCliJob("update") }
+                val installed = status?.installed == true || state == OpenCodeState.READY ||
+                    (nativeJobsAvailable && ai.antigem.ui.settings.managedCliVersion("opencode", settingsRuntime.id,
+                        nativeJob?.inventoryRevision ?: 0L) != null)
+                AgentSettingAction(stringResource(if (installed) R.string.bridge_ui_check_for_updates
+                    else R.string.open_code_settings_screen_install_opencode), DsRoundedIcons.Download,
+                    enabled = !jobRunning && (!installed || !restarting), busy = jobRunning) {
+                    backend.startCliJob(if (installed) "update" else "install")
                 }
             }
             ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "opencode", local = nativeJob)
@@ -351,7 +350,6 @@ fun OpenCodeSettingsScreen(
                     backend.restartServer { err ->
                         restarting = false
                         if (err == null) toast("OpenCode 已重启") else toast("无法重启：$err", ok = false)
-                        scope.launch { reload() }
                     }
                     Unit
                 }
