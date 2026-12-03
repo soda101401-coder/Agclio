@@ -41,7 +41,8 @@ enum class LinuxInstallPhase {
     val cancellable get() = this in setOf(DOWNLOADING, EXTRACTING, VERIFYING)
     val busy get() = cancellable || this == MAINTAINING
 }
-data class LinuxInstallStatus(val phase: LinuxInstallPhase, val percent: Int = 0, val error: String? = null)
+data class LinuxInstallStatus(val phase: LinuxInstallPhase, val percent: Int = 0, val error: String? = null,
+    val detail: String? = null)
 
 /**
  * Independent official single-layer OCI rootfs provisioning.
@@ -298,7 +299,9 @@ object LinuxEnvironmentManager {
                     terminalStatus = LinuxInstallStatus(LinuxInstallPhase.CANCELLED)
                     throw cancelled
                 } catch (failure: Exception) {
-                    terminalStatus = LinuxInstallStatus(LinuxInstallPhase.FAILED, error = failure.message ?: "Maintenance failed")
+                    val detail = states.value[distro]?.detail
+                    terminalStatus = LinuxInstallStatus(LinuxInstallPhase.FAILED,
+                        error = listOfNotNull(detail, failure.message ?: "Maintenance failed").joinToString(" · "))
                 }
             }
             jobs[distro] = job
@@ -330,16 +333,31 @@ object LinuxEnvironmentManager {
     /** Track the entire response-body lifetime, not just receipt of headers.
      * Cancellation closes the actual socket; the lease is retained until the
      * blocked reader unwinds and transaction recovery finishes. */
-    private suspend fun <T> withRegistryResponse(request: Request, block: suspend (okhttp3.Response) -> T): T {
+    private class RegistryTransportFailure(host: String, cause: IOException) :
+        IOException("Registry transfer failed ($host): ${cause.javaClass.simpleName}", cause)
+
+    // Only retry transport failures, never digest, architecture, storage or TLS identity errors.
+    private fun transportFailure(host: String, cause: IOException): IOException =
+        if (cause is javax.net.ssl.SSLHandshakeException || cause is javax.net.ssl.SSLPeerUnverifiedException)
+            IOException("Registry TLS verification failed ($host)", cause)
+        else RegistryTransportFailure(host, cause)
+
+    private suspend fun <T> withRegistryResponse(request: Request, metadata: Boolean = false,
+        block: suspend (okhttp3.Response) -> T): T {
         val job = checkNotNull(currentCoroutineContext()[Job])
         val call = http.newCall(request)
+        if (metadata) call.timeout().timeout(45, TimeUnit.SECONDS)
         synchronized(lock) {
             job.ensureActive()
             check(job !in activeCalls)
             activeCalls[job] = call
         }
         try {
-            return call.execute().use { block(it) }
+            val response = try { call.execute() } catch (failure: IOException) {
+                job.ensureActive()
+                throw transportFailure(request.url.host, failure)
+            }
+            return response.use { block(it) }
         } catch (failure: IOException) {
             job.ensureActive()
             throw failure
@@ -355,11 +373,16 @@ object LinuxEnvironmentManager {
             val digest = distro.image.substringAfter('@')
             require(repo.matches(Regex("library/[a-z]+")) && validDigest(digest))
             val tokenUrl = "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull"
+            fun stage(detail: String, percent: Int = 0) =
+                update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, percent, detail = detail))
+            stage("Docker Hub · authentication (auth.docker.io)")
             val token = JSONObject(String(readSmall(tokenUrl), Charsets.UTF_8)).getString("token")
             val registry = "https://registry-1.docker.io/v2/$repo"
+            stage("Docker Hub · image manifest")
             val manifest = verifiedJson("$registry/manifests/$digest", token, digest, true)
             val layer = singleGzipLayer(manifest)
             val configDigest = manifest.getJSONObject("config").getString("digest")
+            stage("Docker Hub · image configuration")
             val config = verifiedJson("$registry/blobs/$configDigest", token, configDigest)
             require(config.getString("architecture") == "arm64" && config.getString("os") == "linux") {
                 "Image is not Linux ARM64"
@@ -376,8 +399,22 @@ object LinuxEnvironmentManager {
                 cache.usableSpace >= remaining + headroom) {
                 "Insufficient storage for verified layer and bounded extraction"
             }
-            downloadVerified("$registry/blobs/${layer.first}", token, layer.first, layer.second, archive) { percent ->
-                update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, percent))
+            val layerUrl = "$registry/blobs/${layer.first}"
+            stage("Docker Hub · connecting to layer storage", (retained * 100 / layer.second).toInt())
+            var resumed = false
+            while (true) {
+                try {
+                    downloadVerified(layerUrl, token, layer.first, layer.second, archive) { percent ->
+                        stage(if (resumed) "Docker Hub · resuming layer" else "Docker Hub · image layer", percent)
+                    }
+                    break
+                } catch (failure: RegistryTransportFailure) {
+                    currentCoroutineContext().ensureActive()
+                    if (resumed) throw failure
+                    resumed = true
+                    val partial = File(cache, archive.name + ".partial")
+                    stage("Docker Hub · reconnecting", (partial.length().coerceIn(0L, layer.second) * 100 / layer.second).toInt())
+                }
             }
             update(distro, LinuxInstallStatus(LinuxInstallPhase.EXTRACTING))
             val root = Files.createDirectory(stage.resolve("rootfs"))
@@ -548,9 +585,11 @@ object LinuxEnvironmentManager {
         }.build()
 
     private suspend fun readSmall(url: String, token: String? = null, manifest: Boolean = false): ByteArray =
-        withRegistryResponse(request(url, token, manifest)) { response ->
-            if (!response.isSuccessful) throw IOException("Registry HTTP ${response.code}")
-            val bytes = response.body?.byteStream()?.readNBytes(1024 * 1024 + 1) ?: throw IOException("Empty response")
+        withRegistryResponse(request(url, token, manifest), metadata = true) { response ->
+            if (!response.isSuccessful) throw IOException("Registry HTTP ${response.code} (${response.request.url.host})")
+            val body = response.body ?: throw IOException("Empty registry metadata")
+            val bytes = try { body.byteStream().readNBytes(1024 * 1024 + 1) }
+                catch (failure: IOException) { throw transportFailure(response.request.url.host, failure) }
             require(bytes.size <= 1024 * 1024) { "Registry metadata is too large" }
             bytes
         }
@@ -628,7 +667,7 @@ object LinuxEnvironmentManager {
                         "Unexpected registry Content-Range"
                     }
                     else {
-                        if (response.code != 200) throw IOException("Registry HTTP ${response.code}")
+                        if (response.code != 200) throw IOException("Registry HTTP ${response.code} (${response.request.url.host})")
                         received = 0
                     }
                     val body = response.body ?: throw IOException("Empty image layer")
@@ -645,7 +684,8 @@ object LinuxEnvironmentManager {
                             var last = -1
                             while (true) {
                                 currentCoroutineContext().ensureActive()
-                                val count = input.read(buffer)
+                                val count = try { input.read(buffer) }
+                                    catch (failure: IOException) { throw transportFailure(response.request.url.host, failure) }
                                 if (count < 0) break
                                 require(count.toLong() <= size - received) { "Image exceeds declared size" }
                                 output.write(buffer, 0, count)
@@ -655,7 +695,8 @@ object LinuxEnvironmentManager {
                             }
                         }
                     }
-                    require(received == size) { "Incomplete image layer; partial retained for retry" }
+                    if (received != size) throw RegistryTransportFailure(response.request.url.host,
+                        java.io.EOFException("Incomplete image layer; partial retained for retry"))
                 }
             } while (retry)
         }

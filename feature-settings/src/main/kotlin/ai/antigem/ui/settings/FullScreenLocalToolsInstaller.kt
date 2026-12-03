@@ -339,7 +339,8 @@ fun FullScreenLocalToolsInstaller(
                         showIndependentUbuntu = ubuntuAvailable,
                         independentUbuntuStatus = when (ubuntuStatus?.phase) {
                             LinuxInstallPhase.DOWNLOADING ->
-                                stringResource(R.string.linux_independent_downloading, ubuntuStatus.percent)
+                                listOfNotNull(stringResource(R.string.linux_independent_downloading, ubuntuStatus.percent),
+                                    ubuntuStatus.detail).joinToString(" · ")
                             LinuxInstallPhase.EXTRACTING -> stringResource(R.string.linux_independent_extracting)
                             LinuxInstallPhase.VERIFYING -> stringResource(R.string.linux_maintenance_verifying)
                             LinuxInstallPhase.MAINTAINING -> stringResource(R.string.linux_maintenance_working)
