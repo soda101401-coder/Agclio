@@ -45,7 +45,8 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     val scope = rememberCoroutineScope()
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))
-    val installJob by remember(runtime.id) { LocalCliJobs.observeJob(runtime.id, "agy") }.collectAsState(initial = null)
+    val selectedJob by remember(runtime.id) { LocalCliJobs.observeJob(runtime.id, "agy") }.collectAsState(initial = null)
+    val installJob = selectedJob?.takeIf { it.runtimeId == runtime.id }
     val installing = installJob?.running == true
     val managedInstall = RuntimeEnvironments.supportsManagedAgy(context, runtime)
     val observedHub by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
