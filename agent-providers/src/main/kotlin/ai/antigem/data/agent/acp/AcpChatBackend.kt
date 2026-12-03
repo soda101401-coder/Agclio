@@ -1723,17 +1723,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     fun setOption(id: String, configId: String, value: JsonPrimitive) = run(id) { _, client ->
         val result = client.setConfigOption(state(id).transcript.conversation.sessionId, configId, value)
         change(id, persist = true) {
-            val setup = it.transcript.setup.orEmpty() + result
-            val previousOptions = (it.transcript.setup?.get("configOptions") as? JsonArray).orEmpty()
-                .filterIsInstance<JsonObject>()
-            val changedMode = configId == "mode" ||
-                previousOptions.any { option -> option.str("id") == configId && option.str("category") == "mode" }
-            val nativeMode = (result["configOptions"] as? JsonArray)?.filterIsInstance<JsonObject>()
-                ?.firstOrNull { option -> option.str("category") == "mode" || option.str("id") == "mode" }
-                ?.str("currentValue")
+            val setup = JsonObject(it.transcript.setup.orEmpty() + result)
             it.copy(transcript = it.transcript.copy(
-                setup = JsonObject(setup),
-                selectedMode = if (changedMode) nativeMode else it.transcript.selectedMode,
+                setup = setup,
+                selectedMode = if (result["configOptions"] is JsonArray) setup.nativeMode()
+                    else it.transcript.selectedMode,
             ))
         }
     }
@@ -2330,6 +2324,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                         reconcileAcpHistory(transcript.messages.drop(previousCount), replay),
                     initialization = client.initialization,
                     setup = setup,
+                    selectedMode = setup.nativeMode(),
                     nativeSessionDirectory = directoryIdentity,
                     previousMessageCount = previousCount,
                     continuationPending = newNativeSession || transcript.continuationPending,
@@ -2376,17 +2371,24 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
     }
 
+    private fun JsonObject.modeOption(): JsonObject? =
+        (get("configOptions") as? JsonArray)?.filterIsInstance<JsonObject>()
+            ?.firstOrNull { it.str("category") == "mode" || it.str("id") == "mode" }
+
+    private fun JsonObject.nativeMode(): String? {
+        val config = modeOption()
+        return if (config != null) config.str("currentValue") else obj("modes")?.str("currentModeId")
+    }
+
     private suspend fun restoreMode(client: AcpClient, record: Transcript, sessionId: String, setup: JsonObject): JsonObject {
         val preferred = record.selectedMode ?: RustPermissionManager.acpLaunchPermissions(
             context = app,
             providerId = record.provider.id,
             applyPermissionMode = true
         ).getOrNull()?.restoreModeId ?: return setup
-        val config = (setup["configOptions"] as? JsonArray)?.filterIsInstance<JsonObject>()
-            ?.firstOrNull { it.str("category") == "mode" || it.str("id") == "mode" }
+        val config = setup.modeOption()
         if (config != null) {
-            val supported = (config["options"] as? JsonArray)?.filterIsInstance<JsonObject>()
-                ?.any { it.str("value") == preferred } == true
+            val supported = config.acpSelectEntries().any { it.str("value") == preferred }
             if (supported && config.str("currentValue") != preferred) {
                 val configId = config.str("id") ?: return setup
                 return JsonObject(setup + client.setConfigOption(sessionId, configId, JsonPrimitive(preferred)))
@@ -2585,10 +2587,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 else -> transcript.messages
             }
             transcriptStore.append(id, envelope)
-            val next = transcript.copy(conversation = conversation, setup = setup, messages = messages, updates = recentAcpUpdates(transcript.updates + envelope),
+            val selectedMode = when (update?.str("sessionUpdate")) {
+                "config_option_update" -> if (update["configOptions"] is JsonArray) setup?.nativeMode() else transcript.selectedMode
+                "current_mode_update" -> if (update.str("currentModeId") != null) setup?.nativeMode() else transcript.selectedMode
+                else -> transcript.selectedMode
+            }
+            val next = transcript.copy(conversation = conversation, setup = setup, selectedMode = selectedMode,
+                messages = messages, updates = recentAcpUpdates(transcript.updates + envelope),
                 contextUsageAtMs = if (update?.str("sessionUpdate") == "usage_update") System.currentTimeMillis() else transcript.contextUsageAtMs)
             val now = android.os.SystemClock.elapsedRealtime()
-            if (conversation != transcript.conversation || setup != transcript.setup ||
+            if (conversation != transcript.conversation || setup != transcript.setup || selectedMode != transcript.selectedMode ||
                 (messages !== transcript.messages && (!state.generating || now - executor.lastCheckpoint >= 3_000))) {
                 executor.lastCheckpoint = now
                 transcriptStore.save(next)
