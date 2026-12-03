@@ -87,6 +87,5 @@ dependencies {
     implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")
     implementation("org.commonmark:commonmark-ext-task-list-items:0.24.0")
     implementation("ru.noties:jlatexmath-android:0.2.0")
-    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
     testImplementation(libs.junit)
 }
