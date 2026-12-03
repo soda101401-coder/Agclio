@@ -16,7 +16,7 @@ kotlin {
 
 dependencies {
     api(project(":core-domain"))
-    api(project(":core-prefs"))
+    implementation(project(":core-prefs"))
     api(project(":core-platform"))
     api(project(":protocol-agy-proto"))
     implementation(project(":core-ui-resources"))
