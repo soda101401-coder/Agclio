@@ -21,14 +21,8 @@ use std::{
 use tokio::sync::watch;
 
 type Health = Arc<tokio::sync::Mutex<(tokio::time::Instant, Option<String>)>>;
-type OAuthSlot = Arc<tokio::sync::Mutex<Option<NativeOAuth>>>;
+// Only remember the native authorization response for a browser callback.
 type OAuthKey = (Option<String>, String);
-
-struct NativeOAuth {
-    request: serde_json::Value,
-    attempt_id: String,
-    reply: serde_json::Value,
-}
 const HEALTH_TTL: Duration = Duration::from_secs(3);
 const HEALTH_TIMEOUT: Duration = Duration::from_millis(850);
 
@@ -81,7 +75,7 @@ pub(crate) struct OpenCodeProxy {
     upstream: Upstream,
     listener_port: u16,
     health: Arc<std::sync::Mutex<std::collections::BTreeMap<String, Health>>>,
-    oauth: Arc<std::sync::Mutex<std::collections::BTreeMap<OAuthKey, OAuthSlot>>>,
+    oauth: Arc<std::sync::Mutex<std::collections::BTreeMap<OAuthKey, serde_json::Value>>>,
     owner:Option<crate::agy_hub_owner::Identity>,
 }
 
@@ -174,16 +168,6 @@ impl OpenCodeProxy {
             return Err(StatusCode::CONFLICT);
         }
         Ok(endpoint)
-    }
-
-    async fn forget_oauth(&self, key: OAuthKey, attempt_id: &str) {
-        let slot = self.oauth.lock().unwrap().get(&key).cloned();
-        if let Some(slot) = slot {
-            let mut attempt = slot.lock().await;
-            if attempt.as_ref().is_some_and(|previous| previous.attempt_id == attempt_id) {
-                *attempt = None;
-            }
-        }
     }
 
     pub(crate) fn manages_instances(&self) -> bool {
@@ -445,18 +429,8 @@ async fn oauth_callback(State(upstream):State<OpenCodeProxy>,headers:HeaderMap,J
     let owned = if let Some(generation) = endpoint.generation.as_deref() {
         // Android callbacks belong to the native authorization which returned
         // this redirect URI, not to whichever runtime is selected now.
-        let slots: Vec<_> = upstream.oauth.lock().unwrap().iter()
-            .filter(|((owner, _), _)| owner.as_deref() == Some(generation))
-            .map(|(_, slot)| slot.clone()).collect();
-        let mut matched = false;
-        for slot in slots {
-            let attempt = slot.lock().await;
-            if attempt.as_ref().is_some_and(|attempt| matches_callback(&attempt.reply, &target)) {
-                matched = true;
-                break;
-            }
-        }
-        matched
+        upstream.oauth.lock().unwrap().iter()
+            .any(|((owner, _), reply)| owner.as_deref() == Some(generation) && matches_callback(reply, &target))
     } else {
         upstream.owner.is_some_and(|owner| crate::agy_hub_owner::owned_listeners(owner, port).is_ok())
     };
@@ -485,14 +459,12 @@ async fn forward(State(upstream): State<OpenCodeProxy>, request: Request) -> Res
         return start_oauth(upstream, endpoint, target, request).await;
     }
     if request.method() == axum::http::Method::DELETE && oauth_status_path(&target) {
-        let cancelled = oauth_attempt_key(&endpoint, &target);
+        let cancelled = (endpoint.generation.clone(), target.to_string());
         let response = relay(&upstream.client, request, target, |outbound| {
             outbound.basic_auth("opencode", Some(&endpoint.password))
         }).await.unwrap_or_else(|_| failure(StatusCode::BAD_GATEWAY, "OpenCode did not answer"));
         if response.status().is_success() {
-            if let Some((key, attempt_id)) = cancelled {
-                upstream.forget_oauth(key, &attempt_id).await;
-            }
+            upstream.oauth.lock().unwrap().remove(&cancelled);
         }
         return response;
     }
@@ -544,44 +516,9 @@ async fn start_oauth(proxy: OpenCodeProxy, endpoint: Arc<Endpoint>, target: Url,
         Ok(value) => value,
         Err(_) => return failure(StatusCode::BAD_REQUEST, "Invalid OpenCode authorization request"),
     };
-    let key = (endpoint.generation.clone(), target.as_str().to_owned());
-    let slot = proxy.oauth.lock().unwrap().entry(key).or_default().clone();
-    // A disconnected settings page does not abandon a native login start.
-    // The slot serializes starts only for this provider/location/instance.
+    // Forward every start to the CLI. Only the native result identifies the attempt.
     match tokio::spawn(async move {
-        let mut attempt = slot.lock().await;
-        if let Some(previous) = attempt.as_ref() {
-            let mut status_url = target.clone();
-            if let Ok(mut segments) = status_url.path_segments_mut() {
-                segments.push(&previous.attempt_id);
-            }
-            let response = match proxy.client.get(status_url)
-                .basic_auth("opencode", Some(&endpoint.password)).timeout(Duration::from_secs(8)).send().await {
-                Ok(response) => response,
-                Err(_) => return failure(StatusCode::BAD_GATEWAY, "OpenCode authorization status unavailable"),
-            };
-            if !response.status().is_success() {
-                if response.status() != StatusCode::NOT_FOUND {
-                    return crate::loopback_proxy::stream_response(response);
-                }
-            } else {
-                let status: serde_json::Value = match response.json().await {
-                    Ok(status) => status,
-                    Err(_) => return failure(StatusCode::BAD_GATEWAY, "OpenCode authorization status unavailable"),
-                };
-                if oauth_pending(&status) {
-                    if previous.request == body {
-                        return Json(previous.reply.clone()).into_response();
-                    }
-                    return failure(StatusCode::CONFLICT, "OpenCode already has an active authorization");
-                }
-                if !matches!(oauth_data(&status)["status"].as_str(), Some("complete" | "failed" | "expired")) {
-                    return failure(StatusCode::BAD_GATEWAY, "OpenCode authorization status unavailable");
-                }
-            }
-            *attempt = None;
-        }
-        let response = match proxy.client.post(target).basic_auth("opencode", Some(&endpoint.password))
+        let response = match proxy.client.post(target.clone()).basic_auth("opencode", Some(&endpoint.password))
             .json(&body).timeout(Duration::from_secs(60)).send().await {
             Ok(response) => response,
             Err(_) => return failure(StatusCode::BAD_GATEWAY, "OpenCode did not answer"),
@@ -592,9 +529,12 @@ async fn start_oauth(proxy: OpenCodeProxy, endpoint: Arc<Endpoint>, target: Url,
             Ok(reply) => reply,
             Err(_) => return failure(StatusCode::BAD_GATEWAY, "OpenCode did not return authorization"),
         };
-        if let Some(id) = oauth_data(&reply)["attemptID"].as_str() {
-            *attempt = Some(NativeOAuth { request: body,
-                attempt_id: id.to_owned(), reply: reply.clone() });
+        if let (Some(generation), Some(id)) = (&endpoint.generation, oauth_data(&reply)["attemptID"].as_str()) {
+            let mut status_url = target;
+            if let Ok(mut segments) = status_url.path_segments_mut() {
+                segments.push(id);
+            }
+            proxy.oauth.lock().unwrap().insert((Some(generation.clone()), status_url.to_string()), reply.clone());
         }
         (status, Json(reply)).into_response()
     }).await {
@@ -607,13 +547,6 @@ fn oauth_status_path(target: &Url) -> bool {
     let Some(segments) = target.path_segments() else { return false };
     let parts: Vec<_> = segments.collect();
     matches!(parts.as_slice(), ["api", "integration", _, "connect", "oauth", _])
-}
-
-fn oauth_attempt_key(endpoint: &Endpoint, target: &Url) -> Option<(OAuthKey, String)> {
-    let mut base = target.clone();
-    let id = base.path_segments()?.last()?.to_owned();
-    base.path_segments_mut().ok()?.pop();
-    Some(((endpoint.generation.clone(), base.to_string()), id))
 }
 
 fn oauth_pending(value: &serde_json::Value) -> bool {
@@ -638,9 +571,7 @@ async fn wait_oauth_status(proxy: &OpenCodeProxy, endpoint: &Endpoint, target: U
             Err(_) => return failure(StatusCode::BAD_GATEWAY, "OpenCode did not return OAuth status"),
         };
         if matches!(oauth_data(&value)["status"].as_str(), Some("complete" | "failed" | "expired")) {
-            if let Some((key, id)) = oauth_attempt_key(endpoint, &target) {
-                proxy.forget_oauth(key, &id).await;
-            }
+            proxy.oauth.lock().unwrap().remove(&(endpoint.generation.clone(), target.to_string()));
         }
         if !oauth_pending(&value) || tokio::time::Instant::now() >= deadline {
             return (status, Json(value)).into_response();
@@ -653,7 +584,7 @@ async fn wait_oauth_status(proxy: &OpenCodeProxy, endpoint: &Endpoint, target: U
 mod tests {
     use super::*;
     #[tokio::test]
-    async fn native_oauth_start_reuses_attempt_and_cancel_releases_it() {
+    async fn native_oauth_start_forwards_every_explicit_request() {
         use std::sync::atomic::AtomicUsize;
         use axum::{body::Body, routing::{post, get}};
         let starts = Arc::new(AtomicUsize::new(0));
@@ -681,23 +612,24 @@ mod tests {
         let first = forward(State(proxy.clone()), start("browser", "first"));
         let duplicate = forward(State(proxy.clone()), start("browser", "first"));
         let (first, duplicate) = tokio::join!(first, duplicate);
+        let mut ids = Vec::new();
         for response in [first, duplicate] {
             assert!(response.status().is_success());
             let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
             let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-            assert_eq!(oauth_data(&body)["attemptID"], "attempt-1");
+            ids.push(oauth_data(&body)["attemptID"].as_str().unwrap().to_owned());
         }
-        assert_eq!(starts.load(Ordering::SeqCst), 1);
-        let different_account = forward(State(proxy.clone()), start("browser", "second")).await;
-        assert_eq!(different_account.status(), StatusCode::CONFLICT);
-        let other = forward(State(proxy.clone()), start("device", "first")).await;
-        assert_eq!(other.status(), StatusCode::CONFLICT);
+        ids.sort();
+        assert_eq!(ids, vec!["attempt-1".to_owned(), "attempt-2".to_owned()]);
+        assert_eq!(starts.load(Ordering::SeqCst), 2);
+        assert!(forward(State(proxy.clone()), start("browser", "second")).await.status().is_success());
+        assert!(forward(State(proxy.clone()), start("device", "first")).await.status().is_success());
         let cancel = Request::builder().method("DELETE")
             .uri("/api/opencode/x/integration/github/connect/oauth/attempt-1?location%5Bdirectory%5D=%2Froot")
             .body(Body::empty()).unwrap();
         assert!(forward(State(proxy.clone()), cancel).await.status().is_success());
         assert!(forward(State(proxy), start("device", "first")).await.status().is_success());
-        assert_eq!(starts.load(Ordering::SeqCst), 2);
+        assert_eq!(starts.load(Ordering::SeqCst), 5);
         task.abort();
     }
 
@@ -718,12 +650,6 @@ mod tests {
         assert!(oauth_status_path(&url("/api/integration/github/connect/oauth/attempt?location%5Bdirectory%5D=%2Froot")));
         assert!(!oauth_status_path(&url("/api/integration/github/connect/oauth")));
         assert!(!oauth_status_path(&url("/api/integration/github/connect/oauth/attempt/complete")));
-        let endpoint = Endpoint { port: 1234, password: "test".into(), generation: Some("instance-a".into()) };
-        let start = url("/api/integration/github/connect/oauth?location%5Bdirectory%5D=%2Froot");
-        let status = url("/api/integration/github/connect/oauth/attempt?location%5Bdirectory%5D=%2Froot");
-        let (key, id) = oauth_attempt_key(&endpoint, &status).unwrap();
-        assert_eq!(key, (Some("instance-a".into()), start.to_string()));
-        assert_eq!(id, "attempt");
         assert!(oauth_pending(&json!({"data": {"status": "pending"}})));
         assert!(oauth_pending(&json!({"status": "pending"})));
         for status in ["complete", "failed", "expired", "unknown"] {
