@@ -67,13 +67,11 @@ object RustLocalBridge {
                     .header(authHeaderName, "1").build()).execute().use { response ->
                     if (!response.isSuccessful) return@use null
                     JSONObject(response.body?.string().orEmpty()).let {
-                        val valid = it.optString("backend") == "rust" && it.optString("mode") == mode &&
-                            it.optString("status") == "ok" &&
-                            it.optJSONArray("capabilities")?.let { advertised ->
-                                (0 until advertised.length()).map { index -> advertised.getString(index) }.toSet()
-                                    .containsAll(capabilities)
-                            } == true && isAlive
-                        it.optString("version").takeIf { version -> valid && version.isNotBlank() }
+                        // The authenticated startup receipt already established the host's mode
+                        // and capabilities. A version read does not renegotiate them.
+                        it.optString("version").takeIf { version ->
+                            isAlive && it.optString("status") == "ok" && version.isNotBlank()
+                        }
                     }
                 }
 
@@ -206,19 +204,11 @@ object RustLocalBridge {
             return response.getJSONObject("result")
         }
 
-        /** Fast metadata-only reads. No binding, restart, credentials or CLI dispatch. */
-        internal fun readInventory(path: String): JSONObject {
-            require(path in setOf("/api/local/services/inventory", "/api/local/codex/inventory", "/api/codex/status",
-                "/api/local/claude/inventory", "/api/local/agy/hub/status", "/api/local/opencode/inventory"))
-            check(isAlive)
-            return healthClient.newCall(Request.Builder().url(baseUrl + path)
-                .header(authHeaderName, "1").build()).execute().use { response ->
-                check(response.isSuccessful && isAlive)
-                val result = JSONObject(response.body?.string().orEmpty())
-                check(result.opt("success") == true)
-                result
+        /** Read the native owner table without starting or probing any CLI. */
+        internal fun serviceInventory(): JSONObject =
+            call("/api/local/services/inventory", timeoutSeconds = 3).also {
+                check(isAlive)
             }
-        }
 
         internal fun call(path: String, body: JSONObject? = null, timeoutSeconds: Long? = null,
             headers: Map<String, String> = emptyMap()): JSONObject {

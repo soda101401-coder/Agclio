@@ -254,14 +254,18 @@ impl Host {
         json!({"success": true, "bound": false})
     }
 
+    async fn retire(current: &mut Option<Running>, generation: Option<&str>) -> io::Result<()> {
+        if let Some(running) = current.as_mut().filter(|running| generation.is_none_or(|id| running.generation == id)) {
+            running.stop().await?;
+            *current = None;
+        }
+        Ok(())
+    }
+
     async fn stop(&self, request: Stop) -> io::Result<Value> {
         let slot = self.instances.lock().unwrap().get(&request.runtime_id).cloned();
         if let Some(slot) = slot {
-            let mut current = slot.lock().await;
-            if let Some(running) = current.as_mut().filter(|running| request.generation.as_ref().is_none_or(|generation| &running.generation == generation)) {
-                running.stop().await?;
-                *current = None;
-            }
+            Self::retire(&mut *slot.lock().await, request.generation.as_deref()).await?;
         }
         Ok(json!({"success": true}))
     }
@@ -269,12 +273,7 @@ impl Host {
     pub(crate) async fn stop_all(&self) -> io::Result<()> {
         let slots: Vec<_> = self.instances.lock().unwrap().values().cloned().collect();
         futures_util::future::join_all(slots.into_iter().map(|slot| async move {
-            let mut current = slot.lock().await;
-            if let Some(running) = current.as_mut() {
-                running.stop().await?;
-                *current = None;
-            }
-            Ok(())
+            Self::retire(&mut *slot.lock().await, None).await
         })).await.into_iter().collect::<io::Result<Vec<_>>>().map(|_| ())
     }
 

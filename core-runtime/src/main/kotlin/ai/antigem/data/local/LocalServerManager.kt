@@ -471,7 +471,7 @@ object LocalServerManager {
         val host = rustHost?.takeIf(::isCurrentRustHost)
             ?: return@withContext NativeServiceInventory(null, emptyList())
         val rows = try {
-            NativeServiceInventoryReader.aggregated(host.readInventory("/api/local/services/inventory"))
+            NativeServiceInventoryReader.aggregated(host.serviceInventory())
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -569,7 +569,7 @@ object LocalServerManager {
             val session = rustHost
             val inventory = if (captureRecoveryTargets && session?.isAlive == true) {
                 runCatching {
-                    session.readInventory("/api/local/services/inventory").optJSONObject("recovery")
+                    session.serviceInventory().optJSONObject("recovery")
                 }.onFailure { Log.w(TAG, "Native recovery inventory unavailable", it) }.getOrNull()
             } else null
             stopRustHostLocked()
