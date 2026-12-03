@@ -187,8 +187,11 @@ jobs:
 
       - name: Run unit tests
         run: |
-          ./gradlew --continue :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest :core-protocol:testDebugUnitTest \
-            :agent-providers:testDebugUnitTest :agent-paseo:testDebugUnitTest :app:testReleaseUnitTest \
+          # Reuse the production classes compiled by assembleRelease. AGP 9
+          # normally enables only debug host tests; opt into release for this invocation.
+          ./gradlew --continue --max-workers=2 --no-parallel -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
+            :core-platform:testReleaseUnitTest :core-bridge:testReleaseUnitTest :core-prefs:testReleaseUnitTest :core-protocol:testReleaseUnitTest \
+            :agent-providers:testReleaseUnitTest :agent-paseo:testReleaseUnitTest :app:testReleaseUnitTest \
             -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
 
       - name: Retain unit test reports
@@ -198,7 +201,7 @@ jobs:
           name: release-unit-tests
           path: |
             **/build/test-results/testReleaseUnitTest/
-            **/build/test-results/testDebugUnitTest/
+            **/build/test-results/test/
 
       - name: Publish APK release
         if: success() && inputs.publish
