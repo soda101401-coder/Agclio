@@ -675,7 +675,10 @@ fun ChatScreen(
         when (cmd) {
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MODEL_PICKER -> showModelSelector = true
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.GOAL -> showCodexGoal = true
-            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.SUBAGENTS -> nativeChildrenConversation = currentConv?.id
+            ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.SUBAGENTS -> {
+                nativeLiveChildId = null
+                nativeChildrenConversation = currentConv?.id
+            }
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.BACKGROUND_TERMINALS -> showCodexBackgroundTerminals = true
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.SETTINGS -> { openCodexSettings = true; showSettingsDialog = true }
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MCP -> {
@@ -1645,6 +1648,12 @@ fun ChatScreen(
                 nativeChildrenConversation = currentConv?.id
             }
         },
+        onOpenCodexNativeChild = { childId ->
+            if (isCodexChat) {
+                nativeLiveChildId = childId
+                nativeChildrenConversation = currentConv?.id
+            }
+        },
         onQuote = { quoted ->
             if (quoted.isNotBlank() && !isReadOnlyChat) {
                 val limit = 12000
@@ -1816,7 +1825,11 @@ fun ChatScreen(
                 nativeChildrenConversation = null
                 nativeLiveChildId = null
             }
-            else if (isCodexChat) CodexNativeChildrenSheet(codexBackend, conversationId) { nativeChildrenConversation = null }
+            else if (isCodexChat) CodexNativeChildrenSheet(codexBackend, conversationId,
+                initialChildId = nativeLiveChildId) {
+                nativeChildrenConversation = null
+                nativeLiveChildId = null
+            }
         }
         if (showNativeCliTerminal) {
             androidx.compose.runtime.DisposableEffect(viewModel) {
