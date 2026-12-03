@@ -256,7 +256,6 @@ dependencies {
   implementation(project(":core-platform"))
   implementation(project(":core-designsystem"))
   implementation(project(":core-navigation"))
-  implementation(project(":core-engine"))
   implementation(project(":core-bridge"))
   implementation(project(":agent-paseo"))
   implementation(project(":agent-providers"))
