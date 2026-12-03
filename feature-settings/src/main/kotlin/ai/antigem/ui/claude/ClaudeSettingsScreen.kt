@@ -374,7 +374,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         LaunchedEffect(nativeJob?.running, nativeJob?.exitCode) {
             if (nativeJob != null && !nativeJob.running) deps.account.refreshStatus()
         }
-        val managedVersion = ai.antigem.ui.settings.managedCliVersion("claude", running)
+        val managedVersion = ai.antigem.ui.settings.managedCliVersion("claude", nativeJob?.inventoryRevision ?: 0L)
         if (status?.installed != true && managedVersion == null &&
             (managed || state == ClaudeStatus.NOT_INSTALLED)
         ) {
@@ -384,7 +384,7 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
             AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
                 enabled = !running, busy = running) { deps.config.startCliJob("update") }
         }
-        ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, running, job?.exit_code, job?.log.orEmpty(), agent = "claude")
+        ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, running, job?.exit_code, job?.log.orEmpty(), agent = "claude", local = nativeJob)
     }
 
     SettingsContentCard {
