@@ -373,15 +373,15 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "claude") }.collectAsState(initial = null)
         val nativeJob = selectedJob?.takeIf { it.runtimeId == runtime.id && managed }
         val running = nativeJob?.running ?: (job?.running == true)
-        val managedVersion = ai.antigem.ui.settings.managedCliVersion("claude", runtime.id, nativeJob?.inventoryRevision ?: 0L)
-        if (status?.installed != true && managedVersion == null &&
-            (managed || state == ClaudeStatus.NOT_INSTALLED)
-        ) {
-            AgentSettingAction(stringResource(R.string.claude_settings_screen_install_claude_code), DsRoundedIcons.Download,
-                enabled = !running, busy = running) { deps.config.startCliJob("install") }
-        } else if (managed || status?.installed == true) {
-            AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
-                enabled = !running, busy = running) { deps.config.startCliJob("update") }
+        val installed = status?.installed == true ||
+            (managed && ai.antigem.ui.settings.managedCliVersion("claude", runtime.id,
+                nativeJob?.inventoryRevision ?: 0L) != null)
+        if (managed || status?.installed == true || (!installed && state == ClaudeStatus.NOT_INSTALLED)) {
+            AgentSettingAction(stringResource(if (installed) R.string.bridge_ui_check_for_updates
+                else R.string.claude_settings_screen_install_claude_code), DsRoundedIcons.Download,
+                enabled = !running, busy = running) {
+                deps.config.startCliJob(if (installed) "update" else "install")
+            }
         }
         ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, running, job?.exit_code, job?.log.orEmpty(), agent = "claude", local = nativeJob)
     }
