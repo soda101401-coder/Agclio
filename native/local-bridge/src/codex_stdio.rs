@@ -462,6 +462,15 @@ impl Codex {
         result
     }
 
+    // HTTP callers share one detached operation, even for history reads.
+    async fn dispatch(&self, method: String, params: Value, limit: Duration) -> Value {
+        let deadline = Instant::now() + limit;
+        let server = self.clone();
+        tokio::spawn(async move {
+            server.call_subscribed(&method, params, deadline).await
+        }).await.unwrap_or_else(|_| unknown_outcome("Codex RPC operation stopped"))
+    }
+
     async fn call_subscribed(&self, method: &str, params: Value, deadline: Instant) -> Value {
         // An active goal can immediately start a native turn; reads, pause and clear must not load a thread.
         let subscribe = needs_subscription(method)
@@ -690,8 +699,8 @@ async fn turns_meta(
         );
     };
     let reply = codex
-        .call(
-            "thread/read",
+        .dispatch(
+            "thread/read".to_owned(),
             json!({"threadId": thread}),
             Duration::from_secs(30),
         )
@@ -723,12 +732,7 @@ async fn rpc(Extension(codex): Extension<Codex>, Json(request): Json<Rpc>) -> Js
         return Json(json!({"success": false, "error": "Invalid Codex RPC method"}));
     }
     let limit = Duration::from_millis(request.timeout_ms.unwrap_or(120_000).clamp(1, 600_000));
-    let deadline = Instant::now() + limit;
-    // Forward the native operation without an independent admission quota.
-    let result = tokio::spawn(async move {
-        codex.call_subscribed(&request.method, request.params, deadline).await
-    }).await.unwrap_or_else(|_| unknown_outcome("Codex RPC operation stopped"));
-    Json(result)
+    Json(codex.dispatch(request.method, request.params, limit).await)
 }
 
 async fn requests(Extension(codex): Extension<Codex>) -> Json<Value> {
