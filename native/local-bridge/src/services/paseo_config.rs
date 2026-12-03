@@ -195,8 +195,24 @@ fn with_home<T>(home: &Path, operation: impl FnOnce(&File) -> io::Result<T>) -> 
     home.set_permissions(fs::Permissions::from_mode(0o700))?;
     let lock = open_at(&home, OsStr::new(".config.lock"), libc::O_CREAT | libc::O_RDWR | libc::O_NONBLOCK, 0o600)?;
     if !lock.metadata()?.is_file() { return Err(bad("Invalid Paseo config lock")); }
+    with_config_lock(lock, || operation(&home))
+}
+
+fn with_config_lock<T>(lock: File, operation: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 { return Err(io::Error::last_os_error()); }
-    operation(&home)
+    // A concurrently forked process can briefly retain a duplicate of this fd,
+    // even with CLOEXEC. Release the flock at the end of the critical section,
+    // rather than relying on the last descriptor being closed.
+    struct Unlock(File);
+    impl Drop for Unlock {
+        fn drop(&mut self) {
+            while unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) } != 0 {
+                if io::Error::last_os_error().kind() != io::ErrorKind::Interrupted { break; }
+            }
+        }
+    }
+    let _guard = Unlock(lock);
+    operation()
 }
 pub(crate) fn prepare_app(home: &Path, port: u16) -> io::Result<()> {
     with_home(home, |home| prepare(home, &port.to_string()))
@@ -208,6 +224,23 @@ pub(crate) fn run(args: &[String]) -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn config_lock_releases_even_when_a_duplicate_fd_survives() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join(".config.lock");
+        let open = || OpenOptions::new().read(true).write(true).create(true).open(&path).unwrap();
+        let lock = open();
+        let inherited = lock.try_clone().unwrap();
+        let result = with_config_lock(lock, || {
+            let competing = with_config_lock(open(), || Ok(()));
+            assert_eq!(competing.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            Err::<(), _>(bad("operation failed"))
+        });
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        with_config_lock(open(), || Ok(())).unwrap();
+        drop(inherited);
+    }
+
     #[test]
     fn initialization_preserves_existing_configuration() {
         let temp = tempfile::tempdir().unwrap();
