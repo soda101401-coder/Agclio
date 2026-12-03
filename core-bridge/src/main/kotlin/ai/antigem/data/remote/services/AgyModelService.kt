@@ -68,11 +68,7 @@ class AgyModelService {
                     nameToModelEnum[m.baseName.lowercase()] = m.id
                 }
             }
-            if (defaultModelEnum.isBlank() || !allValidEnums.contains(defaultModelEnum)) {
-                defaultModelEnum = models.firstOrNull {
-                    it.displayName.contains("flash", ignoreCase = true) || it.key.contains("flash", ignoreCase = true)
-                }?.id ?: models.first().id
-            }
+            defaultModelEnum = (models.firstOrNull { it.isDefault } ?: models.first()).id
         }
 
         fun resolveModelEnum(rawInput: String?): String {
