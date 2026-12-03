@@ -32,6 +32,20 @@ class AcpChatControlsTest {
     }
 
     @Test
+    fun groupedModesUseTheSameChoicesForDisplayAndRestore() {
+        val option = objectOf("""
+            {"id":"execution","category":"mode","currentValue":"plan","options":[
+              {"name":"Execution","options":[{"value":"build","name":"Build"},{"value":"plan","name":"Plan"}]}
+            ]}
+        """)
+        val mapped = state("""{"configOptions":[$option]}""").mapControls(true)
+        val entries = option.acpSelectEntries()
+        assertEquals(listOf(JsonPrimitive("build"), JsonPrimitive("plan")), entries.map { it["value"] })
+        assertEquals(listOf("build", "plan"), mapped.values.getValue("execution").keys.toList())
+        assertEquals("plan", mapped.controls.options.single().selectedId)
+    }
+
+    @Test
     fun exposesLegacyModelsAndOnlyAdvertisedCommandsAndContext() {
         val state = state(
             """{"models":{"currentModelId":"old","availableModels":[{"modelId":"old","name":"Legacy"}]}}""",
