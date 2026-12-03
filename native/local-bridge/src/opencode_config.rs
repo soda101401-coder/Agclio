@@ -25,7 +25,7 @@ impl ConfigState {
 
     pub(crate) fn prepare(&self, directory: PathBuf) -> io::Result<()> {
         run(self, Command { directory: Some(directory), action: "prepare".into(),
-            id: String::new(), value: Value::Null }).map(|_| ())
+            id: String::new(), value: Value::Null, extra: Map::new() }).map(|_| ())
     }
 }
 #[derive(Deserialize)]
@@ -34,6 +34,7 @@ struct Command {
     action: String,
     #[serde(default)] id: String,
     #[serde(default)] value: Value,
+    #[serde(flatten)] extra: Map<String, Value>,
 }
 
 fn err(message: &'static str) -> io::Error { io::Error::new(io::ErrorKind::InvalidData, message) }
@@ -80,6 +81,9 @@ fn owned_directory(home:&Path,identity:&str)->io::Result<(PathBuf,File)> {
 
 fn command_directory(state: &ConfigState, c: &Command) -> io::Result<(PathBuf, Option<Arc<File>>)> {
     if let Some((dir, lease)) = &state.remote {
+        if c.directory.is_some() || !c.extra.is_empty() {
+            return Err(err("Remote OpenCode configuration uses the server-owned environment"));
+        }
         return Ok((dir.clone(), Some(lease.clone())));
     }
     // Android supplies the actual environment directory and holds its use lease.
@@ -433,7 +437,7 @@ impl RemoteConfig {
         let meta=home.metadata()?;
         let (dir,lease)=owned_directory(&home,&format!("{}:{}",meta.dev(),meta.ino()))?;
         let state=ConfigState{lock:Arc::new(Mutex::new(())),remote:Some((dir,Arc::new(lease)))};
-        run(&state,Command{directory:None,action:"prepare".into(),id:String::new(),value:Value::Null})?;
+        run(&state,Command{directory:None,action:"prepare".into(),id:String::new(),value:Value::Null,extra:Map::new()})?;
         Ok(Self(state))
     }
     pub(crate) fn path(&self)->PathBuf{self.0.remote.as_ref().expect("fixed remote config").0.join(CONFIG)}
@@ -456,6 +460,24 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(state: ConfigState, proxy
 mod tests {
     use super::*;
     #[test]
+    fn remote_configuration_rejects_other_environment_selectors() {
+        let home = tempfile::tempdir().unwrap();
+        let remote = RemoteConfig::prepare(home.path()).unwrap();
+        for request in [
+            json!({"action":"providers.list","distro":"ubuntu"}),
+            json!({"action":"providers.list","directory":"/other/home"}),
+            json!({"action":"mcp.put","runtimeId":"other","id":"fixture",
+                "value":{"type":"local","command":["demo"]}}),
+        ] {
+            let command: Command = serde_json::from_value(request).unwrap();
+            assert_eq!(run(&remote.0, command).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        }
+        let command = serde_json::from_value(json!({"action":"providers.list"})).unwrap();
+        assert_eq!(run(&remote.0, command).unwrap()["success"], true);
+        assert!(load(remote.path().parent().unwrap()).unwrap()["mcp"]["servers"].get("fixture").is_none());
+    }
+
+    #[test]
     fn native_config_is_authoritative_and_preserves_unmanaged_fields() {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path();
@@ -466,7 +488,7 @@ mod tests {
         // A stale sidecar is deliberately not authoritative.
         write_json(&config.join(PROVIDERS), &json!([])).unwrap();
         let state = ConfigState::local(config.to_owned());
-        let reply = run(&state, Command { directory:Some(config.to_owned()), action:"providers.update".into(), id:"custom".into(), value:json!({"name":"B","base_url":"https://example.org/v1","models":[{"id":"m"}]}) }).unwrap();
+        let reply = run(&state, Command { directory:Some(config.to_owned()), action:"providers.update".into(), id:"custom".into(), value:json!({"name":"B","base_url":"https://example.org/v1","models":[{"id":"m"}]}), extra:Map::new() }).unwrap();
         assert!(reply["provider"].get("api_key").is_none());
         let saved = load(config).unwrap();
         assert_eq!(saved["providers"]["custom"]["settings"]["apiKey"], "secret1234");
@@ -534,7 +556,7 @@ mod tests {
         fs::create_dir_all(&config).unwrap();
         fs::write(config.join(CONFIG), b"{invalid").unwrap();
         let state = ConfigState::local(dir.path().to_owned());
-        assert!(run(&state, Command { directory:Some(config.clone()), action:"mcp.delete".into(), id:"test".into(), value:Value::Null }).is_err());
+        assert!(run(&state, Command { directory:Some(config.clone()), action:"mcp.delete".into(), id:"test".into(), value:Value::Null, extra:Map::new() }).is_err());
         assert_eq!(fs::read(config.join(CONFIG)).unwrap(), b"{invalid");
     }
 }
