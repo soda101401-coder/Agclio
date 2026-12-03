@@ -323,12 +323,14 @@ object RuntimeHostClient {
     }
 
     internal fun observeTermuxNetwork(context: Context) {
+        // Keep the subscription intent even if the first registration reply is lost.
+        // REGISTER restores observation only, never the original operation.
+        synchronized(lock) { observeTermux = true }
         // Prepare the inexpensive loopback listener independently of resolver writes.
         reconnectScope.launch { runCatching { termuxHttpsProxy(context) } }
         call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {
             putString("operation", "observe-termux")
         })
-        synchronized(lock) { observeTermux = true }
     }
 
     internal fun termuxHttpsProxy(context: Context): String? {
@@ -343,13 +345,18 @@ object RuntimeHostClient {
     }
 
     internal fun dnsCall(context: Context, distro: LinuxTerminalRuntime, operation: String,
-        servers: List<String>? = null, policy: LinuxExecPolicy? = null): Bundle =
-        call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {
+        servers: List<String>? = null, policy: LinuxExecPolicy? = null): Bundle {
+        // A DNS subscription is independent of the success of an individual
+        // request. Preserve it across Binder death; never replay mutations.
+        synchronized(lock) {
+            if (operation == "unregister") dnsSubscriptions.remove(distro)
+            else dnsSubscriptions.add(distro)
+        }
+        return call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {
             putString("distro", distro.name)
             putString("operation", operation)
             putStringArrayList("servers", servers?.let { ArrayList(it) })
             putString("policy", policy?.name)
-        }, if (operation == "inspect") 120 else 20).also {
-            if (operation != "unregister") synchronized(lock) { dnsSubscriptions.add(distro) }
-        }
+        }, if (operation == "inspect") 120 else 20)
+    }
 }

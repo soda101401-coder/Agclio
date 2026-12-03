@@ -68,7 +68,8 @@ class RuntimeHostService : Service() {
                         if (restored.isNotEmpty() || restoreTermux) {
                             reconcileDns()
                             scope.launch(dnsDispatcher) {
-                                if (restoreTermux) LinuxGuestDns.observeTermux(this@RuntimeHostService)
+                                if (restoreTermux) runCatching { LinuxGuestDns.observeTermux(this@RuntimeHostService) }
+                                    .onFailure { android.util.Log.w("RuntimeHostService", "Termux DNS subscription restoration unavailable", it) }
                                 for (distro in restored) {
                                     if (distro in desiredDns.get() && LinuxEnvironmentManager.installed(this@RuntimeHostService, distro))
                                         runCatching { LinuxGuestDns.prepare(this@RuntimeHostService, distro) }

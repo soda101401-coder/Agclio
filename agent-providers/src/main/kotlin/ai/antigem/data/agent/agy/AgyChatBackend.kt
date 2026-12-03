@@ -518,8 +518,7 @@ class AgyChatBackend(
                                         (LocalServerManager.currentAgyHubRpcBinding(requestedRuntime) != null ||
                                             status.phase in setOf(LocalServerManager.AgyHubPreviewPhase.FAILED,
                                                 LocalServerManager.AgyHubPreviewPhase.EXITED,
-                                                LocalServerManager.AgyHubPreviewPhase.STOPPED,
-                                                LocalServerManager.AgyHubPreviewPhase.UNREACHABLE)))
+                                                LocalServerManager.AgyHubPreviewPhase.STOPPED)))
                                 }
                             }
                             LocalServerManager.currentAgyHubRpcBinding(requestedRuntime) != null
