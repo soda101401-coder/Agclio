@@ -252,7 +252,14 @@ async fn binding(State(host): State<Host>, Json(request): Json<BindingRequest>) 
             body["sourceSha256"] = json!(digest);
             body
         }
-        _ => json!({"success": true, "bound": false}),
+        _ => {
+            let mut body = host.manager.status().await.map(snapshot)
+                .unwrap_or_else(|| json!({"success": true, "phase": "stopped"}));
+            // Not bound to this execution; retain the current owner's phase
+            // and generation so recovery does not need another HTTP query.
+            body["bound"] = json!(false);
+            body
+        },
     };
     reply(StatusCode::OK, body)
 }
