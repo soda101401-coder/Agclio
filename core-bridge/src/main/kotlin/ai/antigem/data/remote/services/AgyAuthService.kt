@@ -34,7 +34,9 @@ class AgyAuthService {
         try {
             pinned?.verify()
             val managed = bridge.managedAuthRpc(pinned?.binding, login = true)
-            if (managed != null) return@withContext Result.success(projectLogin(managed.optJSONObject("authResult")))
+            if (managed != null) return@withContext Result.success(projectLogin(
+                managed.optJSONObject("response")?.optJSONObject("authResult"),
+                managed.opt("loginConfirmed") as? Boolean))
             if (RemoteServerManager.usesManagedRustAgy()) {
                 try {
                     bridge.beginLegacyRemoteLoginFeedback()
@@ -77,14 +79,16 @@ class AgyAuthService {
         }
     }
 
-    private fun projectLogin(native: JSONObject?): AgyLoginResult? = native?.let {
+    private fun projectLogin(native: JSONObject?, confirmed: Boolean?): AgyLoginResult? {
+        if (native == null && confirmed == null) return null
         fun JSONObject?.text(key: String): String? = this?.opt(key) as? String
-        AgyLoginResult(
-            it.optBoolean("hasValidAuth"),
-            firstPresent(it.text("uiMessage"), it.optJSONObject("ineligible").text("reason"),
-                it.optJSONObject("generalError").text("reason"), it.optJSONObject("tosViolation").text("message")),
-            firstPresent(it.optJSONObject("ineligible").text("verificationUrl"),
-                it.optJSONObject("verificationRequired").text("verificationUrl"))
+        return AgyLoginResult(
+            confirmed ?: (native?.optBoolean("hasValidAuth") == true),
+            firstPresent(native.text("uiMessage"), native?.optJSONObject("ineligible").text("reason"),
+                native?.optJSONObject("generalError").text("reason"), native?.optJSONObject("tosViolation").text("message")),
+            firstPresent(native?.optJSONObject("ineligible").text("verificationUrl"),
+                native?.optJSONObject("verificationRequired").text("verificationUrl")),
+            confirmationComplete = confirmed != null
         )
     }
 

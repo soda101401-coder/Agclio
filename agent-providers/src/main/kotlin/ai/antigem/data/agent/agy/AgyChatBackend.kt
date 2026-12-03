@@ -493,10 +493,13 @@ class AgyChatBackend(
             try {
                 if (!current()) return@launch
                 val pinned = AgyHubPinnedOperation.capture(origin.runtimeId, strictAccount = false)
-                val observe = agyBridgeService.captureManagedLoginConfirmation()
+                val managedLocal = ai.antigem.data.local.LocalServerManager.ownsAgyHub()
+                // Older external bridges still require their original confirmation path.
+                val observe = if (managedLocal) null else agyBridgeService.captureManagedLoginConfirmation()
                 if (!current()) return@launch
                 _authFeedbackMessage.tryEmit(application.getString(R.string.agy_auth_login_starting))
-                val result = withContext(pinned) { agyHubClient.login(origin.hub).getOrNull() }
+                val response = withContext(pinned) { agyHubClient.login(origin.hub) }
+                val result = if (managedLocal) response.getOrThrow() else response.getOrNull()
                 if (!current()) return@launch
                 if (result?.signedIn == true) {
                     finishHubLogin(origin.hub, ::current)
@@ -508,9 +511,11 @@ class AgyChatBackend(
                     _agyLoginIssue.value = AgyLoginIssue(reason ?: "需要验证账号后才能登录。", verificationUrl)
                     return@launch
                 }
-                val confirmed = if (observe != null) {
-                    kotlinx.coroutines.withTimeoutOrNull(120_000L) { observe() } == true
-                } else awaitLegacyLogin(origin.hub, ::current)
+                val confirmed = when {
+                    managedLocal || result?.confirmationComplete == true -> false
+                    observe != null -> kotlinx.coroutines.withTimeoutOrNull(120_000L) { observe() } == true
+                    else -> awaitLegacyLogin(origin.hub, ::current)
+                }
                 if (!current()) return@launch
                 if (confirmed) finishHubLogin(origin.hub, ::current)
                 else _agyLoginIssue.value = AgyLoginIssue("登录尚未获得原生确认，请重新登录或检查 Hub 状态。")

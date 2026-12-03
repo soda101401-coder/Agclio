@@ -404,7 +404,8 @@ class AgyBridgeService(
                 }.build()
         }
         val result = try {
-            withTimeoutOrNull(if (login) 130_000L else 35_000L) {
+            // The Rust auth owner may await native login confirmation after Login returns.
+            withTimeoutOrNull(if (login) 260_000L else 35_000L) {
                 hubSocketMessages(request, current).first { message ->
                     check(current() && message.getLong("generation") == generation) { "Hub authentication binding changed" }
                     if (login && message.optString("type") == "url") {
@@ -419,7 +420,7 @@ class AgyBridgeService(
             throw rejected
         }
         check(result.optBoolean("success")) { result.optString("error", "Hub authentication not confirmed") }
-        return result.getJSONObject("response")
+        return result
     }
 
     /** Older Rust hosts expose only native login URL feedback. */

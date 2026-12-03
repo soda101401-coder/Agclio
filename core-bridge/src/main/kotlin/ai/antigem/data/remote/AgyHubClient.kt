@@ -102,7 +102,8 @@ class AgyHubClient {
         val isOffline: Boolean = false
     )
 
-    data class AgyLoginResult(val signedIn: Boolean, val message: String?, val verificationUrl: String?)
+    data class AgyLoginResult(val signedIn: Boolean, val message: String?, val verificationUrl: String?,
+        val confirmationComplete: Boolean = false)
 
     suspend fun login(hubUrl: String = AuthPreferences.currentHubUrl): Result<AgyLoginResult?> =
         authService.login(hubUrl)

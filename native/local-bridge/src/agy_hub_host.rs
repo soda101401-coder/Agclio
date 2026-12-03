@@ -704,12 +704,50 @@ struct AuthQuery {
     action: AuthAction,
 }
 
+// Only native authentication observations can confirm a pending Login.
+// An initially unknown identity must not be mistaken for an account change.
+fn observed_login(snapshot: &Option<Message>) -> Option<(bool, Option<String>)> {
+    let Some(Message::Text(text)) = snapshot else { return None; };
+    let value: Value = serde_json::from_str(text.as_str()).ok()?;
+    Some((value["loggedIn"].as_bool()?, value["accountIdentity"].as_str().map(str::to_owned)))
+}
+
+fn login_transition(baseline: &mut Option<(bool, Option<String>)>, current: Option<(bool, Option<String>)>) -> bool {
+    let Some((logged_in, identity)) = current else { return false; };
+    if !logged_in {
+        *baseline = Some((false, None));
+        return false;
+    }
+    let confirmed = match baseline.as_ref() {
+        Some((false, _)) => true,
+        Some((true, Some(previous))) => identity.as_ref().is_some_and(|next| next != previous),
+        _ => false,
+    };
+    if !confirmed && baseline.as_ref().is_none_or(|(_, previous)| previous.is_none()) {
+        *baseline = Some((true, identity));
+    }
+    confirmed
+}
+
+fn login_rejected(value: &Value) -> bool {
+    let result = &value["authResult"];
+    [
+        &result["uiMessage"], &result["ineligible"]["reason"],
+        &result["generalError"]["reason"], &result["tosViolation"]["message"],
+        &result["ineligible"]["verificationUrl"], &result["verificationRequired"]["verificationUrl"],
+    ].iter().any(|value| value.as_str().is_some_and(|text| !text.trim().is_empty()))
+}
+
 async fn manage_auth(State(host): State<Host>, Query(query): Query<AuthQuery>, ws: WebSocketUpgrade) -> Response {
     if *host.shutdown.borrow() { return StatusCode::SERVICE_UNAVAILABLE.into_response(); }
     ws.on_upgrade(move |mut socket| async move {
         let result = host.run_auth(query, &mut socket).await;
         let body = match result {
-            Ok(value) => json!({"type":"result","success":true,"generation":query.generation,"response":value}),
+            Ok((value, confirmation)) => {
+                let mut body = json!({"type":"result","success":true,"generation":query.generation,"response":value});
+                if let Some(confirmed) = confirmation { body["loginConfirmed"] = json!(confirmed); }
+                body
+            },
             Err(error) => json!({"type":"result","success":false,"generation":query.generation,"error":error}),
         };
         let _ = tokio::time::timeout(Duration::from_secs(2), async {
@@ -720,7 +758,7 @@ async fn manage_auth(State(host): State<Host>, Query(query): Query<AuthQuery>, w
 }
 
 impl Host {
-    async fn run_auth(&self, query: AuthQuery, socket: &mut WebSocket) -> Result<Value, &'static str> {
+    async fn run_auth(&self, query: AuthQuery, socket: &mut WebSocket) -> Result<(Value, Option<bool>), &'static str> {
         let _admission = self.auth_operation.try_lock().map_err(|_| "Hub authentication operation already active")?;
         let generation = query.generation;
         let mut completion = self.manager.completion(generation).await.ok_or("Hub generation changed")?;
@@ -740,11 +778,30 @@ impl Host {
             Some(self.manager.begin_login(generation).await.map_err(|_| "Hub login binding changed")?)
         } else { None };
         let rpc = async {
-            if login {
-                agy_hub_rpc::login(status.port, framed.clone(), &csrf).await
-            } else {
-                agy_hub_rpc::logout(status.port, framed.clone(), &csrf).await
+            if !login {
+                return agy_hub_rpc::logout(status.port, framed.clone(), &csrf).await.map(|value| (value, None));
             }
+            // The same per-generation native watch serves connection status and
+            // authentication. Do not start a second status polling loop.
+            let mut observation = self.observe(generation).await;
+            let mut baseline = if let Some(receiver) = observation.as_mut() {
+                match tokio::time::timeout(Duration::from_secs(6),
+                    receiver.wait_for(|snapshot| observed_login(snapshot).is_some())).await {
+                    Ok(Ok(snapshot)) => observed_login(&snapshot),
+                    _ => None,
+                }
+            } else { None };
+            let value = agy_hub_rpc::login(status.port, framed.clone(), &csrf).await?;
+            let confirmed = if value["authResult"]["hasValidAuth"].as_bool() == Some(true) {
+                true
+            } else if login_rejected(&value) {
+                false
+            } else if let Some(receiver) = observation.as_mut() {
+                matches!(tokio::time::timeout(Duration::from_secs(120),
+                    receiver.wait_for(|snapshot| login_transition(&mut baseline, observed_login(snapshot)))).await,
+                    Ok(Ok(_)))
+            } else { false };
+            Ok((value, Some(confirmed)))
         };
         tokio::pin!(rpc);
         let url = async {
@@ -1083,6 +1140,20 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
 #[cfg(test)]
 mod observation_tests {
     use super::*;
+
+    #[test]
+    fn native_login_confirmation_requires_known_account_transition() {
+        let mut baseline = None;
+        assert!(!login_transition(&mut baseline, Some((true, None))));
+        assert!(!login_transition(&mut baseline, Some((true, Some("one".into())))));
+        assert!(!login_transition(&mut baseline, Some((true, Some("one".into())))));
+        assert!(login_transition(&mut baseline, Some((true, Some("two".into())))));
+        let mut baseline = Some((false, None));
+        assert!(!login_transition(&mut baseline, None));
+        assert!(login_transition(&mut baseline, Some((true, None))));
+        assert!(login_rejected(&json!({"authResult":{"ineligible":{"reason":"not eligible"}}})));
+        assert!(!login_rejected(&json!({"authResult":{"hasValidAuth":false}})));
+    }
 
     #[test]
     fn native_health_preserves_transient_binding_without_inventing_rpc_success() {
