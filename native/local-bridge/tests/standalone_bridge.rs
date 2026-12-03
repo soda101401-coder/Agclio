@@ -1,6 +1,6 @@
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader},
     process::{Command, Stdio},
 };
 use tempfile::TempDir;
@@ -87,7 +87,8 @@ fn component_tool_reuses_legacy_paseo_package_and_rejects_corruption() {
 }
 
 #[test]
-fn cli_deployment_owns_its_environment_through_verification() {
+fn cli_deployment_owns_its_environment_through_import() {
+    use std::os::fd::AsRawFd;
     use std::os::unix::fs::PermissionsExt;
 
     let binary = env!("CARGO_BIN_EXE_agclio-local-bridge");
@@ -109,31 +110,37 @@ fn cli_deployment_owns_its_environment_through_verification() {
     let other = root.join("other");
     fs::create_dir(&home).unwrap();
     fs::create_dir(&other).unwrap();
-    let deployment = |home: &std::path::Path, verify| {
+    let preparation = root.join("preparation.lock");
+    let gate = fs::OpenOptions::new().write(true).create_new(true).open(&preparation).unwrap();
+    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+    lock.l_type = libc::F_WRLCK as _;
+    lock.l_whence = libc::SEEK_SET as _;
+    assert_eq!(unsafe { libc::fcntl(gate.as_raw_fd(), libc::F_SETLK, &lock) }, 0);
+    let deployment = |home: &std::path::Path, wait_for_preparation| {
         let mut request = serde_json::json!({
             "home": home, "action": "select",
             "query": {"abi": "arm64-v8a", "libc": "glibc", "allowGlibcLoader": false, "version": "1.2.3"}
         });
-        if verify {
-            request["verification"] = serde_json::json!({"core": root.join("unused"), "runtimeHome": home});
+        if wait_for_preparation {
+            request["preparationLock"] = serde_json::json!(preparation);
         }
         let mut command = Command::new(binary);
         command.arg("component-tool").arg(&store).arg("opencode")
             .arg(format!("--deploy-cli-json={request}"));
         command
     };
-    let mut owner = deployment(&home, true).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut owner = deployment(&home, true).stdout(Stdio::piped()).spawn().unwrap();
     let mut output = BufReader::new(owner.stdout.take().unwrap());
     let mut line = String::new();
     loop {
         line.clear();
-        assert!(output.read_line(&mut line).unwrap() > 0, "Worker did not reach execution verification");
-        if line.starts_with("AGCLIO_CLI_DEPLOYMENT ") { break; }
+        assert!(output.read_line(&mut line).unwrap() > 0, "Worker did not select a CLI release");
+        if line.starts_with("AGCLIO_CLI_VERSION ") { break; }
     }
     let same = deployment(&home, false).output().unwrap();
     let independent = deployment(&other, false).output().unwrap();
-    owner.stdin.take().unwrap().write_all(b"{}\n").unwrap();
-    assert_eq!(owner.wait().unwrap().code(), Some(1));
+    drop(gate);
+    assert!(owner.wait().unwrap().success());
     assert_eq!(same.status.code(), Some(75), "{same:?}");
     assert!(independent.status.success(), "{independent:?}");
     assert!(deployment(&home, false).output().unwrap().status.success());
