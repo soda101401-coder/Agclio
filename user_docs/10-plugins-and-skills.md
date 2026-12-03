@@ -1,6 +1,6 @@
 # 10 — Skills, Plugins & Slash Commands
 
-AntiGem provides an extensible customization system that lets you equip AI agents with specialized knowledge, install community and official Google plugins, build custom browser add-ons, and create productivity slash shortcuts.
+AntiGem provides an extensible customization system that lets you equip AI agents with specialized knowledge, install supported agent plugins, and create productivity slash shortcuts.
 
 ---
 
@@ -56,63 +56,6 @@ The **Store** tab displays **Official 'Build with Google' Plugins**:
 
 ---
 
-## 🔌 3. Custom AntiGem Plugins (`Settings → Custom AntiGem Plugins`)
-
-Under **Settings → Custom AntiGem Plugins** (`WebViewExtensionsScreen`), you can install modular extensions that execute inside AntiGem's webview engine:
-
-> *"Install custom AntiGem plugins from ZIP files or from a repository. A plugin can have MCP tools, skills (skills/*.md), or both. Changes apply to the running browser immediately."*
-
-### A. Installed Tab
-Lists all active webview extensions:
-- **Header Actions**:
-  - **Install ZIP**: Pick a `.zip` archive containing `manifest.json`.
-  - **Refresh**: Re-indexes installed plugins.
-- **Plugin Cards**:
-  - Displays the folder name, title, version, and metrics: `<name> · v<version> · N MCP tools · N skills`.
-  - Source tracking: `From <repo>@<ref>` (if installed from a repository).
-  - Description and status toggle switch to enable or disable the plugin instantly.
-- **Quick Card Actions**:
-  - **Update available**: Displays `Update available: <old> → <new>` with an **Update** button.
-  - **Update ZIP**: Replaces the plugin files from a newer ZIP archive while preserving its stored data and unique ID.
-  - **Reload**: Restarts the plugin's background worker without restarting AntiGem.
-  - **Download as ZIP**: Exports the plugin package to your phone's public `Downloads` directory.
-  - **Remove**: Opens the confirmation dialog:
-    - **Title**: **Remove <folder name>?**
-    - **Message**: Displays storage path details and notes: *"If you added it in MCP settings, remove that server there too."*
-    - **Checkbox**: Check *"Also delete its stored data (otherwise kept for a reinstall)"* to wipe state, or leave unchecked to preserve database records.
-    - **Buttons**: Tap **Remove** or **Cancel**.
-- **Empty State**: *"No plugins installed. Choose a ZIP containing manifest.json plus a background worker, a skills/ folder, or both."*
-
-### B. Repositories Tab
-Browse community and third-party plugin repositories to install pre-built add-ons with a single tap.
-
-Two official repositories are in the list by default: `dipeshkrydv/antigem_plugins` and `Santoshkurmi/antigem_plugins` (which has the REA reverse-engineering skill). AntiGem adds each one once; if you remove one, it stays removed until you add it again.
-
-### C. Installing & Updating from ZIP:
-1. Tap **Install ZIP** and pick an archive:
-   - If new: Dialog is titled **Install plugin** (or **Install as new plugin** if installing a copy). Fill in **Folder name**, review **Version**, and tap **Install**.
-   - If updating an existing version: Dialog is titled **Update plugin** (*"The plugin's ID and stored data are preserved. The previous package is restored if loading fails."*). Tap **Update**.
-   - If matching an already-installed plugin: Opens **Plugin already installed** (*"<folder> (<name>) is already installed. Update it with this ZIP, or install the ZIP as a separate new plugin?"*) with options:
-     - **Update**: Replaces files in-place.
-     - **Install as new**: Generates a distinct folder name and unique ID.
-     - **Cancel**: Aborts installation.
-
-### D. Connecting Plugins to AI Agents via MCP:
-Installing a plugin makes it available in the app, but agents need MCP access to invoke its tools:
-1. Open **Settings → MCP Servers**.
-2. Tap the preset tile titled **Custom Plugin MCP** (opens dialog titled **Custom AntiGem Plugin MCP**).
-   - If no plugins are enabled: displays *"Enable or install a plugin in Settings → Custom AntiGem Plugins first."*
-   - Select your enabled plugin to attach its tools to the agent. Its bundled skills are automatically exposed as `get_skills` and `get_skill` tools.
-3. In chat, you can type `/plu:` to point the model directly at a plugin or one of its skills.
-
-### E. Developing Your Own Plugins:
-> *"To create a plugin with your model, add Custom AntiGem Plugin Developer in MCP settings. It supplies the SDK, draft editing, installation, updates, tests and worker logs."*
-
-- In **Settings → MCP Servers**, select the preset tile **Plugin Developer**.
-- This equips the agent with the developer SDK so you can design, test, update, and inspect background worker logs entirely through chat!
-
----
-
 ## ⚡ 4. Custom Slash Commands (`Settings → Slash Commands`)
 
 Save time on frequent instructions by setting up custom trigger commands under **Settings → Slash Commands** (`CustomSlashCommandsScreen`).
@@ -138,19 +81,6 @@ Save time on frequent instructions by setting up custom trigger commands under *
 ---
 
 ## 🛠️ Troubleshooting Skills & Plugins
-
-### ❌ Symptom: The plugin shows an error or will not load after installing a ZIP.
-- **What to check**: Check if the ZIP contains `manifest.json` at its root or inside a single top-level folder.
-- **How to fix**:
-  1. Open **Settings → Custom AntiGem Plugins**, find the plugin card, and tap **Reload**.
-  2. If the problem persists, tap **Update ZIP** and select a corrected package.
-
-### ❌ Symptom: How do I cleanly remove a plugin and all its cached data?
-- **How to fix**:
-  1. In **Settings → Custom AntiGem Plugins**, tap the trash (**Remove**) icon on the card.
-  2. In the **Remove <folder name>?** dialog, check the box **"Also delete its stored data (otherwise kept for a reinstall)"**.
-  3. Tap **Remove**.
-  4. If you had added it in MCP settings, open **Settings → MCP Servers** and remove the corresponding server entry there too.
 
 ### ❌ Symptom: A workspace skill is not showing up in chat or the Skills tab.
 - **What to check**: Check the folder location.

@@ -15,8 +15,6 @@ If you are new, start with the [front page](README.md), then [Getting Started](0
 | Understand the AI agents | [03 — AI Agents & Models](03-agents-and-models.md) |
 | Find one specific setting | [13 — Complete Settings Reference](13-settings-reference.md) |
 | Know what a word means | [15 — FAQ & Glossary](15-faq-and-glossary.md) |
-| Let agents analyze apps (APK, Flutter, React Native) | [16 — Reverse Engineering with REA](16-reverse-engineering-rea.md) |
-| Build Android apps on the phone (Compose, Flutter, React Native) | [17 — Building Android Apps on the Phone](17-android-development.md) |
 | Check that everything is documented | [00 — Feature Coverage & Verification Proof](00-feature-coverage.md) |
 
 ---
@@ -124,11 +122,10 @@ What MCP servers are, the one-tap presets, the marketplace, adding your own serv
 - 🛠️ Troubleshooting MCP Issues
 
 ### [10 — Skills & Plugins](10-plugins-and-skills.md)
-Teaching your agents new skills, where skills and plugins live on disk, custom AntiGem plugins, and custom slash commands.
+Teaching your agents new skills, where skills and plugins live on disk, and custom slash commands.
 
 - 🧠 1. Agent Skills & Official Google Plugins (`Settings → Skills & Plugins`)
 - 📁 2. Where Skills & Plugins Live on Disk
-- 🔌 3. Custom AntiGem Plugins (`Settings → Custom AntiGem Plugins`)
 - ⚡ 4. Custom Slash Commands (`Settings → Slash Commands`)
 - 🛠️ Troubleshooting Skills & Plugins
 
@@ -146,14 +143,13 @@ Running the heavy work on your own server: the three modes, saved profiles, addr
 - 🛠️ Troubleshooting Server & Remote Connection Issues
 
 ### [13 — Complete Settings Reference](13-settings-reference.md)
-Every settings page in the app, in order, with the exact labels and options you will see.
+A reference for settings and common operations.
 
-- 🧭 The Settings Map (38 Sections)
+- 🧭 The Settings Map
 - 1. Settings & Preferences (`MAIN`)
 - 2a. Themes (`THEMES`)
 - 2b. Appearance (`APPEARANCE`)
 - 3. Servers & Connectivity (`SERVERS`)
-- 4. Custom AntiGem Plugins (`WEBVIEW_EXTENSIONS`)
 - 5. Slash Commands (`SLASH_COMMANDS`)
 - 6. MCP Servers (`MCP`)
 - 7. Skills & Plugins (`SKILLS_PLUGINS`)
@@ -175,8 +171,6 @@ Every settings page in the app, in order, with the exact labels and options you 
 - 23. Termux:API (`TERMUX_API`)
 - 24. What's New (`CHANGELOG`)
 - 25. About & Info (`ABOUT`)
-- 26. REA · Reverse Engineering (`REA`) and REA Tool Groups (`REA_GROUPS`)
-- 27. Android Development (`ANDROID_DEV`)
 - 🛠️ Troubleshooting Settings Issues
 
 ### [14 — Troubleshooting & Diagnostics](14-troubleshooting-and-diagnostics.md)
@@ -196,32 +190,3 @@ Short answers to common questions, and plain-English definitions of the technica
 - ❓ Frequently Asked Questions (FAQ)
 - 📖 Glossary of Terms
 - 🛠️ Troubleshooting FAQ
-
-### [16 — Reverse Engineering with REA](16-reverse-engineering-rea.md)
-Set up REA in an Ubuntu container part by part, choose its tool groups, connect it to any agent (Antigravity, Claude Code, OpenCode), and use the REA skill.
-
-- 🚀 Quick start
-- 🧭 1. Where it lives
-- 📥 2. Getting the setup files
-- 🧩 3. Installing the parts
-- 🗂️ 4. Tool groups
-- 🔌 5. Connecting REA to an agent
-  - 🤔 What should I choose? (context, modes, tool groups, costs per group, recommended setups)
-- ✅ 6. Checking that it works
-- 🎓 7. The REA skill plugin (recommended): installing it, and `/plu:rea` / `/plu:rea:rea` in chat
-- 📱 8. Phone access (optional)
-- ⌨️ 9. Setting up in the terminal
-- 🗑️ 10. Removing REA
-- 🛠️ Troubleshooting
-
-### [17 — Building Android Apps on the Phone](17-android-development.md)
-Install Kotlin / Java (Jetpack Compose), Flutter and React Native tooling in the Ubuntu container, build test apps, use `adev` / `adev-new`, and the Android Development skill.
-
-- 🚀 Quick start
-- 🧭 1. Where it lives
-- 🧩 2. What gets installed
-- ⌨️ 3. The commands
-- 🎓 4. The Android Development skill (recommended)
-- 📱 5. Installing on this phone
-- 🗑️ 6. Freeing space and removing
-- 🛠️ Troubleshooting

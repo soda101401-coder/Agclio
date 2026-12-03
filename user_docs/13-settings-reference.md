@@ -1,6 +1,6 @@
 # 13 — Complete Settings Reference
 
-This guide is an exhaustive reference for every section, screen, and setting in AntiGem.
+This guide describes settings and common operations. Available pages depend on the current app version and enabled agents.
 
 To open Settings: Tap the **Gear icon (⚙️)** in the Chat Drawer or the IDE sidebar.
 
@@ -15,7 +15,6 @@ Settings & Preferences (MAIN)
 ├── Themes (THEMES)
 ├── Appearance (APPEARANCE)
 ├── Servers & Connectivity (SERVERS)
-├── Custom AntiGem Plugins (WEBVIEW_EXTENSIONS)
 ├── Slash Commands (SLASH_COMMANDS)
 ├── MCP Servers (MCP)
 ├── Skills & Plugins (SKILLS_PLUGINS)
@@ -31,7 +30,6 @@ Settings & Preferences (MAIN)
 ├── OpenCode (OPENCODE_PAGE)
 ├── Agents (AGENTS)
 ├── Diagnostics & Performance (DIAGNOSTICS)
-├── Utilities (UTILITIES)
 ├── GitHub (GITHUB)
 ├── ADB Connect (ADB_CONNECT)
 ├── Android Automation (ANDROID_AUTOMATION)
@@ -112,19 +110,6 @@ A comprehensive configuration screen for managing local and remote agent daemons
   - 12-Character Secret Token, HTTP Framed Header display, **Randomize** button, **Copy Header** button.
 - **Save Server & Security Settings**:
   - Validates all fields and prompts with **Reopen AntiGem?** (**Reopen Now** / **Later**).
-
----
-
-## 4. Custom AntiGem Plugins (`WEBVIEW_EXTENSIONS`)
-*Subtitle: "Install and manage plugins: MCP tools and skills"*
-- **Tabs**: **Installed** and **Repositories**.
-- **Installed Tab**: Lists installed plugins with folder name, version, tool count, and skill count. Includes:
-  - **Install ZIP**: Prompts for a ZIP file containing `manifest.json`.
-  - **Refresh**: Re-indexes installed plugins.
-  - Per-plugin actions: **Download as ZIP**, **Remove** (with *"Also delete its stored data"* checkbox), **Reload**, **Update ZIP** / **Update plugin**, and **Update** when a new repository version is available.
-- **Repositories Tab**: Browse and install plugins directly from configured plugin repositories.
-- **MCP & Chat Integration**: Use the **Custom AntiGem Plugin MCP** preset in MCP settings to provide plugin tools to agents, or type `/plu:` in chat.
-- *(For complete guide, see [Skills & Plugins Guide](10-plugins-and-skills.md)).*
 
 ---
 
@@ -367,7 +352,6 @@ Enable or disable individual agent engines. If only one agent is selected, the t
     - **Blocked Socket Reads:**: Stack traces of threads currently waiting on blocking network socket reads.
     - Button: **Hide HUD** (dismisses the overlay).
 
-*(Note on Utilities: The `UTILITIES` section does not appear in the settings menu because its former tools—GitHub, ADB Connect, and Android Automation—now each have their own prominent top-level rows).*
 
 ---
 
@@ -456,42 +440,11 @@ An interactive timeline of every release of AntiGem. Changes are organized by ve
 - **System Information**: Displays device architecture (e.g. `aarch64`), Android API level, and package details.
 
 
-## 26. REA · Reverse Engineering (`REA`) and REA Tool Groups (`REA_GROUPS`)
-*Subtitle: "Let agents analyze APKs, Flutter, React Native and native code"*
-### What it is:
-Sets up **REA**, an MCP server for static reverse engineering, in a proot-distro Ubuntu container of the terminal. Any agent can use it: it is connected with the REA preset in each agent's MCP settings. The main-page row shows *Partly set up*, *Installing…* or REA's version. Full guide: [16 — Reverse Engineering with REA](16-reverse-engineering-rea.md).
-### Steps on the page:
-1. **Setup files**: **Get setup files** downloads the setup scripts (not shipped in the app); **Update to vX** when newer ones exist; **Change** sets the source repository.
-2. **Install**: tick parts and tap **Install selected (N)**, or use a part's own **Install** / **Reinstall** / **Update**. **Stop** ends a running part. The screen stays on while installing.
-3. **Tool groups**: **Edit tool groups** opens *REA Tool Groups* (create, rename, delete, reset groups; tick tools per group; *In no group* list); **Refresh tool list**.
-4. **Connect REA to your agent**: where the REA preset is in each agent's MCP settings (Antigravity → MCP Servers, Claude Code → MCP, OpenCode → MCP servers), what *On demand* (≈0.7k tokens) and *Directly* (every tool costs context) mean, and the plain command and env with copy buttons.
-5. **Check it works**: **Run health check** (rea doctor) and copyable example prompts.
-- **REA skill for agents**: **Install skill** / **Update skill**, **Plugins**.
-- **Phone access**: link to **Set up ADB Connect**.
-- **Set up in the terminal**: the same steps as copyable commands.
-- **Remove**: **Remove REA** (keeps the container) and **Delete container**.
-
-## 27. Android Development (`ANDROID_DEV`)
-*Subtitle: "Build Kotlin / Compose, Flutter and React Native apps on this phone"*
-### What it is:
-Installs Gradle, the Android SDK, Flutter and Node.js in the proot-distro Ubuntu container of the terminal (the one REA uses), so agents and you can build Android apps on the phone with the `adev` command. Agent-neutral: nothing is added to any agent's MCP settings. The main-page row shows *Partly set up*, *Working…* or what is ready (*Kotlin · Flutter · RN*). Full guide: [17 — Building Android Apps on the Phone](17-android-development.md).
-### Steps on the page:
-1. **Setup files**: **Get setup files**, **Update to vX**, **Change** (source repository).
-2. **Install**: tick *Kotlin / Java · Jetpack Compose*, *Flutter*, *React Native* and *Extras* (adb, CMake & Ninja), then **Install selected (N)**; **All parts** lists every part with its own **Install** / **Reinstall** / **Update**. **Stop** ends a running part. The screen stays on while installing.
-3. **Build a test app**: **Build** / **Rebuild** a hello world per framework in `~/AndroidProjects`; **Install** opens Android's installer for the APK.
-4. **Use it**: copyable `adev-new` / `adev` commands and example prompts.
-- **Android Development skill for agents**: **Install skill** / **Update skill**, **Plugins**.
-- **Install on this phone**: link to **Set up ADB Connect**.
-- **Check the tools**: **Check** prints every tool's version.
-- **Set up in the terminal**: the same steps as copyable commands.
-- **Free space / remove**: **Clean Gradle cache**, **Remove Flutter**, **Remove all** (keeps the container, Java, Node.js and projects).
-
 ## 🛠️ Troubleshooting Settings Issues
 
 ### ❌ Symptom: A settings page I read about is missing.
 - **What to check**: Check your installed app build type and active operating mode:
   - **Backups & Restore**: Only appears when local Linux tools are installed AND you are in local mode. In remote/server mode, Backups is hidden because backups apply to the phone's local environment.
-  - **Utilities**: Does not exist as a page in the UI because its former tools (GitHub, ADB Connect, and Android Automation) now each have their own prominent top-level rows.
   - **Terminal Row**: Shows *"SSH"* when SSH mode or remote server mode is on, and *"Local"* otherwise.
   - **Diagnostics Row**: Shows *"HUD on"* while the floating diagnostics HUD is enabled.
 
