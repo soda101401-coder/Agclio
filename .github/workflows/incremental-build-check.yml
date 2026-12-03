@@ -78,21 +78,25 @@ jobs:
           ./gradlew :core-terminal-view:compileDebugKotlin :feature-settings:compileDebugKotlin :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest :agent-paseo:testDebugUnitTest
           --no-parallel --max-workers=2 --console=plain
 
-      - name: Run runtime and Paseo regression tests
+      - name: Run module regression tests
         if: steps.compile.outcome == 'success'
         run: >-
-          ./gradlew :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest :agent-paseo:testDebugUnitTest
+          ./gradlew --continue
+          :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest
+          :core-protocol:testDebugUnitTest
+          :agent-paseo:testDebugUnitTest :agent-providers:testDebugUnitTest
+          :core-ui-components:testDebugUnitTest :core-terminal-view:testDebugUnitTest
+          :core-designsystem:testDebugUnitTest :core-navigation:testDebugUnitTest
+          :feature-chat:testDebugUnitTest :feature-settings:testDebugUnitTest :feature-workspace:testDebugUnitTest
           --no-parallel --max-workers=2 --console=plain
-      - name: Run shared UI and terminal regression tests
-        if: ${{ !cancelled() && !inputs.chat_previews && !inputs.runtime_only }}
-        run: >-
-          ./gradlew :core-ui-components:testDebugUnitTest :core-terminal-view:testDebugUnitTest :core-designsystem:testDebugUnitTest :core-navigation:testDebugUnitTest
-          --no-parallel --max-workers=2 --console=plain
-      - name: Run Agent provider and chat display regression tests
-        if: steps.compile.outcome == 'success'
-        run: >-
-          ./gradlew :agent-providers:testDebugUnitTest :feature-chat:testDebugUnitTest
-          --no-parallel --max-workers=2 --console=plain
+      - name: Retain module test reports on failure
+        if: ${{ failure() && !inputs.chat_previews }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: module-unit-tests
+          path: '**/build/test-results/testDebugUnitTest/'
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Render chat style previews
         id: chat-previews
         if: ${{ !cancelled() && inputs.chat_previews && !inputs.runtime_only }}
@@ -133,9 +137,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/target
-          key: ${{ runner.os }}-${{ runner.arch }}-incremental-check-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/src/**') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-incremental-check-v2-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', '.cargo/**', 'native/.cargo/**', 'scripts/test-rust-workspace.sh') }}-${{ hashFiles('native/runtime-core/src/**', 'native/local-bridge/src/**', 'native/**/tests/**', 'native/**/build.rs') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-incremental-check-
+            ${{ runner.os }}-${{ runner.arch }}-incremental-check-v2-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', '.cargo/**', 'native/.cargo/**', 'scripts/test-rust-workspace.sh') }}-
       - name: Run Rust workspace tests
         run: CARGO_BUILD_JOBS=4 bash scripts/test-rust-workspace.sh
       - name: Save Rust cache
