@@ -186,6 +186,11 @@ class CodexChatBackend(
     private val _effort = MutableStateFlow(prefs.effort.value)
     private val effortSelectionRevision = java.util.concurrent.atomic.AtomicLong()
     private val modelSelectionRevision = java.util.concurrent.atomic.AtomicLong()
+    private val planSelectionRevision = java.util.concurrent.atomic.AtomicLong()
+    // Revisions already dispatched to CLI. Newer choices are next-turn input,
+    // not server settings, and must survive unrelated native notifications.
+    private fun controlRevisions() = Triple(modelSelectionRevision.get(), effortSelectionRevision.get(), planSelectionRevision.get())
+    @Volatile private var submittedControls = Triple(0L, 0L, 0L)
     /** Reasoning effort of the chat on screen. */
     val effort: StateFlow<String> = _effort.asStateFlow()
     private val requestedPermission = MutableStateFlow("inherit")
@@ -1079,6 +1084,7 @@ class CodexChatBackend(
             workspaceUri = defaultWorkspaceUri(), agent = AgentKind.CODEX
         )
         _planMode.value = false
+        submittedControls = controlRevisions()
         wantedId = id
         _conversationError.value = null
         _isLoadingConversation.value = false
@@ -1174,6 +1180,7 @@ class CodexChatBackend(
         _effort.value = ""
         syncEfforts()
         _planMode.value = false
+        submittedControls = controlRevisions()
         wantedId = id
         _conversationError.value = null
         _isLoadingConversation.value = true
@@ -1309,6 +1316,7 @@ class CodexChatBackend(
         val selectedModel = _selectedModelId.value
         val selectedEffort = _effort.value
         val selectedPlanMode = _planMode.value
+        val selectedControls = controlRevisions()
         val selectedTier = _nativeServiceTierChoice.value?.takeIf {
             it.conversationId == conv.id && it.modelId == selectedModel
         }
@@ -1402,6 +1410,7 @@ class CodexChatBackend(
                     return@launch
                 }
                 if (changes.isNotEmpty()) {
+                    submittedControls = selectedControls
                     client.rpc("thread/settings/update", buildJsonObject {
                         put("threadId", conv.id)
                         changes.forEach { (key, value) -> put(key, value) }
@@ -1497,6 +1506,8 @@ class CodexChatBackend(
                 else running.remove(threadId)
                 return@launch
             }
+            if (wantedId == threadId && store.currentConversation.value?.id == threadId)
+                submittedControls = selectedControls
             val r = client.rpc("turn/start", buildJsonObject {
                 put("threadId", threadId)
                 if (canChangeWorkingDirectory()) executionDirectory(updated, binding?.runtime)?.let { put("cwd", it) }
@@ -1875,7 +1886,40 @@ class CodexChatBackend(
 
     /** Plan mode on / off for the chat's next messages. */
     fun setPlanMode(on: Boolean) {
+        planSelectionRevision.incrementAndGet()
         _planMode.value = on
+    }
+
+    /** Apply the actual next-turn settings, without replacing a newer local choice. */
+    private fun observeThreadControls(threadId: String, settings: JsonObject?) {
+        val model = settings.str("model")?.takeIf { it.isNotBlank() }
+        if (model != null) {
+            lastServerList = lastServerList.withUpdatedConversation(threadId) { it.copy(modelId = model) }
+            localConversations[threadId]?.let { localConversations[threadId] = it.copy(modelId = model) }
+            publishConversations()
+        }
+        if (wantedId != threadId || store.currentConversation.value?.id != threadId || settings == null) return
+        val submitted = submittedControls
+        val followModel = modelSelectionRevision.get() == submitted.first
+        if (followModel && model != null) {
+            if (_selectedModelId.value != model) _nativeServiceTierChoice.value = null
+            _selectedModelId.value = model
+            _efforts.value = modelEfforts[model].orEmpty()
+            store.currentConversation.updateFocusedConversation(threadId) { it.copy(modelId = model) }
+            submittedControls = submittedControls.copy(first = modelSelectionRevision.incrementAndGet())
+        }
+        if (followModel && effortSelectionRevision.get() == submitted.second && settings.containsKey("effort")) {
+            _effort.value = settings.str("effort").orEmpty()
+            submittedControls = submittedControls.copy(second = effortSelectionRevision.incrementAndGet())
+        }
+        if (planSelectionRevision.get() == submitted.third) {
+            when (settings.o("collaborationMode").str("mode")) {
+                "plan", "default" -> {
+                    _planMode.value = settings.o("collaborationMode").str("mode") == "plan"
+                    submittedControls = submittedControls.copy(third = planSelectionRevision.incrementAndGet())
+                }
+            }
+        }
     }
 
     private data class ResolvedCodexTurnControls(
@@ -3594,7 +3638,11 @@ class CodexChatBackend(
             }
             "thread/goal/updated" -> if (tid != null) parseGoal(p.o("goal"))?.let { publishGoal(tid, it) }
             "thread/goal/cleared" -> if (tid != null) publishGoal(tid, null)
-            "thread/settings/updated" -> if (tid != null) recordEffectivePermission(tid, p.o("threadSettings"), fromSettings = true)
+            "thread/settings/updated" -> if (tid != null) {
+                val settings = p.o("threadSettings")
+                observeThreadControls(tid, settings)
+                recordEffectivePermission(tid, settings, fromSettings = true)
+            }
             "thread/name/updated" -> if (tid != null) p.str("threadName")?.let { applyTitle(tid, it) }
             "account/rateLimits/updated" -> limitsOf(p.o("rateLimits"))?.let { limits ->
                 if (controlsDefault(binding)) _rateLimits.value = limits
