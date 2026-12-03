@@ -313,7 +313,7 @@ fn run(state: &ConfigState, c: Command) -> io::Result<Value> {
     save(&dir, &s)?;
     Ok(result)
 }
-fn model_request(state: &ConfigState, c: Command) -> io::Result<(PathBuf,String,String,bool,Option<Arc<File>>)> {
+fn model_request(state: &ConfigState, c: Command) -> io::Result<(String,String,bool,Option<Arc<File>>)> {
     let _guard=state.lock.lock().map_err(|_|err("OpenCode config lock unavailable"))?;
     let (dir,owner)=command_directory(state,&c)?;
     let s=load(&dir)?;
@@ -332,7 +332,7 @@ fn model_request(state: &ConfigState, c: Command) -> io::Result<(PathBuf,String,
             }
         }
     }
-    Ok((dir,base,key,kind=="anthropic",owner))
+    Ok((base,key,kind=="anthropic",owner))
 }
 async fn command(State(state): State<ConfigState>, proxy: Option<Extension<OpenCodeProxy>>,
     headers: HeaderMap, Json(command): Json<Command>) -> Response {
@@ -340,8 +340,8 @@ async fn command(State(state): State<ConfigState>, proxy: Option<Extension<OpenC
         && matches!(command.action.as_str(), "providers.add" | "providers.update" | "providers.delete" | "mcp.put" | "mcp.delete");
     let result = if command.action=="models.fetch" {
         match tokio::task::spawn_blocking(move || model_request(&state,command)).await {
-            Ok(Ok((dir,base,key,anthropic,owner))) => {
-                let result = crate::opencode_models::discover(dir,base,key,anthropic).await;
+            Ok(Ok((base,key,anthropic,owner))) => {
+                let result = crate::opencode_models::discover(base,key,anthropic).await;
                 drop(owner);
                 Ok(result)
             },

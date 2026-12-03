@@ -1,10 +1,9 @@
-//! Model discovery port of Go opencode/{providers,capabilities}. No model execution.
+//! Read model metadata directly from a custom provider before it is configured in OpenCode.
 use futures_util::{stream, StreamExt};
 use reqwest::{Client, RequestBuilder};
 use serde_json::{json, Value};
-use std::{collections::{BTreeMap, HashMap}, fs, io::{self, Read}, os::unix::fs::OpenOptionsExt, path::{Path, PathBuf}, time::{Duration, SystemTime}};
+use std::{collections::HashMap, fs, io::{self, Read}, os::unix::fs::OpenOptionsExt, path::Path, time::Duration};
 const CATALOG_LIMIT: u64 = 64 * 1024 * 1024;
-const CATALOG_MAX_AGE: Duration = Duration::from_secs(86400);
 const IMAGE: &[&str] = &["image","images","vision","image_input"];
 const REASON: &[&str] = &["reasoning","thinking","include_reasoning","reasoning_effort"];
 const TOOLS: &[&str] = &["tools","tool_use","tool-use","tool_calls","tool_call","tool-calling","tool_calling","function_calling","function-calling"];
@@ -63,68 +62,15 @@ fn endpoint(d: &Value) -> Caps {
     if c.output==0 { c.output=first_int(d,&["max_output_tokens","max_completion_tokens","output_token_limit","outputTokenLimit"]); }
     c
 }
-#[derive(Default)]
-struct Catalog { exact: HashMap<String,Vec<Caps>>, last: HashMap<String,Vec<Caps>> }
-fn catalog_caps(v:&Value)->Caps {
-    Caps { images: modalities(&v["modalities"]["input"]).or(Some(v["attachment"].as_bool()==Some(true))),
-        reasoning:Some(v["reasoning"].as_bool()==Some(true)), tools:v["tool_call"].as_bool(),
-        context:first_int(&v["limit"],&["context"]),output:first_int(&v["limit"],&["output"]) }
-}
-fn parse_catalog(v:&Value)->Option<Catalog> {
-    let mut c=Catalog::default();
-    for provider in v.as_object()?.values() {
-        if let Some(models)=provider["models"].as_object() {
-            for (id, model) in models {
-                let id=id.trim().to_ascii_lowercase();
-                if id.is_empty() { continue; }
-                let cap=catalog_caps(model);
-                c.exact.entry(id.clone()).or_default().push(cap);
-                c.last.entry(id.rsplit('/').next().unwrap_or(&id).to_owned()).or_default().push(cap);
-            }
-        }
-    }
-    (!c.exact.is_empty()).then_some(c)
-}
-fn most_common(values: impl Iterator<Item=u64>)->u64 {
-    let mut counts=BTreeMap::<u64,usize>::new();
-    for v in values.filter(|n| *n>0) { *counts.entry(v).or_default()+=1; }
-    let mut best=(0,0);
-    for (n,count) in counts { if count>best.1 {best=(n,count);} }
-    best.0
-}
-fn majority(values: impl Iterator<Item=Option<bool>>)->Option<bool> {
-    let (mut yes,mut total)=(0,0);
-    for v in values.flatten() { total+=1; if v { yes+=1; } }
-    (total>0).then_some(yes*2>=total)
-}
-impl Catalog {
-    fn lookup(&self,id:&str)->Option<Caps> {
-        let id=id.trim().to_ascii_lowercase();
-        let mut keys=vec![id.as_str()];
-        for sep in [':','@'] { if let Some((k,_))=id.split_once(sep) { if !k.is_empty() && !keys.contains(&k) { keys.push(k); } } }
-        let found=keys.iter().find_map(|k| self.exact.get(*k)).or_else(|| keys.iter().find_map(|k| self.last.get(k.rsplit('/').next().unwrap_or(k))))?;
-        Some(Caps { images:majority(found.iter().map(|c|c.images)),reasoning:majority(found.iter().map(|c|c.reasoning)),tools:majority(found.iter().map(|c|c.tools)),
-            context:most_common(found.iter().map(|c|c.context)), output:most_common(found.iter().map(|c|c.output)) })
-    }
-}
-fn paths(dir:&Path)->Vec<PathBuf> {
-    let mut p=vec![dir.join("models_catalog.json")];
-    if let Some(home)=dir.parent().and_then(Path::parent) { p.push(home.join(".cache/opencode/models.json")); }
-    p
-}
-fn read_catalog(path:&Path,fresh:bool)->Option<Value> {
-    if path.canonicalize().ok()?.as_path()!=path { return None; }
-    let f=fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(path).ok()?;
-    let meta=f.metadata().ok()?;
-    if !meta.is_file()||meta.len()>CATALOG_LIMIT {return None;}
-    if fresh && SystemTime::now().duration_since(meta.modified().ok()?).ok()?>CATALOG_MAX_AGE {return None;}
-    let mut bytes=Vec::new();
-    f.take(CATALOG_LIMIT+1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() as u64>CATALOG_LIMIT {return None;}
-    serde_json::from_slice(&bytes).ok()
-}
+// Read the CLI's own provider catalog only to avoid conflicting provider IDs.
 pub(crate) fn reserved_provider(dir:&Path,id:&str)->bool {
-    paths(dir).iter().filter_map(|p| read_catalog(p,false)).any(|v| v.get(id).is_some())
+    let Some(home) = dir.parent().and_then(Path::parent) else { return false; };
+    let path = home.join(".cache/opencode/models.json");
+    let Ok(file) = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(path) else { return false; };
+    if !file.metadata().is_ok_and(|meta| meta.is_file() && meta.len() <= CATALOG_LIMIT) { return false; }
+    let mut bytes = Vec::new();
+    if file.take(CATALOG_LIMIT+1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > CATALOG_LIMIT { return false; }
+    serde_json::from_slice::<Value>(&bytes).is_ok_and(|value| value.get(id).is_some())
 }
 fn error(message:&'static str)->io::Error { io::Error::new(io::ErrorKind::InvalidData,message) }
 async fn response_json(request:RequestBuilder, limit:u64)->io::Result<Value> {
@@ -138,16 +84,6 @@ async fn response_json(request:RequestBuilder, limit:u64)->io::Result<Value> {
     }
     serde_json::from_slice(&body).map_err(|_|error("Model discovery response is not JSON"))
 }
-async fn catalog(http:&Client,dir:&Path)->Option<Catalog> {
-    for path in paths(dir) { if let Some(c)=read_catalog(&path,true).as_ref().and_then(parse_catalog) {return Some(c);} }
-    if let Ok(v)=response_json(http.get("https://models.dev/api.json").timeout(Duration::from_secs(12)),CATALOG_LIMIT).await {
-        if let Some(c)=parse_catalog(&v) {
-            let _=super::opencode_config::write_json_limit(&dir.join("models_catalog.json"),&v,CATALOG_LIMIT);
-            return Some(c);
-        }
-    }
-    paths(dir).iter().find_map(|p|read_catalog(p,false).as_ref().and_then(parse_catalog))
-}
 struct Found { id:String, name:String, caps:Caps, from:Vec<&'static str> }
 impl Found {
     fn fill(&mut self,c:Caps,source:&'static str) {if self.caps.fill(c) { self.from.push(source); }}
@@ -159,13 +95,10 @@ impl Found {
 fn request_key(request:RequestBuilder,key:&str,anthropic:bool)->RequestBuilder {
     if key.is_empty() {request} else if anthropic {request.header("x-api-key",key).header("anthropic-version","2023-06-01")} else {request.bearer_auth(key)}
 }
-pub(crate) async fn discover(dir:PathBuf,base:String,key:String,anthropic:bool)->io::Result<Value> {
+pub(crate) async fn discover(base:String,key:String,anthropic:bool)->io::Result<Value> {
     let http=Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(8)).build()
         .map_err(|_|error("Model discovery client unavailable"))?;
-    let (list,cat)=tokio::join!(
-        response_json(request_key(http.get(format!("{base}/models")).timeout(Duration::from_secs(20)),&key,anthropic),16*1024*1024),
-        catalog(&http,&dir));
-    let list=list?;
+    let list=response_json(request_key(http.get(format!("{base}/models")).timeout(Duration::from_secs(20)),&key,anthropic),16*1024*1024).await?;
     if !list.is_object() {return Err(error("Invalid model list"));}
     let entries=list["data"].as_array().map(Vec::as_slice).unwrap_or_default();
     let native=list["models"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -201,14 +134,6 @@ pub(crate) async fn discover(dir:PathBuf,base:String,key:String,anthropic:bool)-
         }).await;
         for f in &mut found {if let Some(c)=shown.get(&f.id){f.fill(*c,"ollama");}}
     }
-    if let Some(cat)=cat {
-        for f in &mut found {
-            if let Some(mut c)=cat.lookup(&f.id) {
-                if ollama { c.context=0;c.output=0; }
-                f.fill(c,"models.dev");
-            }
-        }
-    }
     found.sort_by(|a,b|a.id.cmp(&b.id));
     Ok(json!({"success":true,"models":found.iter().map(Found::public).collect::<Vec<_>>()}))
 }
@@ -217,14 +142,17 @@ pub(crate) async fn discover(dir:PathBuf,base:String,key:String,anthropic:bool)-
 mod tests {
     use super::*;
     #[test]
-    fn explicit_false_and_limits_win_over_catalog() {
+    fn explicit_false_and_limits_win_over_additional_provider_metadata() {
         let mut c=endpoint(&json!({"architecture":{"input_modalities":["text"]},"supported_parameters":["tools"],"context_length":100}));
         c.fill(Caps{images:Some(true),reasoning:Some(true),tools:Some(false),context:999,output:20});
         assert_eq!(c.images,Some(false));assert_eq!(c.reasoning,Some(false));assert_eq!(c.tools,Some(true));assert_eq!(c.context,100);assert_eq!(c.output,20);
     }
     #[test]
-    fn catalog_matches_gateway_suffix_and_majority() {
-        let c=parse_catalog(&json!({"one":{"models":{"m":{"reasoning":true,"limit":{"context":30}}}},"two":{"models":{"m":{"reasoning":false,"limit":{"context":20}}}}})).unwrap();
-        let v=c.lookup("gateway/m:free").unwrap();assert_eq!(v.reasoning,Some(true));assert_eq!(v.context,20);
+    fn missing_capabilities_are_not_inferred_from_model_name() {
+        let c=endpoint(&json!({"id":"gateway/known-model:free"}));
+        assert_eq!(c.reasoning,None);
+        assert_eq!(c.images,None);
+        assert_eq!(c.tools,None);
+        assert_eq!(c.context,0);
     }
 }
