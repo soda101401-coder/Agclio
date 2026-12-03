@@ -3359,27 +3359,9 @@ class CodexChatBackend(
                         // since. Do not advance past them before they are applied.
                         // On a new process or missing buffer, reload native history
                         // and skip the obsolete replay prefix instead.
-                        if (stream.lastSeq < 0 || changed || missed) {
+                        val needsNativeRefresh = stream.lastSeq < 0 || changed || missed
+                        if (needsNativeRefresh) {
                             stream.lastSeq = next - 1
-                            // Restore the owning Rust instance's raw account/usage observations.
-                            st.o("account")?.let { response ->
-                                val nativeAccount = response.o("account")?.let {
-                                    CodexAccount(it.str("type").orEmpty(), it.str("email"), it.str("planType"))
-                                }
-                                val nativeState = nativeAccountState(response)
-                                val nativeLimits = st.o("rate_limits")?.let(::limitsOf)
-                                if (controlsDefault(binding)) {
-                                    _account.value = nativeAccount
-                                    _state.value = nativeState
-                                    _rateLimits.value = nativeLimits
-                                } else if (binding != null) {
-                                    store.currentConversation.value?.takeIf {
-                                        it.agent == AgentKind.CODEX && nativeRuntimeId(it.id) == binding.runtime.id
-                                    }?.let { conversation ->
-                                        _focusedNativeAccount.value = conversation.id to NativeThreadAccount(nativeState, nativeAccount, nativeLimits)
-                                    }
-                                }
-                            }
                             if (changed || missed) {
                                 running.removeAll { threadOnBinding(it, binding) }
                                 publishConversations()
@@ -3387,7 +3369,17 @@ class CodexChatBackend(
                             }
                             scheduleHistoryRefresh(binding)
                         }
-                        if (controlsDefault(binding) && _state.value != CodexState.READY) backendScope.launch { refreshStatus() }
+                        if (controlsDefault(binding)) {
+                            if (needsNativeRefresh || _state.value != CodexState.READY) {
+                                backendScope.launch { refreshStatus() }
+                            }
+                        } else if (needsNativeRefresh && binding != null) {
+                            store.currentConversation.value?.takeIf {
+                                it.agent == AgentKind.CODEX && nativeRuntimeId(it.id) == binding.runtime.id
+                            }?.let { conversation ->
+                                backendScope.launch { refreshFocusedNativeAccount(conversation.id) }
+                            }
+                        }
                     }
                     "exited" -> {
                         if (loginAttempts.remove(binding) != null) {

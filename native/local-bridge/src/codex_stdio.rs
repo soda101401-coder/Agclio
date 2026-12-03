@@ -68,8 +68,6 @@ struct Session {
     // Keep the native completion across UI reconnects and normal event-buffer eviction.
     login_start: Option<Value>,
     login_completion: Option<Value>,
-    account: Option<Value>,
-    rate_limits: Option<Value>,
 }
 
 impl Session {
@@ -526,15 +524,6 @@ impl Codex {
                 value["_agclio_event_next_seq"] = json!(session.next_seq);
                 if let Some(result) = value.get("result") {
                     match method.as_str() {
-                        "account/read" => {
-                            if session.account.as_ref().and_then(|v| v.get("account")) != result.get("account") {
-                                session.rate_limits = None;
-                            }
-                            session.account = Some(result.clone());
-                        }
-                        "account/rateLimits/read" => {
-                            session.rate_limits = result.get("rateLimits").cloned();
-                        }
                         "account/login/start" => {
                             // A native completion can precede the start reply.
                             if result["loginId"].is_string() &&
@@ -548,10 +537,6 @@ impl Codex {
                                     .and_then(|v| v["loginId"].as_str()) == Some(id)) {
                                 session.login_start = None;
                             }
-                        }
-                        "account/logout" => {
-                            session.account = None;
-                            session.rate_limits = None;
                         }
                         _ => {}
                     }
@@ -593,19 +578,10 @@ impl Codex {
             if let Some(key) = session.resolve_request(id) {
                 frame["key"] = json!(key);
             }
-        } else if method == "account/updated" {
-            session.account = None;
-            session.rate_limits = None;
-        } else if method == "account/rateLimits/updated" {
-            session.rate_limits = value["params"].get("rateLimits").cloned();
         } else if method == "account/login/completed" {
             let completion = &value["params"];
             if session.login_start.as_ref().and_then(|v| v.get("loginId")) == completion.get("loginId") {
                 session.login_start = None;
-            }
-            if completion["success"] == true {
-                session.account = None;
-                session.rate_limits = None;
             }
             session.login_completion = Some(completion.clone());
         } else if method == "thread/started" {
@@ -635,8 +611,6 @@ impl Codex {
             "pending": state.pending_snapshot(),
             "login_start": state.login_start,
             "login_completion": state.login_completion,
-            "account": state.account,
-            "rate_limits": state.rate_limits,
         }})
         .to_string()
         .into()
@@ -1015,24 +989,16 @@ mod subscription_tests {
     }
 
     #[tokio::test]
-    async fn native_account_change_invalidates_cached_quota_only_in_its_own_session() {
-        let first = test_codex();
-        let second = test_codex();
-        for (codex, id) in [(&first, "first"), (&second, "second")] {
-            let (tx, rx) = oneshot::channel();
-            codex.inner.lock().await.calls.insert(1, ("account/read".into(), None, tx));
-            codex.receive(json!({"id": 1, "result": {"account": {"id": id}}})).await;
-            assert_eq!(rx.await.unwrap()["result"]["account"]["id"], id);
-            codex.receive(json!({"method": "account/rateLimits/updated",
-                "params": {"rateLimits": {"primary": {"usedPercent": 15}}}})).await;
-        }
-        first.receive(json!({"method": "account/updated", "params": {}})).await;
-        let state = first.inner.lock().await;
-        assert!(state.account.is_none());
-        assert!(state.rate_limits.is_none());
-
-        let state = second.inner.lock().await;
-        assert_eq!(state.account.as_ref().unwrap()["account"]["id"], "second");
-        assert_eq!(state.rate_limits.as_ref().unwrap()["primary"]["usedPercent"], 15);
+    async fn account_results_are_relayed_without_a_host_snapshot() {
+        let codex = test_codex();
+        let (tx, rx) = oneshot::channel();
+        let result = json!({"account":{"id":"native"}});
+        codex.inner.lock().await.calls.insert(1, ("account/read".into(), None, tx));
+        codex.receive(json!({"id":1,"result":result.clone()})).await;
+        assert_eq!(rx.await.unwrap()["result"], result);
+        let state = codex.inner.lock().await;
+        let frame: Value = serde_json::from_str(codex.state_frame(&state, "attached", None).as_str()).unwrap();
+        assert!(frame["state"].get("account").is_none());
+        assert!(frame["state"].get("rate_limits").is_none());
     }
 }
