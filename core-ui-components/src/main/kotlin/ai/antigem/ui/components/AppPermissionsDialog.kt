@@ -14,7 +14,6 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -142,11 +141,6 @@ fun AppPermissionsDialog(
     val textPrimary = MaterialTheme.colorScheme.onSurface
     val textSecondary = MaterialTheme.colorScheme.onSurfaceVariant
     val allowedCount = listOf(hasNotification, hasStorage, hasAudio).count { it }
-    val progress by animateFloatAsState(
-        allowedCount / 3f,
-        animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, AntiGemDesign.reducedMotion),
-        label = "permProgress"
-    )
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -178,16 +172,14 @@ fun AppPermissionsDialog(
 
                 Text(
                     text = stringResource(R.string.app_permissions_dialog_welcome_to_antigem),
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = AntiGemDesign.typography.pageTitle,
                     color = textPrimary,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.app_permissions_dialog_allow_a_few_things_so_antigem_can),
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = textSecondary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 12.dp)
@@ -202,20 +194,19 @@ fun AppPermissionsDialog(
                 ) {
                     Text(
                         text = stringResource(R.string.app_permissions_dialog_permissions),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = AntiGemDesign.typography.sectionTitle,
                         color = textPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
                         text = stringResource(R.string.app_permissions_dialog_of_3_allowed, allowedCount.toString()),
-                        fontSize = 12.5.sp,
+                        style = AntiGemDesign.typography.rowSubtitle,
                         color = textSecondary
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 DsProgress(
-                    progress = progress,
+                    progress = allowedCount / 3f,
                     tone = DsStatusTone.SUCCESS,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -262,8 +253,8 @@ fun AppPermissionsDialog(
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = stringResource(R.string.app_permissions_dialog_you_can_change_these_anytime_in_android),
-                    fontSize = 12.sp,
-                    color = textSecondary.copy(alpha = 0.8f),
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = textSecondary,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(24.dp))

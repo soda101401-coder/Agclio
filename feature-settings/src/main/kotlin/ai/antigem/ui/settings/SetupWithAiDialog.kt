@@ -43,13 +43,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.domain.model.AgentKind
+import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsPresetChip
@@ -161,53 +159,53 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
 
     DsContentDialog(onDismiss = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.9f)) {
-            Column(Modifier.padding(16.dp)) {
+            Column(Modifier.padding(AntiGemDesign.spacing.lg)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(DsRoundedIcons.Agent, null, tint = accent, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.setup_with_ai_dialog_set_up_with_ai), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Icon(DsRoundedIcons.Agent, null, tint = accent, modifier = Modifier.size(AntiGemDesign.iconSizes.md))
+                    Spacer(Modifier.width(AntiGemDesign.spacing.sm))
+                    Text(stringResource(R.string.setup_with_ai_dialog_set_up_with_ai), style = MaterialTheme.typography.titleLarge)
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(AntiGemDesign.spacing.sm))
                 Text(
                     "Agclio 无法自行添加 ${source.trim()}" + (reason?.takeIf { it.isNotBlank() }?.let { "：$it。" } ?: "。") +
                         "AI 智能体可以阅读它的 README 并帮你完成配置。",
-                    fontSize = 12.5.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                    style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Spacer(Modifier.height(12.dp))
-                Text(stringResource(R.string.setup_with_ai_dialog_install_it_for), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(AntiGemDesign.spacing.md))
+                Text(stringResource(R.string.setup_with_ai_dialog_install_it_for), style = AntiGemDesign.typography.sectionTitle)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                     AgentKind.entries.forEach { a ->
                         DsPresetChip(selected = target == a, onClick = { target = a }, label = agentName(a))
                     }
                 }
-                Text(stringResource(R.string.setup_with_ai_dialog_what_to_install), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.setup_with_ai_dialog_what_to_install), style = AntiGemDesign.typography.sectionTitle, modifier = Modifier.padding(top = AntiGemDesign.spacing.sm))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                     RepoSetupKind.entries.forEach { k ->
                         DsPresetChip(selected = kind == k, onClick = { kind = k }, label = k.label)
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(AntiGemDesign.spacing.md))
                 Text(
                     stringResource(R.string.setup_with_ai_dialog_copy_this_and_paste_it_into_the, (agentName(target)).toString()),
-                    fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(AntiGemDesign.spacing.sm))
                 Surface(
-                    shape = RoundedCornerShape(12.dp), color = dsGroupedCanvasColor(),
+                    shape = RoundedCornerShape(AntiGemDesign.radii.md), color = dsGroupedCanvasColor(),
                     modifier = Modifier.fillMaxWidth().weight(1f)
                 ) {
                     Box {
                         SelectionContainer {
                             Text(
-                                prompt, fontSize = 11.5.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                                prompt, style = AntiGemDesign.typography.codeBlock,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 44.dp)
                             )
                         }
                         Surface(
-                            shape = RoundedCornerShape(10.dp), color = dsGroupedCardColor(),
+                            shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = dsGroupedCardColor(),
                             modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
                         ) {
                             DsIconButton(
@@ -218,14 +216,14 @@ fun SetupWithAiDialog(source: String, agent: AgentKind, reason: String?, onDismi
                                     copied = true
                                 },
                                 tint = accent,
-                                iconSize = 18.dp,
-                                modifier = Modifier.size(36.dp)
+                                iconSize = AntiGemDesign.iconSizes.sm,
+                                modifier = Modifier.size(AntiGemDesign.sizes.composerActionButton)
                             )
                         }
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(AntiGemDesign.spacing.md))
                 DsActionPair(
                     secondaryLabel = stringResource(R.string.accounts_ui_close),
                     primaryLabel = if (copied) stringResource(R.string.code_block_copied) else stringResource(R.string.setup_with_ai_dialog_copy_prompt),
@@ -250,6 +248,6 @@ fun SetupWithAiLink(accent: Color, onClick: () -> Unit) {
         kind = DsButtonKind.TEXT,
         leadingIcon = DsRoundedIcons.Agent,
         contentColor = accent,
-        minHeight = 36.dp
+        minHeight = AntiGemDesign.sizes.composerActionButton
     )
 }
