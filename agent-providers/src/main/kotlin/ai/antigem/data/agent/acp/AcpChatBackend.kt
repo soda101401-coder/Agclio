@@ -2,7 +2,6 @@ package ai.antigem.data.agent.acp
 
 import ai.antigem.core.resources.R
 import android.app.Application
-import android.net.Uri
 import android.util.Base64
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.AgyNativeFeedbackLease
@@ -1403,13 +1402,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     fun send(id: String, text: String, attachments: List<ChatAttachment>, onNotSent: (String) -> Unit = {}) =
         run(id, generating = true, onNotSent = onNotSent) { executor, client, retained ->
         val current = state(id).transcript
-        val prepared = withContext(Dispatchers.IO) { attachments.map { prepareAttachment(id, it, client.capabilities) } }
+        val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
+        val prepared = withContext(Dispatchers.IO) { attachments.map { prepareAttachment(runtime, it, client.capabilities) } }
         val embedded = if (current.provider.id == "agy" &&
             client.capabilities.obj("promptCapabilities")?.get("embeddedContext") == JsonPrimitive(true)) {
             withContext(Dispatchers.IO) {
                 var remaining = 1024 * 1024
                 prepared.map { attachment ->
-                    val block = nativeTextResource(attachment, remaining)
+                    val block = nativeTextResource(runtime, attachment, remaining)
                     if (block != null) remaining -= block.second
                     block?.first
                 }
@@ -1464,10 +1464,19 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 } else if (embedded[index] != null) {
                     add(checkNotNull(embedded[index]))
                 } else if (attachment.path.isNotBlank()) {
-                    add(buildJsonObject {
-                        put("type", "text")
-                        put("text", "附件：${attachment.name} (${attachment.path})")
-                    })
+                    val wirePath = RuntimeEnvironments.projectPathForRuntime(app, runtime, attachment.path)
+                    if (current.provider.id == "opencode" && wirePath.startsWith("/") &&
+                        !wirePath.startsWith("/@agclio-guest/")) {
+                        add(openCodeAcpFileResource(wirePath, attachment.name,
+                            if (attachment.isImage) ai.antigem.data.files.AttachedFiles.mimeOf(attachment.path) else mime))
+                    } else {
+                        add(buildJsonObject {
+                            put("type", "text")
+                            put("text", "附件：${attachment.name} ($wirePath)")
+                        })
+                    }
+                } else {
+                    error("无法读取附件：${attachment.name}")
                 }
             }
         }
@@ -1682,13 +1691,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     /** ACP embeddedContext: send user-selected small UTF-8 files as real resources, not synthetic prompts. */
-    private fun nativeTextResource(attachment: ChatAttachment, remaining: Int): Pair<JsonObject, Int>? {
+    private fun nativeTextResource(runtime: RuntimeEnvironment, attachment: ChatAttachment, remaining: Int): Pair<JsonObject, Int>? {
         val mime = attachment.mimeType ?: return null
         if (!mime.startsWith("text/") && mime !in setOf("application/json", "application/xml",
                 "application/yaml", "application/x-yaml", "application/javascript")) return null
         if (remaining <= 0 || attachment.path.isBlank()) return null
-        val file = File(attachment.path)
-        if (!file.isFile || file.length() > remaining.toLong()) return null
+        val file = readableAttachment(runtime, attachment.path) ?: return null
+        if (file.length() > remaining.toLong()) return null
         return runCatching {
             val bytes = file.inputStream().use { input ->
                 val output = java.io.ByteArrayOutputStream()
@@ -1706,7 +1715,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             buildJsonObject {
                 put("type", "resource")
                 put("resource", buildJsonObject {
-                    put("uri", file.toURI().toString())
+                    put("uri", File(RuntimeEnvironments.projectPathForRuntime(app, runtime, attachment.path)).toURI().toString())
                     put("mimeType", mime)
                     put("text", text)
                 })
@@ -1714,25 +1723,22 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }.getOrNull()
     }
 
-    private fun prepareAttachment(id: String, attachment: ChatAttachment, capabilities: JsonObject): ChatAttachment {
-        if (attachment.path.isNotBlank() && !attachment.base64.isNullOrBlank()) return attachment
-        val uri = attachment.localUri?.let(Uri::parse)
+    private fun readableAttachment(runtime: RuntimeEnvironment, path: String): File? =
+        ai.antigem.data.local.RustPublicServices.sharedReadableFile(path)
+            ?: if (runtime.identity.type != RuntimeEnvironmentType.INDEPENDENT_LINUX)
+                File(path).takeIf { it.isFile && it.canRead() } else null
+
+    /** Public storage owns file copies. ACP only encodes the native prompt. */
+    private fun prepareAttachment(runtime: RuntimeEnvironment, attachment: ChatAttachment, capabilities: JsonObject): ChatAttachment {
         val prompt = capabilities.obj("promptCapabilities")
         val inline = ((attachment.isImage || attachment.mimeType?.startsWith("image/") == true) && prompt?.get("image") == JsonPrimitive(true)) ||
             ((attachment.isAudio || attachment.mimeType?.startsWith("audio/") == true) && prompt?.get("audio") == JsonPrimitive(true))
-        val path = if (attachment.path.isNotBlank()) File(attachment.path) else {
-            requireNotNull(uri) { "无法读取附件：${attachment.name}" }
-            val directory = File(app.filesDir, "acp-attachments/$id").apply { mkdirs() }
-            val name = attachment.name.substringAfterLast('/').replace('\u0000', '_')
-            File(directory, "${UUID.randomUUID()}-${name.take(120)}").also { output ->
-                val input = app.contentResolver.openInputStream(uri) ?: error("无法读取附件：${attachment.name}")
-                input.use { from -> output.outputStream().use { to -> from.copyTo(to) } }
-            }
-        }
-        val encoded = if (inline && path.isFile && path.length() <= 10 * 1024 * 1024) {
-            Base64.encodeToString(path.readBytes(), Base64.NO_WRAP)
-        } else attachment.base64
-        return attachment.copy(path = path.absolutePath, base64 = encoded)
+        if (inline && !attachment.base64.isNullOrBlank()) return attachment
+        require(attachment.path.isNotBlank()) { "无法读取附件：${attachment.name}" }
+        val file = if (inline) readableAttachment(runtime, attachment.path) else null
+        val encoded = if (file != null && file.length() <= 10 * 1024 * 1024)
+            Base64.encodeToString(file.readBytes(), Base64.NO_WRAP) else null
+        return attachment.copy(base64 = encoded)
     }
 
     private fun controlNotice(message: String) {

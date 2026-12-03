@@ -1125,6 +1125,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     else backend.sendPrompt(id, prompt, batchAttachments)
                 }.getOrDefault(false)
                 if (!ok) return SendMessageResult.REJECTED
+                if (backend === acpBackend) {
+                    rememberCopies(id, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin)
+                }
                 val sentIds = batchAttachments.map { it.id }.toSet()
                 _attachments.update { list -> list.filterNot { it.id in sentIds } }
                 return SendMessageResult.SUBMITTED
@@ -1696,6 +1699,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 val shrunk = withContext(Dispatchers.IO) { ai.antigem.data.files.ImageShrinker.fromUri(context, uri, mimeType, fileSize) }
                 if (attachmentFocus() != focus) return
                 if (shrunk != null) {
+                    // ACP keeps the same public file reference as other local agents;
+                    // the compressed image is only the native prompt representation.
+                    if (isAcpActive) {
+                        startCopy(uri, context, fileName, fileSize, mimeType, shrunk)
+                        return
+                    }
                     _attachments.value = _attachments.value + ChatAttachment(
                         id = newAttachmentId(),
                         name = ai.antigem.data.files.ImageShrinker.nameFor(fileName, shrunk),
@@ -1722,8 +1731,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     /** Streams a picked file to [AttachedFiles.UPLOADS_DIR] on the bridge machine; its chip shows the progress. */
-    private fun startCopy(uri: android.net.Uri, context: android.content.Context, fileName: String, fileSize: Long, mimeType: String) {
-        if (isPaseoActive || isAcpActive) {
+    private fun startCopy(uri: android.net.Uri, context: android.content.Context, fileName: String, fileSize: Long, mimeType: String,
+        image: ai.antigem.data.files.ImageShrinker.Shrunk? = null) {
+        if (isPaseoActive) {
             _attachments.update { it + ChatAttachment(
                 id = newAttachmentId(), name = fileName, path = "", localUri = uri.toString(),
                 size = fileSize, mimeType = mimeType
@@ -1741,7 +1751,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             path = "",
             localUri = uri.toString(),
             size = fileSize,
-            mimeType = mimeType,
+            mimeType = image?.mimeType ?: mimeType,
+            isImage = image != null,
+            base64 = image?.let { android.util.Base64.encodeToString(it.bytes, android.util.Base64.NO_WRAP) },
             reference = true
         )
         uploadFolders[id] = folder

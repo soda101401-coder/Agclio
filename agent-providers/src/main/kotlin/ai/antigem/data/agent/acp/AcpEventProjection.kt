@@ -18,6 +18,14 @@ private fun JsonObject.objects(key: String) = (get(key) as? JsonArray).orEmpty()
 internal fun acpEnvelopeHasSession(envelope: JsonObject, sessionId: String): Boolean =
     sessionId.isNotBlank() && envelope.obj("params")?.text("sessionId") == sessionId
 
+/** OpenCode resolves file URIs on the CLI host, not the Android picker URI. */
+internal fun openCodeAcpFileResource(path: String, name: String, mime: String?): JsonObject = buildJsonObject {
+    put("type", "resource_link")
+    put("uri", java.net.URI("file", "", path, null).toASCIIString())
+    put("name", name)
+    mime?.takeIf { it.isNotBlank() }?.let { put("mimeType", it) }
+}
+
 /** OpenCode's native ACP markers describe the foreground prompt, not a new task.
  * Child-session markers must not replace the root's state. */
 internal fun projectOpenCodeAcpActivity(retry: JsonObject?, compactionId: String?, update: JsonObject?):

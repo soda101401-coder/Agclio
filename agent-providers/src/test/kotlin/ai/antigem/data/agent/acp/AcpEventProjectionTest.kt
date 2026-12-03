@@ -185,4 +185,12 @@ class AcpEventProjectionTest {
         assertEquals(null, openCodeAcpActivityPhase(clearedRetry, clearedCompaction))
     }
 
+    @Test
+    fun openCodeFileResourceUsesNativePathAndEscapesFileNames() {
+        val path = "/projects/spec #1 中文.md"
+        val block = openCodeAcpFileResource(path, "spec #1 中文.md", "text/markdown")
+        assertEquals(event("""{"type":"resource_link","uri":"file:///projects/spec%20%231%20%E4%B8%AD%E6%96%87.md","name":"spec #1 中文.md","mimeType":"text/markdown"}"""), block)
+        assertEquals(path, java.net.URI(block.getValue("uri").toString().trim('"')).path)
+    }
+
 }
