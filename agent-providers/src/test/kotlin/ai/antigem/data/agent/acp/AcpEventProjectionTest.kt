@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.acp
 
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.StructuredBlock
@@ -166,4 +167,22 @@ class AcpEventProjectionTest {
         assertEquals("/a", diff.path)
         assertEquals("-old\n+new", diff.diffPreview)
     }
+    @Test
+    fun openCodeNativeRetryAndCompactionMarkersPreserveRootActivity() {
+        val retryEvent = event("""{"sessionUpdate":"session_info_update","_meta":{"opencode/retry":{"attempt":1,"error":{"type":"provider.rate-limit","status":429,"message":"Rate limit"}}}}""")
+        val (retry, _) = projectOpenCodeAcpActivity(null, null, retryEvent)
+        assertEquals(AgentRunPhase.RATE_LIMITED, openCodeAcpActivityPhase(retry, null))
+        val (retained, compaction) = projectOpenCodeAcpActivity(retry, null,
+            event("""{"sessionUpdate":"session_info_update","_meta":{"opencode/compaction":{"status":"started","messageId":"root"}}}"""))
+        assertEquals(retry, retained)
+        assertEquals(AgentRunPhase.COMPACTING, openCodeAcpActivityPhase(retained, compaction))
+        val child = event("""{"sessionUpdate":"session_info_update","_meta":{"opencode/child-session":{"id":"child"},"opencode/retry":null,"opencode/compaction":{"status":"completed","messageId":"root"}}}""")
+        assertEquals(retained to compaction, projectOpenCodeAcpActivity(retained, compaction, child))
+        val unrelated = event("""{"sessionUpdate":"session_info_update","_meta":{"opencode/compaction":{"status":"failed","messageId":"other"}}}""")
+        assertEquals(retained to compaction, projectOpenCodeAcpActivity(retained, compaction, unrelated))
+        val end = event("""{"sessionUpdate":"session_info_update","_meta":{"opencode/retry":null,"opencode/compaction":{"status":"completed","messageId":"root"}}}""")
+        val (clearedRetry, clearedCompaction) = projectOpenCodeAcpActivity(retained, compaction, end)
+        assertEquals(null, openCodeAcpActivityPhase(clearedRetry, clearedCompaction))
+    }
+
 }

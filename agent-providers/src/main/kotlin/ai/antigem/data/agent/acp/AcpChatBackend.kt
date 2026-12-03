@@ -116,6 +116,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val nativeMcpCalls: List<AgyNativeMcpCall> = emptyList(),
         val nativeRootTools: Map<String, String> = emptyMap(),
         val nativeActivityAtMs: Long = 0L,
+        val openCodeRetry: JsonObject? = null,
+        val openCodeCompactionId: String? = null,
     ) {
         val approval: Approval? get() = approvals.firstOrNull()
 
@@ -195,10 +197,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 rootHook?.event == "Stop" && rootHook.fullyIdle == true -> true
                 else -> null
             }
+            val openCodeActivity = if (transcript.provider.id == "opencode" && connected &&
+                generating && !turnPhase.isTerminal) openCodeAcpActivityPhase(openCodeRetry, openCodeCompactionId) else null
             val phase = when {
                 approval != null && (!agy || connected || connecting) -> AgentRunPhase.WAITING_APPROVAL
                 elicitations.isNotEmpty() && (!agy || connected || connecting) -> AgentRunPhase.WAITING_INPUT
                 generating && connecting && !turnPhase.isTerminal -> AgentRunPhase.RECONNECTING
+                openCodeActivity != null -> openCodeActivity
                 agy && generating && turnPhase.isActive -> turnPhase
                 live && activeChildren > 0 -> AgentRunPhase.DELEGATING
                 live && commands > 0 -> AgentRunPhase.RUNNING_COMMAND
@@ -216,7 +221,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 phase = phase,
                 label = label,
                 updatedAtMs = maxOf(conversation.updatedAt, nativeActivityAtMs, rootHook?.observedAtMs ?: 0L),
-                notice = error.takeIf { phase == AgentRunPhase.FAILED },
+                notice = when (phase) {
+                    AgentRunPhase.RETRYING, AgentRunPhase.RATE_LIMITED -> openCodeRetry?.let { retry ->
+                        listOfNotNull(retry.str("attempt")?.let { "第 ${it} 次重试" },
+                            retry.obj("error")?.str("message")).joinToString(" · ").takeIf { it.isNotBlank() }
+                    }
+                    AgentRunPhase.FAILED -> error
+                    else -> null
+                },
                 activeSubagentCount = activeChildren,
                 activeSubagentCountKnown = if (agy) live && activeChildren > 0 else null,
                 foregroundActive = if (agy) generating && (connected || connecting) else null,
@@ -2152,6 +2164,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             change(id) { it.copy(
                 busy = true, generating = generating, connecting = connecting, error = null,
                 turnPhase = if (generating) AgentRunPhase.WAITING_MODEL else it.turnPhase,
+                openCodeRetry = null, openCodeCompactionId = null,
                 nativeActivityAtMs = if (generating && it.transcript.provider.id == "agy") System.currentTimeMillis() else it.nativeActivityAtMs,
             ) }
             executor.lastCheckpoint = android.os.SystemClock.elapsedRealtime()
@@ -2218,6 +2231,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             state.nativeChildren.map { it.sessionId }.toSet() else emptySet()
         state.copy(
             busy = false, generating = false, connecting = false, connected = connected, canSteer = false,
+            openCodeRetry = null, openCodeCompactionId = null,
             nativeRootTools = if (connected) state.nativeRootTools else emptyMap(),
             nativeHooksLive = connected && state.nativeHooksLive,
             approvals = if (preserveNativeWork) state.approvals else state.approvals.filter { it.nativeSessionId?.let { nativeId -> nativeId in retainedChildren } == true },
@@ -2722,7 +2736,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     else -> state.nativeRootTools
                 }
             } else state.nativeRootTools
+            val (retry, compaction) = if (transcript.provider.id == "opencode" && foreground &&
+                !executor.restoring && !state.turnPhase.isTerminal && acpHasForegroundAssistant(transcript.messages))
+                projectOpenCodeAcpActivity(state.openCodeRetry, state.openCodeCompactionId, update)
+            else state.openCodeRetry to state.openCodeCompactionId
             state.copy(transcript = next, turnPhase = phase, nativeRootTools = nativeTools,
+                openCodeRetry = retry, openCodeCompactionId = compaction,
                 nativeActivityAtMs = if (liveRootUpdate && updateKind in setOf(
                     "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan"))
                     System.currentTimeMillis() else state.nativeActivityAtMs)

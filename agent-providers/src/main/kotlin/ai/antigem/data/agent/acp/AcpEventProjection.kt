@@ -1,5 +1,6 @@
 package ai.antigem.data.agent.acp
 
+import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.MessageRole
@@ -16,6 +17,39 @@ private fun JsonObject.objects(key: String) = (get(key) as? JsonArray).orEmpty()
 /** Identity comes from the protocol envelope, not from an ID mentioned in tool content. */
 internal fun acpEnvelopeHasSession(envelope: JsonObject, sessionId: String): Boolean =
     sessionId.isNotBlank() && envelope.obj("params")?.text("sessionId") == sessionId
+
+/** OpenCode's native ACP markers describe the foreground prompt, not a new task.
+ * Child-session markers must not replace the root's state. */
+internal fun projectOpenCodeAcpActivity(retry: JsonObject?, compactionId: String?, update: JsonObject?):
+    Pair<JsonObject?, String?> {
+    if (update?.text("sessionUpdate") != "session_info_update") return retry to compactionId
+    val meta = update.obj("_meta") ?: return retry to compactionId
+    if (meta.obj("opencode/child-session") != null) return retry to compactionId
+    val nextRetry = when (val value = meta["opencode/retry"]) {
+        JsonNull -> null
+        is JsonObject -> value
+        else -> retry
+    }
+    val marker = meta.obj("opencode/compaction")
+    val id = marker?.text("messageId")?.takeIf { it.isNotBlank() }
+    val nextCompaction = when (marker?.text("status")) {
+        "started" -> id ?: compactionId
+        "completed", "failed" -> if (id != null && id == compactionId) null else compactionId
+        else -> compactionId
+    }
+    return nextRetry to nextCompaction
+}
+
+internal fun openCodeAcpActivityPhase(retry: JsonObject?, compactionId: String?): AgentRunPhase? {
+    val error = retry?.obj("error")
+    return when {
+        compactionId != null -> AgentRunPhase.COMPACTING
+        retry == null -> null
+        error?.text("status") == "429" || error?.text("type") == "provider.rate-limit" ->
+            AgentRunPhase.RATE_LIMITED
+        else -> AgentRunPhase.RETRYING
+    }
+}
 
 /** Stage setup metadata by both native session and event type until session/new returns its ID. */
 internal fun stageAcpSetupUpdate(pending: List<JsonObject>, envelope: JsonObject): List<JsonObject> {
