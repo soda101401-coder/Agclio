@@ -819,6 +819,9 @@ class CodexChatBackend(
     fun refreshModels() {
         val origin = modelCatalogScope()
         val threadId = modelCatalogThreadId()
+        val bindingThreadId = threadId ?: store.currentConversation.value?.takeIf {
+            it.agent == AgentKind.CODEX && nativeRuntimeId(it.id) != null
+        }?.id
         val owner = origin to threadId
         val revision = modelReadRevision.incrementAndGet()
         if (modelCatalogOwner != owner) {
@@ -832,7 +835,7 @@ class CodexChatBackend(
         backendScope.launch {
             _isRefreshingModels.value = true
             try {
-                val binding = client.captureLocalBinding(threadId)
+                val binding = client.captureLocalBinding(bindingThreadId)
                 fun current() = modelReadRevision.get() == revision && modelCatalogScope() == origin &&
                     modelCatalogThreadId() == threadId &&
                     (binding == null || (binding.runtime.id == origin && RustCodexRuntime.isActiveBinding(application, binding)))
