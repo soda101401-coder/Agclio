@@ -15,52 +15,23 @@ const BUILTIN: &[&str] = &["opencode","openrouter","openai","anthropic","google"
 
 #[derive(Clone)]
 pub(crate) struct ConfigState {
-    base: PathBuf,
     lock: Arc<Mutex<()>>,
-    termux_owner: Arc<Mutex<Option<TermuxOwner>>>,
     remote: Option<(PathBuf,Arc<File>)>,
 }
 
 impl ConfigState {
-    pub(crate) fn local(home: PathBuf) -> Self {
-        Self { base: home.canonicalize().unwrap_or(home).join("linux-runtimes"),
-            lock: Arc::new(Mutex::new(())), termux_owner: Arc::new(Mutex::new(None)), remote: None }
+    pub(crate) fn local(_home: PathBuf) -> Self {
+        Self { lock: Arc::new(Mutex::new(())), remote: None }
     }
 
-    pub(crate) fn termux_owner(&self, identity: &str, record: &str, acquire: bool) -> io::Result<()> {
-        let command = Command {
-            distro: String::new(), runtime: "termux".into(), home_identity: identity.into(),
-            owner_record: record.into(), id: String::new(), value: Value::Null,
-            action: if acquire { "owner.acquire" } else { "owner.release" }.into(),
-        };
-        run(self, command).map(|_| ())
-    }
-
-    pub(crate) fn prepare(&self, runtime: &str, identity: Option<&str>) -> io::Result<()> {
-        let (runtime, distro) = match identity {
-            Some(_) if runtime == "app:termux" => ("termux", ""),
-            None => ("linux", runtime.strip_prefix("app:linux:").ok_or_else(|| err("Invalid OpenCode runtime"))?),
-            _ => return Err(err("Invalid OpenCode runtime")),
-        };
-        run(self, Command {
-            distro: distro.into(), runtime: runtime.into(), home_identity: identity.unwrap_or_default().into(),
-            owner_record: String::new(), action: "prepare".into(), id: String::new(), value: Value::Null,
-        }).map(|_| ())
+    pub(crate) fn prepare(&self, directory: PathBuf) -> io::Result<()> {
+        run(self, Command { directory: Some(directory), action: "prepare".into(),
+            id: String::new(), value: Value::Null }).map(|_| ())
     }
 }
-struct TermuxOwner {
-    identity: String,
-    record: String,
-    dir: PathBuf,
-    lease: Arc<File>,
-}
-const OWNER_MARKER: &str = ".opencode-rust-owner.json";
 #[derive(Deserialize)]
 struct Command {
-    #[serde(default)] distro: String,
-    #[serde(default)] runtime: String,
-    #[serde(default)] home_identity: String,
-    #[serde(default)] owner_record: String,
+    #[serde(default)] directory: Option<PathBuf>,
     action: String,
     #[serde(default)] id: String,
     #[serde(default)] value: Value,
@@ -73,29 +44,7 @@ fn valid_id(id: &str, max: usize, lowercase: bool) -> bool {
     !id.is_empty() && id.len() <= max && id.as_bytes()[0].is_ascii_alphanumeric() &&
         id.bytes().all(|b| (b.is_ascii_alphanumeric() && (!lowercase || !b.is_ascii_uppercase())) || b == b'-' || b == b'_')
 }
-fn directory(base: &Path, distro: &str) -> io::Result<PathBuf> {
-    if !valid_id(distro, 80, true) { return Err(err("Invalid Linux environment")); }
-    let root = base.join(distro).join("rootfs");
-    if !root.is_dir() || root.canonicalize()? != root { return Err(err("Linux rootfs unavailable or redirected")); }
-    let mut dir = root;
-    for part in ["root", ".antigem_bridge", "opencode"] {
-        dir.push(part);
-        if !dir.exists() && part != "root" {
-            match fs::create_dir(&dir) {
-                Ok(()) => fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?,
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {},
-                Err(e) => return Err(e),
-            }
-        }
-        if !dir.is_dir() || dir.canonicalize()? != dir { return Err(err("OpenCode directory redirected")); }
-    }
-    Ok(dir)
-}
-// Termux shares the legacy HOME. Never accept an arbitrary caller-provided path.
-fn termux_directory(base: &Path, identity: &str) -> io::Result<(PathBuf, File)> {
-    let home = base.parent().ok_or_else(|| err("Missing host HOME"))?.join("home");
-    owned_directory(&home, identity)
-}
+// Remote daemon retains its existing fixed-home compatibility lock.
 fn owned_directory(home:&Path,identity:&str)->io::Result<(PathBuf,File)> {
     let meta = fs::symlink_metadata(home)?;
     if !meta.is_dir() || home.canonicalize()? != home || meta.uid() != unsafe { libc::geteuid() } ||
@@ -132,178 +81,15 @@ fn owned_directory(home:&Path,identity:&str)->io::Result<(PathBuf,File)> {
     Ok((dir, owner))
 }
 
-fn record_id(id: &str) -> bool {
-    id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-fn owner_marker(dir: &Path) -> io::Result<PathBuf> {
-    Ok(dir.parent().ok_or_else(|| err("Missing OpenCode parent"))?.join(OWNER_MARKER))
-}
-fn previous_owner(dir: &Path) -> io::Result<Option<String>> {
-    let value = read_json(&owner_marker(dir)?, Value::Null)?;
-    if value.is_null() {
-        // An existing null/malformed record is not proof of a clean handoff.
-        return match fs::symlink_metadata(owner_marker(dir)?) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            _ => Err(err("Invalid OpenCode owner marker")),
-        };
-    }
-    let id = value["record"].as_str().filter(|s| record_id(s))
-        .ok_or_else(|| err("Invalid OpenCode owner marker"))?;
-    Ok(Some(id.to_owned()))
-}
-fn execution_snapshot(state: &ConfigState, id: &str) -> io::Result<Value> {
-    if !record_id(id) { return Err(err("Invalid OpenCode execution record")); }
-    let files = state.base.parent().ok_or_else(|| err("Missing host HOME"))?;
-    let dir = files.join("runtime-stdio").join(id);
-    if !dir.is_dir() || dir.canonicalize()? != dir { return Err(err("OpenCode execution record unavailable")); }
-    let core = std::env::var_os("AGCLIO_RUNTIME_CORE").ok_or_else(|| err("Rust runtime core unavailable"))?;
-    let output = std::process::Command::new(core).env_clear()
-        .arg("session-status-v1").arg(&dir).output()?;
-    if !output.status.success() || output.stdout.len() > 4096 { return Err(err("OpenCode cleanup query failed")); }
-    let v: Value = serde_json::from_slice(&output.stdout).map_err(|_| err("Invalid OpenCode cleanup record"))?;
-    if v["id"].as_str() != Some(id) || v["transport"] != "stdio-v1" {
-        return Err(err("OpenCode execution identity mismatch"));
-    }
-    Ok(v)
-}
-fn cleanup_proved(state: &ConfigState, id: &str) -> io::Result<()> {
-    let v = execution_snapshot(state, id)?;
-    let code = v["exit_code"].as_i64();
-    if v["id"].as_str() != Some(id) || v["transport"] != "stdio-v1" ||
-        v["revision"].as_u64().unwrap_or(0) < 3 || v["cleanup_confirmed"] != true ||
-        v["lease_inactive"] != true ||
-        !code.is_some_and(|c| (0..=255).contains(&c) && c != 125) ||
-        !(v["phase"] == "exited" || (v["phase"] == "cancelled" && code == Some(143))) {
-        return Err(err("OpenCode execution cleanup is not confirmed"));
-    }
-    Ok(())
-}
-// An interrupted acquire may have committed ownership before Android
-// received its response. Reclaim only the exact, durably cleaned owner.
-fn retire_confirmed_termux_owner(state: &ConfigState, owner: &TermuxOwner, identity: &str) -> io::Result<()> {
-    let home = state.base.parent().ok_or_else(|| err("Missing host HOME"))?.join("home");
-    let meta = fs::symlink_metadata(&home)?;
-    if owner.identity != identity || !meta.is_dir() ||
-        format!("{}:{}", meta.dev(), meta.ino()) != identity ||
-        owner.dir.canonicalize()? != owner.dir ||
-        Arc::strong_count(&owner.lease) != 1 ||
-        previous_owner(&owner.dir)?.as_deref() != Some(owner.record.as_str()) {
-        return Err(err("OpenCode service owner changed or configuration operation in progress"));
-    }
-    cleanup_proved(state, &owner.record)?;
-    remove_owner_marker(&owner.dir)
-}
-fn termux_owner_command(state: &ConfigState, c: &Command) -> io::Result<Value> {
-    if c.runtime != "termux" || !c.distro.is_empty() || !record_id(&c.owner_record) {
-        return Err(err("Invalid OpenCode owner scope"));
-    }
-    let mut current = state.termux_owner.lock().map_err(|_| err("OpenCode owner unavailable"))?;
-    if c.action == "owner.acquire" {
-        if let Some(owner) = current.as_ref() {
-            if owner.record == c.owner_record && owner.identity == c.home_identity {
-                return Ok(json!({"success":true}));
-            }
-            retire_confirmed_termux_owner(state, owner, &c.home_identity)?;
-            *current = None;
-        }
-        let (dir, lease) = termux_directory(&state.base, &c.home_identity)?;
-        if let Some(old) = previous_owner(&dir)? {
-            cleanup_proved(state, &old)?;
-        }
-        // The supervisor has registered, but Android has not sent its launch frame.
-        // No ownership marker is created for a process that was never registered.
-        let snapshot = execution_snapshot(state, &c.owner_record)?;
-        if snapshot["phase"] != "launching" || snapshot["revision"] != 1 ||
-            snapshot["lease_inactive"] != false {
-            return Err(err("OpenCode supervisor is not awaiting admission"));
-        }
-        // Android prepares the overlay before starting the supervisor. Only
-        // recover a transaction or initialize missing config during admission.
-        if !dir.join(CONFIG).is_file() || dir.join(JOURNAL).try_exists()? {
-            let mut config = load(&dir)?;
-            if !dir.join(CONFIG).is_file() {
-                let old_ids: Vec<String> = config.providers.iter().filter_map(|p| p["id"].as_str().map(str::to_owned)).collect();
-                let old_mcp: Vec<String> = config.mcp.keys().cloned().collect();
-                regenerate(&mut config, &old_ids, &old_mcp)?;
-                save(&dir, &config)?;
-            }
-        }
-        let snapshot = execution_snapshot(state, &c.owner_record)?;
-        if snapshot["phase"] != "launching" || snapshot["revision"] != 1 ||
-            snapshot["lease_inactive"] != false {
-            return Err(err("OpenCode supervisor admission expired"));
-        }
-        write_json(&owner_marker(&dir)?, &json!({"record":c.owner_record}))?;
-        *current = Some(TermuxOwner { identity:c.home_identity.clone(), record:c.owner_record.clone(), dir, lease:Arc::new(lease) });
-    } else {
-        // A host restart may have released flock, but never the durable marker.
-        if current.is_none() {
-            let (dir, _lease) = termux_directory(&state.base, &c.home_identity)?;
-            match previous_owner(&dir)? {
-                None => return Ok(json!({"success":true})),
-                Some(id) if id == c.owner_record => {
-                    cleanup_proved(state, &id)?;
-                    remove_owner_marker(&dir)?;
-                    return Ok(json!({"success":true}));
-                }
-                _ => return Err(err("OpenCode owner changed")),
-            }
-        }
-        let owner = current.as_ref().ok_or_else(|| err("OpenCode service owner unavailable"))?;
-        if owner.record != c.owner_record || owner.identity != c.home_identity ||
-            Arc::strong_count(&owner.lease) != 1 {
-            return Err(err("OpenCode owner changed or configuration operation in progress"));
-        }
-        retire_confirmed_termux_owner(state, owner, &c.home_identity)?;
-        *current = None;
-    }
-    Ok(json!({"success":true}))
-}
-fn remove_owner_marker(dir: &Path) -> io::Result<()> {
-    let marker = owner_marker(dir)?;
-    fs::remove_file(&marker)?;
-    File::open(marker.parent().ok_or_else(|| err("Missing owner directory"))?)?.sync_all()
-}
 fn command_directory(state: &ConfigState, c: &Command) -> io::Result<(PathBuf, Option<Arc<File>>)> {
-    if let Some((dir,lease))=&state.remote {
-        if !c.runtime.is_empty() || !c.distro.is_empty() || !c.home_identity.is_empty() || !c.owner_record.is_empty() ||
-            dir.canonicalize()?!=*dir {return Err(err("Invalid remote OpenCode configuration scope"));}
-        return Ok((dir.clone(),Some(lease.clone())));
+    if let Some((dir, lease)) = &state.remote {
+        return Ok((dir.clone(), Some(lease.clone())));
     }
-    match c.runtime.as_str() {
-        "" | "linux" if c.home_identity.is_empty() && c.owner_record.is_empty() =>
-            Ok((directory(&state.base, &c.distro)?, None)),
-        "termux" if c.distro.is_empty() => {
-            let mut current = state.termux_owner.lock().map_err(|_| err("OpenCode owner unavailable"))?;
-            if c.action == "prepare" && c.owner_record.is_empty() {
-                if let Some(owner) = current.as_ref() {
-                    retire_confirmed_termux_owner(state, owner, &c.home_identity)?;
-                    *current = None;
-                }
-            }
-            if let Some(owner) = current.as_ref() {
-                if owner.record != c.owner_record || owner.identity != c.home_identity ||
-                    previous_owner(&owner.dir)?.as_deref() != Some(owner.record.as_str()) {
-                    return Err(err("OpenCode service ownership changed"));
-                }
-                let home = state.base.parent().ok_or_else(|| err("Missing host HOME"))?.join("home");
-                let meta = fs::symlink_metadata(&home)?;
-                if !meta.is_dir() || format!("{}:{}",meta.dev(),meta.ino()) != owner.identity ||
-                    owner.dir.canonicalize()? != owner.dir {
-                    return Err(err("Termux HOME changed"));
-                }
-                return Ok((owner.dir.clone(), Some(owner.lease.clone())));
-            }
-            if !c.owner_record.is_empty() { return Err(err("OpenCode service owner unavailable")); }
-            let (dir, lease) = termux_directory(&state.base, &c.home_identity)?;
-            if let Some(id) = previous_owner(&dir)? {
-                cleanup_proved(state, &id)?;
-                remove_owner_marker(&dir)?;
-            }
-            Ok((dir, Some(Arc::new(lease))))
-        }
-        _ => Err(err("Invalid OpenCode runtime scope")),
-    }
+    // Android supplies the actual environment directory and holds its use lease.
+    let dir = c.directory.as_ref().filter(|path| path.is_absolute())
+        .ok_or_else(|| err("Missing OpenCode configuration directory"))?;
+    fs::create_dir_all(dir)?;
+    Ok((dir.clone(), None))
 }
 
 fn read_json(path: &Path, default: Value) -> io::Result<Value> {
@@ -461,10 +247,6 @@ fn save(dir: &Path, s: &Snapshot) -> io::Result<()> {
 }
 fn run(state: &ConfigState, c: Command) -> io::Result<Value> {
     let _guard = state.lock.lock().map_err(|_| err("OpenCode config lock unavailable"))?;
-    if matches!(c.action.as_str(), "owner.acquire" | "owner.release") {
-        if state.remote.is_some(){return Err(err("Remote OpenCode owner is fixed"));}
-        return termux_owner_command(state, &c);
-    }
     let (dir, _owner) = command_directory(state, &c)?;
     let mut s = load(&dir)?;
     let old_ids: Vec<String> = s.providers.iter().filter_map(|p| p["id"].as_str().map(str::to_owned)).collect();
@@ -599,11 +381,8 @@ impl RemoteConfig {
         let home=home.canonicalize()?;
         let meta=home.metadata()?;
         let (dir,lease)=owned_directory(&home,&format!("{}:{}",meta.dev(),meta.ino()))?;
-        if previous_owner(&dir)?.is_some(){return Err(err("Prior OpenCode runtime cleanup requires confirmation"));}
-        let state=ConfigState{base:home,lock:Arc::new(Mutex::new(())),termux_owner:Arc::new(Mutex::new(None)),
-            remote:Some((dir,Arc::new(lease)))};
-        run(&state,Command{distro:String::new(),runtime:String::new(),home_identity:String::new(),
-            owner_record:String::new(),action:"prepare".into(),id:String::new(),value:Value::Null})?;
+        let state=ConfigState{lock:Arc::new(Mutex::new(())),remote:Some((dir,Arc::new(lease)))};
+        run(&state,Command{directory:None,action:"prepare".into(),id:String::new(),value:Value::Null})?;
         Ok(Self(state))
     }
     pub(crate) fn path(&self)->PathBuf{self.0.remote.as_ref().expect("fixed remote config").0.join(CONFIG)}
@@ -633,8 +412,8 @@ mod tests {
         fs::create_dir_all(&config).unwrap();
         write_json(&config.join(PROVIDERS), &json!([{"id":"custom","name":"A","kind":"openai","base_url":"https://example.org/v1","api_key":"secret1234","models":[{"id":"m"}]}])).unwrap();
         write_json(&config.join(CONFIG), &json!({"providers":{"custom":{},"user":{"name":"untouched"}},"other":true})).unwrap();
-        let state = ConfigState { base, lock: Arc::new(Mutex::new(())), termux_owner: Arc::new(Mutex::new(None)), remote:None };
-        let reply = run(&state, Command { distro:"ubuntu".into(), runtime:String::new(), home_identity:String::new(), owner_record:String::new(), action:"providers.update".into(), id:"custom".into(), value:json!({"name":"B","base_url":"https://example.org/v1","models":[{"id":"m"}]}) }).unwrap();
+        let state = ConfigState::local(dir.path().to_owned());
+        let reply = run(&state, Command { directory:Some(config.clone()), action:"providers.update".into(), id:"custom".into(), value:json!({"name":"B","base_url":"https://example.org/v1","models":[{"id":"m"}]}) }).unwrap();
         assert!(reply["provider"].get("api_key").is_none());
         let saved = load(&config).unwrap();
         assert_eq!(saved.providers[0]["api_key"], "secret1234");
@@ -642,19 +421,15 @@ mod tests {
         assert_eq!(saved.config["other"], true);
     }
     #[test]
-    fn termux_scope_reuses_home_and_rejects_competing_owner() {
+    fn local_configuration_uses_the_supplied_environment_directory() {
         let tmp = tempfile::tempdir().unwrap();
-        let home = tmp.path().join("home");
-        fs::create_dir(&home).unwrap();
-        let meta = home.metadata().unwrap();
-        let identity = format!("{}:{}", meta.dev(), meta.ino());
-        let base = tmp.path().join("linux-runtimes");
-        let (dir, owner) = termux_directory(&base, &identity).unwrap();
-        assert_eq!(dir, home.join(".antigem_bridge/opencode"));
-        assert!(termux_directory(&base, &identity).is_err());
-        drop(owner);
-        assert!(termux_directory(&base, "wrong").is_err());
-        assert!(termux_directory(&base, &identity).is_ok());
+        let state = ConfigState::local(tmp.path().to_owned());
+        let termux = tmp.path().join("home/.antigem_bridge/opencode");
+        let linux = tmp.path().join("linux/rootfs/root/.antigem_bridge/opencode");
+        state.prepare(termux.clone()).unwrap();
+        state.prepare(linux.clone()).unwrap();
+        assert!(termux.join(CONFIG).is_file());
+        assert!(linux.join(CONFIG).is_file());
     }
 
     #[test]
@@ -664,8 +439,8 @@ mod tests {
         let config = base.join("ubuntu/rootfs/root/.antigem_bridge/opencode");
         fs::create_dir_all(&config).unwrap();
         fs::write(config.join(MCP), b"{invalid").unwrap();
-        let state = ConfigState { base, lock: Arc::new(Mutex::new(())), termux_owner: Arc::new(Mutex::new(None)), remote:None };
-        assert!(run(&state, Command { distro:"ubuntu".into(), runtime:String::new(), home_identity:String::new(), owner_record:String::new(), action:"mcp.delete".into(), id:"test".into(), value:Value::Null }).is_err());
+        let state = ConfigState::local(dir.path().to_owned());
+        assert!(run(&state, Command { directory:Some(config.clone()), action:"mcp.delete".into(), id:"test".into(), value:Value::Null }).is_err());
         assert_eq!(fs::read(config.join(MCP)).unwrap(), b"{invalid");
     }
 }

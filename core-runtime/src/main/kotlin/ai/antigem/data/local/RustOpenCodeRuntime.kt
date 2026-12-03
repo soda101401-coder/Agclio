@@ -42,7 +42,7 @@ object RustOpenCodeRuntime {
     )
 
     private class Binding(val componentVersion: String?, val connection: Connection, val terminal: TerminalTarget,
-        val ownerRecord: String?, val exited: AtomicBoolean,
+        val exited: AtomicBoolean,
         val observationEnded: AtomicBoolean) {
         val host get() = connection.host
         val executable get() = terminal.executable
@@ -73,7 +73,6 @@ object RustOpenCodeRuntime {
             mapOf("OPENCODE_PASSWORD" to password, "OPENCODE_SERVER_PASSWORD" to password))
         return Binding(native.getString("version"),
             Connection(host, generation, runtime.id), terminal,
-            native.getString("execution_id").takeIf { runtime is RuntimeEnvironment.Termux },
             exited, observationEnded).also {
             instance.binding = it
             _bindingRevision.update { revision -> revision + 1 }
@@ -146,39 +145,8 @@ object RustOpenCodeRuntime {
         } catch (_: RuntimeExecutableNotFound) { null }
     }
 
-    private fun termuxHomeIdentity(context: Context, runtime: RuntimeEnvironment.Termux): String {
-        val home = java.io.File(runtime.homePath).canonicalFile
-        check(home == java.io.File(context.filesDir.canonicalFile, "home") && home.isDirectory)
-        val stat = android.system.Os.stat(home.absolutePath)
-        return java.lang.Long.toUnsignedString(stat.st_dev) + ":" + java.lang.Long.toUnsignedString(stat.st_ino)
-    }
-
-    /** Same per-guest Go-format files, now owned by the authenticated Rust host.
-     * Hold the runtime selection lock and guest lease across persistence and reload. */
-    private fun configLocked(context: Context, runtime: RuntimeEnvironment,
-        host: RustLocalBridge.Session, action: String, id: String = "", value: JSONObject? = null,
-        ownerRecord: String? = null, generation: String? = null): JSONObject {
-        val body = JSONObject().put("action", action).put("id", id).put("value", value ?: JSONObject.NULL)
-        fun request(): JSONObject =
-            host.call("/api/local/opencode/config", body,
-                timeoutSeconds = 60L.takeIf { action == "models.fetch" },
-                headers = generation?.let { mapOf("X-Agclio-OpenCode-Generation" to it) }.orEmpty())
-        return when (runtime) {
-            is RuntimeEnvironment.IndependentLinux -> LinuxEnvironmentLease.use(context, runtime.distro).use {
-                body.put("distro", runtime.distro.container)
-                request()
-            }
-            is RuntimeEnvironment.Termux -> {
-                body.put("runtime", "termux").put("home_identity", termuxHomeIdentity(context, runtime))
-                ownerRecord?.let {
-                    require(it.matches(Regex("[0-9a-f]{32}")))
-                    body.put("owner_record", it)
-                }
-                request()
-            }
-            else -> error("Unsupported OpenCode configuration runtime")
-        }
-    }
+    private fun configDirectory(runtime: RuntimeEnvironment): String =
+        checkNotNull(runtime.hostFile("${runtime.homePath}/.antigem_bridge/opencode")).absolutePath
 
     suspend fun config(context: Context, action: String, id: String = "", value: JSONObject? = null,
         runtimeId: String? = null): JSONObject =
@@ -189,7 +157,13 @@ object RustOpenCodeRuntime {
                 val host = LocalServerManager.ensureRustHost(context)
                 val binding = instance.binding?.takeIf { it.host === host && it.live && !it.observationEnded.get() }
                     ?: nativeBinding(host, runtime)
-                configLocked(context, runtime, host, action, id, value, binding?.ownerRecord, binding?.connection?.generation)
+                RuntimeEnvironments.withUse(runtime) {
+                    val body = JSONObject().put("action", action).put("id", id)
+                        .put("value", value ?: JSONObject.NULL).put("directory", configDirectory(runtime))
+                    host.call("/api/local/opencode/config", body,
+                        timeoutSeconds = 60L.takeIf { action == "models.fetch" },
+                        headers = binding?.let { mapOf("X-Agclio-OpenCode-Generation" to it.connection.generation) }.orEmpty())
+                }
             }
         }
 
@@ -412,9 +386,7 @@ object RustOpenCodeRuntime {
                             .put("cwd", launch.cwd).put("env", JSONObject(launch.environment.associate {
                                 it.substringBefore('=') to it.substringAfter('=')
                             }))
-                        if (runtime is RuntimeEnvironment.Termux) {
-                            body.put("termux_home_identity", termuxHomeIdentity(app, runtime))
-                        }
+                        body.put("config_directory", configDirectory(runtime))
                         warmupHost?.invoke()
                         ticket.arm()
                         host.replayBind({ currentCoroutineContext().ensureActive() }) {

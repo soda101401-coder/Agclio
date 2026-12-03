@@ -53,12 +53,11 @@ impl Running {
 }
 
 // Startup failure and normal exit use the same process-reaping result.
-fn finish_process(status: io::Result<std::process::ExitStatus>,
-    release: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+fn finish_process(status: io::Result<std::process::ExitStatus>) -> io::Result<()> {
     if status?.code().is_none_or(|code| code == 125) {
         return Err(io::Error::other("OpenCode process cleanup not confirmed"));
     }
-    release()
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -77,7 +76,7 @@ struct Bind {
     port: u16,
     #[serde(default)]
     password: String,
-    termux_home_identity: Option<String>,
+    config_directory: PathBuf,
 }
 
 const PORT_ARGUMENT: &str = "__AGCLIO_OPENCODE_PORT__";
@@ -151,26 +150,14 @@ impl Host {
                 &id[12..16], &id[16..20], &id[20..]);
         }
         let mut endpoint_reservation = plan.prepare_endpoint()?;
-        self.config.prepare(&plan.runtime_id, plan.termux_home_identity.as_deref())?;
+        self.config.prepare(plan.config_directory.clone())?;
         let frame = serde_json::to_vec(&json!({"argv": plan.argv, "env": plan.env, "owned_tree": true}))?;
-        let configure = |acquire| match &plan.termux_home_identity {
-            Some(identity) => self.config.termux_owner(identity, &plan.execution_id, acquire),
-            None => Ok(()),
-        };
-        let launched = launch_runtime_admitted(&self.core, &plan.cwd, &frame, Some(&record), || {
-            configure(true)?;
-            // Release the selected port only when Runtime Core is about to
-            // deliver the native launch frame.
-            drop(endpoint_reservation.take());
-            Ok(())
-        }).await;
-        let (mut child, input, mut stdout, mut stderr) = match launched {
-            Ok(launched) => launched,
-            Err(error) => {
-                let _ = configure(false);
-                return Err(error);
-            }
-        };
+        let (mut child, input, mut stdout, mut stderr) =
+            launch_runtime_admitted(&self.core, &plan.cwd, &frame, Some(&record), || {
+                // Release the port as the supervisor delivers the launch frame.
+                drop(endpoint_reservation.take());
+                Ok(())
+            }).await?;
         let stdout = tokio::spawn(async move { let _ = tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await; });
         let stderr = tokio::spawn(async move { let _ = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await; });
         let ready = tokio::select! {
@@ -195,7 +182,7 @@ impl Host {
                 let status = terminate(&mut child).await;
                 stdout.abort();
                 stderr.abort();
-                if let Err(cleanup) = finish_process(status, || configure(false)) {
+                if let Err(cleanup) = finish_process(status) {
                     // Preserve the same failed native instance state used when
                     // an already-ready process cannot be reaped.
                     let (stop, _) = watch::channel(true);
@@ -212,7 +199,6 @@ impl Host {
         };
         let (stop, stopping) = watch::channel(false);
         let (done, completion) = watch::channel(None);
-        let config = self.config.clone();
         let proxy = self.proxy.clone();
         let generation = plan.generation.clone();
         let execution_id = plan.execution_id.clone();
@@ -227,12 +213,7 @@ impl Host {
             proxy.unpublish(&generation, &endpoint);
             stdout.abort();
             stderr.abort();
-            let cleanup = finish_process(status, || {
-                if let Some(identity) = plan.termux_home_identity {
-                    config.termux_owner(&identity, &plan.execution_id, false)?;
-                }
-                Ok(())
-            });
+            let cleanup = finish_process(status);
             done.send_replace(Some(cleanup.map_err(|error| error.to_string())));
         });
         let running = Running { generation: plan.generation, execution_id,
@@ -385,7 +366,7 @@ mod lifecycle_tests {
             execution_id: if generation == current { "original-record" } else { "unused" }.into(),
             executable: "/bin/opencode".into(), restart: false, argv: Vec::new(),
             cwd: temp.path().to_owned(), env: BTreeMap::new(),
-            port: 12345, password: "test".into(), termux_home_identity: None,
+            port: 12345, password: "test".into(), config_directory: PathBuf::from("/tmp/opencode"),
         };
         assert_eq!(host.bind(request(current)).await.unwrap()["version"], "test");
         assert_eq!(host.bind(request(replacement)).await.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
@@ -401,7 +382,7 @@ mod lifecycle_tests {
             executable: "/bin/opencode".into(), restart: false,
             argv: vec!["--port".into(), PORT_ARGUMENT.into(), format!("OPENCODE_PASSWORD={PASSWORD_ARGUMENT}")],
             cwd: PathBuf::from("/"), env: BTreeMap::from([("OPENCODE_SERVER_PASSWORD".into(), PASSWORD_ARGUMENT.into())]),
-            port: 0, password: String::new(), termux_home_identity: None,
+            port: 0, password: String::new(), config_directory: PathBuf::from("/tmp/opencode"),
         };
         let reservation = plan.prepare_endpoint().unwrap().unwrap();
         assert_eq!(reservation.local_addr().unwrap().port(), plan.port);
@@ -522,20 +503,10 @@ mod lifecycle_tests {
     }
 
     #[test]
-    fn failed_startup_does_not_release_an_unconfirmed_owner() {
+    fn supervisor_exit_is_the_cleanup_result() {
         use std::os::unix::process::ExitStatusExt;
-        let mut released = false;
-        let error = finish_process(Ok(std::process::ExitStatus::from_raw(125 << 8)), || {
-            released = true;
-            Ok(())
-        }).unwrap_err();
-        assert_eq!(error.to_string(), "OpenCode process cleanup not confirmed");
-        assert!(!released);
-        finish_process(Ok(std::process::ExitStatus::from_raw(127 << 8)), || {
-            released = true;
-            Ok(())
-        }).unwrap();
-        assert!(released);
+        assert!(finish_process(Ok(std::process::ExitStatus::from_raw(125 << 8))).is_err());
+        assert!(finish_process(Ok(std::process::ExitStatus::from_raw(127 << 8))).is_ok());
     }
 
     #[tokio::test]
