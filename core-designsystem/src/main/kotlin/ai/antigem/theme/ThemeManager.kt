@@ -232,7 +232,6 @@ object ThemeManager {
      */
     fun syncSystemNightMode(mode: String) {
         val ctx = appContext ?: return
-        if (android.os.Build.VERSION.SDK_INT < 31) return
         val want = when (mode) {
             "DARK" -> android.app.UiModeManager.MODE_NIGHT_YES
             "LIGHT" -> android.app.UiModeManager.MODE_NIGHT_NO

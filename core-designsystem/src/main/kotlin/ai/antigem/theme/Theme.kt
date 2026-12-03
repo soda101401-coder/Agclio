@@ -1,7 +1,6 @@
 package ai.antigem.theme
 
 import android.app.Activity
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -160,11 +159,9 @@ fun GeminiTheme(
 private fun applyEdgeToEdgeBars(window: android.view.Window, view: android.view.View, surface: Color) {
     window.statusBarColor = android.graphics.Color.TRANSPARENT
     window.navigationBarColor = android.graphics.Color.TRANSPARENT
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        // Retain system contrast protection for three-button navigation; gesture mode stays transparent.
-        window.isNavigationBarContrastEnforced = true
-        window.isStatusBarContrastEnforced = false
-    }
+    // Retain system contrast protection for three-button navigation; gesture mode stays transparent.
+    window.isNavigationBarContrastEnforced = true
+    window.isStatusBarContrastEnforced = false
     val controller = WindowCompat.getInsetsController(window, view)
     val lightSurface = surface.luminance() > 0.179f
     controller.isAppearanceLightStatusBars = lightSurface

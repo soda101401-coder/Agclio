@@ -836,9 +836,7 @@ fun ApplyPlainPopoverWindow(
                 android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
             setDimAmount(0f)
             setWindowAnimations(0)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                setBackgroundBlurRadius(0)
-            }
+            setBackgroundBlurRadius(0)
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
             decorView.elevation = 0f
             setGravity(gravity)
@@ -892,10 +890,8 @@ fun ApplyPopoverWindowBlur(
             )
         }
         window.setBackgroundDrawable(bg)
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            runCatching {
-                window.setBackgroundBlurRadius(blurRadiusPx)
-            }
+        runCatching {
+            window.setBackgroundBlurRadius(blurRadiusPx)
         }
     }
 }
