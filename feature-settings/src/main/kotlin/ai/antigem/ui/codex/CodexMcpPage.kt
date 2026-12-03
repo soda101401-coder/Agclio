@@ -127,7 +127,12 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
     LaunchedEffect(target, threadId) { reload() }
     // Completion is a native event; always query the actual auth/connection
     // state again rather than inferring success from opening a browser.
-    LaunchedEffect(backend, target, threadId) { backend.mcpAuthEvents.collect { reload() } }
+    LaunchedEffect(backend, target, threadId) {
+        backend.mcpAuthEvents.collect { origin ->
+            val owner = if (threadId != null && !remote) backend.nativeRuntimeId(threadId) else target
+            if (origin == owner) reload()
+        }
+    }
 
     val deviceId = remember(context) {
         runCatching { android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID) }.getOrNull().orEmpty()
