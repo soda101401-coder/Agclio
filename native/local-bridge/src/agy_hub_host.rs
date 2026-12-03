@@ -28,6 +28,7 @@ struct Host {
     operations: Arc<Mutex<()>>,
     account_scope: Arc<Mutex<Option<(u64, AccountScope, HeaderName)>>>,
     store_reservation: Arc<Mutex<Option<(u64, HubLease)>>>,
+    observation: Arc<Mutex<Option<HubObservation>>>,
     shutdown: watch::Receiver<bool>,
 }
 
@@ -158,8 +159,9 @@ async fn status(State(host): State<Host>) -> Response {
     // Serialize status with a pending bind so a lost HTTP response cannot
     // be interpreted as an idle host while image preparation is in flight.
     let _operation = host.operations.lock().await;
-    let body = host.manager.status().await.map(snapshot)
+    let mut body = host.manager.status().await.map(snapshot)
         .unwrap_or_else(|| json!({"success": true, "bound": false, "phase": "stopped", "rpcReady": false}));
+    body["watchSupported"] = json!(true);
     reply(StatusCode::OK, body)
 }
 
@@ -427,20 +429,67 @@ async fn watch_hub(State(host): State<Host>, Query(query): Query<WatchQuery>, ws
     ws.on_upgrade(move |socket| serve_watch(host, query.generation, socket))
 }
 
+struct HubObservation {
+    generation: u64,
+    snapshots: watch::Receiver<Option<Message>>,
+}
+
+impl Host {
+    async fn observe(&self, generation: u64) -> Option<watch::Receiver<Option<Message>>> {
+        let mut observation = self.observation.lock().await;
+        if let Some(current) = observation.as_ref().filter(|item| item.generation == generation) {
+            if current.snapshots.has_changed().is_ok() {
+                return Some(current.snapshots.clone());
+            }
+        }
+        // An obsolete subscription must never replace the current observation.
+        let completion = self.manager.completion(generation).await?;
+        let (publisher, snapshots) = watch::channel(None);
+        *observation = Some(HubObservation { generation, snapshots: snapshots.clone() });
+        tokio::spawn(observe_hub(self.clone(), generation, completion, publisher));
+        Some(snapshots)
+    }
+}
+
 async fn serve_watch(host: Host, generation: u64, socket: WebSocket) {
     let (mut sender, mut receiver) = socket.split();
-    let Some(mut completion) = host.manager.completion(generation).await else {
-        let _ = sender.send(Message::Close(None)).await;
-        return;
-    };
+    if let Some(mut snapshots) = host.observe(generation).await {
+        let latest = snapshots.borrow_and_update().clone();
+        if let Some(message) = latest {
+            if sender.send(message).await.is_err() { return; }
+        }
+        loop {
+            tokio::select! {
+                result = snapshots.changed() => {
+                    if result.is_err() { break; }
+                    let latest = snapshots.borrow_and_update().clone();
+                    if let Some(message) = latest {
+                        if sender.send(message).await.is_err() { return; }
+                    }
+                }
+                message = receiver.next() => {
+                    if matches!(message, None | Some(Ok(Message::Close(_))) | Some(Err(_))) { return; }
+                }
+            }
+        }
+    }
+    let _ = sender.send(Message::Close(None)).await;
+}
+
+async fn observe_hub(
+    host: Host,
+    generation: u64,
+    mut completion: watch::Receiver<Option<HubPhase>>,
+    publisher: watch::Sender<Option<Message>>,
+) {
     let scope = host.account_scope.lock().await.as_ref()
         .filter(|(id, _, _)| *id == generation)
         .map(|(_, scope, _)| scope.clone());
     let mut last_stamp = scope.as_ref().and_then(AccountScope::live_token_stamp);
     let mut ready = false;
-    let shutdown = host.shutdown.clone();
     loop {
-        if *shutdown.borrow() { break; }
+        if *host.shutdown.borrow() { break; }
+        if !keep_observing(&host, generation, &publisher).await { break; }
         let Ok(value) = host.probe_once(generation, ready).await else { break; };
         let phase = value["phase"].as_str().unwrap_or("");
         let terminal = matches!(phase, "stopped" | "exited" | "failed");
@@ -449,13 +498,10 @@ async fn serve_watch(host: Host, generation: u64, socket: WebSocket) {
         if !terminal && rpc_ready {
             ready = true;
         }
-        if sender.send(Message::Text(value.to_string().into())).await.is_err() {
-            break;
-        }
+        let refresh_identity = !was_ready && ready && value["loggedIn"].as_bool() == Some(true);
+        publisher.send_replace(Some(Message::Text(value.to_string().into())));
         if terminal { break; }
-        if !was_ready && ready && value["loggedIn"].as_bool() == Some(true) {
-            continue;
-        }
+        if refresh_identity { continue; }
         let interval = if !ready {
             Duration::from_millis(250)
         } else if !rpc_ready {
@@ -464,16 +510,14 @@ async fn serve_watch(host: Host, generation: u64, socket: WebSocket) {
             Duration::from_secs(30)
         };
         let deadline = tokio::time::Instant::now() + interval;
-        let mut closed = false;
         loop {
             let now = tokio::time::Instant::now();
             if now >= deadline { break; }
             let step = (deadline - now).min(Duration::from_millis(700));
             tokio::select! {
-                // Process completion wakes observers immediately, independent of
-                // the native RPC health interval.
                 _ = completion.wait_for(Option::is_some) => break,
                 _ = tokio::time::sleep(step) => {
+                    if !keep_observing(&host, generation, &publisher).await { return; }
                     if let Some(ref scope) = scope {
                         let current_stamp = scope.live_token_stamp();
                         if current_stamp != last_stamp {
@@ -482,21 +526,23 @@ async fn serve_watch(host: Host, generation: u64, socket: WebSocket) {
                         }
                     }
                 }
-                msg = receiver.next() => {
-                    if matches!(msg, None | Some(Ok(Message::Close(_))) | Some(Err(_))) {
-                        closed = true;
-                        break;
-                    }
-                }
-                _ = crate::wait_for_shutdown(shutdown.clone()) => {
-                    closed = true;
-                    break;
-                }
+                _ = crate::wait_for_shutdown(host.shutdown.clone()) => return,
             }
         }
-        if closed { break; }
     }
-    let _ = sender.send(Message::Close(None)).await;
+}
+
+async fn keep_observing(host: &Host, generation: u64, publisher: &watch::Sender<Option<Message>>) -> bool {
+    let mut observation = host.observation.lock().await;
+    if !observation.as_ref().is_some_and(|current| current.generation == generation) {
+        return false;
+    }
+    if publisher.receiver_count() == 1 {
+        // Only the receiver cached in Host remains. Serialize with new subscriptions.
+        *observation = None;
+        return false;
+    }
+    true
 }
 
 async fn accounts(State(host): State<Host>, Json(request): Json<agy_hub_accounts::Request>) -> Response {
@@ -781,7 +827,8 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
         plan:HubLaunchPlan{argv,cwd:home,env,port},scope});
     let host=Host{manager:Arc::new(HubManager::new(core)?),directory:Arc::new(directory),guest_scope:None,
         operations:Arc::new(Mutex::new(())),account_scope:Arc::new(Mutex::new(None)),
-        store_reservation:Arc::new(Mutex::new(None)),shutdown};
+        store_reservation:Arc::new(Mutex::new(None)),
+        observation:Arc::new(Mutex::new(None)),shutdown};
     let (lease,image)=deployment.prepare().await?;
     if *host.shutdown.borrow(){return Err(io::Error::other("Bridge stopping"));}
     deployment.start(&host,lease,image).await?;
@@ -794,6 +841,7 @@ pub(crate) async fn remote_routes<S: Clone + Send + Sync + 'static>(
     Ok((Router::new()
         .route("/api/agy/hub/status",get(status))
         .route("/api/agy/hub/probe",post(probe))
+        .route("/api/agy/hub/watch",get(watch_hub))
         .route("/api/agy/hub/diagnostics",post(diagnostics))
         .route("/api/agy/hub/begin-login",post(begin_login))
         .route("/api/agy/hub/login-url",post(login_url))
@@ -876,7 +924,8 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
             manager: Arc::new(HubManager::new(core.clone())?),
             directory: Arc::new(owner), guest_scope: scope.map(str::to_owned),
             operations: Arc::new(Mutex::new(())), account_scope: Arc::new(Mutex::new(None)),
-            store_reservation: Arc::new(Mutex::new(None)), shutdown: shutdown.clone(),
+            store_reservation: Arc::new(Mutex::new(None)),
+            observation: Arc::new(Mutex::new(None)), shutdown: shutdown.clone(),
         };
         let prefix = scope.map(|id| format!("/api/local/agy/hub/{id}"))
             .unwrap_or_else(|| "/api/local/agy/hub".to_owned());
@@ -893,4 +942,40 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
         owner.stop_all().await
     });
     Ok((router, inventory, cleanup))
+}
+
+#[cfg(test)]
+mod observation_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn hub_subscribers_share_the_same_observation_and_release_it_when_idle() {
+        let directory = tempfile::tempdir().unwrap();
+        let (_shutdown, shutdown) = watch::channel(false);
+        let (publisher, snapshots) = watch::channel(None);
+        let host = Host {
+            manager: Arc::new(HubManager::new(std::env::current_exe().unwrap()).unwrap()),
+            directory: Arc::new(directory.path().to_path_buf()),
+            guest_scope: None,
+            operations: Arc::new(Mutex::new(())),
+            account_scope: Arc::new(Mutex::new(None)),
+            store_reservation: Arc::new(Mutex::new(None)),
+            observation: Arc::new(Mutex::new(Some(HubObservation { generation: 7, snapshots }))),
+            shutdown,
+        };
+
+        let mut first = host.observe(7).await.unwrap();
+        assert!(host.observe(6).await.is_none());
+        publisher.send_replace(Some(Message::Text("native snapshot".into())));
+        let second = host.observe(7).await.unwrap();
+        assert!(first.has_changed().unwrap());
+        assert!(matches!(first.borrow_and_update().as_ref(), Some(Message::Text(text)) if text.as_str() == "native snapshot"));
+        assert!(matches!(second.borrow().as_ref(), Some(Message::Text(text)) if text.as_str() == "native snapshot"));
+
+        drop(first);
+        assert!(keep_observing(&host, 7, &publisher).await);
+        drop(second);
+        assert!(!keep_observing(&host, 7, &publisher).await);
+        assert!(host.observation.lock().await.is_none());
+    }
 }
