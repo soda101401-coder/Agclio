@@ -395,9 +395,21 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     internal fun sameServer(a: McpLocation?, b: McpLocation): Boolean =
         a != null && a.base == b.base && a.native == b.native && a.runtimeId == b.runtimeId && a.connection == b.connection
 
-    private suspend fun checkLocation(location: McpLocation, requireRunning: Boolean) {
+    // Native HTTP dispatch already checks the exact generation in the Rust proxy.
+    // Validate the selected endpoint here without another binding lookup.
+    private suspend fun checkRequestLocation(location: McpLocation) {
         if (location.native != usesRustRuntime() ||
             (!location.native && location.base != AuthPreferences.currentBridgeHttpUrl.trimEnd('/'))) throw OpenCodeLocationChangedException("OpenCode 连接已切换，请刷新。")
+        if (location.native && location.connection == null)
+            throw OpenCodeLocationChangedException("OpenCode 服务未连接，请刷新。")
+    }
+
+    private suspend fun checkLocation(location: McpLocation, requireRunning: Boolean) {
+        if (requireRunning || location.connection != null || !location.native) {
+            checkRequestLocation(location)
+        } else if (!usesRustRuntime()) {
+            throw OpenCodeLocationChangedException("OpenCode 连接已切换，请刷新。")
+        }
         if (location.native) {
             val context = nativeContext()
             if (location.connection == null &&
@@ -417,7 +429,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     /** One request to OpenCode's `/api{path}`; the JSON answer (JsonNull for an empty one). */
     suspend fun api(method: String, path: String, body: JsonElement? = null,
         location: McpLocation? = null, waitForOAuth: Boolean = false): Result<JsonElement> = runCatching {
-        if (location != null) checkLocation(location, requireRunning = true)
+        if (location != null) checkRequestLocation(location)
         val rb = when {
             body != null -> OpenCodeJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)
             method == "POST" || method == "PUT" || method == "PATCH" -> "{}".toRequestBody(jsonType)
@@ -504,9 +516,11 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
                 // Capture the exact generation that owns the stream, including cold starts.
                 val native = usesRustRuntime()
                 val binding = if (native) pinned?.connection ?: nativeSession() else null
-                val location = pinned ?: mcpLocation(null)
+                val location = pinned ?: binding?.let {
+                    McpLocation(null, it.host.baseUrl, true, it.runtimeId, it)
+                } ?: mcpLocation(null)
                 check(location.native == native && location.connection == binding) { "OpenCode 事件连接已变化。" }
-                checkLocation(location, requireRunning = true)
+                checkRequestLocation(location)
                 val req = Request.Builder().url("${location.base}/api/opencode/x/event")
                     .header("Accept", "text/event-stream").get().build()
                 val call = if (binding != null) directStreamClient.newCall(directRequest(req, binding))
@@ -671,7 +685,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     /** Rust returns the native account metadata without exposing credential values. */
     suspend fun credentials(location: McpLocation? = null): Result<List<OpenCodeAuth.Credential>> = runCatching {
         val target = location ?: mcpLocation(null)
-        checkLocation(target, requireRunning = true)
+        checkRequestLocation(target)
         val endpoint = "${target.base}/api/opencode/credentials"
         val o = OpenCodeJson.parseToJsonElement(execute(
             Request.Builder().url(endpoint).get().build(), binding = target.connection,
@@ -690,7 +704,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     /** Deliver the browser callback to the same native service that issued the authorization. */
     suspend fun forwardOAuthCallback(callbackUrl: String, location: McpLocation? = null): Result<Unit> = runCatching {
         val target = location ?: providerLocation()
-        checkLocation(target, requireRunning = true)
+        checkRequestLocation(target)
         val body = OpenCodeJson.encodeToString(JsonElement.serializer(), kotlinx.serialization.json.buildJsonObject {
             put("url", kotlinx.serialization.json.JsonPrimitive(callbackUrl))
         }).toRequestBody(jsonType)
