@@ -33,11 +33,6 @@ object CloudPreviewServer {
         return "http://127.0.0.1:${running.server.localPort}/"
     }
 
-    fun stopAll() {
-        servers.values.forEach { runCatching { it.server.close() } }
-        servers.clear()
-    }
-
     private fun start(conversationId: String, vmPort: Int): Running {
         val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val running = Running(server, conversationId, vmPort)
