@@ -272,45 +272,6 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         }
     }
 
-    /** Explicit model-free diagnostic of the official PTY service. Never starts a replacement
-     * server or routes an uncertain create/remove to another generation. */
-    suspend fun inspectNativePty(): OpenCodeNativePtyReport {
-        check(usesRustRuntime()) { "Native PTY probe requires local Rust OpenCode" }
-        val binding = requireNotNull(RustOpenCodeRuntime.activeConnection(nativeContext())) {
-            "OpenCode server is not running"
-        }
-        val probeHttp = directClient.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
-        return OpenCodeNativePtyProbe.inspect(binding.generation, call = { method, path, body ->
-            val rb = body?.let { OpenCodeJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
-            val request = Request.Builder().url(url("/x$path")).method(method, rb).build()
-            val text = execute(request, binding, probeHttp)
-            if (text.isBlank()) JsonNull else OpenCodeJson.parseToJsonElement(text)
-        })
-    }
-
-    /** Full native PTY transport fixture: ticket, replay cursor, text/binary input, resize and exit. */
-    suspend fun inspectNativePtyTransport(): OpenCodeNativePtyReport {
-        check(usesRustRuntime()) { "Native PTY probe requires local Rust OpenCode" }
-        val context = nativeContext()
-        val binding = requireNotNull(RustOpenCodeRuntime.activeConnection(context)) {
-            "OpenCode server is not running"
-        }
-        val probeHttp = directClient.newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
-        suspend fun call(method: String, path: String, body: kotlinx.serialization.json.JsonObject?): JsonElement {
-            val rb = body?.let { OpenCodeJson.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonType) }
-            val builder = Request.Builder().url(url("/x$path")).method(method, rb)
-            if (path.substringBefore('?').endsWith("/connect-token")) builder.header("x-opencode-ticket", "1")
-            val text = execute(builder.build(), binding, probeHttp)
-            return if (text.isBlank()) JsonNull else OpenCodeJson.parseToJsonElement(text)
-        }
-        return OpenCodeNativePtyProbe.inspect(binding.generation, ::call) { id, directory ->
-            OpenCodeNativePtyTransport.inspect(id, directory, ::call) { ticket, listener ->
-                val request = RustOpenCodeRuntime.nativePtySocketRequest(context, binding, id, directory, ticket)
-                directClient.newWebSocket(request, listener)
-            }
-        }
-    }
-
     /** Use the existing local v2 binding, without starting or replacing a server.
      * The native location response supplies the canonical directory. */
     suspend fun nativePtyManager(directory: String? = null): OpenCodePtyManager {
