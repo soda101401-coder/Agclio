@@ -20,7 +20,7 @@ dependencies {
     api(project(":core-bridge"))
     api(project(":core-prefs"))
     api(project(":core-platform"))
-    api(project(":core-protocol"))
+    implementation(project(":core-protocol"))
 
     implementation(project(":core-ui-components"))
     implementation(project(":core-designsystem"))

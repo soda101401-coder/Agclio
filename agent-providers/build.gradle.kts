@@ -20,7 +20,7 @@ dependencies {
     api(project(":core-bridge"))
     api(project(":core-prefs"))
     api(project(":core-platform"))
-    api(project(":protocol-agy-proto"))
+    implementation(project(":protocol-agy-proto"))
     api(project(":core-protocol"))
     implementation(project(":core-ui-resources"))
     implementation(platform(libs.androidx.compose.bom))
