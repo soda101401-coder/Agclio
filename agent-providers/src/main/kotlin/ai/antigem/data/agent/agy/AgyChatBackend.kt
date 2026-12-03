@@ -209,9 +209,6 @@ class AgyChatBackend(
     // Creation is a lifecycle fact, not a conversation title. Retain drafts
     // across a failed first send until the Hub confirms creation.
     private val unstartedCascadeIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
-    // Native cascade ownership survives Hub replacement and app restart. A
-    // summary from another guest must not silently migrate a known cascade.
-    private val cascadeOwners = application.getSharedPreferences("agy_hub_cascade_owners_v1", Context.MODE_PRIVATE)
     private fun hubRuntimeId(): String? = ai.antigem.data.local.LocalServerManager.currentAgyHubRpcBinding()?.runtimeId
     private fun rememberCascadeOwner(id: String, runtime: String?): Boolean =
         runtime != null && nativeRuntimeId(id) == runtime
