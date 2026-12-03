@@ -732,16 +732,16 @@ object RuntimeEnvironments {
 
     /** Resolve relative to an explicit local consumer, not a mutable global selection. */
     fun projectPathForRuntime(context: Context, runtime: RuntimeEnvironment, path: String): String {
-        val root = LocalEnvironmentManager.getProjectsDir(context)
-        val canonical = runCatching { File(context.filesDir.canonicalFile, "home/projects").absolutePath }
-            .getOrDefault(root.absolutePath)
-        return when (runtime.identity.type) {
-            RuntimeEnvironmentType.INDEPENDENT_LINUX ->
-                RuntimeProjectPaths.translate(path, root.absolutePath, toGuest = true, canonicalHostRoot = canonical)
-            RuntimeEnvironmentType.TERMUX ->
-                RuntimeProjectPaths.translate(path, root.absolutePath, toGuest = false)
-            else -> path
+        val type = runtime.identity.type
+        if (type != RuntimeEnvironmentType.INDEPENDENT_LINUX && type != RuntimeEnvironmentType.TERMUX) return path
+
+        val root = LocalEnvironmentManager.getProjectsDir(context).absolutePath
+        if (type == RuntimeEnvironmentType.TERMUX) {
+            return RuntimeProjectPaths.translate(path, root, toGuest = false)
         }
+        val canonical = runCatching { File(context.filesDir.canonicalFile, "home/projects").absolutePath }
+            .getOrDefault(root)
+        return RuntimeProjectPaths.translate(path, root, toGuest = true, canonicalHostRoot = canonical)
     }
 
     /** App-owned environment for sidecars and persisted files that remain associated with the app UID. */

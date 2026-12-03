@@ -758,24 +758,24 @@ class AuthPreferences(context: Context) {
         (0 until arr.length()).map { arr.getJSONObject(it) }.filter { it.optBoolean("remote") == remote }
     }.getOrDefault(emptyList())
 
-    fun saveProfile(remote: Boolean, name: String, data: org.json.JSONObject) {
+    private fun profilesWithout(remote: Boolean, name: String): org.json.JSONArray {
         val arr = runCatching { org.json.JSONArray(syncPrefs.getString("profiles_json", "[]")) }.getOrDefault(org.json.JSONArray())
         val out = org.json.JSONArray()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
             if (!(o.optBoolean("remote") == remote && o.optString("name") == name)) out.put(o)
         }
+        return out
+    }
+
+    fun saveProfile(remote: Boolean, name: String, data: org.json.JSONObject) {
+        val out = profilesWithout(remote, name)
         out.put(data.put("name", name).put("remote", remote))
         syncPrefs.edit().putString("profiles_json", out.toString()).apply()
     }
 
     fun deleteProfile(remote: Boolean, name: String) {
-        val arr = runCatching { org.json.JSONArray(syncPrefs.getString("profiles_json", "[]")) }.getOrDefault(org.json.JSONArray())
-        val out = org.json.JSONArray()
-        for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            if (!(o.optBoolean("remote") == remote && o.optString("name") == name)) out.put(o)
-        }
+        val out = profilesWithout(remote, name)
         syncPrefs.edit().putString("profiles_json", out.toString()).remove("profile_remote").remove("profile_local").apply()
     }
 
@@ -938,22 +938,21 @@ class AuthPreferences(context: Context) {
         }
     }
 
+    private fun SharedPreferences.Editor.writeTerminalPreferences(fontSize: Int, cursorStyle: String, bufferSize: Int, theme: String) {
+        putInt("terminal_font_size", fontSize)
+        putString("terminal_cursor_style", cursorStyle)
+        putInt("terminal_buffer_size", bufferSize)
+        putString("terminal_theme", theme)
+    }
+
     fun saveTerminalPreferencesSync(fontSize: Int, cursorStyle: String = "BAR", bufferSize: Int = 20000, theme: String = "DEFAULT") {
-        syncPrefs.edit()
-            .putInt("terminal_font_size", fontSize)
-            .putString("terminal_cursor_style", cursorStyle)
-            .putInt("terminal_buffer_size", bufferSize)
-            .putString("terminal_theme", theme)
-            .apply()
+        syncPrefs.edit().apply {
+            writeTerminalPreferences(fontSize, cursorStyle, bufferSize, theme)
+        }.apply()
     }
 
     suspend fun saveTerminalPreferences(fontSize: Int, cursorStyle: String, bufferSize: Int, theme: String) {
-        commitSyncPrefs {
-            putInt("terminal_font_size", fontSize)
-            putString("terminal_cursor_style", cursorStyle)
-            putInt("terminal_buffer_size", bufferSize)
-            putString("terminal_theme", theme)
-        }
+        commitSyncPrefs { writeTerminalPreferences(fontSize, cursorStyle, bufferSize, theme) }
         context.dataStore.edit { prefs ->
             prefs[TERMINAL_FONT_SIZE] = fontSize
             prefs[TERMINAL_CURSOR_STYLE] = cursorStyle
