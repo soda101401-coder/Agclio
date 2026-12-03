@@ -433,11 +433,11 @@ async fn watch_hub(State(host): State<Host>, Query(query): Query<WatchQuery>, ws
 
 struct HubObservation {
     generation: u64,
-    snapshots: watch::Receiver<Option<Message>>,
+    snapshots: watch::Receiver<Option<Value>>,
 }
 
 impl Host {
-    async fn observe(&self, generation: u64) -> Option<watch::Receiver<Option<Message>>> {
+    async fn observe(&self, generation: u64) -> Option<watch::Receiver<Option<Value>>> {
         let mut observation = self.observation.lock().await;
         if let Some(current) = observation.as_ref().filter(|item| item.generation == generation) {
             if current.snapshots.has_changed().is_ok() {
@@ -458,7 +458,7 @@ async fn serve_watch(host: Host, generation: u64, socket: WebSocket) {
     if let Some(mut snapshots) = host.observe(generation).await {
         let latest = snapshots.borrow_and_update().clone();
         if let Some(message) = latest {
-            if sender.send(message).await.is_err() { return; }
+            if sender.send(Message::Text(message.to_string().into())).await.is_err() { return; }
         }
         loop {
             tokio::select! {
@@ -466,7 +466,7 @@ async fn serve_watch(host: Host, generation: u64, socket: WebSocket) {
                     if result.is_err() { break; }
                     let latest = snapshots.borrow_and_update().clone();
                     if let Some(message) = latest {
-                        if sender.send(message).await.is_err() { return; }
+                        if sender.send(Message::Text(message.to_string().into())).await.is_err() { return; }
                     }
                 }
                 message = receiver.next() => {
@@ -501,27 +501,23 @@ async fn observe_hub(
     host: Host,
     generation: u64,
     mut completion: watch::Receiver<Option<HubPhase>>,
-    publisher: watch::Sender<Option<Message>>,
+    publisher: watch::Sender<Option<Value>>,
 ) {
     let scope = host.account_scope.lock().await.as_ref()
         .filter(|(id, _, _)| *id == generation)
         .map(|(_, scope, _)| scope.clone());
     let mut last_stamp = scope.as_ref().and_then(AccountScope::live_token_stamp);
-    let mut ready = false;
     let mut last_ready_csrf = None;
     let mut failed_probes = 0;
     loop {
         if *host.shutdown.borrow() { break; }
         if !keep_observing(&host, generation, &publisher).await { break; }
-        let Ok(mut value) = host.probe_once(generation, ready).await else { break; };
+        let was_ready = last_ready_csrf.is_some();
+        let Ok(mut value) = host.probe_once(generation, was_ready).await else { break; };
         let phase = value["phase"].as_str().unwrap_or("");
         let terminal = matches!(phase, "stopped" | "exited" | "failed");
         let rpc_ready = value["rpcReady"].as_bool().unwrap_or(false);
-        let was_ready = ready;
-        if !terminal && rpc_ready {
-            ready = true;
-        }
-        let refresh_identity = !was_ready && ready && value["loggedIn"].as_bool() == Some(true);
+        let refresh_identity = !was_ready && rpc_ready && value["loggedIn"].as_bool() == Some(true);
         if !terminal {
             let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default().as_millis() as u64;
@@ -529,10 +525,10 @@ async fn observe_hub(
             value["healthPhase"] = json!(observation_health_phase(&value, &mut last_ready_csrf,
                 &mut failed_probes, startup_expired));
         }
-        publisher.send_replace(Some(Message::Text(value.to_string().into())));
+        publisher.send_replace(Some(value));
         if terminal { break; }
         if refresh_identity { continue; }
-        let interval = if !ready {
+        let interval = if last_ready_csrf.is_none() {
             Duration::from_millis(250)
         } else if !rpc_ready {
             Duration::from_secs(1)
@@ -562,7 +558,7 @@ async fn observe_hub(
     }
 }
 
-async fn keep_observing(host: &Host, generation: u64, publisher: &watch::Sender<Option<Message>>) -> bool {
+async fn keep_observing(host: &Host, generation: u64, publisher: &watch::Sender<Option<Value>>) -> bool {
     let mut observation = host.observation.lock().await;
     if !observation.as_ref().is_some_and(|current| current.generation == generation) {
         return false;
@@ -706,9 +702,8 @@ struct AuthQuery {
 
 // Only native authentication observations can confirm a pending Login.
 // An initially unknown identity must not be mistaken for an account change.
-fn observed_login(snapshot: &Option<Message>) -> Option<(bool, Option<String>)> {
-    let Some(Message::Text(text)) = snapshot else { return None; };
-    let value: Value = serde_json::from_str(text.as_str()).ok()?;
+fn observed_login(snapshot: &Option<Value>) -> Option<(bool, Option<String>)> {
+    let value = snapshot.as_ref()?;
     Some((value["loggedIn"].as_bool()?, value["accountIdentity"].as_str().map(str::to_owned)))
 }
 
@@ -1192,11 +1187,13 @@ mod observation_tests {
 
         let mut first = host.observe(7).await.unwrap();
         assert!(host.observe(6).await.is_none());
-        publisher.send_replace(Some(Message::Text("native snapshot".into())));
+        let native = json!({"loggedIn":true,"accountIdentity":"one"});
+        publisher.send_replace(Some(native.clone()));
         let second = host.observe(7).await.unwrap();
         assert!(first.has_changed().unwrap());
-        assert!(matches!(first.borrow_and_update().as_ref(), Some(Message::Text(text)) if text.as_str() == "native snapshot"));
-        assert!(matches!(second.borrow().as_ref(), Some(Message::Text(text)) if text.as_str() == "native snapshot"));
+        assert_eq!(first.borrow_and_update().as_ref(), Some(&native));
+        assert_eq!(second.borrow().as_ref(), Some(&native));
+        assert_eq!(observed_login(&second.borrow()), Some((true, Some("one".into()))));
 
         drop(first);
         assert!(keep_observing(&host, 7, &publisher).await);
