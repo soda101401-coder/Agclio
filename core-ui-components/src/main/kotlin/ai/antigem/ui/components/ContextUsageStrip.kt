@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.theme.AppColors
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 internal fun formatTelemetryTokens(tokens: Long): String = when {
@@ -22,6 +24,21 @@ internal fun formatTelemetryTokens(tokens: Long): String = when {
 }
 
 internal fun formatTelemetryTokens(tokens: Int): String = formatTelemetryTokens(tokens.toLong())
+
+internal fun formatTelemetryDuration(ms: Long, unknownNonPositive: Boolean = false): String = when {
+    unknownNonPositive && ms <= 0L -> "未知"
+    ms < 1000 -> "$ms 毫秒"
+    ms < 60_000 -> {
+        val sec = ms / 1000.0
+        if (sec >= 10.0) "${sec.toInt()} 秒" else String.format(Locale.US, "%.1f 秒", sec)
+    }
+    else -> "${ms / 60_000} 分 ${(ms % 60_000) / 1000} 秒"
+}
+
+internal fun formatTelemetryTime(ms: Long): String {
+    if (ms <= 0L) return ""
+    return SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(ms))
+}
 
 internal fun metricSourceLabel(source: MetricSource): String = when (source) {
     MetricSource.EXACT -> "实际"

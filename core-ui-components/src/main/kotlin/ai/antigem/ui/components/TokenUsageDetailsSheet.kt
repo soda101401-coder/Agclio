@@ -53,8 +53,6 @@ import ai.antigem.ui.designsystem.DsHairlineDivider
 import ai.antigem.ui.designsystem.DsMetricBar
 import ai.antigem.ui.designsystem.DsMetricTile
 import ai.antigem.ui.designsystem.DsStatusTone
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -65,7 +63,7 @@ internal fun ReplyUsageLink(
 ) {
     var showDetails by remember(message.id) { mutableStateOf(false) }
     val duration = remember(usage.durationMs) {
-        if (usage.durationMs > 0L) durationText(usage.durationMs) else ""
+        if (usage.durationMs > 0L) formatTelemetryDuration(usage.durationMs) else ""
     }
     Text(
         text = duration.ifBlank { stringResource(R.string.reply_usage_short) },
@@ -126,20 +124,6 @@ internal fun NativeReportedUsageLink(message: ChatMessage, onViewPayload: (() ->
 fun shortModelName(model: String): String = model.substringAfterLast('/').removePrefix("claude-")
 
 private fun grouped(n: Int): String = String.format(Locale.US, "%,d", n)
-
-private fun durationText(ms: Long): String = when {
-    ms < 1000 -> "$ms 毫秒"
-    ms < 60_000 -> {
-        val sec = ms / 1000.0
-        if (sec >= 10.0) "${sec.toInt()} 秒" else String.format(Locale.US, "%.1f 秒", sec)
-    }
-    else -> "${ms / 60_000} 分 ${(ms % 60_000) / 1000} 秒"
-}
-
-private fun formatUpdatedAt(ms: Long): String {
-    if (ms <= 0L) return ""
-    return SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(ms))
-}
 
 @Composable
 private fun CleanStatRow(
@@ -274,10 +258,10 @@ fun TokenUsageDetailsSheet(
                         }
                     }
                     if (usage.durationMs > 0) {
-                        CleanStatRow(label = stringResource(R.string.reply_usage_elapsed), value = durationText(usage.durationMs))
+                        CleanStatRow(label = stringResource(R.string.reply_usage_elapsed), value = formatTelemetryDuration(usage.durationMs))
                     }
                     usage.firstTokenLatencyMs?.takeIf { it > 0 }?.let { ttft ->
-                        CleanStatRow(label = stringResource(R.string.reply_usage_first_token), value = durationText(ttft))
+                        CleanStatRow(label = stringResource(R.string.reply_usage_first_token), value = formatTelemetryDuration(ttft))
                     }
                     usage.tokensPerSecond?.takeIf { it > 0.0 }?.let { tps ->
                         CleanStatRow(label = stringResource(R.string.reply_usage_generation_rate), value = String.format(Locale.US, "%.1f tok/s", tps))
@@ -312,7 +296,7 @@ fun TokenUsageDetailsSheet(
                         usage.costUsd?.takeIf { it > 0.0 }?.let { cost ->
                             CleanStatRow(label = stringResource(R.string.reply_usage_cost), value = String.format(Locale.US, "$%.4f", cost))
                         }
-                        val updatedStr = formatUpdatedAt(usage.updatedAtMs)
+                        val updatedStr = formatTelemetryTime(usage.updatedAtMs)
                         if (updatedStr.isNotEmpty()) {
                             CleanStatRow(label = stringResource(R.string.reply_usage_updated_at), value = updatedStr)
                         }

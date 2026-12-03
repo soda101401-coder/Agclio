@@ -22,10 +22,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
+
+/** Shared foreground for the compact working glyph and its label. */
+@Composable
+private fun workingForeground(active: Boolean, phase: AgentRunPhase?) =
+    if (active || phase != null) chatContentColors().runIndicator(phase, agentThinkingForeground()) else agentThinkingForeground()
 
 /** A-style slender four-point star: 180-degree rotation and alternating arm lengths.
  * Fixed 16dp drawing area; animation state is read only in the drawing phase.
@@ -36,7 +40,7 @@ internal fun AgentWorkingGlyph(
     active: Boolean = true,
     runPhase: AgentRunPhase? = null
 ) {
-    val color = if (active || runPhase != null) chatContentColors().runIndicator(runPhase, agentThinkingForeground()) else agentThinkingForeground()
+    val color = workingForeground(active, runPhase)
     val progress = AppMotion.repeatingPhase(active, AppMotion.Durations.ACTIVITY_RING_CYCLE, "agent_star")
     val path = remember { Path() }
     Canvas(modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) {
@@ -73,6 +77,6 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
         verticalAlignment = Alignment.CenterVertically
     ) {
         AgentWorkingGlyph(active = active && snapshot?.phase?.needsAttention != true, runPhase = snapshot?.phase)
-        Text(label, color = if (active || snapshot?.phase != null) chatContentColors().runIndicator(snapshot?.phase, agentThinkingForeground()) else agentThinkingForeground(), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = workingForeground(active, snapshot?.phase), fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }

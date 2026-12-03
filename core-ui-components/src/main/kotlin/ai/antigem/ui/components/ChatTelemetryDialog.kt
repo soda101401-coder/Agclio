@@ -43,24 +43,7 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.DsStatusTone
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-
-private fun formatDurationCompact(ms: Long): String = when {
-    ms <= 0L -> "未知"
-    ms < 1000L -> "$ms 毫秒"
-    ms < 60_000L -> {
-        val sec = ms / 1000.0
-        if (sec >= 10.0) "${sec.toInt()} 秒" else String.format(Locale.US, "%.1f 秒", sec)
-    }
-    else -> "${ms / 60_000L} 分 ${(ms % 60_000L) / 1000L} 秒"
-}
-
-private fun formatCompactionTime(ms: Long): String {
-    if (ms <= 0L) return ""
-    return SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(ms))
-}
 
 @Composable
 fun ChatTelemetryContent(
@@ -216,7 +199,7 @@ fun ChatTelemetryContent(
                             TelemetryKeyValueRow("模型", shortModelName(m))
                         }
                         if (resolvedTurnUsage.durationMs > 0) {
-                            TelemetryKeyValueRow("执行时间", formatDurationCompact(resolvedTurnUsage.durationMs))
+                            TelemetryKeyValueRow("执行时间", formatTelemetryDuration(resolvedTurnUsage.durationMs, unknownNonPositive = true))
                         }
                         TelemetryKeyValueRow("输入", "${numberFormat.format(resolvedTurnUsage.inputTokens)} tokens")
                         TelemetryKeyValueRow("输出", "${numberFormat.format(resolvedTurnUsage.outputTokens)} tokens")
@@ -271,7 +254,7 @@ fun ChatTelemetryContent(
                         TelemetryKeyValueRow("模型请求总数", "$totalRequests 次")
                     }
                     if (totalDurationMs > 0L) {
-                        TelemetryKeyValueRow("累计耗时", formatDurationCompact(totalDurationMs))
+                        TelemetryKeyValueRow("累计耗时", formatTelemetryDuration(totalDurationMs, unknownNonPositive = true))
                     }
                     totalCostUsd?.takeIf { it > 0.0 }?.let { c ->
                         TelemetryKeyValueRow("累计费用", String.format(Locale.US, "$%.4f", c))
@@ -301,7 +284,7 @@ fun ChatTelemetryContent(
                                 rec.summary.ifBlank { "已压缩" }
                             }
                             TelemetryKeyValueRow(
-                                label = formatCompactionTime(rec.timestampMs).ifBlank { "压缩" },
+                                label = formatTelemetryTime(rec.timestampMs).ifBlank { "压缩" },
                                 value = delta
                             )
                         }
