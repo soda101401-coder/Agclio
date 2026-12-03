@@ -110,7 +110,7 @@ class AgyChatBackend(
     private val _isStreaming = MutableStateFlow(false)
     override val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
 
-    private val _availableModels = MutableStateFlow<List<AiModel>>(AiModel.DEFAULT_MODELS)
+    private val _availableModels = MutableStateFlow<List<AiModel>>(emptyList())
     override val availableModels: StateFlow<List<AiModel>> = _availableModels.asStateFlow()
 
     init {
@@ -123,7 +123,7 @@ class AgyChatBackend(
     private val _enabledModelIds = MutableStateFlow<Set<String>?>(null)
     val enabledModelIds: StateFlow<Set<String>?> = _enabledModelIds.asStateFlow()
 
-    private val _enabledModels = MutableStateFlow<List<AiModel>>(AiModel.DEFAULT_MODELS)
+    private val _enabledModels = MutableStateFlow<List<AiModel>>(emptyList())
     val enabledModels: StateFlow<List<AiModel>> = _enabledModels.asStateFlow()
 
     private val _isRefreshingModels = MutableStateFlow(false)
@@ -2663,9 +2663,9 @@ class AgyChatBackend(
 
                 if (modelsRes.isSuccess) {
                     val models = modelsRes.getOrThrow()
+                    _availableModels.value = models
                     if (models.isNotEmpty()) {
                         ai.antigem.data.remote.AgyHubClient.updateModelRegistry(models)
-                        _availableModels.value = models
                         val currentSelected = _selectedModelId.value
                         val existingValidModel = if (currentSelected.isNotBlank()) {
                             models.find { it.id == currentSelected || it.key == currentSelected }
@@ -2693,13 +2693,13 @@ class AgyChatBackend(
                                 _selectedModelId.value = matched.id
                                 authPrefs.savePreferredModel(modelId = matched.id, modelKey = matched.key, displayName = matched.displayName)
                             } else {
-                                val preferred = models.find { it.key.contains("3.8") || it.key.contains("flash") } ?: models.first()
-                                _selectedModelId.value = preferred.id
+                                _selectedModelId.value = (models.firstOrNull { it.isDefault } ?: models.first()).id
                             }
                         }
-
-                        recomputeEnabledModels()
+                    } else {
+                        _selectedModelId.value = ""
                     }
+                    recomputeEnabledModels()
                 } else {
                     failureError = modelsRes.exceptionOrNull()?.message
                 }
