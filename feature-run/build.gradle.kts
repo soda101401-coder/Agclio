@@ -34,7 +34,6 @@ kotlin {
 dependencies {
     api(project(":core-runtime"))
 
-    implementation(project(":core-domain"))
     implementation(project(":core-prefs"))
     implementation(project(":core-bridge"))
     implementation(project(":core-ui-theme"))

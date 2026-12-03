@@ -22,5 +22,4 @@ dependencies {
     implementation(project(":core-prefs"))
     implementation("com.github.mwiede:jsch:0.2.20")
     implementation(libs.kotlinx.coroutines.core)
-    testImplementation(libs.junit)
 }
