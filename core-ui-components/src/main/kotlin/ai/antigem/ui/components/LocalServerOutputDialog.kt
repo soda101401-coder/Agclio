@@ -92,12 +92,7 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
         ) {
             Column(Modifier.fillMaxSize().padding(AntiGemDesign.spacing.md)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    val tone = when (status) {
-                        is LocalServerStatus.Running -> DsStatusTone.SUCCESS
-                        is LocalServerStatus.Starting, is LocalServerStatus.Stopping -> DsStatusTone.WARNING
-                        is LocalServerStatus.Error -> DsStatusTone.DANGER
-                        else -> DsStatusTone.NEUTRAL
-                    }
+                    val tone = status.toDsStatusTone()
                     Column(Modifier.weight(1f)) {
                         Text(if (remote) stringResource(R.string.local_server_output_dialog_server_logs_ssh)
                             else if (local) "本地运行服务" else "外部服务", style = AntiGemDesign.typography.rowTitle)

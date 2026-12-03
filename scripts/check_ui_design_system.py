@@ -242,8 +242,8 @@ def findings(path: str, source: str) -> list[tuple[str, str, int]]:
     return result
 
 
-def new_findings(path: str, old: str, new: str) -> list[tuple[str, str, int]]:
-    previous = Counter((kind, line) for kind, line, _ in findings(path, old))
+def new_findings(path: str, old: str, new: str, *, old_path: str | None = None) -> list[tuple[str, str, int]]:
+    previous = Counter((kind, line) for kind, line, _ in findings(old_path or path, old))
     added = []
     for kind, line, number in findings(path, new):
         key = kind, line
@@ -261,20 +261,26 @@ def git(*args: str) -> bytes:
 def check_regressions(base: str) -> int:
     # Fail on an invalid baseline instead of silently passing.
     git("rev-parse", "--verify", base + "^{commit}")
-    paths = git("diff", "--name-only", "-z", "--no-renames", base, "HEAD").decode("utf-8").split("\0")
+    # Module moves are compared to their original path; unchanged UI is not a new violation.
+    fields = iter(git("diff", "--name-status", "-z", "--find-renames", base, "HEAD").decode("utf-8").rstrip("\0").split("\0"))
     failures = 0
-    for path in paths:
+    for status in fields:
+        if not status:
+            continue
+        old_path = path = next(fields)
+        if status.startswith("R"):
+            path = next(fields)
         if not source_kind(path):
             continue
         file = ROOT / path
         if not file.is_file():
             continue
-        old = subprocess.run(["git", "show", f"{base}:{path}"], cwd=ROOT,
+        old = subprocess.run(["git", "show", f"{base}:{old_path}"], cwd=ROOT,
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        if old.returncode and git("ls-tree", "-r", "--name-only", base, "--", path).strip():
-            raise RuntimeError(f"Cannot read baseline: {path}")
+        if old.returncode and git("ls-tree", "-r", "--name-only", base, "--", old_path).strip():
+            raise RuntimeError(f"Cannot read baseline: {old_path}")
         for kind, line, number in new_findings(path, old.stdout.decode("utf-8"),
-                                               file.read_text(encoding="utf-8")):
+                                               file.read_text(encoding="utf-8"), old_path=old_path):
             review = kind == "emoji:backend" or kind.startswith("review:")
             print(f"{'REVIEW' if review else 'FAIL'} {path}:{number}: {kind}: {line}")
             if not review:
@@ -414,6 +420,9 @@ def self_test() -> None:
     assert len(findings(path, 'Text("💬 Conversation")')) == 1
     assert not new_findings(path, "Button(onClick = action) {}", "\nButton(onClick = action) {}")
     assert len(new_findings(path, "", "Card() {}")) == 1
+    assert not new_findings(path, "Card() {}", "Card() {}", old_path="core-terminal-view/src/main/kotlin/ai/antigem/ui/components/Old.kt")
+    assert len(new_findings(path, "Card() {}", "Card() {}\nButton(onClick = action) {}", old_path="core-terminal-view/src/main/kotlin/ai/antigem/ui/components/Old.kt")) == 1
+    assert len(new_findings(path, "Card() {}", "Card() {}", old_path="core-designsystem/src/main/kotlin/ai/antigem/ui/designsystem/Old.kt")) == 1
     assert findings(path, "private fun LocalStatusCard() {}")[0][0] == "review:composite:LocalStatusCard"
     assert findings(path, "val color = AppColors.success")[0][0] == "review:semantic-color"
     assert not new_findings(path, "val color = AppColors.success", "val color = AppColors.success")

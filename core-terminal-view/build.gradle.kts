@@ -23,7 +23,6 @@ dependencies {
     implementation(project(":core-designsystem"))
     implementation(project(":core-ui-resources"))
     implementation(project(":core-prefs"))
-    implementation(project(":core-bridge"))
 
     val composeBom = platform(libs.androidx.compose.bom)
     api(composeBom)
