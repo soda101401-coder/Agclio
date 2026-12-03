@@ -2,7 +2,7 @@
 use crate::{
     opencode_config::ConfigState,
     opencode_proxy::OpenCodeProxy,
-    runtime_stdio::{fresh_execution_record, launch_runtime_admitted, seal_failed_unstarted, terminate},
+    runtime_stdio::{fresh_execution_record, launch_runtime_admitted, seal_failed_unstarted, seal_unused_execution, terminate},
     wait_for_shutdown,
 };
 use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::{get, post}, Json, Router};
@@ -124,8 +124,11 @@ impl Host {
                 return Ok(running.binding());
             }
             if !plan.restart {
-                return Err(io::Error::new(io::ErrorKind::AlreadyExists,
-                    "OpenCode instance already exists; reconnect or explicitly restart"));
+                seal_unused_execution(&self.core, &plan.execution_id).await?;
+                if running.live() {
+                    return Ok(running.binding());
+                }
+                return Err(io::Error::other("OpenCode exited during binding"));
             }
         }
         Self::retire(&mut current, None).await?;
@@ -280,8 +283,6 @@ impl Host {
 fn result(response: io::Result<Value>) -> impl IntoResponse {
     match response {
         Ok(value) => (StatusCode::OK, Json(value)),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists =>
-            (StatusCode::CONFLICT, Json(json!({"success": false, "error": error.to_string()}))),
         Err(error) => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"success": false, "error": error.to_string()}))),
     }
 }
@@ -353,7 +354,9 @@ mod lifecycle_tests {
             config_directory: PathBuf::from("/tmp/opencode"),
         };
         assert_eq!(host.bind(request(current)).await.unwrap()["version"], "test");
-        assert_eq!(host.bind(request(replacement)).await.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        // The replacement has no valid admission record. Reuse must fail
+        // without stopping the live process when that record cannot be sealed.
+        assert!(host.bind(request(replacement)).await.is_err());
         assert!(!*stop.borrow());
         let slot = host.instances.lock().unwrap()["app:termux"].clone();
         assert_eq!(slot.lock().await.as_ref().unwrap().generation, current);
