@@ -478,6 +478,25 @@ async fn serve_watch(host: Host, generation: u64, socket: WebSocket) {
     let _ = sender.send(Message::Close(None)).await;
 }
 
+// The shared native observation owns startup and loss-of-readiness decisions.
+// A transient failure never invents a successful RPC or account result.
+fn observation_health_phase(value: &Value, last_ready_csrf: &mut Option<String>,
+    failures: &mut u8, startup_expired: bool) -> &'static str {
+    let csrf = value["csrfCandidate"].as_str();
+    if value["rpcReady"].as_bool() == Some(true) {
+        *last_ready_csrf = csrf.map(str::to_owned);
+        *failures = 0;
+        "ready"
+    } else if let Some(last) = last_ready_csrf.as_deref() {
+        *failures = failures.saturating_add(1);
+        if csrf == Some(last) && *failures < 3 { "recovering" } else { "unreachable" }
+    } else if startup_expired {
+        "unreachable"
+    } else {
+        "starting"
+    }
+}
+
 async fn observe_hub(
     host: Host,
     generation: u64,
@@ -489,10 +508,12 @@ async fn observe_hub(
         .map(|(_, scope, _)| scope.clone());
     let mut last_stamp = scope.as_ref().and_then(AccountScope::live_token_stamp);
     let mut ready = false;
+    let mut last_ready_csrf = None;
+    let mut failed_probes = 0;
     loop {
         if *host.shutdown.borrow() { break; }
         if !keep_observing(&host, generation, &publisher).await { break; }
-        let Ok(value) = host.probe_once(generation, ready).await else { break; };
+        let Ok(mut value) = host.probe_once(generation, ready).await else { break; };
         let phase = value["phase"].as_str().unwrap_or("");
         let terminal = matches!(phase, "stopped" | "exited" | "failed");
         let rpc_ready = value["rpcReady"].as_bool().unwrap_or(false);
@@ -501,6 +522,13 @@ async fn observe_hub(
             ready = true;
         }
         let refresh_identity = !was_ready && ready && value["loggedIn"].as_bool() == Some(true);
+        if !terminal {
+            let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default().as_millis() as u64;
+            let startup_expired = now_ms.saturating_sub(value["startedAtMs"].as_u64().unwrap_or(now_ms)) >= 45_000;
+            value["healthPhase"] = json!(observation_health_phase(&value, &mut last_ready_csrf,
+                &mut failed_probes, startup_expired));
+        }
         publisher.send_replace(Some(Message::Text(value.to_string().into())));
         if terminal { break; }
         if refresh_identity { continue; }
@@ -1055,6 +1083,24 @@ pub(crate) fn routes<S: Clone + Send + Sync + 'static>(
 #[cfg(test)]
 mod observation_tests {
     use super::*;
+
+    #[test]
+    fn native_health_preserves_transient_binding_without_inventing_rpc_success() {
+        let mut last = None;
+        let mut failures = 0;
+        let pending = json!({"rpcReady": false});
+        assert_eq!(observation_health_phase(&pending, &mut last, &mut failures, false), "starting");
+        assert_eq!(observation_health_phase(&pending, &mut last, &mut failures, true), "unreachable");
+        let ready = json!({"rpcReady": true, "csrfCandidate": "one"});
+        assert_eq!(observation_health_phase(&ready, &mut last, &mut failures, true), "ready");
+        let lost = json!({"rpcReady": false, "csrfCandidate": "one"});
+        assert_eq!(observation_health_phase(&lost, &mut last, &mut failures, true), "recovering");
+        assert_eq!(observation_health_phase(&lost, &mut last, &mut failures, true), "recovering");
+        assert_eq!(observation_health_phase(&lost, &mut last, &mut failures, true), "unreachable");
+        assert_eq!(observation_health_phase(&ready, &mut last, &mut failures, true), "ready");
+        let changed = json!({"rpcReady": false, "csrfCandidate": "two"});
+        assert_eq!(observation_health_phase(&changed, &mut last, &mut failures, true), "unreachable");
+    }
 
     #[tokio::test]
     async fn hub_subscribers_share_the_same_observation_and_release_it_when_idle() {

@@ -1172,9 +1172,6 @@ object LocalServerManager {
         val instance = checkNotNull(hubInstances[initial.plan.runtime.id])
         instance.observer?.cancel()
         instance.observer = managerScope.launch {
-            val deadline = android.os.SystemClock.elapsedRealtime() + 45_000L
-            var ready = false
-            var failedProbes = 0
             while (isActive && instance.binding === initial) {
                 val updates = Channel<JSONObject>(Channel.CONFLATED)
                 var closeReason: String? = null
@@ -1241,26 +1238,18 @@ object LocalServerManager {
                                     .onFailure { Log.w(TAG, "Hub execution receipt unavailable", it) }
                                 publishAgyHubPreview(terminal, initial, error = observedError, instance = instance, observation = status)
                             } else if (rpc != null) {
-                                failedProbes = 0
-                                if (!ready) {
+                                if (instance.startupMetrics?.totalMs == null) {
                                     val totalMs = (android.os.SystemClock.elapsedRealtime() - instance.launchElapsedMs).coerceAtLeast(0L)
                                     instance.startupMetrics = instance.startupMetrics?.let { m ->
                                         m.copy(readyMs = (totalMs - m.cliResolveMs - m.digestMs - m.bindTotalMs).coerceAtLeast(0L), totalMs = totalMs)
                                     }
-                                    ready = true
                                 }
                                 publishAgyHubPreview(AgyHubPreviewPhase.READY, initial, rpc, instance = instance, observation = status)
-                            } else {
-                                failedProbes++
-                                val previous = instance.rpc
-                                val sameNative = previous != null &&
-                                    status.optString("csrfCandidate") == previous.csrf &&
-                                    initial.selectionMatches(checkNotNull(agyHubContext))
-                                if (!ready || !sameNative || failedProbes >= 3) {
-                                    val phase = if (ready || android.os.SystemClock.elapsedRealtime() >= deadline)
-                                        AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
-                                    publishAgyHubPreview(phase, initial, error = observedError, instance = instance)
-                                }
+                            } else if (status.optString("healthPhase") != "recovering" || instance.rpc == null) {
+                                // The native owner determines startup and RPC recovery phases.
+                                val phase = if (status.optString("healthPhase") == "starting")
+                                    AgyHubPreviewPhase.STARTING else AgyHubPreviewPhase.UNREACHABLE
+                                publishAgyHubPreview(phase, initial, error = observedError, instance = instance, observation = status)
                             }
                         }
                         if (terminal != null) {
@@ -1288,8 +1277,8 @@ object LocalServerManager {
                     }
                     // Losing the observer is not proof of CLI exit. Keep the last
                     // native binding for active tasks while reconnecting the watch.
-                    val phase = if (ready || android.os.SystemClock.elapsedRealtime() >= deadline)
-                        AgyHubPreviewPhase.UNREACHABLE else AgyHubPreviewPhase.STARTING
+                    val phase = if (instance.status.phase == AgyHubPreviewPhase.STARTING)
+                        AgyHubPreviewPhase.STARTING else AgyHubPreviewPhase.UNREACHABLE
                     publishAgyHubPreview(phase, initial, instance.rpc,
                         error = closeReason ?: "AGY 状态连接已断开，正在重新连接", instance = instance)
                 }
