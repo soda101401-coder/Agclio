@@ -75,7 +75,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalContext
 import ai.antigem.data.local.LocalCliJobs
@@ -419,13 +418,11 @@ internal fun AgentMcpHeader(count: Int, loading: Boolean, onRefresh: () -> Unit,
 
 /** CLI presentation only; native jobs own execution and log state. */
 @Composable
-internal fun managedCliVersion(agent: String, inventoryRevision: Long): String? {
+internal fun managedCliVersion(agent: String, runtimeId: String, inventoryRevision: Long): String? {
     val context = LocalContext.current
-    val runtimeFlow = remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
-    val runtime by runtimeFlow.collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
-    val version by produceState<String?>(null, context, agent, runtime.id, inventoryRevision) {
+    val version by produceState<String?>(null, context, agent, runtimeId, inventoryRevision) {
         value = null
-        value = withContext(Dispatchers.IO) { LocalCliJobs.installedVersion(context, agent) }
+        value = withContext(Dispatchers.IO) { LocalCliJobs.installedVersion(context, agent, runtimeId) }
     }
     return version
 }
