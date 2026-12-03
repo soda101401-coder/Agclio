@@ -436,28 +436,6 @@ object LocalEnvironmentManager {
     fun getHomeDir(context: Context): File = File(context.filesDir, "home")
     fun getProjectsDir(context: Context): File = File(getHomeDir(context), "projects")
 
-    /** Returns (fileCount, totalBytes) of legacy Go Bridge log files in ~/logs/agy-ide-bridge_*.log. */
-    fun legacyBridgeLogSummary(context: Context): Pair<Int, Long> {
-        val dir = File(getHomeDir(context), "logs")
-        val files = dir.listFiles { f -> f.isFile && f.name.startsWith("agy-ide-bridge_") && f.name.endsWith(".log") }
-            ?: return 0 to 0L
-        return files.size to files.sumOf { it.length() }
-    }
-
-    /** Deletes all legacy Go Bridge log files (~/logs/agy-ide-bridge_*.log) and returns the count removed. */
-    fun clearLegacyBridgeLogs(context: Context): Int {
-        val dir = File(getHomeDir(context), "logs")
-        val files = dir.listFiles { f -> f.isFile && f.name.startsWith("agy-ide-bridge_") && f.name.endsWith(".log") }
-            ?: return 0
-        var removed = 0
-        for (f in files) {
-            if (f.delete()) removed++
-        }
-        if (dir.listFiles().isNullOrEmpty()) {
-            dir.delete()
-        }
-        return removed
-    }
     fun localProjectsBrowsePath(context: Context): String? {
         if (AuthPreferences.currentRemoteMode || AuthPreferences.getInstance(context).isChrootModeSync()) return null
         val selected = RuntimeEnvironments.current(context)
