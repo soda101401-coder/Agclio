@@ -751,7 +751,6 @@ internal fun ServersSubScreen(
                     suspend fun applySettings() {
                     onSaveServerUrls(hub, bridge)
                     authPrefs.saveSecurityToken(tokenToSave)
-                    val wasChroot = authPrefs.isChrootModeSync()
                     authPrefs.saveRemoteModeSync(remote)
                     authPrefs.saveRemoteTunnelSync(remote && tunnel)
                     if (!remote) {
@@ -763,7 +762,6 @@ internal fun ServersSubScreen(
                             ai.antigem.data.local.chroot.ChrootManager.activate(context, it)
                         } else ai.antigem.data.local.chroot.ChrootManager.useTermux(context)
                     }
-                    if (wasChroot && remote) ai.antigem.data.local.chroot.ChrootManager.stopBridge(context)
                     if (remote) {
                         authPrefs.saveSshSettings(sshHost.trim(), sshPort.toIntOrNull() ?: 22, sshUser.trim(), sshPass)
                         authPrefs.saveSshKeySync(sshKey, sshPassphrase)
