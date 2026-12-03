@@ -2,8 +2,6 @@ package ai.antigem.data.agent.codex
 
 import ai.antigem.data.agent.AgentCliJobResponse
 import ai.antigem.data.agent.remoteComponentJob
-import ai.antigem.data.agent.startLocalAgentCliJob
-import ai.antigem.data.agent.readLocalAgentCliJob
 import ai.antigem.data.local.RustCodexRuntime
 import android.content.Context
 
@@ -533,7 +531,7 @@ class CodexBridgeClient(
     /** Starts installing ("install") or updating ("update") Codex on the server. */
     suspend fun startCliJob(action: String): Result<CodexCliJob> = runCatching {
         require(action in setOf("install", "update"))
-        if (!AuthPreferences.isRemoteEndpoint()) return@runCatching startLocalAgentCliJob(context, "codex", action)
+        check(AuthPreferences.isRemoteEndpoint()) { "Local CLI jobs belong to APP components" }
         if (context != null && RemoteServerManager.usesManagedRustCodex(context)) {
             check(RemoteServerManager.usesManagedRustCodexComponent(context)) { "自定义 Codex 路径由服务器管理员更新。" }
             return@runCatching checkNotNull(remoteComponentJob("codex", action)) { "服务器未返回组件任务。" }
@@ -544,7 +542,7 @@ class CodexBridgeClient(
     }
 
     suspend fun cliJob(): Result<CodexCliJob?> = runCatching {
-        if (!AuthPreferences.isRemoteEndpoint()) return@runCatching readLocalAgentCliJob(context, "codex")
+        check(AuthPreferences.isRemoteEndpoint()) { "Local CLI jobs belong to APP components" }
         if (context != null && RemoteServerManager.usesManagedRustCodex(context)) {
             if (!RemoteServerManager.usesManagedRustCodexComponent(context)) return@runCatching null
             return@runCatching remoteComponentJob("codex")?.let { job ->
