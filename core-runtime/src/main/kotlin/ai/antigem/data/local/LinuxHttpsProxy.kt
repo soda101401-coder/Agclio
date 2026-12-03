@@ -224,6 +224,24 @@ internal class LinuxHttpsProxy private constructor(private val listener: ServerS
     }
 
     companion object {
+        // Launch plans and the Rust supervisor belong to their calling Android
+        // process. Keep its endpoint independent of other bound services.
+        private var processProxy: LinuxHttpsProxy? = null
+
+        @Synchronized
+        fun processEndpoint(): String {
+            processProxy?.takeIf { it.isAlive }?.let { return it.endpoint }
+            processProxy?.close()
+            processProxy = null
+            return start().also { processProxy = it }.endpoint
+        }
+
+        @Synchronized
+        fun closeProcessEndpoint() {
+            processProxy?.close()
+            processProxy = null
+        }
+
         fun start(): LinuxHttpsProxy {
             val listener = ServerSocket()
             try {

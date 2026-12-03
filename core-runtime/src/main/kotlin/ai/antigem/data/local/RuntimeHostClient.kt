@@ -38,8 +38,6 @@ object RuntimeHostClient {
     private val _dns = MutableStateFlow<Map<LinuxTerminalRuntime, LinuxDnsState>>(emptyMap())
     val dns = _dns.asStateFlow()
     private var connection: Connection? = null
-    // Only an active Binder generation may publish a proxy endpoint.
-    @Volatile private var launchProxy: String? = null
     private val dnsSubscriptions = mutableSetOf<LinuxTerminalRuntime>()
     private var observeTermux = false
     private val reconnectScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -108,17 +106,13 @@ object RuntimeHostClient {
                         detail = detail) else it })
             }
             _dns.value = emptyMap()
-            launchProxy = null
             value.remote = null
             runCatching { value.context.unbindService(value) }
             if (restore) reconnectScope.launch {
                 // Restore subscriptions once after a live service dies. A failed
                 // bind is not recursively retried; the next real use can reconnect.
                 if (synchronized(lock) { dnsSubscriptions.isNotEmpty() || observeTermux })
-                    runCatching {
-                        endpoint(value.context)
-                        if (synchronized(lock) { observeTermux }) termuxHttpsProxy(value.context)
-                    }
+                    runCatching { endpoint(value.context) }
             }
         }
     }
@@ -326,22 +320,9 @@ object RuntimeHostClient {
         // Keep the subscription intent even if the first registration reply is lost.
         // REGISTER restores observation only, never the original operation.
         synchronized(lock) { observeTermux = true }
-        // Prepare the inexpensive loopback listener independently of resolver writes.
-        reconnectScope.launch { runCatching { termuxHttpsProxy(context) } }
         call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {
             putString("operation", "observe-termux")
         })
-    }
-
-    internal fun termuxHttpsProxy(context: Context): String? {
-        launchProxy?.let { return it }
-        val owner = endpoint(context)
-        val value = call(context, RuntimeHostProtocol.DNS, RuntimeHostProtocol.envelope().apply {
-            putString("operation", "prepare-termux-launch")
-        }, seconds = 2).getString("https_proxy")
-        return synchronized(lock) {
-            if (connection !== owner) null else value.also { launchProxy = it }
-        }
     }
 
     internal fun dnsCall(context: Context, distro: LinuxTerminalRuntime, operation: String,

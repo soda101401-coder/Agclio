@@ -43,8 +43,6 @@ internal object LinuxGuestDns {
     private var network: Network? = null
     private var snapshot = LinuxNetworkSnapshot()
     private var refreshQueued = false
-    private val proxyLock = Any()
-    private var httpsProxy: LinuxHttpsProxy? = null
     private var revision = 0L
     private val _revisions = MutableStateFlow(0L)
     val revisions = _revisions.asStateFlow()
@@ -194,10 +192,6 @@ internal object LinuxGuestDns {
         tracked.clear()
         termuxTracked = false
         _states.value = emptyMap()
-        synchronized(proxyLock) {
-            httpsProxy?.close()
-            httpsProxy = null
-        }
         stopLocked()
     }
 
@@ -278,33 +272,6 @@ internal object LinuxGuestDns {
 
     fun systemHttpsEnabled(state: LinuxDnsState): Boolean =
         state.mode == LinuxDnsMode.ANDROID || state.automaticHttps
-
-    fun prepareLaunchProxy(context: Context, distro: LinuxTerminalRuntime): String? = synchronized(proxyLock) {
-        check(RuntimeHostService.isRuntimeProcess(context))
-        if (!requiresAndroidHttps(context, distro)) return@synchronized null
-        sharedLaunchProxyLocked()
-    }
-
-    /** The same Android resolver-backed tunnel serves Termux's Linux binaries.
-     * It is owned by the runtime service, not by a distro's DNS subscription. */
-    fun prepareTermuxLaunchProxy(context: Context): String? = synchronized(proxyLock) {
-        check(RuntimeHostService.isRuntimeProcess(context)) { "HTTPS transport belongs to the runtime process" }
-        sharedLaunchProxyLocked()
-    }
-
-    private fun sharedLaunchProxyLocked(): String? {
-        // Failure must not prevent launching offline tools or shells.
-        val proxy = httpsProxy?.takeIf { it.isAlive } ?: try {
-                httpsProxy?.close()
-                httpsProxy = null
-                LinuxHttpsProxy.start().also { httpsProxy = it }
-            }
-            catch (error: Exception) {
-                Log.w("LinuxGuestDns", "Android HTTPS transport unavailable: " + error.javaClass.simpleName)
-                return null
-            }
-        return proxy.endpoint
-    }
 
     private fun normalize(servers: List<String>?): List<String>? = servers?.let {
         require(it.isNotEmpty() && it.size <= 3 && it.all { address ->

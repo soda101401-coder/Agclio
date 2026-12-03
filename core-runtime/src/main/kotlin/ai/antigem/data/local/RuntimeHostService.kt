@@ -609,20 +609,6 @@ class RuntimeHostService : Service() {
             }
             return
         }
-        if (operation == "prepare-termux-launch") {
-            val binder = reply.binder
-            require(binder in clients) { "Runtime client is not registered" }
-            scope.launch(Dispatchers.IO) {
-                val result = runCatching { LinuxGuestDns.prepareTermuxLaunchProxy(this@RuntimeHostService) }
-                main.post {
-                    if (!destroyed && binder in clients) respond(reply, data) {
-                        result.fold({ putString("https_proxy", it) },
-                            { putString("error", "Android HTTPS transport unavailable: " + it.javaClass.simpleName) })
-                    }
-                }
-            }
-            return
-        }
         val distro = LinuxTerminalRuntime.valueOf(checkNotNull(data.getString("distro")))
         val servers = data.getStringArrayList("servers")
         require(servers == null || servers.size <= 3 && servers.all { it.length <= 128 })
@@ -643,8 +629,6 @@ class RuntimeHostService : Service() {
                     if (operation == "inspect") {
                         putSerializable("report", LinuxNetworkDiagnostics.inspect(this@RuntimeHostService, distro,
                             LinuxExecPolicy.valueOf(checkNotNull(data.getString("policy")))))
-                    } else if (operation == "prepare-launch") {
-                        putString("https_proxy", LinuxGuestDns.prepareLaunchProxy(this@RuntimeHostService, distro))
                     } else {
                         val state = when (operation) {
                             "prepare" -> LinuxGuestDns.prepare(this@RuntimeHostService, distro)
@@ -750,6 +734,7 @@ class RuntimeHostService : Service() {
         jobs.values.forEach { it.stop = true; runCatching { it.execution?.terminateTree() } }
         scope.cancel()
         LinuxGuestDns.stop()
+        LinuxHttpsProxy.closeProcessEndpoint()
         clients.keys.toList().forEach(::removeClient)
         runCatching { if (wake?.isHeld == true) wake?.release() }
         stopForeground(STOP_FOREGROUND_REMOVE)

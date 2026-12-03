@@ -492,8 +492,10 @@ object RuntimeEnvironments {
             RuntimeExecutions.onAppExit()
             current(context).onAppExit()
         } finally {
-            if (RuntimeHostService.isRuntimeProcess(context)) LinuxGuestDns.stop()
-            else RuntimeHostClient.disconnect()
+            if (RuntimeHostService.isRuntimeProcess(context)) {
+                LinuxGuestDns.stop()
+                LinuxHttpsProxy.closeProcessEndpoint()
+            } else RuntimeHostClient.disconnect()
         }
     }
 

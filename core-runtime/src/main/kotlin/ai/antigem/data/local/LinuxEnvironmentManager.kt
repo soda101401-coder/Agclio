@@ -113,9 +113,6 @@ object LinuxEnvironmentManager {
                 }
             }.distinctUntilChanged().collect { selected ->
                 if (selected != null) try {
-                    // Only networks requiring the Android transport warm its shared listener.
-                    if (LinuxGuestDns.requiresAndroidHttps(app, selected.first))
-                        scope.launch { runCatching { RuntimeHostClient.termuxHttpsProxy(app) } }
                     refreshDns(app, selected.first)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -1039,9 +1036,7 @@ object LinuxEnvironmentManager {
         val httpsProxy = if (LinuxHttpsProxy.hasExplicitProxy(request.environment) ||
             systemProxy.isNotEmpty() ||
             !LinuxGuestDns.requiresAndroidHttps(context, distro)) null else try {
-            if (RuntimeHostService.isRuntimeProcess(context))
-                LinuxGuestDns.prepareLaunchProxy(context, distro)
-            else RuntimeHostClient.termuxHttpsProxy(context)
+            LinuxHttpsProxy.processEndpoint()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {

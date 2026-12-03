@@ -9,6 +9,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LinuxHttpsProxyTest {
+    @Test fun launchEndpointIsReusedAndIndependentOfDnsObservation() {
+        try {
+            val first = LinuxHttpsProxy.processEndpoint()
+            // Stopping resolver observation must not destroy the launch transport.
+            LinuxGuestDns.stop()
+            assertEquals(first, LinuxHttpsProxy.processEndpoint())
+            Socket("127.0.0.1", URI(first).port).use { assertTrue(it.isConnected) }
+        } finally {
+            LinuxHttpsProxy.closeProcessEndpoint()
+        }
+    }
+
     @Test fun authenticatedTunnelPreservesBytesAndRejectsUnauthenticatedClients() {
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { origin ->
             origin.soTimeout = 5000

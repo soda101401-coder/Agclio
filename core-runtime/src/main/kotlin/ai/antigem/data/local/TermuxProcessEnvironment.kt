@@ -47,9 +47,7 @@ internal object TermuxProcessEnvironment {
             // Scope the existing Android DNS-backed tunnel to those launches.
             if (needsLinuxResolver && systemProxy.isEmpty() && !LinuxHttpsProxy.hasExplicitProxy(explicit)) {
                 try {
-                    val endpoint = if (RuntimeHostService.isRuntimeProcess(context))
-                        LinuxGuestDns.prepareTermuxLaunchProxy(context)
-                    else RuntimeHostClient.termuxHttpsProxy(context)
+                    val endpoint = LinuxHttpsProxy.processEndpoint()
                     putAll(LinuxHttpsProxy.environment(endpoint, explicit))
                 } catch (failure: Exception) {
                     Log.w(TAG, "Android HTTPS transport unavailable: " + failure.javaClass.simpleName)
