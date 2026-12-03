@@ -583,8 +583,8 @@ object LocalServerManager {
                 val inventory = if (session.isAlive) runCatching {
                     session.serviceInventory().optJSONObject("recovery")
                 }.onFailure { Log.w(TAG, "Native recovery inventory unavailable", it) }.getOrNull() else null
-                // Capture projections before shutdown changes their terminal state.
-                val fallback = projectedRecoveryTargets(session)
+                // Read Android projections only when native recovery data is missing.
+                val fallback by lazy(LazyThreadSafetyMode.NONE) { projectedRecoveryTargets(session) }
                 if (inventory == null) fallback else RetiredLocalServices(
                     NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "agy") ?: fallback.hubs,
                     NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "codex") ?: fallback.codex,
