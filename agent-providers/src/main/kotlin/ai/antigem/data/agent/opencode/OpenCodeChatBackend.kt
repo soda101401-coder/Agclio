@@ -2086,11 +2086,12 @@ class OpenCodeChatBackend(
     }
 
     private suspend fun refreshEffectivePermission(id: String, location: OpenCodeBridgeClient.McpLocation) {
-        val session = client.get("/session/$id", location).getOrNull().obj().o("data")
-        val rules = (session?.get("permissions") as? JsonArray)?.let { org.json.JSONArray(it.toString()) }
+        val session = client.get("/session/$id", location).getOrNull().obj().o("data") ?: return
+        val rules = (session["permissions"] as? JsonArray)?.let { org.json.JSONArray(it.toString()) }
         val mode = RustPermissionManager.openCodeEffectiveMode(application, rules,
-            session?.str("agent").orEmpty()).getOrNull().orEmpty()
-        if (store.currentConversation.value?.id == id) effectivePermissionMode.value = mode
+            session.str("agent").orEmpty()).getOrNull().orEmpty()
+        if (attachedId == id && store.currentConversation.value?.id == id && ownsFocusedSession(location))
+            effectivePermissionMode.value = mode
     }
 
     fun setPermissionMode(mode: String) {
@@ -2372,7 +2373,7 @@ class OpenCodeChatBackend(
 
     // ------------------------------------------------------------------ events
 
-    private fun handleEvent(e: JsonObject, scope: OpenCodeBridgeClient.McpLocation) {
+    private suspend fun handleEvent(e: JsonObject, scope: OpenCodeBridgeClient.McpLocation) {
         val type = e.str("type") ?: return
         val d = e.o("data") ?: JsonObject(emptyMap())
         val sid = d.str("sessionID") ?: d.o("form").str("sessionID")
@@ -2408,6 +2409,14 @@ class OpenCodeChatBackend(
             "session.renamed" -> {
                 val title = d.str("title")?.let { ai.antigem.data.remote.PromptExpansion.cleanTitle(it) }?.takeIf { it.isNotBlank() }
                 if (sid != null && title != null) applyTitle(sid, title)
+            }
+            "session.model.selected" -> if (sid != null) {
+                OpenCodeTranscript.modelRef(d.o("model"))?.let { model ->
+                    lastServerList = lastServerList.withUpdatedConversation(sid) { it.copy(modelId = model) }
+                    localConversations[sid]?.let { localConversations[sid] = it.copy(modelId = model) }
+                    publishConversations()
+                    store.currentConversation.updateFocusedConversation(sid) { it.copy(modelId = model) }
+                }
             }
         }
         if (sid == null || sid != attachedId) return
@@ -2450,7 +2459,19 @@ class OpenCodeChatBackend(
                 _selectedModelId.value = it
                 _variant.value = d.o("model").str("variant")
             }
-            "session.agent.selected" -> d.str("agent")?.let { _agent.value = it }
+            "session.agent.selected" -> d.str("agent")?.let {
+                _agent.value = it
+                refreshEffectivePermission(sid, scope)
+            }
+            "session.permissions" -> {
+                val rules = (d["permissions"] as? JsonArray)?.let { org.json.JSONArray(it.toString()) }
+                if (rules != null) {
+                    val mode = RustPermissionManager.openCodeEffectiveMode(application, rules, _agent.value)
+                        .getOrNull().orEmpty()
+                    if (attachedId == sid && store.currentConversation.value?.id == sid && ownsFocusedSession(scope))
+                        effectivePermissionMode.value = mode
+                }
+            }
         }
         if (changed) messagePublisher.schedule()
     }
