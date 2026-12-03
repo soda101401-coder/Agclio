@@ -2577,7 +2577,7 @@ class CodexChatBackend(
     private fun nativeChildStatus(status: JsonObject?, latestTurn: JsonObject? = null): String =
         when (val type = status.str("type")) {
             "active" -> {
-                val flags = status.a("activeFlags").orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                val flags = status.a("activeFlags").orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
                 when {
                     "waitingOnApproval" in flags -> "waitingOnApproval"
                     "waitingOnUserInput" in flags -> "waitingOnUserInput"
