@@ -244,10 +244,7 @@ object RustPermissionManager {
                 .put("agent", "opencode")
                 .put("mode", mode)
                 .put("agentMode", agent),
-        ).map { data ->
-            if (!data.optBoolean("hasExplicitRules", false)) null
-            else data.optJSONArray("permissions") ?: JSONArray()
-        }
+        ).map { data -> data.optJSONArray("permissions") }
 
     /** Resolve AGY Hub preset (`inherit`, `manual`, `wide`, `auto`) to native policy enum values. */
     suspend fun agyHubPreset(context: Context, preset: String): Result<AgyHubPresetResult> =

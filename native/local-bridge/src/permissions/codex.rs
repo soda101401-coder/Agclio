@@ -139,11 +139,7 @@ pub(crate) fn build_params(
                 // Never inherit a prior full-access never-ask override when selecting a named profile.
                 "approvalPolicy": "on-request"
             },
-            "collaborationMode": collaboration_mode,
-            "profileId": profile,
-            "approvalPolicy": "on-request",
-            "sandboxMode": Value::Null,
-            "fileAccessScope": native_profile_file_scope(profile)
+            "collaborationMode": collaboration_mode
         }));
     }
     let approval = approval_policy(mode);
@@ -157,11 +153,7 @@ pub(crate) fn build_params(
     }
     Ok(json!({
         "params": params,
-        "collaborationMode": collaboration_mode,
-        "profileId": Value::Null,
-        "approvalPolicy": approval,
-        "sandboxMode": sandbox,
-        "fileAccessScope": legacy_file_scope(mode)
+        "collaborationMode": collaboration_mode
     }))
 }
 

@@ -44,7 +44,6 @@ pub(crate) fn build_launch_params(req: &AcpLaunchRequest) -> Value {
     }
 
     json!({
-        "providerId": req.provider_id,
         "extraArgs": extra_args,
         "extraEnv": extra_env,
         "restoreModeId": restore_mode_id

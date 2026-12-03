@@ -54,19 +54,7 @@ pub(crate) fn build_params(mode: &str, agent: &str) -> Result<Value, String> {
     if !is_valid_mode(mode) {
         return Err(format!("Unknown OpenCode permission mode: {mode}"));
     }
-    let rules = session_rules(mode, agent);
-    let acp_env = if mode == "auto" {
-        json!({ "OPENCODE_PERMISSION": "{\"*\":\"allow\"}" })
-    } else {
-        json!({})
-    };
-    Ok(json!({
-        "mode": mode,
-        "agent": agent,
-        "permissions": rules.unwrap_or_default(),
-        "hasExplicitRules": session_rules(mode, agent).is_some(),
-        "acpEnv": acp_env
-    }))
+    Ok(json!({ "permissions": session_rules(mode, agent) }))
 }
 
 pub(crate) fn shortcut_mapping() -> &'static [(&'static str, &'static str)] {

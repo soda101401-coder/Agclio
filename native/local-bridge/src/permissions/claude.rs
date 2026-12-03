@@ -81,19 +81,7 @@ pub(crate) fn build_params(
     if mode == "auto" && (custom_provider || !supports_auto_mode) {
         return Err("Current Claude model/provider does not support auto permission mode".to_owned());
     }
-    Ok(json!({
-        "mode": mode,
-        "kind": kind_for(mode),
-        "approvalPolicy": approval_for(mode),
-        "fileAccessScope": file_scope_for(mode),
-        "controlRequest": {
-            "subtype": "set_permission_mode",
-            "mode": mode
-        },
-        "spawnConfig": {
-            "permission_mode": mode
-        }
-    }))
+    Ok(json!({ "mode": mode }))
 }
 
 pub(crate) fn resolve_catalog(
