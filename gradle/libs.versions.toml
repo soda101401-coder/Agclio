@@ -21,6 +21,12 @@ datastore = "1.1.1"
 wire = "7.0.4"
 androidxWebkit = "1.17.1"
 
+androidxAnnotation = "1.10.0"
+androidxAppcompat = "1.7.0"
+androidxCollection = "1.6.0"
+androidxNavigationevent = "1.1.1"
+okio = "3.18.2"
+
 [libraries]
 haze-core = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
 haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
