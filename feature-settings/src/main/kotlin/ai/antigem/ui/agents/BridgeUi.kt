@@ -132,7 +132,7 @@ fun BridgeVersionLine(modifier: Modifier = Modifier) {
 fun AgyCliCard(modifier: Modifier = Modifier) {
     val cli by BridgeInfo.agyCli.collectAsState()
     val error by BridgeInfo.agyError.collectAsState()
-    val job by BridgeInfo.job.collectAsState()
+    val remoteJob by BridgeInfo.job.collectAsState()
     val checking by BridgeInfo.checking.collectAsState()
     val remote = AuthPreferences.currentRemoteMode
     val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
@@ -141,7 +141,10 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
     val preferences = remember(context) { AuthPreferences.getInstance(context) }
     val environment by remember(preferences) { preferences.observeEnvironmentType() }
         .collectAsState(initial = preferences.getEnvironmentTypeSync())
-    LaunchedEffect(remote, environment) { BridgeInfo.refreshAgyCli() }
+    val nativeJobs by remember(context) { ai.antigem.data.local.LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
+    val nativeJob = nativeJobs["agy"].takeIf { !remote }
+    val job = remoteJob.takeIf { remote }
+    LaunchedEffect(remote, environment, nativeJob?.inventoryRevision) { BridgeInfo.refreshAgyCli() }
 
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
@@ -151,9 +154,9 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                 Text("Antigravity CLI", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), loading = checking, onClick = { BridgeInfo.refreshAgyCli() })
             }
-            val running = job?.running == true
+            val running = nativeJob?.running ?: (job?.running == true)
             val managed = ai.antigem.data.local.LocalCliJobs.available(context)
-            val managedVersion = ai.antigem.ui.settings.managedCliVersion("agy", running)
+            val managedVersion = ai.antigem.ui.settings.managedCliVersion("agy", nativeJob?.inventoryRevision ?: 0L)
             when {
                 managedVersion != null && cli?.installed != true ->
                     Text(managedVersion, style = AntiGemDesign.typography.rowSubtitle, color = subtle)
@@ -191,9 +194,8 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
                     DsHintBanner(text = stringResource(R.string.bridge_ui_updated_to_agy_the_server_restarted_to, it.toString()), tone = DsStatusTone.SUCCESS)
                 }
             }
-            job?.let { j ->
-                ai.antigem.ui.settings.AgentCliJobFeedback(j.kind, j.running, j.exitCode, j.log)
-            }
+            ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, running, job?.exitCode,
+                job?.log.orEmpty(), agent = "agy", local = nativeJob)
             DsSettingsRow(title = stringResource(R.string.agclio_agent_cli_details), showChevron = true,
                 onClick = { showDetails = !showDetails })
             DsExpandableContent(expanded = showDetails) {
