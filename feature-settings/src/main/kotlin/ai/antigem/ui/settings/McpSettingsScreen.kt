@@ -103,6 +103,7 @@ internal fun McpSettingsScreen(
     var nativeMcp by remember(origin, online, streamRevision, ownerStatus.accountRevision, account?.current?.email) {
         mutableStateOf<ai.antigem.data.remote.services.AgyMcpService.Snapshot?>(null)
     }
+    LaunchedEffect(origin, online) { mcpManager.loadMcpServers() }
     LaunchedEffect(origin, online, streamRevision, ownerStatus.accountRevision, account?.current?.email) {
         if (online) mcpManager.observeNativeMcp { nativeMcp = it }
     }
@@ -117,12 +118,12 @@ internal fun McpSettingsScreen(
             it.copy(tools = emptyList(), instructions = null, oauthAvailable = false,
                 needsPluginSignIn = false, toolErrors = emptyList(), serverVersion = null)
         }).sortedBy { it.name.lowercase() }
-    } ?: cached
+    } ?: if (online) lastFetch else cached
     val nativeNotice = when {
         accountBusy -> "正在切换账户，原生 MCP 状态待核验。"
         !online -> "Hub 未连接；已读取的配置及工具仅供历史参考，连接状态未知。"
         nativeMcp == null -> (nativeMcpStreamError ?: "等待原生 MCP 状态。") +
-            " 已读取的配置及工具仅供历史参考，连接状态未知。"
+            " 当前展示上次查询结果，并非实时状态。"
         else -> null
     }
     val isMcpLoading by mcpManager.isMcpLoading.collectAsState()
@@ -323,12 +324,6 @@ private fun McpSubScreen(
     // Do not show a second, floating success card or clear a concurrent error.
     LaunchedEffect(statusMessage, errorMessage) {
         if (!statusMessage.isNullOrBlank() && errorMessage.isNullOrBlank()) onClearStatus()
-    }
-
-    LaunchedEffect(Unit) {
-        if (mcpServers.isEmpty()) {
-            onRefreshAll()
-        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
