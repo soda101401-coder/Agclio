@@ -50,6 +50,10 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # The shared staging branch is built manually; retain its reusable Gradle state.
+          cache-read-only: false
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - uses: actions/download-artifact@v4
         with:
