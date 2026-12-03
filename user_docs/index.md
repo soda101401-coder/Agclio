@@ -36,14 +36,13 @@ Quick fixes for the three most common problems, the chapter directory, and how t
 - 3. Active Settings Sections & Conditional Visibility (`SettingsDialog.kt`)
 
 ### [01 — Getting Started & First Launch](01-getting-started-and-onboarding.md)
-First launch, permissions, choosing your agents, installing the Linux tools, and the floating controls.
+First launch, permissions, choosing your agents, installing the Linux tools, and workspace navigation.
 
 - 🚀 1. Welcome to AntiGem & Permissions (`AppPermissionsDialog`)
 - 🤖 2. Step 1: Choose Your Agents (`AgentsSetupUi`)
 - 📦 3. Setting Up the Local Linux Environment (`FullScreenLocalToolsInstaller`)
 - 🔘 4. Terminal App Setup (`TerminalLauncherOnboardingDialog`)
-- 🧭 5. Navigating with the Floating App Switcher
-- 🫧 6. Android System Floating Bubble (Floating Chat)
+- 🧭 5. Navigating between workspaces
 - 🔄 7. App Updates (`AppUpdateDialog`)
 - 🛠️ Troubleshooting & First-Launch Issues
 
@@ -163,7 +162,6 @@ A reference for settings and common operations.
 - 14. Claude Code (`CLAUDE` & `CLAUDE_PAGE`)
 - 15. OpenCode (`OPENCODE` & `OPENCODE_PAGE`)
 - 16. Agents (`AGENTS`)
-- 18. Diagnostics & Performance (`DIAGNOSTICS`)
 - 19. GitHub (`GITHUB`)
 - 20. ADB Connect (`ADB_CONNECT`)
 - 21. Android Automation (`ANDROID_AUTOMATION`)
@@ -174,7 +172,7 @@ A reference for settings and common operations.
 - 🛠️ Troubleshooting Settings Issues
 
 ### [14 — Troubleshooting & Diagnostics](14-troubleshooting-and-diagnostics.md)
-How to check your setup, fix problems one by one, and read the app's own diagnostic tools.
+How to check your setup, fix problems one by one, and report problems.
 
 - 🚦 Quick Diagnostic Health Check: What Healthy Looks Like
 - 🔌 1. Connection & Server Issues
@@ -182,7 +180,7 @@ How to check your setup, fix problems one by one, and read the app's own diagnos
 - ⌨️ 3. Terminal & Linux Issues
 - 🔄 5. App Updates & Update Failures
 - ⚙️ 6. Settings & Visibility Issues
-- 📊 7. Using AntiGem's Built-in Diagnostics Tools
+- 📊 7. Reporting a problem
 
 ### [15 — FAQ & Glossary](15-faq-and-glossary.md)
 Short answers to common questions, and plain-English definitions of the technical terms used across the app.

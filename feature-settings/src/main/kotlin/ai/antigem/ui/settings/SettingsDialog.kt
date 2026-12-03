@@ -144,8 +144,7 @@ enum class SettingsSection(
 }
 
 /**
- * Pages that run the Termux environment's own tools (Termux:API, backups, the GitHub CLI). REA and Android development
- * work in the Ubuntu chroot too (they install into it), so they are not here.
+ * Pages that require the Termux environment's own tools.
  */
 private val TERMUX_ONLY_SECTIONS = setOf(
     SettingsSection.TERMUX_API, SettingsSection.BACKUPS, SettingsSection.GITHUB

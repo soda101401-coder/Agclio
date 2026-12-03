@@ -103,29 +103,9 @@ When step 2 of setup appears (or if triggered from settings), the dialog titled 
 
 ---
 
-## 🧭 5. Navigating with the Floating App Switcher
+## 🧭 5. Navigating between workspaces
 
-After completing onboarding, you arrive at the **Chat** screen. A compact, floating dock hovers on your screen:
-- **What it is**: The **Floating App Switcher** (`FloatingSwitcherWidget`), providing 1-tap navigation between all AntiGem workspaces:
-  - 💬 **Chat**: Returns to your conversation with the AI.
-  - 💻 **IDE**: Opens the code editor, project files, and Git tab.
-  - ⌨️ **Terminal**: Opens your Linux command prompt.
-  - ▶️ **Run**: Opens running tasks and their terminal output.
-  - 📁 **Files**: Opens the built-in file explorer to browse folders on your phone.
-- **Moving it out of the way**: Touch and drag the switcher anywhere along the edges of your screen.
-- **Auto-Collapse**: After a few seconds of inactivity, the switcher smoothly shrinks into a compact bubble icon so it never obstructs your view. Tap the bubble to expand the full dock again.
-
----
-
-## 🫧 6. Android System Floating Bubble (Floating Chat)
-
-Beyond the in-app switcher dock, AntiGem includes an Android system-level **Floating Bubble**:
-- **What it is**: An overlay bubble that hovers on top of *any* Android application on your device (browser, documentation viewer, chat, or social media).
-- **Permission**: Requires Android's **Display over other apps** permission.
-- **Interactions**:
-  - **Drag to Move**: Touch and drag the bubble to reposition it along any edge of the screen.
-  - **Dismiss**: Drag the bubble downward into the **(X)** dismiss target at the bottom center of the screen to close it.
-  - **Open Floating Chat**: Tap the bubble to open `FloatingChatActivity`, a floating pop-up window containing live chat and terminal sessions without leaving your current app.
+After onboarding, use the in-app navigation to switch between Chat, IDE, Terminal, Files and Run. Each workspace serves a different part of the development workflow.
 
 ---
 

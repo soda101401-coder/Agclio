@@ -29,7 +29,6 @@ Settings & Preferences (MAIN)
 ├── OpenCode (OPENCODE)
 ├── OpenCode (OPENCODE_PAGE)
 ├── Agents (AGENTS)
-├── Diagnostics & Performance (DIAGNOSTICS)
 ├── GitHub (GITHUB)
 ├── ADB Connect (ADB_CONNECT)
 ├── Android Automation (ANDROID_AUTOMATION)
@@ -69,7 +68,6 @@ The root settings menu. Displays clean, rounded groups of rows for quick navigat
 - **Live Preview**: An interactive preview card simulating a chat bubble so you can verify readability before returning to your conversations.
 - **Group Chats by Workspace**: Groups the chat list in the drawer under workspace folders.
 - **Chat Header Icons**: Shortcut buttons in the chat's top bar.
-- **Floating App Switcher**: Layout (vertical or horizontal), auto-collapse timeout, which items it shows and their order, and **Reset Screen Position to Right-Center**.
 - **Separate Terminal App Icon**: A dedicated terminal icon on the home screen, in the **AntiTerm** or **Termux** style.
 
 ---
@@ -327,34 +325,6 @@ Enable or disable individual agent engines. If only one agent is selected, the t
 
 ---
 
-## 18. Diagnostics & Performance (`DIAGNOSTICS`)
-*Subtitle: "Live network connections, active streams & thread HUD"*
-- **Menu Row Status**: The row in the main settings menu displays **"HUD on"** while the floating diagnostics HUD is enabled.
-- **Network Inspector Card**:
-  - Title: **Network Inspector (Live Logs)** (*"Inspect IDE Bridge HTTP & AGY Daemon gRPC calls in real-time"*).
-  - Status Badge: Displays **ACTIVE** or **OFF**.
-  - Zero-Overhead Toggle: Prompts a **"Restart Required"** confirmation dialog (*"Enabling Network Inspector requires restarting the app so OkHttp can attach live routing interceptors. Restart now?"* or *"Disabling Network Inspector requires restarting the app to restore 100% native network performance with zero debug interceptors. Restart now?"*) with buttons **Restart App** and **Cancel**.
-  - **Floating Network Bubble**: Toggle switch (*"Show on-screen draggable pill with live call count & streams"*) for an on-screen draggable pill with live call counts.
-  - Button: **Open Network Inspector (N calls recorded)**.
-  - Inspector Dialog Features:
-    - Filter chips: **All**, **gRPC Daemon**, **IDE Bridge**, **Streams**, and **Errors**.
-    - Search hint: *"Filter by endpoint, route, or status..."*.
-    - Button: **Clear logs**.
-    - Empty states: *"No network calls captured yet"* and *"No matching calls found"*.
-- **Floating Diagnostics HUD Card**:
-  - Title: **Floating Diagnostics HUD** (*"Live on-screen thread, queue & connection monitor"*).
-  - Status Badge: Displays **VISIBLE** or **DISABLED**.
-  - Switch: Toggles the on-screen draggable floating telemetry HUD.
-  - HUD Overlay Panel (tap floating pill to expand):
-    - **Thread Groups: ...**: Live summary of thread states across the app.
-    - **AgyGrpc Hub:**: Live streams, active RPCs, queue depth, and connection pool state (`Run=... | Q=... | Pool=... (... idle)`).
-    - **IDE Bridge:**: Live HTTP bridge calls, active queue, and connection pool state (`Run=... | Q=... | Pool=... (... idle)`).
-    - **Blocked Socket Reads:**: Stack traces of threads currently waiting on blocking network socket reads.
-    - Button: **Hide HUD** (dismisses the overlay).
-
-
----
-
 ## 19. GitHub (`GITHUB`)
 *Subtitle: "Sign in with the GitHub CLI, your repositories and git credentials"*
 - **Status & Installation**: Checks if `gh` and `git` are installed; includes **Install gh** and **Set up git** buttons.
@@ -446,7 +416,6 @@ An interactive timeline of every release of AntiGem. Changes are organized by ve
 - **What to check**: Check your installed app build type and active operating mode:
   - **Backups & Restore**: Only appears when local Linux tools are installed AND you are in local mode. In remote/server mode, Backups is hidden because backups apply to the phone's local environment.
   - **Terminal Row**: Shows *"SSH"* when SSH mode or remote server mode is on, and *"Local"* otherwise.
-  - **Diagnostics Row**: Shows *"HUD on"* while the floating diagnostics HUD is enabled.
 
 ### ❌ Symptom: Tapping a setting switch does nothing or immediately flips back.
 - **How to fix**: Open the specific setting's setup page and ensure the required Android system permission has been granted.

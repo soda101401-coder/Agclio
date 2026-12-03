@@ -30,7 +30,7 @@ Explore the guides below to learn how each part of AntiGem works:
 | # | Guide | What You Will Learn |
 |---|---|---|
 | **00** | [Feature Coverage & Verification Proof](00-feature-coverage.md) | Mapping of current app screens and settings to their guides. |
-| **01** | [Getting Started & First Launch](01-getting-started-and-onboarding.md) | Initial setup, app permissions, installing local Linux tools, phone vs. remote mode, the floating switcher widget, and system floating bubbles. |
+| **01** | [Getting Started & First Launch](01-getting-started-and-onboarding.md) | Initial setup, app permissions, installing local Linux tools, phone vs. remote mode, and screen navigation. |
 | **02** | [Chat & AI Conversations](02-chat-and-ai-conversations.md) | Chat layout, drawer history & the Active CLI Process dialog, sending messages, photos/files, voice dictation, thinking summaries, and sharing chats (`.antigem`). |
 | **03** | [AI Agents & Models](03-agents-and-models.md) | Understanding Antigravity, Claude Code, and OpenCode; live model lists & quotas; thinking effort pills & controls strip; custom API providers; accounts; and safety approvals. |
 | **04** | [Projects & Code Editor (IDE)](04-projects-and-ide.md) | Managing coding projects, writing code, viewing images, running apps, using Git, reviewing diffs, and viewing daemon logs. |
@@ -42,7 +42,7 @@ Explore the guides below to learn how each part of AntiGem works:
 | **10** | [Skills & Plugins](10-plugins-and-skills.md) | Expanding what your AI agents can do with custom skills (`SKILL.md`), plugin repositories, and custom slash commands. |
 | **12** | [Server Mode & Remote Access](12-server-mode-and-remote-access.md) | Running AntiGem on your phone while letting a powerful desktop or cloud server handle heavy computing and conserve battery. |
 | **13** | [Complete Settings Reference](13-settings-reference.md) | An exhaustive walkthrough of active settings pages: Themes, Appearance, Servers, Backups, Protection, ADB Connect, Automation, Termux:API, Changelog, and About. |
-| **14** | [Troubleshooting & Diagnostics](14-troubleshooting-and-diagnostics.md) | Plain-language self-help for connection errors, audio/mic issues, terminal freezes, floating diagnostics HUD, and network inspector. |
+| **14** | [Troubleshooting & Diagnostics](14-troubleshooting-and-diagnostics.md) | Plain-language self-help for connection errors, audio/mic issues, terminal freezes, and problem reporting. |
 | **15** | [FAQ & Glossary](15-faq-and-glossary.md) | Answers to common questions and plain-English definitions of technical terms used throughout the app. |
 
 ---
@@ -52,7 +52,7 @@ Explore the guides below to learn how each part of AntiGem works:
 AntiGem is designed so you can switch between doing different tasks without losing your place:
 
 1. **Persistent Screens**: The app has five main screens: **Chat**, **IDE**, **Terminal**, **Files**, and **Run**. Project web URLs open in the system browser.
-2. **The Floating App Switcher**: A small floating pill/bubble stays on your screen at all times. Use it to switch between the app's main screens.
+2. **Workspace navigation**: Switch between Chat, IDE, Terminal, Files and Run through the in-app navigation.
 3. **Paseo team sessions**: Create or reopen daemon-managed Agents from the chat drawer, then follow parent and child conversations in the shared chat interface.
 
 ---
@@ -60,7 +60,7 @@ AntiGem is designed so you can switch between doing different tasks without losi
 ## 🛠️ General Troubleshooting
 
 ### ❌ Symptom: The app feels slow, or UI lag occurs after long sessions.
-- **What to check**: Check how many terminal sessions are open, and check the floating diagnostics HUD.
+- **What to check**: Check how many terminal sessions and agent tasks are running.
 - **How to fix**: Close unused terminal sessions by typing `exit`, and navigate to **Android Settings → Apps → AntiGem → Storage → "Manage space" → AntiGem Space Manager → "Clear Temporary Cache"**.
 
 ### ❌ Symptom: An AI agent produced code, but it doesn't appear in my project files.
