@@ -1457,10 +1457,8 @@ class CodexTranscript(var threadId: String = "") {
             "agentMessage", "plan", "reasoning", "enteredReviewMode", "exitedReviewMode"
         )
         private val USAGE_KEYS = listOf("totalTokens", "inputTokens", "cachedInputTokens", "cacheWriteInputTokens", "outputTokens", "reasoningOutputTokens")
-        private val UNSAFE_ID = Regex("[^A-Za-z0-9_-]")
-
         /** Ids as the chat renderer's markers accept them. */
-        fun safeId(raw: String): String = raw.replace(UNSAFE_ID, "_")
+        fun safeId(raw: String): String = ai.antigem.data.agent.safeTranscriptId(raw)
 
         fun questionToolId(key: String) = "codexq_" + safeId(key)
 

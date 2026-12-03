@@ -1350,10 +1350,8 @@ class OpenCodeTranscript(var sessionId: String = "") {
     companion object {
         /** Retries of a busy / rate-limited provider before the app stops the turn (OpenCode itself keeps going). */
 
-        private val UNSAFE_ID = Regex("[^A-Za-z0-9_-]")
-
         /** Tool ids as the chat renderer's markers accept them (some providers use ':' or '.'). */
-        fun safeId(raw: String): String = raw.replace(UNSAFE_ID, "_")
+        fun safeId(raw: String): String = ai.antigem.data.agent.safeTranscriptId(raw)
 
         fun formToolId(formId: String) = "form_" + safeId(formId)
 
@@ -1465,14 +1463,6 @@ class OpenCodeTranscript(var sessionId: String = "") {
             return null
         }
 
-        fun todoChecklist(input: JsonObject): String =
-            input.a("todos").orEmpty().mapNotNull { it.obj() }.joinToString("\n") { t ->
-                val mark = when (t.str("status")) {
-                    "completed" -> "☑"
-                    "in_progress" -> "◐"
-                    else -> "☐"
-                }
-                "$mark ${t.str("content").orEmpty()}"
-            }
+        fun todoChecklist(input: JsonObject): String = ai.antigem.data.agent.renderTodoChecklist(input)
     }
 }

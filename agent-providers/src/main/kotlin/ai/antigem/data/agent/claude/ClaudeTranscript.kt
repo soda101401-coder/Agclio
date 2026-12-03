@@ -873,15 +873,7 @@ class ClaudeTranscript {
             }.ifBlank { name }
         }
 
-        fun todoChecklist(input: JsonObject): String =
-            (input["todos"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.joinToString("\n") { t ->
-                val mark = when ((t["status"] as? JsonPrimitive)?.contentOrNull) {
-                    "completed" -> "☑"
-                    "in_progress" -> "◐"
-                    else -> "☐"
-                }
-                "$mark ${(t["content"] as? JsonPrimitive)?.contentOrNull.orEmpty()}"
-            }
+        fun todoChecklist(input: JsonObject): String = ai.antigem.data.agent.renderTodoChecklist(input)
 
         fun questionnaireFrom(input: JsonObject): ChoiceQuestionnaire {
             val questions = (input["questions"] as? JsonArray).orEmpty().mapIndexedNotNull { i, el ->
