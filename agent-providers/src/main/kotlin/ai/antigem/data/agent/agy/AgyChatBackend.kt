@@ -2035,7 +2035,8 @@ class AgyChatBackend(
         backendScope.launch(Dispatchers.IO + pinned) {
             var notice: String? = null
             try {
-                val (modelEnum, thinkingBudget, policy) = promptSettings(conv, selectedModelId)
+                val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(selectedModelId)
+                val policy = securityManager.commandPolicy(conv)
                 check(conversationQueueOrigin(conv.id) == origin && _currentConversation.value?.id == conv.id &&
                     trajectoryEngine.conversationId == conv.id &&
                     trajectoryEngine.queuedMessages().singleOrNull { it.id == id } == entry) { "队列已变化" }
@@ -2045,7 +2046,7 @@ class AgyChatBackend(
                 }
                 agyHubClient.sendUserPrompt(
                     cascadeId = conv.id, text = entry.text, modelEnum = modelEnum,
-                    thinkingBudget = thinkingBudget, autoExecutionPolicy = policy,
+                    autoExecutionPolicy = policy,
                     hubUrl = origin.hub,
                     deliveryStrategy = exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION,
                     clientMessageId = clientMessageId, rawMedia = entry.media, cloud = conv.isCloud,
@@ -2097,15 +2098,6 @@ class AgyChatBackend(
                 }
             }
         }
-    }
-
-    /** Model, thinking budget and command auto-execution policy a prompt is sent with. */
-    private suspend fun promptSettings(conv: Conversation, modelId: String): Triple<String, Int, String> {
-        val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(modelId)
-        val selectedModel = _enabledModels.value.find { it.id == modelEnum }
-        val supportsThinking = selectedModel?.supportsThinking ?: (modelEnum.contains("thinking", ignoreCase = true) || modelEnum.contains("flash", ignoreCase = true) || modelEnum.contains("pro", ignoreCase = true))
-        val policy = securityManager.commandPolicy(conv)
-        return Triple(modelEnum, if (supportsThinking) 8192 else 0, policy)
     }
 
     fun retryMessage(messageId: String) {
@@ -2302,9 +2294,6 @@ class AgyChatBackend(
         val deliveryStrategy = if (queued) exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE
             else exa.language_server_pb.MessageDeliveryStrategy.MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION
         val modelEnum = ai.antigem.data.remote.AgyHubClient.resolveModelEnum(conv.modelId)
-        val selectedModel = _enabledModels.value.find { it.id == modelEnum }
-        val supportsThinking = selectedModel?.supportsThinking ?: (modelEnum.contains("thinking", ignoreCase = true) || modelEnum.contains("flash", ignoreCase = true) || modelEnum.contains("pro", ignoreCase = true))
-        val thinkingBudget = if (supportsThinking) 8192 else 0
 
         val convWorkspace = conv.workspaceUri
 
@@ -2416,7 +2405,6 @@ class AgyChatBackend(
                     cascadeId = conv.id,
                     text = userPrompt,
                     modelEnum = modelEnum,
-                    thinkingBudget = thinkingBudget,
                     autoExecutionPolicy = currentAutoExecPolicy,
                     media = mediaItems,
                     hubUrl = hubUrl,
@@ -2448,7 +2436,6 @@ class AgyChatBackend(
                                 cascadeId = conv.id,
                                 text = userPrompt,
                                 modelEnum = modelEnum,
-                                thinkingBudget = thinkingBudget,
                                 autoExecutionPolicy = currentAutoExecPolicy,
                                 media = mediaItems,
                                 hubUrl = hubUrl,

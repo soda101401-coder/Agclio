@@ -182,7 +182,6 @@ class AgyChatService {
         cascadeId: String,
         text: String,
         modelEnum: String = "",
-        thinkingBudget: Int = 8192,
         autoExecutionPolicy: String = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
         media: List<AgyMediaItem> = emptyList(),
         hubUrl: String = AuthPreferences.currentHubUrl,

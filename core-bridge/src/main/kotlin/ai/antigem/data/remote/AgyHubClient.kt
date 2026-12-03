@@ -208,7 +208,6 @@ class AgyHubClient {
         cascadeId: String,
         text: String,
         modelEnum: String = "",
-        thinkingBudget: Int = 8192,
         autoExecutionPolicy: String = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
         media: List<AgyMediaItem> = emptyList(),
         hubUrl: String = AuthPreferences.currentHubUrl,
@@ -218,7 +217,7 @@ class AgyHubClient {
         cloud: Boolean = false,
         isSupplement: Boolean = false
     ): Result<Unit> =
-        chatService.sendUserPrompt(cascadeId, text, modelEnum, thinkingBudget, autoExecutionPolicy, media, hubUrl, deliveryStrategy, clientMessageId, rawMedia, cloud, isSupplement)
+        chatService.sendUserPrompt(cascadeId, text, modelEnum, autoExecutionPolicy, media, hubUrl, deliveryStrategy, clientMessageId, rawMedia, cloud, isSupplement)
 
     suspend fun deleteAgentMessage(cascadeId: String, messageId: String,
         hubUrl: String = AuthPreferences.currentHubUrl): Result<Unit> =
