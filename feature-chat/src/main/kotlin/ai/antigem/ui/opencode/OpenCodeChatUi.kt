@@ -30,7 +30,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
-import ai.antigem.data.agent.opencode.OpenCodePreferences
 import ai.antigem.data.agent.opencode.OpenCodeTranscript
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.ui.agents.ApprovalChoice
@@ -78,21 +77,6 @@ private fun permissionTitle(action: String): Pair<ImageVector, String> = when (a
     "skill" -> DsRoundedIcons.Extensions to "要使用技能吗？"
     else -> DsRoundedIcons.Security to "允许 $action？"
 }
-
-@Composable
-fun openCodeModeLabel(mode: String): String = when (mode) {
-    OpenCodePreferences.MODE_AUTO -> stringResource(R.string.agent_permission_allow_all)
-    OpenCodePreferences.MODE_DEFAULT -> stringResource(R.string.agent_permission_opencode_rules)
-    else -> stringResource(R.string.agent_permission_ask_first)
-}
-
-@Composable
-fun openCodeModeDescription(mode: String): String = when (mode) {
-    OpenCodePreferences.MODE_AUTO -> stringResource(R.string.agent_permission_commands_edits_and_web_access_run_without_asking)
-    OpenCodePreferences.MODE_DEFAULT -> stringResource(R.string.agent_permission_opencode_s_own_rules_from_its_config_by_default_most_tools)
-    else -> stringResource(R.string.agent_permission_ask_before_commands_file_changes_and_web_access_reading_th)
-}
-
 
 /** Native server inbox, separate from the app's unsent draft queue. */
 @Composable

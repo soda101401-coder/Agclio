@@ -399,37 +399,6 @@ private fun FileRow(projectPath: String, checkpointId: String, f: CheckpointFile
     }
 }
 
-/** A unified diff (now → checkpoint): green lines come back, red ones go away. */
-@Composable
-internal fun DiffBlock(diff: String) {
-    val lines = remember(diff) {
-        diff.lines().dropWhile { !it.startsWith("@@") }.let { if (it.isEmpty()) diff.lines() else it }
-    }
-    val maxLines = 500
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(AppColors.codeBg)
-            .horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)
-    ) {
-        lines.take(maxLines).forEach { line ->
-            val (bg, fg) = when {
-                line.startsWith("+") -> AppColors.success.copy(alpha = 0.14f) to AppColors.success
-                line.startsWith("-") -> AppColors.danger.copy(alpha = 0.14f) to AppColors.danger
-                line.startsWith("@@") -> Color.Transparent to AppColors.info
-                line.startsWith("\\") -> Color.Transparent to MaterialTheme.colorScheme.onSurfaceVariant
-                else -> Color.Transparent to AppColors.codeText
-            }
-            Text(
-                line.ifEmpty { " " },
-                fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp, color = fg, softWrap = false,
-                modifier = Modifier.background(bg).padding(horizontal = 8.dp)
-            )
-        }
-        if (lines.size > maxLines) {
-            Text(stringResource(R.string.checkpoint_restore_sheet_more_lines, (lines.size - maxLines).toString()), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-        }
-    }
-}
-
 @Composable
 private fun DoneBody(
     s: SheetState.Done, projectPath: String, storage: String, scope: CoroutineScope, canUndo: Boolean, onDismiss: () -> Unit,
