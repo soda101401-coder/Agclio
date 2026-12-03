@@ -83,7 +83,7 @@ jobs:
               ;;
             *) exit 2 ;;
           esac
-          ./gradlew :app:compileDebugKotlin --no-parallel --max-workers=2 --console=plain --profile \
+          ./gradlew :app:compileDebugKotlin --no-parallel --max-workers=2 --console=plain --profile --no-build-cache \
             "-Dorg.gradle.jvmargs=$jvm_args" "-Pkotlin.compiler.execution.strategy=$KOTLIN_STRATEGY" \
             "${compiler_args[@]}" -Pkotlin.build.report.output=file -Pkotlin.build.report.file.output_dir="$RUNNER_TEMP/kotlin-build-reports"
       - name: Upload compiler performance reports

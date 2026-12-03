@@ -127,6 +127,10 @@ bash scripts/build_all_apks.sh --release
 
 ### 构建配置与按需复用
 
+公共 Android Library 的 SDK 默认值由 `settings.gradle.kts` 中的 Android Settings 插件统一提供；Termux AM 保留独立 SDK，APP 保留原生打包脚本所读取的显式 minSdk。公共 Compose Library Host Test 约定由根 Gradle 配置提供，截图测试等专用配置仍留在所属模块。
+
+CI 编译策略对比使用现有 `Incremental build configuration and compilation check` 的 `compiler_profile` 选项：`normal` 维持原有回归流程，`in-process` 与 `daemon` 只编译 `:app:compileDebugKotlin`，不打包、不运行 Rust 或回归测试。两种模式均限制为 2 workers、关闭并行与 Gradle Build Cache，分别使用 5 GiB Gradle 堆及 2 GiB Gradle + 3 GiB Kotlin daemon 堆，上传 Gradle profile 与 Kotlin build report。比较同一源码、runner 和依赖缓存条件下实际执行的任务，避免把缓存命中误判为编译器加速；该参数仅用于测量，不改变正常 CI 或手机 adev 的默认策略。新版 Kotlin Build Tools API 支持 in-process 增量编译，实际收益以 Kotlin 报告为准。
+
 - 使用现有版本目录与 Wrapper 统一版本；将真正重复的 Android Library、JVM、Compose 配置收敛为最小的 Gradle convention plugins 或等效公共配置，保留模块自身差异。优先采用惰性任务注册、精确输入输出和可缓存任务，避免新增重复构建编排。
 - CI 与手机 adev 使用适合各自 CPU、内存及 JVM 环境的参数；实测 Kotlin Daemon/in-process、worker 数和 GC 后选型。保留 Build Cache、Configuration Cache 和有效增量编译，日常不执行 clean。
 - 复用现有 android-native-inputs.yml、Rust Workspace 和 build_all_apks.sh 共用入口。Rust、Crest、PRoot、Termux JNI 按各自产物的完整输入指纹复用，Kotlin/UI 修改不使未变化的原生组件重新编译。Rust 宿主测试与 Android 交叉编译按验证目的分别执行；正式发布继续执行必要的回归与产物完整性校验。Linux rootfs 与 CLI 独立更新。
