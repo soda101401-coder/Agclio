@@ -243,9 +243,9 @@ class CodexChatBackend(
     /** Messages queued in Codex for the chat on screen (they run after the current turn). */
     val queuedMessages: StateFlow<List<QueuedMessage>> = _queuedMessages.asStateFlow()
 
-    private val _planMode = MutableStateFlow(false)
-    /** Plan mode: Codex explores and proposes a plan (it may ask questions) instead of changing anything. */
-    val planMode: StateFlow<Boolean> = _planMode.asStateFlow()
+    private val _planMode = MutableStateFlow<Boolean?>(null)
+    /** Null follows the native thread's collaboration mode without overriding it. */
+    val planMode: StateFlow<Boolean?> = _planMode.asStateFlow()
     private val _lastPlan = MutableStateFlow<String?>(null)
     /** The plan of the chat's newest finished turn (plan mode), offered for implementing. */
     val lastPlan: StateFlow<String?> = _lastPlan.asStateFlow()
@@ -1180,7 +1180,7 @@ class CodexChatBackend(
         _selectedModelId.value = conv.modelId
         _effort.value = ""
         syncEfforts()
-        _planMode.value = false
+        _planMode.value = null
         submittedControls = controlRevisions()
         wantedId = id
         _conversationError.value = null
@@ -1403,7 +1403,7 @@ class CodexChatBackend(
                 // Queue input has no per-message controls. Reuse the same Rust mapping
                 // as turn/start to update the native settings inherited by future turns.
                 val controls = resolveRustTurnControls(requestedMode, forTurn = true,
-                    model = selectedModel, effort = selectedEffort, planMode = selectedPlanMode
+                    model = selectedModel, effort = selectedEffort, planMode = selectedPlanMode == true
                 ).getOrElse {
                     restoreBeforeSend("无法解析 Codex 后续轮次设置：${it.message}")
                     return@launch
@@ -1412,7 +1412,7 @@ class CodexChatBackend(
                     selectedModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
                     selectedEffort.takeIf { it.isNotBlank() }?.let { put("effort", it) }
                     controls.params.forEach { (key, value) -> put(key, value) }
-                    controls.collaborationMode?.let { put("collaborationMode", it) }
+                    if (selectedPlanMode != null) controls.collaborationMode?.let { put("collaborationMode", it) }
                 }
                 if (!sameService() || wantedId != conv.id || store.currentConversation.value?.id != conv.id ||
                     permissionScopeError(conv, requestedMode) != null) {
@@ -1505,7 +1505,7 @@ class CodexChatBackend(
                 forTurn = true,
                 model = selectedModel,
                 effort = selectedEffort,
-                planMode = selectedPlanMode
+                planMode = selectedPlanMode == true
             ).getOrElse { err ->
                 fail(clientId, "无法解析 Codex 权限参数", err)
                 return@launch
@@ -1529,7 +1529,7 @@ class CodexChatBackend(
                 put("summary", "detailed")
                 requestedTier?.tierId?.let { put("serviceTierForTurn", it) }
                 turnControls.params.forEach { (k, v) -> put(k, v) }
-                turnControls.collaborationMode?.let { put("collaborationMode", it) }
+                if (selectedPlanMode != null) turnControls.collaborationMode?.let { put("collaborationMode", it) }
             }, binding = binding)
             if (r.isSuccess && sameService()) onAccepted(threadId)
             if (r.isSuccess && requestedTier != null)
@@ -1895,7 +1895,7 @@ class CodexChatBackend(
     fun defaultEffortOf(modelId: String): String? = modelDefaultEffort[modelId]?.takeIf { it.isNotBlank() }
 
     /** Plan mode on / off for the chat's next messages. */
-    fun setPlanMode(on: Boolean) {
+    fun setPlanMode(on: Boolean?) {
         planSelectionRevision.incrementAndGet()
         _planMode.value = on
     }
