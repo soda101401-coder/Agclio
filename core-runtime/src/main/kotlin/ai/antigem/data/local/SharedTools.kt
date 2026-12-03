@@ -258,19 +258,7 @@ object SharedTools {
                     ))
                 }
             },
-            operation = {
-                try {
-                    operation()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    // The UI owns this failure; do not let a root launch's
-                    // uncaught exception escape into the Android process.
-                    update(tool, failureState.copy(
-                        message = failure.message ?: failure.javaClass.simpleName, failed = true
-                    ))
-                }
-            }
+            operation = operation
         )
     }
 
@@ -862,7 +850,7 @@ object SharedTools {
     internal suspend fun deployCli(
         context: Context, toolId: String, env: EnvironmentTarget, requestedVersion: String?,
         action: String, targetRuntime: RuntimeEnvironment, preserveExisting: Boolean = false,
-        verifyExecution: Boolean = false,
+        verifyExecution: Boolean = false, executionId: String? = null,
         onVersion: (String) -> Unit = {}, onOutput: (String) -> Unit = {},
         onImported: (ImportOutcome) -> Unit = {},
     ): ImportOutcome {
@@ -905,7 +893,7 @@ object SharedTools {
         var verified = false
         val timeout = if (verifyExecution) 3635L else 3600L
         val result = ComponentTasks.execute(app, listOf(toolId, "--deploy-cli-json=$request"), timeout,
-            outputTailChars = 2048, targetRuntime = targetRuntime,
+            outputTailChars = 2048, targetRuntime = targetRuntime, executionId = executionId,
             replyToLine = { line ->
                 when {
                     line == "AGCLIO_CLI_PREPARE_TERMUX_GLIBC" -> {

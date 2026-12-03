@@ -40,7 +40,7 @@ object LocalCliJobs {
         val executionVerified: Boolean = false,
         val runtimeId: String? = null,
         val inventoryRevision: Long = 0L,
-        val id: String = java.util.UUID.randomUUID().toString()
+        val id: String = RustTerminalRuntime.newId()
     )
 
     data class AgyStatus(val installed: Boolean, val path: String, val version: String,
@@ -96,14 +96,15 @@ object LocalCliJobs {
     private fun startTask(context: Context, origin: RuntimeEnvironmentIdentity, agent: String,
         action: String, selectedVersion: String? = null, done: CompletableDeferred<Unit>? = null): JobState? {
         val key = origin.id to agent
-        val initial = JobState(action, runtimeId = origin.id)
+        var initial = JobState(action, runtimeId = origin.id)
         val started = ComponentTasks.start(
             id = taskId(key),
             onStart = {
                 val previous = jobs[key]
-                _states.value = jobs + (key to initial.copy(
+                initial = initial.copy(
                     inventoryRevision = previous?.inventoryRevision ?: 0L,
-                    activationPending = previous?.activationPending == true))
+                    activationPending = previous?.activationPending == true)
+                _states.value = jobs + (key to initial)
             },
             onComplete = { failure ->
                 val code = when (failure) {
@@ -117,7 +118,7 @@ object LocalCliJobs {
                 finish(key, code)
                 if (failure == null) done?.complete(Unit) else done?.completeExceptionally(failure)
             }
-        ) { runJob(context, origin, agent, action, selectedVersion) }
+        ) { runJob(context, origin, agent, action, selectedVersion, initial.id) }
         return initial.takeIf { started }
     }
 
@@ -189,7 +190,7 @@ object LocalCliJobs {
     }
 
     private suspend fun runJob(context: Context, origin: RuntimeEnvironmentIdentity, agent: String,
-        action: String, selectedVersion: String?) {
+        action: String, selectedVersion: String?, executionId: String) {
         val key = origin.id to agent
         val runtime = requireRuntime(context, origin)
         RuntimeEnvironments.withUse(runtime) {
@@ -199,6 +200,7 @@ object LocalCliJobs {
             }
             val imported = SharedTools.deployCli(context, agent, target, selectedVersion,
                 action = action, targetRuntime = runtime, verifyExecution = true,
+                executionId = executionId,
                 onVersion = ::repositoryVersion, onOutput = { append(key, it) },
                 onImported = { outcome ->
                     append(key, outcome.message)

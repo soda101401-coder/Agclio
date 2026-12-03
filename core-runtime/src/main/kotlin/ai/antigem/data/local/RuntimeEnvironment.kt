@@ -158,12 +158,13 @@ sealed class RuntimeEnvironment {
 
         /** A host worker can hold this environment's lease while preparing or verifying its files. */
         internal fun startOwned(request: RuntimeLaunchRequest, recordNative: Boolean = false,
-            hostLaunch: LocalPtyLaunch? = null, beforeLaunch: () -> Unit = {}): RuntimeExecutionHandle {
+            hostLaunch: LocalPtyLaunch? = null, executionId: String? = null,
+            beforeLaunch: () -> Unit = {}): RuntimeExecutionHandle {
             val linux = this as? IndependentLinux
             val lease = if (linux != null) LinuxEnvironmentLease.use(context, linux.distro)
                 else LinuxEnvironmentLease.useTermux(context)
             val recordId = try {
-                RustTerminalRuntime.newId()
+                executionId ?: RustTerminalRuntime.newId()
             } catch (failure: Throwable) {
                 try { lease.close() } catch (cleanup: Throwable) { failure.addSuppressed(cleanup) }
                 throw failure
