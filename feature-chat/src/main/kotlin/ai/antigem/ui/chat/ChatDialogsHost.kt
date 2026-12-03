@@ -93,7 +93,6 @@ import ai.antigem.ui.settings.LocalToolsInstallDialog
 import ai.antigem.ui.drawer.ChatHistoryDrawer
 import ai.antigem.ui.models.ModelSelectorBottomSheet
 import ai.antigem.ui.models.ThinkingSelectorBottomSheet
-import ai.antigem.ui.settings.SettingsDialog
 import ai.antigem.ui.components.MarkdownBlock
 import ai.antigem.ui.components.MarkdownBlockView
 import ai.antigem.ui.components.parseMarkdownBlocks

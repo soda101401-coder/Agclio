@@ -161,11 +161,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
 
-    private val isSiwcActive get() = store.currentConversation.value?.siwcAccountId != null
+    private val isSiwcActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.SIWC
     private val isPaseoActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.PASEO
-    private val isClaudeActive get() = !isSiwcActive && !isAcpActive && !isPaseoActive && store.currentConversation.value?.agent == AgentKind.CLAUDE
-    private val isOpenCodeActive get() = !isSiwcActive && !isAcpActive && !isPaseoActive && store.currentConversation.value?.agent == AgentKind.OPENCODE
-    private val isCodexActive get() = !isSiwcActive && !isAcpActive && !isPaseoActive && store.currentConversation.value?.agent == AgentKind.CODEX
+    private val activeNativeAgent get() = backendRegistry.nativeAgentOf(store.currentConversation.value)
+    private val isClaudeActive get() = activeNativeAgent == AgentKind.CLAUDE
+    private val isOpenCodeActive get() = activeNativeAgent == AgentKind.OPENCODE
+    private val isCodexActive get() = activeNativeAgent == AgentKind.CODEX
 
     /** Agent used for new chats, picked on the empty chat screen (remembered). */
     val newChatAgent: StateFlow<AgentKind> = claudePrefs.newChatAgent
@@ -320,8 +321,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val isConversationsLoading = agyBackend.isConversationsLoading
     val artifacts = agyBackend.artifacts
     val pendingApprovals = combine(store.currentConversation, agyBackend.pendingApprovals) { conversation, pending ->
-        if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.NATIVE &&
-            conversation?.agent == AgentKind.AGY) pending else emptyList()
+        if (backendRegistry.nativeAgentOf(conversation) == AgentKind.AGY) pending else emptyList()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val isStreaming = routed(agyBackend.isStreaming, claudeBackend.isStreaming, openCodeBackend.isStreaming, codexBackend.isStreaming, paseoBackend.isStreaming, siwc = siwcProvider.streaming, acpFallback = false, acp = { it.generating })
     val focusedPaseoUsage = combine(

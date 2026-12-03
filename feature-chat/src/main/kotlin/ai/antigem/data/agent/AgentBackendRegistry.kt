@@ -23,11 +23,18 @@ class AgentBackendRegistry(
 
     enum class Owner { NATIVE, PASEO, ACP, SIWC }
 
-    fun ownerOf(conversation: Conversation?): Owner = when {
-        conversation?.siwcAccountId != null -> Owner.SIWC
-        conversation?.paseo == true -> Owner.PASEO
-        conversation?.acpProvider != null -> Owner.ACP
-        else -> Owner.NATIVE
+    fun ownerOf(conversation: Conversation?): Owner = classifyOwner(conversation)
+
+    fun nativeAgentOf(conversation: Conversation?): AgentKind? =
+        conversation?.takeIf { ownerOf(it) == Owner.NATIVE }?.agent
+
+    companion object {
+        internal fun classifyOwner(conversation: Conversation?): Owner = when {
+            conversation?.siwcAccountId != null -> Owner.SIWC
+            conversation?.paseo == true -> Owner.PASEO
+            conversation?.acpProvider != null -> Owner.ACP
+            else -> Owner.NATIVE
+        }
     }
 
     fun ownsAcp(id: String?): Boolean = id != null && id in acp.sessions.value
@@ -54,10 +61,11 @@ class AgentBackendRegistry(
 
     /** Message-card actions operate on the message of the currently attached native chat. */
     fun nativeAgentForMessage(conversation: Conversation?, messageId: String): AgentKind? {
-        if (conversation == null || ownerOf(conversation) != Owner.NATIVE) return null
-        return conversation.agent.takeIf {
+        val agent = nativeAgentOf(conversation) ?: return null
+        val id = conversation?.id ?: return null
+        return agent.takeIf {
             backendOf(it).messages.value.any { message ->
-                message.id == messageId && message.conversationId == conversation.id
+                message.id == messageId && message.conversationId == id
             }
         }
     }
