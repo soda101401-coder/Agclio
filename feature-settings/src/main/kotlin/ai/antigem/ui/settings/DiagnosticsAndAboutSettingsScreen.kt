@@ -36,11 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.Locale
 
 private const val PROJECT_URL = "https://github.com/Soda14615/Agclio"
 private const val UPSTREAM_URL = "https://github.com/santoshkurmi/antigem"
@@ -59,8 +56,6 @@ internal fun AboutSubScreen(
     var updateError by remember { mutableStateOf<String?>(null) }
     var showBuild by remember { mutableStateOf(false) }
     var showLicense by remember { mutableStateOf(false) }
-    var confirmClearBridgeLogs by remember { mutableStateOf(false) }
-    var bridgeLogSummary by remember { mutableStateOf(ai.antigem.data.local.LocalEnvironmentManager.legacyBridgeLogSummary(context)) }
     val buildTitle = stringResource(R.string.agclio_about_build)
     val licenseTitle = stringResource(R.string.agclio_about_license)
     fun openUrl(url: String) {
@@ -128,46 +123,6 @@ internal fun AboutSubScreen(
                 else -> DsSettingsRow(licenseTitle, icon = DsRoundedIcons.File, showChevron = true, onClick = { showLicense = true })
             }
         }
-        DsSectionHeader("隐私与诊断")
-        DsSettingsGroup(1, containerColor = cardBg) {
-            val (logCount, logBytes) = bridgeLogSummary
-            val subtitle = if (logCount > 0) {
-                val kb = (logBytes + 1023L) / 1024L
-                val sizeText = if (kb >= 1024L) String.format(Locale.US, "%.1f MB", logBytes / (1024.0 * 1024.0)) else "$kb KB"
-                "发现 $logCount 个旧版 Bridge 日志文件（$sizeText），点击立即清理"
-            } else {
-                "当前无旧版 Bridge 敏感日志残留（诊断日志默认关闭）"
-            }
-            DsSettingsRow(
-                title = "清理旧 Bridge 敏感日志",
-                subtitle = subtitle,
-                icon = DsRoundedIcons.Delete,
-                enabled = logCount > 0,
-                onClick = { confirmClearBridgeLogs = true }
-            )
-        }
-    }
-    if (confirmClearBridgeLogs) {
-        ai.antigem.ui.designsystem.DsConfirmDialog(
-            title = "清理旧 Bridge 敏感日志",
-            message = "将删除本机 ~/logs/agy-ide-bridge_*.log 中的全部历史日志文件（共 ${bridgeLogSummary.first} 个），不影响聊天记录与记忆数据。",
-            confirmLabel = stringResource(R.string.browser_screen_delete),
-            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            destructive = true,
-            onConfirm = {
-                confirmClearBridgeLogs = false
-                scope.launch {
-                    val removed = withContext(Dispatchers.IO) {
-                        ai.antigem.data.local.LocalEnvironmentManager.clearLegacyBridgeLogs(context)
-                    }
-                    bridgeLogSummary = withContext(Dispatchers.IO) {
-                        ai.antigem.data.local.LocalEnvironmentManager.legacyBridgeLogSummary(context)
-                    }
-                    AppToastHelper.showToast("已清理 $removed 个旧版 Bridge 日志文件", ChatToastType.SUCCESS)
-                }
-            },
-            onDismiss = { confirmClearBridgeLogs = false }
-        )
     }
     if (showBuild) SettingsSubPage(title = buildTitle, onBack = { showBuild = false }) {
         val bridgeVersion by BridgeInfo.version.collectAsState()
