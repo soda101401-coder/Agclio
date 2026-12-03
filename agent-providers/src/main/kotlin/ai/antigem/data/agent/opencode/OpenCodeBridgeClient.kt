@@ -2,8 +2,6 @@ package ai.antigem.data.agent.opencode
 
 import ai.antigem.data.agent.AgentCliJobResponse
 import ai.antigem.data.agent.remoteComponentJob
-import ai.antigem.data.agent.startLocalAgentCliJob
-import ai.antigem.data.agent.readLocalAgentCliJob
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustOpenCodeRuntime
 import android.content.Context
@@ -609,7 +607,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     /** Local install/update is app-owned. Only a remote server owns its own job. */
     suspend fun startCliJob(action: String): Result<OpenCodeCliJob> = runCatching {
         require(action in setOf("install", "update"))
-        if (!AuthPreferences.isRemoteEndpoint()) return@runCatching startLocalAgentCliJob(app, "opencode", action)
+        check(AuthPreferences.isRemoteEndpoint()) { "Local CLI jobs belong to APP components" }
         if (app?.let(RemoteServerManager::usesManagedRustOpenCode) == true) {
             check(app?.let(RemoteServerManager::usesManagedRustOpenCodeComponent) == true) { "自定义 OpenCode 路径由服务器管理员更新。" }
             return@runCatching checkNotNull(remoteComponentJob("opencode", action)) { "服务器未返回组件任务。" }
@@ -620,7 +618,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun cliJob(): Result<OpenCodeCliJob?> = runCatching {
-        if (!AuthPreferences.isRemoteEndpoint()) return@runCatching readLocalAgentCliJob(app, "opencode")
+        check(AuthPreferences.isRemoteEndpoint()) { "Local CLI jobs belong to APP components" }
         if (app?.let(RemoteServerManager::usesManagedRustOpenCode) == true) {
             if (app?.let(RemoteServerManager::usesManagedRustOpenCodeComponent) != true) return@runCatching null
             return@runCatching remoteComponentJob("opencode")?.let { job ->
