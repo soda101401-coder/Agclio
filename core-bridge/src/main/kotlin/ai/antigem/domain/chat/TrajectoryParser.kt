@@ -233,12 +233,6 @@ object TrajectoryParser {
                             val marker = "<!-- error:$stepIndex -->\n$stepErrJson\n<!-- /error -->"
                             val existing = turnStepTexts[stepIndex]
                             turnStepTexts[stepIndex] = if (existing != null) "$existing\n\n$marker" else marker
-                        } else {
-                            val stepErr = extractStepError(step)
-                            if (stepErr != null) {
-                                val existing = turnStepTexts[stepIndex]
-                                turnStepTexts[stepIndex] = if (existing != null) "$existing\n\n⚠️ $stepErr" else "⚠️ $stepErr"
-                            }
                         }
                     }
                 }
@@ -824,12 +818,10 @@ object TrajectoryParser {
         val stepType = step.optString("type", "")
         val isErrorStep = errObj != null || plannerErr != null || stepType.contains("ERROR", ignoreCase = true)
 
-        if (!isErrorStep && errObj == null && plannerErr == null) {
-            return null
-        }
+        val fallbackError = if (isErrorStep) null else (extractStepError(step) ?: return null)
 
         val target = errObj ?: plannerErr ?: step
-        val userError = target.optString("userErrorMessage", "").takeIf { it.isNotBlank() }
+        val userError = fallbackError ?: target.optString("userErrorMessage", "").takeIf { it.isNotBlank() }
             ?: if (stepType.contains("AUTH", ignoreCase = true)) "Authentication Required" else "Agent Execution Error"
         val shortError = target.optString("shortError", "").takeIf { it.isNotBlank() }
             ?: target.optString("message", "").takeIf { it.isNotBlank() }
@@ -891,7 +883,7 @@ object TrajectoryParser {
             if (!message.isNullOrBlank()) return message
         }
 
-        val directErr = step.optString("error", "").takeIf { it.isNotBlank() }
+        val directErr = (step.opt("error") as? String)?.takeIf { it.isNotBlank() }
             ?: step.optString("executionError", "").takeIf { it.isNotBlank() }
         if (directErr != null) {
             return directErr

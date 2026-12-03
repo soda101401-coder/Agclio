@@ -204,6 +204,12 @@ jobs:
         run: |
           bash -n scripts/paseo-team.sh
           bash -n scripts/paseo-runtime-smoke.sh
+      - name: Build Linux Paseo configuration bridge
+        run: |
+          set -euo pipefail
+          cargo build --locked --manifest-path native/Cargo.toml -p agclio-local-bridge
+          target_dir=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path native/Cargo.toml | jq -r .target_directory)
+          echo "AGCLIO_PASEO_BRIDGE=$target_dir/debug/agclio-local-bridge" >> "$GITHUB_ENV"
       - name: Install and run real Paseo daemon and terminal worker
         run: bash scripts/paseo-runtime-smoke.sh
 

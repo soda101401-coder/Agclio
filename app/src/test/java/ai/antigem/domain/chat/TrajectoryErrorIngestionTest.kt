@@ -89,12 +89,10 @@ class TrajectoryErrorIngestionTest {
     }
 
     @Test
-    fun testWarningFallbackParsing() {
+    fun testPlainWarningStaysMarkdown() {
         val warningText = "⚠️ Authentication Required\nPlease log in to your account to continue.\n\nFull stack trace at line 42"
         val mdBlocks = parseMarkdownBlocks(warningText)
-        val agentErr = mdBlocks.filterIsInstance<MarkdownBlock.AgentError>().firstOrNull()
-        assertNotNull(agentErr)
-        assertEquals("Authentication Required", agentErr!!.title)
-        assertTrue(agentErr.userMessage.contains("Please log in"))
+        assertTrue(mdBlocks.none { it is MarkdownBlock.AgentError })
+        assertTrue(mdBlocks.filterIsInstance<MarkdownBlock.Paragraph>().any { it.text.contains("Authentication Required") })
     }
 }
