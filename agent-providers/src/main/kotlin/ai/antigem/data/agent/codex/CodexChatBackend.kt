@@ -1382,33 +1382,32 @@ class CodexChatBackend(
             val skillInput = skill?.let { (n, path) -> buildJsonObject { put("type", "skill"); put("name", n); put("path", path) } }
             val input = JsonArray(listOf(textInput(promptText)) + listOfNotNull(skillInput) + inputs)
             if (busy) {
-                // Native queue entries have no model/effort override. Change the thread's
-                // future-turn settings only when they differ from the user's selection.
-                if (selectedModel.isNotBlank() || selectedEffort.isNotBlank()) {
-                    val observed = client.rpc("thread/read", buildJsonObject {
+                // Queue input has no per-message controls. Reuse the same Rust mapping
+                // as turn/start to update the native settings inherited by future turns.
+                val controls = resolveRustTurnControls(requestedMode, forTurn = true,
+                    model = selectedModel, effort = selectedEffort, planMode = selectedPlanMode
+                ).getOrElse {
+                    restoreBeforeSend("无法解析 Codex 后续轮次设置：${it.message}")
+                    return@launch
+                }
+                val changes = buildJsonObject {
+                    selectedModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
+                    selectedEffort.takeIf { it.isNotBlank() }?.let { put("effort", it) }
+                    controls.params.forEach { (key, value) -> put(key, value) }
+                    controls.collaborationMode?.let { put("collaborationMode", it) }
+                }
+                if (!sameService() || wantedId != conv.id || store.currentConversation.value?.id != conv.id ||
+                    permissionScopeError(conv, requestedMode) != null) {
+                    restoreBeforeSend("Codex 会话或权限已切换，消息未加入队列。")
+                    return@launch
+                }
+                if (changes.isNotEmpty()) {
+                    client.rpc("thread/settings/update", buildJsonObject {
                         put("threadId", conv.id)
+                        changes.forEach { (key, value) -> put(key, value) }
                     }, binding = binding).getOrElse {
-                        restoreBeforeSend("无法确认 Codex 队列的模型设置：${it.message}")
+                        restoreBeforeSend("Codex 未接受后续轮次设置，消息未加入队列：${it.message}")
                         return@launch
-                    }.obj().o("thread")
-                    val changes = buildJsonObject {
-                        if (selectedModel.isNotBlank() && selectedModel != observed.str("model"))
-                            put("model", selectedModel)
-                        if (selectedEffort.isNotBlank() && selectedEffort != observed.str("reasoningEffort"))
-                            put("effort", selectedEffort)
-                    }
-                    if (!sameService() || wantedId != conv.id || store.currentConversation.value?.id != conv.id) {
-                        restoreBeforeSend("Codex 会话已切换，消息未加入队列。")
-                        return@launch
-                    }
-                    if (changes.isNotEmpty()) {
-                        client.rpc("thread/settings/update", buildJsonObject {
-                            put("threadId", conv.id)
-                            changes.forEach { (key, value) -> put(key, value) }
-                        }, binding = binding).getOrElse {
-                            restoreBeforeSend("Codex 未确认后续轮次的模型设置，消息未加入队列：${it.message}")
-                            return@launch
-                        }
                     }
                 }
                 if (!sameService() || wantedId != conv.id || store.currentConversation.value?.id != conv.id) {
@@ -1426,7 +1425,9 @@ class CodexChatBackend(
                     if (!sameService()) return@onSuccess
                     onAccepted(conv.id)
                     // Queue entries carry input only. They use the thread's native settings at dispatch.
-                    _toasts.tryEmit("已加入 Codex 队列，将按执行时的原生会话设置运行。")
+                    _toasts.tryEmit(if (requestedTier != null)
+                        "已加入 Codex 队列，按会话设置运行；单轮服务档位保留至下次直接发送。"
+                    else "已加入 Codex 队列，将按执行时的原生会话设置运行。")
                     if (attachedId == conv.id && !transcript.isTurnActive)
                         client.rpc("thread/queue/start", buildJsonObject { put("threadId", conv.id) }, binding = binding)
                     refreshQueue(conv.id)
