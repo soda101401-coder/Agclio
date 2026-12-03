@@ -193,7 +193,7 @@ object SharedTools {
 
     /** Explicit update check: no download, activation, or runtime startup. */
     suspend fun latestCliVersion(context: Context, agent: String): String {
-        require(cliTools.any { it.id == agent } && supported(context))
+        require(agent in cliToolIds && supported(context))
         val output = componentCommand(context, agent, "--latest-version")
         return output.lineSequence().firstOrNull { it.startsWith("AGCLIO_TOOL_VERSION ") }
             ?.substringAfter(' ')?.trim()?.takeIf(segment::matches)
@@ -540,6 +540,8 @@ object SharedTools {
         CliToolDescriptor("claude", "Claude Code CLI", "Anthropic"),
     )
 
+    internal val cliToolIds: Set<String> = cliTools.map { it.id }.toSet()
+
     data class EnvironmentTarget(
         val id: String,
         val title: String,
@@ -599,7 +601,7 @@ object SharedTools {
     /** The one atomic terminal alias identifies both the selected generation and its payload.
      * The shell may enter through a glibc launcher, but the supervisor pins the actual ELF. */
     private fun managedEntry(home: File, toolId: String, resolved: File): ManagedEntry? = runCatching {
-        if (toolId !in setOf("agy", "claude", "codex", "opencode")) return@runCatching null
+        if (toolId !in cliToolIds) return@runCatching null
         val base = File(home.canonicalFile, ".local/share/agclio/cli/$toolId")
         if (base.canonicalFile != base.absoluteFile || !resolved.toPath().startsWith(base.toPath())) return@runCatching null
         val relative = base.toPath().relativize(resolved.toPath())

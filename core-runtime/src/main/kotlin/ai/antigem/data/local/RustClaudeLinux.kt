@@ -67,7 +67,7 @@ printf agclio-boundary
     }
 
     fun executable(runtime: RuntimeEnvironment.IndependentLinux): String =
-        runtime.resolveManagedCli("claude") ?: runtime.resolveExecutable("claude", runtime.homePath)
+        RuntimeEnvironments.resolveManagedCli(runtime, "claude") ?: runtime.resolveExecutable("claude", runtime.homePath)
 
     fun launch(runtime: RuntimeEnvironment.IndependentLinux, guestCwd: String): JSONObject {
         val executable = executable(runtime)

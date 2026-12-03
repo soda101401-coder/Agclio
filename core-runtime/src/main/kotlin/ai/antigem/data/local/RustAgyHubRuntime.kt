@@ -252,7 +252,7 @@ internal object RustAgyHubRuntime {
         val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
         try {
             val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
-            val installedSource = runtime.resolveManagedCli("agy")
+            val installedSource = RuntimeEnvironments.resolveManagedCli(runtime, "agy")
             val guestSource = installedSource ?: try {
                 runtime.resolveExecutable(name.ifBlank { "agy" }, runtime.homePath)
             } catch (_: RuntimeExecutableNotFound) {

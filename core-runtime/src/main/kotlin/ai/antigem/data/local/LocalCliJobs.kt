@@ -15,7 +15,6 @@ object LocalCliJobs {
     @Volatile private var app: Context? = null
     private val _states = MutableStateFlow<Map<Pair<String, String>, JobState>>(emptyMap())
     private val jobs get() = _states.value
-    private val supportedAgents = setOf("claude", "codex", "opencode", "agy")
 
     fun observe(context: Context) = combine(RuntimeEnvironments.observeCurrent(context), _states) { runtime, states ->
         states.filterKeys { it.first == runtime.id }.mapKeys { it.key.second }
@@ -54,7 +53,7 @@ object LocalCliJobs {
      * Never reports another environment's or unimported App Repo release as installed. */
     fun installedVersion(context: Context, agent: String,
         runtimeId: String = RuntimeEnvironments.current(context).id): String? {
-        if (agent !in supportedAgents || !available(context)) return null
+        if (agent !in SharedTools.cliToolIds || !available(context)) return null
         val target = SharedTools.installedEnvironment(context, runtimeId) ?: return null
         val envStatus = SharedTools.inspectEnvironmentCli(context, target, agent)
         if (!envStatus.installed || !envStatus.compatible) return null
@@ -63,7 +62,7 @@ object LocalCliJobs {
 
     /** Only locally retained, publisher-verified releases are listed. No guessed download URLs. */
     suspend fun installedReleases(context: Context, agent: String): SharedToolInventory {
-        require(agent in supportedAgents && available(context))
+        require(agent in SharedTools.cliToolIds && available(context))
         val runtime = RuntimeEnvironments.current(context)
         val target = SharedTools.installedEnvironment(context, runtime.id)
         val active = target?.let { SharedTools.inspectEnvironmentCli(context, it, agent) }
@@ -75,7 +74,7 @@ object LocalCliJobs {
     suspend fun selectInstalledVersion(context: Context, agent: String, version: String,
         origin: RuntimeEnvironmentIdentity) {
         val app = context.applicationContext
-        require(agent in supportedAgents && available(app))
+        require(agent in SharedTools.cliToolIds && available(app))
         val done = CompletableDeferred<Unit>()
         check(startTask(app, origin, agent, "select", version, done) != null) {
             "已有 CLI 组件任务正在进行"
@@ -86,7 +85,7 @@ object LocalCliJobs {
     fun start(context: Context, agent: String, action: String,
         origin: RuntimeEnvironmentIdentity = RuntimeEnvironments.current(context).identity): JobState? {
         val app = context.applicationContext
-        if (!available(app) || agent !in supportedAgents || action !in setOf("install", "update")) return null
+        if (!available(app) || agent !in SharedTools.cliToolIds || action !in setOf("install", "update")) return null
         return startTask(app, origin, agent, action)
     }
 

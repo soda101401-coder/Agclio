@@ -299,18 +299,6 @@ sealed class RuntimeEnvironment {
         override val temporaryPath = "/tmp"
         override val projectsPath = if (workspace != null) "/workspace" else LinuxEnvironmentManager.GUEST_PROJECTS
         override val shell = "/bin/sh"
-        internal fun resolveManagedCli(id: String): String? {
-            if (id !in setOf("agy", "claude", "opencode", "codex")) return null
-            // Software installation is decoupled from execution: resolve the CLI
-            // actually installed in this environment's own rootfs first.
-            val target = SharedTools.installedEnvironment(context, this.id)
-            val installed = target?.let { SharedTools.inspectEnvironmentCli(context, it, id) }
-            if (installed?.installed == true && installed.compatible && !installed.path.isNullOrBlank()) {
-                return installed.path
-            }
-            return null
-        }
-
         // The runtime already supplies PATH, HOME and browser/proxy settings.
         // Login profiles may replace PATH and lose managed CLI and browser entries.
         internal fun terminalArgv(): List<String> = listOf(shell, "-i")
@@ -704,16 +692,16 @@ object RuntimeEnvironments {
     /** Resolve a CLI actually installed in the bound environment (no runtime store
      * mounting, copying, or projection). Returns null when the environment does not
      * have the CLI installed yet so callers can fall back to PATH or prompt import. */
-    fun resolveManagedCli(runtime: RuntimeEnvironment, id: String): String? = when {
-        id !in setOf("agy", "claude", "opencode", "codex") -> null
-        runtime is RuntimeEnvironment.IndependentLinux -> runtime.resolveManagedCli(id)
-        runtime is RuntimeEnvironment.Termux -> {
-            val target = SharedTools.installedEnvironment(runtime.context, runtime.id)
-            target?.let { SharedTools.inspectEnvironmentCli(runtime.context, it, id) }
-                ?.takeIf { it.installed && it.compatible }
-                ?.path
+    fun resolveManagedCli(runtime: RuntimeEnvironment, id: String): String? {
+        if (id !in SharedTools.cliToolIds) return null
+        val context = when (runtime) {
+            is RuntimeEnvironment.IndependentLinux -> runtime.context
+            is RuntimeEnvironment.Termux -> runtime.context
+            else -> return null
         }
-        else -> null
+        val target = SharedTools.installedEnvironment(context, runtime.id) ?: return null
+        return SharedTools.inspectEnvironmentCli(context, target, id)
+            .takeIf { it.installed && it.compatible }?.path?.takeIf { it.isNotBlank() }
     }
 
     /** Shell launch for an already resolved native CLI in a PTY.
