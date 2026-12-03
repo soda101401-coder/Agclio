@@ -3,6 +3,7 @@ package ai.antigem.ui.settings
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
 import ai.antigem.theme.AntiGemDesign
+import ai.antigem.ui.components.toVisualStatus
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsSegmentOption
@@ -241,16 +242,7 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                 else -> row.phase
             }
         } else row.phase
-        val label = stringResource(when (phase) {
-            NativeServicePhase.UNSUPPORTED -> R.string.runtime_native_unsupported
-            NativeServicePhase.UNBOUND -> R.string.runtime_native_unbound
-            NativeServicePhase.STARTING -> R.string.runtime_host_starting
-            NativeServicePhase.LIVE -> R.string.runtime_native_live
-            NativeServicePhase.STOPPING -> R.string.runtime_host_stopping
-            NativeServicePhase.REAPED -> R.string.runtime_native_reaped
-            NativeServicePhase.FAILED -> R.string.runtime_host_failed
-            NativeServicePhase.UNKNOWN -> R.string.runtime_host_unknown
-        })
+        val label = stringResource(phase.toVisualStatus().labelRes)
         DsSettingsRow(title = name,
             subtitle = listOfNotNull(
                 if (row.agent == RuntimeExecutionAgent.AGY && row.generation == hubStatus.generation) hubStatus.runtimeLabel else null,

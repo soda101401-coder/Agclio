@@ -1,6 +1,8 @@
 package ai.antigem.ui.components
 
+import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalServerStatus
+import ai.antigem.data.local.NativeServicePhase
 import ai.antigem.data.local.RuntimeHostPhase
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.ExecutionState
@@ -72,6 +74,18 @@ class RuntimeStatusPresentationTest {
             LocalServerStatus.Stopping, LocalServerStatus.Stopped(stopTimeMs = 2L), LocalServerStatus.Error("test"))
         serverStates.forEach { assertEquals(it.toVisualStatus().tone, it.toDsStatusTone()) }
         RuntimeHostPhase.entries.forEach { assertEquals(it.toVisualStatus().tone, it.toDsStatusTone()) }
+    }
+
+    @Test
+    fun nativeServiceStatusPreservesExistingLabelsAndTones() {
+        assertEquals(RuntimeStatusVisual(R.string.runtime_native_unsupported, DsStatusTone.NEUTRAL), NativeServicePhase.UNSUPPORTED.toVisualStatus())
+        assertEquals(RuntimeStatusVisual(R.string.runtime_native_unbound, DsStatusTone.NEUTRAL), NativeServicePhase.UNBOUND.toVisualStatus())
+        assertEquals(RuntimeStatusVisual(R.string.runtime_host_starting, DsStatusTone.WARNING), NativeServicePhase.STARTING.toVisualStatus())
+        assertEquals(RuntimeStatusVisual(R.string.runtime_native_live, DsStatusTone.SUCCESS), NativeServicePhase.LIVE.toVisualStatus())
+        assertEquals(RuntimeStatusVisual(R.string.runtime_host_stopping, DsStatusTone.WARNING), NativeServicePhase.STOPPING.toVisualStatus())
+        assertEquals(RuntimeStatusVisual(R.string.runtime_native_reaped, DsStatusTone.NEUTRAL), NativeServicePhase.REAPED.toVisualStatus())
+        assertEquals(RuntimeStatusVisual(R.string.runtime_host_failed, DsStatusTone.DANGER), NativeServicePhase.FAILED.toVisualStatus())
+        assertEquals(RuntimeStatusVisual(R.string.runtime_host_unknown, DsStatusTone.WARNING), NativeServicePhase.UNKNOWN.toVisualStatus())
     }
 
     @Test

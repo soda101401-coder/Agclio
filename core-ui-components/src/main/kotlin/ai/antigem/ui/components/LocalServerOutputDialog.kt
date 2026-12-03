@@ -166,7 +166,7 @@ fun LocalServerOutputDialog(onDismiss: () -> Unit) {
                                 DsSettingsRow(title = entry.agent.name, subtitle = listOfNotNull(
                                     entry.generation?.let { "代次 $it" }, entry.exitCode?.let { "退出码 $it" },
                                     entry.pendingTurns?.let { "待处理轮次 $it" }).joinToString(" · ").ifBlank { null },
-                                    trailing = { DsStatusPill(entry.phase.displayLabel(), entry.phase.displayTone()) })
+                                    trailing = { DsStatusPill(entry.phase.displayLabel(), entry.phase.toVisualStatus().tone) })
                             }
                         }
                         DsHintBanner(text = "此处显示实际服务状态，不是 Agent 终端日志。")
@@ -197,9 +197,3 @@ private fun NativeServicePhase.displayLabel(): String = when (this) {
     NativeServicePhase.UNKNOWN -> "未确认"
 }
 
-private fun NativeServicePhase.displayTone(): DsStatusTone = when (this) {
-    NativeServicePhase.LIVE -> DsStatusTone.SUCCESS
-    NativeServicePhase.STARTING, NativeServicePhase.STOPPING, NativeServicePhase.UNKNOWN -> DsStatusTone.WARNING
-    NativeServicePhase.FAILED -> DsStatusTone.DANGER
-    else -> DsStatusTone.NEUTRAL
-}

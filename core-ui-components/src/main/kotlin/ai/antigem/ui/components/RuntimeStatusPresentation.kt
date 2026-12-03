@@ -2,6 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalServerStatus
+import ai.antigem.data.local.NativeServicePhase
 import ai.antigem.data.local.RuntimeHostPhase
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -39,6 +40,18 @@ fun RuntimeHostPhase.toVisualStatus(): RuntimeStatusVisual = when (this) {
     RuntimeHostPhase.FAILED -> RuntimeStatusVisual(R.string.runtime_host_failed, DsStatusTone.DANGER)
     RuntimeHostPhase.LOST, RuntimeHostPhase.UNKNOWN ->
         RuntimeStatusVisual(R.string.runtime_host_unknown, DsStatusTone.NEUTRAL)
+}
+
+/** Native service evidence differs from host process state: unknown service evidence is a warning. */
+fun NativeServicePhase.toVisualStatus(): RuntimeStatusVisual = when (this) {
+    NativeServicePhase.UNSUPPORTED -> RuntimeStatusVisual(R.string.runtime_native_unsupported, DsStatusTone.NEUTRAL)
+    NativeServicePhase.UNBOUND -> RuntimeStatusVisual(R.string.runtime_native_unbound, DsStatusTone.NEUTRAL)
+    NativeServicePhase.STARTING -> RuntimeStatusVisual(R.string.runtime_host_starting, DsStatusTone.WARNING)
+    NativeServicePhase.LIVE -> RuntimeStatusVisual(R.string.runtime_native_live, DsStatusTone.SUCCESS)
+    NativeServicePhase.STOPPING -> RuntimeStatusVisual(R.string.runtime_host_stopping, DsStatusTone.WARNING)
+    NativeServicePhase.REAPED -> RuntimeStatusVisual(R.string.runtime_native_reaped, DsStatusTone.NEUTRAL)
+    NativeServicePhase.FAILED -> RuntimeStatusVisual(R.string.runtime_host_failed, DsStatusTone.DANGER)
+    NativeServicePhase.UNKNOWN -> RuntimeStatusVisual(R.string.runtime_host_unknown, DsStatusTone.WARNING)
 }
 
 fun workspaceRuntimeTone(
