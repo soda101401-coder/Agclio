@@ -130,12 +130,14 @@ object RustLocalBridge {
                     .put("cwd", plan.cwd.absolutePath).put("env", JSONObject(plan.env))
                     .put("port", plan.port))
                 .put("source_sha256", expectedDigest).put("framed_token", plan.framedToken)
+                .put("account_home", plan.accountHome.absolutePath)
                 .put("image_arg_index", plan.imageArgIndex).put("restart", restart)
                 .apply {
                     val linux = plan.environment as? RuntimeEnvironment.IndependentLinux
                     if (linux == null) put("execution_id", plan.ticket.executionId)
                     else put("guest", JSONObject().put("distro", linux.distro.container)
                         .put("source", checkNotNull(plan.guestSource).absolutePath)
+                        .put("destination", File(plan.accountHome, ".antigem/agy-hub-preview").absolutePath)
                         .put("execution_id", plan.ticket.executionId))
                 }, timeoutSeconds = 90)
             return agyHubBindResult(result)

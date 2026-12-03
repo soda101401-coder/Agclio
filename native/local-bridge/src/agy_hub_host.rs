@@ -39,6 +39,7 @@ struct Bind {
     plan: HubLaunchPlan,
     source_sha256: String,
     framed_token: String,
+    account_home: PathBuf,
     #[serde(default)]
     restart: bool,
     #[serde(default)]
@@ -54,56 +55,11 @@ struct Bind {
 struct GuestBinding {
     distro: String,
     source: PathBuf,
+    destination: PathBuf,
     execution_id: String,
 }
 
 const GUEST_IMAGE: &str = "/root/.antigem/agy-hub-preview/agy-hub";
-
-fn private_record(path: &std::path::Path, environment: &str) -> io::Result<()> {
-    use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::symlink_metadata(path)?;
-    if !meta.is_dir() || path.canonicalize()? != path || meta.mode() & 0o077 != 0 ||
-        meta.uid() != unsafe { libc::geteuid() } {
-        return Err(io::Error::other("Invalid Hub runtime record"));
-    }
-    let marker = path.join("environment-use");
-    if !std::fs::symlink_metadata(&marker)?.is_file() ||
-        std::fs::read_dir(path)?.any(|entry| entry.map_or(true, |e| e.file_name() != "environment-use")) {
-        return Err(io::Error::other("Hub execution record is not fresh and scoped"));
-    }
-    let lock = PathBuf::from(std::fs::read_to_string(marker)?);
-    let leases = std::env::var_os("AGCLIO_PERSISTENCE_LEASE_ROOT").map(PathBuf::from)
-        .ok_or_else(|| io::Error::other("Missing environment lease root"))?;
-    if lock != leases.join(environment).join("use.lock") || lock.canonicalize()? != lock || !lock.is_file() {
-        return Err(io::Error::other("Invalid Hub environment lease"));
-    }
-    Ok(())
-}
-
-impl GuestBinding {
-    fn paths(&self, owner: &std::path::Path) -> io::Result<(PathBuf, PathBuf, PathBuf)> {
-        if !self.distro.starts_with("agclio-") || self.distro.len() > 80 ||
-            !self.distro.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') ||
-            self.execution_id.len() != 32 || !self.execution_id.bytes().all(|b|
-                b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-            return Err(io::Error::other("Invalid Hub guest identity"));
-        }
-        let base = owner.parent().ok_or_else(|| io::Error::other("Missing app directory"))?;
-        let root = base.join("linux-runtimes").join(&self.distro).join("rootfs");
-        if root.canonicalize()? != root || !root.is_dir() ||
-            !self.source.starts_with(&root) || self.source.canonicalize()? != self.source {
-            return Err(io::Error::other("Invalid Hub guest source"));
-        }
-        let destination = root.join("root/.antigem/agy-hub-preview");
-        if destination.canonicalize()? != destination || !destination.is_dir() ||
-            self.source.starts_with(&destination) {
-            return Err(io::Error::other("Invalid Hub guest staging path"));
-        }
-        let record = base.join("runtime-stdio").join(&self.execution_id);
-        private_record(&record, &self.distro)?;
-        Ok((self.source.clone(), destination, record))
-    }
-}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -189,53 +145,17 @@ impl Host {
             return Err(io::Error::other("Hub request targets another environment"));
         }
         let mut plan = request.plan;
-        let guest_paths = request.guest.as_ref().map(|guest| guest.paths(&self.directory)).transpose()?;
-        let base = self.directory.parent().ok_or_else(|| io::Error::other("Missing app directory"))?;
-        let native_record = request.execution_id.as_deref().map(|id| {
-            if guest_paths.is_some() || id.len() != 32 ||
-                !id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-                return Err(io::Error::other("Invalid native Hub execution identity"));
-            }
-            let record = base.join("runtime-stdio").join(id);
-            private_record(&record, "termux")?;
-            Ok(record)
+        let guest_paths = request.guest.as_ref().map(|guest| {
+            let record = crate::runtime_stdio::fresh_execution_record(&guest.execution_id)?;
+            Ok::<_, io::Error>((guest.source.clone(), guest.destination.clone(), record))
         }).transpose()?;
+        let native_record = request.execution_id.as_deref()
+            .map(crate::runtime_stdio::fresh_execution_record).transpose()?;
         let image_arg_index = request.image_arg_index;
-        // The existing Android launch adapter validates the loader ELF and
-        // shim. Check the local-only prefix contract again before replacing
-        // the image argument. Do not allow an arbitrary shell/loader prefix.
-        if image_arg_index != 0 {
-            if guest_paths.is_some() || image_arg_index != 3 || plan.argv.len() < 5 ||
-                plan.argv[1] != "--library-path" || plan.env.contains_key("LD_PRELOAD") {
-                return Err(io::Error::other("Invalid Termux Hub loader plan"));
-            }
-            let library = base.join("usr/glibc/lib").canonicalize()?;
-            let loader = PathBuf::from(&plan.argv[0]);
-            if !matches!(loader.file_name().and_then(|v| v.to_str()),
-                Some("ld-linux-aarch64.so.1" | "ld-linux-x86-64.so.2")) ||
-                PathBuf::from(&plan.argv[2]).canonicalize()? != library ||
-                loader.canonicalize()?.parent() != Some(library.as_path()) ||
-                !loader.is_file() {
-                return Err(io::Error::other("Unexpected Termux Hub loader"));
-            }
-        }
         let direct = plan.argv.get(image_arg_index).map(PathBuf::from)
             .ok_or_else(|| io::Error::other("Missing Hub executable"))?;
-        // Account discovery and mutations use the HOME of the bound CLI.
-        // Guest paths have already been validated by GuestBinding::paths.
-        let account_home = if let Some(guest) = request.guest.as_ref() {
-            let home = base.join("linux-runtimes").join(&guest.distro).join("rootfs/root");
-            if home.canonicalize()? != home || !home.is_dir() {
-                return Err(io::Error::other("Unexpected guest Hub HOME"));
-            }
-            home
-        } else {
-            let home = base.join("home");
-            if plan.cwd != home || plan.env.get("HOME").map(String::as_str) != home.to_str() {
-                return Err(io::Error::other("Unexpected native Hub HOME"));
-            }
-            home
-        };
+        // Android resolves both the guest execution plan and its host-visible HOME.
+        let account_home = request.account_home;
         let account_scope = AccountScope::new(account_home.clone())?;
         let framed = agy_hub_rpc::header(&request.framed_token)?;
         if plan.argv.iter().filter(|arg| arg.as_str() == "--hub").count() != 1
