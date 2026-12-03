@@ -27,10 +27,7 @@ jobs:
       - name: Linux host checks and tests
         run: |
           cargo check --locked --manifest-path native/Cargo.toml --workspace --all-targets
-          cargo test --locked --manifest-path native/Cargo.toml --workspace
-          cargo build --locked --manifest-path native/Cargo.toml --workspace
-          python3 native/runtime-core/smoke.py native/target/debug/agclio-runtime-core
-          python3 native/local-bridge/smoke.py native/target/debug/agclio-local-bridge native/target/debug/agclio-runtime-core
+          bash scripts/test-rust-workspace.sh
       - name: Android ARM64 check using the production NDK
         shell: bash
         run: |

@@ -49,11 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           rustup toolchain install "$(sed -n 's/^channel = "\([^"]*\)"$/\1/p' rust-toolchain.toml)" --profile minimal --target aarch64-linux-android
-          target_dir=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path native/Cargo.toml | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
-          cargo test --locked --manifest-path native/Cargo.toml --workspace
-          cargo build --locked --manifest-path native/Cargo.toml --workspace
-          python3 native/runtime-core/smoke.py "$target_dir/debug/agclio-runtime-core"
-          python3 native/local-bridge/smoke.py "$target_dir/debug/agclio-local-bridge" "$target_dir/debug/agclio-runtime-core"
+          bash scripts/test-rust-workspace.sh
 
       - name: Build Rust ARM64 JNI libraries
         if: inputs.release_validation || steps.rust-jni-out.outputs.cache-hit != 'true'

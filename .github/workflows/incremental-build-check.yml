@@ -135,17 +135,8 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-incremental-check-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/src/**') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-incremental-check-
-      - name: Rust workspace unit tests
-        run: |
-          set -euo pipefail
-          cargo test --locked --workspace --manifest-path native/Cargo.toml --jobs 4
-      - name: Run native process and bridge smoke tests
-        run: |
-          set -euo pipefail
-          cargo build --locked --workspace --manifest-path native/Cargo.toml --jobs 4
-          target=$(cargo metadata --locked --no-deps --format-version 1 --manifest-path native/Cargo.toml | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
-          python3 native/runtime-core/smoke.py "$target/debug/agclio-runtime-core"
-          python3 native/local-bridge/smoke.py "$target/debug/agclio-local-bridge" "$target/debug/agclio-runtime-core"
+      - name: Run Rust workspace tests
+        run: CARGO_BUILD_JOBS=4 bash scripts/test-rust-workspace.sh
       - name: Save Rust cache
         if: ${{ steps.rust-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
