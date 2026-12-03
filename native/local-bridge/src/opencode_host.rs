@@ -173,7 +173,7 @@ impl Host {
                 }
             }) => result.map_err(|_| io::Error::other("OpenCode native readiness timed out")),
         };
-        let publication = ready.and_then(|version| self.proxy.publish(plan.port, &plan.password, &plan.generation, &version)
+        let publication = ready.and_then(|version| self.proxy.publish(plan.port, &plan.password, &plan.generation)
             .map(|()| version));
         let version = match publication {
             Ok(publication) => publication,

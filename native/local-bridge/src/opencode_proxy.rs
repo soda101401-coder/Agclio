@@ -20,12 +20,9 @@ use std::{
 };
 use tokio::sync::watch;
 
-type Health = Arc<tokio::sync::Mutex<(tokio::time::Instant, Option<String>)>>;
-type Instances = Arc<std::sync::Mutex<std::collections::BTreeMap<String, (Arc<Endpoint>, Health)>>>;
+type Instances = Arc<std::sync::Mutex<std::collections::BTreeMap<String, Arc<Endpoint>>>>;
 // Only remember the native authorization response for a browser callback.
 type OAuthKey = (Option<String>, String);
-const HEALTH_TTL: Duration = Duration::from_secs(3);
-const HEALTH_TIMEOUT: Duration = Duration::from_millis(850);
 
 const PREFIX: &str = "/api/opencode/x";
 const GENERATION_HEADER: &str = "x-agclio-opencode-generation";
@@ -144,7 +141,7 @@ impl OpenCodeProxy {
         let endpoint = match &self.upstream {
             Upstream::Fixed(endpoint) => endpoint.clone(),
             Upstream::Published(path) => Arc::new(Endpoint::read(path)?),
-            Upstream::Instances(instances) => instances.lock().unwrap().get(generation?)?.0.clone(),
+            Upstream::Instances(instances) => instances.lock().unwrap().get(generation?)?.clone(),
             Upstream::Owned(endpoint, live) if live.load(Ordering::Acquire) => endpoint.clone(),
             Upstream::Owned(_, _) => return None,
         };
@@ -174,13 +171,12 @@ impl OpenCodeProxy {
         probe_version(&self.client, &Endpoint { port, password: password.to_owned(), generation: None }).await
     }
 
-    pub(crate) fn publish(&self, port: u16, password: &str, generation: &str, version: &str) -> std::io::Result<()> {
+    pub(crate) fn publish(&self, port: u16, password: &str, generation: &str) -> std::io::Result<()> {
         let Upstream::Instances(instances) = &self.upstream else {
             return Err(std::io::Error::other("OpenCode managed upstream unavailable"));
         };
         let endpoint = Arc::new(Endpoint { port, password: password.to_owned(), generation: Some(generation.to_owned()) });
-        let health = Arc::new(tokio::sync::Mutex::new((tokio::time::Instant::now(), Some(version.to_owned()))));
-        instances.lock().unwrap().insert(generation.to_owned(), (endpoint, health));
+        instances.lock().unwrap().insert(generation.to_owned(), endpoint);
         Ok(())
     }
 
@@ -191,33 +187,12 @@ impl OpenCodeProxy {
         self.oauth.lock().unwrap().retain(|(owner, _), _| owner.as_deref() != Some(generation));
     }
 
-    async fn observed_version(&self, endpoint: &Endpoint) -> Option<String> {
-        let health = match &self.upstream {
-            Upstream::Instances(instances) => endpoint.generation.as_ref()
-                .and_then(|generation| instances.lock().unwrap().get(generation).map(|(_, health)| health.clone())),
-            _ => None,
-        };
-        let Some(health) = health else {
-            // Managed generations are admitted by publish and retired by unpublish.
-            // A stale endpoint read must not recreate a health observation.
-            if self.manages_instances() { return None; }
-            return tokio::time::timeout(HEALTH_TIMEOUT, probe_version(&self.client, endpoint))
-                .await.ok().flatten();
-        };
-        let mut observation = health.lock().await;
-        if observation.0.elapsed() >= HEALTH_TTL {
-            let version = tokio::time::timeout(HEALTH_TIMEOUT, probe_version(&self.client, endpoint))
-                .await.ok().flatten();
-            *observation = (tokio::time::Instant::now(), version);
-        }
-        // The process may have exited during the request.
-        if let Upstream::Instances(instances) = &self.upstream
-            && endpoint.generation.as_ref().is_some_and(|generation|
-                instances.lock().unwrap().get(generation).is_some_and(|(_, current)| Arc::ptr_eq(current, &health))) {
-            observation.1.clone()
-        } else {
-            None
-        }
+    async fn observed_version(&self, endpoint: &Arc<Endpoint>) -> Option<String> {
+        let version = probe_version(&self.client, endpoint).await?;
+        // The native process can exit while its reply is in flight.
+        self.endpoint(endpoint.generation.as_deref())
+            .filter(|current| Arc::ptr_eq(current, endpoint) || matches!(&self.upstream, Upstream::Published(_)))
+            .map(|_| version)
     }
 
     pub(crate) async fn reload(&self, headers: &HeaderMap) -> Result<(), StatusCode> {
@@ -652,16 +627,14 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn published_health_is_shared_and_removed_with_generation() {
+    #[test]
+    fn managed_endpoint_is_removed_with_generation() {
         let proxy = OpenCodeProxy::managed().unwrap();
         let generation = "00000000-0000-0000-0000-000000000001";
-        proxy.publish(12345, "test-password", generation, "native-version").unwrap();
-        let endpoint = proxy.endpoint(Some(generation)).unwrap();
-        assert_eq!(proxy.observed_version(&endpoint).await.as_deref(), Some("native-version"));
+        proxy.publish(12345, "test-password", generation).unwrap();
+        assert_eq!(proxy.endpoint(Some(generation)).unwrap().port, 12345);
         proxy.unpublish(generation);
         assert!(proxy.endpoint(Some(generation)).is_none());
-        assert_eq!(proxy.observed_version(&endpoint).await, None);
     }
 
     #[test]
