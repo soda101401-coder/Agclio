@@ -311,29 +311,25 @@ object RustClaudeRuntime {
         runCatching {
             gate.withLock {
                 if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return@withLock
-                val context = app
                 val staleIds = bindings.entries
                     .filter { previousRuntime == null || it.value.runtime == previousRuntime }
                     .map { it.key to it.value }
-                if (context != null && LocalServerManager.rustHostConnection().generation != null) {
-                    val host = runCatching { LocalServerManager.ensureRustHost(context) }.getOrNull()
-                    if (host != null) {
-                        if (previousRuntime == null) {
-                            nativeLogin?.takeIf { it.second == host.generation }?.let { login ->
-                                runCatching {
-                                    val path = "/api/local/claude/control/login/" + login.first
-                                    if (host.call(path).optJSONObject("login")?.optString("state") == "pending")
-                                        host.call(path + "/cancel", JSONObject())
-                                }
-                            }
-                            nativeLogin = null
+                val host = LocalServerManager.localHostForCleanup()
+                if (host != null) {
+                    nativeLogin?.takeIf { it.second == host.generation &&
+                        (previousRuntime == null || it.third == previousRuntime.id) }?.let { login ->
+                        runCatching {
+                            val path = "/api/local/claude/control/login/" + login.first
+                            if (host.call(path).optJSONObject("login")?.optString("state") == "pending")
+                                host.call(path + "/cancel", JSONObject())
                         }
-                        for ((id, binding) in staleIds) {
-                            if (binding.host === host) {
-                                runCatching {
-                                    host.call("/api/local/claude/$id/stop",
-                                        JSONObject().put("generation", binding.generation))
-                                }
+                        nativeLogin = null
+                    }
+                    for ((id, binding) in staleIds) {
+                        if (binding.host === host) {
+                            runCatching {
+                                host.call("/api/local/claude/$id/stop",
+                                    JSONObject().put("generation", binding.generation))
                             }
                         }
                     }
