@@ -1,19 +1,19 @@
 # PRoot candidate acceptance (manual, not executed by builds)
 
-The existing one-argument scripts/build-proot-executor.sh invocation still
-extracts the three pinned Termux packages. No CI or Gradle path selects source.
+The ARM64 APK uses the locked PRoot source bundle. The old deb extraction
+builder has been retired; historical deb comparisons use their original checkout.
 
 After explicit authorization, use a **new external output** for each build:
 ```sh
-bash scripts/build-proot-executor.sh --source /absolute/experiments/upstream --ndk "$ANDROID_NDK_HOME" --profile upstream
-bash scripts/build-proot-executor.sh --source /absolute/experiments/enhanced --ndk "$ANDROID_NDK_HOME" --profile enhanced
-bash scripts/build-proot-executor.sh --source /absolute/experiments/enhanced-hardlink --ndk "$ANDROID_NDK_HOME" --profile enhanced-hardlink
-bash scripts/build-proot-executor.sh --source /absolute/experiments/hardlink-review --ndk "$ANDROID_NDK_HOME" --profile hardlink-review
-bash scripts/build-proot-executor.sh --source /absolute/experiments/socket-review --ndk "$ANDROID_NDK_HOME" --profile socket-review
-bash scripts/build-proot-executor.sh --source /absolute/experiments/legacy --ndk "$ANDROID_NDK_HOME" --profile legacy-upstream
-bash scripts/build-proot-executor.sh --source /absolute/experiments/p0002 --ndk "$ANDROID_NDK_HOME" --profile selected --patch 0002
-bash scripts/build-proot-executor.sh --source /absolute/experiments/combined --ndk "$ANDROID_NDK_HOME" --profile combined
-bash scripts/build-proot-executor.sh --source /absolute/experiments/l2s --ndk "$ANDROID_NDK_HOME" --profile hardlink
+python3 scripts/build-proot-source.py /absolute/experiments/upstream --ndk "$ANDROID_NDK_HOME" --profile upstream
+python3 scripts/build-proot-source.py /absolute/experiments/enhanced --ndk "$ANDROID_NDK_HOME" --profile enhanced
+python3 scripts/build-proot-source.py /absolute/experiments/enhanced-hardlink --ndk "$ANDROID_NDK_HOME" --profile enhanced-hardlink
+python3 scripts/build-proot-source.py /absolute/experiments/hardlink-review --ndk "$ANDROID_NDK_HOME" --profile hardlink-review
+python3 scripts/build-proot-source.py /absolute/experiments/socket-review --ndk "$ANDROID_NDK_HOME" --profile socket-review
+python3 scripts/build-proot-source.py /absolute/experiments/legacy --ndk "$ANDROID_NDK_HOME" --profile legacy-upstream
+python3 scripts/build-proot-source.py /absolute/experiments/p0002 --ndk "$ANDROID_NDK_HOME" --profile selected --patch 0002
+python3 scripts/build-proot-source.py /absolute/experiments/combined --ndk "$ANDROID_NDK_HOME" --profile combined
+python3 scripts/build-proot-source.py /absolute/experiments/l2s --ndk "$ANDROID_NDK_HOME" --profile hardlink
 ```
 
 Use --archives to point at a local directory containing the exact locked
@@ -110,7 +110,7 @@ New manual `guest-proc-probe.c` (guest cc -pthread, pass absolute guest executab
 
 0002 records the initial guest exit status and preserves upstream's tracer-wide fatal-signal exception. 0010 propagates actual child events through immediate and delayed registration without replacing namespace inheritance or lost-event recovery. 0008 preserves upstream IN_ROOT/fd tracking by default; AGCLIO_STRICT_OPENAT2 explicitly opts into conservative refusal of unsupported resolution, flags and struct size in both entry paths (not a sandbox). 0003, 0004, 0006, 0007 and 0009 preserve earlier activation conditions. 0001 is adapted to the new chain reader: require canonical non-overlapping root/backing, keep locks and binding-domain checks, reject backing paths outside the dedicated directory, and suppress automatic moved-chain scanning only in scoped mode. Preserve upstream repair behavior elsewhere. Transaction/crash/lifetime-lease constraints remain; never enable scoped hardlinks on a normal project/rootfs before acceptance. 0005 is retained for historical A/B comparison only, excluded from both enhanced profiles. Source review: upstream `read_sockaddr_un` skips abstract/unnamed addresses; `push_sockaddr_un` copies a translated pathname using zero-padding `strncpy`, so shorter paths have a NUL within `sun_path`. Android common kernel [`unix_mkname_bsd`, `unix_bind_bsd`, `unix_find_bsd`](https://android.googlesource.com/kernel/common/+/5eb4573ea63d0c83bf58fb7c243fc2c2b6966c02/net/unix/af_unix.c) normalize pathname lengths before bind/lookup; a full 108-byte pathname uses the same input length in either implementation. [unix(7)](https://www.man7.org/linux/man-pages/man7/unix.7.html) explicitly permits full struct length. The translated destination of sendto/sendmsg/sendmmsg follows the same pathname lookup; 0005 does not change long-path aliasing, pending bind or rename logic. No demonstrated independent compatibility gain, so prefer upstream. Reopen only for a reproducible target-kernel or policy-dependent length failure. Vendor-specific kernel/BPF/LSM behavior and actual device execution are not verified.
 
-All ten original patches and hashes remain in source-lock-legacy.json. Rebased candidates target c0b2d09; they have not been compiled or executed. The enhanced-hardlink profile is an explicit combined source experiment, not approval of scoped emulation, and stable deb remains a historical comparison; the current formal ARM64 release selects enhanced. No sandbox isolation claim. Use distinct new external output directories for all profiles and compare provenance and device results.
+All ten original patches and hashes remain in source-lock-legacy.json. Rebased candidates target c0b2d09; they have not been compiled or executed. The enhanced-hardlink profile is an explicit combined source experiment, not approval of scoped emulation, and the retired deb build can only be reproduced from its historical checkout; the current formal ARM64 release selects enhanced. No sandbox isolation claim. Use distinct new external output directories for all profiles and compare provenance and device results.
 
 ## Formal ARM64 source integration
 

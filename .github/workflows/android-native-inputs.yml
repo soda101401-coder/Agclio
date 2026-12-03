@@ -108,14 +108,11 @@ jobs:
       - name: Build or verify pinned Crest-Chroot launcher
         run: |
           set -euo pipefail
-          if [[ "${{ steps.crest-cache.outputs.cache-hit }}" != true ]]; then
-            crest="$RUNNER_TEMP/crest-chroot"
-            git init "$crest"
-            git -C "$crest" fetch --depth=1 https://github.com/Crest-IDE/Crest-Chroot.git 1ccad611c9c5156e3cdefcb3e2a569a01672fe47
-            git -C "$crest" checkout --detach FETCH_HEAD
-            bash scripts/build-crest-executor.sh "$crest" "$PWD/app/build/crest"
+          if [[ "${{ steps.crest-cache.outputs.cache-hit }}" == true ]]; then
+            bash scripts/build-crest-executor.sh --verify "$PWD/app/build/crest"
+          else
+            bash scripts/build-crest-executor.sh --fetch "$PWD/app/build/crest"
           fi
-          bash scripts/build-crest-executor.sh --verify "$PWD/app/build/crest"
       - name: Restore PRoot cache
         id: proot-cache
         uses: actions/cache@v4

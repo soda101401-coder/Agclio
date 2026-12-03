@@ -46,6 +46,7 @@ bash scripts/build_all_apks.sh --rust-jni-dir=/absolute/path/to/jniLibs
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
 rustup target add aarch64-linux-android
 bash scripts/build-rust-android.sh core /absolute/path/to/jniLibs
+bash scripts/build-crest-executor.sh --fetch "$PWD/app/build/crest"
 bash scripts/build-termux-jni.sh "$ANDROID_NDK_HOME" "$PWD/app/build/termux-jni"
 ```
 

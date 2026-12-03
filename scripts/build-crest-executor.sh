@@ -22,11 +22,19 @@ if [[ $# == 2 && "$1" == --verify ]]; then
     exit
 fi
 if [[ $# != 2 || "$2" != /* ]]; then
-    echo "Usage: $0 <Crest-Chroot checkout> <absolute output directory>" >&2
+    echo "Usage: $0 {--fetch|--verify|Crest-Chroot checkout} <absolute output directory>" >&2
     exit 2
 fi
-source_dir=$1
 output=$2
+if [[ "$1" == --fetch ]]; then
+    source_dir=$(mktemp -d)
+    trap 'rm -rf -- "$source_dir"' EXIT
+    git init -q "$source_dir"
+    git -C "$source_dir" fetch --depth=1 "$repository" "$revision"
+    git -C "$source_dir" checkout --detach FETCH_HEAD
+else
+    source_dir=$1
+fi
 test "$(git -C "$source_dir" rev-parse HEAD)" = "$revision"
 git -C "$source_dir" diff --quiet HEAD --
 compiler=${CC:-aarch64-linux-gnu-gcc}
@@ -48,8 +56,6 @@ launcher="$output/jniLibs/arm64-v8a/libcrest_chroot.so"
 if [[ ! -f "$launcher" ]] || ! cmp -s "$output/obj/chroot-ng" "$launcher"; then
     install -D -m 0755 "$output/obj/chroot-ng" "$launcher"
 fi
-# Reuse the existing freestanding ELF role and 16KB load-geometry contract.
-python3 "$(dirname "$0")/../native/runtime-core/verify_elf.py" "$launcher" --role loader
 install -m 0644 "$source_dir/LICENSE" "$output/LICENSE"
 install -m 0644 "$source_dir/NOTICE" "$output/NOTICE"
 install -D -m 0644 "$source_dir/LICENSE" "$output/assets/crest/LICENSE"
@@ -59,6 +65,5 @@ install -m 0644 "$output/source.txt" "$output/assets/crest/source.txt"
 (
     cd "$output"
     sha256sum jniLibs/arm64-v8a/libcrest_chroot.so LICENSE NOTICE source.txt > SHA256SUMS
-    sha256sum -c SHA256SUMS
 )
 verify_bundle "$output"
