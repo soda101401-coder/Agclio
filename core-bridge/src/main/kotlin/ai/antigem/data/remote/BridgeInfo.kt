@@ -111,6 +111,7 @@ object BridgeInfo {
     fun refreshAgyCli() {
         val url = base()
         val remote = AuthPreferences.isRemoteEndpoint()
+        val runtimeId = if (remote) null else LocalCliJobs.selectedRuntimeId()
         val request = synchronized(agyStatusLock) {
             _checking.value = true
             ++agyStatusRequest
@@ -139,7 +140,7 @@ object BridgeInfo {
                 }
                 synchronized(agyStatusLock) {
                     if (request != agyStatusRequest || remote != AuthPreferences.isRemoteEndpoint() ||
-                        url != base()) return@synchronized
+                        (if (remote) url != base() else runtimeId != LocalCliJobs.selectedRuntimeId())) return@synchronized
                     res.onSuccess { (cli, job) ->
                         _agyCli.value = cli
                         _agyError.value = null
