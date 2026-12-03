@@ -89,23 +89,23 @@ object RustCodexRuntime {
     // Existing bindings survive host exit until replaced or explicitly stopped.
     internal fun recoveryRuntimeIds(host: RustLocalBridge.Session?): Set<String> =
         instances.values.mapNotNull { it.binding }
-            .filter { host == null || it.session === host }
+            .filter { !it.terminal.get() && (host == null || it.session === host) }
             .mapTo(mutableSetOf()) { it.runtime.id }
 
     /** Remove projections of a retired owner, retaining only its recovery targets. */
-    internal suspend fun retireHostBindings(host: RustLocalBridge.Session?): Set<String> =
+    internal suspend fun retireHostBindings(host: RustLocalBridge.Session?) =
         coroutineScope {
             instances.values.toList().map { instance ->
                 async {
                     instance.lock.withLock {
-                        val binding = instance.binding ?: return@withLock null
-                        if (binding.session !== host && !binding.session.processExited) return@withLock null
+                        val binding = instance.binding ?: return@withLock
+                        if (binding.session !== host && !binding.session.processExited) return@withLock
                         instance.binding = null
                         _bindingRevision.update { it + 1 }
-                        binding.runtime.id
                     }
                 }
-            }.awaitAll().filterNotNull().toSet()
+            }.awaitAll()
+            Unit
         }
 
     fun isActiveBinding(context: Context, binding: Binding): Boolean =

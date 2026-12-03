@@ -518,17 +518,17 @@ object LocalServerManager {
             operationLock.withLock {
                 try {
                     val previousHost = rustHost
-                    val recovering = restart || (previousHost?.isAlive != true && !rustHostPaused)
-                    val retired = if (recovering || rustHost?.let { !it.isAlive && !it.processExited } == true) {
+                    val recovering = previousHost != null && (restart || (!previousHost.isAlive && !rustHostPaused))
+                    val retired = if (recovering || previousHost?.let { !it.isAlive && !it.processExited } == true) {
                         shutdownSharedHost(captureRecoveryTargets = recovering)
                     } else RetiredLocalServices()
+                    val selected = RuntimeEnvironments.current(app)
                     rustHostLock.withLock {
                         rustHostPaused = false
-                        startRustHostLocked(app)
+                        startRustHostLocked(app, selected.id)
                     }
-                    val selected = RuntimeEnvironments.current(app)
                     startEnabledLocalServices(app, selected)
-                    restoreLocalServices(app, retired.hubs, retired.codex, retired.openCode, selected.id)
+                    restoreLocalServices(app, retired, selected.id)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -562,18 +562,37 @@ object LocalServerManager {
         val openCode: Set<String> = emptySet()
     )
 
+    /** Only used when the native owner can no longer supply its recovery set. */
+    private fun projectedRecoveryTargets(host: RustLocalBridge.Session): RetiredLocalServices =
+        RetiredLocalServices(
+            hubInstances.values.filter {
+                it.pending?.session === host ||
+                    (it.binding?.session === host && it.status.phase in setOf(
+                        AgyHubPreviewPhase.STARTING, AgyHubPreviewPhase.READY, AgyHubPreviewPhase.UNREACHABLE))
+            }.mapTo(mutableSetOf()) { it.runtimeId },
+            RustCodexRuntime.recoveryRuntimeIds(host),
+            RustOpenCodeRuntime.recoveryRuntimeIds(host)
+        )
+
     private suspend fun shutdownSharedHost(captureRecoveryTargets: Boolean = false): RetiredLocalServices = withContext(NonCancellable) {
         // Block new launches before asking the native owners to stop.
-        val (stoppedHost, inventory) = rustHostLock.withLock {
+        val (stoppedHost, recovery) = rustHostLock.withLock {
             rustHostPaused = true
             val session = rustHost
-            val inventory = if (captureRecoveryTargets && session?.isAlive == true) {
-                runCatching {
+            val recovery = if (captureRecoveryTargets && session != null) {
+                val inventory = if (session.isAlive) runCatching {
                     session.serviceInventory().optJSONObject("recovery")
-                }.onFailure { Log.w(TAG, "Native recovery inventory unavailable", it) }.getOrNull()
-            } else null
+                }.onFailure { Log.w(TAG, "Native recovery inventory unavailable", it) }.getOrNull() else null
+                // Capture projections before shutdown changes their terminal state.
+                val fallback = projectedRecoveryTargets(session)
+                if (inventory == null) fallback else RetiredLocalServices(
+                    NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "agy") ?: fallback.hubs,
+                    NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "codex") ?: fallback.codex,
+                    NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "opencode") ?: fallback.openCode
+                )
+            } else RetiredLocalServices()
             stopRustHostLocked()
-            session to inventory
+            session to recovery
         }
         // These are Android projections, not additional native stop requests.
         // Do not hold the Host lock while acquiring an instance operation lock.
@@ -581,28 +600,21 @@ object LocalServerManager {
         coroutineScope {
             val codex = async { RustCodexRuntime.retireHostBindings(stoppedHost) }
             val openCode = async { RustOpenCodeRuntime.retireHostBindings(stoppedHost) }
-            val hubs = hubInstances.values.toList().map { instance ->
+            hubInstances.values.toList().map { instance ->
                 async {
                     instance.operation.withLock {
                         val binding = instance.binding
-                        if (binding != null && binding.session !== stoppedHost && binding.session.isAlive) return@withLock null
+                        if (binding != null && binding.session !== stoppedHost && binding.session.isAlive) return@withLock
                         val wasBound = instance.port != null || binding != null || instance.pending != null
                         clearHubProjection(instance, releasePort = true,
                             phase = if (clean || !wasBound) AgyHubPreviewPhase.STOPPED else AgyHubPreviewPhase.FAILED,
                             error = if (!clean && wasBound) "Rust Host 退出时未确认清理结果" else null)
-                        instance.runtimeId.takeIf { wasBound }
                     }
                 }
-            }.awaitAll().filterNotNull().toSet()
-            val codexIds = codex.await()
-            val openCodeIds = openCode.await()
-            if (!captureRecoveryTargets) RetiredLocalServices()
-            else if (inventory == null) RetiredLocalServices(hubs, codexIds, openCodeIds)
-            else RetiredLocalServices(
-                NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "agy") ?: hubs,
-                NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "codex") ?: codexIds,
-                NativeServiceInventoryReader.recoveryRuntimeIds(inventory, "opencode") ?: openCodeIds
-            )
+            }.awaitAll()
+            codex.await()
+            openCode.await()
+            recovery
         }
     }
 
@@ -641,12 +653,7 @@ object LocalServerManager {
         // Keep the dead Host identity until its replacement exists. Recovery
         // also runs when an ordinary CLI request recreates the shared Host.
         val retired = rustHost?.takeIf { it.processExited }
-        val hubRuntimes = if (retired != null) hubInstances.values
-            .filter { (it.port != null || it.pending != null) &&
-                (it.pending?.session ?: it.binding?.session ?: retired) === retired }
-            .mapTo(mutableSetOf()) { it.runtimeId } else emptySet()
-        val codexRuntimes = retired?.let { RustCodexRuntime.recoveryRuntimeIds(it) }.orEmpty()
-        val openCodeRuntimes = retired?.let { RustOpenCodeRuntime.recoveryRuntimeIds(it) }.orEmpty()
+        val recovery = retired?.let(::projectedRecoveryTargets) ?: RetiredLocalServices()
         publishRustHostStatus(LocalServerStatus.Starting)
         try {
             retired?.close()
@@ -662,8 +669,7 @@ object LocalServerManager {
                 }
             }
             if (retired != null) {
-                restoreLocalServices(context.applicationContext, hubRuntimes, codexRuntimes, openCodeRuntimes,
-                    skipRecoveryRuntimeId)
+                restoreLocalServices(context.applicationContext, recovery, skipRecoveryRuntimeId)
             }
             return session
         } catch (failure: Exception) {
@@ -835,15 +841,14 @@ object LocalServerManager {
     }
 
     /** Restore only persistent services previously bound in each runtime. */
-    private fun restoreLocalServices(app: Context, hubRuntimes: Set<String>,
-        codexRuntimes: Set<String>, openCodeRuntimes: Set<String>, skipRuntimeId: String? = null) {
-        for (id in hubRuntimes + codexRuntimes + openCodeRuntimes) {
+    private fun restoreLocalServices(app: Context, targets: RetiredLocalServices, skipRuntimeId: String? = null) {
+        for (id in targets.hubs + targets.codex + targets.openCode) {
             if (id == skipRuntimeId) continue
             val runtime = RuntimeEnvironments.byId(app, id) ?: continue
             val services = buildSet {
-                if (id in hubRuntimes) add(RuntimeExecutionAgent.AGY)
-                if (id in codexRuntimes) add(RuntimeExecutionAgent.CODEX)
-                if (id in openCodeRuntimes) add(RuntimeExecutionAgent.OPENCODE)
+                if (id in targets.hubs) add(RuntimeExecutionAgent.AGY)
+                if (id in targets.codex) add(RuntimeExecutionAgent.CODEX)
+                if (id in targets.openCode) add(RuntimeExecutionAgent.OPENCODE)
             }
             startEnabledLocalServices(app, runtime, services = services, selectedOnly = false)
         }

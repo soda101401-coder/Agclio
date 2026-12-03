@@ -222,22 +222,22 @@ object RustOpenCodeRuntime {
         }
 
     internal fun recoveryRuntimeIds(host: RustLocalBridge.Session?): Set<String> =
-        instances.values.mapNotNull { it.binding }.filter { host == null || it.host === host }
+        instances.values.mapNotNull { it.binding }.filter { !it.exited.get() && (host == null || it.host === host) }
             .mapTo(mutableSetOf()) { it.connection.runtimeId }
 
-    internal suspend fun retireHostBindings(host: RustLocalBridge.Session?): Set<String> =
+    internal suspend fun retireHostBindings(host: RustLocalBridge.Session?) =
         coroutineScope {
             instances.values.toList().map { instance ->
                 async {
                     instance.startup.lock.withLock {
-                        val binding = instance.binding ?: return@withLock null
-                        if (binding.host !== host && !binding.host.processExited) return@withLock null
+                        val binding = instance.binding ?: return@withLock
+                        if (binding.host !== host && !binding.host.processExited) return@withLock
                         instance.binding = null
                         _bindingRevision.update { it + 1 }
-                        binding.connection.runtimeId
                     }
                 }
-            }.awaitAll().filterNotNull().toSet()
+            }.awaitAll()
+            Unit
         }
 
     /** Native PTY socket tickets are single-use and scoped to the current process/location.
