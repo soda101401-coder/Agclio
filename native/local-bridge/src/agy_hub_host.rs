@@ -761,14 +761,7 @@ async fn remote_accounts(State(host):State<Host>,axum::Extension(deployment):axu
         preflight.prepare_only=request.replaces_live();
         let value=tokio::task::spawn_blocking(move ||agy_hub_accounts::execute(&scope,&preflight))
             .await.map_err(|_|io::Error::other("Account preflight interrupted"))??;
-        if !request.replaces_live() || value["success"]!=true{
-            return Ok(json!({"success":true,"generation":generation,"result":value}));
-        }
-        let current=&value["current"];
-        if (request.action=="clear" && current["signedIn"]==false) ||
-            (request.action=="switch" && value["accounts"].as_array().is_some_and(|accounts|
-                accounts.iter().any(|account|account["active"]==true &&
-                    account["email"].as_str().is_some_and(|email|email.eq_ignore_ascii_case(request.target_email()))))) {
+        if !request.replaces_live() || value["success"]!=true || value["requiresRestart"]==false {
             return Ok(json!({"success":true,"generation":generation,"result":value}));
         }
         // No mutation until native cleanup is confirmed. Keep the fixed
