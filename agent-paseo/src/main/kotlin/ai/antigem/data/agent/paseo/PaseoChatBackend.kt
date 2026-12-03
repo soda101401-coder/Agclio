@@ -899,9 +899,9 @@ class PaseoChatBackend(
         activeTurnBehavior: String? = null,
         attachments: List<ChatAttachment> = emptyList(),
         prepareContext: ((serverId: String, conversationId: String) -> Pair<String, (String) -> Unit>)? = null
-    ) {
-        val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
-        if (text.isBlank() && attachments.isEmpty()) return
+    ): Boolean {
+        val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return false
+        if (text.isBlank() && attachments.isEmpty()) return false
         val originServer = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
         val originConnection = checkNotNull(client.activeConnection) { "Paseo 连接未确认。" }
         if (conv.id.startsWith("paseo-draft:")) requireNewAgentRuntime(originConnection)
@@ -997,6 +997,7 @@ class PaseoChatBackend(
                 _error.value = error.message ?: "发送给 Paseo 失败"
             }
         }
+        return true
     }
 
     private suspend fun uploadAttachment(attachment: ChatAttachment, server: String): Map<String, Any?> =

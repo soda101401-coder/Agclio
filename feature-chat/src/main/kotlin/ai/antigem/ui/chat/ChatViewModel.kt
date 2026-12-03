@@ -1126,7 +1126,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                         fp?.let { gc.markAccepted("paseo:$server:$acceptedId", it, includeBuiltIn = false) }
                     }
                 }
-            }.isSuccess
+            }.getOrDefault(false)
             if (!dispatched) return SendMessageResult.REJECTED
             val sentIds = batchAttachments.map { it.id }.toSet()
             _attachments.update { list -> list.filterNot { it.id in sentIds } }

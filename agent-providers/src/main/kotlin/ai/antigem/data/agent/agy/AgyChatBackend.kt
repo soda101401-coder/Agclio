@@ -2042,7 +2042,8 @@ class AgyChatBackend(
                 queued = queued,
                 clientMessageId = clientMessageId,
                 onAccepted = onAccepted,
-                pinnedOperation = pinned
+                pinnedOperation = pinned,
+                onNotSent = onNotSent
             )
         }
         return true
@@ -2254,12 +2255,16 @@ class AgyChatBackend(
         queued: Boolean = false,
         clientMessageId: String? = null,
         onAccepted: ((String) -> Unit)? = null,
-        pinnedOperation: AgyHubPinnedOperation? = null
+        pinnedOperation: AgyHubPinnedOperation? = null,
+        onNotSent: ((String) -> Unit)? = null
     ) {
         val pinned = try {
             pinnedOperation ?: AgyHubPinnedOperation.capture(targetRuntime(conv))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
-            _conversationError.value = failure.message
+            if (_currentConversation.value?.id == conv.id) _conversationError.value = failure.message
+            onNotSent?.invoke(conv.id)
             return
         }
         _bridgeStatusMessage.value = null
@@ -2314,6 +2319,7 @@ class AgyChatBackend(
                 (conv.id !in unstartedCascadeIds && conv.stepCount > 0)
 
         backendScope.launch(Dispatchers.IO + pinned) {
+            var deliveryAttempted = false
             try {
                 pinned.verify()
                 checkCascadeOwner(conv, newAllowed = !isKnownOnDaemon && conv.id in unstartedCascadeIds && pinnedOperation != null, runtimeId = pinned.runtimeId)
@@ -2340,6 +2346,8 @@ class AgyChatBackend(
                         val rawErr = startRes.exceptionOrNull()?.message ?: "Failed to start conversation on daemon"
                         val err = if (conv.isCloud) AgyCloud.friendlyError(rawErr) else rawErr
                         Log.e("ChatViewModel", "startCascade error: $rawErr")
+                        // No prompt RPC has been made, even if cascade creation itself is uncertain.
+                        onNotSent?.invoke(conv.id)
                         val formattedErr = ChatErrorPresentation(
                             title = if (conv.isCloud) "The cloud agent couldn't start"
                                 else if (err.contains("auth", ignoreCase = true)) "Authentication Required" else "Failed to Start Conversation",
@@ -2414,6 +2422,7 @@ class AgyChatBackend(
                     }
                 }
 
+                deliveryAttempted = true
                 var sendRes = agyHubClient.sendUserPrompt(
                     cascadeId = conv.id,
                     text = userPrompt,
@@ -2496,7 +2505,10 @@ class AgyChatBackend(
                         )
                     }
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
+                if (!deliveryAttempted) onNotSent?.invoke(conv.id)
                 Log.e("ChatViewModel", "sendUserPrompt exception: ${e.message}", e)
                 if (queued) {
                     failQueued(e.message ?: "未知错误")
@@ -2593,28 +2605,21 @@ class AgyChatBackend(
     }
 
     override fun stopStreaming() {
-        val conv = _currentConversation.value
-        val pinned = if (conv == null) null else pinCascadeAction(conv.id) ?: return
-        streamingJob?.cancel()
-        isPromptInFlight = false
-        _isStreaming.value = false
-        hasStartedRunning = false
-        hasSeenTurnActivity = false
-        currentAssistantMsgId = null
-        _bridgeStatusMessage.value = null
-        trajectoryEngine.cancelRunning()
-        clearOptimisticSend()
-
-        if (conv != null && pinned != null) {
-            backendScope.launch(pinned) {
-                val hubUrl = AuthPreferences.currentHubUrl
-                agyHubClient.cancelCascadeInvocation(conv.id, hubUrl)
+        val conv = _currentConversation.value ?: return
+        val pinned = pinCascadeAction(conv.id) ?: return
+        val origin = conversationQueueOrigin(conv.id)
+        backendScope.launch(pinned) {
+            val result = agyHubClient.cancelCascadeInvocation(conv.id, origin.hub)
+            if (result.isFailure) {
+                uiHooks.onErrorMessage("无法确认 AGY 已取消任务：${result.exceptionOrNull()?.message ?: "原生服务未确认"}")
+                return@launch
             }
-
-            val list = _messages.value.map {
-                if (it.isStreaming) it.copy(isStreaming = false) else it
+            // RPC success acknowledges cancellation, not termination of all work.
+            // Keep receiving native trajectory state, including final tool updates.
+            if (_currentConversation.value?.id == conv.id && conversationQueueOrigin(conv.id) == origin &&
+                (activeStreamConversationId != conv.id || persistentStreamJob?.isActive != true)) {
+                startPersistentStream(conv.id)
             }
-            _messages.value = list
         }
     }
 
