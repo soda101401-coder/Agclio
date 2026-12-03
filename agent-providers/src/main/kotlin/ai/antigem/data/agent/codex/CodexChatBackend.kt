@@ -2620,16 +2620,28 @@ class CodexChatBackend(
         val binding = client.captureLocalBinding(parentId)
         val children = linkedMapOf<String, NativeChild>()
         var truncated = false
+        var nativeParentFilter = true
         for (archived in listOf(false, true)) {
             var cursor: String? = null
             val seen = mutableSetOf<String>()
+            suspend fun page() = client.rpc("thread/list", buildJsonObject {
+                put("limit", 100)
+                put("archived", archived)
+                put("sourceKinds", buildJsonArray { add(JsonPrimitive("subAgentThreadSpawn")) })
+                put("modelProviders", JsonArray(emptyList()))
+                if (nativeParentFilter) put("parentThreadId", parentId)
+                cursor?.let { put("cursor", it) }
+            }, timeoutMs = 10_000, binding = binding)
             for (pageIndex in 0 until 10) {
-                val result = client.rpc("thread/list", buildJsonObject {
-                    put("limit", 100)
-                    put("archived", archived)
-                    put("sourceKinds", buildJsonArray { add(JsonPrimitive("subAgentThreadSpawn")) })
-                    cursor?.let { put("cursor", it) }
-                }, timeoutMs = 10_000, binding = binding).getOrThrow().obj()
+                var response = page()
+                // Older servers may reject the experimental relationship filter.
+                // The existing ancestry check also covers servers that ignore it.
+                if (nativeParentFilter && cursor == null &&
+                    (response.exceptionOrNull() as? CodexRpcException)?.code == -32602) {
+                    nativeParentFilter = false
+                    response = page()
+                }
+                val result = response.getOrThrow().obj()
                 requireCurrentCodexThread(parentId)
                 val page = result.a("data") ?: error("Invalid child thread list")
                 check(page.size <= 100) { "Unexpected child thread page size" }
