@@ -10,6 +10,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.SideEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.antigem.ui.designsystem.DsExpandableContent
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
@@ -156,4 +159,122 @@ internal fun AgentApproval.toApprovalItem(agent: AgentKind, answer: (String, Str
         denyLabel = choices.firstOrNull { it.id == denyId }?.label ?: "取消",
         onDeny = { answer(id, denyId) },
     )
+}
+
+/** Request docking and its waiting phase share the same native approval/question projection. */
+@Composable
+internal fun AgentComposerRequests(
+    viewModel: ChatViewModel,
+    state: ChatComposerUiState,
+    activeControls: ai.antigem.data.agent.AgentChatControls?,
+    acpQuestion: ai.antigem.data.agent.acp.AcpChatBackend.Elicitation?,
+    acpSessionId: String?,
+    onDockedQuestionChanged: (String?) -> Unit,
+): ai.antigem.domain.model.AgentRunPhase? {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val currentConv = state.currentConv
+    val pendingApprovals = if (state.isAgyChat && activeControls == null && !state.isPaseoChat)
+        viewModel.pendingApprovals.collectAsStateWithLifecycle().value else emptyList()
+    val approvalItems = when {
+        state.isPaseoChat -> remember(state.activeConversationKey, currentConv?.agent, state.paseoPermission, viewModel) {
+            listOfNotNull(state.paseoPermission?.let { pending ->
+                pending.toApprovalItem(currentConv?.agent ?: AgentKind.AGY) { action ->
+                    viewModel.paseoBackend.answerPermission(pending, action)
+                }
+            })
+        }
+        activeControls != null && currentConv != null ->
+            remember(state.activeConversationKey, activeControls.approval, currentConv.agent, viewModel) {
+                listOfNotNull(activeControls.approval?.toApprovalItem(currentConv.agent, viewModel::answerChatApproval))
+            }
+        state.isCodexChat -> {
+            val approvalMessages = if (state.codexPending.isNotEmpty()) state.messages else emptyList()
+            remember(state.activeConversationKey, state.codexPending, approvalMessages, context, viewModel) {
+                ai.antigem.ui.codex.codexApprovalItems(context, state.codexPending, viewModel.codexBackend, approvalMessages)
+            }
+        }
+        state.isOpenCodeChat -> remember(state.activeConversationKey, state.openCodePending, viewModel) {
+            ai.antigem.ui.opencode.openCodeApprovalItems(state.openCodePending, viewModel.openCodeBackend)
+        }
+        state.isClaudeChat -> remember(state.activeConversationKey, state.claudePending, context, viewModel) {
+            ai.antigem.ui.claude.claudeApprovalItems(context, state.claudePending, viewModel.claudeBackend)
+        }
+        else -> remember(state.activeConversationKey, pendingApprovals, context, viewModel) {
+            ai.antigem.ui.agents.agyApprovalItems(
+                context,
+                pendingApprovals,
+                onApprove = { toolCall, msgId, scope -> viewModel.approveAndExecuteTerminalTool(toolCall, msgId, scope) },
+                onReject = { toolCall, msgId, reason -> viewModel.rejectTerminalTool(toolCall, msgId, reason) }
+            )
+        }
+    }
+    // keep the last requests on screen while the panel animates away
+    val lastApprovalItems = remember(state.activeConversationKey) { arrayOf(emptyList<ai.antigem.ui.agents.ApprovalItem>()) }
+    SideEffect { if (approvalItems.isNotEmpty()) lastApprovalItems[0] = approvalItems }
+    DsExpandableContent(
+        expanded = approvalItems.isNotEmpty()
+    ) {
+        val canBatch = approvalItems.isNotEmpty() && activeControls == null && !state.isPaseoChat
+        ai.antigem.ui.agents.AgentApprovalPanel(
+            items = approvalItems.ifEmpty { lastApprovalItems[0] },
+            onAllowAll = if (!canBatch) null else if (state.isCodexChat) {
+                { state.codexPending.forEach { viewModel.codexBackend.approve(it.key) } }
+            } else if (state.isOpenCodeChat) {
+                { state.openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "once") } }
+            } else if (state.isClaudeChat) {
+                { state.claudePending.filter { it.toolName != "ExitPlanMode" }.forEach { viewModel.claudeBackend.approveToolAlways(it.toolUseId, -1) } }
+            } else {
+                { viewModel.approveAllPendingTools(pendingApprovals) }
+            },
+            onDenyAll = if (!canBatch) null else if (state.isCodexChat) {
+                { state.codexPending.forEach { viewModel.codexBackend.deny(it.key) } }
+            } else if (state.isOpenCodeChat) {
+                { state.openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "reject") } }
+            } else if (state.isClaudeChat) {
+                { state.claudePending.forEach { viewModel.claudeBackend.rejectToolById(it.toolUseId, null) } }
+            } else {
+                { viewModel.rejectAllPendingTools(pendingApprovals) }
+            }
+        )
+    }
+
+    val pendingQuestion = remember(state.activeConversationKey, state.messages, currentConv?.agent) {
+        ai.antigem.ui.agents.findPendingQuestion(
+            currentConv?.agent ?: ai.antigem.domain.model.AgentKind.AGY,
+            state.messages
+        )
+    }
+    val dockedQuestion = pendingQuestion?.takeIf {
+        !state.isReadOnlyChat && acpQuestion == null && approvalItems.isEmpty()
+    }
+    SideEffect { onDockedQuestionChanged(dockedQuestion?.toolCall?.id) }
+    DsExpandableContent(
+        expanded = dockedQuestion != null
+    ) {
+        dockedQuestion?.let { q ->
+            ai.antigem.ui.agents.AgentQuestionPanel(
+                question = q,
+                onSubmit = { responses, summary -> viewModel.submitUserChoices(q.toolCall, q.messageId, responses, summary) },
+                onSkip = { responses -> viewModel.skipUserChoices(q.toolCall, q.messageId, responses) },
+                onCancel = { viewModel.cancelUserChoices(q.toolCall, q.messageId) }
+            )
+        }
+    }
+
+    if (approvalItems.isEmpty() && !state.isReadOnlyChat) {
+        acpQuestion?.let { question ->
+            val id = currentConv?.id
+            val attributedSession = question.nativeSessionId?.takeIf {
+                it != acpSessionId
+            }
+            if (id != null) AcpElicitationPanel(question, attributedSessionId = attributedSession) { action, content ->
+                viewModel.acpBackend.answerElicitation(id, question.id, action, content)
+            }
+        }
+    }
+    return when {
+        approvalItems.isNotEmpty() -> ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL
+        pendingQuestion != null || acpQuestion != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
+        else -> null
+    }
 }

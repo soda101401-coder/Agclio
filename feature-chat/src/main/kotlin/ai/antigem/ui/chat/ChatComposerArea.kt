@@ -207,22 +207,16 @@ internal fun ChatComposerArea(
     val acpComposer = key(currentConv?.id) {
         acpComposerFlow.collectAsStateWithLifecycle(initialValue = null).value
     }
-    val acpQuestion = acpComposer?.first
     val isSiwc = currentConv?.siwcAccountId != null
     val hasBackendControls = isSiwc || activeControls != null || currentConv?.acpProvider != null
     val messages = state.messages
     val attachments = state.attachments
     val queuedMessages by viewModel.queuedMessages.collectAsStateWithLifecycle()
     val chatSubagents = state.chatSubagents
-    val pendingApprovals = if (state.isAgyChat) viewModel.pendingApprovals.collectAsStateWithLifecycle().value else emptyList()
-    val claudePending = state.claudePending
-    val openCodePending = state.openCodePending
-    val codexPending = state.codexPending
     val claudeChatState = state.claudeChatState
     val claudeState = state.claudeState
     val openCodeState = state.openCodeState
     val codexState = state.codexState
-    val paseoPermission = state.paseoPermission
     val paseoTurnBehavior = state.paseoTurnBehavior
     val shouldFoldTools = state.shouldFoldTools
     val activeConversationKey = state.activeConversationKey
@@ -244,96 +238,14 @@ internal fun ChatComposerArea(
     val handleClaudeCommand = callbacks.handleClaudeCommand
     val handleCodexCommand = callbacks.handleCodexCommand
     fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
-                // Agent prompts docked above the input (both agents): permission requests, then questions
-                val approvalMessages = if (isCodexChat && codexPending.isNotEmpty()) messages else emptyList()
-                val approvalItems = remember(activeConversationKey, activeControls?.approval, currentConv?.agent, paseoPermission, isPaseoChat, pendingApprovals, claudePending, openCodePending, codexPending, approvalMessages, isClaudeChat, isOpenCodeChat, isCodexChat, context) {
-                    if (isPaseoChat) {
-                        listOfNotNull(paseoPermission?.let { pending ->
-                            pending.toApprovalItem(currentConv?.agent ?: AgentKind.AGY) { action ->
-                                viewModel.paseoBackend.answerPermission(pending, action)
-                            }
-                        })
-                    } else if (activeControls != null && currentConv != null) {
-                        listOfNotNull(activeControls?.approval?.toApprovalItem(currentConv.agent, viewModel::answerChatApproval))
-                    } else if (isCodexChat) {
-                        ai.antigem.ui.codex.codexApprovalItems(context, codexPending, codexBackend, approvalMessages)
-                    } else if (isOpenCodeChat) {
-                        ai.antigem.ui.opencode.openCodeApprovalItems(openCodePending, openCodeBackend)
-                    } else if (isClaudeChat) {
-                        ai.antigem.ui.claude.claudeApprovalItems(context, claudePending, claudeBackend)
-                    } else {
-                        ai.antigem.ui.agents.agyApprovalItems(
-                            context,
-                            pendingApprovals,
-                            onApprove = { toolCall, msgId, scope -> viewModel.approveAndExecuteTerminalTool(toolCall, msgId, scope) },
-                            onReject = { toolCall, msgId, reason -> viewModel.rejectTerminalTool(toolCall, msgId, reason) }
-                        )
-                    }
-                }
-                // keep the last requests on screen while the panel animates away
-                val lastApprovalItems = remember(activeConversationKey) { arrayOf(emptyList<ai.antigem.ui.agents.ApprovalItem>()) }
-                SideEffect { if (approvalItems.isNotEmpty()) lastApprovalItems[0] = approvalItems }
-                DsExpandableContent(
-                    expanded = approvalItems.isNotEmpty()
-                ) {
-                    val outgoing = approvalItems.isEmpty()
-                    ai.antigem.ui.agents.AgentApprovalPanel(
-                        items = approvalItems.ifEmpty { lastApprovalItems[0] },
-                        onAllowAll = if (outgoing || activeControls != null || isPaseoChat) null else if (isCodexChat) {
-                            { codexPending.forEach { codexBackend.approve(it.key) } }
-                        } else if (isOpenCodeChat) {
-                            { openCodePending.forEach { openCodeBackend.replyPermission(it.id, "once") } }
-                        } else if (isClaudeChat) {
-                            { claudePending.filter { it.toolName != "ExitPlanMode" }.forEach { claudeBackend.approveToolAlways(it.toolUseId, -1) } }
-                        } else {
-                            { viewModel.approveAllPendingTools(pendingApprovals) }
-                        },
-                        onDenyAll = if (outgoing || activeControls != null || isPaseoChat) null else if (isCodexChat) {
-                            { codexPending.forEach { codexBackend.deny(it.key) } }
-                        } else if (isOpenCodeChat) {
-                            { openCodePending.forEach { openCodeBackend.replyPermission(it.id, "reject") } }
-                        } else if (isClaudeChat) {
-                            { claudePending.forEach { claudeBackend.rejectToolById(it.toolUseId, null) } }
-                        } else {
-                            { viewModel.rejectAllPendingTools(pendingApprovals) }
-                        }
-                    )
-                }
-
-                val pendingQuestion = remember(activeConversationKey, messages, currentConv?.agent) {
-                    ai.antigem.ui.agents.findPendingQuestion(
-                        currentConv?.agent ?: ai.antigem.domain.model.AgentKind.AGY,
-                        messages
-                    )
-                }
-                val dockedQuestion = pendingQuestion?.takeIf {
-                    !isReadOnlyChat && acpQuestion == null && approvalItems.isEmpty()
-                }
-                SideEffect { onDockedQuestionChanged(dockedQuestion?.toolCall?.id) }
-                DsExpandableContent(
-                    expanded = dockedQuestion != null
-                ) {
-                    dockedQuestion?.let { q ->
-                        ai.antigem.ui.agents.AgentQuestionPanel(
-                            question = q,
-                            onSubmit = { responses, summary -> viewModel.submitUserChoices(q.toolCall, q.messageId, responses, summary) },
-                            onSkip = { responses -> viewModel.skipUserChoices(q.toolCall, q.messageId, responses) },
-                            onCancel = { viewModel.cancelUserChoices(q.toolCall, q.messageId) }
-                        )
-                    }
-                }
-
-                if (approvalItems.isEmpty() && !isReadOnlyChat) {
-                    acpQuestion?.let { question ->
-                        val id = currentConv?.id
-                        val attributedSession = question.nativeSessionId?.takeIf {
-                            it != acpComposer?.second
-                        }
-                        if (id != null) AcpElicitationPanel(question, attributedSessionId = attributedSession) { action, content ->
-                            viewModel.acpBackend.answerElicitation(id, question.id, action, content)
-                        }
-                    }
-                }
+    val requestPhase = AgentComposerRequests(
+        viewModel = viewModel,
+        state = state,
+        activeControls = activeControls,
+        acpQuestion = acpComposer?.first,
+        acpSessionId = acpComposer?.second,
+        onDockedQuestionChanged = onDockedQuestionChanged,
+    )
 
                 if (isOpenCodeChat && !isReadOnlyChat) {
                     val childInteractions by openCodeBackend.childInteractions.collectAsStateWithLifecycle()
@@ -453,8 +365,7 @@ internal fun ChatComposerArea(
                     val conversationId = currentConv?.id
                     val runSnapshot = state.activeRunState.takeIf { it.conversationId == conversationId }
                     val fallbackPhase = when {
-                        approvalItems.isNotEmpty() -> AgentRunPhase.WAITING_APPROVAL
-                        pendingQuestion != null || acpQuestion != null -> AgentRunPhase.WAITING_INPUT
+                        requestPhase != null -> requestPhase
                         isActivelyRunning || isBackgroundActive -> {
                             val last = messages.lastOrNull()
                             if (last?.role == MessageRole.ASSISTANT && last.isStreaming &&
@@ -489,8 +400,6 @@ internal fun ChatComposerArea(
                 val cloudLabel = stringResource(R.string.main_ui_cloud)
                 val bottomWorkspaceName = when {
                     currentConv?.isCloud == true -> ai.antigem.data.agent.agy.AgyCloud.projectName(currentConv.cloudProjectId) ?: cloudLabel
-                    isPaseoChat -> currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { File(it).name }
-                         ?: workspaceLabel
                     else -> currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() }?.let { File(it).name } ?: workspaceLabel
                 }
                 val configuration = androidx.compose.ui.platform.LocalConfiguration.current
