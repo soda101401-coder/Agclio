@@ -158,11 +158,6 @@ internal fun ChatTimeline(
     val context = LocalContext.current
     val fileLinkHandler = LocalFileLinkHandler.current
     val scope = rememberCoroutineScope()
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val claudeBackend = viewModel.claudeBackend
-    val openCodeBackend = viewModel.openCodeBackend
-    val codexBackend = viewModel.codexBackend
     val nativeChildren = if (state.currentConv?.acpProvider == "agy") {
         val id = state.currentConv.id
         val nativeChildrenFlow = remember(viewModel, id) {
@@ -184,28 +179,15 @@ internal fun ChatTimeline(
     val canonicalMessageIds = remember(canonicalMessages) { canonicalMessages.mapTo(HashSet()) { it.id } }
     val feedItems = state.feedItems
     val artifacts = state.artifacts
-    val attachments = state.attachments
     val messageCheckpoints = state.messageCheckpoints
     val expandedToolRuns = state.expandedToolRuns
-    val activeConversationKey = state.activeConversationKey
-    val latestConversationKey by androidx.compose.runtime.rememberUpdatedState(activeConversationKey)
-    val activeChatProject = state.activeChatProject
-    val agyHubUrl = state.agyHubUrl
     val isAgyChat = state.isAgyChat
-    val isClaudeChat = state.isClaudeChat
-    val isOpenCodeChat = state.isOpenCodeChat
-    val isCodexChat = state.isCodexChat
     val isReadOnlyChat = state.isReadOnlyChat
-    val isActivelyRunning = state.isActivelyRunning
     val isLoadingConversation by viewModel.isLoadingConversation.collectAsStateWithLifecycle()
     val isDevModeEnabled = state.isDevModeEnabled
     val isNetworkConnected = state.isNetworkConnected
-    val systemConnectionState = state.systemConnectionState
     val conversationError = state.conversationError
     val paseoSubmissions = state.paseoSubmissions
-    val effectiveSlashCommands = state.effectiveSlashCommands
-    val slashTrigger = state.slashTrigger
-    val mentionTrigger = state.mentionTrigger
     val isAtBottom = state.isAtBottom
     val isAtTop = state.isAtTop
     val showScrollButton = state.showScrollButton
@@ -235,8 +217,6 @@ internal fun ChatTimeline(
         else viewModel.rejectTerminalTool(toolCall, messageId)
     }
 
-    val handleClaudeCommand = callbacks.handleClaudeCommand
-    val handleCodexCommand = callbacks.handleCodexCommand
                 Box(
                     modifier = modifier
                 ) {
@@ -653,167 +633,29 @@ internal fun ChatTimeline(
                         )
                     }
 
-                    // Floating Slash Commands & Skills Autocomplete Suggestions
-                    val slash = slashTrigger
-                    val slashIndex = slash?.index ?: -1
-                    val isSlashActive = slash != null
-                    val slashQuery = slash?.query ?: ""
-
-                    // opening the "/" menu reads the agent's skills again (at most every 10 s), so ones added meanwhile show
-                    var lastSlashRefresh by remember(currentConv?.id, currentConv?.workspaceUri, currentConv?.cloudProjectId) { mutableStateOf(0L) }
-                    LaunchedEffect(isSlashActive, currentConv?.id, currentConv?.workspaceUri, currentConv?.cloudProjectId) {
-                        if (!isSlashActive) return@LaunchedEffect
-                        val now = System.currentTimeMillis()
-                        if (now - lastSlashRefresh < 10_000) return@LaunchedEffect
-                        lastSlashRefresh = now
-                        when {
-                            isClaudeChat -> claudeBackend.refreshInfoForChat()
-                            isCodexChat -> codexBackend.refreshSkills()
-                            isOpenCodeChat -> openCodeBackend.refreshSlashCommands()
-                            isAgyChat && systemConnectionState.isHubOnline -> SlashCommandsCache.refresh(agyHubUrl,
-                                scope = SlashCommandsCache.Scope(
-                                    agyHubUrl,
-                                    currentConv?.id.orEmpty().takeIf { isExistingConversation }.orEmpty(),
-                                    currentConv?.workspaceUri.orEmpty().let {
-                                        if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
-                                    },
-                                    currentConv?.cloudProjectId.orEmpty()
-                                ))
-                        }
-                    }
-
-                    val customCommands = ai.antigem.data.remote.CustomSlashCommands.commands.toList()
-                    val slashAgent = when {
-                        currentConv?.paseo == true -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
-                        currentConv?.acpProvider != null -> when (currentConv?.acpProvider?.lowercase()) {
-                            "agy" -> ai.antigem.domain.model.AgentKind.AGY
-                            "codex" -> ai.antigem.domain.model.AgentKind.CODEX
-                            "claude" -> ai.antigem.domain.model.AgentKind.CLAUDE
-                            "opencode" -> ai.antigem.domain.model.AgentKind.OPENCODE
-                            else -> null
-                        }
-                        else -> currentConv?.agent
-                    }
-                    val slashLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales.toLanguageTags()
-                    val canOpenSlashPage = slash?.nothingBefore == true && attachments.isEmpty()
-                    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale, canOpenSlashPage) {
-                        if (!isSlashActive) emptyList()
-                        else {
-                            (ai.antigem.data.remote.PromptExpansion.baseSlashItems() + effectiveSlashCommands).filter { item ->
-                                (item.type != "app" || canOpenSlashPage) &&
-                                    slashCommandPresentation(context, slashAgent, item).matches(item, slashQuery)
-                            }
-                        }
-                    }
-
-                    // a Claude command that needs no argument runs on tap (when nothing else is typed and no turn runs)
-                    val slashRunsOnTap: (SlashCommandItem) -> Boolean = { item ->
-                        (isClaudeChat || (isCodexChat && item.type == "command")) && item.type != "app" && item.type != "plugin" && item.type != "custom" && item.argumentHint.isBlank() &&
-                            (slash == null || slash.nothingBefore) && !isActivelyRunning && attachments.isEmpty()
-                    }
-                    DsExpandableContent(
-                        expanded = slashSuggestions.isNotEmpty(),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        SlashCommandOverlay(
-                            items = slashSuggestions,
-                            query = slashQuery,
-                            agent = slashAgent,
-                            runsOnTap = slashRunsOnTap,
-                            onPick = { item ->
-                                val before = inputState.text.substring(0, slashIndex)
-                                val appCmd = if (canOpenSlashPage && isClaudeChat && item.type == "app") claudeBackend.appCommand(item.command) else null
-                                val codexCmd = if (canOpenSlashPage && isCodexChat && item.type == "app") codexBackend.appCommand(item.command) else null
-                                when {
-                                    codexCmd != null -> {
-                                        inputState.setTextAndPlaceCursorAtEnd(before)
-                                        focusManager.clearFocus(force = true)
-                                        keyboardController?.hide()
-                                        handleCodexCommand(codexCmd)
-                                    }
-                                    appCmd != null -> {
-                                        inputState.setTextAndPlaceCursorAtEnd(before)
-                                        focusManager.clearFocus(force = true)
-                                        keyboardController?.hide()
-                                        handleClaudeCommand(appCmd)
-                                    }
-                                    slashRunsOnTap(item) -> {
-                                        // e.g. /compact: Claude Code runs a command sent as a message
-                                        val originKey = activeConversationKey
-                                        val originalText = inputState.text.toString()
-                                        viewModel.sendMessage(item.command) { result ->
-                                            if (result == SendMessageResult.SUBMITTED) {
-                                                callbacks.onUserSentMessage()
-                                                val liveDraft = if (latestConversationKey == originKey)
-                                                    androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
-                                                if (viewModel.finishSubmittedDraft(originKey, originalText, liveDraft)) {
-                                                    inputState.clearText()
-                                                    focusManager.clearFocus(force = true)
-                                                    keyboardController?.hide()
-                                                }
-                                            }
-                                        }
-                                    }
-                                    else -> {
-                                        // "/plu:" and "/plu:<plugin>:" keep the picker open for the next level
-                                        val newText = if (item.command.endsWith(":")) "$before${item.command}" else "$before${item.command} "
-                                        inputState.setTextAndPlaceCursorAtEnd(newText)
-                                    }
-                                }
-                            }
-                        )
-                    }
-
-                    // Floating File Autocomplete Suggestions when user types @
-                    val mention = mentionTrigger
-                    val atIndex = mention?.index ?: -1
-                    val isAtMentioning = mention != null
-                    val atQuery = mention?.query ?: ""
-
-                    // Nothing is loaded before an @mention: the bridge searches the project's files and folders by name
-                    // (by path when the text has a "/") once something is typed. A new keystroke (or removing the @,
-                    // sending, leaving) cancels the running search.
-                    val mentionProjectPath = activeChatProject?.path
-                    var fileSuggestions by remember { mutableStateOf<List<ai.antigem.data.files.ExplorerEntry>>(emptyList()) }
-                    LaunchedEffect(isAtMentioning, atQuery, mentionProjectPath) {
-                        if (!isAtMentioning || atQuery.isBlank() || mentionProjectPath.isNullOrBlank()) {
-                            fileSuggestions = emptyList()
-                            return@LaunchedEffect
-                        }
-                        delay(250) // wait for a pause in typing
-                        fileSuggestions = ai.antigem.data.files.FileExplorerApi.searchFileNames(mentionProjectPath, atQuery, filesOnly = false)
-                    }
-
-                    DsExpandableContent(
-                        expanded = fileSuggestions.isNotEmpty(),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
-                    ) {
-                        ai.antigem.ui.designsystem.DsFloatingPopover(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(vertical = AntiGemDesign.spacing.xs)
-                        ) {
-                            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
-                                items(fileSuggestions, key = { file -> file.path }) { file ->
-                                    ai.antigem.ui.designsystem.DsCompactRow(
-                                        title = file.name, subtitle = file.path,
-                                        leading = {
-                                            Icon(if (file.isDir) DsRoundedIcons.Folder else DsRoundedIcons.File,
-                                                null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(DsRoundedIcons.messageSize))
-                                        },
-                                        onClick = {
-                                            val newText = inputState.text.substring(0, atIndex) + "@${file.path} "
-                                            inputState.setTextAndPlaceCursorAtEnd(newText)
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    TimelineSlashSuggestions(
+                        viewModel = viewModel,
+                        inputState = inputState,
+                        slash = state.slashTrigger,
+                        currentConv = currentConv,
+                        isExistingConversation = isExistingConversation,
+                        isClaudeChat = state.isClaudeChat,
+                        isCodexChat = state.isCodexChat,
+                        isOpenCodeChat = state.isOpenCodeChat,
+                        isAgyChat = isAgyChat,
+                        isActivelyRunning = state.isActivelyRunning,
+                        hasAttachments = state.attachments.isNotEmpty(),
+                        effectiveSlashCommands = state.effectiveSlashCommands,
+                        systemConnectionState = state.systemConnectionState,
+                        agyHubUrl = state.agyHubUrl,
+                        activeConversationKey = state.activeConversationKey,
+                        callbacks = callbacks
+                    )
+                    TimelineMentionSuggestions(
+                        inputState = inputState,
+                        mention = state.mentionTrigger,
+                        mentionProjectPath = state.activeChatProject?.path
+                    )
                 }
 
     AgyTimelineConnectionBanners(
@@ -822,6 +664,200 @@ internal fun ChatTimeline(
         isServerOnline = state.isServerOnline,
         hasMessages = messages.isNotEmpty()
     )
+}
+
+@Composable
+private fun BoxScope.TimelineSlashSuggestions(
+    viewModel: ChatViewModel,
+    inputState: TextFieldState,
+    slash: SlashTrigger?,
+    currentConv: Conversation?,
+    isExistingConversation: Boolean,
+    isClaudeChat: Boolean,
+    isCodexChat: Boolean,
+    isOpenCodeChat: Boolean,
+    isAgyChat: Boolean,
+    isActivelyRunning: Boolean,
+    hasAttachments: Boolean,
+    effectiveSlashCommands: List<SlashCommandItem>,
+    systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
+    agyHubUrl: String,
+    activeConversationKey: String,
+    callbacks: ChatTimelineCallbacks
+) {
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val claudeBackend = viewModel.claudeBackend
+    val openCodeBackend = viewModel.openCodeBackend
+    val codexBackend = viewModel.codexBackend
+    val latestConversationKey by rememberUpdatedState(activeConversationKey)
+    fun dismissKeyboard() {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
+    // Floating Slash Commands & Skills Autocomplete Suggestions
+    val slashIndex = slash?.index ?: -1
+    val isSlashActive = slash != null
+    val slashQuery = slash?.query ?: ""
+
+    // opening the "/" menu reads the agent's skills again (at most every 10 s), so ones added meanwhile show
+    var lastSlashRefresh by remember(currentConv?.id, currentConv?.workspaceUri, currentConv?.cloudProjectId) { mutableStateOf(0L) }
+    LaunchedEffect(isSlashActive, currentConv?.id, currentConv?.workspaceUri, currentConv?.cloudProjectId) {
+        if (!isSlashActive) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        if (now - lastSlashRefresh < 10_000) return@LaunchedEffect
+        lastSlashRefresh = now
+        when {
+            isClaudeChat -> claudeBackend.refreshInfoForChat()
+            isCodexChat -> codexBackend.refreshSkills()
+            isOpenCodeChat -> openCodeBackend.refreshSlashCommands()
+            isAgyChat && systemConnectionState.isHubOnline -> SlashCommandsCache.refresh(agyHubUrl,
+                scope = SlashCommandsCache.Scope(
+                    agyHubUrl,
+                    currentConv?.id.orEmpty().takeIf { isExistingConversation }.orEmpty(),
+                    currentConv?.workspaceUri.orEmpty().let {
+                        if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
+                    },
+                    currentConv?.cloudProjectId.orEmpty()
+                ))
+        }
+    }
+
+    val customCommands = ai.antigem.data.remote.CustomSlashCommands.commands.toList()
+    val slashAgent = when {
+        currentConv?.paseo == true -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
+        currentConv?.acpProvider != null -> when (currentConv?.acpProvider?.lowercase()) {
+            "agy" -> ai.antigem.domain.model.AgentKind.AGY
+            "codex" -> ai.antigem.domain.model.AgentKind.CODEX
+            "claude" -> ai.antigem.domain.model.AgentKind.CLAUDE
+            "opencode" -> ai.antigem.domain.model.AgentKind.OPENCODE
+            else -> null
+        }
+        else -> currentConv?.agent
+    }
+    val slashLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales.toLanguageTags()
+    val canOpenSlashPage = slash?.nothingBefore == true && !hasAttachments
+    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale, canOpenSlashPage) {
+        if (!isSlashActive) emptyList()
+        else {
+            (ai.antigem.data.remote.PromptExpansion.baseSlashItems() + effectiveSlashCommands).filter { item ->
+                (item.type != "app" || canOpenSlashPage) &&
+                    slashCommandPresentation(context, slashAgent, item).matches(item, slashQuery)
+            }
+        }
+    }
+
+    // a Claude command that needs no argument runs on tap (when nothing else is typed and no turn runs)
+    val slashRunsOnTap: (SlashCommandItem) -> Boolean = { item ->
+        (isClaudeChat || (isCodexChat && item.type == "command")) && item.type != "app" && item.type != "plugin" && item.type != "custom" && item.argumentHint.isBlank() &&
+            (slash == null || slash.nothingBefore) && !isActivelyRunning && !hasAttachments
+    }
+    DsExpandableContent(
+        expanded = slashSuggestions.isNotEmpty(),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        SlashCommandOverlay(
+            items = slashSuggestions,
+            query = slashQuery,
+            agent = slashAgent,
+            runsOnTap = slashRunsOnTap,
+            onPick = { item ->
+                val before = inputState.text.substring(0, slashIndex)
+                val appCmd = if (canOpenSlashPage && isClaudeChat && item.type == "app") claudeBackend.appCommand(item.command) else null
+                val codexCmd = if (canOpenSlashPage && isCodexChat && item.type == "app") codexBackend.appCommand(item.command) else null
+                when {
+                    codexCmd != null -> {
+                        inputState.setTextAndPlaceCursorAtEnd(before)
+                        dismissKeyboard()
+                        callbacks.handleCodexCommand(codexCmd)
+                    }
+                    appCmd != null -> {
+                        inputState.setTextAndPlaceCursorAtEnd(before)
+                        dismissKeyboard()
+                        callbacks.handleClaudeCommand(appCmd)
+                    }
+                    slashRunsOnTap(item) -> {
+                        // e.g. /compact: Claude Code runs a command sent as a message
+                        val originKey = activeConversationKey
+                        val originalText = inputState.text.toString()
+                        viewModel.sendMessage(item.command) { result ->
+                            if (result == SendMessageResult.SUBMITTED) {
+                                callbacks.onUserSentMessage()
+                                val liveDraft = if (latestConversationKey == originKey)
+                                    androidx.compose.ui.text.input.TextFieldValue(inputState.text.toString(), inputState.selection) else null
+                                if (viewModel.finishSubmittedDraft(originKey, originalText, liveDraft)) {
+                                    inputState.clearText()
+                                    dismissKeyboard()
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        // "/plu:" and "/plu:<plugin>:" keep the picker open for the next level
+                        val newText = if (item.command.endsWith(":")) "$before${item.command}" else "$before${item.command} "
+                        inputState.setTextAndPlaceCursorAtEnd(newText)
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.TimelineMentionSuggestions(
+    inputState: TextFieldState,
+    mention: MentionTrigger?,
+    mentionProjectPath: String?
+) {
+    // Floating File Autocomplete Suggestions when user types @
+    val atIndex = mention?.index ?: -1
+    val isAtMentioning = mention != null
+    val atQuery = mention?.query ?: ""
+
+    // Nothing is loaded before an @mention: the bridge searches the project's files and folders by name
+    // (by path when the text has a "/") once something is typed. A new keystroke (or removing the @,
+    // sending, leaving) cancels the running search.
+    var fileSuggestions by remember { mutableStateOf<List<ai.antigem.data.files.ExplorerEntry>>(emptyList()) }
+    LaunchedEffect(isAtMentioning, atQuery, mentionProjectPath) {
+        if (!isAtMentioning || atQuery.isBlank() || mentionProjectPath.isNullOrBlank()) {
+            fileSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(250) // wait for a pause in typing
+        fileSuggestions = ai.antigem.data.files.FileExplorerApi.searchFileNames(mentionProjectPath, atQuery, filesOnly = false)
+    }
+
+    DsExpandableContent(
+        expanded = fileSuggestions.isNotEmpty(),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+    ) {
+        ai.antigem.ui.designsystem.DsFloatingPopover(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(vertical = AntiGemDesign.spacing.xs)
+        ) {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
+                items(fileSuggestions, key = { file -> file.path }) { file ->
+                    ai.antigem.ui.designsystem.DsCompactRow(
+                        title = file.name, subtitle = file.path,
+                        leading = {
+                            Icon(if (file.isDir) DsRoundedIcons.Folder else DsRoundedIcons.File,
+                                null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(DsRoundedIcons.messageSize))
+                        },
+                        onClick = {
+                            val newText = inputState.text.substring(0, atIndex) + "@${file.path} "
+                            inputState.setTextAndPlaceCursorAtEnd(newText)
+                        }
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
