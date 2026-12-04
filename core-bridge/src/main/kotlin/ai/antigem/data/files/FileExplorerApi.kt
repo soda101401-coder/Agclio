@@ -190,7 +190,9 @@ object FileExplorerApi {
             }.get().build())
             fun failure(e: Exception): Pair<Int, JSONObject?> {
                 if (!call.isCanceled()) Log.w(TAG, "GET $path failed: ${e.message}")
-                return 0 to JSONObject().put("error", "IDE 桥接不可达。请确认它正在运行。")
+                val message = if (AuthPreferences.isRemoteEndpoint()) "远程文件服务请求失败"
+                    else "本地文件服务请求失败"
+                return 0 to JSONObject().put("error", e.message?.takeIf { it.isNotBlank() }?.let { "$message：$it" } ?: message)
             }
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : okhttp3.Callback {

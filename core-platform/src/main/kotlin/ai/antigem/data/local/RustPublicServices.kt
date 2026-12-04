@@ -556,6 +556,20 @@ object RustPublicServices {
         }
     }
 
+    /** Translate a CLI-visible HOME path into the existing identity-bound guest file namespace.
+     * Shared projects and remote paths retain their existing routing. Never reinterpret a
+     * known session from another runtime as a file in the currently selected runtime. */
+    fun chatFilePath(context: Context, path: String, runtimeId: String? = null): String {
+        if (AuthPreferences.isRemoteEndpoint()) return path
+        val runtime = RuntimeEnvironments.current(context)
+        if (runtimeId != null && runtime.id != runtimeId)
+            throw IOException("文件属于其他运行环境，请切换到会话所属环境后打开。")
+        val linux = runtime as? RuntimeEnvironment.IndependentLinux ?: return path
+        if (path != linux.homePath && !path.startsWith(linux.homePath + "/")) return path
+        val home = systemExplorerPath(context, linux.distro, linux.homePath)
+        return home + path.removePrefix(linux.homePath)
+    }
+
     private fun guestExplorerRoute(context: Context, request: Request, operation: String, input: String?): Request {
         val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
             ?: throw IOException("当前环境不是独立 Linux。")

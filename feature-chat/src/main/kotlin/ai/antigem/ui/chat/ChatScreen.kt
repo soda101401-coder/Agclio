@@ -1094,11 +1094,47 @@ private fun rememberChatLinkHandlers(
             }
         }
     )
-    val linkWorkspace = currentConv?.workingDirectory?.takeIf { it.isNotBlank() } ?: currentConv?.workspaceUri
+    val linkWorkspace = currentConv?.workingDirectory ?: currentConv?.workspaceUri
+    val linkRuntimeId = currentConv?.takeUnless { it.isCloud || it.siwcAccountId != null || it.paseo }?.let { conversation ->
+        when (conversation.agent) {
+            AgentKind.CODEX -> viewModel.codexBackend.nativeRuntimeId(conversation.id)
+            AgentKind.OPENCODE -> viewModel.openCodeBackend.nativeRuntimeId(conversation.id)
+            AgentKind.CLAUDE -> viewModel.claudeBackend.nativeRuntimeId(conversation.id)
+            else -> null
+        }
+    }
+    val localFileLinks = currentConv?.let { !it.isCloud && it.siwcAccountId == null && !it.paseo } == true &&
+        !AuthPreferences.isRemoteEndpoint()
+    // Resolve only on demand; HOME identity and filesystem checks stay off the UI thread.
+    fun openChatFile(rawUrl: String, chooseApp: Boolean) {
+        scope.launch {
+            try {
+                val reference = parseChatSourceReference(rawUrl)
+                val path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    if (!localFileLinks) resolveChatFileLink(reference.path, linkWorkspace)
+                    else {
+                        val runtime = ai.antigem.data.local.RuntimeEnvironments.current(context)
+                        val home = runtime.homePath
+                        val resolved = resolveChatFileLink(reference.path, linkWorkspace?.ifBlank { home } ?: home, home)
+                        ai.antigem.data.local.RustPublicServices.chatFilePath(context, resolved, linkRuntimeId ?: runtime.id)
+                    }
+                }
+                if (path.isNotBlank()) {
+                    if (chooseApp) fileLinkOpener.openWith(path)
+                    else fileLinkOpener.open(path, reference.line, reference.column)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("ChatScreen", "Unable to resolve chat file link", e)
+                AppToastHelper.showToast(e.message ?: context.getString(R.string.workspace_file_cannot_read, rawUrl), ChatToastType.ERROR)
+            }
+        }
+    }
     val commitWorkspace = currentConv?.takeUnless { it.isCloud || it.siwcAccountId != null }?.workspaceUri
         ?.removePrefix("file://")?.takeIf { it.startsWith("/") }
     val gitLinkScope = ai.antigem.data.local.RustPublicServices.gitConnectionScope()
-    val fileLinkHandler = remember(scope, conversations, currentConv?.id, linkWorkspace, commitWorkspace, gitLinkScope, listState, feedSize, isAtBottom) {
+    val fileLinkHandler = remember(scope, conversations, currentConv?.id, linkWorkspace, linkRuntimeId, localFileLinks, commitWorkspace, gitLinkScope, listState, feedSize, isAtBottom) {
         FileLinkHandler(
             onOpenCommit = commitWorkspace?.let { project -> { hash: String ->
                 if (gitLinkScope == ai.antigem.data.local.RustPublicServices.gitConnectionScope()) {
@@ -1111,18 +1147,13 @@ private fun rememberChatLinkHandlers(
                     if (rawUrl.startsWith("https://", true) || rawUrl.startsWith("http://", true) || rawUrl.startsWith("content://", true)) {
                         currentUriHandler.openUri(rawUrl)
                     } else {
-                        val reference = parseChatSourceReference(rawUrl)
-                        val cleanPath = resolveChatFileLink(reference.path, linkWorkspace)
-                        if (cleanPath.isNotBlank()) fileLinkOpener.open(cleanPath, reference.line, reference.column)
+                        openChatFile(rawUrl, chooseApp = false)
                     }
                 } catch (e: Exception) {
                     Log.e("ChatScreen", "Error opening file link $rawUrl", e)
                 }
             },
-            onOpenWith = { rawUrl ->
-                val path = resolveChatFileLink(parseChatSourceReference(rawUrl).path, linkWorkspace)
-                if (path.isNotBlank()) fileLinkOpener.openWith(path)
-            },
+            onOpenWith = { rawUrl -> openChatFile(rawUrl, chooseApp = true) },
             onShowDetails = { rawUrl ->
                 onShowFileDetails(resolveChatFileLink(parseChatSourceReference(rawUrl).path, linkWorkspace))
             },
@@ -2639,11 +2670,14 @@ internal fun parseChatSourceReference(raw: String): ChatSourceReference {
     return ChatSourceReference(android.net.Uri.decode(path), line, column)
 }
 
-internal fun resolveChatFileLink(path: String, workspaceUri: String?): String {
+internal fun resolveChatFileLink(path: String, workspaceUri: String?, home: String? = null): String {
     if (path.startsWith("/") || path.isBlank()) return path
-    val base = workspaceUri?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return path
+    if (path == "~" && home != null) return home
+    val homeRelative = home != null && path.startsWith("~/")
+    val base = (if (homeRelative) home else workspaceUri)?.removePrefix("file://")?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return path
+    val relative = if (homeRelative) path.removePrefix("~/") else path
     val parts = ArrayDeque(base.split('/').filter { it.isNotEmpty() })
-    for (seg in path.split('/')) {
+    for (seg in relative.split('/')) {
         when (seg) {
             "", "." -> {}
             ".." -> if (parts.isNotEmpty()) parts.removeLast()
