@@ -119,6 +119,39 @@ class AcpChatControlsTest {
     }
 
     @Test
+    fun doesNotConfuseBooleanAndStringValuesOrReuseStaleLegacyModel() {
+        val mapped = state("""
+            {"configOptions":[
+              {"id":"engine","category":"model","type":"select","currentValue":"removed","options":[{"value":"m","name":"Main"}]},
+              {"id":"native-flag","type":"boolean","currentValue":"false"},
+              {"id":"native-select","type":"select","currentValue":false,"options":[{"value":"false","name":"False"},{"value":"true","name":"True"}]},
+              {"id":"bad-select","type":"select","currentValue":true,"options":[{"value":true,"name":"Not a string"}]}
+            ],"models":{"currentModelId":"old","availableModels":[{"modelId":"old","name":"Old"}]}}
+        """).mapControls(true)
+        assertEquals("", mapped.controls.modelId)
+        assertEquals(listOf("m"), mapped.controls.models.map { it.id })
+        assertEquals(listOf("native-flag", "native-select"), mapped.controls.options.map { it.id })
+        assertNull(mapped.controls.options[0].selectedId)
+        assertNull(mapped.controls.options[1].selectedId)
+        assertEquals(JsonPrimitive(false), mapped.values.getValue("native-flag").getValue("false"))
+        assertEquals(JsonPrimitive("false"), mapped.values.getValue("native-select").getValue("false"))
+    }
+
+    @Test
+    fun removedOrChangedOptionsDoNotRemainInTheNativeMapping() {
+        val before = state("""
+            {"configOptions":[{"id":"fast","type":"boolean","currentValue":true},
+              {"id":"effort","type":"select","currentValue":"high","options":[{"value":"high","name":"High"}]}]}
+        """).mapControls(true)
+        val after = state("""
+            {"configOptions":[{"id":"fast","type":"select","currentValue":"true","options":[{"value":"true","name":"Fast"}]}]}
+        """).mapControls(true)
+        assertEquals(JsonPrimitive(true), before.values.getValue("fast").getValue("true"))
+        assertEquals(JsonPrimitive("true"), after.values.getValue("fast").getValue("true"))
+        assertNull(after.values["effort"])
+    }
+
+    @Test
     fun exposesLegacyModelsAndOnlyAdvertisedCommandsAndContext() {
         val state = state(
             """{"models":{"currentModelId":"old","availableModels":[{"modelId":"old","name":"Legacy"}]}}""",

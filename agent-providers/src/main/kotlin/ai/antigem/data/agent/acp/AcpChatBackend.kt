@@ -1812,7 +1812,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     fun setOption(id: String, configId: String, value: JsonPrimitive) = runControl(id) { executor, client ->
-        val sessionId = state(id).transcript.conversation.sessionId
+        val current = state(id)
+        // Connection recovery and account checks can suspend. Reuse the current native mapping,
+        // not an option that may have disappeared or changed type while the operation was queued.
+        val nativeValue = current.mapControls(false).values[configId]?.get(value.content)
+        if (nativeValue != value) {
+            controlNotice("原生配置已变化，请重新选择。")
+            return@runControl
+        }
+        val sessionId = current.transcript.conversation.sessionId
         client.setConfigOption(sessionId, configId, value, onResponse = { result ->
             // Apply the native snapshot before subsequent session/update notifications.
             withContext(Dispatchers.Main.immediate) {

@@ -20,7 +20,8 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
     val setup = transcript.setup
     val options = (setup?.get("configOptions") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         .filter { it.text("type") in listOf(null, "select", "boolean") }
-    val modelOptions = options.filter { it.text("type") != "boolean" && it.acpSelectEntries().isNotEmpty() }
+    val modelOptions = options.filter { it.text("type") != "boolean" &&
+        it.acpSelectEntries().any { entry -> (entry["value"] as? JsonPrimitive)?.isString == true } }
     val model = modelOptions.firstOrNull { it.text("category") == "model" && it.text("id") == "model" }
         ?: modelOptions.firstOrNull { it.text("category") == "model" }
         ?: modelOptions.firstOrNull { it.text("category") == null && it.text("id") == "model" }
@@ -38,12 +39,17 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
                 AgentControlChoice("false", "关闭") to JsonPrimitive(false),
             )
         } else entries.mapNotNull { entry ->
-            val value = entry["value"] as? JsonPrimitive ?: return@mapNotNull null
+            val value = (entry["value"] as? JsonPrimitive)?.takeIf { it.isString } ?: return@mapNotNull null
             AgentControlChoice(value.content, entry.text("name") ?: value.content,
                 description = entry.text("description").orEmpty()) to value
         }
         values[id] = pairs.associate { it.first.id to it.second }
         return pairs.map { it.first }
+    }
+
+    fun selectedChoice(option: JsonObject): String? {
+        val current = option["currentValue"] as? JsonPrimitive ?: return null
+        return values[option.text("id")]?.entries?.firstOrNull { it.value == current }?.key
     }
 
     val dynamicModels = model?.let { choices(it) }.orEmpty()
@@ -72,7 +78,7 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
     val controls = options.filterNot { it === model }.mapNotNull { option ->
         val id = option.text("id") ?: return@mapNotNull null
         val choices = choices(option)
-        if (choices.isEmpty()) null else AgentControl(id, option.text("name") ?: id, option.text("currentValue"), choices,
+        if (choices.isEmpty()) null else AgentControl(id, option.text("name") ?: id, selectedChoice(option), choices,
             category = semanticCategory(id, option.text("category"), choices),
             type = if (values[id]?.values?.all { !it.isString && it.booleanOrNull != null } == true)
                 AgentControlType.TOGGLE else AgentControlType.SELECT,
@@ -128,7 +134,8 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
             conversationId = transcript.conversation.id,
             connection = if (connected) AgentConnection.READY else if (connecting || busy) AgentConnection.CONNECTING else AgentConnection.DISCONNECTED,
             models = models,
-            modelId = model?.text("currentValue")?.takeIf { modelOption != null } ?: legacyModels?.text("currentModelId").orEmpty(),
+            modelId = if (modelOption != null && model != null) selectedChoice(model).orEmpty()
+                else legacyModels?.text("currentModelId").orEmpty(),
             options = controls,
             context = if (used != null && limit != null && limit > 0) AgentContextUsage(used, limit) else null,
             commands = commands,
