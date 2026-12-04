@@ -144,7 +144,7 @@ jobs:
           (umask 077; printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$ANTIGEM_KEYSTORE")
           unset RELEASE_KEYSTORE_BASE64
           bash scripts/build_all_apks.sh --release --rust-jni-dir="$RUNNER_TEMP/agclio-rust-jni" \
-            --audit-ndk="$ANDROID_HOME/ndk/28.2.13676358" --max-workers=2 --no-parallel
+            --audit-ndk="$ANDROID_HOME/ndk/28.2.13676358" --max-workers=2
           mv "output/AntiGem-v$APK_VERSION.apk" "output/AntiGem-v$APK_VERSION-zh-CN-arm64.apk"
           if [[ "$RELEASE_TAG" != "v$APK_VERSION" ]]; then
             mv "output/Agclio-v$APK_VERSION-proot-source.tar.gz" "output/Agclio-$RELEASE_TAG-proot-source.tar.gz"
@@ -189,7 +189,7 @@ jobs:
         run: |
           # Reuse the production classes compiled by assembleRelease. AGP 9
           # normally enables only debug host tests; opt into release for this invocation.
-          ./gradlew --continue --max-workers=2 --no-parallel -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
+          ./gradlew --continue --max-workers=2 -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
             testReleaseUnitTest :core-domain:test :core-protocol:test \
             -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" -PprootProfile=enhanced -PprootCandidateDir="$AGCLIO_PROOT_DIR" -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
 
