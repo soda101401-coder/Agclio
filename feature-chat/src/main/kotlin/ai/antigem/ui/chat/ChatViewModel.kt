@@ -1747,7 +1747,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val attachmentProgress: StateFlow<Map<String, Float>> = _attachmentProgress.asStateFlow()
     private val uploadJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     /** The copy folder made for each attachment picked here (deleted if the chip is removed before sending). */
-    private val uploadFolders = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val uploadFolders = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
 
     private fun attachmentFocus(): Pair<String?, Long> = store.currentConversation.value?.id to attachmentFocusVersion
 
@@ -1881,7 +1881,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return
         }
         val id = newAttachmentId()
-        val folder = ai.antigem.data.files.AttachedFiles.newUploadFolder(UUID.randomUUID().toString().replace("-", "").take(16))
+        val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+        val folder = ai.antigem.data.files.AttachedFiles.newUploadFolder(
+            UUID.randomUUID().toString().replace("-", "").take(16), currentSendOrigin().localRuntimeId)
+        if (connection != ai.antigem.data.local.RustPublicServices.editorConnectionScope())
+            throw java.io.IOException("附件所属连接已切换，请重新选择。")
         val sharedUpload = !folder.startsWith(ai.antigem.data.files.AttachedFiles.UPLOADS_DIR + "/")
         val safeName = fileName.map { c -> if (c == '/' || c == '\\' || c == '\u0060' || c.isISOControl()) '_' else c }
             .joinToString("").trim().take(80).let { if (it.isBlank() || it == "." || it == "..") "attachment" else it }
@@ -1896,16 +1900,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             base64 = image?.let { android.util.Base64.encodeToString(it.bytes, android.util.Base64.NO_WRAP) },
             reference = true
         )
-        uploadFolders[id] = folder
+        uploadFolders[id] = folder to connection
         _attachmentProgress.update { it + (id to 0f) }
         val job = viewModelScope.launch {
             var sentTotal = 0L
             var lastPercent = -1
-            val result = ai.antigem.data.files.FileExplorerApi.upload(
+            val result = ai.antigem.data.files.FileExplorerApi.uploadScoped(
                 input = { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("无法读取该文件") },
                 length = -1,
                 targetPath = "$folder/$safeName",
-                conflict = if (sharedUpload) "fail" else "rename"
+                conflict = if (sharedUpload) "fail" else "rename",
+                scope = connection,
+                marker = null
             ) { sent ->
                 sentTotal = sent
                 if (fileSize > 0) {
@@ -1919,13 +1925,18 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             // Rust returns its host path; the prompt must contain the
             // selected runtime's path. Reserved uploads use conflict=fail.
             val path = result.path?.let { if (sharedUpload) "$folder/$safeName" else it }
-            if (result.ok && !path.isNullOrBlank()) {
-                ai.antigem.data.files.AttachedFiles.uploadFolderOf(path)?.let { actual -> uploadFolders[id] = actual }
+            if (result.ok && !path.isNullOrBlank() &&
+                connection == ai.antigem.data.local.RustPublicServices.editorConnectionScope()) {
+                ai.antigem.data.files.AttachedFiles.uploadFolderOf(path)?.let { actual ->
+                    uploadFolders.computeIfPresent(id) { _, _ -> actual to connection }
+                }
                 val size = sentTotal
                 updatePreparedAttachment(id) { it.copy(path = path, size = size) }
             } else if (isActive) {
                 updatePreparedAttachment(id) { null }
-                uploadFolders.remove(id)?.let { ai.antigem.data.files.FileExplorerApi.delete(listOf(it)) }
+                uploadFolders.remove(id)?.let { (dir, scope) ->
+                    ai.antigem.data.files.FileExplorerApi.deleteScoped(listOf(dir), scope)
+                }
                 ai.antigem.ui.components.AppToastHelper.showToast(
                     context.getString(
                         R.string.main_ui_could_not_copy_to_the_agent_s,
@@ -2026,8 +2037,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val job = uploadJobs.remove(target.id)
         job?.cancel()
         if (target.reference) {
-            val folder = uploadFolders.remove(target.id) ?: return
-            val delete: () -> Unit = { viewModelScope.launch(Dispatchers.IO) { ai.antigem.data.files.FileExplorerApi.delete(listOf(folder)) } }
+            val (folder, connection) = uploadFolders.remove(target.id) ?: return
+            val delete: () -> Unit = { viewModelScope.launch(Dispatchers.IO) {
+                ai.antigem.data.files.FileExplorerApi.deleteScoped(listOf(folder), connection)
+            } }
             // a running copy is removed once it has stopped (the bridge drops the partial file itself)
             if (job != null) job.invokeOnCompletion { delete() } else delete()
             return

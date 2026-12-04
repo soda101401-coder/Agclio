@@ -62,11 +62,14 @@ object RustPublicServices {
     fun active(): Boolean = app?.let(::managesLocal) == true
 
     /** Stable runtime-visible location for a new app-owned attachment. */
-    fun chatUploadFolder(id: String): String? {
+    fun chatUploadFolder(id: String, runtimeId: String? = null): String? {
         val context = app ?: return null
-        if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
+        if (AuthPreferences.isRemoteEndpoint()) return null
         require(id.matches(Regex("[0-9a-f]{16}")))
-        val root = when (val runtime = RuntimeEnvironments.current(context)) {
+        val runtime = if (runtimeId == null) RuntimeEnvironments.current(context)
+            else RuntimeEnvironments.byId(context, runtimeId) ?: return null
+        if (!localServicesAvailable(context, runtime)) return null
+        val root = when (runtime) {
             is RuntimeEnvironment.IndependentLinux -> LinuxEnvironmentManager.GUEST_PROJECTS
             is RuntimeEnvironment.Termux -> File(runtime.projectsPath).canonicalPath
             else -> return null

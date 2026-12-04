@@ -368,8 +368,10 @@ object FileExplorerApi {
         }
     }
 
-    suspend fun delete(paths: List<String>): FsResult =
-        post("/api/fs/delete", JSONObject().put("paths", JSONArray(paths))).let { (c, o) -> batch(c, o, paths.size) }
+    suspend fun delete(paths: List<String>): FsResult = deleteScoped(paths, null)
+
+    suspend fun deleteScoped(paths: List<String>, scope: String?): FsResult =
+        post("/api/fs/delete", JSONObject().put("paths", JSONArray(paths)), scope).let { (c, o) -> batch(c, o, paths.size) }
 
     suspend fun compress(sources: List<String>, target: String,
         onProgress: ((FsTransferProgress) -> Unit)? = null): FsResult {

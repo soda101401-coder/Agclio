@@ -18,8 +18,10 @@ object AttachedFiles {
     const val UPLOADS_DIR = "~/.antigem/uploads"
 
     /** Legacy servers retain their HOME path; Rust uses the shared mount. */
-    fun newUploadFolder(id: String): String =
-        ai.antigem.data.local.RustPublicServices.chatUploadFolder(id) ?: "$UPLOADS_DIR/$id"
+    fun newUploadFolder(id: String, runtimeId: String? = null): String =
+        if (ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()) "$UPLOADS_DIR/$id"
+        else ai.antigem.data.local.RustPublicServices.chatUploadFolder(id, runtimeId)
+            ?: throw java.io.IOException("附件所属运行环境不可用。")
     private const val UPLOADS_MARK = "/.antigem/uploads/"
     private const val OCTET = "application/octet-stream"
     private const val ORIGINAL_NOTE = "full-size original of an image attached above"
