@@ -674,18 +674,21 @@ private val ai.antigem.data.agent.codex.CodexState.isComposerOnline: Boolean
 
 private fun ai.antigem.data.agent.AgentControl.toComposerGroup(
     context: android.content.Context,
+    selectConfirmed: ((String, String, (Boolean) -> Unit) -> Unit)? = null,
     select: (String, String) -> Unit,
 ): ComposerOptionGroup = ComposerOptionGroup(semantic, label, choices.mapNotNull { choice ->
     val kind = choice.permissionKind
     val label = if (kind != null) quickPermissionLabel(context, kind) ?: return@mapNotNull null
         else choice.label
-    ComposerControlOption(choice.id, label, choice.id == selectedId, description = choice.description) {
+    ComposerControlOption(choice.id, label, choice.id == selectedId,
+        onSelectWithResult = if (confirmedWrite && selectConfirmed != null) { done -> selectConfirmed(id, choice.id, done) } else null,
+        description = choice.description) {
         select(id, choice.id)
     }
 })
 
 private enum class ComposerControlSource {
-    UNAVAILABLE, ROUTED, NATIVE_OPTIONS, AGY_ACP_DRAFT, AGY
+    UNAVAILABLE, ROUTED, NATIVE_OPTIONS, AGY_ACP_DRAFT
 }
 
 private fun composerControlSource(
@@ -702,7 +705,7 @@ private fun composerControlSource(
     isAgyAcp -> ComposerControlSource.AGY_ACP_DRAFT
     hasNativeOptions -> ComposerControlSource.NATIVE_OPTIONS
     state.isOpenCodeChat -> ComposerControlSource.UNAVAILABLE
-    else -> ComposerControlSource.AGY
+    else -> ComposerControlSource.UNAVAILABLE
 }
 
 /** Independent composition scope for the model card and native control projections. */
@@ -754,14 +757,6 @@ private fun ChatComposerModelControls(
     val nativeOptionsBackend = viewModel.nativeChatOptionsBackend(currentConv, draftAgent)
     val source = composerControlSource(state, activeControls, hasBackendControls, modelControlsReady, isAgyAcp,
         nativeOptionsBackend != null)
-    val rustHostGeneration = when (source) {
-        ComposerControlSource.AGY -> {
-            val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsState()
-            remember(rustHostStatus) { ai.antigem.data.local.LocalServerManager.rustHostConnection().generation }
-        }
-        else -> null
-    }
-
     val sections = when (source) {
         ComposerControlSource.UNAVAILABLE, ComposerControlSource.AGY_ACP_DRAFT -> ComposerCardSections()
         ComposerControlSource.ROUTED -> routedComposerSections(viewModel, state, checkNotNull(activeControls), chatControlQuota)
@@ -770,10 +765,10 @@ private fun ChatComposerModelControls(
             when {
                 state.isClaudeChat -> controls.copy(quotaWindows = claudeComposerQuota(viewModel, state))
                 state.isCodexChat -> controls.copy(quotaWindows = codexComposerQuota(viewModel, state))
+                state.isAgyChat && !state.isPaseoChat -> controls.copy(quotaWindows = agyComposerQuota(viewModel, state))
                 else -> controls
             }
         }
-        ComposerControlSource.AGY -> agyComposerSections(viewModel, state, rustHostGeneration)
     }
 
     // Execution owner is distinct from native Build/Plan and other Agent modes.
@@ -894,7 +889,7 @@ private fun routedComposerSections(
     val context = LocalContext.current
     val controlGroups = controls.options
         .filter { it.scope == AgentControlScope.SESSION && it.choices.isNotEmpty() }
-        .map { it.toComposerGroup(context, viewModel::selectChatOption) }
+        .map { it.toComposerGroup(context, select = viewModel::selectChatOption) }
     LaunchedEffect(controls.conversationId) { viewModel.refreshChatControlQuota() }
     return ComposerCardSections(quotaSections = quotaSections, controlGroups = controlGroups)
 }
@@ -957,43 +952,26 @@ private fun nativeComposerSections(
     val optionsFlow = remember { backend.observeChatOptions(selectedModelId) }
     val options by optionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     ComposerCardSections(controlGroups = options.map { option ->
-        option.toComposerGroup(context) { id, choice -> backend.selectChatOption(conversationId, selectedModelId, id, choice) }
+        option.toComposerGroup(context,
+            selectConfirmed = { id, choice, done -> backend.selectConfirmedChatOption(conversationId, selectedModelId, id, choice, done) }
+        ) { id, choice -> backend.selectChatOption(conversationId, selectedModelId, id, choice) }
     })
 }
 
 @Composable
-private fun agyComposerSections(
+private fun agyComposerQuota(
     viewModel: ChatViewModel,
     state: ChatComposerUiState,
-    rustHostGeneration: String?,
-): ComposerCardSections {
+): List<ai.antigem.domain.model.QuotaWindowUi> {
     val context = LocalContext.current
-    val currentConv = state.currentConv
     val selectedModelId = state.selectedModelId
     val currentModel = state.currentModel
     val currentQuota = state.currentQuota
-    // Native Antigravity (AGY)
     val agyModels = state.enabledModels
     val quotaSummary = state.agyQuotaSummary
-    val hubSettings by viewModel.securityManager.globalSecuritySettings.collectAsState()
-    val hubProjects by viewModel.securityManager.projectsList.collectAsState()
-    val localHub = ai.antigem.data.local.LocalServerManager.ownsAgyHub()
-    val hubStatus by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
-    val securityHub = ai.antigem.data.preferences.AuthPreferences.currentHubUrl
-    val hubReady = !localHub || hubStatus.phase == ai.antigem.data.local.LocalServerManager.AgyHubPreviewPhase.READY
-    val project = remember(hubProjects, hubSettings, currentConv, securityHub, hubStatus, rustHostGeneration) {
-        viewModel.agyBackend.conversationSecurityProject(currentConv)
-    }
-    LaunchedEffect(currentConv?.id, securityHub, rustHostGeneration, hubReady,
-        hubStatus.runtimeId, hubStatus.generation, hubStatus.accountRevision) {
-        if (hubReady) viewModel.securityManager.loadSecurityAndProjectSettings(securityHub)
-    }
     val families = remember(agyModels) { ai.antigem.ui.models.groupModelsByBaseName(agyModels) }
     val activeFamily = remember(families, selectedModelId) {
         families.firstOrNull { f -> f.variants.any { it.model.id == selectedModelId } }
-    }
-    val variants = remember(activeFamily) {
-        activeFamily?.variants?.sortedBy { ai.antigem.ui.models.tierRank(it.tierLabel) }.orEmpty()
     }
     val agyGroups = remember(quotaSummary) {
         ai.antigem.domain.model.AgyQuotaGroups.groups(quotaSummary)
@@ -1033,82 +1011,6 @@ private fun agyComposerSections(
         }
         list
     }
-    val tierOptions = if (variants.size > 1) {
-        variants.map { v ->
-            ComposerControlOption(
-                id = v.model.id,
-                label = v.tierLabel.ifBlank { v.model.displayName },
-                selected = v.model.id == selectedModelId,
-                onSelect = { viewModel.selectModel(v.model.id) }
-            )
-        }
-    } else emptyList()
-    val securityReady = hubReady && viewModel.agyBackend.canConfigureConversationSecurity(currentConv)
-    val global = hubSettings.takeIf { securityReady }
-    val manager = viewModel.securityManager
-    val command = project?.autoExecutionPolicy ?: global?.autoExecutionPolicy
-    val fileAccess = project?.fileAccessPolicy ?: global?.nonWorkspaceFileAccessPolicy
-    val review = project?.artifactReviewMode ?: global?.artifactReviewMode
-    var agyCatalog by remember(currentConv?.id, securityHub, project?.id, rustHostGeneration, hubStatus.generation, hubStatus.accountRevision) {
-        mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
-    }
-    // A review-only change must not rebuild the permission selector.
-    LaunchedEffect(currentConv?.id, securityHub, project?.id, rustHostGeneration,
-        hubStatus.generation, hubStatus.accountRevision, global != null, command, fileAccess) {
-        agyCatalog = if (global == null) null else {
-            ai.antigem.data.local.RustPermissionManager.catalog(
-                source = "agy-hub",
-                agyHubContext = org.json.JSONObject()
-                    .put("hasGlobal", true)
-                    // Display effective permission values; inheritance is edited in settings.
-                    .put("hasProject", false)
-                    .apply {
-                        command?.let { put("autoExecutionPolicy", it) }
-                        fileAccess?.let { put("fileAccessPolicy", it) }
-                    }
-            )
-        }
-    }
-    val customPreset = agyCatalog?.customPreset == true
-    val permissionTitle = if (project != null) {
-        if (customPreset) "权限 · 自定义" else "权限"
-    } else {
-        if (customPreset) "权限 · 全局自定义" else "权限 · 全局"
-    }
-    val permissionOptions = agyCatalog?.shortcuts.orEmpty().takeIf { securityReady }.orEmpty().mapNotNull { opt ->
-        val label = if (opt.id == "wide") "手动·全盘" else quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
-        ComposerControlOption(opt.id, label, opt.selected,
-            onSelectWithResult = { done ->
-                if (viewModel.agyBackend.canConfigureConversationSecurity(currentConv) &&
-                    securityHub == ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
-                    manager.applySecurityPreset(project, opt.id, done)
-                else done(false)
-            }
-        )
-    }
-    val additionalOptions = if (global != null) {
-        val reviewChoices = listOf(
-            "ARTIFACT_REVIEW_MODE_ALWAYS" to "询问",
-            "ARTIFACT_REVIEW_MODE_TURBO" to "自动"
-        )
-        val title = if (review == "ARTIFACT_REVIEW_MODE_AUTO") "成果审阅 · 智能" else "成果审阅"
-        listOf(ComposerOptionGroup(AgentControlCategory.REVIEW, title, reviewChoices.map { (id, label) ->
-            ComposerControlOption(id, label, review == id,
-                onSelectWithResult = { done ->
-                    if (!viewModel.agyBackend.canConfigureConversationSecurity(currentConv) ||
-                        securityHub != ai.antigem.data.preferences.AuthPreferences.currentHubUrl) done(false)
-                    else if (project != null) manager.updateProjectReview(project, id, done)
-                    else manager.updateGlobalArtifactReviewMode(id, done)
-                }
-            )
-        }))
-    } else emptyList()
     LaunchedEffect(Unit) { viewModel.refreshQuotas(force = true, showToastFeedback = false) }
-    return ComposerCardSections(
-        quotaWindows = quotaWindows,
-        controlGroups = listOf(
-            ComposerOptionGroup(AgentControlCategory.REASONING, "推理", tierOptions),
-            ComposerOptionGroup(AgentControlCategory.PERMISSION, permissionTitle, permissionOptions),
-        ) + additionalOptions,
-    )
+    return quotaWindows
 }

@@ -30,6 +30,13 @@ import kotlinx.serialization.encodeToString
 import android.util.Log
 import java.util.UUID
 import ai.antigem.data.agent.AgentChatBackend
+import ai.antigem.data.agent.AgentChatOptionsBackend
+import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlScope
+import ai.antigem.data.local.RustPermissionManager
+import ai.antigem.domain.model.groupModelsByBaseName
+import ai.antigem.domain.model.tierRank
 import ai.antigem.data.agent.updateConversationRow
 import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.domain.model.AgentKind
@@ -50,7 +57,7 @@ class AgyChatBackend(
     private val isNetworkConnectedProvider: () -> Boolean,
     private val onHubOnline: () -> Unit,
     private val uiHooks: ai.antigem.data.agent.AgentUiHooks = ai.antigem.data.agent.AgentUiHooks.NoOp
-) : AgentChatBackend {
+) : AgentChatBackend, AgentChatOptionsBackend {
 
     override val kind = AgentKind.AGY
 
@@ -726,6 +733,107 @@ class AgyChatBackend(
         securityManager.settingsMatchConversation(conversation, unstarted = conversation?.id in unstartedCascadeIds) &&
             (conversation == null || (conversation.workspaceUri.isNullOrBlank() && conversation.cloudProjectId == null) ||
                 conversationSecurityProject(conversation) != null)
+
+    /** Read-only projection of model variants and the currently bound Hub security settings. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> {
+        val reasoning = enabledModels.map { models ->
+            val family = groupModelsByBaseName(models).firstOrNull { group -> group.variants.any { it.model.id == modelId } }
+            val variants = family?.variants.orEmpty().sortedBy { tierRank(it.tierLabel) }
+            if (variants.size <= 1) null else AgentControl("reasoning-model", "推理", modelId,
+                variants.map { AgentControlChoice(it.model.id, it.tierLabel.ifBlank { it.model.displayName }) },
+                category = "thought_level")
+        }.distinctUntilChanged()
+        val hubTarget = combine(
+            authPrefs.agyHubUrl.distinctUntilChanged(), authPrefs.observeRemoteMode(),
+            LocalServerManager.agyHubPreviewStatus.map { status ->
+                listOf(status.phase, status.runtimeId, status.generation, status.accountRevision, status.port, status.hostGeneration)
+            }.distinctUntilChanged(),
+            LocalServerManager.rustHostStatus.map { LocalServerManager.rustHostConnection().generation }.distinctUntilChanged()
+        ) { url, remote, status, host -> listOf(url, remote, status, host) }.distinctUntilChanged()
+        val security = hubTarget.flatMapLatest {
+            flow<List<AgentControl>> {
+                emit(emptyList())
+                val url = AuthPreferences.currentHubUrl
+                if (LocalServerManager.ownsAgyHub() &&
+                    LocalServerManager.agyHubPreviewStatus.value.phase != LocalServerManager.AgyHubPreviewPhase.READY) return@flow
+                // Join the existing native settings read; do not expose an old account snapshot.
+                securityManager.loadSecurityAndProjectSettings(url).join()
+                val settings = combine(currentConversation, securityManager.globalSecuritySettings, securityManager.projectsList) { conv, global, _ ->
+                    if (AuthPreferences.currentHubUrl != url || !canConfigureConversationSecurity(conv)) null
+                    else global?.let { conversationSecurityProject(conv) to it }
+                }.distinctUntilChanged()
+                val permissions = settings.map { pair ->
+                    pair?.let { (project, global) ->
+                        Triple(project?.id, project?.autoExecutionPolicy ?: global.autoExecutionPolicy,
+                            project?.fileAccessPolicy ?: global.nonWorkspaceFileAccessPolicy)
+                    }
+                }.distinctUntilChanged().mapLatest { effective ->
+                    if (effective == null) return@mapLatest null
+                    val (projectId, command, fileAccess) = effective
+                    val catalog = try {
+                        RustPermissionManager.catalog(source = "agy-hub", agyHubContext = org.json.JSONObject()
+                            .put("hasGlobal", true).put("hasProject", false)
+                            .put("autoExecutionPolicy", command).put("fileAccessPolicy", fileAccess))
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) { null } ?: return@mapLatest null
+                    val options = catalog.shortcuts
+                    val title = if (projectId != null) {
+                        if (catalog.customPreset) "权限 · 自定义" else "权限"
+                    } else if (catalog.customPreset) "权限 · 全局自定义" else "权限 · 全局"
+                    AgentControl("permission", title, options.firstOrNull { it.selected }?.id,
+                        options.map { option ->
+                            if (option.id == "wide") AgentControlChoice(option.id, "手动·全盘")
+                            else AgentControlChoice(option.id, option.id, permissionKind = option.kind)
+                        }, category = "permission", scope = if (projectId == null) AgentControlScope.GLOBAL else AgentControlScope.WORKSPACE,
+                        confirmedWrite = true)
+                }
+                val reviews = settings.map { pair ->
+                    pair?.let { (project, global) ->
+                        val review = project?.artifactReviewMode ?: global.artifactReviewMode
+                        AgentControl("review", if (review == "ARTIFACT_REVIEW_MODE_AUTO") "成果审阅 · 智能" else "成果审阅",
+                            review, listOf(AgentControlChoice("ARTIFACT_REVIEW_MODE_ALWAYS", "询问"),
+                                AgentControlChoice("ARTIFACT_REVIEW_MODE_TURBO", "自动")),
+                            category = "review", scope = if (project == null) AgentControlScope.GLOBAL else AgentControlScope.WORKSPACE,
+                            confirmedWrite = true)
+                    }
+                }.distinctUntilChanged()
+                emitAll(combine(permissions, reviews) { permission, review ->
+                    listOfNotNull(permission, review).filter { it.choices.isNotEmpty() }
+                })
+            }
+        }
+        return combine(reasoning, security) { effort, controls -> listOfNotNull(effort) + controls }
+    }
+
+    override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
+        val conv = currentConversation.value
+        if (conv?.id != conversationId || (conv != null && (conv.agent != kind || conv.acpProvider != null || conv.paseo)) ||
+            selectedModelId.value != modelId || optionId != "reasoning-model") return
+        val family = groupModelsByBaseName(enabledModels.value).firstOrNull { group -> group.variants.any { it.model.id == modelId } }
+        if (family?.variants?.any { it.model.id == choiceId } == true) selectModel(choiceId)
+    }
+
+    override fun selectConfirmedChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String,
+                                           onComplete: (Boolean) -> Unit) {
+        val conv = currentConversation.value
+        if (conv?.id != conversationId || (conv != null && (conv.agent != kind || conv.acpProvider != null || conv.paseo)) ||
+            selectedModelId.value != modelId || !canConfigureConversationSecurity(conv)) {
+            onComplete(false)
+            return
+        }
+        val project = conversationSecurityProject(conv)
+        when (optionId) {
+            "permission" -> if (choiceId in setOf("manual", "wide", "auto"))
+                securityManager.applySecurityPreset(project, choiceId, onComplete) else onComplete(false)
+            "review" -> if (choiceId in setOf("ARTIFACT_REVIEW_MODE_ALWAYS", "ARTIFACT_REVIEW_MODE_TURBO")) {
+                if (project != null) securityManager.updateProjectReview(project, choiceId, onComplete)
+                else securityManager.updateGlobalArtifactReviewMode(choiceId, onComplete)
+            } else onComplete(false)
+            else -> onComplete(false)
+        }
+    }
 
     private data class AccountPresentation(
         val models: List<AiModel>,

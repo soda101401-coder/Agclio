@@ -61,7 +61,7 @@ class AgySecuritySettingsManager(
     private val _isProjectsLoading = MutableStateFlow(false)
     val isProjectsLoading: StateFlow<Boolean> = _isProjectsLoading.asStateFlow()
 
-    fun loadSecurityAndProjectSettings(targetHubUrl: String = AuthPreferences.currentHubUrl) {
+    fun loadSecurityAndProjectSettings(targetHubUrl: String = AuthPreferences.currentHubUrl): Job =
         backendScope.launch {
             val hubUrl = targetHubUrl.trim()
             if (hubUrl.isBlank()) {
@@ -99,7 +99,6 @@ class AgySecuritySettingsManager(
             }
             _isProjectsLoading.value = false
         }
-    }
 
     private fun mutateGlobalPermissionGrants(
         op: String,

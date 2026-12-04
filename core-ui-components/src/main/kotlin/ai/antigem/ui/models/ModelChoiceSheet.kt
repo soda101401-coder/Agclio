@@ -19,9 +19,7 @@ import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsProgress
 import ai.antigem.ui.designsystem.dsGroupedRowShape
-import ai.antigem.domain.model.AgyQuotaGroups
 import ai.antigem.domain.model.AiModel
-import ai.antigem.domain.model.ModelFamily
 import ai.antigem.domain.model.quotaPercentText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.background
@@ -336,65 +334,12 @@ fun QuotaMeter(window: QuotaWindowUi, modifier: Modifier = Modifier) {
     }
 }
 
-fun tierRank(label: String): Int = when (label.lowercase()) {
-    "low" -> 1
-    "medium", "med" -> 2
-    "high" -> 3
-    "xhigh" -> 4
-    else -> 5
-}
-
-/** One model's tier (Low, Medium, High, XHigh) as a selectable variant. */
-data class ModelVariant(
-    val model: AiModel,
-    val tierLabel: String
-)
-
-/** A model with all its thinking tiers. */
-data class SubGroupedModel(
-    val baseId: String,
-    val baseName: String,
-    val description: String,
-    val family: ModelFamily,
-    val variants: List<ModelVariant>
-)
-
-private val TIER_LABEL_REGEX = Regex("\\s*\\((XHigh|High|Medium|Low|Med|Thinking)\\)", RegexOption.IGNORE_CASE)
-
-fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> {
-    val map = LinkedHashMap<String, MutableList<AiModel>>()
-    for (model in models) map.getOrPut(AgyQuotaGroups.modelKey(model)) { mutableListOf() }.add(model)
-
-    return map.map { (baseId, modelList) ->
-        val first = modelList.first()
-        val cleanBaseName = first.baseName.ifBlank { first.displayName }
-            .replace(TIER_LABEL_REGEX, "")
-            .trim()
-        val variants = modelList.map { m ->
-            val rawTier = m.tier?.ifBlank { null }
-            val label = rawTier ?: when {
-                m.key.endsWith("-xhigh", ignoreCase = true) || m.id.endsWith("-xhigh", ignoreCase = true) || m.displayName.contains("XHigh", ignoreCase = true) -> "XHigh"
-                m.key.endsWith("-high", ignoreCase = true) || m.id.endsWith("-high", ignoreCase = true) || m.displayName.contains("High", ignoreCase = true) -> "High"
-                m.key.endsWith("-medium", ignoreCase = true) || m.key.endsWith("-med", ignoreCase = true) || m.id.endsWith("-medium", ignoreCase = true) || m.displayName.contains("Medium", ignoreCase = true) -> "Medium"
-                m.key.endsWith("-low", ignoreCase = true) || m.id.endsWith("-low", ignoreCase = true) || m.displayName.contains("Low", ignoreCase = true) -> "Low"
-                else -> ""
-            }
-            val normalized = when {
-                label.equals("Med", ignoreCase = true) -> "Medium"
-                label.equals("xhigh", ignoreCase = true) -> "XHigh"
-                else -> label
-            }
-            ModelVariant(m, normalized)
-        }
-        SubGroupedModel(
-            baseId = baseId,
-            baseName = cleanBaseName,
-            description = first.description,
-            family = first.family,
-            variants = variants
-        )
-    }
-}
+// Keep the existing picker API backed by the shared domain model grouping.
+typealias ModelVariant = ai.antigem.domain.model.ModelVariant
+typealias SubGroupedModel = ai.antigem.domain.model.SubGroupedModel
+fun tierRank(label: String): Int = ai.antigem.domain.model.tierRank(label)
+fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> =
+    ai.antigem.domain.model.groupModelsByBaseName(models)
 
 /**
  * Helpers to format clean, modern quota lines like "5h · 15% · 2h 4m" and "Weekly · 85% · 3d 21h".

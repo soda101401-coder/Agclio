@@ -38,6 +38,7 @@ data class AgentControl(
     val choices: List<AgentControlChoice>,
     val category: String? = null,
     val scope: AgentControlScope = AgentControlScope.SESSION,
+    val confirmedWrite: Boolean = false,
 ) {
     val semantic: AgentControlCategory get() = AgentControlCategory.fromWire(category)
 }
@@ -104,6 +105,9 @@ data class AgentChatControls(
 interface AgentChatOptionsBackend {
     fun observeChatOptions(modelId: String): kotlinx.coroutines.flow.Flow<List<AgentControl>>
     fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String)
+    /** Only controls marked confirmedWrite use this path. Success means native read-back confirmed it. */
+    fun selectConfirmedChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String,
+                                  onComplete: (Boolean) -> Unit) { onComplete(false) }
 }
 
 /** Chat controls negotiated by a backend for a specific conversation. */
