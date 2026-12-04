@@ -167,12 +167,12 @@ class ClaudeChatBackend(
         settings ?: return emptyList()
         fun str(key: String) = (settings[key] as? JsonPrimitive)?.contentOrNull
         val model = str("model") ?: "default"
-        val effort = str("effortLevel") ?: "default"
         val defaultLabel = effortLabel(null)
         val selectableModels = models.filterNot { it.disabled }
         val modelInfo = selectableModels.firstOrNull { it.value == model }
             ?: selectableModels.singleOrNull { it.resolvedModel == model }
         val levels = modelInfo?.supportedEffortLevels.orEmpty()
+        val effort = claudeConfiguredEffort(settings, modelInfo, model)?.takeIf { it in levels } ?: "default"
         val thinking = (settings["alwaysThinkingEnabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.contentOrNull?.toBooleanStrictOrNull()
         return buildList {
             add(AgentControl("model", application.getString(R.string.claude_settings_screen_default_model), model,
@@ -202,7 +202,13 @@ class ClaudeChatBackend(
             choice == "default" -> null
             else -> JsonPrimitive(choice)
         }
-        config.setValue(id, value)
+        if (id == "effortLevel") {
+            val settings = config.settings.value ?: return
+            val model = (settings["model"] as? JsonPrimitive)?.contentOrNull ?: "default"
+            val info = modelInfos.value.firstOrNull { it.value == model }
+                ?: modelInfos.value.singleOrNull { it.resolvedModel == model }
+            config.saveSettings(claudeWriteConfiguredEffort(settings, info, model, value))
+        } else config.setValue(id, value)
     }
 
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> {
@@ -878,8 +884,11 @@ class ClaudeChatBackend(
             commit = {
                 controlsTouched = true
                 setSelectedModel(modelId)
-                val levels = _modelInfos.value.find { it.value == modelId }?.supportedEffortLevels.orEmpty()
-                if (_effort.value != null && levels.isNotEmpty() && _effort.value !in levels) setEffort(null)
+                if (!processLive) _effort.value = configuredEffort(modelId)
+                else {
+                    val levels = _modelInfos.value.find { it.value == modelId }?.supportedEffortLevels.orEmpty()
+                    if (_effort.value != null && levels.isNotEmpty() && _effort.value !in levels) setEffort(null)
+                }
             },
             // the bridge remembers the chat's model for its next start (a reopened chat stays on the provider)
             configureLive = true
@@ -1110,7 +1119,7 @@ class ClaudeChatBackend(
         controlsTouched = false
         val d = chatDefaults
         _selectedModelId.value = d.model ?: "default"
-        _effort.value = d.effort
+        _effort.value = configuredEffort(_selectedModelId.value)
         _appliedEffort.value = null
         _thinkingEnabled.value = d.thinking
     }
@@ -1124,7 +1133,7 @@ class ClaudeChatBackend(
                 fun str(key: String) = (st[key] as? JsonPrimitive)?.contentOrNull
                 chatDefaults = ChatDefaults(
                     model = str("model"),
-                    effort = str("effortLevel"),
+                    settings = st,
                     thinking = str("alwaysThinkingEnabled")?.toBooleanStrictOrNull() ?: true
                 )
                 val cur = store.currentConversation.value
@@ -1135,7 +1144,15 @@ class ClaudeChatBackend(
         }
     }
 
-    private data class ChatDefaults(val model: String? = null, val effort: String? = null, val thinking: Boolean = true)
+    private data class ChatDefaults(val model: String? = null, val settings: JsonObject = JsonObject(emptyMap()), val thinking: Boolean = true)
+
+    private fun configuredEffort(modelId: String): String? {
+        if (providerOf(modelId).isNotEmpty()) return null
+        val info = modelInfos.value.firstOrNull { it.value == modelId }
+            ?: modelInfos.value.singleOrNull { it.resolvedModel == modelId }
+        val value = claudeConfiguredEffort(chatDefaults.settings, info, modelId)
+        return value?.takeIf { info == null || it in info.supportedEffortLevels }
+    }
 
     private data class ChatControls(val model: String, val effort: String?, val thinking: Boolean)
 
@@ -1366,6 +1383,9 @@ class ClaudeChatBackend(
                 )
             }
             publishModels()
+            val conv = store.currentConversation.value
+            if (!controlsTouched && conv?.agent == kind && !isOnDisk(conv.id) && _messages.value.isEmpty())
+                _effort.value = configuredEffort(_selectedModelId.value)
         }
         _slashCommands.value = info.commands
             .filter { it.name !in HIDDEN_COMMANDS && !it.description.startsWith("(removed)") }
@@ -1681,7 +1701,7 @@ class ClaudeChatBackend(
             _effort.value = remembered.effort
             _thinkingEnabled.value = remembered.thinking
         } else {
-            _effort.value = chatDefaults.effort
+            _effort.value = configuredEffort(conv.modelId ?: chatDefaults.model ?: "default")
             _thinkingEnabled.value = chatDefaults.thinking
         }
         store.currentConversation.value = conv
@@ -1953,6 +1973,7 @@ class ClaudeChatBackend(
             "bridge_state" -> {
                 val st = frame.state ?: return
                 processLive = st.live
+                if (!st.live) sessionFlags.value = SessionFlags()
                 when (frame.event) {
                     "attached" -> {
                         if (lastSeq >= 0 && lastSeq + 1 < st.buffer_start_seq) {
@@ -2278,4 +2299,41 @@ internal fun claudeQuestionInput(
     }
     return JsonObject((input - "annotations") + ("answers" to JsonObject(answers)) +
         if (annotations.isEmpty()) emptyMap() else mapOf("annotations" to JsonObject(annotations)))
+}
+
+
+/** Native modelSettings takes precedence over the legacy top-level effortLevel. */
+private fun canonicalClaudeModelSettingsKey(value: String): String =
+    value.trim().lowercase().replace(Regex("-(\\d+m)$"), "[$1]")
+
+private fun claudeEffortSettingsKeys(info: ClaudeModelInfo?, modelId: String): List<String> =
+    listOfNotNull(info?.resolvedModel, info?.value, modelId).filter { it.isNotBlank() }.distinct()
+
+internal fun claudeConfiguredEffort(settings: JsonObject, info: ClaudeModelInfo?, modelId: String): String? {
+    val models = settings["modelSettings"] as? JsonObject
+    for (key in claudeEffortSettingsKeys(info, modelId)) {
+        val exact = (models?.get(key) as? JsonObject)?.get("effortLevel") as? JsonPrimitive
+        if (exact?.isString == true) return exact.content
+        val canonical = canonicalClaudeModelSettingsKey(key)
+        val entry = models?.entries?.firstOrNull { canonicalClaudeModelSettingsKey(it.key) == canonical }?.value as? JsonObject
+        val value = entry?.get("effortLevel") as? JsonPrimitive
+        if (value?.isString == true) return value.content
+    }
+    return (settings["effortLevel"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+}
+
+internal fun claudeWriteConfiguredEffort(settings: JsonObject, info: ClaudeModelInfo?, modelId: String, value: JsonElement?): JsonObject {
+    val models = (settings["modelSettings"] as? JsonObject).orEmpty()
+    val candidates = claudeEffortSettingsKeys(info, modelId)
+    // Keep the native key spelling already in use. Prefer a resolved ID for a new entry.
+    val existing = candidates.firstNotNullOfOrNull { id ->
+        models.keys.firstOrNull { it == id }
+            ?: models.keys.firstOrNull { canonicalClaudeModelSettingsKey(it) == canonicalClaudeModelSettingsKey(id) }
+    }
+    val key = existing ?: info?.resolvedModel?.takeIf { it.isNotBlank() && it != "default" }
+    if (key == null) return JsonObject(if (value == null) settings - "effortLevel" else settings + ("effortLevel" to value))
+    val entry = (models[key] as? JsonObject).orEmpty()
+    val updated = if (value == null) entry - "effortLevel" else entry + ("effortLevel" to value)
+    val next = if (updated.isEmpty()) models - key else models + (key to JsonObject(updated))
+    return JsonObject(if (next.isEmpty()) settings - "modelSettings" else settings + ("modelSettings" to JsonObject(next)))
 }
