@@ -365,6 +365,12 @@ object RustOpenCodeRuntime {
         preparedRuntime: RuntimeEnvironment? = null): Connection = withContext(Dispatchers.IO) {
         val id = runtimeId ?: RuntimeEnvironments.current(context).id
         val instance = instanceFor(id)
+        if (!restart && warmupHost == null && !instance.startup.lock.isLocked &&
+            managesLocal(context) && isAgentEnabled(context)) {
+            instance.binding?.takeIf {
+                it.live && !it.observationEnded.get() && LocalServerManager.ownsRustHostProcess(it.host)
+            }?.let { return@withContext it.connection }
+        }
         instance.startup.start(restart) {
             val capturedHost = LocalServerManager.activeRustHost()?.let { warmupHost?.invoke() ?: it }
             val app = context.applicationContext

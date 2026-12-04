@@ -1455,12 +1455,23 @@ class CodexChatBackend(
                 restoreBeforeSend("会话已切换，消息未发送。")
                 return@launch
             }
-            validateExecutionDirectory(conv)?.let {
-                restoreBeforeSend(it)
+            val isNew = conv.id !in created
+            // Resolve the receiving session's directory once, using its pinned
+            // runtime. Thread/start and turn/start consume the same native path.
+            val cwd = try {
+                if (isNew || canChangeWorkingDirectory()) executionDirectory(conv, binding?.runtime) else null
+            } catch (failure: Exception) {
+                restoreBeforeSend(failure.message ?: "Codex 工作目录不可用。")
                 return@launch
             }
+            if (canChangeWorkingDirectory() && binding == null && cwd != null) {
+                val directory = java.io.File(cwd)
+                if (!directory.isAbsolute || !directory.isDirectory || !directory.canExecute()) {
+                    restoreBeforeSend("${application.getString(R.string.agent_working_directory_unavailable)} $cwd")
+                    return@launch
+                }
+            }
             if (attachedId != conv.id) switchTo(conv.id)
-            val isNew = conv.id !in created
             val busy = !isNew && transcript.isTurnActive
             val requestedMode = selectedMode
             permissionScopeError(conv, requestedMode)?.let {
@@ -1492,7 +1503,7 @@ class CodexChatBackend(
                 // Queue input has no per-message controls. Reuse the same Rust mapping
                 // as turn/start to update the native settings inherited by future turns.
                 val controls = resolveRustTurnControls(requestedMode, forTurn = true,
-                    model = selectedModel, effort = selectedEffort, planMode = selectedPlanMode == true
+                    model = selectedModel, effort = selectedEffort, planMode = selectedPlanMode
                 ).getOrElse {
                     restoreBeforeSend("无法解析 Codex 后续轮次设置：${it.message}")
                     return@launch
@@ -1566,7 +1577,7 @@ class CodexChatBackend(
                     return@launch
                 }.first
                 val r = client.rpc("thread/start", buildJsonObject {
-                    executionDirectory(updated, binding?.runtime)?.let { put("cwd", it) }
+                    cwd?.let { put("cwd", it) }
                     selectedModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
                     threadPermParams.forEach { (k, v) -> put(k, v) }
                     put("serviceName", "AntiGem")
@@ -1596,7 +1607,7 @@ class CodexChatBackend(
                 forTurn = true,
                 model = selectedModel,
                 effort = selectedEffort,
-                planMode = selectedPlanMode == true
+                planMode = selectedPlanMode
             ).getOrElse { err ->
                 onNotSent(threadId)
                 fail(clientId, "无法解析 Codex 权限参数", err)
@@ -1613,7 +1624,7 @@ class CodexChatBackend(
                 submittedControls = selectedControls
             val r = client.rpc("turn/start", buildJsonObject {
                 put("threadId", threadId)
-                if (canChangeWorkingDirectory()) executionDirectory(updated, binding?.runtime)?.let { put("cwd", it) }
+                if (canChangeWorkingDirectory()) cwd?.let { put("cwd", it) }
                 put("input", input)
                 put("clientUserMessageId", clientId)
                 selectedModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
@@ -2036,10 +2047,14 @@ class CodexChatBackend(
         forTurn: Boolean,
         model: String? = null,
         effort: String? = null,
-        planMode: Boolean = false
+        planMode: Boolean? = null
     ): Result<ResolvedCodexTurnControls> =
-        RustPermissionManager.codexPermissionParams(
-            application, mode, forTurn, model, effort, planMode
+        // Native inheritance with no collaboration override has no parameters
+        // to translate. Omit them instead of making an empty mapping RPC.
+        if (mode == "inherit" && (!forTurn || planMode == null)) {
+            Result.success(ResolvedCodexTurnControls(JsonObject(emptyMap()), null))
+        } else RustPermissionManager.codexPermissionParams(
+            application, mode, forTurn, model, effort, planMode == true
         ).mapCatching { result ->
             ResolvedCodexTurnControls(
                 params = Json.parseToJsonElement(result.params.toString()).jsonObject,

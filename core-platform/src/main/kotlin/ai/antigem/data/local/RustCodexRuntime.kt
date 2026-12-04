@@ -252,6 +252,10 @@ object RustCodexRuntime {
         withContext(Dispatchers.IO) {
             val id = runtimeId ?: RuntimeEnvironments.current(context).identity.id
             val instance = instances.computeIfAbsent(id) { Instance() }
+            if (!restart && warmupHost == null && !instance.startup.lock.isLocked) {
+                instance.binding?.takeIf { isActiveBinding(context, it) && !it.observationEnded.get() }
+                    ?.let { return@withContext it }
+            }
             instance.startup.start(restart) {
                 val capturedHost = LocalServerManager.activeRustHost()?.let { warmupHost?.invoke() ?: it }
                 if (!managesLocal(context)) return@start null
