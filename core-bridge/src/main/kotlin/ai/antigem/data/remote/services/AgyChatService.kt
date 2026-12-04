@@ -416,7 +416,8 @@ class AgyChatService {
         stepIndex: Int,
         trajectoryId: String = "",
         responses: List<AskQuestionResponseItemDto>,
-        hubUrl: String = AuthPreferences.currentHubUrl
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        cancelled: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val entries = responses.map { item ->
             AskQuestionEntry(
@@ -434,13 +435,12 @@ class AgyChatService {
             )
         }
 
-        val allSkipped = responses.isNotEmpty() && responses.all { it.skipped == true }
         val interaction = CascadeUserInteraction(
             trajectory_id = trajectoryId,
             step_index = stepIndex,
             ask_question = AskQuestionInteraction(
                 responses = entries,
-                cancelled = allSkipped
+                cancelled = cancelled
             )
         )
 

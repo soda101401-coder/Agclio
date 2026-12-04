@@ -66,12 +66,16 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
         .mapNotNull { item -> item.text("modelId")?.let { nativeModel(it, item.text("name"), item.text("description")) } }
     // Categories affect presentation only. Preserve explicitly advertised semantics;
     // retain exact legacy aliases for older integrations without category metadata.
-    fun semanticCategory(optionId: String, category: String?): String? = category ?: when (optionId) {
-        "effort", "reasoning_effort", "reasoning", "thinking", "thought_level" -> "thought_level"
+    fun semanticCategory(optionId: String, category: String?): String? = when (category) {
+        "thinking_level" -> "thought_level"
+        null -> when (optionId) {
+        "effort", "reasoning_effort", "reasoning", "thinking", "thinking_level", "thought_level" -> "thought_level"
         "fast", "speed" -> "speed"
         "permission", "permission_mode", "permissionMode", "tool_approval" -> "permission"
         "mode", LEGACY_MODE -> "mode"
         else -> null
+        }
+        else -> category
     }
 
     val controls = options.filterNot { it === model }.mapNotNull { option ->

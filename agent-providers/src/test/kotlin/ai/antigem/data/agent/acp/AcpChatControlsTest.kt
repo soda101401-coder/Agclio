@@ -40,6 +40,20 @@ class AcpChatControlsTest {
     }
 
     @Test
+    fun mapsAgyThinkingLevelWithoutChangingNativeIds() {
+        val mapped = state("""
+            {"configOptions":[
+              {"id":"thinking_level","currentValue":"high","options":[{"value":"high","name":"High"}]},
+              {"id":"effort-v2","category":"thinking_level","currentValue":"low","options":[{"value":"low","name":"Low"}]}
+            ]}
+        """).mapControls(true)
+        assertEquals(listOf("thinking_level", "effort-v2"), mapped.controls.options.map { it.id })
+        assertEquals(listOf(AgentControlCategory.REASONING, AgentControlCategory.REASONING), mapped.controls.options.map { it.semantic })
+        assertEquals(JsonPrimitive("high"), mapped.values.getValue("thinking_level").getValue("high"))
+        assertEquals(JsonPrimitive("low"), mapped.values.getValue("effort-v2").getValue("low"))
+    }
+
+    @Test
     fun respectsDeclaredCategoriesAndPreservesUnknownOptions() {
         val mapped = state("""
             {"configOptions":[

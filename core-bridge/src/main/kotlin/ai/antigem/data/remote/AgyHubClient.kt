@@ -249,9 +249,10 @@ class AgyHubClient {
         stepIndex: Int,
         trajectoryId: String = "",
         responses: List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>,
-        hubUrl: String = AuthPreferences.currentHubUrl
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        cancelled: Boolean = false
     ): Result<Unit> =
-        chatService.handleAskQuestionInteraction(cascadeId, stepIndex, trajectoryId, responses, hubUrl)
+        chatService.handleAskQuestionInteraction(cascadeId, stepIndex, trajectoryId, responses, hubUrl, cancelled)
 
     suspend fun resolveOutstandingSteps(
         cascadeId: String,

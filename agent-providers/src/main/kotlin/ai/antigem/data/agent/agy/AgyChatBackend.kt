@@ -803,6 +803,7 @@ class AgyChatBackend(
                         val title = if (review == "ARTIFACT_REVIEW_MODE_AUTO") "成果审阅 · 智能" else "成果审阅"
                         AgentControl("review", if (project == null) "$title · 全局" else title,
                             review, listOf(AgentControlChoice("ARTIFACT_REVIEW_MODE_ALWAYS", "询问"),
+                                AgentControlChoice("ARTIFACT_REVIEW_MODE_AUTO", "智能", "由 AGY 决定是否请求审阅"),
                                 AgentControlChoice("ARTIFACT_REVIEW_MODE_TURBO", "自动")),
                             category = "review", scope = if (project == null) AgentControlScope.GLOBAL else AgentControlScope.WORKSPACE,
                             confirmedWrite = true, placement = AgentControlPlacement.QUICK)
@@ -835,7 +836,7 @@ class AgyChatBackend(
         when (optionId) {
             "permission" -> if (choiceId in setOf("manual", "wide", "auto"))
                 securityManager.applySecurityPreset(project, choiceId, onComplete) else onComplete(false)
-            "review" -> if (choiceId in setOf("ARTIFACT_REVIEW_MODE_ALWAYS", "ARTIFACT_REVIEW_MODE_TURBO")) {
+            "review" -> if (choiceId in setOf("ARTIFACT_REVIEW_MODE_ALWAYS", "ARTIFACT_REVIEW_MODE_AUTO", "ARTIFACT_REVIEW_MODE_TURBO")) {
                 if (project != null) securityManager.updateProjectReview(project, choiceId, onComplete)
                 else securityManager.updateGlobalArtifactReviewMode(choiceId, onComplete)
             } else onComplete(false)
@@ -2969,8 +2970,8 @@ class AgyChatBackend(
     }
 
     fun cancelUserChoices(toolCall: ai.antigem.domain.model.ToolCall, messageId: String) {
-        submitHubInteraction(toolCall, messageId, "取消问答失败") { id, _, _, hub ->
-            agyHubClient.cancelCascadeInvocation(id, hub)
+        submitHubInteraction(toolCall, messageId, "取消问答失败") { id, step, trajectory, hub ->
+            agyHubClient.handleAskQuestionInteraction(id, step, trajectory, emptyList(), hub, cancelled = true)
         }
     }
 
