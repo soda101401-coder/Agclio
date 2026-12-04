@@ -4,15 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       compiler_profile:
-        description: Select full verification, compiler profiling, or isolated chat compiler verification
+        description: Select Release verification, Release compilation only, or separate Debug verification
         type: choice
         default: normal
         options:
           - normal
-          - in-process
-          - daemon
-          - chat-daemon
-          - cold-rebuild
+          - release-compile
+          - debug-check
       rust_only:
         description: Run only Rust workspace and process tests
         type: boolean
@@ -34,26 +32,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  purge-main-cache:
-    if: ${{ inputs.compiler_profile == 'cold-rebuild' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - name: Clear and verify main branch Actions caches
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh cache delete --repo "$GITHUB_REPOSITORY" --ref refs/heads/main --all --succeed-on-no-caches
-          remaining="$(gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/main --limit 1 --json id --jq 'length')"
-          test "$remaining" = 0
-          echo "Verified: no main branch Actions caches remain"
-
   kotlin-check:
-    needs: purge-main-cache
-    if: ${{ !cancelled() && (needs.purge-main-cache.result == 'success' || (needs.purge-main-cache.result == 'skipped' && inputs.compiler_profile != 'cold-rebuild')) && (!inputs.rust_only || inputs.compiler_profile != 'normal') }}
+    if: ${{ !inputs.rust_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -78,90 +58,38 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
-          cache-disabled: ${{ inputs.compiler_profile == 'cold-rebuild' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - name: Prepare Android SDK
         run: |
           set -euo pipefail
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
-      - name: Cold rebuild all Release and Debug sources
-        if: ${{ inputs.compiler_profile == 'cold-rebuild' }}
-        run: |
-          set -euo pipefail
-          free -m
-          export GRADLE_USER_HOME="$RUNNER_TEMP/agclio-cold-gradle"
-          ./gradlew --continue --no-daemon --no-parallel --max-workers=1 --console=plain \
-            --no-build-cache --no-configuration-cache --rerun-tasks \
-            -Pkotlin.incremental=false \
-            compileReleaseKotlin compileReleaseJavaWithJavac \
-            compileDebugKotlin compileDebugJavaWithJavac compileKotlin compileJava
-
-      - name: Verify isolated Kotlin daemon on chat Release
-        if: ${{ inputs.compiler_profile == 'chat-daemon' }}
-        run: |
-          set -euo pipefail
-          free -m
-          nproc
-          ./gradlew :feature-chat:compileReleaseKotlin --no-daemon --no-parallel --max-workers=1 --console=plain --profile \
-            "-Dorg.gradle.jvmargs=-Xmx1280m -XX:+UseG1GC -Dfile.encoding=UTF-8" \
-            -Pkotlin.compiler.execution.strategy=daemon \
-            -Pkotlin.daemon.jvmargs=-Xmx5120m -Pkotlin.daemon.useFallbackStrategy=false \
-            -Pkotlin.build.report.output=file -Pkotlin.build.report.file.output_dir="$RUNNER_TEMP/kotlin-build-reports"
-
-      - name: Retain isolated chat compilation profile
-        if: ${{ always() && inputs.compiler_profile == 'chat-daemon' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: chat-daemon-profile
-          path: |
-            build/reports/profile/
-            ${{ runner.temp }}/kotlin-build-reports/
-          if-no-files-found: warn
-          retention-days: 3
-      - name: Profile Kotlin compilation without packaging
-        if: ${{ inputs.compiler_profile == 'in-process' || inputs.compiler_profile == 'daemon' }}
-        env:
-          KOTLIN_STRATEGY: ${{ inputs.compiler_profile }}
-        run: |
-          set -euo pipefail
-          nproc
-          free -m
-          case "$KOTLIN_STRATEGY" in
-            in-process)
-              jvm_args="-Xmx5120m -XX:+UseG1GC -Dfile.encoding=UTF-8"
-              compiler_args=()
-              ;;
-            daemon)
-              jvm_args="-Xmx2048m -XX:+UseG1GC -Dfile.encoding=UTF-8"
-              compiler_args=(-Pkotlin.daemon.jvmargs=-Xmx3072m -Pkotlin.daemon.useFallbackStrategy=false)
-              ;;
-            *) exit 2 ;;
-          esac
-          ./gradlew :app:compileDebugKotlin --no-parallel --max-workers=2 --console=plain --profile --no-build-cache --no-configuration-cache \
-            "-Dorg.gradle.jvmargs=$jvm_args" "-Pkotlin.compiler.execution.strategy=$KOTLIN_STRATEGY" \
-            "${compiler_args[@]}" -Pkotlin.build.report.output=file -Pkotlin.build.report.file.output_dir="$RUNNER_TEMP/kotlin-build-reports"
-      - name: Upload compiler performance reports
-        if: ${{ always() && (inputs.compiler_profile == 'in-process' || inputs.compiler_profile == 'daemon') }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: kotlin-profile-${{ inputs.compiler_profile }}
-          path: |
-            build/reports/profile/
-            ${{ runner.temp }}/kotlin-build-reports/
-          if-no-files-found: warn
-          retention-days: 3
-      # Select all matching module tasks, including independent branches of the
-      # dependency graph. Keep the check separate from APK/native packaging.
-      - name: Compile all Release and Debug sources
+      # Compile production sources first, without native packaging or tests.
+      - name: Compile all Release sources
         id: compile
-        if: ${{ inputs.compiler_profile == 'normal' && !inputs.chat_previews && !inputs.runtime_only }}
+        if: ${{ (inputs.compiler_profile == 'normal' || inputs.compiler_profile == 'release-compile') && !inputs.chat_previews && !inputs.runtime_only }}
         run: |
           set -euo pipefail
           free -m
           ./gradlew --continue --no-daemon --no-parallel --max-workers=1 --console=plain \
-            compileReleaseKotlin compileReleaseJavaWithJavac \
-            compileDebugKotlin compileDebugJavaWithJavac compileKotlin compileJava
+            compileReleaseKotlin compileReleaseJavaWithJavac compileKotlin compileJava \
+            -Pkotlin.build.report.output=file -Pkotlin.build.report.file.output_dir="$RUNNER_TEMP/kotlin-build-reports"
+      - name: Compile all Debug sources
+        id: debug_compile
+        if: ${{ inputs.compiler_profile == 'debug-check' && !inputs.chat_previews && !inputs.runtime_only }}
+        run: |
+          set -euo pipefail
+          ./gradlew --continue --no-daemon --no-parallel --max-workers=1 --console=plain \
+            compileDebugKotlin compileDebugJavaWithJavac compileKotlin compileJava \
+            -Pkotlin.build.report.output=file -Pkotlin.build.report.file.output_dir="$RUNNER_TEMP/kotlin-build-reports"
+      - name: Retain Kotlin compilation reports
+        if: ${{ always() && !inputs.chat_previews && !inputs.runtime_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: kotlin-build-reports
+          path: ${{ runner.temp }}/kotlin-build-reports/
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Compile runtime consumers and test runtime
         if: ${{ inputs.compiler_profile == 'normal' && inputs.runtime_only }}
@@ -169,27 +97,25 @@ jobs:
           ./gradlew :core-terminal-view:compileDebugKotlin :feature-settings:compileDebugKotlin :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest :agent-paseo:testDebugUnitTest
           --no-parallel --max-workers=2 --console=plain
 
-      - name: Run module regression tests
-        if: steps.compile.outcome == 'success'
+      - name: Run Release module regression tests
+        if: ${{ inputs.compiler_profile == 'normal' && steps.compile.outcome == 'success' }}
         run: >-
-          ./gradlew --continue
-          :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest
-          :core-domain:test
-          :core-protocol:test :protocol-agy-proto:testDebugUnitTest
-          :agent-paseo:testDebugUnitTest :agent-providers:testDebugUnitTest
-          :core-ui-components:testDebugUnitTest :core-terminal-view:testDebugUnitTest
-          :core-designsystem:testDebugUnitTest :core-navigation:testDebugUnitTest
-          :feature-chat:testDebugUnitTest :feature-settings:testDebugUnitTest :feature-workspace:testDebugUnitTest
-          --no-parallel --max-workers=2 --console=plain
+          ./gradlew --continue testReleaseUnitTest :core-domain:test :core-protocol:test
+          --no-parallel --max-workers=1 --console=plain
+      - name: Run Debug module regression tests
+        if: steps.debug_compile.outcome == 'success'
+        run: >-
+          ./gradlew --continue testDebugUnitTest :core-domain:test :core-protocol:test
+          --no-parallel --max-workers=1 --console=plain
       - name: Retain module test reports on failure
-        if: ${{ failure() && inputs.compiler_profile == 'normal' && !inputs.chat_previews }}
+        if: ${{ failure() && !inputs.chat_previews }}
         uses: actions/upload-artifact@v4
         with:
           name: module-unit-tests
           path: |
+            **/build/test-results/testReleaseUnitTest/
             **/build/test-results/testDebugUnitTest/
             **/build/test-results/test/
-
           if-no-files-found: ignore
           retention-days: 3
       - name: Render chat style previews
