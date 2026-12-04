@@ -278,6 +278,7 @@ class CodexChatBackend(
     /** Messages queued in Codex for the chat on screen (they run after the current turn). */
     val queuedMessages: StateFlow<List<QueuedMessage>> = _queuedMessages.asStateFlow()
 
+    private val nativeModePresets = MutableStateFlow<List<JsonObject>>(emptyList())
     private val _planMode = MutableStateFlow<Boolean?>(null)
     /** Null follows the native thread's collaboration mode without overriding it. */
     val planMode: StateFlow<Boolean?> = _planMode.asStateFlow()
@@ -285,10 +286,14 @@ class CodexChatBackend(
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> {
         val focused = currentConversation.map { it?.let { conv -> conv.id to conv.workingDirectory } }.distinctUntilChanged()
         val hostGeneration = LocalServerManager.rustHostStatus.map { LocalServerManager.rustHostConnection().generation }.distinctUntilChanged()
-        val modes = planMode.map { plan ->
+        val modes = combine(planMode, nativeModePresets) { plan, presets ->
+            val choices = presets.mapNotNull { preset ->
+                val id = when (preset.str("mode")) { "default" -> "build"; "plan" -> "plan"; else -> return@mapNotNull null }
+                AgentControlChoice(id, preset.str("name")?.takeIf { it.isNotBlank() } ?: id)
+            }.distinctBy { it.id }
             AgentControl("mode", "模式", when (plan) { true -> "plan"; false -> "build"; null -> "inherit" },
-                listOf(AgentControlChoice("inherit", "跟随会话"), AgentControlChoice("build", "Build"),
-                    AgentControlChoice("plan", "Plan")), category = "mode")
+                if (choices.isEmpty()) emptyList() else listOf(AgentControlChoice("inherit", "跟随会话")) + choices,
+                category = "mode")
         }
         val reasoning = combine(efforts, effort, selectedModelId) { choices, selected, activeModel ->
             val advertised = choices.takeIf { activeModel == modelId }.orEmpty()
@@ -340,8 +345,25 @@ class CodexChatBackend(
         when (optionId) {
             "mode" -> when (choiceId) {
                 "inherit" -> setPlanMode(null)
-                "build" -> setPlanMode(false)
-                "plan" -> setPlanMode(true)
+                "build", "plan" -> {
+                    val nativeId = if (choiceId == "build") "default" else "plan"
+                    val preset = nativeModePresets.value.firstOrNull { it.str("mode") == nativeId } ?: return
+                    val model = preset.str("model")?.takeIf { it.isNotBlank() && it != "null" }
+                    if (model != null && model != selectedModelId.value) {
+                        if (availableModels.value.none { it.id == model }) return
+                        selectModel(model)
+                    }
+                    // Apply the server preset without changing the user's global effort preference.
+                    if (preset.containsKey("reasoning_effort")) {
+                        val value = preset["reasoning_effort"]
+                        // Explicit null means clear; an omitted field means keep the selection.
+                        if (value is JsonPrimitive && value != JsonNull && value.content in modelEfforts[selectedModelId.value].orEmpty()) {
+                            effortSelectionRevision.incrementAndGet()
+                            _effort.value = value.content
+                        }
+                    }
+                    setPlanMode(nativeId == "plan")
+                }
             }
             "reasoning" -> if (choiceId in efforts.value) selectEffort(choiceId)
             "speed" -> if (serviceTierOptions(nativeServiceTiers.value[modelId]).any { it.id == choiceId })
@@ -564,6 +586,7 @@ class CodexChatBackend(
         requestedPermission.value = "inherit"
         _nativeServiceTierChoice.value = null
         _nativeServiceTiers.value = emptyMap()
+        nativeModePresets.value = emptyList()
         wantedId = null
         _isStreaming.value = false
         _isLoadingConversation.value = false
@@ -949,6 +972,7 @@ class CodexChatBackend(
             modelEfforts = emptyMap()
             modelDefaultEffort = emptyMap()
             _efforts.value = emptyList()
+            nativeModePresets.value = emptyList()
             publishNativeServiceTiers(emptyMap())
         }
         backendScope.launch {
@@ -1004,11 +1028,19 @@ class CodexChatBackend(
                             }
                         }
                         syncEfforts()
+                        // Optional discovery, as in the native TUI. Do not delay publishing models.
+                        val presets = kotlinx.coroutines.withTimeoutOrNull(2_000) {
+                            client.rpc("collaborationMode/list", buildJsonObject {}, binding = binding)
+                                .getOrNull().obj().a("data").orEmpty().mapNotNull { it.obj() }
+                                .filter { it.str("mode") in setOf("default", "plan") }
+                        }.orEmpty()
+                        if (current()) nativeModePresets.value = presets
                     }
                     .onFailure {
                         if (it is kotlinx.coroutines.CancellationException) throw it
                         if (current()) {
                             publishNativeServiceTiers(emptyMap())
+                            nativeModePresets.value = emptyList()
                             _modelsError.value = it.message
                         }
                     }
