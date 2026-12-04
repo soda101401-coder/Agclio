@@ -1778,7 +1778,19 @@ class CodexChatBackend(
             }
             return
         }
-        // the file is saved on the server, where Codex can open it
+        val mime = a.mimeType.orEmpty()
+        if (a.isImage || mime.startsWith("image/")) {
+            inputs.add(buildJsonObject {
+                put("type", "image")
+                put("url", "data:${mime.ifBlank { "image/png" }};base64,$b64")
+            })
+            return
+        }
+        ai.antigem.data.files.AttachedFiles.decodeInlineText(a)?.let { content ->
+            inputs.add(textInput("Attached file: ${a.name}\n$content"))
+            return
+        }
+        // Preserve the existing compatibility input for unsupported binary attachments.
         client.upload(a.name, b64, project, binding)
             .onSuccess { path ->
                 val mime = a.mimeType.orEmpty()

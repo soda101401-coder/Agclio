@@ -1893,7 +1893,14 @@ class OpenCodeChatBackend(
             })
             return
         }
-        // other files never come inline any more: they go by path (see AttachedFiles)
+        if (ai.antigem.data.files.AttachedFiles.decodeInlineText(a) != null) {
+            files.add(buildJsonObject {
+                put("uri", "data:text/plain;base64,$b64")
+                put("name", a.name)
+                put("source", buildJsonObject { put("type", "inline") })
+            })
+            return
+        }
         notes.add("(The attachment ${a.name} could not be sent)")
     }
 

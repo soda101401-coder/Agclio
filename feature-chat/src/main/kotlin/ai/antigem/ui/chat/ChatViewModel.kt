@@ -1298,7 +1298,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val typed = PromptExpansion.expand(content)
         val expanded = if (wireRefs.isEmpty()) typed
             else listOf(typed, ai.antigem.data.files.AttachedFiles.block(wireRefs)).filter { it.isNotBlank() }.joinToString("\n\n")
-        if (expanded.isBlank()) return SendMessageResult.REJECTED
+        if (expanded.isBlank() && batchAttachments.isEmpty()) return SendMessageResult.REJECTED
         val gc = ai.antigem.data.context.GlobalContext
         val facts = targetRuntime?.promptFacts
         val localFacts = facts != null
@@ -1839,9 +1839,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 val shrunk = withContext(Dispatchers.IO) { ai.antigem.data.files.ImageShrinker.fromUri(context, uri, mimeType, fileSize) }
                 if (attachmentFocus() != focus) return
                 if (shrunk != null) {
-                    // ACP keeps the same public file reference as other local agents;
-                    // the compressed image is only the native prompt representation.
-                    if (isAcpActive) {
+                    // Use negotiated native image input; stage only when capability is unavailable.
+                    if (isAcpActive && !acpBackend.supportsDirectAttachment(
+                            store.currentConversation.value?.id, shrunk.mimeType)) {
                         startCopy(uri, context, fileName, fileSize, mimeType, shrunk)
                         return
                     }
@@ -1858,6 +1858,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     return
                 }
                 // an image Android cannot decode (e.g. TIFF) goes to the agent as a file
+            }
+            val origin = currentSendOrigin()
+            val directText = !isPaseoActive && !origin.cloud &&
+                ai.antigem.data.files.AttachedFiles.isInlineTextMime(mimeType) &&
+                if (isAcpActive) acpBackend.supportsDirectAttachment(origin.conversationId, mimeType)
+                else origin.agent in setOf(AgentKind.CODEX, AgentKind.OPENCODE, AgentKind.CLAUDE)
+            if (directText && fileSize <= ai.antigem.data.files.AttachedFiles.INLINE_TEXT_BYTES) {
+                val bytes = withContext(Dispatchers.IO) {
+                    contentResolver.openInputStream(uri)?.use { ai.antigem.data.files.AttachedFiles.readInlineText(it) }
+                }
+                if (attachmentFocus() != focus) return
+                if (bytes != null && origin.snapshot().matchesDestination(currentSendOrigin().snapshot()) &&
+                    _attachments.value.filter { !it.reference && ai.antigem.data.files.AttachedFiles.isInlineTextMime(it.mimeType.orEmpty()) }
+                        .sumOf { it.size } + bytes.size <= 1024 * 1024) {
+                    _attachments.update { it + ChatAttachment(
+                        id = newAttachmentId(), name = fileName, path = "", localUri = uri.toString(),
+                        size = bytes.size.toLong(), mimeType = mimeType,
+                        base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                    ) }
+                    return
+                }
+                if (!origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) return
             }
             startCopy(uri, context, fileName, fileSize, mimeType)
         } catch (t: Throwable) {

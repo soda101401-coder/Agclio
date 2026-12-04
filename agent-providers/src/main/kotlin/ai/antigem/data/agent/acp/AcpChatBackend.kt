@@ -1674,12 +1674,38 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return true
     }
 
+    /** Use the live negotiated catalogue, not a remembered model/provider assumption. */
+    fun supportsDirectAttachment(id: String?, mime: String): Boolean {
+        val prompt = id?.let { executors[it]?.client }?.takeIf { it.isOpen }
+            ?.capabilities?.obj("promptCapabilities") ?: return false
+        return when {
+            mime.startsWith("image/") -> prompt["image"] == JsonPrimitive(true)
+            mime.startsWith("audio/") -> prompt["audio"] == JsonPrimitive(true)
+            ai.antigem.data.files.AttachedFiles.isInlineTextMime(mime) ->
+                prompt["embeddedContext"] == JsonPrimitive(true)
+            else -> false
+        }
+    }
+
     /** ACP embeddedContext: send user-selected small UTF-8 files as real resources, not synthetic prompts. */
     private fun nativeTextResource(runtime: RuntimeEnvironment, attachment: ChatAttachment, remaining: Int): Pair<JsonObject, Int>? {
         val mime = attachment.mimeType ?: return null
         if (!mime.startsWith("text/") && mime !in setOf("application/json", "application/xml",
                 "application/yaml", "application/x-yaml", "application/javascript")) return null
-        if (remaining <= 0 || attachment.path.isBlank()) return null
+        if (remaining <= 0) return null
+        if (attachment.path.isBlank()) {
+            val text = ai.antigem.data.files.AttachedFiles.decodeInlineText(attachment) ?: return null
+            val size = text.toByteArray(Charsets.UTF_8).size
+            if (size > remaining) return null
+            return buildJsonObject {
+                put("type", "resource")
+                put("resource", buildJsonObject {
+                    put("uri", "attachment://agclio/${android.net.Uri.encode(attachment.id)}/${android.net.Uri.encode(attachment.name)}")
+                    put("mimeType", mime)
+                    put("text", text)
+                })
+            } to size
+        }
         val file = readableAttachment(runtime, attachment.path) ?: return null
         if (file.length() > remaining.toLong()) return null
         return runCatching {
@@ -1712,12 +1738,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             ?: if (runtime.identity.type != RuntimeEnvironmentType.INDEPENDENT_LINUX)
                 File(path).takeIf { it.isFile && it.canRead() } else null
 
-    /** Public storage owns file copies. ACP only encodes the native prompt. */
+    /** Native prompt content first; existing shared paths remain the compatibility input. */
     private fun prepareAttachment(runtime: RuntimeEnvironment, attachment: ChatAttachment, capabilities: JsonObject): ChatAttachment {
         val prompt = capabilities.obj("promptCapabilities")
         val inline = ((attachment.isImage || attachment.mimeType?.startsWith("image/") == true) && prompt?.get("image") == JsonPrimitive(true)) ||
             ((attachment.isAudio || attachment.mimeType?.startsWith("audio/") == true) && prompt?.get("audio") == JsonPrimitive(true))
         if (inline && !attachment.base64.isNullOrBlank()) return attachment
+        if (prompt?.get("embeddedContext") == JsonPrimitive(true) &&
+            ai.antigem.data.files.AttachedFiles.decodeInlineText(attachment) != null) return attachment
         require(attachment.path.isNotBlank()) { "无法读取附件：${attachment.name}" }
         val file = if (inline) readableAttachment(runtime, attachment.path) else null
         val encoded = if (file != null && file.length() <= 10 * 1024 * 1024)

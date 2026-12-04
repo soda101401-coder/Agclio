@@ -2182,6 +2182,11 @@ class ClaudeChatBackend(
                 blocks.add(ClaudeContentBlock(type = "image", source = ClaudeBlockSource("base64", mime, b64)))
                 continue
             }
+            val inlineText = ai.antigem.data.files.AttachedFiles.decodeInlineText(a)
+            if (inlineText != null) {
+                blocks.add(ClaudeContentBlock(type = "text", text = "Attached file: ${a.name}\n$inlineText"))
+                continue
+            }
             notes.add("[Attachment ${a.name} could not be sent]")
         }
         val fullText = (notes + listOf(text))

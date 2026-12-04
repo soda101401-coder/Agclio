@@ -26,6 +26,38 @@ object AttachedFiles {
     private const val OCTET = "application/octet-stream"
     private const val ORIGINAL_NOTE = "full-size original of an image attached above"
 
+    // Inline text is a bounded message input, not a document parsing service.
+    const val INLINE_TEXT_BYTES = 200_000
+    fun isInlineTextMime(mime: String): Boolean = mime.startsWith("text/") ||
+        mime in setOf("application/json", "application/xml", "application/yaml",
+            "application/x-yaml", "application/javascript")
+
+    fun readInlineText(input: java.io.InputStream): ByteArray? {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (output.size() + count > INLINE_TEXT_BYTES) return null
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray().takeIf { decodeUtf8(it) != null }
+    }
+
+    fun decodeInlineText(attachment: ChatAttachment): String? {
+        if (attachment.reference || !isInlineTextMime(attachment.mimeType.orEmpty())) return null
+        val encoded = attachment.base64 ?: return null
+        if (encoded.length > ((INLINE_TEXT_BYTES + 2) / 3) * 4) return null
+        return runCatching {
+            java.util.Base64.getDecoder().decode(encoded).takeIf { it.size <= INLINE_TEXT_BYTES }?.let(::decodeUtf8)
+        }.getOrNull()
+    }
+
+    private fun decodeUtf8(bytes: ByteArray): String? = runCatching {
+        Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+            .takeUnless { it.contains('\u0000') }
+    }.getOrNull()
+
     class Ref(val path: String, val mimeType: String, val size: Long, val originalOfImage: Boolean = false)
 
     private val BLOCK = Regex("""\s*<attached-files>\n([\s\S]*?)\n?</attached-files>\s*""")
