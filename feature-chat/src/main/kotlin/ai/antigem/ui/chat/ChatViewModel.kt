@@ -533,7 +533,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     /** On-demand presentation of existing quota state; opening a panel does not create a persistent subscription. */
     internal fun observeNativeComposerQuota(backend: AgentChatOptionsBackend, model: AiModel): Flow<List<QuotaWindowUi>> {
-        ModelGroupPrefs.init(application)
+        ModelGroupPrefs.init(getApplication<Application>())
         return when (backend) {
             claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(model.id).isNotEmpty()) {
                 flowOf(emptyList())
@@ -566,8 +566,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
 
+    internal fun isFocusedNativeOptionsBackend(backend: AgentChatOptionsBackend, conversationId: String?): Boolean {
+        val conversation = store.currentConversation.value
+        return conversation?.id == conversationId &&
+            nativeChatOptionsBackend(conversation, newChatAgent.value) === backend
+    }
+
     internal suspend fun refreshNativeComposerQuota(backend: AgentChatOptionsBackend, conversationId: String?, modelId: String) {
-        if (store.currentConversation.value?.id != conversationId) return
+        if (!isFocusedNativeOptionsBackend(backend, conversationId)) return
         when (backend) {
             claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(modelId).isEmpty()) refreshClaudeChatAccount()
             codexBackend -> {

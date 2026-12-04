@@ -31,23 +31,23 @@ fun AgentCapabilitySettings(
             key(control.id) {
                 if (index > 0) DsHairlineDivider()
                 val choices = control.choices
-                when (control.type) {
-                    AgentControlType.TOGGLE -> DsSettingsRow(
+                val booleanToggle = control.type == AgentControlType.TOGGLE &&
+                    control.selectedId in listOf("true", "false") &&
+                    choices.map { it.id }.toSet() == setOf("true", "false")
+                if (booleanToggle) DsSettingsRow(
                         title = control.label,
                         subtitle = control.description.takeIf { it.isNotBlank() },
                         trailing = {
                             DsSwitch(checked = control.selectedId == "true",
-                                enabled = control.selectedId in listOf("true", "false") &&
-                                    choices.any { it.id == "true" } && choices.any { it.id == "false" },
                                 onCheckedChange = { onSelect(control.id, it.toString()) })
                         }
                     )
-                    AgentControlType.SELECT -> Column {
+                else Column {
                         DsAnchoredChoiceRow(
                             title = control.label,
-                            options = choices.map { DsSegmentOption(value = it.id, label = it.label) },
-                            selected = control.selectedId.orEmpty(),
-                            onSelect = { value -> if (choices.any { it.id == value }) onSelect(control.id, value) }
+                            options = choices.map { DsSegmentOption<String?>(value = it.id, label = it.label) },
+                            selected = control.selectedId,
+                            onSelect = { value -> if (value != null && choices.any { it.id == value }) onSelect(control.id, value) }
                         )
                         val detail = listOfNotNull(
                             control.description.takeIf { it.isNotBlank() },
@@ -58,7 +58,6 @@ fun AgentCapabilitySettings(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                }
             }
         }
     }

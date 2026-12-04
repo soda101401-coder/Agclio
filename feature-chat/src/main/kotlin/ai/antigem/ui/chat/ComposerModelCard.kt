@@ -407,7 +407,7 @@ private fun ControlSelector(
     val labels = if (shortLabels.distinct().size == shortLabels.size) shortLabels else options.map { it.label }
     val segmentOptions = remember(options, labels) {
         options.mapIndexed { index, option ->
-            DsSegmentOption(value = option.id, label = labels[index], contentDescription = option.label)
+            DsSegmentOption<String?>(value = option.id, label = labels[index], contentDescription = option.label)
         }
     }
     val textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
@@ -460,8 +460,8 @@ private fun ControlSelector(
         }
         DsSlidingSelector(
             options = segmentOptions,
-            selected = visualId.orEmpty(),
-            onSelect = ::select,
+            selected = visualId,
+            onSelect = { id -> id?.let(::select) },
             interactionEnabled = pendingId == null,
             modifier = (if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth())
                 .semantics { if (pendingId != null) stateDescription = "正在确认设置" },

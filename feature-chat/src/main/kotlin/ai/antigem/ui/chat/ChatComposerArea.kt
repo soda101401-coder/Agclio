@@ -886,8 +886,15 @@ private fun nativeComposerSections(
     } else emptyList()
     ComposerCardSections(quotaWindows = windows, controlGroups = options.filter { it.isChatControl }.map { option ->
         option.toComposerGroup(context,
-            selectConfirmed = { id, choice, done -> backend.selectConfirmedChatOption(conversationId, selectedModelId, id, choice, done) }
-        ) { id, choice -> backend.selectChatOption(conversationId, selectedModelId, id, choice) }
+            selectConfirmed = { id, choice, done ->
+                if (viewModel.isFocusedNativeOptionsBackend(backend, conversationId))
+                    backend.selectConfirmedChatOption(conversationId, selectedModelId, id, choice, done)
+                else done(false)
+            }
+        ) { id, choice ->
+            if (viewModel.isFocusedNativeOptionsBackend(backend, conversationId))
+                backend.selectChatOption(conversationId, selectedModelId, id, choice)
+        }
     })
 }
 }
