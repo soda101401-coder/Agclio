@@ -168,7 +168,6 @@ internal fun ChatComposerArea(
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var workspaceExpanded by remember { mutableStateOf(false) }
@@ -185,28 +184,28 @@ internal fun ChatComposerArea(
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
 
-    val isUploadingAttachment by viewModel.isUploadingAttachment.collectAsState()
+    val isUploadingAttachment by viewModel.isUploadingAttachment.collectAsStateWithLifecycle()
     val attachmentIds = remember(state.attachments) { state.attachments.mapTo(HashSet()) { it.id } }
-    val focusedProgress = remember(viewModel, attachmentIds) {
-        viewModel.attachmentProgress.map { progress -> progress.filterKeys { it in attachmentIds } }.distinctUntilChanged()
-    }
-    val attachmentProgress = key(state.currentConv?.id, attachmentIds) {
+    val attachmentProgress = if (attachmentIds.isEmpty()) emptyMap() else key(state.currentConv?.id, attachmentIds) {
+        val focusedProgress = remember(viewModel, attachmentIds) {
+            viewModel.attachmentProgress.map { progress -> progress.filterKeys { it in attachmentIds } }.distinctUntilChanged()
+        }
         focusedProgress.collectAsStateWithLifecycle(initialValue = emptyMap()).value
     }
 
     val currentConv = state.currentConv
     val activeControls = state.routedControls?.takeIf { it.conversationId == currentConv?.id }
-    val acpComposerFlow = remember(viewModel, currentConv?.id) {
-        val id = currentConv?.id
-        viewModel.activeAcp.map { session ->
-            session?.takeIf { it.transcript.conversation.id == id }?.let {
-                Triple(it.elicitations.firstOrNull(), it.transcript.conversation.sessionId, it.transcript.runtimeId to it.error)
-            }
-        }.distinctUntilChanged()
-    }
-    val acpComposer = key(currentConv?.id) {
-        acpComposerFlow.collectAsStateWithLifecycle(initialValue = null).value
-    }
+    val acpComposer = if (currentConv?.acpProvider != null) key(currentConv.id) {
+        val id = currentConv.id
+        val focused = remember(viewModel, id) {
+            viewModel.activeAcp.map { session ->
+                session?.takeIf { it.transcript.conversation.id == id }?.let {
+                    Triple(it.elicitations.firstOrNull(), it.transcript.conversation.sessionId, it.transcript.runtimeId to it.error)
+                }
+            }.distinctUntilChanged()
+        }
+        focused.collectAsStateWithLifecycle(initialValue = null).value
+    } else null
     val isSiwc = currentConv?.siwcAccountId != null
     val hasBackendControls = isSiwc || activeControls != null || currentConv?.acpProvider != null
     val messages = state.messages
@@ -248,8 +247,14 @@ internal fun ChatComposerArea(
     )
 
                 if (isOpenCodeChat && !isReadOnlyChat) {
-                    val childInteractions by openCodeBackend.childInteractions.collectAsStateWithLifecycle()
-                    childInteractions.filter { it.parentId == currentConv?.id }.forEach { request ->
+                    val focusedInteractions = remember(openCodeBackend, currentConv?.id) {
+                        val id = currentConv?.id
+                        openCodeBackend.childInteractions.map { requests ->
+                            requests.filter { it.parentId == id }
+                        }.distinctUntilChanged()
+                    }
+                    val childInteractions by focusedInteractions.collectAsStateWithLifecycle(initialValue = emptyList())
+                    childInteractions.forEach { request ->
                         ai.antigem.ui.designsystem.DsHintBanner(
                             text = request.title + " · " + listOfNotNull(
                                 "等待审批".takeIf { request.needsApproval },
@@ -713,7 +718,8 @@ private fun ChatComposerModelControls(
     isUploadingAttachment: Boolean,
 ) {
     if (!state.isModelPopoverOpen || state.isReadOnlyChat || composerWidthPx <= 0 || activeModelAnchor == null) return
-    val chatControlQuota = if (hasBackendControls) viewModel.activeChatQuota.collectAsState().value else null
+    val chatControlQuota = if (hasBackendControls && state.showModelQuota)
+        viewModel.activeChatQuota.collectAsStateWithLifecycle().value else null
     val context = LocalContext.current
     val currentConv = state.currentConv
     val draftAgent = state.draftAgent
@@ -758,7 +764,7 @@ private fun ChatComposerModelControls(
         ComposerControlSource.CLAUDE -> claudeComposerSections(viewModel, state, rustHostGeneration)
         ComposerControlSource.PASEO -> paseoComposerSections(viewModel, state)
         ComposerControlSource.CODEX -> codexComposerSections(viewModel, state, rustHostGeneration, callbacks.showToast)
-        ComposerControlSource.OPENCODE -> openCodeComposerSections(viewModel)
+        ComposerControlSource.OPENCODE -> openCodeComposerSections(viewModel, selectedModelId)
         ComposerControlSource.AGY -> agyComposerSections(viewModel, state, rustHostGeneration)
     }
 
@@ -938,7 +944,7 @@ private fun claudeComposerSections(
     val currentModel = state.currentModel
     val claudeBackend = viewModel.claudeBackend
     val models by claudeBackend.modelInfos.collectAsState()
-    val selected by claudeBackend.selectedModelId.collectAsState()
+    val selected = state.selectedModelId
     val effort by claudeBackend.effort.collectAsState()
     val appliedEffort by claudeBackend.appliedEffort.collectAsState()
     val thinking by claudeBackend.thinkingEnabled.collectAsState()
@@ -1080,7 +1086,7 @@ private fun codexComposerSections(
     val efforts by codexBackend.efforts.collectAsState()
     val effort by codexBackend.effort.collectAsState()
     val mode by codexBackend.permissionMode.collectAsState()
-    val codexSelected by codexBackend.selectedModelId.collectAsState()
+    val codexSelected = state.selectedModelId
     val tierCatalog by codexBackend.nativeServiceTiers.collectAsState()
     val tierChoice by codexBackend.nativeServiceTierChoice.collectAsState()
     LaunchedEffect(Unit) {
@@ -1204,13 +1210,13 @@ private fun codexComposerSections(
 @Composable
 private fun openCodeComposerSections(
     viewModel: ChatViewModel,
+    selectedModelId: String,
 ): ComposerCardSections {
     val openCodeBackend = viewModel.openCodeBackend
-    val ocSelected by openCodeBackend.selectedModelId.collectAsState()
     val variantsByModel by openCodeBackend.chatModelVariants.collectAsState()
     val variant by openCodeBackend.variant.collectAsState()
     val mode by openCodeBackend.permissionMode.collectAsState()
-    val variants = variantsByModel[ocSelected].orEmpty()
+    val variants = variantsByModel[selectedModelId].orEmpty()
     val activeWorkMode by openCodeBackend.agent.collectAsState()
     val liveModes by openCodeBackend.chatAgents.collectAsState()
     val workModes = liveModes.map { agent ->
