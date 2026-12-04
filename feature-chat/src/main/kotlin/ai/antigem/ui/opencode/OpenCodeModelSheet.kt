@@ -25,12 +25,18 @@ fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit,
     val selected by backend.selectedModelId.collectAsState()
     val refreshing by backend.chatIsRefreshingModels.collectAsState()
     val error by backend.chatModelsError.collectAsState()
-    val groups = remember(models) { models.groupBy { it.baseName.ifBlank { it.id.substringBefore('/') } } }
+    val speedBases by remember(backend) { backend.observeSpeedBaseIds() }.collectAsState(initial = emptyMap())
+    val pickerModels = remember(models, speedBases) {
+        val ids = models.map { it.id }.toSet()
+        models.filter { speedBases[it.id] !in ids }
+    }
+    val selectedBase = speedBases[selected]?.takeIf { base -> pickerModels.any { it.id == base } } ?: selected
+    val groups = remember(pickerModels) { pickerModels.groupBy { it.baseName.ifBlank { it.id.substringBefore('/') } } }
     val conversation by backend.currentConversation.collectAsState()
     val conversationId = conversation?.id
     LaunchedEffect(backend, conversationId) { backend.refreshChatModels() }
 
-    ModelChoiceSheet(onDismiss, refreshing, { backend.refreshChatModels() }, modelCount = models.size) { query, noMatches, choose ->
+    ModelChoiceSheet(onDismiss, refreshing, { backend.refreshChatModels() }, modelCount = pickerModels.size) { query, noMatches, choose ->
         if (error != null) item("error") { ModelChoiceMessage(error.orEmpty(), error = true) }
         var first = true
         groups.forEach { (provider, modelsInGroup) ->
@@ -44,10 +50,11 @@ fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit,
                     val description = if (model.isDefault) {
                         (metadata + stringResource(R.string.codex_chat_ui_default_suffix)).trimStart(' ', '·')
                     } else metadata
-                    ModelChoiceRow(model.displayName, description, index, shown.size, model.id == selected, {
+                    ModelChoiceRow(model.displayName, description, index, shown.size, model.id == selectedBase, {
                         choose {
                             if (backend.currentConversation.value?.id == conversationId &&
-                                backend.chatAvailableModels.value.any { it.id == model.id }) backend.selectModel(model.id)
+                                backend.chatAvailableModels.value.any { it.id == model.id } &&
+                                model.id != selectedBase) backend.selectModel(model.id)
                         }
                     }, leading = {
                         ModelBrandLogo(modelId = model.id, displayName = model.displayName,

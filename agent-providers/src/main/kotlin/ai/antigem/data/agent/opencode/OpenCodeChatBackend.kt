@@ -86,7 +86,8 @@ enum class OpenCodeState(val label: String) {
 }
 
 /** One agent of OpenCode (build, plan, or the user's own). */
-data class OpenCodeAgent(val id: String, val name: String, val description: String)
+data class OpenCodeAgent(val id: String, val name: String, val description: String,
+    val modelId: String? = null, val modelVariant: String? = null)
 
 /** A provider OpenCode knows (built-in integration or a custom one). */
 data class OpenCodeProviderInfo(val id: String, val name: String)
@@ -185,6 +186,7 @@ class OpenCodeChatBackend(
     /** Official server-side cache warming (`warming`) status from OpenCode's `/config` endpoint. */
     val warmingState: StateFlow<OpenCodeWarmingStatus> = _warmingState.asStateFlow()
     private val _variant = MutableStateFlow<String?>(null)
+    private val draftVariantChoice = MutableStateFlow<String?>(null)
     /** Thinking level of the chat on screen (a variant of its model); null = the model's default. */
     val variant: StateFlow<String?> = _variant.asStateFlow()
 
@@ -231,6 +233,14 @@ class OpenCodeChatBackend(
         return if (!requiresFocusedCatalog(conv)) _modelSpeeds.value
         else focusedCatalogFor(conv?.id)?.speeds.orEmpty()
     }
+
+    private fun observeModelSpeeds() = combine(store.currentConversation, _modelSpeeds, focusedCatalog) { conv, defaults, focus ->
+        if (!requiresFocusedCatalog(conv)) defaults
+        else focus?.takeIf { it.sessionId == conv?.id }?.speeds.orEmpty()
+    }
+
+    fun observeSpeedBaseIds(): Flow<Map<String, String>> =
+        observeModelSpeeds().map { speeds -> speeds.mapValues { it.value.baseId } }
 
     private fun speedChoices(modelId: String, speeds: Map<String, ModelSpeed>, models: List<AiModel>): List<AgentControlChoice> {
         val base = speeds[modelId]?.baseId ?: modelId
@@ -319,24 +329,27 @@ class OpenCodeChatBackend(
                 else -> "权限"
             }, mode, choices, category = "permission")
         }
-        val controls = combine(chatAgents, agent, chatModelVariants, variant, permission) { agents, activeAgent, variants, activeVariant, permissions ->
+        val selection = combine(variant, draftVariantChoice) { actual, draftChoice -> actual to draftChoice }
+        val controls = combine(chatAgents, agent, chatModelVariants, selection, permission) { agents, activeAgent, variants, selected, permissions ->
+            val (activeVariant, draftChoice) = selected
             val levels = variants[modelId].orEmpty()
             buildList {
                 add(AgentControl("mode", "模式", activeAgent,
                     agentChoices(agents),
                     category = "mode"))
                 // OpenCode variants may contain arbitrary model parameters, not just reasoning.
-                if (levels.isNotEmpty()) add(AgentControl("reasoning", "模型变体", activeVariant ?: "default-model-variant",
+                val draft = store.currentConversation.value?.id?.let { it !in created } == true
+                val inherited = draft && draftChoice == "inherit-model-variant"
+                if (levels.isNotEmpty()) add(AgentControl("reasoning", "模型变体",
+                    if (inherited) "inherit-model-variant" else activeVariant ?: "default-model-variant",
+                    (if (draft) listOf(AgentControlChoice("inherit-model-variant", "继承配置")) else emptyList()) +
                     listOf(AgentControlChoice("default-model-variant", "默认")) + levels.map { level ->
                         AgentControlChoice(level, level)
                     }, category = "model_config"))
                 add(permissions)
             }.filter { it.choices.isNotEmpty() }
         }
-        val speeds = combine(store.currentConversation, _modelSpeeds, focusedCatalog) { conv, defaults, focus ->
-            if (!requiresFocusedCatalog(conv)) defaults
-            else focus?.takeIf { it.sessionId == conv?.id }?.speeds.orEmpty()
-        }
+        val speeds = observeModelSpeeds()
         return combine(controls, speeds, chatAvailableModels) { options, nativeSpeeds, models ->
             val choices = speedChoices(modelId, nativeSpeeds, models)
             if (choices.isEmpty()) options else options + AgentControl("speed", "速度", modelId, choices, category = "speed")
@@ -349,9 +362,15 @@ class OpenCodeChatBackend(
                 (conv.agent != kind || conv.acpProvider != null || conv.paseo || conv.siwcAccountId != null))) return
         when (optionId) {
             "mode" -> if (chatAgents.value.any { it.id == choiceId }) selectAgent(choiceId)
-            "reasoning" -> if (_selectedModelId.value == modelId &&
-                (choiceId == "default-model-variant" || choiceId in chatModelVariants.value[modelId].orEmpty()))
-                setVariant(choiceId.takeUnless { it == "default-model-variant" })
+            "reasoning" -> if (_selectedModelId.value == modelId) {
+                if (choiceId == "inherit-model-variant" && conv != null && conv.id !in created) {
+                    prefs.clearVariant(modelId)
+                    draftVariantChoice.value = "inherit-model-variant"
+                    _variant.value = rememberedVariant(modelId)
+                } else if (choiceId == "default-model-variant" || choiceId in chatModelVariants.value[modelId].orEmpty()) {
+                    setVariant(choiceId.takeUnless { it == "default-model-variant" })
+                }
+            }
             "speed" -> if (_selectedModelId.value == modelId && choiceId != modelId &&
                 speedChoices(modelId, currentModelSpeeds(), chatAvailableModels.value).any { it.id == choiceId }) {
                 val selectedVariant = _variant.value?.takeIf { it in chatModelVariants.value[choiceId].orEmpty() }
@@ -1181,7 +1200,9 @@ class OpenCodeChatBackend(
                         }.toMap()
                         val availableAgents = client.get("/agent", location).getOrNull().obj().a("data").orEmpty()
                             .mapNotNull { it.obj() }.filter { it.bool("hidden") != true && it.str("mode") != "subagent" }
-                            .map { OpenCodeAgent(it.str("id").orEmpty(), it.str("name") ?: it.str("id").orEmpty(), it.str("description").orEmpty()) }
+                            .map { OpenCodeAgent(it.str("id").orEmpty(), it.str("name") ?: it.str("id").orEmpty(),
+                                it.str("description").orEmpty(), OpenCodeTranscript.modelRef(it.o("model")),
+                                it.o("model").str("variant")) }
                         client.verifyLocation(location)
                         if (!current()) return@onSuccess
                         if (sessionId != null) {
@@ -1257,6 +1278,7 @@ class OpenCodeChatBackend(
                 ?: list.firstOrNull()?.id.orEmpty()
             if (store.currentConversation.value?.agent != AgentKind.OPENCODE || store.currentConversation.value?.id !in created) {
                 _selectedModelId.value = pick
+                draftVariantChoice.value = preferredVariantChoice(pick)
                 _variant.value = rememberedVariant(pick)
             }
         }
@@ -1525,8 +1547,9 @@ class OpenCodeChatBackend(
         _selectedModelId.value = prefs.model.value.takeIf { p -> _availableModels.value.any { it.id == p } }
             ?: defaultModelId?.takeIf { d -> _availableModels.value.any { it.id == d } }
             ?: _availableModels.value.firstOrNull()?.id.orEmpty()
-        _variant.value = rememberedVariant(_selectedModelId.value)
         _agent.value = prefs.agent.value
+        draftVariantChoice.value = preferredVariantChoice(_selectedModelId.value)
+        _variant.value = rememberedVariant(_selectedModelId.value)
         effectivePermissionMode.value = prefs.permissionMode.value
         store.currentConversation.value = conv.copy(modelId = _selectedModelId.value)
         _conversationError.value = null
@@ -2180,6 +2203,7 @@ class OpenCodeChatBackend(
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE } ?: return
         if (conv.id !in created) {
             _selectedModelId.value = modelId
+            draftVariantChoice.value = preferredVariantChoice(modelId)
             _variant.value = variant
             prefs.setModel(modelId)
             store.currentConversation.value = conv.copy(modelId = modelId)
@@ -2193,6 +2217,7 @@ class OpenCodeChatBackend(
         val modelId = _selectedModelId.value
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.OPENCODE } ?: return
         if (conv.id !in created) {
+            draftVariantChoice.value = variant ?: "default-model-variant"
             _variant.value = variant
             prefs.setVariant(modelId, variant)
             return
@@ -2232,9 +2257,20 @@ class OpenCodeChatBackend(
         }
     }
 
-    /** The level last picked for [modelId], while the model still has it. */
-    private fun rememberedVariant(modelId: String): String? =
-        prefs.variantFor(modelId)?.takeIf { v -> chatModelVariants.value[modelId]?.contains(v) == true }
+    private fun preferredVariantChoice(modelId: String): String =
+        if (prefs.hasVariantPreference(modelId)) prefs.variantFor(modelId) ?: "default-model-variant"
+        else "inherit-model-variant"
+
+    /** Resolve the native configured variant only when the user has not chosen an explicit default or override. */
+    private fun rememberedVariant(modelId: String): String? {
+        val levels = chatModelVariants.value[modelId].orEmpty()
+        if (prefs.hasVariantPreference(modelId)) return prefs.variantFor(modelId)?.takeIf { it in levels }
+        val configured = chatAgents.value.firstOrNull { it.id == _agent.value } ?: return null
+        val base = currentModelSpeeds()[modelId]?.baseId ?: modelId
+        return configured.modelVariant?.takeIf {
+            (configured.modelId == modelId || configured.modelId == base) && it in levels
+        }
+    }
 
     /** The native authentication attempt outlives the settings sheet. */
     data class ProviderLogin(
@@ -2354,6 +2390,7 @@ class OpenCodeChatBackend(
         if (conv == null || conv.id !in created) {
             _agent.value = agentId
             prefs.setAgent(agentId)
+            if (draftVariantChoice.value == "inherit-model-variant") _variant.value = rememberedVariant(_selectedModelId.value)
             return
         }
         backendScope.launch(worker) {

@@ -28,7 +28,8 @@ data class AcpFormField(
     fun active(answers: Map<String, JsonElement>): Boolean =
         !openCode || (schema["when"] as? JsonArray).orEmpty().all { raw ->
             val condition = raw as? JsonObject ?: return@all false
-            val actual = answers[condition.text("key")] ?: return@all false
+            val key = condition.text("key") ?: return@all false
+            val actual = answers[key] ?: return@all false
             val expected = condition["value"] ?: return@all false
             fun equal(a: JsonElement, b: JsonElement): Boolean {
                 if (a == b) return true
@@ -107,7 +108,8 @@ data class AcpElicitationForm(
         fun fromOpenCode(title: String, fields: List<JsonObject>): AcpElicitationForm? {
             val result = fields.map { raw ->
                 val id = raw.text("key") ?: return null
-                val type = when (val kind = raw.text("type")) {
+                val kind = raw.text("type") ?: return null
+                val type = when (kind) {
                     "multiselect" -> "array"
                     "string", "boolean", "integer", "number", "external" -> kind
                     else -> return null
