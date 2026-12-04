@@ -140,8 +140,8 @@ object FileExplorerApi {
         val msg = runCatching { JSONObject(body ?: "").optString("error") }.getOrNull().orEmpty()
         return when {
             msg.isNotBlank() -> msg
-            code == 404 -> "IDE 桥接已过期。请重启它（或在服务器上更新）后再使用。"
-            code == 401 -> "IDE 桥接拒绝了请求（安全令牌）。"
+            code == 404 -> "文件不存在或当前文件服务不支持此操作。"
+            code == 401 -> "文件服务拒绝了请求（安全令牌）。"
             else -> "请求失败（$code）"
         }
     }
@@ -176,7 +176,8 @@ object FileExplorerApi {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "POST $path failed: ${e.message}")
-            0 to JSONObject().put("error", if (marker != null) e.message ?: "HOME 文件操作失败" else "IDE 桥接不可达。请确认它正在运行。")
+            val message = if (AuthPreferences.isRemoteEndpoint()) "远程文件操作失败" else "本地文件操作失败"
+            0 to JSONObject().put("error", e.message?.takeIf { it.isNotBlank() }?.let { "$message：$it" } ?: message)
         }
         }
     }

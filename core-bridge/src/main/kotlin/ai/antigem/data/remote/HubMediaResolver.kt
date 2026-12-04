@@ -40,8 +40,15 @@ object HubMediaResolver {
 
     private fun cacheWeight(key: String, text: String, bytes: Int = 0): Int =
         (128L + 2L * key.length + 2L * text.length + bytes).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    private val mediaDownloadMutex = Mutex()
-    private val imageDownloadMutex = Mutex()
+    // Bound the lock count while letting unrelated media resolve concurrently.
+    private val mediaDownloadLocks = Array(16) { Mutex() }
+    private val imageDownloadLocks = Array(16) { Mutex() }
+    private fun lockFor(locks: Array<Mutex>, key: String): Mutex =
+        locks[(key.hashCode() and Int.MAX_VALUE) % locks.size]
+
+    private fun cacheScope(): String = RustPublicServices.mediaCacheScope()
+    private fun cacheKey(path: String, scope: String = cacheScope()): String =
+        scope + "\n" + normalizeKey(path)
     private val externalDownloadClient by lazy {
         OkHttpClient.Builder().connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(10, java.util.concurrent.TimeUnit.MINUTES).build()
@@ -52,23 +59,23 @@ object HubMediaResolver {
     }
 
     fun getCachedDocument(path: String): String? {
-        val key = normalizeKey(path)
+        val key = cacheKey(path)
         return documentRamCache.get(key)
             ?: imageRamCache.get(key)?.takeIf { it.hubDocument }?.uri?.substringAfter("base64,")
     }
 
     fun putCachedDocument(path: String, content: String) {
-        documentRamCache.put(normalizeKey(path), content)
+        documentRamCache.put(cacheKey(path), content)
     }
 
     fun invalidateDocument(path: String) {
-        val key = normalizeKey(path)
+        val key = cacheKey(path)
         documentRamCache.remove(key)
         imageRamCache.remove(key)
     }
 
     fun getImageBytes(uriOrPath: String): ByteArray? =
-        imageRamCache.get(normalizeKey(uriOrPath))?.bytes
+        imageRamCache.get(cacheKey(uriOrPath))?.bytes
 
     /** A file served by the IDE bridge (Claude chat attachments): needs the bridge's auth header, so Coil cannot load it. */
     fun isBridgeFileUrl(uri: String): Boolean =
@@ -302,9 +309,9 @@ object HubMediaResolver {
         return "$base/api/file/read?path=" + java.net.URLEncoder.encode(path, "UTF-8")
     }
 
-    private fun mediaCacheFile(context: Context, url: String): File {
+    private fun mediaCacheFile(context: Context, url: String, scope: String = cacheScope()): File {
         val dir = File(context.cacheDir, "bridge-media").apply { mkdirs() }
-        val hash = java.security.MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+        val hash = java.security.MessageDigest.getInstance("SHA-1").digest(cacheKey(url, scope).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }.take(24)
         val ext = java.net.URLDecoder.decode(url, "UTF-8").substringBefore('#').substringAfterLast('.', "")
             .takeIf { it.length in 2..5 && it.all { c -> c.isLetterOrDigit() } } ?: "bin"
         return File(dir, "$hash.$ext")
@@ -317,7 +324,7 @@ object HubMediaResolver {
     /**
      * Copies a bridge file (video) into the app cache, chunk by chunk, trying [url] then each of [alternatives] (an older
      * bridge may lack the streaming endpoint). Reused next time; the cache is trimmed afterwards. Null on failure.
-     * One download at a time, so two players asking for the same video never write the same file.
+     * Concurrent requests for the same resource share a lock; unrelated resources may download in parallel.
      */
     suspend fun downloadBridgeMedia(
         context: Context,
@@ -325,13 +332,21 @@ object HubMediaResolver {
         alternatives: List<String> = emptyList(),
         onProgress: (Float?) -> Unit = {}
     ): File? = withContext(Dispatchers.IO) {
-        mediaDownloadMutex.withLock {
-            val target = mediaCacheFile(context, url)
+        val scope = cacheScope()
+        lockFor(mediaDownloadLocks, cacheKey(url, scope)).withLock {
+            if (scope != cacheScope()) return@withLock null
+            val target = mediaCacheFile(context, url, scope)
             if (target.isFile && target.length() > 0) {
                 ai.antigem.data.files.CacheJanitor.touch(target)
                 return@withLock target
             }
-            val ok = (listOf(url) + alternatives).distinct().any { streamToFile(it, target, onProgress) }
+            val ok = (listOf(url) + alternatives).distinct().any {
+                scope == cacheScope() && streamToFile(it, target, onProgress)
+            }
+            if (scope != cacheScope()) {
+                if (ok) target.delete()
+                return@withLock null
+            }
             if (ok) ai.antigem.data.files.CacheJanitor.trim(target.parentFile!!)
             target.takeIf { ok && it.exists() }
         }
@@ -347,12 +362,12 @@ object HubMediaResolver {
      */
     fun isLocalOrCached(context: Context, uriOrPath: String): Boolean {
         if (uriOrPath.isBlank()) return false
-        if (isBridgeFileUrl(uriOrPath)) return imageRamCache.get(normalizeKey(uriOrPath)) != null
+        if (isBridgeFileUrl(uriOrPath)) return imageRamCache.get(cacheKey(uriOrPath)) != null
         if (uriOrPath.startsWith("data:image/") || uriOrPath.startsWith("http://") || uriOrPath.startsWith("https://") || uriOrPath.startsWith("content://")) {
             return true
         }
         val key = normalizeKey(uriOrPath)
-        if (imageRamCache.get(key) != null) {
+        if (imageRamCache.get(cacheKey(key)) != null) {
             return true
         }
         return directMediaFile(key) != null
@@ -364,12 +379,12 @@ object HubMediaResolver {
      */
     fun getResolvedUriSync(context: Context, uriOrPath: String): String {
         if (uriOrPath.isBlank()) return ""
-        if (isBridgeFileUrl(uriOrPath)) return imageRamCache.get(normalizeKey(uriOrPath))?.uri ?: ""
+        if (isBridgeFileUrl(uriOrPath)) return imageRamCache.get(cacheKey(uriOrPath))?.uri ?: ""
         if (uriOrPath.startsWith("data:image/") || uriOrPath.startsWith("http://") || uriOrPath.startsWith("https://") || uriOrPath.startsWith("content://")) {
             return uriOrPath
         }
         val key = normalizeKey(uriOrPath)
-        imageRamCache.get(key)?.uri?.let { return it }
+        imageRamCache.get(cacheKey(key))?.uri?.let { return it }
 
         directMediaFile(key)?.let { return android.net.Uri.fromFile(it).toString() }
 
@@ -387,15 +402,18 @@ object HubMediaResolver {
         hubUrl: String = ai.antigem.data.preferences.AuthPreferences.currentHubUrl
     ): String = withContext(Dispatchers.IO) {
         if (rawUri.isBlank()) return@withContext ""
+        val scope = cacheScope()
+        val entryKey = cacheKey(rawUri, scope)
         if (isBridgeFileUrl(rawUri)) {
-            val key = normalizeKey(rawUri)
-            imageRamCache.get(key)?.uri?.let { return@withContext it }
-            return@withContext imageDownloadMutex.withLock {
-                imageRamCache.get(key)?.uri?.let { return@withLock it }
+            imageRamCache.get(entryKey)?.uri?.let { return@withContext it }
+            return@withContext lockFor(imageDownloadLocks, entryKey).withLock {
+                if (scope != cacheScope()) return@withLock ""
+                imageRamCache.get(entryKey)?.uri?.let { return@withLock it }
                 val bytes = fetchBridgeFile(rawUri) ?: return@withLock ""
+                if (scope != cacheScope()) return@withLock ""
                 val mime = java.net.URLConnection.guessContentTypeFromName(rawUri.substringAfterLast("%2F")) ?: "image/jpeg"
                 "data:$mime;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}".also {
-                    imageRamCache.put(key, CachedImage(it, bytes))
+                    imageRamCache.put(entryKey, CachedImage(it, bytes))
                 }
             }
         }
@@ -404,15 +422,17 @@ object HubMediaResolver {
         }
 
         val key = normalizeKey(rawUri)
-        imageRamCache.get(key)?.uri?.let { return@withContext it }
+        imageRamCache.get(entryKey)?.uri?.let { return@withContext it }
 
         directMediaFile(key)?.let { return@withContext android.net.Uri.fromFile(it).toString() }
 
-        imageDownloadMutex.withLock {
-            imageRamCache.get(key)?.uri?.let { return@withContext it }
+        lockFor(imageDownloadLocks, entryKey).withLock {
+            if (scope != cacheScope()) return@withContext ""
+            imageRamCache.get(entryKey)?.uri?.let { return@withContext it }
 
             // The common filesystem handles normal local and remote paths for every Agent.
-            viaBridge(key)?.let { return@withContext it }
+            viaBridge(key, scope, entryKey)?.let { return@withContext it }
+            if (scope != cacheScope()) return@withContext ""
             // A known managed file must not fall back to another Agent or environment.
             if (RustPublicServices.isManagedFilePath(key)) return@withContext ""
 
@@ -421,14 +441,15 @@ object HubMediaResolver {
                 Log.d("ANTI_MEDIA", "HubMediaResolver: Fetching $formattedUri from AGY Hub ($hubUrl)")
                 val res = agyHubClient.readFileAsBase64(formattedUri, hubUrl)
                 res.onSuccess { base64Data ->
+                    if (scope != cacheScope()) return@withContext ""
                     if (base64Data.isNotBlank()) {
                         val ext = key.substringAfterLast('.', "jpg").lowercase()
                         val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "image/jpeg"
                         val dataUri = "data:$mime;base64,$base64Data"
                         val bytes = try { Base64.decode(base64Data, Base64.DEFAULT) }
                             catch (_: IllegalArgumentException) { null }
-                        documentRamCache.remove(key)
-                        imageRamCache.put(key, CachedImage(dataUri, bytes, hubDocument = true))
+                        documentRamCache.remove(entryKey)
+                        imageRamCache.put(entryKey, CachedImage(dataUri, bytes, hubDocument = true))
                         Log.d("ANTI_MEDIA", "HubMediaResolver: Cached in RAM for $rawUri (len=${dataUri.length})")
                         return@withContext dataUri
                     }
@@ -446,7 +467,7 @@ object HubMediaResolver {
     }
 
     /** Reads a file from the bridge's machine (`/api/fs/raw`) into the RAM cache as a data: URI; null when it cannot. */
-    private suspend fun viaBridge(path: String): String? {
+    private suspend fun viaBridge(path: String, scope: String, entryKey: String): String? {
         if (!path.startsWith("/")) return null
         val bytes = try {
             ai.antigem.data.files.FileExplorerApi.transferClient.newCall(
@@ -459,11 +480,12 @@ object HubMediaResolver {
         } catch (e: IOException) {
             null
         }?.takeIf { it.isNotEmpty() } ?: return null
+        if (scope != cacheScope()) return null
         val ext = path.substringAfterLast('.', "").lowercase()
         val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
             ?: if (ext == "svg") "image/svg+xml" else "image/png"
         return "data:$mime;base64,${Base64.encodeToString(bytes, Base64.NO_WRAP)}".also {
-            imageRamCache.put(path, CachedImage(it, bytes))
+            imageRamCache.put(entryKey, CachedImage(it, bytes))
             Log.d("ANTI_MEDIA", "HubMediaResolver: read $path through the bridge (${bytes.size} bytes)")
         }
     }

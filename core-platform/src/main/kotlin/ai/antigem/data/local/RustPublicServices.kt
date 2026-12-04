@@ -324,6 +324,17 @@ object RustPublicServices {
         return (if (AuthPreferences.isRemoteEndpoint()) "remote:" else "local:") + endpoint
     }
 
+    /** Cache namespace only; do not probe or start an execution environment to render media. */
+    fun mediaCacheScope(): String {
+        val connection = editorConnectionScope()
+        val environment = if (AuthPreferences.isRemoteEndpoint()) "" else
+            app?.let { AuthPreferences.getInstance(it).getEnvironmentTypeSync() }.orEmpty()
+        val auth = AuthPreferences.currentFramedHeader + "\n" + AuthPreferences.edgeHeader().toString()
+        val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(auth.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        return "$connection\n${AuthPreferences.currentHubUrl}\n$environment\n$fingerprint"
+    }
+
     private fun validateEditorConnection(request: Request) {
         val editor = request.tag(EditorRequest::class.java) ?: return
         if (editor.scope != editorConnectionScope())
