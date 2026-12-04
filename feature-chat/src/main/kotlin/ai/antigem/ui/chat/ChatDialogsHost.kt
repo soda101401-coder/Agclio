@@ -5,20 +5,13 @@
 
 package ai.antigem.ui.chat
 
-import ai.antigem.data.agent.paseo.PaseoConnectionMode
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.openAgentSignInBrowser
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.Settings
 import android.util.Log
-import android.view.WindowManager
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.compose.animation.*
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -26,25 +19,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.activity.compose.BackHandler
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import ai.antigem.data.preferences.AuthPreferences
@@ -57,61 +38,31 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.collectAsState
-import ai.antigem.data.daemon.FileNode
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.IdeDaemonManager
-import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
-import ai.antigem.domain.model.MessageRole
-import ai.antigem.domain.model.ToolType
 import ai.antigem.theme.*
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import ai.antigem.ui.components.ActiveContextSummaryCard
 import ai.antigem.ui.components.AttachmentSelectorBottomSheet
-import ai.antigem.ui.components.ChatInputBar
-import ai.antigem.ui.components.LiveSummarizingCard
-import ai.antigem.ui.components.MessageBubble
 import ai.antigem.ui.components.RawPayloadDialog
 import ai.antigem.ui.components.LocalTerminalDialog
 import ai.antigem.ui.settings.LocalToolsInstallDialog
-import ai.antigem.ui.drawer.ChatHistoryDrawer
-import ai.antigem.ui.models.ModelSelectorBottomSheet
-import ai.antigem.ui.models.ThinkingSelectorBottomSheet
-import ai.antigem.ui.components.MarkdownBlock
-import ai.antigem.ui.components.MarkdownBlockView
 import ai.antigem.ui.components.parseMarkdownBlocks
-import ai.antigem.ui.components.UserMessageBubble
-import ai.antigem.ui.components.ThinkingAccordion
-import ai.antigem.ui.components.FileLinkHandler
-import ai.antigem.ui.components.LocalFileLinkHandler
 import ai.antigem.ui.components.FileDetailsDialog
 import ai.antigem.ui.components.MarkdownDocViewerModal
 import ai.antigem.ui.components.SharedChatViewerModal
 import ai.antigem.ui.components.SharedChatLoadingDialog
 import ai.antigem.ui.components.ProjectPickerDialog
-import ai.antigem.ui.components.ToolCallExpansionCache
-import ai.antigem.ui.components.CodeBlockExpansionCache
-import android.app.Activity
 import ai.antigem.ui.drawer.ArtifactsDrawerContent
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import java.io.File
 import kotlinx.coroutines.delay
@@ -412,7 +363,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     // Raw Request Payload Inspector Dialog (Developer Mode)
     if (showRawPayloadDialog != null) {
         RawPayloadDialog(
-            payloadJson = showRawPayloadDialog!!,
+            payloadJson = showRawPayloadDialog,
             onDismiss = { onDismissRawPayload() }
         )
     }
@@ -451,10 +402,10 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onPickImage = { photoPickerLauncher.launch("image/*") },
             onTakePhoto = onTakePhotoClick,
             onPickFile = { filePickerLauncher.launch("*/*") },
-            onPickFromFiles = { onOpenAttachFromFiles() },
+            onPickFromFiles = onOpenAttachFromFiles,
             showWorkspace = currentConv?.siwcAccountId == null,
             onDismiss = { onDismissAttachmentSelector() },
-            onOpenWorkspace = { onOpenAttachFromFiles() },
+            onOpenWorkspace = onOpenAttachFromFiles,
             onOpenSkills = onOpenSkills,
             onOpenMcp = onOpenMcp,
             onOpenNativeCli = onOpenNativeCli,
@@ -480,37 +431,30 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         )
     }
 
-    // Markdown Document Fullscreen Viewer Modal (.md files)
+    fun openMarkdownInIde(path: String, fallbackContent: String, dismiss: () -> Unit) {
+        dismiss()
+        scope.launch {
+            val content = try { File(path).readText() } catch (e: Exception) { fallbackContent }
+            IdeDaemonManager.openOrSelectTab(path, File(path).name, content)
+            onNavigateToIde()
+        }
+    }
+
     activeMarkdownDoc?.let { (docPath, docContent) ->
         MarkdownDocViewerModal(
             filePath = docPath,
             content = docContent,
-            onDismiss = { onDismissMarkdownDoc() },
-            onOpenInIde = { path ->
-                onDismissMarkdownDoc()
-                scope.launch {
-                    val content = try { File(path).readText() } catch (e: Exception) { docContent }
-                    IdeDaemonManager.openOrSelectTab(path, File(path).name, content)
-                    onNavigateToIde()
-                }
-            }
+            onDismiss = onDismissMarkdownDoc,
+            onOpenInIde = { path -> openMarkdownInIde(path, docContent, onDismissMarkdownDoc) }
         )
     }
 
-    // External / Shared Incoming Markdown Document Viewer
     incomingMarkdownPreview?.let { (docPath, docContent) ->
         MarkdownDocViewerModal(
             filePath = docPath,
             content = docContent,
-            onDismiss = { viewModel.dismissIncomingMarkdownPreview() },
-            onOpenInIde = { path ->
-                viewModel.dismissIncomingMarkdownPreview()
-                scope.launch {
-                    val content = try { File(path).readText() } catch (e: Exception) { docContent }
-                    IdeDaemonManager.openOrSelectTab(path, File(path).name, content)
-                    onNavigateToIde()
-                }
-            }
+            onDismiss = viewModel::dismissIncomingMarkdownPreview,
+            onOpenInIde = { path -> openMarkdownInIde(path, docContent, viewModel::dismissIncomingMarkdownPreview) }
         )
     }
 
@@ -668,13 +612,15 @@ internal fun ChatWorkspacePicker(
         usedProjects.find { it.path == currentConvPath } ?: ProjectItem(File(currentConvPath).name, currentConvPath)
     } else null
 
-    val cloudSelectedId by ai.antigem.data.agent.agy.AgyCloud.selectedProjectId.collectAsState()
-    val cloudError by ai.antigem.data.agent.agy.AgyCloud.error.collectAsState()
-    val chatCloudId = if (!isPaseoChat && isAgyChat) currentConv?.cloudProjectId ?: cloudSelectedId else null
-    val cloudAvailable = !isPaseoChat && isAgyChat && cloudEnabled
-    val defaultAgent by viewModel.newChatAgent.collectAsState()
+    val agyWorkspace = !isPaseoChat && isAgyChat
+    val chatCloudId = if (agyWorkspace) {
+        currentConv?.cloudProjectId ?: ai.antigem.data.agent.agy.AgyCloud.selectedProjectId.collectAsState().value
+    } else null
+    val cloudAvailable = agyWorkspace && cloudEnabled
     val nativeCodex = !isPaseoChat && currentConv?.acpProvider == null &&
-        (currentConv?.agent ?: defaultAgent) == ai.antigem.domain.model.AgentKind.CODEX
+        (currentConv?.agent ?: viewModel.newChatAgent.collectAsState().value) == ai.antigem.domain.model.AgentKind.CODEX
+    val cloudError = if (cloudAvailable && !nativeCodex)
+        ai.antigem.data.agent.agy.AgyCloud.error.collectAsState().value else null
     var showCodexCloud by remember { mutableStateOf(false) }
     val cloudPickerSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = if (nativeCodex) {
         {
@@ -704,9 +650,10 @@ internal fun ChatWorkspacePicker(
             }
         )
     }
-    val acpSessions by viewModel.acpBackend.sessions.collectAsState()
     val isAcp = currentConv?.acpProvider != null
-    val acpSession = currentConv?.id?.let { acpSessions[it] }
+    val acpSession = currentConv?.id?.let { id ->
+        viewModel.acpBackend.sessions.collectAsState().value[id]
+    }
     val editable = !isAcp || (acpSession != null && viewModel.acpBackend.canUpdateWorkspace(currentConv!!.id))
     val onSelect: (ProjectItem?) -> Boolean = viewModel::selectChatWorkspace
     val createCloud = onOpenCloudCreate.takeIf { cloudAvailable }
