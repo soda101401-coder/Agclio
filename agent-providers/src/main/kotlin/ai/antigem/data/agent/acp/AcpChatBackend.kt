@@ -1389,8 +1389,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val current = state(id).transcript
         val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
         val prepared = withContext(Dispatchers.IO) { attachments.map { prepareAttachment(runtime, it, client.capabilities) } }
-        val embedded = if (current.provider.id == "agy" &&
-            client.capabilities.obj("promptCapabilities")?.get("embeddedContext") == JsonPrimitive(true)) {
+        val embedded = if (client.capabilities.obj("promptCapabilities")?.get("embeddedContext") == JsonPrimitive(true)) {
             withContext(Dispatchers.IO) {
                 var remaining = 1024 * 1024
                 prepared.map { attachment ->
