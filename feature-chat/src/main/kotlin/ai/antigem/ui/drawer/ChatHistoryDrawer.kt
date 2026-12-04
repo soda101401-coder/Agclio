@@ -169,8 +169,9 @@ internal fun historyAncestorIds(conversations: List<Conversation>, selectedId: S
 
 internal fun historyPreviewChats(chats: List<Conversation>, selectedRootId: String?, showAll: Boolean): List<Conversation> {
     if (showAll) return chats
+    if (chats.size <= 5) return chats
     val recent = chats.take(5)
-    return recent + listOfNotNull(chats.drop(5).firstOrNull { it.id == selectedRootId })
+    return recent + listOfNotNull(chats.subList(5, chats.size).firstOrNull { it.id == selectedRootId })
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -383,10 +384,17 @@ fun ChatHistoryDrawer(
     val searching = searchQuery.isNotBlank()
     val visibleExpandedParents = if (searching) expandedParentIds + subagentsByParent.keys else expandedParentIds
 
+    val instancesByConversation = remember(activeInstances) {
+        buildMap {
+            for (instance in activeInstances) {
+                if (instance.conversationId !in this) put(instance.conversationId, instance)
+            }
+        }
+    }
     val historyRow: @Composable (VisibleChatTreeItem) -> Unit = { item ->
         val conv = item.conv
         val isSelected = conv.id == currentConversationId
-        val activeInst = activeInstances.find { it.conversationId == conv.id }
+        val activeInst = instancesByConversation[conv.id]
         val phase = runStates[conv.id]?.phase?.takeUnless { it == AgentRunPhase.IDLE }
         val isActivelyRunning = phase?.isActive
             ?: (conv.isRunning && (systemConnectionState.isHubOnline || conv.agent != ai.antigem.domain.model.AgentKind.AGY))
@@ -872,7 +880,6 @@ fun ChatHistoryDrawer(
                         grouped.forEach { (groupName, chats) ->
                             val isOpenGroup = searching || groupName in openGroups
                             val showAll = searching || groupName in expandedGroups
-                            val displayChats = historyPreviewChats(chats, selectedRootId, showAll)
                             val label = groupLabels.getValue(groupName)
                             val description = historyWorkspaceDescription(groupName, chats.first())
                             val disambiguation = if (label in duplicateLabels) {
@@ -939,6 +946,7 @@ fun ChatHistoryDrawer(
 
                             if (!isOpenGroup) return@forEach
 
+                            val displayChats = historyPreviewChats(chats, selectedRootId, showAll)
                             val groupTree =
                                 buildVisibleChatTree(displayChats, subagentsByParent, visibleExpandedParents)
                             items(groupTree, key = { it.conv.id }) { item ->
@@ -1164,28 +1172,15 @@ internal fun buildVisibleChatTree(
     depth: Int = 0
 ): List<VisibleChatTreeItem> {
     val result = mutableListOf<VisibleChatTreeItem>()
-    for (conv in rootChats) {
-        val children = subagentsByParent[conv.id] ?: emptyList()
-        val isExpanded = expandedParentIds.contains(conv.id)
-        result.add(
-            VisibleChatTreeItem(
-                conv = conv,
-                depth = depth,
-                subagents = children,
-                isExpanded = isExpanded
-            )
-        )
-        if (isExpanded && children.isNotEmpty()) {
-            result.addAll(
-                buildVisibleChatTree(
-                    rootChats = children,
-                    subagentsByParent = subagentsByParent,
-                    expandedParentIds = expandedParentIds,
-                    depth = depth + 1
-                )
-            )
+    fun append(chats: List<Conversation>, level: Int) {
+        for (conv in chats) {
+            val children = subagentsByParent[conv.id].orEmpty()
+            val isExpanded = conv.id in expandedParentIds
+            result.add(VisibleChatTreeItem(conv, level, children, isExpanded))
+            if (isExpanded && children.isNotEmpty()) append(children, level + 1)
         }
     }
+    append(rootChats, depth)
     return result
 }
 
@@ -1515,61 +1510,43 @@ private fun ChatHistoryItemRow(
                     )
                 }
                 ai.antigem.ui.designsystem.DsHairlineDivider(modifier = Modifier.padding(vertical = 2.dp))
-                DsActionItem(
-                    text = { Text(stringResource(R.string.chat_history_drawer_export_markdown_md)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = DsRoundedIcons.File,
-                            contentDescription = null,
+                for (format in listOf(ConversationExportHelper.ExportFormat.MARKDOWN, ConversationExportHelper.ExportFormat.HTML)) {
+                    val markdown = format == ConversationExportHelper.ExportFormat.MARKDOWN
+                    DsActionItem(
+                        text = { Text(stringResource(if (markdown) R.string.chat_history_drawer_export_markdown_md else R.string.chat_history_drawer_export_standalone_html)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (markdown) DsRoundedIcons.File else DsRoundedIcons.Code,
+                                contentDescription = null,
                                 modifier = Modifier.size(DsRoundedIcons.popoverSize)
                             )
-                    },
-                    onClick = dismissThen {
-                        ai.antigem.ui.components.AppToastHelper.showToast(context.getString(R.string.main_ui_exporting_markdown), ai.antigem.ui.components.ChatToastType.INFO)
-                        scope.launch(Dispatchers.IO) {
-                            ConversationExportHelper.exportConversation(
-                                context = context,
-                                conversationId = conv.id,
-                                title = conv.title,
-                                activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
-                                allowAgyFallback = !isAgentConv,
-                                format = ConversationExportHelper.ExportFormat.MARKDOWN,
-                                snackbarHostState = snackbarHostState
+                        },
+                        onClick = dismissThen {
+                            AppToastHelper.showToast(
+                                context.getString(if (markdown) R.string.main_ui_exporting_markdown else R.string.main_ui_exporting_html),
+                                ChatToastType.INFO
                             )
+                            scope.launch(Dispatchers.IO) {
+                                ConversationExportHelper.exportConversation(
+                                    context = context,
+                                    conversationId = conv.id,
+                                    title = conv.title,
+                                    activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
+                                    allowAgyFallback = !isAgentConv,
+                                    format = format,
+                                    snackbarHostState = snackbarHostState
+                                )
+                            }
                         }
-                    }
-                )
-                DsActionItem(
-                    text = { Text(stringResource(R.string.chat_history_drawer_export_standalone_html)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = DsRoundedIcons.Code,
-                            contentDescription = null,
-                                modifier = Modifier.size(DsRoundedIcons.popoverSize)
-                            )
-                    },
-                    onClick = dismissThen {
-                        ai.antigem.ui.components.AppToastHelper.showToast(context.getString(R.string.main_ui_exporting_html), ai.antigem.ui.components.ChatToastType.INFO)
-                        scope.launch(Dispatchers.IO) {
-                            ConversationExportHelper.exportConversation(
-                                context = context,
-                                conversationId = conv.id,
-                                title = conv.title,
-                                activeMessages = if (isAgentConv) claudeActions?.loadMessages?.invoke(conv.id) else null,
-                                allowAgyFallback = !isAgentConv,
-                                format = ConversationExportHelper.ExportFormat.HTML,
-                                snackbarHostState = snackbarHostState
-                            )
-                        }
-                    }
-                )
-                if (conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE && conv.acpProvider == null &&
-                    !conv.paseo && claudeActions?.exportOpenCode != null && !nativeExportBusy) {
+                    )
+                }
+                val nativeOpenCode = conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
+                    conv.acpProvider == null && !conv.paseo
+                if (nativeOpenCode && claudeActions?.exportOpenCode != null && !nativeExportBusy) {
                     DsActionItem(text = { Text("导出脱敏 JSON") }, onClick = dismissThen { nativeExport = true })
                     DsActionItem(text = { Text("备份原始 JSON") }, onClick = dismissThen { nativeExport = false })
                 }
-                if (conv.agent == ai.antigem.domain.model.AgentKind.OPENCODE && conv.acpProvider == null &&
-                    !conv.paseo && !isSubagent && !isSelected && !isActivelyRunning && claudeActions?.moveOpenCode != null) {
+                if (nativeOpenCode && !isSubagent && !isSelected && !isActivelyRunning && claudeActions?.moveOpenCode != null) {
                     DsActionItem(text = { Text("移动到当前工作区") },
                         onClick = dismissThen { claudeActions.moveOpenCode?.invoke(conv.id) })
                 }
