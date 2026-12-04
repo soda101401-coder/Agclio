@@ -95,6 +95,21 @@ class AgyNativeConfigManagerTest {
     }
 
     @Test
+    fun scalarCapabilityEditorPreservesNativeValuesAndUnknownFields() {
+        val fields = nativeAgyPermissionFields("""{"agentMode":"","enableTerminalSandbox":false,"artifactReviewPolicy":"future-policy"}""")
+        val mode = fields.single { it.path.last() == "agentMode" }
+        val modeControl = checkNotNull(mode.choiceControl(mode.editText()))
+        assertEquals("", modeControl.selectedId)
+        assertEquals(JsonPrimitive(""), mode.parse(""))
+        val sandbox = fields.single { it.path.last() == "enableTerminalSandbox" }
+        assertEquals(ai.antigem.data.agent.AgentControlType.TOGGLE, sandbox.choiceControl("false")?.type)
+        assertEquals(JsonPrimitive(true), sandbox.parse("true"))
+        assertEquals(JsonPrimitive(false), sandbox.value)
+        assertNull(fields.single { it.path.last() == "artifactReviewPolicy" }.choiceControl("future-policy"))
+        assertNull(fields.first { it.type == AgyFieldType.RULES }.choiceControl(""))
+    }
+
+    @Test
     fun invalidFilesAreNotInterpretedAsEmptyConfiguration() {
         assertNull(nativeAgyConfigEntries(AgyNativeConfigKind.MCP, """{"mcpServers":[]}"""))
         assertNull(nativeAgyConfigEntries(AgyNativeConfigKind.MCP, """{"mcpServers":{"x":"invalid"}}"""))

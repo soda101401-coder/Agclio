@@ -5,7 +5,6 @@ import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -83,20 +82,13 @@ internal fun AgyNativeFieldDialog(field: AgyNativeField, onDismiss: () -> Unit, 
                 if (!field.required) DsSettingsRow(title = "移除字段 / 恢复 CLI 默认", trailing = {
                     DsSwitch(checked = unset, onCheckedChange = { unset = it })
                 })
-                if (!unset) when (field.type) {
-                    AgyFieldType.BOOLEAN -> DsSettingsRow(title = "启用此值", trailing = {
-                        DsSwitch(checked = text == "true", onCheckedChange = { text = it.toString() })
-                    })
-                    AgyFieldType.CHOICE -> Column(Modifier.fillMaxWidth().selectableGroup()) {
-                        DsSettingsGroup(field.choices.size) { index ->
-                            val option = field.choices[index]
-                            DsSettingsRow(title = option.ifBlank { "默认模式" },
-                                onClick = { text = option }, trailing = {
-                                    DsRadioButton(selected = text == option, onClick = null)
-                                })
-                        }
-                    }
-                    else -> DsTextField(value = text, onValueChange = { text = it }, singleLine = false,
+                if (!unset) {
+                    val control = field.choiceControl(text)
+                    if (control != null) {
+                        ai.antigem.ui.components.AgentCapabilitySettings(listOf(control)) { _, choice -> text = choice }
+                    } else if (field.type == AgyFieldType.BOOLEAN || field.type == AgyFieldType.CHOICE) {
+                        DsHintBanner(text = "无法匹配原生配置值，请在原文件中核对。", tone = DsStatusTone.WARNING)
+                    } else DsTextField(value = text, onValueChange = { text = it }, singleLine = false,
                         isError = parsed.isFailure, supportingText = if (parsed.isFailure) "输入不符合原生字段格式" else null,
                         minLines = 1, maxLines = 8, label = when (field.type) {
                             AgyFieldType.LIST -> "JSON 字符串数组"

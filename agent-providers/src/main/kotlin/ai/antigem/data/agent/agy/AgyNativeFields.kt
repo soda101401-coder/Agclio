@@ -1,6 +1,10 @@
 package ai.antigem.data.agent.agy
 
 import kotlinx.serialization.json.*
+import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlScope
+import ai.antigem.data.agent.AgentControlType
 
 enum class AgyFieldType { BOOLEAN, INTEGER, STRING, LIST, MAP, CHOICE, RULES }
 
@@ -37,6 +41,21 @@ data class AgyNativeField(
         AgyFieldType.INTEGER -> value?.toString() ?: "0"
         AgyFieldType.LIST -> value?.toString() ?: "[]"
         AgyFieldType.MAP -> value?.toString() ?: "{}"
+    }
+
+    /** Project only known scalar values into the shared settings UI.
+     * The caller edits a draft; native parsing, unset and confirmation remain unchanged. */
+    fun choiceControl(draft: String): AgentControl? {
+        if (!structuredEditable || sensitive) return null
+        val options = when (type) {
+            AgyFieldType.BOOLEAN -> listOf(AgentControlChoice("true", "开启"), AgentControlChoice("false", "关闭"))
+            AgyFieldType.CHOICE -> choices.distinct().map { AgentControlChoice(it, it.ifBlank { "默认模式" }) }
+            else -> return null
+        }
+        if (options.isEmpty()) return null
+        return AgentControl(path.last(), label, draft.takeIf { selected -> options.any { it.id == selected } }, options,
+            scope = AgentControlScope.GLOBAL,
+            type = if (type == AgyFieldType.BOOLEAN) AgentControlType.TOGGLE else AgentControlType.SELECT)
     }
 
     fun parse(text: String): JsonElement {
