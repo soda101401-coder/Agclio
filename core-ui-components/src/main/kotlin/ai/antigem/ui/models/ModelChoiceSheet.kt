@@ -59,7 +59,7 @@ import androidx.compose.ui.unit.sp
 fun ModelChoiceSheet(
     onDismiss: () -> Unit,
     refreshing: Boolean,
-    onRefresh: () -> Unit,
+    onRefresh: (() -> Unit)?,
     modelCount: Int,
     actions: @Composable RowScope.() -> Unit = {},
     content: LazyListScope.(query: String, noMatches: String, choose: (() -> Unit) -> Unit) -> Unit
@@ -133,7 +133,7 @@ fun ModelChoiceSheet(
                         }
                     )
                 }
-                ai.antigem.ui.designsystem.DsIconButton(
+                if (onRefresh != null) ai.antigem.ui.designsystem.DsIconButton(
                     icon = DsRoundedIcons.Refresh,
                     label = stringResource(R.string.agent_sheet_ui_refresh),
                     tint = colors.onSurfaceVariant,
@@ -170,7 +170,7 @@ fun AdvertisedModelSheet(
     models: List<AiModel>,
     selectedModelId: String,
     refreshing: Boolean,
-    onRefresh: () -> Unit,
+    onRefresh: (() -> Unit)?,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
     enabled: Boolean = true,

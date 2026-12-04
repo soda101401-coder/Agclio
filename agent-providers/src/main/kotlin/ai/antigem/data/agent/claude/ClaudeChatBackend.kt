@@ -213,9 +213,10 @@ class ClaudeChatBackend(
                             if (level == null && applied != null) " (${effortLabel(applied)})" else "")
                     }, category = "thought_level")
                 info != null && !custom -> AgentControl("thinking",
-                    application.getString(R.string.claude_chat_controls_thinking), if (thinking) "on" else "off",
-                    listOf(AgentControlChoice("on", application.getString(R.string.agclio_composer_on)),
-                        AgentControlChoice("off", application.getString(R.string.agclio_ui_off))), category = "thought_level")
+                    application.getString(R.string.claude_chat_controls_thinking), thinking.toString(),
+                    listOf(AgentControlChoice("true", application.getString(R.string.agclio_composer_on)),
+                        AgentControlChoice("false", application.getString(R.string.agclio_ui_off))), category = "thought_level",
+                    type = AgentControlType.TOGGLE)
                 else -> null
             }
         }
@@ -253,8 +254,8 @@ class ClaudeChatBackend(
             "reasoning" -> if (info?.supportedEffortLevels.orEmpty().isNotEmpty() &&
                 (choiceId == "default" || choiceId in info?.supportedEffortLevels.orEmpty()))
                 setEffort(choiceId.takeUnless { it == "default" })
-            "thinking" -> if (info != null && info.supportedEffortLevels.isEmpty() && choiceId in setOf("on", "off"))
-                setThinking(choiceId == "on")
+            "thinking" -> if (info != null && info.supportedEffortLevels.isEmpty() && choiceId in setOf("true", "false"))
+                setThinking(choiceId == "true")
             "permission" -> setPermissionMode(choiceId)
         }
     }

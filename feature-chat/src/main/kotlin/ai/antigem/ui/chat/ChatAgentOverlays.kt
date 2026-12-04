@@ -188,7 +188,8 @@ internal fun ChatModelSheetsHost(
     isRefreshingModels: Boolean,
     showModelSelector: Boolean,
     onRefreshQuotas: () -> Unit,
-    onSelectModel: (String) -> Unit,
+    onSelectModel: (String?, String) -> Unit,
+    onReconnectControls: () -> Unit,
     onOpenCodexSettings: () -> Unit,
     onOpenOpenCodeProviders: () -> Unit,
     onOpenPaseoSettings: () -> Unit,
@@ -203,8 +204,10 @@ internal fun ChatModelSheetsHost(
                 models = controls?.models.orEmpty(),
                 selectedModelId = controls?.modelId.orEmpty(),
                 refreshing = controls?.connection == ai.antigem.data.agent.AgentConnection.CONNECTING,
-                onRefresh = onRefreshQuotas,
-                onSelect = onSelectModel,
+                // The negotiated catalogue changes through config updates. A quota read
+                // does not refresh models; only offer recovery when not connected.
+                onRefresh = onReconnectControls.takeIf { controls?.connection == ai.antigem.data.agent.AgentConnection.DISCONNECTED },
+                onSelect = { modelId -> onSelectModel(currentConv?.id, modelId) },
                 onDismiss = onDismissModelSelector,
                 enabled = controls?.connection == ai.antigem.data.agent.AgentConnection.READY
             )
@@ -255,7 +258,7 @@ internal fun ChatModelSheetsHost(
             quotaSummary = quotaSummary,
             isRefreshing = isRefreshingModels,
             onRefresh = onRefreshQuotas,
-            onSelectModel = onSelectModel,
+            onSelectModel = { modelId -> onSelectModel(currentConv?.id, modelId) },
             onDismiss = onDismissModelSelector
         )
     }

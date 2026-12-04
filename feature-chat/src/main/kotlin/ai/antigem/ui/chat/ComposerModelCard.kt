@@ -1,6 +1,9 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.AgentControlCategory
+import ai.antigem.data.agent.AgentControlType
+import ai.antigem.ui.designsystem.DsSwitch
+import androidx.compose.runtime.key
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -89,6 +92,8 @@ internal data class ComposerOptionGroup(
     val title: String,
     val options: List<ComposerControlOption>,
     val advanced: Boolean = category == AgentControlCategory.OTHER || category == AgentControlCategory.MODEL,
+    val id: String = title,
+    val type: AgentControlType = AgentControlType.SELECT,
 )
 
 private enum class PopoverExit { DISMISS, OPEN_PICKER }
@@ -226,7 +231,7 @@ internal fun ComposerModelCardPopover(
                     val groups = controlGroups.filter { it.options.isNotEmpty() }
                     groups.filterNot { it.advanced }.sortedBy { it.category.ordinal }.forEach { group ->
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ComposerCapabilityOptions(group)
+                        key(group.id) { ComposerCapabilityOptions(group) }
                     }
                     val advancedOptions = groups.filter { it.advanced }
                     if (advancedOptions.isNotEmpty()) {
@@ -243,7 +248,7 @@ internal fun ComposerModelCardPopover(
                             Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(16.dp))
                         }
                         if (showAdvanced) advancedOptions.forEach { group ->
-                            ComposerCapabilityOptions(group)
+                            key(group.id) { ComposerCapabilityOptions(group) }
                         }
                     }
 
@@ -262,7 +267,8 @@ private fun ComposerCapabilityOptions(group: ComposerOptionGroup) {
         else -> DsRoundedIcons.Reasoning
     }
     ControlOptions(icon, group.title, group.options,
-        compactPermissionLabels = group.category == AgentControlCategory.PERMISSION)
+        compactPermissionLabels = group.category == AgentControlCategory.PERMISSION,
+        type = group.type)
 }
 
 @Composable
@@ -270,12 +276,29 @@ private fun ControlOptions(
     icon: ImageVector,
     title: String,
     options: List<ComposerControlOption>,
-    compactPermissionLabels: Boolean = false
+    compactPermissionLabels: Boolean = false,
+    type: AgentControlType = AgentControlType.SELECT,
 ) {
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val optionStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+    val booleanChoice = type == AgentControlType.TOGGLE &&
+        options.size == 2 && options.map { it.id }.toSet() == setOf("true", "false") &&
+        options.any { it.selected }
+    if (booleanChoice) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(icon, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            ControlSelector(options, Modifier, booleanToggle = true)
+        }
+        options.firstOrNull { it.selected }?.description?.takeIf { it.isNotBlank() }?.let {
+            Text(it, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth()) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         val compactWidth = if (options.size <= 3) {
@@ -329,14 +352,16 @@ private fun ControlOptions(
 private fun ControlSelector(
     options: List<ComposerControlOption>,
     modifier: Modifier,
-    compactPermissionLabels: Boolean = false
+    compactPermissionLabels: Boolean = false,
+    booleanToggle: Boolean = false,
 ) {
     if (options.isEmpty()) return
     val selectedId = options.firstOrNull { it.selected }?.id
     val optionIds = options.map { it.id }
     var pendingId by remember(optionIds) { mutableStateOf<String?>(null) }
     var writeConfirmed by remember(optionIds) { mutableStateOf(false) }
-    val visualId = pendingId ?: selectedId
+    // Pending is an operation state, not a new native value.
+    val visualId = selectedId
     LaunchedEffect(selectedId, pendingId, writeConfirmed) {
         if (pendingId != null && selectedId == pendingId) {
             pendingId = null
@@ -348,6 +373,32 @@ private fun ControlSelector(
             pendingId = null
             writeConfirmed = false
         }
+    }
+    fun select(id: String) {
+        options.firstOrNull { it.id == id }?.let { option ->
+            if (!option.selected && pendingId == null) {
+                val submit = option.onSelectWithResult
+                if (submit == null) option.onSelect()
+                else {
+                    pendingId = id
+                    writeConfirmed = false
+                    submit { success ->
+                        if (pendingId == id) {
+                            if (success) writeConfirmed = true
+                            else {
+                                pendingId = null
+                                writeConfirmed = false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (booleanToggle) {
+        DsSwitch(checked = selectedId == "true", enabled = pendingId == null,
+            onCheckedChange = { select(it.toString()) })
+        return
     }
     val shortLabels = options.map { option ->
         if (compactPermissionLabels) compactPermissionLabel(option.label) else option.label
@@ -410,27 +461,7 @@ private fun ControlSelector(
         DsSlidingSelector(
             options = segmentOptions,
             selected = visualId.orEmpty(),
-            onSelect = { id ->
-                options.firstOrNull { it.id == id }?.let { option ->
-                    if (!option.selected && pendingId == null) {
-                        val submit = option.onSelectWithResult
-                        if (submit == null) option.onSelect()
-                        else {
-                            pendingId = id
-                            writeConfirmed = false
-                            submit { success ->
-                                if (pendingId == id) {
-                                    if (success) writeConfirmed = true
-                                    else {
-                                        pendingId = null
-                                        writeConfirmed = false
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
+            onSelect = ::select,
             interactionEnabled = pendingId == null,
             modifier = (if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth())
                 .semantics { if (pendingId != null) stateDescription = "正在确认设置" },

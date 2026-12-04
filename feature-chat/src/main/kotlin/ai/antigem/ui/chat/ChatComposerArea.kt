@@ -683,7 +683,7 @@ private fun ai.antigem.data.agent.AgentControl.toComposerGroup(
         description = choice.description.ifBlank { description }) {
         select(id, choice.id)
     }
-}, advanced = placement == ai.antigem.data.agent.AgentControlPlacement.MORE)
+}, advanced = placement == ai.antigem.data.agent.AgentControlPlacement.MORE, id = id, type = type)
 
 private enum class ComposerControlSource {
     UNAVAILABLE, ROUTED, NATIVE_OPTIONS, AGY_ACP_DRAFT
@@ -808,6 +808,7 @@ private fun ChatComposerModelControls(
         })
     }
 
+    androidx.compose.runtime.key(state.activeConversationKey) {
     ComposerModelCardPopover(
         currentModel = currentModel,
         composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },
@@ -821,6 +822,7 @@ private fun ChatComposerModelControls(
         onOpenFullPicker = { callbacks.onOpenModelSelector() },
         onDismiss = { callbacks.onSetModelPopoverOpen(false) },
     )
+    }
 }
 
 /** One immutable presentation of the existing model card; native state remains in its backend. */
