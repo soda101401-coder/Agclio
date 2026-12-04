@@ -5,7 +5,7 @@ import ai.antigem.domain.model.ChoiceQuestion
 import ai.antigem.domain.model.ChoiceQuestionnaire
 import org.json.JSONObject
 
-/** Paseo v0.18.2 question-form-card-core contract: original input plus answers keyed by header. */
+/** Paseo v0.19.1 question-form-card-core contract: original input plus answers keyed by header. */
 class PaseoQuestionForm private constructor(
     val questionnaire: ChoiceQuestionnaire,
     val dismissLabel: String?,
@@ -19,7 +19,8 @@ class PaseoQuestionForm private constructor(
             val values = answers.getValue(q.id)
             if ((values.isEmpty() && !q.allowEmpty) || (!q.isMultiSelect && values.size > 1) ||
                 values.any { it.isBlank() || (!q.allowCustomAnswer && q.options.none { opt -> opt.id == it }) }) return null
-            native.put(q.id, values.joinToString(", "))
+            // The official client omits empty optional choices; free-text fields send an empty string.
+            if (values.isNotEmpty() || q.options.isEmpty()) native.put(q.id, values.joinToString(", "))
         }
         return JSONObject().put("behavior", "allow")
             .put("updatedInput", JSONObject(input.toString()).put("answers", native))
@@ -56,7 +57,8 @@ class PaseoQuestionForm private constructor(
                     isMultiSelect = q.opt("multiSelect") == true,
                     options = options,
                     allowCustomAnswer = options.isEmpty() || q.opt("allowOther") == true || q.opt("isOther") == true,
-                    allowEmpty = options.isEmpty() && q.opt("allowEmpty") == true,
+                    allowEmpty = (options.isEmpty() || q.opt("allowOther") == true || q.opt("isOther") == true) &&
+                        q.opt("allowEmpty") == true,
                 )
             }
             if (questions.map { it.id }.distinct().size != questions.size) return null

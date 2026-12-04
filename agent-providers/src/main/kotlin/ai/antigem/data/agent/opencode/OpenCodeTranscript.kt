@@ -1371,7 +1371,8 @@ class OpenCodeTranscript(var sessionId: String = "") {
             } ?: return@mapNotNull null
             f.keyByPrompt[prompt] = key
             keys += key
-            q
+            // The native question tool permits omitted answers. General forms retain their own constraints.
+            q.copy(allowEmpty = f.isQuestion && field.bool("required") != true)
         }
         f.questionKeys = keys
         if (questions.isEmpty()) return null

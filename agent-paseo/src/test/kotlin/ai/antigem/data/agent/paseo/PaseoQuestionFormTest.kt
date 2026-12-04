@@ -25,6 +25,17 @@ class PaseoQuestionFormTest {
     }
 
     @Test
+    fun optionalChoiceWithCustomInputMayBeOmitted() {
+        val form = checkNotNull(PaseoQuestionForm.parse(JSONObject(
+            """{"kind":"question","input":{"questions":[{"header":"A","question":"Optional","allowOther":true,"allowEmpty":true,"options":[{"label":"Yes"}]}]}}"""
+        )))
+        assertTrue(form.questionnaire.questions.single().allowEmpty)
+        val response = checkNotNull(form.answerResponse(mapOf("A" to emptyList())))
+        assertFalse(response.getJSONObject("updatedInput").getJSONObject("answers").has("A"))
+        assertEquals("deny", form.dismissResponse().getString("behavior"))
+    }
+
+    @Test
     fun optionalEmptyTextAndDuplicateHeaders() {
         val form = checkNotNull(PaseoQuestionForm.parse(JSONObject(
             """{"kind":"question","input":{"questions":[{"header":"A","question":"Note","options":[],"allowEmpty":true}]}}"""

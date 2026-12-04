@@ -187,6 +187,7 @@ class OpenCodeTranscriptTest {
         assertFalse(q[0].isMultiSelect)
         assertEquals(listOf("Grid", "List"), q[0].options.map { it.label })
         assertTrue(q[1].isMultiSelect)
+        assertTrue(q.all { it.allowEmpty })
         // same header twice: keys still follow the question order
         assertEquals(listOf("q0", "q1"), t.pendingForms["frm_q"]!!.questionKeys)
 

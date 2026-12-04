@@ -2464,10 +2464,12 @@ class OpenCodeChatBackend(
                     val field = form.fields.firstOrNull { it.str("key") == key } ?: return@launch
                     val picked = r.selectedOptionIds.orEmpty()
                     val write = r.writeInResponse?.trim().orEmpty()
+                    // OpenCode's native question dock omits unanswered fields and deduplicates custom choices.
+                    if (picked.isEmpty() && write.isBlank()) continue
                     when (field.str("type")) {
                         "multiselect" -> put(key, buildJsonArray {
-                            picked.forEach { add(JsonPrimitive(it)) }
-                            if (write.isNotBlank()) add(JsonPrimitive(write))
+                            (picked + listOfNotNull(write.takeIf { it.isNotBlank() })).distinct()
+                                .forEach { add(JsonPrimitive(it)) }
                         })
                         "boolean" -> picked.firstOrNull()?.let { put(key, it == "true") }
                         "integer" -> {

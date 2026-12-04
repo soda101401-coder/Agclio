@@ -150,8 +150,9 @@ internal fun QuestionnaireRequestPanel(
     val submitted = submissionPending ?: localSubmitted
     val current = questions[page.coerceIn(0, questions.lastIndex)]
 
-    fun answered(q: ChoiceQuestion) = q.allowEmpty || selected[q.id].orEmpty().isNotEmpty() ||
+    fun answered(q: ChoiceQuestion) = selected[q.id].orEmpty().isNotEmpty() ||
         (otherOn[q.id] == true && customState(q.id).text.toString().isNotBlank())
+    fun canLeave(q: ChoiceQuestion) = q.allowEmpty || answered(q)
 
     fun responses(skipAll: Boolean) = questions.map { q ->
         val options = q.options.map { AskQuestionOptionDto(id = it.id, text = it.label) }
@@ -171,7 +172,8 @@ internal fun QuestionnaireRequestPanel(
     }
 
     val isLast = page >= questions.lastIndex
-    val canSubmit = if (requireAllAnswers) questions.all { answered(it) } else questions.any { answered(it) }
+    val canSubmit = if (requireAllAnswers) questions.all(::canLeave)
+        else questions.any(::answered) || questions.all { it.allowEmpty }
 
     AgentRequestFrame(
         title = questionnaire.title.ifBlank { title },
@@ -217,7 +219,7 @@ internal fun QuestionnaireRequestPanel(
                         else -> stringResource(R.string.agent_question_panel_submit)
                     },
                     kind = DsButtonKind.PRIMARY,
-                    enabled = !submitted && (if (isLast) canSubmit else !requireAllAnswers || answered(current)),
+                    enabled = !submitted && (if (isLast) canSubmit else !requireAllAnswers || canLeave(current)),
                     loading = submitted && isLast,
                     onClick = {
                         if (!isLast) {
