@@ -254,6 +254,11 @@ internal fun ChatHistoryDrawerHost(
             }
         )
     }
+    fun prepareHistoryNavigation() {
+        saveVisibleConversationScroll(currentConv?.id, feedItems.isNotEmpty(), listState, isAtBottom)
+        onClearConversationBackStack()
+    }
+
     val runStates by viewModel.activeRunStates.collectAsState()
     val paseoAgents by viewModel.paseoBackend.conversations.collectAsState()
     val paseoConnected by viewModel.paseoBackend.connected.collectAsState()
@@ -277,11 +282,7 @@ internal fun ChatHistoryDrawerHost(
                 onNewTeamChat = {
                     val agent = enabledAgents.firstOrNull { ai.antigem.data.agent.paseo.teamProviderId(it) != null }
                     if (agent == null) onOpenPaseoSettings() else {
-                        val currentId = currentConv?.id
-                        if (!currentId.isNullOrBlank() && feedItems.isNotEmpty()) {
-                            ConversationScrollCache.save(currentId, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
-                        }
-                        onClearConversationBackStack()
+                        prepareHistoryNavigation()
                         viewModel.startNewChat(agent)
                     }
                     scope.launch { drawerState.close() }
@@ -302,20 +303,12 @@ internal fun ChatHistoryDrawerHost(
                 isOpen = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open,
                 onSelectConversation = { id ->
                     Log.d("CHAT_OPEN_DEBUG", "🎯 [ChatScreen] User selected conversation: id=$id")
-                    val currentId = currentConv?.id
-                    if (!currentId.isNullOrBlank() && feedItems.isNotEmpty()) {
-                        ConversationScrollCache.save(currentId, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
-                    }
-                    onClearConversationBackStack()
+                    prepareHistoryNavigation()
                     viewModel.selectConversation(id)
                     scope.launch { drawerState.close() }
                 },
                 onNewChat = {
-                    val currentId = currentConv?.id
-                    if (!currentId.isNullOrBlank() && feedItems.isNotEmpty()) {
-                        ConversationScrollCache.save(currentId, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
-                    }
-                    onClearConversationBackStack()
+                    prepareHistoryNavigation()
                     viewModel.startNewChat()
                     scope.launch { drawerState.close() }
                 },
