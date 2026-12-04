@@ -276,7 +276,7 @@ internal fun AgentComposerRequests(
                 onSkip = { responses -> viewModel.skipUserChoices(q.toolCall, q.messageId, responses) },
                 onCancel = { viewModel.cancelUserChoices(q.toolCall, q.messageId) },
                 submissionPending = if (state.isOpenCodeChat)
-                    (currentConv?.id?.let { it to q.toolCall.id } in openCodeSubmittingForms) else null,
+                    currentConv?.id?.let { (it to q.toolCall.id) in openCodeSubmittingForms } == true else null,
             )
         }
     }
