@@ -288,11 +288,30 @@ object RustPublicServices {
             .header("X-Agclio-Persistence-Home-Identity", homeIdentity).build()
     }
 
+    /** File ownership is a property of the path, not of a running CLI or the
+     * selected execution environment. Managed editor files must retain their
+     * file-service identity even when that service is temporarily unavailable. */
+    fun isManagedFilePath(path: String): Boolean {
+        if (path.startsWith("/@agclio-guest/")) return true
+        val context = app ?: return false
+        if (isAbsolutePrivateTermuxPath(context, path)) return true
+        return runCatching {
+            val candidate = File(path).toPath()
+            val mapped = RuntimeEnvironments.projectPathForRuntime(context, RuntimeEnvironments.appRuntime(context), path)
+            val mappedPath = File(mapped).toPath()
+            val projects = LocalEnvironmentManager.getProjectsDir(context).absoluteFile.toPath()
+            val canonical = projects.toFile().canonicalFile.toPath()
+            candidate.isAbsolute && (mappedPath.normalize().startsWith(projects) ||
+                mappedPath.normalize().startsWith(canonical) ||
+                candidate.normalize().startsWith(File(LinuxEnvironmentManager.GUEST_PROJECTS).toPath()))
+        }.getOrDefault(false)
+    }
+
     /** A host-readable file in the explicitly shared project mapping only.
      * Never interpret an arbitrary Guest-private path as a host path. */
     fun sharedReadableFile(path: String): File? {
         val context = app ?: return null
-        if (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)) return null
+        if (AuthPreferences.isRemoteEndpoint()) return null
         return runCatching {
             File(projectPath(context, path, false)).takeIf { it.isFile && it.canRead() }
         }.getOrNull()
@@ -347,7 +366,7 @@ object RustPublicServices {
         val queryPaths = if (explorer || rawFile || ide) listOfNotNull(request.url.queryParameter("dir"), request.url.queryParameter("path")) else emptyList()
         val guestAlias = queryPaths.any { it.startsWith("/@agclio-guest/") }
         val termuxAlias = queryPaths.any { isAbsolutePrivateTermuxPath(context, it) }
-        if ((guestAlias || termuxAlias) && (AuthPreferences.isRemoteEndpoint() || !managesLocal(context)))
+        if ((guestAlias || termuxAlias) && AuthPreferences.isRemoteEndpoint())
             throw IOException("本地 HOME 所属连接已切换。")
         if (termuxAlias && RuntimeEnvironments.current(context) !is RuntimeEnvironment.Termux)
             throw IOException("Termux HOME 所属环境已切换。")
@@ -363,9 +382,17 @@ object RustPublicServices {
             if (scopedMutation || guestAlias || termuxAlias) throw IOException("HOME 所属连接已切换。")
             return null
         }
-        if (!managesLocal(context)) throw IOException("Rust 公共服务不可用，请检查本地运行环境。")
-        if (homeMarker != null && homeMarker != "guest") validateTermuxMarker(context, homeMarker)
         val path = url.encodedPath
+        // APP file/workspace operations only need the packaged public backend.
+        // Guest HOME and Termux HOME routes independently check their own environment.
+        val fileService = explorer || rawFile || (ide && path != "/api/mcp/config")
+        if (fileService) {
+            if (!LocalServerManager.rustHostAvailable(context))
+                throw IOException("本地文件服务不可用。")
+        } else if (!managesLocal(context)) {
+            throw IOException("Rust 公共服务不可用，请检查本地运行环境。")
+        }
+        if (homeMarker != null && homeMarker != "guest") validateTermuxMarker(context, homeMarker)
         if (attachment || publicFile) return attachmentRoute(context, request)
             ?: throw IOException("Rust 附件服务不支持此请求。")
         if (git) return gitRoute(context, request)
@@ -810,12 +837,15 @@ object RustPublicServices {
         if (homeMarker != null && request.method == "POST") return scopedHomeMutation(context, request, path.removePrefix("/api/fs/"), homeMarker)
         if (request.method in setOf("GET", "HEAD") &&
             (inputPath?.startsWith("/@agclio-guest/") == true ||
-                path == "/api/fs/roots" && RuntimeEnvironments.current(context) is RuntimeEnvironment.IndependentLinux)) {
+                path == "/api/fs/roots" && RuntimeEnvironments.current(context).let {
+                    it is RuntimeEnvironment.IndependentLinux && it.isInstalled
+                })) {
             return guestExplorerRoute(context, request, path.removePrefix("/api/fs/").replace("archive/list", "archive-list"), inputPath)
         }
         if (RuntimeEnvironments.current(context) is RuntimeEnvironment.Termux &&
             request.method in setOf("GET","HEAD") &&
-            (path == "/api/fs/roots" || inputPath != null && inputPath != "~" && isReadOnlyTermuxPath(inputPath))) {
+            (path == "/api/fs/roots" && RuntimeEnvironments.current(context).isInstalled ||
+                inputPath != null && inputPath != "~" && isReadOnlyTermuxPath(inputPath))) {
             return termuxHomeRoute(context, request, path.removePrefix("/api/fs/").replace("archive/list", "archive-list"), inputPath, homeMarker)
         }
         if (homeMarker != null) throw IOException("HOME 所属范围已切换。")
