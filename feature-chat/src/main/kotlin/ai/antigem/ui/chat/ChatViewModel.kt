@@ -42,7 +42,16 @@ typealias PendingToolApproval = ai.antigem.domain.model.PendingToolApproval
 class ChatViewModel(application: Application) : AndroidViewModel(application), ai.antigem.data.agent.AgentRuntimeObservation {
 
     val authPreferences = AuthPreferences.getInstance(application)
-    private val authPrefs get() = authPreferences
+    // Connection and runtime changes are shared by checkpoint and reconnect consumers.
+    private val endpointChanges = combine(
+        authPreferences.observeRemoteMode(), authPreferences.agyBridgeHttpUrl, authPreferences.agyHubUrl
+    ) { _, _, _ -> AuthPreferences.isRemoteEndpoint() }
+        .shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
+
+    private val runtimeSelection = combine(RuntimeEnvironments.observeCurrent(application), endpointChanges) { runtime, _ ->
+        runtime
+    }.shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
+
     private val store = ai.antigem.data.agent.ChatSessionStore()
     private val agentUiHooks = object : ai.antigem.data.agent.AgentUiHooks {
         override fun onChatFocusChanged(conversationId: String) {
@@ -58,7 +67,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val agyBackend: ai.antigem.data.agent.agy.AgyChatBackend = ai.antigem.data.agent.agy.AgyChatBackend(
         application = application,
         backendScope = viewModelScope,
-        authPrefs = authPrefs,
+        authPrefs = authPreferences,
         store = store,
         isNetworkConnectedProvider = { isNetworkConnected() },
         onHubOnline = { mcpManager.loadMcpServers() },
@@ -1493,9 +1502,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
             conversation.agent == AgentKind.CODEX -> codexBackend.nativeRuntimeId(conversation.id)
             conversation.agent == AgentKind.OPENCODE -> openCodeBackend.nativeRuntimeId(conversation.id)
-            conversation.agent == AgentKind.CLAUDE -> runCatching {
-                ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(app, conversation.id)
-            }.getOrNull()
+            conversation.agent == AgentKind.CLAUDE -> claudeBackend.nativeRuntimeId(conversation.id)
             else -> agyBackend.nativeRuntimeId(conversation.id)
         }?.takeIf { it.isNotBlank() }
     }
@@ -1563,8 +1570,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         // Re-read settings on an actual storage selection change, including remote connections.
         viewModelScope.launch(Dispatchers.IO) {
             val server = ai.antigem.data.local.LocalServerManager
-            val selection = combine(RuntimeEnvironments.observeCurrent(getApplication<Application>()), authPreferences.observeRemoteMode(),
-                authPreferences.agyBridgeHttpUrl, authPreferences.agyHubUrl) { _, _, _, _ ->
+            val selection = runtimeSelection.map {
                 ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope()
             }.distinctUntilChanged()
             combine(selection, server.status, server.rustHostStatus) { storage, legacy, rust ->
@@ -1916,28 +1922,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         _terminatedToolDialog.value = null
     }
 
-    val chatFontScale = authPrefs.chatFontScale
-    val themeMode: StateFlow<String> = authPrefs.themeMode
+    val chatFontScale = authPreferences.chatFontScale
+    val themeMode: StateFlow<String> = authPreferences.themeMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, authPreferences.getThemeModeSync())
-    val agyHubUrl = authPrefs.agyHubUrl
+    val agyHubUrl = authPreferences.agyHubUrl
 
-    val useSshTerminal = authPrefs.useSshTerminal
-    val isLocalToolsEnabled = authPrefs.isLocalToolsEnabled
+    val useSshTerminal = authPreferences.useSshTerminal
+    val isLocalToolsEnabled = authPreferences.isLocalToolsEnabled
     val isLocalToolsInstalled = RuntimeEnvironments.observeInstalled(getApplication())
 
-    val groupChatsByWorkspace: StateFlow<Boolean> = authPrefs.groupChatsByWorkspace
+    val groupChatsByWorkspace: StateFlow<Boolean> = authPreferences.groupChatsByWorkspace
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
 
     fun setGroupChatsByWorkspace(enabled: Boolean) {
         viewModelScope.launch {
-            authPrefs.saveGroupChatsByWorkspace(enabled)
+            authPreferences.saveGroupChatsByWorkspace(enabled)
         }
     }
 
     fun setThemeMode(mode: String) {
         viewModelScope.launch {
-            authPrefs.saveThemeMode(mode)
+            authPreferences.saveThemeMode(mode)
         }
     }
 
@@ -1952,9 +1958,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     fun setLocalToolsEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            authPrefs.setLocalToolsEnabled(enabled)
+            authPreferences.setLocalToolsEnabled(enabled)
             if (enabled) {
-                authPrefs.setTerminalToolEnabled(true)
+                authPreferences.setTerminalToolEnabled(true)
             }
         }
     }
@@ -2045,10 +2051,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (isClaudeEnabled) claudeAccount.refreshStatus()
         // Remote Agents still share the legacy bridge. Local Agents recover from
         // the authenticated Rust host, independently of AGY Hub availability.
-        val remoteConnection = combine(authPreferences.observeRemoteMode(),
-            authPreferences.agyBridgeHttpUrl, authPreferences.agyHubUrl) { _, _, _ ->
-            AuthPreferences.isRemoteEndpoint()
-        }.distinctUntilChanged()
+        val remoteConnection = endpointChanges.distinctUntilChanged()
         viewModelScope.launch {
             var wasOnline: Boolean? = null
             combine(remoteConnection, systemConnectionState) { remote, state ->
@@ -2085,31 +2088,26 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 previousGeneration = generation
                 // The initial local Agent connection is requested by the focused
                 // backend. A later host replacement only reconnects the open chat.
-                val focused = store.currentConversation.value?.takeIf { it.siwcAccountId == null && it.acpProvider == null && !it.paseo && !it.isCloud }
-                val openCodeOwned = focused?.takeIf { it.agent == AgentKind.OPENCODE }
-                    ?.let { openCodeBackend.nativeRuntimeId(it.id) } != null
-                val codexOwned = focused?.takeIf { it.agent == AgentKind.CODEX }
-                    ?.let { codexBackend.nativeRuntimeId(it.id) } != null
-                val claudeOwned = focused?.takeIf { it.agent == AgentKind.CLAUDE }?.let {
-                    runCatching { ai.antigem.data.local.RustClaudeRuntime.runtimeIdForSession(application, it.id) }.getOrNull()
-                } != null
+                val focused = store.currentConversation.value?.takeIf {
+                    backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.NATIVE && !it.isCloud
+                }
                 if (recovering && isOpenCodeEnabled && focused?.agent == AgentKind.OPENCODE &&
-                    (openCodeOwned || ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(application)))
+                    (openCodeBackend.nativeRuntimeId(focused.id) != null || ai.antigem.data.local.RustOpenCodeRuntime.managesLocal(application)))
                     openCodeBackend.retryConnections()
                 if (recovering && isCodexEnabled && focused?.agent == AgentKind.CODEX &&
-                    (codexOwned || ai.antigem.data.local.RustCodexRuntime.canRun(application)))
+                    (codexBackend.nativeRuntimeId(focused.id) != null || ai.antigem.data.local.RustCodexRuntime.canRun(application)))
                     codexBackend.retryConnections()
                 if (isClaudeEnabled) {
                     val defaultAvailable = ai.antigem.data.local.RustClaudeRuntime.managesLocal()
                     if (defaultAvailable) claudeAccount.refreshStatus()
-                    if (claudeOwned || defaultAvailable) claudeBackend.retryConnections()
+                    if (defaultAvailable || (focused?.agent == AgentKind.CLAUDE && claudeBackend.nativeRuntimeId(focused.id) != null))
+                        claudeBackend.retryConnections()
                 }
             }
         }
         // A local default changes settings targets, not the ownership of existing sessions.
         viewModelScope.launch {
-            combine(RuntimeEnvironments.observeCurrent(application), authPreferences.observeRemoteMode(),
-                authPreferences.agyBridgeHttpUrl, authPreferences.agyHubUrl) { runtime, _, _, _ ->
+            runtimeSelection.map { runtime ->
                 if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
                 else runtime.id
             }.distinctUntilChanged().drop(1).collect {
@@ -2141,7 +2139,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
 
         viewModelScope.launch {
-            authPrefs.userEmail.collect { _userEmail.value = it }
+            authPreferences.userEmail.collect { _userEmail.value = it }
         }
 
         paseoBackend.onDraftPromoted = { draftId, formalId ->
@@ -2195,7 +2193,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun logout() {
         logoutFromAgyHub()
         viewModelScope.launch {
-            authPrefs.clearAuth()
+            authPreferences.clearAuth()
         }
         _userEmail.value = null
         agyBackend.resetQuotaState()
