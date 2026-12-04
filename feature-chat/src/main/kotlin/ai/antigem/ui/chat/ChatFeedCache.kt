@@ -148,27 +148,35 @@ internal fun applyDisplayPolicyAndFolding(
     return foldCompletedTools(filtered, streamingReplies, expandedKeys, if (concise) 1 else foldMinimum.coerceAtLeast(1))
 }
 
-/** Collects all foldable group keys so "Expand All" / "Collapse All" can toggle every group cleanly. */
-internal fun collectFoldableGroupKeys(items: List<ChatFeedItem>, streamingReplies: Set<String>, minimum: Int = 1): Set<String> {
-    val keys = LinkedHashSet<String>()
+/** Walk the same contiguous process groups for both disclosure keys and rendering. */
+private inline fun forEachFoldRun(
+    items: List<ChatFeedItem>,
+    minimum: Int,
+    onPlain: (List<ChatFeedItem>) -> Unit,
+    onGroup: (List<ChatFeedItem>) -> Unit
+) {
     var index = 0
     while (index < items.size) {
         val msgId = foldableMessageId(items[index])
-        if (msgId == null) {
-            index++
-            continue
-        }
         var end = index + 1
-        while (end < items.size && foldableMessageId(items[end]) == msgId) {
-            end++
+        if (msgId != null) {
+            while (end < items.size && foldableMessageId(items[end]) == msgId) end++
         }
-        if (end - index >= minimum || items.subList(index, end).any { it.isLiveProcess() || it.isSystemNotice() }) {
-            keys.add(items[index].key)
+        val slice = items.subList(index, end)
+        if (msgId != null && (slice.size >= minimum || slice.any { it.isLiveProcess() || it.isSystemNotice() })) {
+            onGroup(slice)
+        } else {
+            onPlain(slice)
         }
         index = end
     }
-    return keys
 }
+
+/** Collects all foldable group keys so "Expand All" / "Collapse All" can toggle every group cleanly. */
+internal fun collectFoldableGroupKeys(items: List<ChatFeedItem>, streamingReplies: Set<String>, minimum: Int = 1): Set<String> =
+    buildSet {
+        forEachFoldRun(items, minimum, onPlain = {}, onGroup = { add(it.first().key) })
+    }
 
 /** Keep the original tool/step cards and their keys when a group is expanded. */
 internal fun foldCompletedTools(
@@ -177,36 +185,19 @@ internal fun foldCompletedTools(
     expandedKeys: Set<String>,
     minimum: Int
 ): List<ChatFeedItem> = buildList {
-    var index = 0
-    while (index < items.size) {
-        val msgId = foldableMessageId(items[index])
-        if (msgId == null) {
-            add(items[index++])
-            continue
-        }
-        var end = index + 1
-        while (end < items.size && foldableMessageId(items[end]) == msgId) {
-            end++
-        }
-        val count = end - index
-        if (count < minimum && items.subList(index, end).none { it.isLiveProcess() || it.isSystemNotice() }) {
-            addAll(items.subList(index, end))
-        } else {
-            val slice = items.subList(index, end)
-            val categoryCounts = summarizeCategories(slice)
-            val group = ChatFeedItem.CompletedTools(
-                firstBlockKey = items[index].key,
-                count = count,
-                expanded = items[index].key in expandedKeys,
-                categoryCounts = categoryCounts,
-                isRunning = slice.any { it.isLiveProcess() },
-                thinkingCount = slice.count { it.isThinkingStep() },
-                noticeCount = slice.count { it.isSystemNotice() }
-            )
-            add(group)
-            if (group.expanded) addAll(slice)
-        }
-        index = end
+    forEachFoldRun(items, minimum, onPlain = { addAll(it) }) { slice ->
+        val firstKey = slice.first().key
+        val group = ChatFeedItem.CompletedTools(
+            firstBlockKey = firstKey,
+            count = slice.size,
+            expanded = firstKey in expandedKeys,
+            categoryCounts = summarizeCategories(slice),
+            isRunning = slice.any { it.isLiveProcess() },
+            thinkingCount = slice.count { it.isThinkingStep() },
+            noticeCount = slice.count { it.isSystemNotice() }
+        )
+        add(group)
+        if (group.expanded) addAll(slice)
     }
 }
 
@@ -311,7 +302,6 @@ object ChatFeedCache {
             val raw: Prefix,
             val policy: ChatDisplayPolicy,
             val expanded: Set<String>,
-            val streaming: Set<String>,
             val minimum: Int,
             val items: List<ChatFeedItem>,
         )
@@ -334,11 +324,11 @@ object ChatFeedCache {
             }
             val cached = displayedPrefix?.takeIf {
                 it.raw === raw && it.policy == policy && it.expanded == expandedKeys &&
-                    it.streaming == streamingReplies && it.minimum == foldMinimum
+                    it.minimum == foldMinimum
             }
             val stable = cached?.items ?: applyDisplayPolicyAndFolding(
                 raw.feed, streamingReplies, policy, expandedKeys, foldMinimum
-            ).also { displayedPrefix = DisplayPrefix(raw, policy, expandedKeys, streamingReplies, foldMinimum, it) }
+            ).also { displayedPrefix = DisplayPrefix(raw, policy, expandedKeys, foldMinimum, it) }
             val tail = applyDisplayPolicyAndFolding(
                 items.subList(split, items.size), streamingReplies, policy, expandedKeys, foldMinimum
             )
