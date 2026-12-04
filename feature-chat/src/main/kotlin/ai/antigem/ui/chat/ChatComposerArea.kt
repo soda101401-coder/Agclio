@@ -227,14 +227,11 @@ internal fun ChatComposerArea(
     val codexState = state.codexState
     val paseoConnected = state.paseoConnected
     val paseoPermission = state.paseoPermission
-    val paseoProviders = state.paseoProviders
-    val paseoSelection = state.paseoSelection
     val paseoChatUsage = state.paseoChatUsage
     val paseoTurnBehavior = state.paseoTurnBehavior
     val shouldFoldTools = state.shouldFoldTools
     val activeConversationKey = state.activeConversationKey
     val latestConversationKey by rememberUpdatedState(activeConversationKey)
-    val selectedModelId = state.selectedModelId
     val currentModel = state.currentModel
     val currentQuota = state.currentQuota
     val systemConnectionState = state.systemConnectionState
@@ -519,7 +516,7 @@ internal fun ChatComposerArea(
                     contextState = if (state.showContextUsage) state.activeContextState else null,
                     contextAtTop = state.contextAtComposerTop,
                     onOpenContextDetails = { callbacks.onOpenChatTelemetry() },
-                    isOnline = if (hasBackendControls) activeControls?.canSend == true else if (isPaseoChat) paseoConnected else if (isCodexChat) codexState != ai.antigem.data.agent.codex.CodexState.OFFLINE && codexState != ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED && codexState != ai.antigem.data.agent.codex.CodexState.DISABLED && codexState != ai.antigem.data.agent.codex.CodexState.OUTDATED
+                    isOnline = if (hasBackendControls) activeControls?.canSend == true else if (isPaseoChat) paseoConnected else if (isCodexChat) codexState.isComposerOnline
                         else if (isOpenCodeChat) !openCodeState.isBlocking else if (isClaudeChat) !claudeState.isBlocking else systemConnectionState.canSend,
                     isAuth = if (hasBackendControls || isPaseoChat) true else if (isCodexChat) codexState != ai.antigem.data.agent.codex.CodexState.SIGNED_OUT else if (isOpenCodeChat) true else if (isClaudeChat) claudeChatState != ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT && claudeChatState != ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN else systemConnectionState.isAuth,
                     offlineMessage = if (hasBackendControls) "Agent 尚未连接，请稍后重试。" else if (isCodexChat) when (codexState) {
@@ -766,6 +763,12 @@ internal fun ChatComposerArea(
     )
 }
 
+private val ai.antigem.data.agent.codex.CodexState.isComposerOnline: Boolean
+    get() = this != ai.antigem.data.agent.codex.CodexState.OFFLINE &&
+        this != ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED &&
+        this != ai.antigem.data.agent.codex.CodexState.DISABLED &&
+        this != ai.antigem.data.agent.codex.CodexState.OUTDATED
+
 private enum class ComposerControlSource {
     UNAVAILABLE, ROUTED, CLAUDE, PASEO, CODEX, OPENCODE, AGY_ACP_DRAFT, AGY
 }
@@ -802,8 +805,8 @@ private fun ChatComposerModelControls(
     hasBackendControls: Boolean,
     isUploadingAttachment: Boolean,
 ) {
-    val chatControlQuota by viewModel.activeChatQuota.collectAsState()
     if (!state.isModelPopoverOpen || state.isReadOnlyChat || composerWidthPx <= 0 || activeModelAnchor == null) return
+    val chatControlQuota by viewModel.activeChatQuota.collectAsState()
     val context = LocalContext.current
     val currentConv = state.currentConv
     val draftAgent = state.draftAgent
@@ -834,10 +837,7 @@ private fun ChatComposerModelControls(
             activeControls.models.isNotEmpty()
         isPaseoChat -> paseoConnected
         isClaudeChat -> claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.READY
-        isCodexChat -> codexState != ai.antigem.data.agent.codex.CodexState.OFFLINE &&
-            codexState != ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED &&
-            codexState != ai.antigem.data.agent.codex.CodexState.DISABLED &&
-            codexState != ai.antigem.data.agent.codex.CodexState.OUTDATED &&
+        isCodexChat -> codexState.isComposerOnline &&
             codexState != ai.antigem.data.agent.codex.CodexState.SIGNED_OUT
         isOpenCodeChat -> !openCodeState.isBlocking
         else -> !agyNotInstalled && systemConnectionState.canSend
@@ -860,8 +860,6 @@ private fun ChatComposerModelControls(
     val tierOptions: List<ComposerTierOption>
     val permissionOptions: List<ComposerPermissionOption>
     var permissionTitle: String? = null
-    var permissionSource: String? = null
-    var permissionPreResolved = false
     var additionalOptions: List<ComposerOptionGroup> = emptyList()
     val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsState()
     val rustHostGeneration = remember(rustHostStatus) {
@@ -869,7 +867,8 @@ private fun ChatComposerModelControls(
     }
 
     when (source) {
-        ComposerControlSource.UNAVAILABLE -> {
+        ComposerControlSource.UNAVAILABLE, ComposerControlSource.AGY_ACP_DRAFT -> {
+            // An ACP draft has no native session options yet. Do not show Hub controls.
             quotaWindows = emptyList()
             workModes = emptyList()
             tierOptions = emptyList()
@@ -877,7 +876,6 @@ private fun ChatComposerModelControls(
         }
         ComposerControlSource.ROUTED -> {
             val controls = checkNotNull(activeControls)
-            permissionPreResolved = true
             // ACP reports account quota groups, not a native ModelQuota per model.
             // Retain the server group names rather than guessing which group a model belongs to.
             quotaWindows = emptyList()
@@ -1022,7 +1020,6 @@ private fun ChatComposerModelControls(
                         .put("supportsAutoMode", info?.supportsAutoMode == true)
                 )
             }
-            permissionPreResolved = true
             permissionOptions = claudeCatalog?.shortcuts.orEmpty().takeIf { info != null || custom }.orEmpty().mapNotNull { opt ->
                 val label = quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
                 ComposerPermissionOption(opt.id, label, opt.selected) {
@@ -1066,7 +1063,6 @@ private fun ChatComposerModelControls(
                     viewModel.paseoBackend.selectPaseoThinking(option.id)
                 }
             }
-            permissionPreResolved = true
             permissionOptions = provider?.modes.orEmpty().filter { draft || it.id in native?.availableModes.orEmpty() }.map { option ->
                 ComposerPermissionOption(option.id, option.label, option.id == modeId) {
                     viewModel.paseoBackend.selectPaseoMode(option.id)
@@ -1143,7 +1139,6 @@ private fun ChatComposerModelControls(
                         }
                     }))
             }
-            permissionTitle = "权限"
             val policyScope = rememberCoroutineScope()
             var codexCatalog by remember(currentConv?.id, currentConv?.workingDirectory) {
                 mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
@@ -1188,7 +1183,6 @@ private fun ChatComposerModelControls(
             }
             val resolvedCodex = codexCatalog
             permissionTitle = "下一轮权限"
-            permissionPreResolved = true
             permissionOptions = (if (resolvedCodex != null && resolvedCodex.shortcuts.isNotEmpty()) listOf(
                 ComposerPermissionOption("inherit", "跟随", mode == "inherit") { codexBackend.setPermissionMode("inherit") }
             ) else emptyList()) + resolvedCodex?.shortcuts.orEmpty().mapNotNull { opt ->
@@ -1219,10 +1213,9 @@ private fun ChatComposerModelControls(
             val variants = variantsByModel[ocSelected].orEmpty()
             val activeWorkMode by openCodeBackend.agent.collectAsState()
             val liveModes by openCodeBackend.chatAgents.collectAsState()
-            val availableModes = liveModes.map { it.id to it.name }
-            workModes = availableModes.map { (id, name) ->
-                ComposerTierOption(id, name.replaceFirstChar { it.uppercase() }, id == activeWorkMode) {
-                    openCodeBackend.selectAgent(id)
+            workModes = liveModes.map { agent ->
+                ComposerTierOption(agent.id, agent.name.replaceFirstChar { it.uppercase() }, agent.id == activeWorkMode) {
+                    openCodeBackend.selectAgent(agent.id)
                 }
             }
             quotaWindows = emptyList()
@@ -1246,13 +1239,12 @@ private fun ChatComposerModelControls(
                     onSelect = { openCodeBackend.setVariant(v) }
                 )
             }
-            permissionSource = "opencode"
             permissionTitle = when (mode) {
                 "" -> "权限 · 待同步"
                 "custom" -> "权限 · 自定义"
                 else -> "权限"
             }
-            permissionOptions = listOf(
+            permissionOptions = rememberRustPermissionShortcuts("opencode", listOf(
                 ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_ASK,
                 ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_DEFAULT,
                 ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_AUTO
@@ -1263,14 +1255,7 @@ private fun ChatComposerModelControls(
                     selected = m == mode,
                     onSelect = { openCodeBackend.setPermissionMode(m) }
                 )
-            }
-        }
-        ComposerControlSource.AGY_ACP_DRAFT -> {
-            // An ACP draft has no native session options yet. Do not show Hub controls.
-            quotaWindows = emptyList()
-            workModes = emptyList()
-            tierOptions = emptyList()
-            permissionOptions = emptyList()
+            })
         }
         ComposerControlSource.AGY -> {
             // Native Antigravity (AGY)
@@ -1364,7 +1349,6 @@ private fun ChatComposerModelControls(
                     )
                 }
             }
-            permissionPreResolved = true
             val customPreset = agyCatalog?.customPreset == true
             permissionTitle = if (project != null) {
                 if (customPreset) "权限 · 自定义" else "权限"
@@ -1450,14 +1434,6 @@ private fun ChatComposerModelControls(
         })
     }
 
-    val shortcutOptions = if (permissionPreResolved) {
-        permissionOptions
-    } else {
-        rememberRustPermissionShortcuts(
-            source = permissionSource,
-            nativeOptions = permissionOptions,
-        )
-    }
     ComposerModelCardPopover(
         currentModel = currentModel,
         composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },
@@ -1469,7 +1445,7 @@ private fun ChatComposerModelControls(
         executionModes = executionModes,
         workModes = if (isPaseoChat || isSiwc) emptyList() else workModes,
         tierOptions = tierOptions,
-        permissionOptions = shortcutOptions,
+        permissionOptions = permissionOptions,
         permissionTitle = permissionTitle,
         additionalOptions = additionalOptions,
         onOpenFullPicker = { callbacks.onOpenModelSelector() },
