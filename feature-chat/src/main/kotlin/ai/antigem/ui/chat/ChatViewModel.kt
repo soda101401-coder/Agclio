@@ -532,8 +532,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val quotaSummary = agyBackend.quotaSummary
 
     /** On-demand presentation of existing quota state; opening a panel does not create a persistent subscription. */
-    internal fun observeNativeComposerQuota(backend: AgentChatOptionsBackend, model: AiModel): Flow<List<QuotaWindowUi>> =
-        when (backend) {
+    internal fun observeNativeComposerQuota(backend: AgentChatOptionsBackend, model: AiModel): Flow<List<QuotaWindowUi>> {
+        ModelGroupPrefs.init(application)
+        return when (backend) {
             claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(model.id).isNotEmpty()) {
                 flowOf(emptyList())
             } else combine(claudeBackend.rateLimits, claudeChatUsage, ModelGroupPrefs.overrides(QuotaAgent.CLAUDE)) { limits, usage, overrides ->
@@ -563,6 +564,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
             else -> flowOf(emptyList())
         }
+    }
 
     internal suspend fun refreshNativeComposerQuota(backend: AgentChatOptionsBackend, conversationId: String?, modelId: String) {
         if (store.currentConversation.value?.id != conversationId) return
@@ -1053,8 +1055,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun selectChatOption(optionId: String, choiceId: String) = selectChatOption(optionId, choiceId, null)
 
     internal fun selectChatOption(optionId: String, choiceId: String, expectedConversationId: String?) {
-        store.currentConversation.value?.takeIf { expectedConversationId == null || it.id == expectedConversationId }
-            ?.let { backendRegistry.controlBackend(it)?.selectOption(it.id, optionId, choiceId) }
+        val current = store.currentConversation.value
+            ?.takeIf { expectedConversationId == null || it.id == expectedConversationId } ?: return
+        val backend = backendRegistry.controlBackend(current) ?: return
+        val controls = backend.controls(current.id) ?: return
+        if (controls.connection != ai.antigem.data.agent.AgentConnection.READY ||
+            controls.options.none { it.id == optionId && it.choices.any { choice -> choice.id == choiceId } }) return
+        backend.selectOption(current.id, optionId, choiceId)
     }
 
     fun answerChatApproval(requestId: String, choiceId: String?) =
@@ -1062,10 +1069,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     internal fun answerChatApproval(conversationId: String?, requestId: String, choiceId: String?) {
         val current = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
-        val request = activeControls.value?.takeIf { it.conversationId == current.id }?.approval
-            ?.takeIf { it.id == requestId } ?: return
+        val backend = backendRegistry.controlBackend(current) ?: return
+        val request = backend.controls(current.id)?.approval?.takeIf { it.id == requestId } ?: return
         if (choiceId != null && request.choices.none { it.id == choiceId }) return
-        backendRegistry.controlBackend(current)?.answerApproval(current.id, requestId, choiceId)
+        backend.answerApproval(current.id, requestId, choiceId)
     }
 
     fun selectModel(modelId: String) = backendRegistry.selectModel(store.currentConversation.value, modelId)

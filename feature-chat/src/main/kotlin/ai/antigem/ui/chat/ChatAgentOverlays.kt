@@ -206,7 +206,7 @@ internal fun ChatModelSheetsHost(
                 refreshing = controls?.connection == ai.antigem.data.agent.AgentConnection.CONNECTING,
                 // The negotiated catalogue changes through config updates. A quota read
                 // does not refresh models; only offer recovery when not connected.
-                onRefresh = onReconnectControls.takeIf { controls?.connection == ai.antigem.data.agent.AgentConnection.DISCONNECTED },
+                onRefresh = onReconnectControls.takeIf { controls == null || controls.connection == ai.antigem.data.agent.AgentConnection.DISCONNECTED },
                 onSelect = { modelId -> onSelectModel(currentConv?.id, modelId) },
                 onDismiss = onDismissModelSelector,
                 enabled = controls?.connection == ai.antigem.data.agent.AgentConnection.READY

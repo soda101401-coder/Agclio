@@ -2489,7 +2489,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private fun JsonObject.modeOption(): JsonObject? =
         (get("configOptions") as? JsonArray)?.filterIsInstance<JsonObject>()
-            ?.firstOrNull { it.str("category") == "mode" || it.str("id") == "mode" }
+            ?.firstOrNull { it.isAcpModeOption() }
 
     private fun JsonObject.nativeMode(): String? {
         val config = modeOption()

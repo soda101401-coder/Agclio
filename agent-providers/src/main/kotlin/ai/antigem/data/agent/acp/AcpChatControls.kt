@@ -19,8 +19,9 @@ internal data class AcpChatControlMapping(
 internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpChatControlMapping {
     val setup = transcript.setup
     val options = (setup?.get("configOptions") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-    val model = options.firstOrNull { it.text("id") == "model" }
+    val model = options.firstOrNull { it.text("category") == "model" && it.text("id") == "model" }
         ?: options.firstOrNull { it.text("category") == "model" }
+        ?: options.firstOrNull { it.text("category") == null && it.text("id") == "model" }
     val values = linkedMapOf<String, Map<String, JsonPrimitive>>()
 
     fun choices(option: JsonObject): List<AgentControlChoice> {
@@ -73,7 +74,7 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
                 AgentControlType.TOGGLE else AgentControlType.SELECT,
             description = option.text("description").orEmpty())
     }.toMutableList()
-    if (options.none { it.text("category") == "mode" || it.text("id") == "mode" }) {
+    if (options.none { it.isAcpModeOption() }) {
         setup?.obj("modes")?.let { modes ->
             val choices = (modes["availableModes"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
                 .mapNotNull { item -> item.text("id")?.let { AgentControlChoice(it, item.text("name") ?: it, description = item.text("description").orEmpty()) } }
@@ -112,7 +113,9 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
             this.approval?.id.orEmpty(),
             attributedTitle,
             tool?.get("rawInput")?.toString(),
-            choices.mapNotNull { choice -> choice.text("optionId")?.let { AgentControlChoice(it, choice.text("name") ?: it) } },
+            choices.mapNotNull { choice -> choice.text("optionId")?.let {
+                AgentControlChoice(it, choice.text("name") ?: it, description = choice.text("description").orEmpty())
+            } },
             deny,
         )
     }
@@ -139,6 +142,10 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
 internal fun JsonObject.acpSelectEntries(): List<JsonObject> =
     (get("options") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         .flatMap { group -> (group["options"] as? JsonArray)?.filterIsInstance<JsonObject>() ?: listOf(group) }
+
+/** A declared category takes precedence over a legacy ID. */
+internal fun JsonObject.isAcpModeOption(): Boolean =
+    text("category")?.let { it == "mode" } ?: (text("id") == "mode")
 
 internal const val LEGACY_MODE = "session/set_mode"
 

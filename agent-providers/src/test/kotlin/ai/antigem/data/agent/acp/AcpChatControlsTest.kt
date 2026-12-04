@@ -68,6 +68,22 @@ class AcpChatControlsTest {
     }
 
     @Test
+    fun explicitCategoryOverridesLegacyModelAndModeIds() {
+        val mapped = state("""
+            {"configOptions":[
+              {"id":"model","category":"vendor","currentValue":"x","options":[{"value":"x","name":"Other"}]},
+              {"id":"engine","category":"model","currentValue":"m","options":[{"value":"m","name":"Main"}]},
+              {"id":"mode","category":"speed","currentValue":"normal","options":[{"value":"normal","name":"Normal"}]}
+            ],"modes":{"currentModeId":"plan","availableModes":[{"id":"plan","name":"Plan"}]}}
+        """).mapControls(true)
+        assertEquals("engine", mapped.modelOption)
+        assertEquals("m", mapped.controls.modelId)
+        assertEquals(listOf("model", "mode", LEGACY_MODE), mapped.controls.options.map { it.id })
+        assertEquals(listOf(AgentControlCategory.OTHER, AgentControlCategory.SPEED, AgentControlCategory.MODE),
+            mapped.controls.options.map { it.semantic })
+    }
+
+    @Test
     fun groupedModesUseTheSameChoicesForDisplayAndRestore() {
         val option = objectOf("""
             {"id":"execution","category":"mode","currentValue":"plan","options":[
