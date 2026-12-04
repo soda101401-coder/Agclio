@@ -12,6 +12,7 @@ on:
           - in-process
           - daemon
           - chat-dfa-diagnostic
+          - cold-rebuild
       rust_only:
         description: Run only Rust workspace and process tests
         type: boolean
@@ -33,8 +34,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  purge-main-cache:
+    if: ${{ inputs.compiler_profile == 'cold-rebuild' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Clear and verify main branch Actions caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh cache delete --repo "$GITHUB_REPOSITORY" --ref refs/heads/main --all --succeed-on-no-caches
+          remaining="$(gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/main --limit 1 --json id --jq 'length')"
+          test "$remaining" = 0
+          echo "Verified: no main branch Actions caches remain"
+
   kotlin-check:
-    if: ${{ !inputs.rust_only || inputs.compiler_profile != 'normal' }}
+    needs: purge-main-cache
+    if: ${{ !cancelled() && (needs.purge-main-cache.result == 'success' || (needs.purge-main-cache.result == 'skipped' && inputs.compiler_profile != 'cold-rebuild')) && (!inputs.rust_only || inputs.compiler_profile != 'normal') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -59,12 +78,25 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
+          cache-disabled: ${{ inputs.compiler_profile == 'cold-rebuild' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - name: Prepare Android SDK
         run: |
           set -euo pipefail
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
+      - name: Cold rebuild all Release and Debug sources
+        if: ${{ inputs.compiler_profile == 'cold-rebuild' }}
+        run: |
+          set -euo pipefail
+          free -m
+          export GRADLE_USER_HOME="$RUNNER_TEMP/agclio-cold-gradle"
+          ./gradlew --continue --no-daemon --no-parallel --max-workers=1 --console=plain \
+            --no-build-cache --no-configuration-cache --rerun-tasks \
+            -Pkotlin.incremental=false \
+            compileReleaseKotlin compileReleaseJavaWithJavac \
+            compileDebugKotlin compileDebugJavaWithJavac compileKotlin compileJava
+
       - name: Diagnose chat compiler data-flow exhaustion
         if: ${{ inputs.compiler_profile == 'chat-dfa-diagnostic' }}
         run: |
