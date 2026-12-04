@@ -1,6 +1,8 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.data.preferences.ChatDisplayPrefs
+import ai.antigem.data.agent.AgentBackendRegistry
+import ai.antigem.data.agent.AgentBackendRegistry.Owner
 import ai.antigem.ui.components.LocalChatVisualStyle
 import ai.antigem.ui.components.LocalChatDisplayMode
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -78,7 +80,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -92,11 +93,11 @@ internal fun nativeChatAgent(agent: AgentKind?, acp: Boolean, paseo: Boolean): A
 
 
 /** Classify the focused conversation once, outside the large composable's flow analysis. */
-private class ChatAgentMode(conversation: ai.antigem.domain.model.Conversation?, controlsConversationId: String?) {
-    val isPaseo = conversation?.paseo == true
-    val isSiwc = conversation?.siwcAccountId != null
-    val isAcp = isSiwc || conversation?.acpProvider != null ||
-        (controlsConversationId != null && controlsConversationId == conversation?.id)
+private class ChatAgentMode(conversation: ai.antigem.domain.model.Conversation?) {
+    private val owner = AgentBackendRegistry.classifyOwner(conversation)
+    val isPaseo = owner == Owner.PASEO
+    val isSiwc = owner == Owner.SIWC
+    val isAcp = isSiwc || owner == Owner.ACP
     private val nativeAgent = nativeChatAgent(conversation?.agent, isAcp, isPaseo)
     val isClaude = nativeAgent == AgentKind.CLAUDE
     val isOpenCode = nativeAgent == AgentKind.OPENCODE
@@ -212,6 +213,9 @@ fun ChatScreen(
 
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val currentConv by viewModel.currentConversation.collectAsStateWithLifecycle()
+    val listedConversationId = remember(conversations, currentConv?.id) {
+        currentConv?.id?.takeIf { id -> conversations.any { it.id == id } }
+    }
     // a Claude Code subagent's transcript: it can only be read
     val isReadOnlyChat = currentConv?.readOnly == true
     // subagents of the chat on screen (and theirs), newest first: the agents chip of the Claude strip
@@ -234,7 +238,7 @@ fun ChatScreen(
     }
     val newChatAgent by viewModel.newChatAgent.collectAsStateWithLifecycle()
     val backendControls by viewModel.activeControls.collectAsStateWithLifecycle()
-    val mode = ChatAgentMode(currentConv, backendControls?.conversationId)
+    val mode = ChatAgentMode(currentConv)
     val isPaseoChat = mode.isPaseo
     val isSiwcChat = mode.isSiwc
     val isAcpChat = mode.isAcp
@@ -260,15 +264,14 @@ fun ChatScreen(
     val codexStatus by codexBackend.status.collectAsStateWithLifecycle()
     val codexAccount by codexBackend.account.collectAsStateWithLifecycle()
     val codexModelsError by codexBackend.modelsError.collectAsStateWithLifecycle()
-    val codexLimits by codexBackend.rateLimits.collectAsStateWithLifecycle()
     val focusedCodexAccount by codexBackend.focusedNativeAccount.collectAsStateWithLifecycle()
     val runtimeSelection by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
         .collectAsStateWithLifecycle(initialValue = ai.antigem.data.local.RuntimeEnvironments.current(context))
     val codexOwner = currentConv?.id?.takeIf { isCodexChat }?.let(codexBackend::nativeRuntimeId)
-    val scopedCodex = if (codexOwner == runtimeSelection.id)
-        ai.antigem.data.agent.codex.CodexChatBackend.NativeThreadAccount(codexState, codexAccount, codexLimits)
-    else focusedCodexAccount?.takeIf { it.first == currentConv?.id }?.second
-    val scopedCodexState = scopedCodex?.state
+    val codexInSelectedRuntime = codexOwner == runtimeSelection.id
+    val focusedCodexSnapshot = focusedCodexAccount?.takeIf { it.first == currentConv?.id }?.second
+    val scopedCodexState = if (codexInSelectedRuntime) codexState else focusedCodexSnapshot?.state
+    val scopedCodexAccount = if (codexInSelectedRuntime) codexAccount else focusedCodexSnapshot?.account
     LaunchedEffect(currentConv?.id, isCodexChat, isOpenCodeChat, runtimeSelection.id) {
         if (isCodexChat) codexBackend.refreshModels()
         if (isOpenCodeChat) openCodeBackend.refreshChatModels()
@@ -303,6 +306,7 @@ fun ChatScreen(
             }
         }
     }
+    val openCodeChatState = if (isOpenCodeChat) scopedOpenCodeState ?: openCodeState else openCodeState
     var openCodexSettings by remember { mutableStateOf(false) }
     // the Codex page Settings opens on (Account & CLI for the Install button and Sign in, MCP for /mcp)
     var codexSettingsPage by remember { mutableStateOf<ai.antigem.ui.codex.CodexSettingsPage?>(null) }
@@ -370,7 +374,6 @@ fun ChatScreen(
     val quotaSummary = if (isAgyChat) viewModel.quotaSummary.collectAsStateWithLifecycle().value else null
     val preferredModelName = if (isAgyChat) viewModel.preferredModelName.collectAsStateWithLifecycle().value else viewModel.preferredModelName.value
     val isLocalToolsInstalled by viewModel.isLocalToolsInstalled.collectAsStateWithLifecycle(initialValue = false)
-    val useSshTerminal by viewModel.useSshTerminal.collectAsStateWithLifecycle(initialValue = false)
     // the floating theme picker opened from the sidebar's palette button
     val agyHubUrl by viewModel.agyHubUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentHubUrl)
     val groupChatsByWorkspace by viewModel.groupChatsByWorkspace.collectAsStateWithLifecycle()
@@ -518,9 +521,6 @@ fun ChatScreen(
     var cloudPreviewInApp by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var showCloudRunCommand by remember { mutableStateOf(false) }
 
-    fun showToast(message: String, type: ChatToastType? = null) =
-        AppToastHelper.showToast(message, type)
-
     val agyAuthInfo by viewModel.agyAuthInfo.collectAsStateWithLifecycle()
     val isAuthBusy by viewModel.isAuthBusy.collectAsStateWithLifecycle()
 
@@ -592,8 +592,7 @@ fun ChatScreen(
         rustHostStatus is ai.antigem.data.local.LocalServerStatus.Stopping
     val currentRestarting = when {
         isAcpChat -> false
-        isCodexChat && nativeCodex -> rustRestarting
-        isOpenCodeChat && nativeOpenCode -> rustRestarting
+        (isCodexChat && nativeCodex) || (isOpenCodeChat && nativeOpenCode) -> rustRestarting
         else -> serverRestarting
     }
     val observedAgyAcpAccount by viewModel.acpBackend.agyAcpAccount.collectAsStateWithLifecycle()
@@ -625,7 +624,8 @@ fun ChatScreen(
             currentConv?.id?.let(viewModel.acpBackend::ensureConnected)
         }
     }
-    val agyHubEntry = if (isAgyChat || ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
+    val showAgyStatus = isAgyChat || AgentKind.AGY in enabledAgents
+    val agyHubEntry = if (showAgyStatus) {
         ai.antigem.ui.agents.agyStatusEntry(
             state = systemConnectionState,
             authInfo = agyAuthInfo,
@@ -643,7 +643,7 @@ fun ChatScreen(
             onInstall = installAgy
         )
     } else null
-    val agyEntry = if (isAgyChat || ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
+    val agyEntry = if (showAgyStatus) {
         if (agyAcpMode && !(isAgyChat && currentConv?.sessionId?.isNotBlank() == true)) {
             val ready = agyAcpAccount?.verifiedSession == true || agyAcpAccount?.state == "authenticated"
             val signedOut = agyAcpAccount?.state == "unauthenticated"
@@ -681,7 +681,7 @@ fun ChatScreen(
     ) else claudeEntry
     val openCodeEntry = if (isOpenCodeChat || ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents) {
         ai.antigem.ui.agents.openCodeStatusEntry(
-            state = if (isOpenCodeChat) scopedOpenCodeState ?: openCodeState else openCodeState,
+            state = openCodeChatState,
             status = openCodeStatus,
             serverRestarting = if (nativeOpenCode) rustRestarting else serverRestarting,
             // installs right away; Settings → OpenCode shows the progress
@@ -724,15 +724,14 @@ fun ChatScreen(
             onRetry = { codexBackend.retryConnections() }
         )
     } else null
-    val codexSessionEntry = if (isCodexChat && currentConv?.id?.let(codexBackend::nativeRuntimeId) != null) {
-        val snapshot = scopedCodex
-        val state = snapshot?.state ?: ai.antigem.data.agent.codex.CodexState.CHECKING
+    val codexSessionEntry = if (codexOwner != null) {
+        val state = scopedCodexState ?: ai.antigem.data.agent.codex.CodexState.CHECKING
         ai.antigem.ui.agents.AgentStatusEntry(
             agent = ai.antigem.domain.model.AgentKind.CODEX,
             label = state.label,
             color = if (state == ai.antigem.data.agent.codex.CodexState.READY) ai.antigem.theme.AppColors.success
                 else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-            detail = listOfNotNull(snapshot?.account?.email, snapshot?.account?.plan).joinToString(" · ").ifBlank { null },
+            detail = listOfNotNull(scopedCodexAccount?.email, scopedCodexAccount?.plan).joinToString(" · ").ifBlank { null },
             pending = state == ai.antigem.data.agent.codex.CodexState.CHECKING,
             isReady = state == ai.antigem.data.agent.codex.CodexState.READY,
             isSignedOut = state == ai.antigem.data.agent.codex.CodexState.SIGNED_OUT
@@ -786,7 +785,7 @@ fun ChatScreen(
 
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            viewModel.authFeedbackMessage.collect { msg -> showToast(msg) }
+            viewModel.authFeedbackMessage.collect { msg -> AppToastHelper.showToast(msg) }
         }
     }
 
@@ -970,9 +969,7 @@ fun ChatScreen(
         isAgyChat -> {
             val agySlashScope = ai.antigem.data.remote.SlashCommandsCache.Scope(
                 agyHubUrl,
-                cascadeId = currentConv?.id.orEmpty().takeIf {
-                    currentConv?.title != "New Chat" && conversations.any { conv -> conv.id == it }
-                }.orEmpty(),
+                cascadeId = listedConversationId.takeIf { currentConv?.title != "New Chat" }.orEmpty(),
                 workspaceUri = currentConv?.workspaceUri.orEmpty().let {
                     if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
                 },
@@ -1002,9 +999,8 @@ fun ChatScreen(
 
     LaunchedEffect(agyHubUrl, systemConnectionState) {
         if (systemConnectionState.isHubOnline) {
-            val curId = currentConv?.id
-            val isExisting = currentConv != null && currentConv?.title != "New Chat" && conversations.any { it.id == currentConv?.id }
-            if (!curId.isNullOrBlank() && curId != "new" && isExisting && messages.isEmpty()) {
+            val curId = listedConversationId
+            if (!curId.isNullOrBlank() && curId != "new" && currentConv?.title != "New Chat" && messages.isEmpty()) {
                 viewModel.startPersistentStream(curId)
             }
         }
@@ -1172,7 +1168,7 @@ fun ChatScreen(
                 val delta = currentIme - previousIme
                 if (delta > 0) {
                     isKeyboardAnimating = true
-                    if (feedItems.isNotEmpty()) {
+                    if (hasFeedItems) {
                         // Messages list: scroll up
                         listState.scrollBy(delta.toFloat())
                     } else {
@@ -1182,7 +1178,7 @@ fun ChatScreen(
                 }
                 if (currentIme == 0) {
                     isKeyboardAnimating = false
-                    if (feedItems.isEmpty()) {
+                    if (!hasFeedItems) {
                         emptyScrollState.scrollTo(0)
                     }
                 }
@@ -1234,10 +1230,10 @@ fun ChatScreen(
         }
     }
 
-    DisposableEffect(convKey) {
+    DisposableEffect(convKey, listState, hasFeedItems) {
         onDispose {
-            if (convKey != "empty" && feedItems.isNotEmpty()) {
-                ConversationScrollCache.save(convKey, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
+            if (convKey != "empty") {
+                saveVisibleConversationScroll(convKey, hasFeedItems, listState, isAtBottom)
             }
         }
     }
@@ -1519,9 +1515,8 @@ fun ChatScreen(
     val usesAppProject = paseoDraft && paseoConfig.mode == PaseoConnectionMode.AUTO
     val defaultPaseoWorkspace = paseoWorkspaces.firstOrNull { it.id == paseoSelection.workspaceId }
 
-    val reviewConversationId = currentConv?.id?.takeIf {
-        isAgyChat && !isReadOnlyChat && currentConv?.isCloud != true &&
-            systemConnectionState.isHubOnline && conversations.any { conv -> conv.id == it }
+    val reviewConversationId = listedConversationId?.takeIf {
+        isAgyChat && !isReadOnlyChat && currentConv?.isCloud != true && systemConnectionState.isHubOnline
     }
     var nativeReviewOpen by remember(reviewConversationId, agyHubUrl) { mutableStateOf(false) }
     var nativeTerminalsOpen by remember(reviewConversationId, agyHubUrl) { mutableStateOf(false) }
@@ -1677,7 +1672,7 @@ fun ChatScreen(
         claudeStartup = claudeStartup,
         claudeChatState = claudeChatState,
         claudeState = claudeState,
-        openCodeState = if (isOpenCodeChat) scopedOpenCodeState ?: openCodeState else openCodeState,
+        openCodeState = openCodeChatState,
         codexState = if (isCodexChat) scopedCodexState ?: codexState else codexState,
         paseoConnected = paseoConnected,
         paseoPermission = paseoPermission,
@@ -1725,7 +1720,7 @@ fun ChatScreen(
         openClaudeSetup = openClaudeSetup,
         handleClaudeCommand = handleClaudeCommand,
         handleCodexCommand = handleCodexCommand,
-        showToast = { msg, type -> showToast(msg, type) },
+        showToast = { msg, type -> AppToastHelper.showToast(msg, type) },
         onOpenClaudeLogin = openClaudeChatLogin,
         onOpenCloudProjects = { showCloudProjects = true },
         onOpenCloudPreview = { showCloudPreview = true },
@@ -1738,7 +1733,7 @@ fun ChatScreen(
         onOpenPaseoUsage = { showSessionStats = true },
         onSetPaseoDelegateParent = { paseoDelegateParent = it },
         onSetPaseoFoldOverride = { fold ->
-            ChatDisplayPrefs.update(chatDisplayPolicy.copy(mode = if (fold == false)
+            viewModel.updateChatDisplayPolicy(chatDisplayPolicy.copy(mode = if (fold == false)
                 ai.antigem.domain.model.ChatDisplayMode.DETAILED else ai.antigem.domain.model.ChatDisplayMode.STANDARD))
         },
         onSetPaseoTurnBehavior = { paseoTurnBehavior = it },
