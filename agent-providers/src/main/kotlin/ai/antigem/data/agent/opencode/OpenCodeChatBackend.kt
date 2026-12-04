@@ -6,6 +6,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
+import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.local.LocalServerManager
@@ -114,7 +115,7 @@ class OpenCodeChatBackend(
     private val store: ChatSessionStore,
     val prefs: OpenCodePreferences,
     val client: OpenCodeBridgeClient = OpenCodeBridgeClient(context = application),
-) : AgentChatBackend {
+) : AgentChatBackend, AgentChatOptionsBackend {
 
     override val kind = AgentKind.OPENCODE
 
@@ -229,7 +230,7 @@ class OpenCodeChatBackend(
     val permissionMode: StateFlow<String> = effectivePermissionMode.asStateFlow()
 
     /** On-demand native capabilities for the focused model. No persistent extra subscription. */
-    fun observeChatOptions(modelId: String): Flow<List<AgentControl>> {
+    override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> {
         val permissionIds = listOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_DEFAULT, OpenCodePreferences.MODE_AUTO)
         val permissionChoices = LocalServerManager.rustHostStatus
             .map { LocalServerManager.rustHostConnection().generation }
@@ -278,7 +279,7 @@ class OpenCodeChatBackend(
         }
     }
 
-    fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
+    override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
         if (store.currentConversation.value?.id != conversationId) return
         when (optionId) {
             "mode" -> if (chatAgents.value.any { it.id == choiceId }) selectAgent(choiceId)

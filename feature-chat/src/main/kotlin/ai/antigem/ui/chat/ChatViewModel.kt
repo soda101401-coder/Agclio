@@ -110,6 +110,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         siwc = siwcProvider
     )
 
+    internal fun nativeChatOptionsBackend(conversation: Conversation?, draftAgent: AgentKind): ai.antigem.data.agent.AgentChatOptionsBackend? =
+        backendRegistry.backendOf(conversation?.agent ?: draftAgent)
+            .takeIf { backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.NATIVE }
+            as? ai.antigem.data.agent.AgentChatOptionsBackend
+
     // Only the actual display owner and, for negotiated controls, its session ID
     // determine subscriptions. Conversation metadata updates do not change this route.
     private fun routeForDisplay(conversation: Conversation?): Triple<AgentBackendRegistry.Owner, AgentKind?, String?> {

@@ -99,6 +99,13 @@ data class AgentChatControls(
     val canSend: Boolean = false,
 )
 
+/** On-demand native option projection and its paired action interface.
+ * Reuses the same AgentControl records as negotiated ACP controls. */
+interface AgentChatOptionsBackend {
+    fun observeChatOptions(modelId: String): kotlinx.coroutines.flow.Flow<List<AgentControl>>
+    fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String)
+}
+
 /** Chat controls negotiated by a backend for a specific conversation. */
 interface AgentChatControlBackend {
     fun controls(conversationId: String): AgentChatControls?

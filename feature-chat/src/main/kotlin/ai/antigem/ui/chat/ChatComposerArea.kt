@@ -685,7 +685,7 @@ private fun ai.antigem.data.agent.AgentControl.toComposerGroup(
 })
 
 private enum class ComposerControlSource {
-    UNAVAILABLE, ROUTED, CLAUDE, PASEO, CODEX, OPENCODE, AGY_ACP_DRAFT, AGY
+    UNAVAILABLE, ROUTED, NATIVE_OPTIONS, CLAUDE, PASEO, CODEX, AGY_ACP_DRAFT, AGY
 }
 
 private fun composerControlSource(
@@ -694,15 +694,17 @@ private fun composerControlSource(
     hasBackendControls: Boolean,
     modelControlsReady: Boolean,
     isAgyAcp: Boolean,
+    hasNativeOptions: Boolean,
 ): ComposerControlSource = when {
     !modelControlsReady && activeControls?.connection != ai.antigem.data.agent.AgentConnection.READY ->
         ComposerControlSource.UNAVAILABLE
     hasBackendControls -> if (activeControls == null) ComposerControlSource.UNAVAILABLE else ComposerControlSource.ROUTED
+    isAgyAcp -> ComposerControlSource.AGY_ACP_DRAFT
+    hasNativeOptions -> ComposerControlSource.NATIVE_OPTIONS
     state.isClaudeChat -> ComposerControlSource.CLAUDE
     state.isPaseoChat -> ComposerControlSource.PASEO
     state.isCodexChat -> ComposerControlSource.CODEX
-    state.isOpenCodeChat -> ComposerControlSource.OPENCODE
-    isAgyAcp -> ComposerControlSource.AGY_ACP_DRAFT
+    state.isOpenCodeChat -> ComposerControlSource.UNAVAILABLE
     else -> ComposerControlSource.AGY
 }
 
@@ -752,7 +754,9 @@ private fun ChatComposerModelControls(
         (currentConv == null && primaryAgent == AgentKind.AGY &&
             !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
             ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp")
-    val source = composerControlSource(state, activeControls, hasBackendControls, modelControlsReady, isAgyAcp)
+    val nativeOptionsBackend = viewModel.nativeChatOptionsBackend(currentConv, draftAgent)
+    val source = composerControlSource(state, activeControls, hasBackendControls, modelControlsReady, isAgyAcp,
+        nativeOptionsBackend != null)
     val rustHostGeneration = when (source) {
         ComposerControlSource.CLAUDE, ComposerControlSource.CODEX, ComposerControlSource.AGY -> {
             val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsState()
@@ -767,7 +771,7 @@ private fun ChatComposerModelControls(
         ComposerControlSource.CLAUDE -> claudeComposerSections(viewModel, state, rustHostGeneration)
         ComposerControlSource.PASEO -> paseoComposerSections(viewModel, state)
         ComposerControlSource.CODEX -> codexComposerSections(viewModel, state, rustHostGeneration, callbacks.showToast)
-        ComposerControlSource.OPENCODE -> openCodeComposerSections(viewModel, currentConv?.id, selectedModelId)
+        ComposerControlSource.NATIVE_OPTIONS -> nativeComposerSections(checkNotNull(nativeOptionsBackend), currentConv?.id, selectedModelId)
         ComposerControlSource.AGY -> agyComposerSections(viewModel, state, rustHostGeneration)
     }
 
@@ -1171,16 +1175,15 @@ private fun codexComposerSections(
 }
 
 @Composable
-private fun openCodeComposerSections(
-    viewModel: ChatViewModel,
+private fun nativeComposerSections(
+    backend: ai.antigem.data.agent.AgentChatOptionsBackend,
     conversationId: String?,
     selectedModelId: String,
-): ComposerCardSections {
-    val backend = viewModel.openCodeBackend
+): ComposerCardSections = key(backend, conversationId, selectedModelId) {
     val context = LocalContext.current
-    val optionsFlow = remember(backend, conversationId, selectedModelId) { backend.observeChatOptions(selectedModelId) }
+    val optionsFlow = remember { backend.observeChatOptions(selectedModelId) }
     val options by optionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    return ComposerCardSections(controlGroups = options.map { option ->
+    ComposerCardSections(controlGroups = options.map { option ->
         option.toComposerGroup(context) { id, choice -> backend.selectChatOption(conversationId, selectedModelId, id, choice) }
     })
 }
