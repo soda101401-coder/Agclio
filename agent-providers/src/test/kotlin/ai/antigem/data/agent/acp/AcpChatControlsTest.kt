@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.acp
 
 import ai.antigem.data.agent.AgentConnection
+import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.Conversation
 import kotlinx.coroutines.CompletableDeferred
@@ -30,6 +31,23 @@ class AcpChatControlsTest {
         assertEquals(listOf("effort", "fast", LEGACY_MODE), mapped.controls.options.map { it.id })
         assertEquals(JsonPrimitive(true), mapped.values.getValue("fast").getValue("true"))
         assertEquals("More reasoning", mapped.controls.options.first { it.id == "effort" }.choices.single().description)
+        assertEquals(listOf(AgentControlCategory.REASONING, AgentControlCategory.SPEED, AgentControlCategory.MODE),
+            mapped.controls.options.map { it.semantic })
+    }
+
+    @Test
+    fun respectsDeclaredCategoriesAndPreservesUnknownOptions() {
+        val mapped = state("""
+            {"configOptions":[
+              {"id":"custom-speed","category":"speed","name":"Latency","currentValue":"fast","options":[{"value":"fast","name":"Fast"}]},
+              {"id":"review-policy","category":"review","currentValue":"ask","options":[{"value":"ask","name":"Ask"}]},
+              {"id":"permission","category":"vendor-custom","currentValue":"x","options":[{"value":"x","name":"Custom"}]},
+              {"id":"unrecognized","name":"Permission and reasoning mode","currentValue":"a","options":[{"value":"a","name":"Auto"}]}
+            ]}
+        """).mapControls(true).controls
+        assertEquals(listOf(AgentControlCategory.SPEED, AgentControlCategory.REVIEW,
+            AgentControlCategory.OTHER, AgentControlCategory.OTHER), mapped.options.map { it.semantic })
+        assertEquals(listOf("custom-speed", "review-policy", "permission", "unrecognized"), mapped.options.map { it.id })
     }
 
     @Test

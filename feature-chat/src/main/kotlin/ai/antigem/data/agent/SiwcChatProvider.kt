@@ -42,7 +42,8 @@ class SiwcChatProvider(private val context: Context, private val scope: Coroutin
             AgentChatControls(conversationId = "", models = models, modelId = id,
                 options = if (efforts.isEmpty()) emptyList() else listOf(
                     AgentControl("reasoning_effort", "Reasoning", effort ?: "default",
-                        listOf(AgentControlChoice("default", "Default")) + efforts.map { AgentControlChoice(it, it) })),
+                        listOf(AgentControlChoice("default", "Default")) + efforts.map { AgentControlChoice(it, it) },
+                        category = "thought_level")),
                 approval = approval?.let {
                     AgentApproval(it.id, it.server + " · " + it.tool, it.arguments,
                         listOf(AgentControlChoice("allow", "Allow"), AgentControlChoice("deny", "Deny")), "deny")

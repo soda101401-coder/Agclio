@@ -10,13 +10,35 @@ data class AgentControlChoice(
     val description: String = "", val argumentHint: String = ""
 )
 
+/** Stable application semantics. Protocol-specific aliases are resolved by their adapters. */
+enum class AgentControlCategory {
+    MODEL, MODE, REASONING, REVIEW, SPEED, PERMISSION, OTHER;
+
+    companion object {
+        fun fromWire(category: String?): AgentControlCategory = when (category) {
+            "model" -> MODEL
+            "mode" -> MODE
+            "thought_level", "reasoning" -> REASONING
+            "review" -> REVIEW
+            "speed" -> SPEED
+            "permission" -> PERMISSION
+            else -> OTHER
+        }
+    }
+}
+
+enum class AgentControlScope { SESSION, WORKSPACE, GLOBAL }
+
 data class AgentControl(
     val id: String,
     val label: String,
     val selectedId: String?,
     val choices: List<AgentControlChoice>,
     val category: String? = null,
-)
+    val scope: AgentControlScope = AgentControlScope.SESSION,
+) {
+    val semantic: AgentControlCategory get() = AgentControlCategory.fromWire(category)
+}
 
 data class AgentContextUsage(val used: Long, val limit: Long)
 

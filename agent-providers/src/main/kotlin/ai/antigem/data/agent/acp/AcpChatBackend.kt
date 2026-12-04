@@ -1206,7 +1206,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             AgentControl("agy-tool-approval", "ACP 启动权限",
                 if (AcpPreferences.get(app).agyFullAccess) "agy-auto-approve" else "agy-ask",
                 listOf(AgentControlChoice("agy-auto-approve", "跳过审批"), AgentControlChoice("agy-ask", "原生策略")),
-                category = "permission")
+                category = "permission", scope = ai.antigem.data.agent.AgentControlScope.GLOBAL)
         ) + native.options)
     }?.let { controls ->
         if (executionUnavailable(conversationId) == null) controls else controls.copy(canSend = false)

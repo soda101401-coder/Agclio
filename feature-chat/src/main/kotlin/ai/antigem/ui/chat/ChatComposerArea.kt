@@ -5,6 +5,8 @@
 
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.AgentControlCategory
+import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsAnchoredPopupMotion
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -822,11 +824,7 @@ private fun ChatComposerModelControls(
         quotaLoading = state.showModelQuota && hasBackendControls && chatControlQuota?.loading == true,
         quotaError = chatControlQuota?.error.takeIf { state.showModelQuota && hasBackendControls },
         executionModes = executionModes,
-        workModes = if (isPaseoChat || isSiwc) emptyList() else sections.workModes,
-        tierOptions = sections.tierOptions,
-        permissionOptions = sections.permissionOptions,
-        permissionTitle = sections.permissionTitle,
-        additionalOptions = sections.additionalOptions,
+        controlGroups = sections.controlGroups,
         onOpenFullPicker = { callbacks.onOpenModelSelector() },
         onDismiss = { callbacks.onSetModelPopoverOpen(false) },
     )
@@ -836,11 +834,7 @@ private fun ChatComposerModelControls(
 private data class ComposerCardSections(
     val quotaWindows: List<ai.antigem.domain.model.QuotaWindowUi> = emptyList(),
     val quotaSections: List<Pair<String, List<ai.antigem.domain.model.QuotaWindowUi>>> = emptyList(),
-    val workModes: List<ComposerControlOption> = emptyList(),
-    val tierOptions: List<ComposerControlOption> = emptyList(),
-    val permissionOptions: List<ComposerControlOption> = emptyList(),
-    val permissionTitle: String? = null,
-    val additionalOptions: List<ComposerOptionGroup> = emptyList(),
+    val controlGroups: List<ComposerOptionGroup> = emptyList(),
 )
 
 @Composable
@@ -888,51 +882,13 @@ private fun routedComposerSections(
                 windows.takeIf { it.isNotEmpty() }?.let { group to it }
             } else emptyList()
     }
-    // Global ACP startup permissions are edited in native settings.
-    val sessionOptions = controls.options.filterNot { it.id == "agy-tool-approval" }
-    val effortControl = sessionOptions.firstOrNull { it.category == "thought_level" }
-        ?: sessionOptions.firstOrNull { opt ->
-            val id = opt.id.lowercase()
-            val lbl = opt.label.lowercase()
-            "effort" in id || "thinking" in id || "reasoning" in id || "推理" in lbl
-        }
-    val workMode = sessionOptions.firstOrNull { opt ->
-        val category = opt.category.orEmpty().lowercase()
-        val id = opt.id.lowercase()
-        opt != effortControl && !id.contains("permission") && !id.contains("approval") &&
-            // Mixed ACP execution/permission modes are handled by the Rust shortcut catalog.
-            (currentConv?.acpProvider == "agy" || opt.choices.none { it.id in setOf("accept-edits", "acceptEdits", "agent-full-access", "auto", "dontAsk") }) &&
-            (category == "mode" || opt.choices.any { it.id.equals("plan", true) || it.id.endsWith("-plan", true) })
-    }
-    val workModes = workMode?.toComposerOptions(viewModel::selectChatOption).orEmpty()
-    val modeCandidates = sessionOptions.filterNot { it == workMode || it == effortControl }
-    val modeControl = modeCandidates.firstOrNull { opt ->
-        val category = opt.category.orEmpty().lowercase()
-        val id = opt.id.lowercase()
-        category == "permission" || "permission" in id || "approval" in id
-    } ?: modeCandidates.firstOrNull { opt ->
-        val id = opt.id.lowercase()
-        val lbl = opt.label.lowercase()
-        opt.category == "mode" || "mode" in id || "模式" in lbl || "权限" in lbl
-    }
-    val tierOptions = effortControl?.toComposerOptions(viewModel::selectChatOption).orEmpty()
-    val permissionTitle = modeControl?.label
-    val permissionOptions = modeControl?.toComposerOptions(viewModel::selectChatOption).orEmpty()
-    val additionalOptions = sessionOptions
-        .filterNot { it == workMode || it == effortControl || it == modeControl }
-        .filter { it.choices.isNotEmpty() }
+    val controlGroups = controls.options
+        .filter { it.scope == AgentControlScope.SESSION && it.choices.isNotEmpty() }
         .map { option ->
-            ComposerOptionGroup(option.label, option.toComposerOptions(viewModel::selectChatOption), advanced = true)
+            ComposerOptionGroup(option.semantic, option.label, option.toComposerOptions(viewModel::selectChatOption))
         }
     LaunchedEffect(controls.conversationId) { viewModel.refreshChatControlQuota() }
-    return ComposerCardSections(
-        quotaSections = quotaSections,
-        workModes = workModes,
-        tierOptions = tierOptions,
-        permissionOptions = permissionOptions,
-        permissionTitle = permissionTitle,
-        additionalOptions = additionalOptions,
-    )
+    return ComposerCardSections(quotaSections = quotaSections, controlGroups = controlGroups)
 }
 
 @Composable
@@ -994,6 +950,7 @@ private fun claudeComposerSections(
     }
     val additionalOptions = if (levels.isEmpty() && info != null && !custom) {
         listOf(ComposerOptionGroup(
+            category = AgentControlCategory.REASONING,
             title = stringResource(R.string.claude_chat_controls_thinking),
             options = listOf(
                 ComposerControlOption("on", stringResource(R.string.agclio_composer_on), thinking) { claudeBackend.setThinking(true) },
@@ -1006,9 +963,10 @@ private fun claudeComposerSections(
     }
     return ComposerCardSections(
         quotaWindows = quotaWindows,
-        tierOptions = tierOptions,
-        permissionOptions = permissionOptions,
-        additionalOptions = additionalOptions,
+        controlGroups = listOf(
+            ComposerOptionGroup(AgentControlCategory.REASONING, "推理", tierOptions),
+            ComposerOptionGroup(AgentControlCategory.PERMISSION, "权限", permissionOptions),
+        ) + additionalOptions,
     )
 }
 
@@ -1058,17 +1016,18 @@ private fun paseoComposerSections(
                 "select" -> control.choices.map { it.value to it.label }
                 else -> emptyList()
             }
-            if (choices.isEmpty()) null else ComposerOptionGroup(control.label, choices.map { (value, label) ->
+            if (choices.isEmpty()) null else ComposerOptionGroup(AgentControlCategory.OTHER, control.label, choices.map { (value, label) ->
                 ComposerControlOption(value.toString(), label, value == control.value) {
                     viewModel.paseoBackend.selectSessionProviderOption(agentId, control.key, value)
                 }
-            }, advanced = true)
+            })
         }
     } else emptyList()
     return ComposerCardSections(
-        tierOptions = tierOptions,
-        permissionOptions = permissionOptions,
-        additionalOptions = additionalOptions,
+        controlGroups = listOf(
+            ComposerOptionGroup(AgentControlCategory.REASONING, "推理", tierOptions),
+            ComposerOptionGroup(AgentControlCategory.PERMISSION, "权限", permissionOptions),
+        ) + additionalOptions,
     )
 }
 
@@ -1121,7 +1080,7 @@ private fun codexComposerSections(
     }?.tierId.orEmpty()
     val speedOptions = ai.antigem.ui.codex.codexServiceTierOptions(tierCatalog[codexSelected])
     val additionalOptions = if (currentConv != null && speedOptions.isNotEmpty()) {
-        listOf(ComposerOptionGroup("单轮速度",
+        listOf(ComposerOptionGroup(AgentControlCategory.SPEED, "单轮速度",
             speedOptions.map { option ->
                 val speedLabel = when (option.name) {
                 "跟随会话" -> "跟随"
@@ -1200,11 +1159,11 @@ private fun codexComposerSections(
     }
     return ComposerCardSections(
         quotaWindows = quotaWindows,
-        workModes = workModes,
-        tierOptions = tierOptions,
-        permissionOptions = permissionOptions,
-        permissionTitle = permissionTitle,
-        additionalOptions = additionalOptions,
+        controlGroups = listOf(
+            ComposerOptionGroup(AgentControlCategory.MODE, "模式", workModes),
+            ComposerOptionGroup(AgentControlCategory.REASONING, "推理", tierOptions),
+            ComposerOptionGroup(AgentControlCategory.PERMISSION, permissionTitle, permissionOptions),
+        ) + additionalOptions,
     )
 }
 
@@ -1263,10 +1222,11 @@ private fun openCodeComposerSections(
         )
     })
     return ComposerCardSections(
-        workModes = workModes,
-        tierOptions = tierOptions,
-        permissionOptions = permissionOptions,
-        permissionTitle = permissionTitle,
+        controlGroups = listOf(
+            ComposerOptionGroup(AgentControlCategory.MODE, "模式", workModes),
+            ComposerOptionGroup(AgentControlCategory.REASONING, "推理", tierOptions),
+            ComposerOptionGroup(AgentControlCategory.PERMISSION, permissionTitle, permissionOptions),
+        ),
     )
 }
 
@@ -1401,7 +1361,7 @@ private fun agyComposerSections(
             "ARTIFACT_REVIEW_MODE_TURBO" to "自动"
         )
         val title = if (review == "ARTIFACT_REVIEW_MODE_AUTO") "成果审阅 · 智能" else "成果审阅"
-        listOf(ComposerOptionGroup(title, reviewChoices.map { (id, label) ->
+        listOf(ComposerOptionGroup(AgentControlCategory.REVIEW, title, reviewChoices.map { (id, label) ->
             ComposerControlOption(id, label, review == id,
                 onSelectWithResult = { done ->
                     if (!viewModel.agyBackend.canConfigureConversationSecurity(currentConv) ||
@@ -1415,9 +1375,9 @@ private fun agyComposerSections(
     LaunchedEffect(Unit) { viewModel.refreshQuotas(force = true, showToastFeedback = false) }
     return ComposerCardSections(
         quotaWindows = quotaWindows,
-        tierOptions = tierOptions,
-        permissionOptions = permissionOptions,
-        permissionTitle = permissionTitle,
-        additionalOptions = additionalOptions,
+        controlGroups = listOf(
+            ComposerOptionGroup(AgentControlCategory.REASONING, "推理", tierOptions),
+            ComposerOptionGroup(AgentControlCategory.PERMISSION, permissionTitle, permissionOptions),
+        ) + additionalOptions,
     )
 }

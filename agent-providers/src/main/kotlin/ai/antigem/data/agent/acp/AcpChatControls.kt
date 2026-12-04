@@ -46,17 +46,35 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
     val models = if (dynamicModels.isNotEmpty()) dynamicModels.map { AiModel.fromApi(it.id, it.label) } else
         (legacyModels?.get("availableModels") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
             .mapNotNull { item -> item.text("modelId")?.let { AiModel.fromApi(it, item.text("name")) } }
+    fun semanticCategory(optionId: String, category: String?, choices: List<AgentControlChoice>): String? {
+        // Explicit ACP categories take precedence. Only exact legacy IDs are recognized.
+        val resolved = category ?: when (optionId) {
+            "effort", "reasoning_effort", "reasoning", "thinking", "thought_level" -> "thought_level"
+            "fast", "speed" -> "speed"
+            "permission", "permission_mode", "permissionMode", "tool_approval" -> "permission"
+            "mode", LEGACY_MODE -> "mode"
+            else -> null
+        }
+        // These known native ACP modes combine permissions with execution mode.
+        // Keep the actual choice IDs; never infer permissions from display labels.
+        if (resolved == "mode" && transcript.provider.id in setOf("claude", "codex") &&
+            choices.any { it.id in setOf("accept-edits", "acceptEdits", "bypassPermissions", "agent-full-access", "dontAsk") }
+        ) return "permission"
+        return resolved
+    }
+
     val controls = options.filterNot { it === model }.mapNotNull { option ->
         val id = option.text("id") ?: return@mapNotNull null
         val choices = choices(option)
         if (choices.isEmpty()) null else AgentControl(id, option.text("name") ?: id, option.text("currentValue"), choices,
-            category = option.text("category"))
+            category = semanticCategory(id, option.text("category"), choices))
     }.toMutableList()
     if (options.none { it.text("category") == "mode" || it.text("id") == "mode" }) {
         setup?.obj("modes")?.let { modes ->
             val choices = (modes["availableModes"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
                 .mapNotNull { item -> item.text("id")?.let { AgentControlChoice(it, item.text("name") ?: it, description = item.text("description").orEmpty()) } }
-            if (choices.isNotEmpty()) controls += AgentControl(LEGACY_MODE, "执行模式", modes.text("currentModeId"), choices, category = "mode")
+            if (choices.isNotEmpty()) controls += AgentControl(LEGACY_MODE, "执行模式", modes.text("currentModeId"), choices,
+                category = semanticCategory(LEGACY_MODE, "mode", choices))
         }
     }
     fun update(type: String) = transcript.updates.asReversed().firstNotNullOfOrNull {

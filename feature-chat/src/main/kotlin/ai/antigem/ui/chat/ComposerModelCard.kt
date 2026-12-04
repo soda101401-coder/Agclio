@@ -1,5 +1,6 @@
 package ai.antigem.ui.chat
 
+import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -84,10 +85,12 @@ internal data class ComposerControlOption(
 )
 
 internal data class ComposerOptionGroup(
+    val category: AgentControlCategory,
     val title: String,
     val options: List<ComposerControlOption>,
-    val advanced: Boolean = false,
-)
+) {
+    val advanced: Boolean get() = category == AgentControlCategory.OTHER || category == AgentControlCategory.MODEL
+}
 
 private enum class PopoverExit { DISMISS, OPEN_PICKER }
 
@@ -100,12 +103,8 @@ internal fun ComposerModelCardPopover(
     quotaSections: List<Pair<String, List<QuotaWindowUi>>> = emptyList(),
     quotaLoading: Boolean = false,
     quotaError: String? = null,
-    workModes: List<ComposerControlOption>,
     executionModes: List<ComposerControlOption> = emptyList(),
-    tierOptions: List<ComposerControlOption>,
-    permissionOptions: List<ComposerControlOption>,
-    permissionTitle: String? = null,
-    additionalOptions: List<ComposerOptionGroup> = emptyList(),
+    controlGroups: List<ComposerOptionGroup>,
     onOpenFullPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -225,29 +224,12 @@ internal fun ComposerModelCardPopover(
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         ControlOptions(DsRoundedIcons.Lightbulb, "运行方式", executionModes)
                     }
-                    if (workModes.isNotEmpty()) {
+                    val groups = controlGroups.filter { it.options.isNotEmpty() }
+                    groups.filterNot { it.advanced }.sortedBy { it.category.ordinal }.forEach { group ->
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(DsRoundedIcons.Lightbulb, "模式", workModes)
+                        ComposerCapabilityOptions(group)
                     }
-                    if (tierOptions.isNotEmpty()) {
-                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(DsRoundedIcons.Reasoning, "推理", tierOptions)
-                    }
-                    additionalOptions.filter { !it.advanced && it.options.isNotEmpty() }.forEach { group ->
-                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(DsRoundedIcons.Reasoning, group.title, group.options)
-                    }
-                    if (permissionOptions.isNotEmpty()) {
-                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(
-                            icon = DsRoundedIcons.Security,
-                            title = permissionTitle?.takeIf { it.isNotBlank() }
-                                ?: stringResource(R.string.chat_controls_permission),
-                            options = permissionOptions,
-                            compactPermissionLabels = true
-                        )
-                    }
-                    val advancedOptions = additionalOptions.filter { it.advanced && it.options.isNotEmpty() }
+                    val advancedOptions = groups.filter { it.advanced }
                     if (advancedOptions.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         Row(
@@ -262,7 +244,7 @@ internal fun ComposerModelCardPopover(
                             Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(16.dp))
                         }
                         if (showAdvanced) advancedOptions.forEach { group ->
-                            ControlOptions(DsRoundedIcons.Reasoning, group.title, group.options)
+                            ComposerCapabilityOptions(group)
                         }
                     }
 
@@ -270,6 +252,18 @@ internal fun ComposerModelCardPopover(
             }
         }
     }
+}
+
+/** One renderer for native and ACP controls. Native labels and choice IDs are preserved. */
+@Composable
+private fun ComposerCapabilityOptions(group: ComposerOptionGroup) {
+    val icon = when (group.category) {
+        AgentControlCategory.MODE -> DsRoundedIcons.Lightbulb
+        AgentControlCategory.PERMISSION -> DsRoundedIcons.Security
+        else -> DsRoundedIcons.Reasoning
+    }
+    ControlOptions(icon, group.title, group.options,
+        compactPermissionLabels = group.category == AgentControlCategory.PERMISSION)
 }
 
 @Composable
