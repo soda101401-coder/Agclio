@@ -218,19 +218,19 @@ internal fun ComposerModelCardPopover(
                     }
                     if (executionModes.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(DsRoundedIcons.Lightbulb, "运行方式", executionModes, track = true)
+                        ControlOptions(DsRoundedIcons.Lightbulb, "运行方式", executionModes)
                     }
                     if (workModes.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(DsRoundedIcons.Lightbulb, "模式", workModes, track = true)
+                        ControlOptions(DsRoundedIcons.Lightbulb, "模式", workModes)
                     }
                     if (tierOptions.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(DsRoundedIcons.Reasoning, "推理", tierOptions, track = true)
+                        ControlOptions(DsRoundedIcons.Reasoning, "推理", tierOptions)
                     }
                     additionalOptions.filter { it.options.isNotEmpty() }.forEach { group ->
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-                        ControlOptions(DsRoundedIcons.Reasoning, group.title, group.options, track = true)
+                        ControlOptions(DsRoundedIcons.Reasoning, group.title, group.options)
                     }
                     if (permissionOptions.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
@@ -239,7 +239,6 @@ internal fun ComposerModelCardPopover(
                             title = permissionTitle?.takeIf { it.isNotBlank() }
                                 ?: stringResource(R.string.chat_controls_permission),
                             options = permissionOptions,
-                            track = true,
                             compactPermissionLabels = true
                         )
                     }
@@ -255,7 +254,6 @@ private fun ControlOptions(
     icon: ImageVector,
     title: String,
     options: List<ComposerControlOption>,
-    track: Boolean,
     compactPermissionLabels: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
@@ -264,7 +262,7 @@ private fun ControlOptions(
     val optionStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
     Column(Modifier.fillMaxWidth()) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        val compactWidth = if (track && options.size <= 3) {
+        val compactWidth = if (options.size <= 3) {
             val textWidth = options.sumOf { option ->
                 textMeasurer.measure(
                     AnnotatedString(option.label), style = optionStyle, maxLines = 1, softWrap = false
