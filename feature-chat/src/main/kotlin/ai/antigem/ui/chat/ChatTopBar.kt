@@ -25,7 +25,6 @@ import ai.antigem.ui.components.ChatTelemetryContent
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsActionItem
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -69,11 +68,9 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 internal fun ChatTopBar(
     viewModel: ChatViewModel,
     drawerState: DrawerState,
-    listState: LazyListState,
     currentConv: Conversation?,
     conversations: List<Conversation>,
     messages: List<ChatMessage>,
-    feedItems: List<ChatFeedItem>,
     isPaseoChat: Boolean,
     paseoDraft: Boolean,
     boundPaseoWorkspace: ai.antigem.data.agent.paseo.PaseoWorkspace?,
@@ -84,7 +81,7 @@ internal fun ChatTopBar(
     agentEntries: List<ai.antigem.ui.agents.AgentStatusEntry>,
     systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
     isLocalToolsInstalled: Boolean,
-    isAtBottom: Boolean,
+    onSaveCurrentScroll: () -> Unit,
     conversationBackStack: List<String>,
     onClearConversationBackStack: () -> Unit,
     onNavigateBackConversation: () -> Unit,
@@ -108,7 +105,6 @@ internal fun ChatTopBar(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val navigateBackConversation = onNavigateBackConversation
     var recentVisited by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     LaunchedEffect(currentConv?.id) {
         currentConv?.id?.takeIf { it.isNotBlank() && !it.startsWith("paseo-draft:") }?.let { id ->
@@ -207,10 +203,7 @@ internal fun ChatTopBar(
                 val handlePickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = { agent ->
                     if (agent != activeAgent || isPaseoChat || isSiwc) {
                         if (isChatStarted) {
-                            val currentId = currentConv?.id
-                            if (!currentId.isNullOrBlank() && feedItems.isNotEmpty()) {
-                                ConversationScrollCache.save(currentId, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
-                            }
+                            onSaveCurrentScroll()
                             onClearConversationBackStack()
                             if (!isPaseoChat && !isSiwc) viewModel.startNewChat()
                         }
@@ -556,9 +549,7 @@ internal fun ChatTopBar(
                     visitedIds = recentVisited,
                     onSelect = { id ->
                         if (id != currentConv?.id) {
-                            currentConv?.id?.takeIf { it.isNotBlank() && feedItems.isNotEmpty() }?.let { old ->
-                                ConversationScrollCache.save(old, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
-                            }
+                            onSaveCurrentScroll()
                             onClearConversationBackStack()
                             viewModel.selectConversation(id)
                         }
@@ -572,7 +563,7 @@ internal fun ChatTopBar(
                             stringResource(R.string.chat_screen_open_drawer)
                         },
                         onClick = {
-                            if (conversationBackStack.isNotEmpty()) navigateBackConversation()
+                            if (conversationBackStack.isNotEmpty()) onNavigateBackConversation()
                             else scope.launch { drawerState.open() }
                         },
                         modifier = Modifier.padding(start = 12.dp, end = 6.dp),
@@ -592,10 +583,7 @@ internal fun ChatTopBar(
                         icon = DsRoundedIcons.Add,
                         contentDescription = stringResource(R.string.chat_screen_new_chat),
                         onClick = {
-                            val currentId = currentConv?.id
-                            if (!currentId.isNullOrBlank() && feedItems.isNotEmpty()) {
-                                ConversationScrollCache.save(currentId, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, isAtBottom)
-                            }
+                            onSaveCurrentScroll()
                             onClearConversationBackStack()
                             viewModel.startNewChat()
                         },

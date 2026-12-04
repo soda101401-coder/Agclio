@@ -558,10 +558,11 @@ fun ChatScreen(
     LaunchedEffect(claudeNeedsLogin, claudeChatState, claudeForeignRuntime) {
         if (claudeNeedsLogin && isClaudeChat && claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT) openClaudeChatLogin()
     }
-    val openClaudeSetup = {
-        claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT
+    val openClaudeSettings: (ai.antigem.ui.claude.ClaudeSettingsPage) -> Unit = { page ->
+        claudeSettingsPage = page
         showSettingsDialog = true
     }
+    val openClaudeSetup = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
     val serverRestarting = serverStatus is ai.antigem.data.local.LocalServerStatus.Starting ||
         serverStatus is ai.antigem.data.local.LocalServerStatus.Stopping
     val restartLocalServer = {
@@ -768,33 +769,14 @@ fun ChatScreen(
             ai.antigem.data.agent.claude.ClaudeAppCommand.ModelPicker -> showModelSelector = true
             ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp -> {
                 claudeMcpConversation = currentConv?.takeIf { isClaudeChat }
-                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.MCP
-                showSettingsDialog = true
+                openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.MCP)
             }
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Settings -> {
-                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.DEFAULTS
-                showSettingsDialog = true
-            }
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Permissions -> {
-                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.PERMISSIONS
-                showSettingsDialog = true
-            }
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Plugins -> {
-                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.PLUGINS
-                showSettingsDialog = true
-            }
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Skills -> {
-                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.SKILLS
-                showSettingsDialog = true
-            }
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Memory -> {
-                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
-                showSettingsDialog = true
-            }
-            ai.antigem.data.agent.claude.ClaudeAppCommand.Account -> {
-                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT
-                showSettingsDialog = true
-            }
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Settings -> openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.DEFAULTS)
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Permissions -> openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.PERMISSIONS)
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Plugins -> openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.PLUGINS)
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Skills -> openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.SKILLS)
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Memory -> openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY)
+            ai.antigem.data.agent.claude.ClaudeAppCommand.Account -> openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT)
             ai.antigem.data.agent.claude.ClaudeAppCommand.NewChat -> viewModel.startNewChat(ai.antigem.domain.model.AgentKind.CLAUDE)
             is ai.antigem.data.agent.claude.ClaudeAppCommand.Done ->
                 ai.antigem.ui.components.AppToastHelper.showToast(cmd.message, ai.antigem.ui.components.ChatToastType.INFO)
@@ -1404,9 +1386,12 @@ fun ChatScreen(
         mutableStateListOf<String>()
     }
 
+    val saveCurrentScroll: () -> Unit = {
+        saveVisibleConversationScroll(currentConv?.id, hasFeedItems, listState, isAtBottom)
+    }
     val navigateBackConversation: () -> Unit = {
         popConversationBackStack(conversationBackStack, conversations)?.let { previousId ->
-            saveVisibleConversationScroll(currentConv?.id, hasFeedItems, listState, isAtBottom)
+            saveCurrentScroll()
             viewModel.selectConversation(previousId)
         }
     }
@@ -1490,7 +1475,7 @@ fun ChatScreen(
                 if (target != null) {
                     val currentId = currentConv?.id
                     if (!currentId.isNullOrBlank() && !currentId.equals(target.id, ignoreCase = true)) {
-                        saveVisibleConversationScroll(currentId, hasFeedItems, listState, isAtBottom)
+                        saveCurrentScroll()
                         conversationBackStack.add(currentId)
                     }
                     viewModel.selectConversation(target.id)
@@ -1546,11 +1531,9 @@ fun ChatScreen(
         ChatTopBar(
             viewModel = viewModel,
             drawerState = drawerState,
-            listState = listState,
             currentConv = currentConv,
             conversations = conversations,
             messages = messages,
-            feedItems = feedItems,
             isPaseoChat = isPaseoChat,
             paseoDraft = paseoDraft,
             boundPaseoWorkspace = boundPaseoWorkspace,
@@ -1561,7 +1544,7 @@ fun ChatScreen(
             agentEntries = agentEntries,
             systemConnectionState = systemConnectionState,
             isLocalToolsInstalled = isLocalToolsInstalled,
-            isAtBottom = isAtBottom,
+            onSaveCurrentScroll = saveCurrentScroll,
             conversationBackStack = conversationBackStack,
             onClearConversationBackStack = { conversationBackStack.clear() },
             onNavigateBackConversation = navigateBackConversation,
@@ -2192,8 +2175,7 @@ fun ChatScreen(
             onClaudeSettings = {
                 scope.launch { drawerState.close() }
                 requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.CLAUDE_PAGE
-                claudeSettingsPage = ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT
-                showSettingsDialog = true
+                openClaudeSetup()
             },
             codex = codexEntry?.takeIf { it.agent in enabledAgents },
             codexIdentity = codexAccount?.let { account ->
