@@ -4,14 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       compiler_profile:
-        description: Select full verification, compiler profiling, or targeted chat DFA diagnosis
+        description: Select full verification, compiler profiling, or isolated chat compiler verification
         type: choice
         default: normal
         options:
           - normal
           - in-process
           - daemon
-          - chat-dfa-diagnostic
+          - chat-daemon
           - cold-rebuild
       rust_only:
         description: Run only Rust workspace and process tests
@@ -97,127 +97,28 @@ jobs:
             compileReleaseKotlin compileReleaseJavaWithJavac \
             compileDebugKotlin compileDebugJavaWithJavac compileKotlin compileJava
 
-      - name: Diagnose chat compiler data-flow exhaustion
-        if: ${{ inputs.compiler_profile == 'chat-dfa-diagnostic' }}
+      - name: Verify isolated Kotlin daemon on chat Release
+        if: ${{ inputs.compiler_profile == 'chat-daemon' }}
         run: |
           set -euo pipefail
           free -m
-          probe_dir="$(mktemp -d "$RUNNER_TEMP/chat-dfa.XXXXXX")"
-          trap 'rm -rf "$probe_dir"' EXIT
-          cat > "$probe_dir/ChatDfaProbe.java" <<'JAVA'
-          import com.sun.jdi.*;
-          import com.sun.jdi.connect.AttachingConnector;
-          import com.sun.jdi.event.*;
-          import com.sun.jdi.request.*;
-          import java.util.*;
-          
-          public class ChatDfaProbe {
-              static final Set<String> FIELDS = Set.of("name", "identifier", "value", "source", "sourceFile",
-                  "startOffset", "endOffset", "file", "path", "myPath", "fileName", "delegate");
-              static void describe(Value v, String key, int depth, Set<Long> seen) {
-                  if (v == null || depth > 5) return;
-                  if (v instanceof StringReference str) {
-                      System.out.println(key + "=" + str.value()); return;
-                  }
-                  if (v instanceof PrimitiveValue) {
-                      System.out.println(key + "=" + v); return;
-                  }
-                  if (!(v instanceof ObjectReference obj) || !seen.add(obj.uniqueID())) return;
-                  System.out.println(key + ": " + obj.referenceType().name());
-                  for (Field f : obj.referenceType().allFields()) {
-                      if (!f.isStatic() && FIELDS.contains(f.name()))
-                          describe(obj.getValue(f), key + "." + f.name(), depth + 1, seen);
-                  }
-              }
-              static void request(VirtualMachine vm, ReferenceType type) {
-                  ExceptionRequest req = vm.eventRequestManager().createExceptionRequest(type, true, true);
-                  req.setSuspendPolicy(EventRequest.SUSPEND_EVENT_THREAD);
-                  req.enable();
-              }
-              public static void main(String[] args) throws Exception {
-                  AttachingConnector connector = Bootstrap.virtualMachineManager().attachingConnectors().stream()
-                      .filter(c -> c.name().equals("com.sun.jdi.SocketAttach")).findFirst().orElseThrow();
-                  var arguments = connector.defaultArguments();
-                  arguments.get("hostname").setValue("127.0.0.1");
-                  arguments.get("port").setValue("5005");
-                  arguments.get("timeout").setValue("3000");
-                  VirtualMachine attached = null;
-                  for (int i = 0; i < 90 && attached == null; i++) {
-                      try { attached = connector.attach(arguments); }
-                      catch (java.io.IOException e) { Thread.sleep(1000); }
-                  }
-                  if (attached == null) throw new IllegalStateException("Gradle diagnostic JVM unavailable");
-                  final VirtualMachine vm = attached;
-                  try {
-                      var types = vm.classesByName("java.lang.OutOfMemoryError");
-                      if (types.isEmpty()) {
-                          var prepare = vm.eventRequestManager().createClassPrepareRequest();
-                          prepare.addClassFilter("java.lang.OutOfMemoryError");
-                          prepare.setSuspendPolicy(EventRequest.SUSPEND_EVENT_THREAD);
-                          prepare.enable();
-                      } else {
-                          for (var type : types) request(vm, type);
-                      }
-                      System.out.println("FIR diagnostic attached; waiting for OutOfMemoryError");
-                      while (true) {
-                          EventSet events = vm.eventQueue().remove(1000);
-                          if (events == null) continue;
-                          boolean found = false;
-                          try {
-                              for (Event event : events) {
-                                  if (event instanceof ClassPrepareEvent prepare) request(vm, prepare.referenceType());
-                                  if (!(event instanceof ExceptionEvent exception)) continue;
-                                  var frames = exception.thread().frames();
-                                  if (frames.stream().noneMatch(f -> f.location().declaringType().name().startsWith("org.jetbrains.kotlin.fir."))) continue;
-                                  System.out.println("=== FIR OUT OF MEMORY: active source declarations ===");
-                                  for (StackFrame frame : frames) {
-                                      var loc = frame.location();
-                                      String type = loc.declaringType().name();
-                                      if (!type.startsWith("org.jetbrains.kotlin.fir.")) continue;
-                                      String method = loc.method().name();
-                                      if (!(method.contains("transform") || method.contains("exitVariableInitialization"))) continue;
-                                      System.out.println(type + "." + method + ":" + loc.lineNumber());
-                                      try {
-                                          for (Value arg : frame.getArgumentValues()) {
-                                              if (!(arg instanceof ObjectReference obj)) continue;
-                                              String cls = obj.referenceType().name();
-                                              if (cls.contains("FirProperty") || cls.contains("FirVariable") ||
-                                                  cls.contains("FirFile") || cls.contains("FirSimpleFunction") ||
-                                                  cls.contains("FirAnonymousFunction") || cls.contains("FirFunctionCall")) {
-                                                  describe(obj, "declaration", 0, new HashSet<>());
-                                              }
-                                          }
-                                      } catch (RuntimeException ignored) {
-                                          System.out.println("Frame arguments unavailable");
-                                      }
-                                  }
-                                  System.out.println("=== END FIR DIAGNOSTIC ===");
-                                  found = true;
-                                  break;
-                              }
-                          } finally { events.resume(); }
-                          if (found) return;
-                      }
-                  } catch (VMDisconnectedException ignored) {
-                      System.out.println("Gradle JVM exited");
-                  } finally {
-                      try { vm.dispose(); } catch (VMDisconnectedException ignored) {}
-                  }
-              }
-          }
-          JAVA
-          javac --add-modules jdk.jdi -d "$probe_dir" "$probe_dir/ChatDfaProbe.java"
-          ./gradlew :feature-chat:compileReleaseKotlin --no-daemon --no-parallel --max-workers=1 --console=plain \
-            "-Dorg.gradle.jvmargs=-Xmx5120m -XX:+UseG1GC -Dfile.encoding=UTF-8 -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:5005" \
-            -Pkotlin.compiler.execution.strategy=in-process &
-          build_pid=$!
-          timeout 15m java -Xmx96m --add-modules jdk.jdi -cp "$probe_dir" ChatDfaProbe &
-          probe_pid=$!
-          status=0
-          wait "$build_pid" || status=$?
-          kill "$probe_pid" 2>/dev/null || true
-          wait "$probe_pid" || true
-          exit "$status"
+          nproc
+          ./gradlew :feature-chat:compileReleaseKotlin --no-daemon --no-parallel --max-workers=1 --console=plain --profile \
+            "-Dorg.gradle.jvmargs=-Xmx1280m -XX:+UseG1GC -Dfile.encoding=UTF-8" \
+            -Pkotlin.compiler.execution.strategy=daemon \
+            -Pkotlin.daemon.jvmargs=-Xmx5120m -Pkotlin.daemon.useFallbackStrategy=false \
+            -Pkotlin.build.report.output=file -Pkotlin.build.report.file.output_dir="$RUNNER_TEMP/kotlin-build-reports"
+
+      - name: Retain isolated chat compilation profile
+        if: ${{ always() && inputs.compiler_profile == 'chat-daemon' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-daemon-profile
+          path: |
+            build/reports/profile/
+            ${{ runner.temp }}/kotlin-build-reports/
+          if-no-files-found: warn
+          retention-days: 3
       - name: Profile Kotlin compilation without packaging
         if: ${{ inputs.compiler_profile == 'in-process' || inputs.compiler_profile == 'daemon' }}
         env:
