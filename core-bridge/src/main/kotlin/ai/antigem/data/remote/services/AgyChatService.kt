@@ -361,7 +361,8 @@ class AgyChatService {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val permScope = when (scope.uppercase()) {
             "PERMISSION_SCOPE_CONVERSATION", "CONVERSATION" -> PermissionScope.PERMISSION_SCOPE_CONVERSATION
-            "PERMISSION_SCOPE_WORKSPACE", "WORKSPACE", "PERMISSION_SCOPE_PROJECT", "PROJECT" -> PermissionScope.PERMISSION_SCOPE_PROJECT
+            "PERMISSION_SCOPE_WORKSPACE" -> PermissionScope.PERMISSION_SCOPE_WORKSPACE
+            "WORKSPACE", "PERMISSION_SCOPE_PROJECT", "PROJECT" -> PermissionScope.PERMISSION_SCOPE_PROJECT
             "PERMISSION_SCOPE_GLOBAL", "GLOBAL", "PERMISSION_SCOPE_PERMANENT" -> PermissionScope.PERMISSION_SCOPE_GLOBAL
             else -> PermissionScope.PERMISSION_SCOPE_ONCE
         }
