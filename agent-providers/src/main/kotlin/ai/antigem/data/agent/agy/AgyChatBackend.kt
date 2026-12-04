@@ -769,8 +769,10 @@ class AgyChatBackend(
                         Triple(project?.id, project?.autoExecutionPolicy ?: global.autoExecutionPolicy,
                             project?.fileAccessPolicy ?: global.nonWorkspaceFileAccessPolicy)
                     }
-                }.distinctUntilChanged().mapLatest { effective ->
-                    if (effective == null) return@mapLatest null
+                }.distinctUntilChanged().flatMapLatest { effective -> flow {
+                    // Do not combine the new project's review state with the old project's permission catalog.
+                    emit(null as AgentControl?)
+                    if (effective == null) return@flow
                     val (projectId, command, fileAccess) = effective
                     val catalog = try {
                         RustPermissionManager.catalog(source = "agy-hub", agyHubContext = org.json.JSONObject()
@@ -778,18 +780,18 @@ class AgyChatBackend(
                             .put("autoExecutionPolicy", command).put("fileAccessPolicy", fileAccess))
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
-                    } catch (_: Exception) { null } ?: return@mapLatest null
+                    } catch (_: Exception) { null } ?: return@flow
                     val options = catalog.shortcuts
                     val title = if (projectId != null) {
                         if (catalog.customPreset) "权限 · 自定义" else "权限"
                     } else if (catalog.customPreset) "权限 · 全局自定义" else "权限 · 全局"
-                    AgentControl("permission", title, options.firstOrNull { it.selected }?.id,
+                    emit(AgentControl("permission", title, options.firstOrNull { it.selected }?.id,
                         options.map { option ->
                             if (option.id == "wide") AgentControlChoice(option.id, "手动·全盘")
                             else AgentControlChoice(option.id, option.id, permissionKind = option.kind)
                         }, category = "permission", scope = if (projectId == null) AgentControlScope.GLOBAL else AgentControlScope.WORKSPACE,
-                        confirmedWrite = true, placement = AgentControlPlacement.QUICK)
-                }
+                        confirmedWrite = true, placement = AgentControlPlacement.QUICK))
+                } }
                 val reviews = settings.map { pair ->
                     pair?.let { (project, global) ->
                         val review = project?.artifactReviewMode ?: global.artifactReviewMode

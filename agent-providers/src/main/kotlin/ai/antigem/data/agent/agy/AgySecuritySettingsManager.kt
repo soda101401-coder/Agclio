@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyHubClient
+import ai.antigem.data.remote.services.AgyHubPinnedOperation
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.ChatAttachment
@@ -45,6 +46,12 @@ class AgySecuritySettingsManager(
 
     private val _conversationError = store.conversationError
     @Volatile private var settingsHub: String? = null
+    @Volatile private var settingsOrigin: AgyHubPinnedOperation? = null
+    private var settingsRead: Job? = null
+
+    private fun currentSettingsOrigin(): AgyHubPinnedOperation? =
+        settingsOrigin?.takeIf { settingsHub == AuthPreferences.currentHubUrl &&
+            runCatching { it.verify() }.isSuccess }
 
     private val _globalSecuritySettings = MutableStateFlow<AgyHubClient.GlobalUserSettings?>(null)
     val globalSecuritySettings: StateFlow<AgyHubClient.GlobalUserSettings?> = _globalSecuritySettings.asStateFlow()
@@ -61,44 +68,56 @@ class AgySecuritySettingsManager(
     private val _isProjectsLoading = MutableStateFlow(false)
     val isProjectsLoading: StateFlow<Boolean> = _isProjectsLoading.asStateFlow()
 
-    fun loadSecurityAndProjectSettings(targetHubUrl: String = AuthPreferences.currentHubUrl): Job =
-        backendScope.launch {
+    fun loadSecurityAndProjectSettings(targetHubUrl: String = AuthPreferences.currentHubUrl): Job {
+        settingsRead?.cancel()
+        return backendScope.launch {
             val hubUrl = targetHubUrl.trim()
-            if (hubUrl.isBlank()) {
-                _globalSettingsError.value = "未指定目标 AGY Hub 环境"
-                return@launch
-            }
-            _isGlobalSettingsLoading.value = true
-            _isProjectsLoading.value = true
-            _globalSettingsError.value = null
-            if (settingsHub != hubUrl) {
+            val pinned = try {
+                check(hubUrl.isNotBlank() && hubUrl == AuthPreferences.currentHubUrl) { "目标 AGY Hub 已切换" }
+                AgyHubPinnedOperation.capture()
+            } catch (failure: Exception) {
+                settingsOrigin = null
                 _globalSecuritySettings.value = null
                 _projectsList.value = emptyList()
-            }
-
-            val globalRes = agyHubClient.fetchGlobalUserSettings(hubUrl)
-            if (AuthPreferences.currentHubUrl != hubUrl) {
+                _globalSettingsError.value = failure.message
                 _isGlobalSettingsLoading.value = false
                 _isProjectsLoading.value = false
                 return@launch
             }
-            settingsHub = hubUrl
-            if (globalRes.isSuccess) {
-                _globalSecuritySettings.value = globalRes.getOrNull()
-                _globalSettingsError.value = null
-            } else {
-                val err = globalRes.exceptionOrNull()?.message ?: "无法连接 AGY Hub"
-                _globalSettingsError.value = err
+            if (currentSettingsOrigin() == null) {
+                settingsOrigin = null
                 _globalSecuritySettings.value = null
+                _projectsList.value = emptyList()
             }
-            _isGlobalSettingsLoading.value = false
-
-            val projRes = agyHubClient.fetchAllProjects(hubUrl)
-            if (AuthPreferences.currentHubUrl == hubUrl) {
-                _projectsList.value = projRes.getOrNull().orEmpty()
+            _isGlobalSettingsLoading.value = true
+            _isProjectsLoading.value = true
+            _globalSettingsError.value = null
+            try {
+                withContext(pinned) {
+                    val globalRes = agyHubClient.fetchGlobalUserSettings(hubUrl)
+                    val projectRes = agyHubClient.fetchAllProjects(hubUrl)
+                    pinned.verify()
+                    settingsHub = hubUrl
+                    settingsOrigin = pinned.takeIf { globalRes.isSuccess }
+                    _projectsList.value = projectRes.getOrNull().orEmpty()
+                    _globalSecuritySettings.value = globalRes.getOrNull()
+                    _globalSettingsError.value = globalRes.exceptionOrNull()?.message
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                settingsOrigin = null
+                _globalSecuritySettings.value = null
+                _projectsList.value = emptyList()
+                _globalSettingsError.value = failure.message
+            } finally {
+                if (settingsRead == currentCoroutineContext()[Job]) {
+                    _isGlobalSettingsLoading.value = false
+                    _isProjectsLoading.value = false
+                }
             }
-            _isProjectsLoading.value = false
-        }
+        }.also { settingsRead = it }
+    }
 
     private fun mutateGlobalPermissionGrants(
         op: String,
@@ -109,9 +128,13 @@ class AgySecuritySettingsManager(
         errorPrefix: String,
         targetHubUrl: String = settingsHub ?: AuthPreferences.currentHubUrl
     ) {
-        backendScope.launch {
+        val pinned = currentSettingsOrigin() ?: run {
+            _conversationError.value = "$errorPrefix：目标运行环境未就绪或已切换"
+            return
+        }
+        backendScope.launch(pinned) {
             val hubUrl = targetHubUrl.trim()
-            if (hubUrl.isBlank() || (settingsHub != null && settingsHub != hubUrl)) {
+            if (hubUrl.isBlank() || settingsHub != hubUrl || runCatching { pinned.verify() }.isFailure) {
                 _conversationError.value = "$errorPrefix：目标运行环境未就绪或已切换"
                 return@launch
             }
@@ -131,7 +154,7 @@ class AgySecuritySettingsManager(
                 _conversationError.value = "$errorPrefix：${err.message}"
                 return@launch
             }
-            if (AuthPreferences.currentHubUrl != hubUrl) return@launch
+            if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
             val updatedGrants = AgyHubClient.GlobalPermissionGrants(
                 allow = mutated.allow,
                 deny = mutated.deny,
@@ -141,13 +164,13 @@ class AgySecuritySettingsManager(
                 globalPermissionGrants = updatedGrants,
                 hubUrl = hubUrl
             )
-            if (AuthPreferences.currentHubUrl != hubUrl) return@launch
+            if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
             if (res.isFailure) {
                 _conversationError.value = "$errorPrefix：${res.exceptionOrNull()?.message}"
                 return@launch
             }
             val confirmed = agyHubClient.fetchGlobalUserSettings(hubUrl)
-            if (AuthPreferences.currentHubUrl != hubUrl) return@launch
+            if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
             settingsHub = hubUrl
             confirmed.getOrNull()?.let { _globalSecuritySettings.value = it }
             _globalSettingsError.value = confirmed.exceptionOrNull()?.message
@@ -184,18 +207,19 @@ class AgySecuritySettingsManager(
 
     fun applySecurityPreset(project: AgyHubClient.ProjectItem?, presetId: String, onComplete: ((Boolean) -> Unit)? = null) {
         val targetHub = AuthPreferences.currentHubUrl
-        if (settingsHub != targetHub || _globalSecuritySettings.value == null ||
+        val pinned = currentSettingsOrigin()
+        if (pinned == null || settingsHub != targetHub || _globalSecuritySettings.value == null ||
             (project != null && project !in _projectsList.value)) {
             onComplete?.invoke(false)
             return
         }
-        backendScope.launch {
+        backendScope.launch(pinned) {
             val resolved = RustPermissionManager.agyHubPreset(context, presetId).getOrElse { err ->
                 _conversationError.value = err.message ?: "无法解析 AGY Hub 权限预设"
                 onComplete?.invoke(false)
                 return@launch
             }
-            if (AuthPreferences.currentHubUrl != targetHub) {
+            if (AuthPreferences.currentHubUrl != targetHub || runCatching { pinned.verify() }.isFailure) {
                 onComplete?.invoke(false)
                 return@launch
             }
@@ -204,7 +228,7 @@ class AgySecuritySettingsManager(
                     project,
                     autoExec = "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED",
                     fileAccess = "AGENT_SETTING_POLICY_UNSPECIFIED",
-                    onComplete = onComplete
+                    onComplete = onComplete, pinned = pinned
                 )
                 else onComplete?.invoke(false)
                 return@launch
@@ -215,8 +239,8 @@ class AgySecuritySettingsManager(
                 onComplete?.invoke(false)
                 return@launch
             }
-            if (project != null) patchProject(project, autoExec, fileAccess, onComplete = onComplete)
-            else updateGlobal(autoExec = autoExec, fileAccess = fileAccess, targetHubUrl = targetHub, onComplete = onComplete)
+            if (project != null) patchProject(project, autoExec, fileAccess, onComplete = onComplete, pinned = pinned)
+            else updateGlobal(autoExec = autoExec, fileAccess = fileAccess, targetHubUrl = targetHub, onComplete = onComplete, pinned = pinned)
         }
     }
 
@@ -225,13 +249,16 @@ class AgySecuritySettingsManager(
         autoExec: String? = null, fileAccess: String? = null,
         review: String? = null, sandbox: Boolean? = null,
         targetHubUrl: String = settingsHub ?: AuthPreferences.currentHubUrl,
-        onComplete: ((Boolean) -> Unit)? = null
+        onComplete: ((Boolean) -> Unit)? = null,
+        pinned: AgyHubPinnedOperation? = currentSettingsOrigin()
     ) {
-        backendScope.launch {
+        if (pinned == null) { onComplete?.invoke(false); return }
+        backendScope.launch(pinned) {
             var applied = false
             try {
                 val hubUrl = targetHubUrl.trim()
-                if (hubUrl.isBlank() || settingsHub != hubUrl || _globalSecuritySettings.value == null) {
+                if (hubUrl.isBlank() || settingsHub != hubUrl || _globalSecuritySettings.value == null ||
+                    runCatching { pinned.verify() }.isFailure) {
                     _conversationError.value = "AGY Hub 目标运行环境未就绪或已切换"
                     return@launch
                 }
@@ -239,13 +266,13 @@ class AgySecuritySettingsManager(
                     autoExecutionPolicy = autoExec, nonWorkspaceFileAccessPolicy = fileAccess,
                     artifactReviewMode = review, enableTerminalSandbox = sandbox, hubUrl = hubUrl
                 )
-                if (AuthPreferences.currentHubUrl != hubUrl) return@launch
+                if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
                 if (result.isFailure) {
                     _conversationError.value = result.exceptionOrNull()?.message ?: "AGY Hub 设置保存失败"
                     return@launch
                 }
                 val confirmed = agyHubClient.fetchGlobalUserSettings(hubUrl)
-                if (AuthPreferences.currentHubUrl != hubUrl) return@launch
+                if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
                 settingsHub = hubUrl
                 _globalSettingsError.value = confirmed.exceptionOrNull()?.message
                 confirmed.getOrNull()?.let {
@@ -273,7 +300,7 @@ class AgySecuritySettingsManager(
         updateGlobal(sandbox = enabled, onComplete = onComplete)
 
     fun settingsMatchConversation(conversation: Conversation?, unstarted: Boolean = false): Boolean {
-        if (settingsHub != AuthPreferences.currentHubUrl || _globalSecuritySettings.value == null) return false
+        if (currentSettingsOrigin() == null || _globalSecuritySettings.value == null) return false
         if (conversation == null || conversation.isCloud) return true
         val local = ai.antigem.data.local.LocalServerManager
         if (!local.ownsAgyHub()) return true
@@ -313,26 +340,28 @@ class AgySecuritySettingsManager(
 
     private fun patchProject(project: AgyHubClient.ProjectItem, autoExec: String? = null,
                              fileAccess: String? = null, review: String? = null, inherit: Boolean = false,
-                             onComplete: ((Boolean) -> Unit)? = null) {
+                             onComplete: ((Boolean) -> Unit)? = null,
+                             pinned: AgyHubPinnedOperation? = currentSettingsOrigin()) {
         val targetHub = AuthPreferences.currentHubUrl
-        backendScope.launch {
+        if (pinned == null) { onComplete?.invoke(false); return }
+        backendScope.launch(pinned) {
             var applied = false
             try {
                 val hubUrl = targetHub
                 if (AuthPreferences.currentHubUrl != hubUrl || settingsHub != hubUrl ||
-                    project !in _projectsList.value) return@launch
+                    project !in _projectsList.value || runCatching { pinned.verify() }.isFailure) return@launch
                 val result = agyHubClient.updateProjectSettings(
                     projectId = project.id, projectName = project.name,
                     autoExecutionPolicy = autoExec, fileAccessPolicy = fileAccess,
                     artifactReviewMode = review, inheritGlobal = inherit, hubUrl = hubUrl
                 )
-                if (AuthPreferences.currentHubUrl != hubUrl) return@launch
+                if (AuthPreferences.currentHubUrl != hubUrl || runCatching { pinned.verify() }.isFailure) return@launch
                 if (result.isFailure) {
                     _conversationError.value = result.exceptionOrNull()?.message ?: "工作区设置保存失败"
                     return@launch
                 }
                 val refreshed = agyHubClient.fetchAllProjects(hubUrl)
-                if (AuthPreferences.currentHubUrl == hubUrl) {
+                if (AuthPreferences.currentHubUrl == hubUrl && runCatching { pinned.verify() }.isSuccess) {
                     refreshed.getOrNull()?.let { projects ->
                         _projectsList.value = projects
                         applied = projects.any {

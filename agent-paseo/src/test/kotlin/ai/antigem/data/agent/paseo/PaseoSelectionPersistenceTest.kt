@@ -27,6 +27,21 @@ class PaseoSelectionPersistenceTest {
     }
 
     @Test
+    fun nativeOptionsShareProjectionWithoutChangingNativeValueTypes() {
+        val toggle = PaseoOptionControl("fast", "Fast", null, "toggle", false, emptyList())
+        val setting = checkNotNull(toggle.toAgentControl(ai.antigem.data.agent.AgentControlScope.GLOBAL))
+        assertEquals(ai.antigem.data.agent.AgentControlType.TOGGLE, setting.type)
+        assertEquals("false", setting.selectedId)
+        assertEquals(true, toggle.nativeChoiceValue("true"))
+        assertNull(toggle.nativeChoiceValue("other"))
+        assertNull(toggle.copy(value = "false").toAgentControl(ai.antigem.data.agent.AgentControlScope.SESSION))
+        val select = PaseoOptionControl("mode", "Mode", "Native choice", "select", "true",
+            listOf(PaseoOptionChoice("true", "Named option")))
+        assertEquals("true", select.nativeChoiceValue("true"))
+        assertEquals("true", select.toAgentControl(ai.antigem.data.agent.AgentControlScope.SESSION)?.selectedId)
+    }
+
+    @Test
     fun emptyPersistenceHasNoHardcodedProviderOrProfile() {
         val restored = PaseoSelectionPersistence.decode(emptyMap())
 

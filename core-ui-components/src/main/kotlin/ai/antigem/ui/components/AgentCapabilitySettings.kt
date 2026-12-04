@@ -10,6 +10,12 @@ import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsSwitch
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.key
 
 /** Render advertised settings with the existing design-system controls, without knowing the provider. */
@@ -36,12 +42,18 @@ fun AgentCapabilitySettings(
                                 onCheckedChange = { onSelect(control.id, it.toString()) })
                         }
                     )
-                    AgentControlType.SELECT -> DsAnchoredChoiceRow(
-                        title = control.label,
-                        options = choices.map { DsSegmentOption(value = it.id, label = it.label) },
-                        selected = control.selectedId.orEmpty(),
-                        onSelect = { value -> if (choices.any { it.id == value }) onSelect(control.id, value) }
-                    )
+                    AgentControlType.SELECT -> Column {
+                        DsAnchoredChoiceRow(
+                            title = control.label,
+                            options = choices.map { DsSegmentOption(value = it.id, label = it.label) },
+                            selected = control.selectedId.orEmpty(),
+                            onSelect = { value -> if (choices.any { it.id == value }) onSelect(control.id, value) }
+                        )
+                        if (control.description.isNotBlank()) Text(control.description,
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
