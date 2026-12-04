@@ -1870,6 +1870,15 @@ class OpenCodeChatBackend(
     }
 
     /** A chat's new title, in the list and on the open chat. */
+    private fun applyArchive(id: String, archived: Boolean): Boolean {
+        if (lastServerList.none { it.id == id }) return false
+        lastServerList = lastServerList.withUpdatedConversation(id) { it.copy(archived = archived) }
+        localConversations[id]?.let { localConversations[id] = it.copy(archived = archived) }
+        publishConversations()
+        store.currentConversation.updateFocusedConversation(id) { it.copy(archived = archived) }
+        return true
+    }
+
     private fun applyTitle(sessionId: String, title: String) {
         lastServerList = lastServerList.withUpdatedConversation(sessionId) { it.copy(title = title) }
         localConversations[sessionId]?.let { localConversations[sessionId] = it.copy(title = title) }
@@ -1880,17 +1889,26 @@ class OpenCodeChatBackend(
     override fun renameConversation(id: String, title: String) {
         backendScope.launch {
             client.api("PATCH", "/session/$id", buildJsonObject { put("title", title) })
-                .onSuccess { refreshSessions() }
+                .onSuccess { response ->
+                    val session = response.obj().o("data")
+                    val nativeTitle = session.str("title")?.let { ai.antigem.data.remote.PromptExpansion.cleanTitle(it) }?.takeIf { it.isNotBlank() }
+                    if (session.str("id") == id && nativeTitle != null) {
+                        withContext(worker) { applyTitle(id, nativeTitle) }
+                    } else if (!client.usesRustRuntime()) refreshSessions()
+                    // Native session.renamed is authoritative when the response has no summary.
+                }
                 .onFailure { _toasts.tryEmit("无法重命名：${it.message}") }
         }
     }
 
-    /** Archives / unarchives a chat (`PATCH /session/{id}` with `archived`); the session.(un)archived event refreshes the list. */
+    /** Archives / unarchives a chat (`PATCH /session/{id}` with `archived`); native events update the corresponding session. */
     override fun setArchived(id: String, archived: Boolean) {
         backendScope.launch {
             if (id !in created) return@launch
             client.api("PATCH", "/session/$id", buildJsonObject { put("archived", archived) })
-                .onSuccess { refreshSessions() }
+                .onSuccess {
+                    if (!client.usesRustRuntime() || !withContext(worker) { applyArchive(id, archived) }) refreshSessions()
+                }
                 .onFailure { _toasts.tryEmit("无法${if (archived) "归档" else "取消归档"}聊天：${it.message}") }
         }
     }
@@ -2597,7 +2615,10 @@ class OpenCodeChatBackend(
             "server.connected" -> return
             "config.updated" -> { refreshConfig(); return }
             "skill.updated", "command.updated" -> refreshSlashCommands()
-            "session.created", "session.deleted", "session.forked", "session.archived", "session.unarchived" -> scheduleHistoryRefresh(scope)
+            "session.created", "session.deleted", "session.forked" -> scheduleHistoryRefresh(scope)
+            "session.archived", "session.unarchived" -> {
+                if (sid == null || !applyArchive(sid, type == "session.archived")) scheduleHistoryRefresh(scope)
+            }
             "session.moved" -> {
                 scheduleHistoryRefresh(scope)
                 if (sid != null && sid == attachedId) backendScope.launch(worker) { if (attachedId == sid) reload(sid) }

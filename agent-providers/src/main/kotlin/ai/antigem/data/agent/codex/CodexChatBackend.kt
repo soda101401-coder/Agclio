@@ -1912,7 +1912,11 @@ class CodexChatBackend(
         backendScope.launch {
             if (id !in created) return@launch
             client.rpc(if (archived) "thread/archive" else "thread/unarchive", buildJsonObject { put("threadId", id) })
-                .onSuccess { refreshThreads() }
+                .onSuccess {
+                    // Local app-server also emits one event for each affected child.
+                    // Preserve the list refresh for older remote deployments.
+                    if (!client.usesRustRuntime() || !withContext(worker) { applyArchive(id, archived) }) refreshThreads()
+                }
                 .onFailure { _toasts.tryEmit("无法${if (archived) "归档" else "取消归档"}聊天：${it.message}") }
         }
     }
@@ -3803,7 +3807,10 @@ class CodexChatBackend(
                     messagePublisher.schedule()
                 }
             }
-            "thread/started", "thread/archived", "thread/unarchived", "thread/deleted" -> scheduleHistoryRefresh(binding)
+            "thread/started", "thread/deleted" -> scheduleHistoryRefresh(binding)
+            "thread/archived", "thread/unarchived" -> {
+                if (tid == null || !applyArchive(tid, method == "thread/archived")) scheduleHistoryRefresh(binding)
+            }
             "skills/changed" -> {
                 val focused = store.currentConversation.value?.takeIf { isFocusedNativeChat(it) }
                 if (focused == null) {
@@ -3987,6 +3994,15 @@ class CodexChatBackend(
             used += n
         }
         return prefix + sb
+    }
+
+    private fun applyArchive(id: String, archived: Boolean): Boolean {
+        if (lastServerList.none { it.id == id }) return false
+        lastServerList = lastServerList.withUpdatedConversation(id) { it.copy(archived = archived) }
+        localConversations[id]?.let { localConversations[id] = it.copy(archived = archived) }
+        publishConversations()
+        store.currentConversation.updateFocusedConversation(id) { it.copy(archived = archived) }
+        return true
     }
 
     private fun applyTitle(id: String, title: String) {
