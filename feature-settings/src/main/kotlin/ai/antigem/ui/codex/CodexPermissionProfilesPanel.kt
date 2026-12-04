@@ -43,15 +43,9 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
             backend.nativePolicy().onSuccess {
                 profiles = it.profiles
                 reviewRequired = backend.nativePermissionNeedsReview()
-                legacyModes = if (it.profiles != null) emptyList() else {
-                    val context = org.json.JSONObject().put("currentMode", mode)
-                        .put("diagnostics", org.json.JSONArray(it.diagnostics))
-                        .put("restrictions", org.json.JSONObject().apply {
-                            it.restrictions.forEach { (k, v) -> put(k, v) }
-                        })
-                    ai.antigem.data.local.RustPermissionManager.catalog(source = "codex", codexContext = context)
+                legacyModes = if (it.profiles != null) emptyList() else
+                    backend.resolvePermissionCatalog(it, mode, reviewRequired)
                         ?.options.orEmpty().filter { option -> option.supported }.map { option -> option.id }
-                }
                 if (it.profiles == null && legacyModes.isEmpty()) failure = "未返回可用权限配置"
             }.onFailure { profiles = null; legacyModes = emptyList(); failure = it.message ?: "无法读取权限配置" }
         } finally { busy = false }

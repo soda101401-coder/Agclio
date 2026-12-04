@@ -296,24 +296,7 @@ class CodexChatBackend(
                 val policy = nativePolicy().getOrNull() ?: return@flow
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 if (currentConversation.value?.let { it.id to it.workingDirectory } != target) return@flow
-                val ctx = org.json.JSONObject().put("currentMode", mode).put("needsReview", reviewState.second)
-                    .put("diagnostics", org.json.JSONArray(policy.diagnostics))
-                    .put("restrictions", org.json.JSONObject().apply { policy.restrictions.forEach { (k, v) -> put(k, v) } })
-                    .apply {
-                        policy.profiles?.let { profiles ->
-                            put("profiles", org.json.JSONArray().apply {
-                                profiles.forEach { profile ->
-                                    put(org.json.JSONObject().put("id", profile.id).put("allowed", profile.allowed)
-                                        .apply { profile.description?.let { put("description", it) } })
-                                }
-                            })
-                        }
-                    }
-                val catalog = try {
-                    RustPermissionManager.catalog(source = "codex", codexContext = ctx)
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) { null }
+                val catalog = resolvePermissionCatalog(policy, mode, reviewState.second)
                 val shortcuts = catalog?.shortcuts.orEmpty()
                 if (shortcuts.isEmpty()) return@flow
                 val optionId = if (catalog?.source == "codex-native") "permission-profile" else "permission"
@@ -2407,6 +2390,31 @@ class CodexChatBackend(
         val featureRequirements: Map<String, Boolean>,
         val diagnostics: List<String>
     )
+
+    /** The native policy is the single source for quick and detailed permission catalogues. */
+    suspend fun resolvePermissionCatalog(
+        policy: NativePolicy, mode: String = permissionMode.value,
+        needsReview: Boolean = nativePermissionNeedsReview(),
+    ): RustPermissionManager.CatalogResult? {
+        val ctx = org.json.JSONObject().put("currentMode", mode).put("needsReview", needsReview)
+            .put("diagnostics", org.json.JSONArray(policy.diagnostics))
+            .put("restrictions", org.json.JSONObject().apply { policy.restrictions.forEach { (k, v) -> put(k, v) } })
+            .apply {
+                policy.profiles?.let { profiles ->
+                    put("profiles", org.json.JSONArray().apply {
+                        profiles.forEach { profile ->
+                            put(org.json.JSONObject().put("id", profile.id).put("allowed", profile.allowed)
+                                .apply { profile.description?.let { put("description", it) } })
+                        }
+                    })
+                }
+            }
+        return try {
+            RustPermissionManager.catalog(source = "codex", codexContext = ctx)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { null }
+    }
 
     /** Read effective policy; expose only safe, relevant fields, never provider credentials/config dumps. */
     suspend fun nativePolicy(binding: RustCodexRuntime.Binding? = null, settingsTarget: String? = null): Result<NativePolicy> = runCatching {
