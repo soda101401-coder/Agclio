@@ -82,6 +82,15 @@ class TrajectoryEngine {
     private val _sessionUsage = MutableStateFlow(SessionUsageSummary.EMPTY)
     val sessionUsage: StateFlow<SessionUsageSummary> = _sessionUsage.asStateFlow()
 
+    private data class UsageInputs(
+        val conversationId: String,
+        val turns: List<TurnUsageStats>,
+        val sessionCost: Double?,
+        val compactions: List<ContextCompactionRecord>,
+        val modelNames: Map<String, String>,
+    )
+    private var lastUsageInputs: UsageInputs? = null
+
     // Context compaction & run lifecycle tracking
     private var lastEstimatedAfterCompaction: Boolean = false
     private val seenCompactedStepIndices = mutableSetOf<Int>()
@@ -97,12 +106,12 @@ class TrajectoryEngine {
     // Tier 1: Immutable cache of finished turns (Turns 0 to N-1)
     private val completedTurns = mutableListOf<ChatTurn>()
 
-    private data class AssistantProjection(
-        val turn: ChatTurn.Assistant,
+    private data class MessageProjection(
+        val turn: ChatTurn,
         val displayModel: String?,
         val message: ChatMessage,
     )
-    private val assistantProjections = HashMap<String, AssistantProjection>()
+    private val messageProjections = HashMap<String, MessageProjection>()
 
     // Tier 2: Sparse step map for the active turn currently receiving live chunks
     private val activeStepsMap = LinkedHashMap<Int, Step>()
@@ -130,6 +139,7 @@ class TrajectoryEngine {
 
     // the daemon's message queue (`pending_agent_messages`), merged from indexed deltas like the hub web UI does
     private var pendingAgentMessages: List<AgentMessage> = emptyList()
+    @Volatile private var queuedEntries: List<QueuedEntry> = emptyList()
     // `client_msg:<id>` tags seen on user-input steps: a sent message has reached the trajectory
     private val seenClientTags = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
@@ -143,7 +153,9 @@ class TrajectoryEngine {
     )
 
     /** The visible messages in the daemon's queue, oldest first. */
-    fun queuedMessages(): List<QueuedEntry> = pendingAgentMessages.mapNotNull { m ->
+    fun queuedMessages(): List<QueuedEntry> = queuedEntries
+
+    private fun projectQueuedMessages(): List<QueuedEntry> = pendingAgentMessages.mapNotNull { m ->
         if (m.id.isBlank() || m.hide_from_user) return@mapNotNull null
         val step = runCatching { Step.ADAPTER.decode(m.step_payload) }.getOrNull()
         val input = step?.user_input ?: return@mapNotNull null
@@ -161,7 +173,11 @@ class TrajectoryEngine {
         val next = arrayOfNulls<AgentMessage>(len)
         pendingAgentMessages.forEachIndexed { i, m -> if (i < len) next[i] = m }
         u.indices.forEachIndexed { k, idx -> if (idx in 0 until len && k < u.pending_agent_messages.size) next[idx] = u.pending_agent_messages[k] }
-        pendingAgentMessages = next.map { it ?: AgentMessage() }
+        val merged = next.map { it ?: AgentMessage() }
+        if (merged != pendingAgentMessages) {
+            pendingAgentMessages = merged
+            queuedEntries = projectQueuedMessages()
+        }
     }
 
     private fun applyCostSummary(summary: ConversationCostSummary) {
@@ -252,7 +268,8 @@ class TrajectoryEngine {
      * Resets state when switching conversations.
      */
     fun reset(newConversationId: String = "", force: Boolean = false) {
-        assistantProjections.clear()
+        messageProjections.clear()
+        lastUsageInputs = null
         if (!force && pendingUserTurn != null && (conversationId.isBlank() || conversationId == newConversationId)) {
             if (newConversationId.isNotBlank()) {
                 conversationId = newConversationId
@@ -269,6 +286,7 @@ class TrajectoryEngine {
         fullyIdle = true
         totalStepsLength = 0
         pendingAgentMessages = emptyList()
+        queuedEntries = emptyList()
         seenClientTags.clear()
         activeTurnStartStep = 0
         userRespondedStepIndices.clear()
@@ -553,7 +571,7 @@ class TrajectoryEngine {
      */
     private fun ingestInitialFullSync(indices: List<Int>, steps: List<Step>, cascadeRunning: Boolean) {
         val savedPending = pendingUserTurn
-        assistantProjections.clear()
+        messageProjections.clear()
         completedTurns.clear()
         activeStepsMap.clear()
         activeTurnStartStep = 0
@@ -941,15 +959,21 @@ class TrajectoryEngine {
     }
 
     private fun updateSessionUsageSummary(currentTurns: List<ChatTurn>) {
-        val now = System.currentTimeMillis()
-        val turnUsages = currentTurns
-            .filterIsInstance<ChatTurn.Assistant>()
-            .mapNotNull { it.turnUsage }
+        val turnUsages = currentTurns.mapNotNull { (it as? ChatTurn.Assistant)?.turnUsage }
 
         if (turnUsages.isEmpty() && compactionRecords.isEmpty() && latestSessionCostUsd == null) {
+            lastUsageInputs = null
             _sessionUsage.value = SessionUsageSummary.EMPTY.copy(conversationId = conversationId)
             return
         }
+
+        val previous = lastUsageInputs
+        if (previous != null && previous.conversationId == conversationId &&
+            previous.turns == turnUsages && previous.sessionCost == latestSessionCostUsd &&
+            previous.compactions == compactionRecords &&
+            previous.modelNames.all { (id, name) -> modelDisplayName(id) == name }) return
+
+        val now = System.currentTimeMillis()
 
         val totalInput = turnUsages.sumOf { it.inputTokens.toLong() }
         val totalOutput = turnUsages.sumOf { it.outputTokens.toLong() }
@@ -963,8 +987,10 @@ class TrajectoryEngine {
         val totalCost = latestSessionCostUsd?.takeIf { it > 0.0 } ?: summedTurnCost
 
         val allRequests = turnUsages.flatMap { it.requests }
+        val modelNames = allRequests.mapNotNull { it.modelId?.takeIf(String::isNotBlank) }
+            .distinct().associateWith(modelDisplayName)
         val modelRecords = allRequests
-            .groupBy { req -> req.modelId?.takeIf { it.isNotBlank() }?.let { modelDisplayName(it) } ?: "Unknown" }
+            .groupBy { req -> req.modelId?.let(modelNames::get) ?: "Unknown" }
             .map { (modelName, reqs) ->
                 val modelCosts = reqs.mapNotNull { it.costUsd }
                 ModelUsageRecord(
@@ -979,6 +1005,8 @@ class TrajectoryEngine {
                 )
             }
 
+        lastUsageInputs = UsageInputs(conversationId, turnUsages, latestSessionCostUsd,
+            compactionRecords.toList(), modelNames)
         _sessionUsage.value = SessionUsageSummary(
             conversationId = conversationId,
             totalInputTokens = totalInput,
@@ -1336,8 +1364,15 @@ class TrajectoryEngine {
                         continue
                     }
                     seenMsgIds.add(uId)
-                    messages.add(
-                        ChatMessage(
+                    retainedProjections.add(uId)
+                    val saved = messageProjections[uId]
+                    if (saved != null && saved.message.conversationId == convId &&
+                        saved.message.sequence == messages.size &&
+                        (saved.turn === turn || saved.turn == turn)) {
+                        messages.add(saved.message)
+                        continue
+                    }
+                    val message = ChatMessage(
                             id = uId,
                             conversationId = convId,
                             role = MessageRole.USER,
@@ -1352,7 +1387,8 @@ class TrajectoryEngine {
                             sequence = messages.size,
                             isSupplement = turn.isSupplement
                         )
-                    )
+                    messageProjections[uId] = MessageProjection(turn, null, message)
+                    messages.add(message)
                 }
                 is ChatTurn.Assistant -> {
                     var aId = turn.turnId.ifBlank { "asst_${convId}_$activeTurnStartStep" }
@@ -1369,7 +1405,7 @@ class TrajectoryEngine {
                     val cacheable = !turn.isStreaming && turn.blocks.none { it is TurnBlock.Permission }
                     if (cacheable) {
                         retainedProjections.add(aId)
-                        val saved = assistantProjections[aId]
+                        val saved = messageProjections[aId]
                         if (saved != null && saved.message.conversationId == convId &&
                             saved.message.sequence == messages.size && saved.displayModel == displayModel &&
                             (saved.turn === turn || saved.turn == turn)) {
@@ -1560,12 +1596,12 @@ class TrajectoryEngine {
                             nativeTurnId = turn.turnId.takeIf { it.isNotBlank() },
                             sequence = messages.size
                     )
-                    if (cacheable) assistantProjections[aId] = AssistantProjection(turn, displayModel, message)
+                    if (cacheable) messageProjections[aId] = MessageProjection(turn, displayModel, message)
                     messages.add(message)
                 }
             }
         }
-        assistantProjections.keys.retainAll(retainedProjections)
+        messageProjections.keys.retainAll(retainedProjections)
         Log.d("CHAT_OPEN_DEBUG", "📋 [TrajectoryEngine.toChatMessages] convId=$convId produced ${messages.size} messages from ${currentTurns.size} turns")
         return messages
     }

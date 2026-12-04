@@ -121,9 +121,12 @@ class TrajectoryErrorIngestionTest {
                 status = CortexStepStatus.CORTEX_STEP_STATUS_DONE,
                 system_message = CortexStepSystemMessage(message = "Finished"))
         )
-        val first = engine.ingestStepsDirect(steps, "cache-test").single { it.role == MessageRole.ASSISTANT }
-        val reused = engine.toChatMessages("cache-test").single { it.role == MessageRole.ASSISTANT }
+        val initial = engine.ingestStepsDirect(steps, "cache-test")
+        val first = initial.single { it.role == MessageRole.ASSISTANT }
+        val next = engine.toChatMessages("cache-test")
+        val reused = next.single { it.role == MessageRole.ASSISTANT }
         assertSame(first, reused)
+        assertSame(initial.single { it.role == MessageRole.USER }, next.single { it.role == MessageRole.USER })
         val reloaded = engine.ingestStepsDirect(steps, "cache-test").single { it.role == MessageRole.ASSISTANT }
         assertNotSame(first, reloaded)
         assertEquals(first.content, reloaded.content)
