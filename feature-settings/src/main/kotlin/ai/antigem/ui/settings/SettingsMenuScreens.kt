@@ -326,7 +326,7 @@ internal fun AntigravitySettingsMenu(
         else -> stringResource(R.string.open_code_providers_page_all_off) to c.warning
     }
     val (policyValue, policyColor) = when {
-        nativeSettings && fullAccess -> "ACP · 全权限启动" to c.warning
+        nativeSettings && fullAccess -> "ACP · 跳过工具审批" to c.warning
         nativeSettings -> "ACP · 原生配置" to null
         hubSettings == null -> "Hub · 未读取" to null
         commandAutoExecutionPolicy == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" -> stringResource(R.string.settings_auto_run) to QuotaGreen

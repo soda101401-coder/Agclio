@@ -2790,7 +2790,7 @@ class AgyChatBackend(
     }
 
     fun approveAllPendingTools(list: List<PendingToolApproval>) {
-        list.forEach { approval -> approveAndExecuteTerminalTool(approval.toolCall, approval.messageId) }
+        list.forEach { approval -> approveAndExecuteTerminalTool(approval.toolCall, approval.messageId, "PERMISSION_SCOPE_ONCE") }
     }
 
     fun rejectAllPendingTools(list: List<PendingToolApproval>, reason: String? = null) {
