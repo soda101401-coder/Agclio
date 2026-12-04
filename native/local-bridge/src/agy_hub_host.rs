@@ -440,6 +440,9 @@ async fn observe_hub(
         if *host.shutdown.borrow() { break; }
         if !keep_observing(&host, generation, &publisher).await { break; }
         let was_ready = last_ready_csrf.is_some();
+        if !was_ready {
+            last_stamp = scope.as_ref().and_then(AccountScope::live_token_stamp);
+        }
         let Ok(mut value) = host.probe_once(generation, was_ready).await else { break; };
         let phase = value["phase"].as_str().unwrap_or("");
         let terminal = matches!(phase, "stopped" | "exited" | "failed");
@@ -452,9 +455,36 @@ async fn observe_hub(
             value["healthPhase"] = json!(observation_health_phase(&value, &mut last_ready_csrf,
                 &mut failed_probes, startup_expired));
         }
+        // Publish the first real RPC/auth result immediately. Fetch only the
+        // missing account identity, not another discovery and GetAuthStatus.
+        let identity_target = if refresh_identity {
+            value["port"].as_u64().and_then(|port| u16::try_from(port).ok())
+                .zip(value["csrfCandidate"].as_str().map(str::to_owned))
+        } else { None };
         publisher.send_replace(Some(value));
         if terminal { break; }
-        if refresh_identity { continue; }
+        if let Some((port, csrf)) = identity_target {
+            let framed = host.account_scope.lock().await.as_ref()
+                .filter(|(id, _, _)| *id == generation)
+                .map(|(_, _, framed)| framed.clone());
+            if let Some(framed) = framed {
+                let identity = agy_hub_rpc::account_identity(port, framed, &csrf).await;
+                if completion.borrow().is_some() || *host.shutdown.borrow() { continue; }
+                if !keep_observing(&host, generation, &publisher).await { break; }
+                let stamp = scope.as_ref().and_then(AccountScope::live_token_stamp);
+                if stamp != last_stamp {
+                    last_stamp = stamp;
+                    continue;
+                }
+                if let Some(identity) = identity {
+                    publisher.send_modify(|snapshot| {
+                        if let Some(snapshot) = snapshot {
+                            snapshot["accountIdentity"] = json!(identity);
+                        }
+                    });
+                }
+            }
+        }
         let interval = if last_ready_csrf.is_none() {
             Duration::from_millis(250)
         } else if !rpc_ready {
@@ -471,11 +501,13 @@ async fn observe_hub(
                 _ = async { let _ = completion.wait_for(Option::is_some).await; } => break,
                 _ = tokio::time::sleep(step) => {
                     if !keep_observing(&host, generation, &publisher).await { return; }
-                    if let Some(ref scope) = scope {
-                        let current_stamp = scope.live_token_stamp();
-                        if current_stamp != last_stamp {
-                            last_stamp = current_stamp;
-                            break;
+                    if last_ready_csrf.is_some() {
+                        if let Some(ref scope) = scope {
+                            let current_stamp = scope.live_token_stamp();
+                            if current_stamp != last_stamp {
+                                last_stamp = current_stamp;
+                                break;
+                            }
                         }
                     }
                 }

@@ -119,10 +119,11 @@ object RustOpenCodeRuntime {
     fun isAgentEnabled(context: Context): Boolean =
         !AgentPreferences.hasChosenSync(context) || AgentKind.OPENCODE in AgentPreferences.enabledSync(context)
 
-    private fun selected(context: Context, runtimeId: String? = null): RuntimeEnvironment {
+    private fun selected(context: Context, runtimeId: String? = null,
+        preparedRuntime: RuntimeEnvironment? = null): RuntimeEnvironment {
         check(LocalServerManager.rustHostAvailable(context)) { "Independent OpenCode is unavailable for this connection" }
         check(isAgentEnabled(context)) { "OpenCode is disabled in Agent settings" }
-        val runtime = if (runtimeId == null) RuntimeEnvironments.current(context)
+        val runtime = preparedRuntime ?: if (runtimeId == null) RuntimeEnvironments.current(context)
             else checkNotNull(RuntimeEnvironments.byId(context, runtimeId)) { "OpenCode 会话所属的环境不可用：$runtimeId" }
         check(runtime.isInstalled && runtime.supportsStdio) {
             "OpenCode 需要兼容的运行环境及 Rust 执行器。"
@@ -360,7 +361,8 @@ object RustOpenCodeRuntime {
         bind(context, restart = restart, runtimeId = runtimeId)
 
     internal suspend fun bind(context: Context, restart: Boolean, runtimeId: String?,
-        warmupHost: (suspend () -> RustLocalBridge.Session)? = null): Connection = withContext(Dispatchers.IO) {
+        warmupHost: (suspend () -> RustLocalBridge.Session)? = null,
+        preparedRuntime: RuntimeEnvironment? = null): Connection = withContext(Dispatchers.IO) {
         val id = runtimeId ?: RuntimeEnvironments.current(context).id
         val instance = instanceFor(id)
         instance.startup.start(restart) {
@@ -377,7 +379,7 @@ object RustOpenCodeRuntime {
             instance.error = null
             _bindingRevision.update { it + 1 }
             try {
-                val runtime = selected(app, id)
+                val runtime = selected(app, id, preparedRuntime)
                 if (!restart && capturedHost != null) {
                     nativeBinding(capturedHost, runtime, timeoutSeconds = 65)?.let {
                         warmupHost?.invoke()

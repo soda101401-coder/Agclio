@@ -358,6 +358,13 @@ class AgyChatBackend(
             }
             val hubUrl = origin.hub
             val nativeAuth = if (local) LocalServerManager.currentAgyHubRpcBinding(origin.runtimeId)?.loggedIn else null
+            // The native login result is usable before optional profile and quota reads.
+            if (nativeAuth == true && current()) {
+                _agyAuthInfo.value = _agyAuthInfo.value.copy(
+                    status = AgyHubClient.AgyAuthStatus.AUTHENTICATED, isLoggedIn = true, isOffline = false
+                )
+                agyBridgeService.updateAuthState(isAuth = true, isChecking = false)
+            }
             var res = if (!userInitiated && nativeAuth == false) {
                 Result.success(AgyHubClient.AgyAuthInfo(status = AgyHubClient.AgyAuthStatus.UNAUTHENTICATED))
             } else agyHubClient.fetchDetailedAuthInfo(hubUrl)

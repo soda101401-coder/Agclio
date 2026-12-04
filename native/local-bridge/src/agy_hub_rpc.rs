@@ -16,13 +16,17 @@ pub(crate) async fn auth(port: u16, framed: HeaderName, csrf: &str, include_iden
     let logged_in = status.get("authResult")
         .and_then(|result| result["hasValidAuth"].as_bool());
     let identity = if logged_in == Some(true) && include_identity {
-        unary(port, framed, csrf, "GetUserStatus", br#"{"metadata":{}}"#, Duration::from_secs(5)).await.ok()
-            .and_then(|status| {
-                let email = status["userStatus"]["email"].as_str()?.trim().to_lowercase();
-                (!email.is_empty() && email != "null").then(|| hex::encode(Sha256::digest(email.as_bytes())))
-            })
+        account_identity(port, framed, csrf).await
     } else { None };
     Ok((logged_in, identity))
+}
+
+pub(crate) async fn account_identity(port: u16, framed: HeaderName, csrf: &str) -> Option<String> {
+    unary(port, framed, csrf, "GetUserStatus", br#"{"metadata":{}}"#, Duration::from_secs(5)).await.ok()
+        .and_then(|status| {
+            let email = status["userStatus"]["email"].as_str()?.trim().to_lowercase();
+            (!email.is_empty() && email != "null").then(|| hex::encode(Sha256::digest(email.as_bytes())))
+        })
 }
 
 pub(crate) async fn login(port: u16, framed: HeaderName, csrf: &str) -> Result<Value, ()> {

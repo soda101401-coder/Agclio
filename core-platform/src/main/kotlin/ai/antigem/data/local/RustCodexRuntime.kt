@@ -61,11 +61,11 @@ object RustCodexRuntime {
     fun managesLocal(context: Context): Boolean =
         enabled && !AuthPreferences.isRemoteEndpoint() && RustLocalBridge.packaged(context)
 
-    private fun selectedRuntime(context: Context, runtimeId: String? = null): RuntimeEnvironment? {
+    private fun selectedRuntime(context: Context, runtimeId: String? = null,
+        preparedRuntime: RuntimeEnvironment? = null): RuntimeEnvironment? {
         if (!managesLocal(context)) return null
-        val selection = if (runtimeId == null) RuntimeEnvironments.current(context)
+        val runtime = preparedRuntime ?: if (runtimeId == null) RuntimeEnvironments.current(context)
             else RuntimeEnvironments.byId(context, runtimeId) ?: return null
-        val runtime = selection
         if (runtime !is RuntimeEnvironment.Owned && runtime !is RuntimeEnvironment.Termux) return null
         return runtime.takeIf { it.isInstalled && it.supportsStdio }
     }
@@ -247,7 +247,8 @@ object RustCodexRuntime {
         bind(context, restart = restart, runtimeId = runtimeId)
 
     internal suspend fun bind(context: Context, restart: Boolean, runtimeId: String?,
-        warmupHost: (suspend () -> RustLocalBridge.Session)? = null): Binding? =
+        warmupHost: (suspend () -> RustLocalBridge.Session)? = null,
+        preparedRuntime: RuntimeEnvironment? = null): Binding? =
         withContext(Dispatchers.IO) {
             val id = runtimeId ?: RuntimeEnvironments.current(context).identity.id
             val instance = instances.computeIfAbsent(id) { Instance() }
@@ -261,7 +262,7 @@ object RustCodexRuntime {
                         return@start binding
                     }
                 }
-                val runtime = selectedRuntime(context, id)
+                val runtime = selectedRuntime(context, id, preparedRuntime)
                     ?: throw java.io.IOException("Codex 原运行环境不可用或不支持受监管 stdio：$id")
                 if (!restart && capturedHost != null) nativeBinding(instance, runtime, capturedHost)?.let { return@start it }
                 val environment = runtime.processEnvironmentDefaults()

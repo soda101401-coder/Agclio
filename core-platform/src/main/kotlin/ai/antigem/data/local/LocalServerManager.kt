@@ -817,13 +817,13 @@ object LocalServerManager {
             host
         }
         if (RuntimeExecutionAgent.AGY in services && supportsAgyHub(app, runtime)) {
-            launchAgyHubStart(app, runtime.id, restart, warmupHost)
+            launchAgyHubStart(app, runtime.id, restart, warmupHost, runtime)
         }
         if (!runtime.supportsStdio) return
         if (RuntimeExecutionAgent.CODEX in services && RustCodexRuntime.managesLocal(app) && RustCodexRuntime.isAgentEnabled(app)) {
             managerScope.launch {
                 try {
-                    RustCodexRuntime.bind(app, restart, runtime.id, warmupHost)
+                    RustCodexRuntime.bind(app, restart, runtime.id, warmupHost, runtime)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (missing: RustCodexRuntime.CliNotInstalled) {
@@ -838,7 +838,7 @@ object LocalServerManager {
             RustOpenCodeRuntime.isAgentEnabled(app)) {
             managerScope.launch {
                 try {
-                    RustOpenCodeRuntime.bind(app, restart, runtime.id, warmupHost)
+                    RustOpenCodeRuntime.bind(app, restart, runtime.id, warmupHost, runtime)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -853,7 +853,8 @@ object LocalServerManager {
         restart: Boolean = false): Job? = launchAgyHubStart(context, runtimeId, restart)
 
     private fun launchAgyHubStart(context: Context, runtimeId: String, restart: Boolean,
-        warmupHost: (suspend () -> RustLocalBridge.Session)? = null): Job? {
+        warmupHost: (suspend () -> RustLocalBridge.Session)? = null,
+        preparedRuntime: RuntimeEnvironment? = null): Job? {
         if (!localAgyEnabled(context) || !rustHostAvailable(context)) return null
         val app = context.applicationContext
         return managerScope.launch {
@@ -862,7 +863,7 @@ object LocalServerManager {
                 instance.operation.withLock {
                     if (activeRustHost() != null) warmupHost?.invoke()
                     if (!localAgyEnabled(app) || (warmupHost == null && rustHostPaused)) return@withLock
-                    val runtime = RuntimeEnvironments.byId(app, runtimeId) ?: return@withLock
+                    val runtime = preparedRuntime ?: RuntimeEnvironments.byId(app, runtimeId) ?: return@withLock
                     selectHub(app, runtimeId)
                     if (!restart && recoverPendingHub(instance)) {
                         warmupHost?.invoke()
