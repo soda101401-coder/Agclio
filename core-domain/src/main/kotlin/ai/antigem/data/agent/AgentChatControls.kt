@@ -7,7 +7,9 @@ enum class AgentConnection { DISCONNECTED, CONNECTING, READY }
 
 data class AgentControlChoice(
     val id: String, val label: String,
-    val description: String = "", val argumentHint: String = ""
+    val description: String = "", val argumentHint: String = "",
+    /** Standardized Rust permission kind, independent of the provider's native ID. */
+    val permissionKind: String? = null,
 )
 
 /** Stable application semantics. Protocol-specific aliases are resolved by their adapters. */

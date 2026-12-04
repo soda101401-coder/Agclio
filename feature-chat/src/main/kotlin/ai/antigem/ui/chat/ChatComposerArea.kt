@@ -672,13 +672,17 @@ private val ai.antigem.data.agent.codex.CodexState.isComposerOnline: Boolean
         this != ai.antigem.data.agent.codex.CodexState.DISABLED &&
         this != ai.antigem.data.agent.codex.CodexState.OUTDATED
 
-private fun ai.antigem.data.agent.AgentControl.toComposerOptions(
+private fun ai.antigem.data.agent.AgentControl.toComposerGroup(
+    context: android.content.Context,
     select: (String, String) -> Unit,
-): List<ComposerControlOption> = choices.map { choice ->
-    ComposerControlOption(choice.id, choice.label, choice.id == selectedId, description = choice.description) {
+): ComposerOptionGroup = ComposerOptionGroup(semantic, label, choices.mapNotNull { choice ->
+    val kind = choice.permissionKind
+    val label = if (kind != null) quickPermissionLabel(context, kind) ?: return@mapNotNull null
+        else choice.label
+    ComposerControlOption(choice.id, label, choice.id == selectedId, description = choice.description) {
         select(id, choice.id)
     }
-}
+})
 
 private enum class ComposerControlSource {
     UNAVAILABLE, ROUTED, CLAUDE, PASEO, CODEX, OPENCODE, AGY_ACP_DRAFT, AGY
@@ -763,7 +767,7 @@ private fun ChatComposerModelControls(
         ComposerControlSource.CLAUDE -> claudeComposerSections(viewModel, state, rustHostGeneration)
         ComposerControlSource.PASEO -> paseoComposerSections(viewModel, state)
         ComposerControlSource.CODEX -> codexComposerSections(viewModel, state, rustHostGeneration, callbacks.showToast)
-        ComposerControlSource.OPENCODE -> openCodeComposerSections(viewModel, selectedModelId)
+        ComposerControlSource.OPENCODE -> openCodeComposerSections(viewModel, currentConv?.id, selectedModelId)
         ComposerControlSource.AGY -> agyComposerSections(viewModel, state, rustHostGeneration)
     }
 
@@ -882,11 +886,10 @@ private fun routedComposerSections(
                 windows.takeIf { it.isNotEmpty() }?.let { group to it }
             } else emptyList()
     }
+    val context = LocalContext.current
     val controlGroups = controls.options
         .filter { it.scope == AgentControlScope.SESSION && it.choices.isNotEmpty() }
-        .map { option ->
-            ComposerOptionGroup(option.semantic, option.label, option.toComposerOptions(viewModel::selectChatOption))
-        }
+        .map { it.toComposerGroup(context, viewModel::selectChatOption) }
     LaunchedEffect(controls.conversationId) { viewModel.refreshChatControlQuota() }
     return ComposerCardSections(quotaSections = quotaSections, controlGroups = controlGroups)
 }
@@ -1170,64 +1173,16 @@ private fun codexComposerSections(
 @Composable
 private fun openCodeComposerSections(
     viewModel: ChatViewModel,
+    conversationId: String?,
     selectedModelId: String,
 ): ComposerCardSections {
-    val openCodeBackend = viewModel.openCodeBackend
-    val variantsByModel by openCodeBackend.chatModelVariants.collectAsState()
-    val variant by openCodeBackend.variant.collectAsState()
-    val mode by openCodeBackend.permissionMode.collectAsState()
-    val variants = variantsByModel[selectedModelId].orEmpty()
-    val activeWorkMode by openCodeBackend.agent.collectAsState()
-    val liveModes by openCodeBackend.chatAgents.collectAsState()
-    val workModes = liveModes.map { agent ->
-        ComposerControlOption(agent.id, agent.name.replaceFirstChar { it.uppercase() }, agent.id == activeWorkMode) {
-            openCodeBackend.selectAgent(agent.id)
-        }
-    }
-    val tierOptions = if (variants.isEmpty()) emptyList() else listOf(
-        ComposerControlOption("default-model-variant", "默认", variant == null) {
-            openCodeBackend.setVariant(null)
-        }
-    ) + variants.map { v ->
-        val label = when (v.lowercase()) {
-            "none" -> "关闭"
-            "low" -> "Low"
-            "medium" -> "Medium"
-            "high" -> "High"
-            "xhigh" -> "XHigh"
-            else -> v.replaceFirstChar { it.uppercase() }
-        }
-        ComposerControlOption(
-            id = v,
-            label = label,
-            selected = v == variant,
-            onSelect = { openCodeBackend.setVariant(v) }
-        )
-    }
-    val permissionTitle = when (mode) {
-        "" -> "权限 · 待同步"
-        "custom" -> "权限 · 自定义"
-        else -> "权限"
-    }
-    val permissionOptions = rememberRustPermissionShortcuts("opencode", listOf(
-        ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_ASK,
-        ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_DEFAULT,
-        ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_AUTO
-    ).map { m ->
-        ComposerControlOption(
-            id = m,
-            label = m,
-            selected = m == mode,
-            onSelect = { openCodeBackend.setPermissionMode(m) }
-        )
+    val backend = viewModel.openCodeBackend
+    val context = LocalContext.current
+    val optionsFlow = remember(backend, conversationId, selectedModelId) { backend.observeChatOptions(selectedModelId) }
+    val options by optionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    return ComposerCardSections(controlGroups = options.map { option ->
+        option.toComposerGroup(context) { id, choice -> backend.selectChatOption(conversationId, selectedModelId, id, choice) }
     })
-    return ComposerCardSections(
-        controlGroups = listOf(
-            ComposerOptionGroup(AgentControlCategory.MODE, "模式", workModes),
-            ComposerOptionGroup(AgentControlCategory.REASONING, "推理", tierOptions),
-            ComposerOptionGroup(AgentControlCategory.PERMISSION, permissionTitle, permissionOptions),
-        ),
-    )
 }
 
 @Composable

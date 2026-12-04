@@ -6,6 +6,9 @@ import ai.antigem.data.preferences.AuthPreferences
 import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
+import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.agent.withUpdatedConversation
 import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.agent.ChatSessionStore
@@ -28,6 +31,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -221,6 +227,68 @@ class OpenCodeChatBackend(
     val agent: StateFlow<String> = _agent.asStateFlow()
     private val effectivePermissionMode = MutableStateFlow("")
     val permissionMode: StateFlow<String> = effectivePermissionMode.asStateFlow()
+
+    /** On-demand native capabilities for the focused model. No persistent extra subscription. */
+    fun observeChatOptions(modelId: String): Flow<List<AgentControl>> {
+        val permissionIds = listOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_DEFAULT, OpenCodePreferences.MODE_AUTO)
+        val permissionChoices = LocalServerManager.rustHostStatus
+            .map { LocalServerManager.rustHostConnection().generation }
+            .distinctUntilChanged()
+            .flatMapLatest { generation ->
+                flow {
+                    emit(emptyList<AgentControlChoice>())
+                    if (generation != null) {
+                        val shortcuts = try {
+                            RustPermissionManager.shortcuts("opencode", permissionIds)
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                        emit(shortcuts.map { (id, kind) -> AgentControlChoice(id, id, permissionKind = kind) })
+                    }
+                }
+            }
+        val permission = combine(permissionMode, permissionChoices) { mode, choices ->
+            AgentControl("permission", when (mode) {
+                "" -> "权限 · 待同步"
+                "custom" -> "权限 · 自定义"
+                else -> "权限"
+            }, mode, choices, category = "permission")
+        }
+        return combine(chatAgents, agent, chatModelVariants, variant, permission) { agents, activeAgent, variants, activeVariant, permissions ->
+            val levels = variants[modelId].orEmpty()
+            buildList {
+                add(AgentControl("mode", "模式", activeAgent,
+                    agents.map { AgentControlChoice(it.id, it.name.replaceFirstChar { ch -> ch.uppercase() }) },
+                    category = "mode"))
+                if (levels.isNotEmpty()) add(AgentControl("reasoning", "推理", activeVariant ?: "default-model-variant",
+                    listOf(AgentControlChoice("default-model-variant", "默认")) + levels.map { level ->
+                        AgentControlChoice(level, when (level.lowercase()) {
+                            "none" -> "关闭"
+                            "low" -> "Low"
+                            "medium" -> "Medium"
+                            "high" -> "High"
+                            "xhigh" -> "XHigh"
+                            else -> level.replaceFirstChar { it.uppercase() }
+                        })
+                    }, category = "thought_level"))
+                add(permissions)
+            }.filter { it.choices.isNotEmpty() }
+        }
+    }
+
+    fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
+        if (store.currentConversation.value?.id != conversationId) return
+        when (optionId) {
+            "mode" -> if (chatAgents.value.any { it.id == choiceId }) selectAgent(choiceId)
+            "reasoning" -> if (_selectedModelId.value == modelId &&
+                (choiceId == "default-model-variant" || choiceId in chatModelVariants.value[modelId].orEmpty()))
+                setVariant(choiceId.takeUnless { it == "default-model-variant" })
+            "permission" -> if (choiceId in setOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_DEFAULT, OpenCodePreferences.MODE_AUTO))
+                setPermissionMode(choiceId)
+        }
+    }
 
     private val _pendingPermissions = MutableStateFlow<List<OpenCodeTranscript.Permission>>(emptyList())
     val pendingPermissions: StateFlow<List<OpenCodeTranscript.Permission>> = _pendingPermissions.asStateFlow()
