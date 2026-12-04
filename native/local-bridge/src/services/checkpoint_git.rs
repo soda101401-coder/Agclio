@@ -421,18 +421,37 @@ impl<'a> Store<'a>{
     /// The holder tree contains the root and all nested Git unit trees.
     fn validate_live_refs(&self)->Result<()>{
         let git=self.git(None,None);
+        if self.records.is_empty(){return Ok(());}
         let mut seen=BTreeSet::new();
+        let mut ids=Vec::with_capacity(self.records.len());
+        let mut holders=Vec::new();
         for record in &self.records{
             let id=Self::valid_id(need(record,"id")?)?;
             if !seen.insert(id){return Err(invalid("duplicate checkpoint ID"));}
+            ids.push(id);
             let units=self.record_units(record)?;
-            let mut holder=Vec::new();
             for (i,u) in units.iter().enumerate(){
-                holder.extend_from_slice(format!("040000 tree {}\tu{i:03}\0",oid(&u.tree)?).as_bytes());
+                holders.extend_from_slice(format!("040000 tree {}\tu{i:03}\0",oid(&u.tree)?).as_bytes());
             }
-            let expected=git.tree(&["mktree","-z"],&holder)?;
-            let actual=git.tree(&["rev-parse","--verify",&format!("refs/antigem/cp/{id}")],b"")?;
-            if expected!=actual{return Err(invalid("checkpoint reference does not match its recorded trees"));}
+            holders.push(0);
+        }
+        // Git validates each tree's objects in one native process instead of
+        // starting a supervised Git command for every historical checkpoint.
+        let expected=git.run(&["mktree","-z","--batch"],&holders)?;
+        let expected:Vec<_>=std::str::from_utf8(&expected).map_err(io::Error::other)?.lines().collect();
+        if expected.len()!=ids.len(){return Err(invalid("invalid checkpoint tree batch"));}
+        let refs=git.run(&["for-each-ref","--format=%(refname) %(objectname)","refs/antigem/cp/"],b"")?;
+        let mut actual=BTreeMap::new();
+        for line in std::str::from_utf8(&refs).map_err(io::Error::other)?.lines(){
+            let (reference,object)=line.split_once(' ').ok_or_else(||invalid("invalid checkpoint reference"))?;
+            if let Some(id)=reference.strip_prefix("refs/antigem/cp/"){
+                actual.insert(id,oid(object)?);
+            }
+        }
+        for (id,tree) in ids.into_iter().zip(expected){
+            if actual.get(id).copied()!=Some(oid(tree)?){
+                return Err(invalid("checkpoint reference does not match its recorded trees"));
+            }
         }
         Ok(())
     }
@@ -584,10 +603,11 @@ impl<'a> Store<'a>{
         }
         self.validate_live_refs()?;
         let git=self.git(None,None);
-        // Idempotent per-reference removal: a crash may leave refs but never
-        // remove a tree still named by a live record.
-        for id in &ids{
-            git.run(&["update-ref","-d",&format!("refs/antigem/cp/{id}")],b"")?;
+        // One idempotent native reference transaction. Pending metadata
+        // remains durable until deletion and garbage collection finish.
+        if !ids.is_empty(){
+            let commands:String=ids.iter().map(|id|format!("delete refs/antigem/cp/{id}\n")).collect();
+            git.run(&["update-ref","--stdin"],commands.as_bytes())?;
         }
         // Only reclaim unreachable objects; existing last/index refs and
         // every surviving checkpoint remain rooted. No user repository is used.
