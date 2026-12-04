@@ -260,6 +260,8 @@ internal fun AgentComposerRequests(
             state.messages
         )
     }
+    val openCodeSubmittingForms = if (state.isOpenCodeChat)
+        viewModel.openCodeBackend.submittingForms.collectAsStateWithLifecycle().value else emptySet()
     val dockedQuestion = pendingQuestion?.takeIf {
         !state.isReadOnlyChat && acpQuestion == null && paseoQuestion == null && approvalItems.isEmpty()
     }
@@ -272,7 +274,9 @@ internal fun AgentComposerRequests(
                 question = q,
                 onSubmit = { responses, summary -> viewModel.submitUserChoices(q.toolCall, q.messageId, responses, summary) },
                 onSkip = { responses -> viewModel.skipUserChoices(q.toolCall, q.messageId, responses) },
-                onCancel = { viewModel.cancelUserChoices(q.toolCall, q.messageId) }
+                onCancel = { viewModel.cancelUserChoices(q.toolCall, q.messageId) },
+                submissionPending = if (state.isOpenCodeChat)
+                    (currentConv?.id?.let { it to q.toolCall.id } in openCodeSubmittingForms) else null,
             )
         }
     }

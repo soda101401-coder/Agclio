@@ -85,14 +85,16 @@ fun AgentQuestionPanel(
     onSubmit: (responses: List<AskQuestionResponseItemDto>, summary: String) -> Unit,
     onSkip: (responses: List<AskQuestionResponseItemDto>) -> Unit,
     onCancel: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    submissionPending: Boolean? = null,
 ) {
     QuestionnaireRequestPanel(
         requestId = question.toolCall.id,
         questionnaire = question.toolCall.questionnaire ?: return,
         title = stringResource(R.string.choice_questionnaire_card_request_title),
         onSubmit = onSubmit, onSkip = onSkip, onCancel = onCancel,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
+        modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+        submissionPending = submissionPending,
     )
 }
 

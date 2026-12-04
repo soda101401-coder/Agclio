@@ -368,6 +368,8 @@ class OpenCodeChatBackend(
     private var permissionScope: OpenCodeBridgeClient.McpLocation? = null
     private var formScope: OpenCodeBridgeClient.McpLocation? = null
     private val pendingInteractionRequests = HashSet<Pair<String, String>>()
+    private val _submittingForms = MutableStateFlow<Set<Pair<String, String>>>(emptySet())
+    val submittingForms = _submittingForms.asStateFlow()
     private var inboxScope: OpenCodeBridgeClient.McpLocation? = null
     private var inboxReadSequence = 0L
     private var inboxRefreshJob: Job? = null
@@ -2448,13 +2450,18 @@ class OpenCodeChatBackend(
     fun submitChoices(toolCall: ToolCall, responses: List<AskQuestionResponseItemDto>) {
         backendScope.launch(worker) {
             val form = transcript.pendingForms.values.firstOrNull { OpenCodeTranscript.formToolId(it.id) == toolCall.id } ?: return@launch
+            val questions = toolCall.questionnaire?.questions.orEmpty()
+            if (questions.map { it.id } != form.questionKeys ||
+                questions.size != responses.size ||
+                questions.zip(responses).any { (q, r) -> q.prompt != r.question }) {
+                _toasts.tryEmit("表单已变化，请重新审阅。")
+                return@launch
+            }
             val answer = buildJsonObject {
-                // the answers come in the order of the questions (two questions may have the same text)
-                val byPosition = responses.size == form.questionKeys.size
-                for ((i, r) in responses.withIndex()) {
+                for ((q, r) in questions.zip(responses)) {
                     if (r.skipped == true) continue
-                    val key = (if (byPosition) form.questionKeys[i] else null) ?: form.keyByPrompt[r.question] ?: continue
-                    val field = form.fields.firstOrNull { it.str("key") == key } ?: continue
+                    val key = q.id
+                    val field = form.fields.firstOrNull { it.str("key") == key } ?: return@launch
                     val picked = r.selectedOptionIds.orEmpty()
                     val write = r.writeInResponse?.trim().orEmpty()
                     when (field.str("type")) {
@@ -2463,8 +2470,21 @@ class OpenCodeChatBackend(
                             if (write.isNotBlank()) add(JsonPrimitive(write))
                         })
                         "boolean" -> picked.firstOrNull()?.let { put(key, it == "true") }
-                        "number", "integer" -> write.toDoubleOrNull()?.let { n ->
-                            if (field.str("type") == "integer") put(key, n.toLong()) else put(key, n)
+                        "integer" -> {
+                            val number = write.toLongOrNull()
+                            if (number == null) {
+                                _toasts.tryEmit("请输入有效的整数：${q.prompt}")
+                                return@launch
+                            }
+                            put(key, number)
+                        }
+                        "number" -> {
+                            val number = write.toDoubleOrNull()?.takeIf { it.isFinite() }
+                            if (number == null) {
+                                _toasts.tryEmit("请输入有效的数字：${q.prompt}")
+                                return@launch
+                            }
+                            put(key, number)
                         }
                         else -> {
                             val v = write.ifBlank { picked.joinToString(", ") }
@@ -2488,35 +2508,50 @@ class OpenCodeChatBackend(
         val sid = form.sessionId
         val scope = formScope
         if (scope == null || !isCurrentNativeSession(sid)) {
-            _toasts.tryEmit("表单状态尚未同步，请刷新后再操作。")
-            if (isCurrentNativeSession(sid)) reload(sid)
+            _toasts.tryEmit("表单状态尚未同步，请等待原生事件重新连接。")
             return
         }
-        val key = sid to form.id
-        if (!pendingInteractionRequests.add(key)) return
+        if (transcript.pendingForms[form.id] !== form) return
+        val key = sid to OpenCodeTranscript.formToolId(form.id)
+        if (key in _submittingForms.value) return
+        _submittingForms.value += key
         try {
-            val pending = client.get("/session/$sid/form", scope).getOrThrow().obj().a("data")
-                ?: error("无法确认原生表单状态。")
-            check(pending.any { raw ->
-                val item = raw.obj()
-                item.str("id") == form.id && item.str("sessionID") == sid &&
-                    item.o("state").str("status") == "pending" &&
-                    item.a("fields")?.mapNotNull { it.obj() } == form.fields
-            } && isCurrentNativeSession(sid) && formScope == scope &&
-                transcript.pendingForms[form.id] == form) { "表单已变化，请重新审阅。" }
+            // The native form ID, session and captured generation identify the write.
+            // Native reply/cancel validates the pending form; do not reread the whole session.
             val route = "/session/$sid/form/${form.id}"
             if (answer == null) client.api("DELETE", route, location = scope).getOrThrow()
             else client.post("$route/reply", buildJsonObject { put("answer", answer) }, scope).getOrThrow()
-            if (isCurrentNativeSession(sid) && formScope == scope) {
+            if (isCurrentNativeSession(sid) && formScope == scope && transcript.pendingForms[form.id] === form) {
                 transcript.removeForm(form.id)
                 emitNow()
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            _toasts.tryEmit("表单操作未确认：${e.message}。请检查状态，不会自动重试。")
+            if (!isCurrentNativeSession(sid) || formScope != scope || transcript.pendingForms[form.id] !== form) return
+            // A failed HTTP reply may have been accepted before the connection broke.
+            // Recover only the native form state, and never replay a write automatically.
+            val pending = client.get("/session/$sid/form", scope).getOrNull().obj().a("data")
+            if (!isCurrentNativeSession(sid) || formScope != scope || transcript.pendingForms[form.id] !== form) return
+            if (pending != null) {
+                val item = pending.mapNotNull { it.obj() }.firstOrNull {
+                    it.str("id") == form.id && it.str("sessionID") == sid &&
+                        it.o("state").str("status") == "pending"
+                }
+                if (item == null) {
+                    transcript.removeForm(form.id)
+                    emitNow()
+                    return
+                }
+                val fields = item.a("fields").orEmpty().mapNotNull { it.obj() }
+                if (fields != form.fields) {
+                    transcript.addForm(OpenCodeTranscript.Form(form.id, sid, item.str("title").orEmpty(),
+                        fields, item.o("metadata") ?: JsonObject(emptyMap())))
+                    emitNow()
+                }
+            }
+            _toasts.tryEmit("OpenCode 表单操作未确认：${e.message}。不会自动重试。")
         } finally {
-            pendingInteractionRequests.remove(key)
-            if (isCurrentNativeSession(sid) && formScope == scope) reload(sid, scope)
+            _submittingForms.value -= key
         }
     }
 
