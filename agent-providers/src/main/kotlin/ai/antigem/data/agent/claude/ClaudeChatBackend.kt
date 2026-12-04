@@ -245,7 +245,29 @@ class ClaudeChatBackend(
                     choices.map { AgentControlChoice(it.id, it.id, permissionKind = it.kind) }, category = "permission"))
             }
         }
-        return combine(reasoning, permissions) { reasoningOption, permissionOption -> listOfNotNull(reasoningOption, permissionOption) }
+        val nativeFlags = combine(modelInfo, sessionFlags) { info, flags ->
+            buildList {
+                if (info?.supportsFastMode == true && flags.fast != null) {
+                    add(AgentControl("speed", "Fast", (flags.fast != "off").toString(),
+                        listOf(AgentControlChoice("false", "关闭"), AgentControlChoice("true", "开启")),
+                        category = "speed", type = AgentControlType.TOGGLE,
+                        description = listOfNotNull(
+                            "快速模式可能增加费用。",
+                            "当前冷却中".takeIf { flags.fast == "cooldown" },
+                            flags.fastDisabledReason?.takeUnless { it in setOf("sdk_opt_in_required", "pending") }
+                        ).joinToString(" · ")))
+                }
+                if (flags.ultracodeAvailable == true && flags.ultracodeRequested != null) {
+                    add(AgentControl("ultracode", "Ultracode", flags.ultracodeRequested.toString(),
+                        listOf(AgentControlChoice("false", "关闭"), AgentControlChoice("true", "开启")),
+                        category = "model_config", type = AgentControlType.TOGGLE,
+                        description = "每次任务启用动态工作流"))
+                }
+            }
+        }
+        return combine(reasoning, permissions, nativeFlags) { reasoningOption, permissionOption, flags ->
+            listOfNotNull(reasoningOption, permissionOption) + flags
+        }
     }
 
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
@@ -261,6 +283,46 @@ class ClaudeChatBackend(
             "thinking" -> if (info != null && info.supportedEffortLevels.isEmpty() && choiceId in setOf("true", "false"))
                 setThinking(choiceId == "true")
             "permission" -> setPermissionMode(choiceId)
+            "speed" -> if (info?.supportsFastMode == true && sessionFlags.value.fast != null &&
+                choiceId in setOf("true", "false")) setSessionFlag("fastMode", choiceId == "true")
+            "ultracode" -> if (sessionFlags.value.ultracodeAvailable == true &&
+                sessionFlags.value.ultracodeRequested != null && choiceId in setOf("true", "false"))
+                setSessionFlag("ultracode", choiceId == "true")
+        }
+    }
+
+    private data class SessionFlags(
+        val fast: String? = null,
+        val fastDisabledReason: String? = null,
+        val ultracodeAvailable: Boolean? = null,
+        val ultracodeRequested: Boolean? = null
+    )
+    private val sessionFlags = MutableStateFlow(SessionFlags())
+
+    /** Only live native settings are changed; the CLI's next report owns the displayed state. */
+    private fun setSessionFlag(key: String, enabled: Boolean) {
+        val owner = store.currentConversation.value?.takeIf { it.agent == kind }?.id ?: return
+        val model = _selectedModelId.value
+        backendScope.launch(worker) {
+            controlMutex.withLock {
+                val connection = socket ?: return@withLock
+                fun current() = processLive && attachedId == owner &&
+                    store.currentConversation.value?.id == owner && socket === connection && _selectedModelId.value == model
+                if (!current()) return@withLock
+                suspend fun apply(value: Boolean): Boolean {
+                    val reply = request(ClaudeControlRequestBody(subtype = "apply_flag_settings",
+                        settings = buildJsonObject { put(key, JsonPrimitive(value)) }), timeoutMs = 15_000)
+                    if (!current()) return false
+                    if (reply?.subtype != "success") {
+                        _controlMessages.tryEmit(reply?.error ?: "Claude Code 未确认配置变更")
+                        return false
+                    }
+                    return true
+                }
+                // Match the upstream adapter: reset a stale Fast flag before opting in again.
+                if (key == "fastMode" && enabled && !apply(false)) return@withLock
+                if (apply(enabled)) syncApplied()
+            }
         }
     }
 
@@ -898,6 +960,7 @@ class ClaudeChatBackend(
                     subtype = "apply_flag_settings",
                     settings = buildJsonObject {
                         put("effortLevel", resolved.effort?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+                        if (sessionFlags.value.ultracodeRequested == true) put("ultracode", JsonPrimitive(true))
                     }
                 ),
                 spawn = BridgeConfigFrame(effort = resolved.spawnEffort),
@@ -1011,6 +1074,12 @@ class ClaudeChatBackend(
         val response = request(ClaudeControlRequestBody(subtype = "get_settings"), timeoutMs = 15_000)?.response ?: return
         if (attachedId != owner || store.currentConversation.value?.id != owner || socket !== connection) return
         val applied = runCatching { ClaudeJson.decodeFromJsonElement<ClaudeGetSettingsResult>(response) }.getOrNull()?.applied ?: return
+        val flags = response["applied"] as? JsonObject
+        fun flag(key: String) = (flags?.get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.contentOrNull?.toBooleanStrictOrNull()
+        sessionFlags.value = sessionFlags.value.copy(
+            ultracodeAvailable = flag("ultracodeAvailable"),
+            ultracodeRequested = flag("ultracodeRequested")
+        )
         applied.model?.let { selectResolvedModel(it) }
         _appliedEffort.value = applied.effort
         if ((response["applied"] as? JsonObject)?.containsKey("effort") == true) _effort.value = applied.effort
@@ -1605,6 +1674,7 @@ class ClaudeChatBackend(
         controlsTouched = false
         _permissionMode.value = if (loading) "" else defaultPermissionMode
         _appliedEffort.value = null
+        sessionFlags.value = SessionFlags()
         val remembered = synchronized(chatControls) { chatControls[conv.id] }
         if (remembered != null) {
             controlsTouched = true
@@ -1820,6 +1890,14 @@ class ClaudeChatBackend(
                     retryNoticeShown = false
                     _startupStatus.value = null
                 }
+                if (type == "result" || (type == "system" && data["subtype"]?.jsonPrimitive?.contentOrNull == "init")) {
+                    val fast = (data["fast_mode_state"] as? JsonPrimitive)?.contentOrNull
+                    if (fast in setOf("off", "on", "cooldown")) {
+                        sessionFlags.value = sessionFlags.value.copy(fast = fast,
+                            fastDisabledReason = (data["fast_mode_disabled_reason"] as? JsonPrimitive)?.contentOrNull)
+                        _fastModeState.value = fast ?: "off"
+                    }
+                }
                 when (type) {
                     "result" -> {
                         queuedRestart?.let {
@@ -1892,6 +1970,7 @@ class ClaudeChatBackend(
                         if (awaitingProcess && _startupStatus.value != null) _startupStatus.value = "Claude Code 正在启动…"
                     }
                     "exited" -> {
+                        sessionFlags.value = SessionFlags()
                         awaitingProcess = false
                         clearStartupNotice()
                         if (replayUntilSeq != null) finishReplay()
@@ -2020,6 +2099,7 @@ class ClaudeChatBackend(
         attachedId = null
         lastSeq = -1
         processLive = false
+        sessionFlags.value = SessionFlags()
         awaitingProcess = false
         clearStartupNotice()
         replayUntilSeq = null
