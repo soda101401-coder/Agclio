@@ -2696,6 +2696,20 @@ class OpenCodeChatBackend(
                 if (ownsSettingsOrFocusedSession(scope)) _nativePluginRevision.value += 1
                 return
             }
+            "agent.updated", "model.updated" -> {
+                // These are location-wide inventory events, not session events.
+                val settingsOwner = if (scope.native)
+                    scope.runtimeId == ai.antigem.data.local.RuntimeEnvironments.current(application).id
+                else AuthPreferences.isRemoteEndpoint() &&
+                    scope.base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+                if (settingsOwner) refreshModels()
+                val conversation = store.currentConversation.value
+                if (requiresFocusedCatalog(conversation) && ownsFocusedSession(scope) &&
+                    client.sessionRuntimeId(conversation?.id) == scope.runtimeId) {
+                    refreshChatModels()
+                }
+                return
+            }
         }
         val sid = d.str("sessionID") ?: d.o("form").str("sessionID")
         if (sid != null && scope.native) {
