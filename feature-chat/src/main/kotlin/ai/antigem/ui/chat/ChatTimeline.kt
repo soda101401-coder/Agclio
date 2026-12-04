@@ -40,7 +40,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -164,18 +163,18 @@ internal fun ChatTimeline(
     val claudeBackend = viewModel.claudeBackend
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
-    val nativeChildrenFlow = remember(viewModel, state.currentConv?.id) {
-        val id = state.currentConv?.id
-        viewModel.activeAcp.map { session ->
-            session?.takeIf { it.transcript.conversation.id == id }?.nativeChildren.orEmpty()
-        }.distinctUntilChanged()
-    }
-    val nativeChildren = key(state.currentConv?.id) {
-        nativeChildrenFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
-    }
+    val nativeChildren = if (state.currentConv?.acpProvider == "agy") {
+        val id = state.currentConv.id
+        val nativeChildrenFlow = remember(viewModel, id) {
+            viewModel.activeAcp.map { session ->
+                session?.takeIf { it.transcript.conversation.id == id }?.nativeChildren.orEmpty()
+            }.distinctUntilChanged()
+        }
+        key(id) {
+            nativeChildrenFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
+        }
+    } else emptyList()
 
-    val bridgeStatusMessage = if (state.isAgyChat) viewModel.bridgeStatusMessage.collectAsStateWithLifecycle().value else null
-    val isReconnecting = state.isAgyChat && viewModel.isReconnecting.collectAsStateWithLifecycle().value
     val chatFontScale by viewModel.chatFontScale.collectAsState(initial = 1.0f)
 
     val currentConv = state.currentConv
@@ -200,7 +199,6 @@ internal fun ChatTimeline(
     val isActivelyRunning = state.isActivelyRunning
     val isLoadingConversation by viewModel.isLoadingConversation.collectAsStateWithLifecycle()
     val isDevModeEnabled = state.isDevModeEnabled
-    val isServerOnline = state.isServerOnline
     val isNetworkConnected = state.isNetworkConnected
     val systemConnectionState = state.systemConnectionState
     val conversationError = state.conversationError
@@ -385,9 +383,7 @@ internal fun ChatTimeline(
                                                         }
                                                     }
                                                 },
-                                                onViewRawPayload = { payloadJson ->
-                                                    callbacks.onShowRawPayload(payloadJson)
-                                                },
+                                                onViewRawPayload = callbacks.onShowRawPayload,
                                                 checkpoint = messageCheckpoints[feedItem.message.id].takeUnless { feedItem.message.isSupplement },
                                                 onRestoreCheckpoint = { msg ->
                                                     messageCheckpoints[msg.id]?.let { callbacks.onRestoreCheckpoint(msg to it) }
@@ -561,10 +557,8 @@ internal fun ChatTimeline(
                                                     viewModel.retryMessage(targetMsg)
                                                     callbacks.onUserSentMessage()
                                                 },
-                                                onViewRawPayload = { payloadJson ->
-                                                    callbacks.onShowRawPayload(payloadJson)
-                                                },
-                                                onShowArtifacts = { callbacks.onOpenArtifactsDrawer() },
+                                                onViewRawPayload = callbacks.onShowRawPayload,
+                                                onShowArtifacts = callbacks.onOpenArtifactsDrawer,
                                                 artifactsCount = artifacts.size
                                             )
                                         }
@@ -585,7 +579,7 @@ internal fun ChatTimeline(
                                                     viewModel.skipUserChoices(toolCall, msgId, responses)
                                                 },
                                                 summarizingModelName = feedItem.message.modelId.orEmpty(),
-                                                onShowArtifacts = { callbacks.onOpenArtifactsDrawer() },
+                                                onShowArtifacts = callbacks.onOpenArtifactsDrawer,
                                                 artifactsCount = artifacts.size
                                             )
                                         }
@@ -822,42 +816,60 @@ internal fun ChatTimeline(
                     }
                 }
 
-                // Dynamic Bridge / Project / Model Initialization Banner
-                DsExpandableContent(
-                    expanded = isAgyChat && !bridgeStatusMessage.isNullOrBlank() && !isReconnecting && isServerOnline != false
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 3.dp),
-                        shape = RoundedCornerShape(AntiGemDesign.radii.md),
-                        color = dsSoftSelectedFill(),
-                        border = BorderStroke(
-                            AntiGemDesign.borders.hairline,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                        )
-                    ) {
-                        DsLoadingRow(
-                            label = bridgeStatusMessage ?: "",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp)
-                        )
-                    }
-                }
-
-                // Disconnection / Reconnecting Inline Banner (Compact, non-intrusive with Reconnect action)
-                DsExpandableContent(
-                    expanded = isAgyChat && (isServerOnline == false || isReconnecting) && messages.isNotEmpty()
-                ) {
-                    DsHintBanner(
-                        text = if (isReconnecting) stringResource(R.string.chat_screen_connecting_to_antigravity) else stringResource(R.string.chat_screen_antigravity_disconnected),
-                        icon = if (isReconnecting) DsRoundedIcons.Refresh else DsRoundedIcons.Disconnected,
-                        tone = if (isReconnecting) DsStatusTone.NEUTRAL else DsStatusTone.DANGER,
-                        actionLabel = if (!isReconnecting) stringResource(R.string.chat_screen_reconnect) else null,
-                        onAction = if (!isReconnecting) { { viewModel.retryConnections() } } else null,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)
-                    )
-                }
-
+    AgyTimelineConnectionBanners(
+        viewModel = viewModel,
+        isAgyChat = isAgyChat,
+        isServerOnline = state.isServerOnline,
+        hasMessages = messages.isNotEmpty()
+    )
 }
+
+@Composable
+private fun AgyTimelineConnectionBanners(
+    viewModel: ChatViewModel,
+    isAgyChat: Boolean,
+    isServerOnline: Boolean?,
+    hasMessages: Boolean
+) {
+    val bridgeStatusMessage = if (isAgyChat) viewModel.bridgeStatusMessage.collectAsStateWithLifecycle().value else null
+    val isReconnecting = isAgyChat && viewModel.isReconnecting.collectAsStateWithLifecycle().value
+
+    // Dynamic Bridge / Project / Model Initialization Banner
+    DsExpandableContent(
+        expanded = isAgyChat && !bridgeStatusMessage.isNullOrBlank() && !isReconnecting && isServerOnline != false
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 3.dp),
+            shape = RoundedCornerShape(AntiGemDesign.radii.md),
+            color = dsSoftSelectedFill(),
+            border = BorderStroke(
+                AntiGemDesign.borders.hairline,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            )
+        ) {
+            DsLoadingRow(
+                label = bridgeStatusMessage ?: "",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+            )
+        }
+    }
+
+    // Disconnection / Reconnecting Inline Banner (Compact, non-intrusive with Reconnect action)
+    DsExpandableContent(
+        expanded = isAgyChat && (isServerOnline == false || isReconnecting) && hasMessages
+    ) {
+        DsHintBanner(
+            text = if (isReconnecting) stringResource(R.string.chat_screen_connecting_to_antigravity) else stringResource(R.string.chat_screen_antigravity_disconnected),
+            icon = if (isReconnecting) DsRoundedIcons.Refresh else DsRoundedIcons.Disconnected,
+            tone = if (isReconnecting) DsStatusTone.NEUTRAL else DsStatusTone.DANGER,
+            actionLabel = if (!isReconnecting) stringResource(R.string.chat_screen_reconnect) else null,
+            onAction = if (!isReconnecting) { { viewModel.retryConnections() } } else null,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)
+        )
+    }
+}
+
