@@ -524,9 +524,13 @@ object LocalServerManager {
             val retired = if (recovering || previousHost?.let { !it.isAlive && !it.processExited } == true) {
                 shutdownSharedHost(captureRecoveryTargets = recovering)
             } else RetiredLocalServices()
-            val selected = RuntimeEnvironments.current(app)
-            startHostAndEnabledLocalServices(app, selected)
-            restoreLocalServices(app, retired, selected.id)
+            // The explicit public-host control is not an Agent startup command.
+            // On restart, recover only the native services that belonged to the retired host.
+            rustHostLock.withLock {
+                rustHostPaused = false
+                startRustHostLocked(app)
+            }
+            restoreLocalServices(app, retired)
         }
     }
 

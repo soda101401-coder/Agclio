@@ -8,6 +8,8 @@ import ai.antigem.data.local.RustPublicServices
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.LocalServerStatus
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -151,39 +153,42 @@ object IdeDaemonManager {
                 ai.antigem.data.local.RuntimeEnvironments.projectPathForCurrent(app, savedPath))
         }
 
-        // Reactively observe unified bridge system connection state (zero polling)
+        // Observe only the actual connection owner. Local workspace status must
+        // not instantiate or subscribe to the AGY-specific transport.
         scope.launch {
-            combine(
-                ai.antigem.data.remote.AgyBridgeService.instance.systemConnectionState,
-                LocalServerManager.rustHostStatus,
-                AuthPreferences.getInstance(app).observeRemoteMode()
-            ) { state, host, remote -> Triple(state, host, remote) }.collect { (state, host, remote) ->
+            val auth = AuthPreferences.getInstance(app)
+            combine(auth.observeRemoteMode(), auth.agyBridgeHttpUrl, auth.agyHubUrl) { _, _, _ ->
+                AuthPreferences.isRemoteEndpoint()
+            }.distinctUntilChanged().collectLatest { remote ->
                 if (!remote) {
-                    _status.value = when (host) {
-                        is LocalServerStatus.Running -> DaemonStatus.RUNNING
-                        LocalServerStatus.Starting -> DaemonStatus.STARTING
-                        is LocalServerStatus.Error -> DaemonStatus.ERROR
-                        else -> DaemonStatus.STOPPED
+                    LocalServerManager.rustHostStatus.collect { host ->
+                        _status.value = when (host) {
+                            is LocalServerStatus.Running -> DaemonStatus.RUNNING
+                            LocalServerStatus.Starting -> DaemonStatus.STARTING
+                            is LocalServerStatus.Error -> DaemonStatus.ERROR
+                            else -> DaemonStatus.STOPPED
+                        }
+                        _statusMessage.value = when (host) {
+                            is LocalServerStatus.Running -> "本地 Rust 公共服务运行中"
+                            LocalServerStatus.Starting -> "本地 Rust 公共服务启动中"
+                            is LocalServerStatus.Error -> host.message
+                            else -> "本地 Rust 公共服务已停止"
+                        }
                     }
-                    _statusMessage.value = when (host) {
-                        is LocalServerStatus.Running -> "本地 Rust 公共服务运行中"
-                        LocalServerStatus.Starting -> "本地 Rust 公共服务启动中"
-                        is LocalServerStatus.Error -> host.message
-                        else -> "本地 Rust 公共服务已停止"
-                    }
-                    return@collect
-                }
-                when (state) {
-                    is ai.antigem.data.remote.SystemConnectionState.Connected -> {
-                        _status.value = DaemonStatus.RUNNING
-                        val ep = AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
-                        _statusMessage.value = "运行于 $ep"
-                    }
-                    is ai.antigem.data.remote.SystemConnectionState.Offline,
-                    is ai.antigem.data.remote.SystemConnectionState.Error -> {
-                        _status.value = DaemonStatus.ERROR
-                        val ep = AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
-                        _statusMessage.value = "服务器离线（$ep）"
+                } else {
+                    ai.antigem.data.remote.AgyBridgeService.instance.systemConnectionState.collect { state ->
+                        val endpoint = AuthPreferences.currentBridgeHttpUrl.removePrefix("http://").removePrefix("https://")
+                        when (state) {
+                            is ai.antigem.data.remote.SystemConnectionState.Connected -> {
+                                _status.value = DaemonStatus.RUNNING
+                                _statusMessage.value = "运行于 $endpoint"
+                            }
+                            is ai.antigem.data.remote.SystemConnectionState.Offline,
+                            is ai.antigem.data.remote.SystemConnectionState.Error -> {
+                                _status.value = DaemonStatus.ERROR
+                                _statusMessage.value = "服务器离线（$endpoint）"
+                            }
+                        }
                     }
                 }
             }
