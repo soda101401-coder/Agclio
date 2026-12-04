@@ -674,10 +674,8 @@ private fun ai.antigem.data.agent.AgentControl.toComposerGroup(
     context: android.content.Context,
     selectConfirmed: ((String, String, (Boolean) -> Unit) -> Unit)? = null,
     select: (String, String) -> Unit,
-): ComposerOptionGroup = ComposerOptionGroup(semantic, label, choices.mapNotNull { choice ->
-    val kind = choice.permissionKind
-    val label = if (kind != null) quickPermissionLabel(context, kind) ?: return@mapNotNull null
-        else choice.displayLabel
+): ComposerOptionGroup = ComposerOptionGroup(semantic, label, choices.map { choice ->
+    val label = choice.permissionKind?.let { quickPermissionLabel(context, it) } ?: choice.displayLabel
     ComposerControlOption(choice.id, label, choice.id == selectedId,
         onSelectWithResult = if (confirmedWrite && selectConfirmed != null) { done -> selectConfirmed(id, choice.id, done) } else null,
         description = choice.description.ifBlank { description }) {

@@ -16,6 +16,13 @@ class SlashCommandPresentationTest {
         assertEquals("/compact", item.command)
     }
 
+    @Test fun nativeDescriptionTakesPrecedenceOverLocalFallback() {
+        val item = SlashCommandItem("compact", "/compact", "New native behavior", "command")
+        assertEquals("New native behavior", slashDisplayDescription(item, "旧版说明"))
+        assertEquals("旧版说明", slashDisplayDescription(item.copy(description = ""), "旧版说明"))
+        assertEquals("New native behavior", slashDisplayDescription(item, ""))
+    }
+
     @Test fun sameCommandUsesProviderSpecificMeaning() {
         val item = SlashCommandItem("agents", "/agents", "", "command")
         assertEquals("agents_codex", slashTextKey(AgentKind.CODEX, item))

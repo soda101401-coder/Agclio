@@ -197,8 +197,14 @@ internal fun slashTextKey(agent: AgentKind?, item: SlashCommandItem): String? {
     return agent?.let { slashKeys[it] }?.get(item.command.removePrefix("/").lowercase())
 }
 
+/** Native descriptions are current session data. Local text is a fallback, not a replacement. */
+internal fun slashDisplayDescription(item: SlashCommandItem, fallback: String): String =
+    item.description.ifBlank { fallback }
+
 internal fun slashCommandPresentation(context: Context, agent: AgentKind?, item: SlashCommandItem): SlashCommandPresentation {
     val localized = slashTextKey(agent, item)?.let(slashTexts::get)
-    return if (localized == null) SlashCommandPresentation(null, item.description)
-    else SlashCommandPresentation(context.getString(localized.label), context.getString(localized.description))
+    return SlashCommandPresentation(
+        localized?.let { context.getString(it.label) },
+        slashDisplayDescription(item, localized?.let { context.getString(it.description) }.orEmpty())
+    )
 }
