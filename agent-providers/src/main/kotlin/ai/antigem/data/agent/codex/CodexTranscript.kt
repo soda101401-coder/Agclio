@@ -238,6 +238,27 @@ class CodexTranscript(var threadId: String = "") {
         for (t in turns.values) finishStreaming(t, t.status == "inProgress")
     }
 
+    /** Reconcile only the completed turn, keeping all earlier live/history state. */
+    fun mergeCompletedTurn(stored: JsonObject): Boolean {
+        val id = stored.str("id") ?: return false
+        val previous = turns[id] ?: return false
+        if (stored.str("status") !in setOf("completed", "failed", "interrupted") ||
+            previous.status == "inProgress" || stored.a("items") == null) return false
+        val replacement = turnOf(stored)
+        if (!replacement.items.keys.containsAll(previous.items.keys)) return false
+        replacement.usage = previous.usage
+        replacement.turnUsage = previous.turnUsage
+        replacement.requestCount = previous.requestCount
+        replacement.model = previous.model
+        replacement.plan = previous.plan
+        replacement.reroutes.addAll(previous.reroutes)
+        if (replacement.unifiedDiff == null) replacement.unifiedDiff = previous.unifiedDiff
+        replacement.projectionVersion = previous.projectionVersion + 1
+        turns[id] = replacement
+        localPrompts.keys.removeAll(replacement.items.values.mapNotNull { it.json.str("clientId") }.toSet())
+        return true
+    }
+
     private fun turnOf(t: JsonObject): Turn {
         val turn = Turn(t.str("id").orEmpty())
         applyTurnFields(turn, t)

@@ -428,4 +428,20 @@ class CodexTranscriptTest {
         assertEquals(listOf("t1", "t1", "t2"), prompts.map { it.nativeTurnId })
     }
 
+
+    @Test
+    fun completedTurnMergePreservesEarlierHistory() {
+        val t = CodexTranscript("tail")
+        fun turn(id: String, text: String): JsonObject = CodexJson.parseToJsonElement(
+            """{"id":"$id","status":"completed","items":[{"id":"a_$id","type":"agentMessage","text":"$text"}]}"""
+        ).obj()!!
+        t.loadHistory(listOf(turn("one", "old reply"), turn("two", "live reply")), false)
+        assertTrue(t.mergeCompletedTurn(turn("two", "stored reply")))
+        val messages = replies(t.toChatMessages("tail", emptySet(), null))
+        assertEquals(2, messages.size)
+        assertTrue(messages[0].content.contains("old reply"))
+        assertTrue(messages[1].content.contains("stored reply"))
+        assertFalse(t.mergeCompletedTurn(turn("unknown", "unrelated")))
+    }
+
 }

@@ -1305,7 +1305,7 @@ class CodexChatBackend(
     }
 
     /** Loads the chat's turns (without loading the thread in Codex: reading needs no subscription). On [worker]. */
-    private suspend fun reload(id: String, restoreChoices: Boolean = false): Boolean {
+    private suspend fun reload(id: String, restoreChoices: Boolean = false, completedTurnId: String? = null): Boolean {
         val effortRevisionAtStart = effortSelectionRevision.get()
         val modelRevisionAtStart = modelSelectionRevision.get()
         val planRevisionAtStart = planSelectionRevision.get()
@@ -1329,7 +1329,7 @@ class CodexChatBackend(
         var pages = 0
         do {
             val page = client.rpc("thread/turns/list", buildJsonObject {
-                put("threadId", id); put("limit", 30); put("itemsView", "full"); put("sortDirection", "desc")
+                put("threadId", id); put("limit", if (completedTurnId == null) 30 else 1); put("itemsView", "full"); put("sortDirection", "desc")
                 cursor?.let { put("cursor", it) }
             }, binding = binding).getOrElse { e ->
                 if (attachedId == id) _conversationError.value = "无法加载此聊天：${e.message}"
@@ -1337,9 +1337,10 @@ class CodexChatBackend(
             }.obj()
             turns.addAll(page.a("data").orEmpty().mapNotNull { it.obj() })
             cursor = page.str("nextCursor")
-        } while (cursor != null && ++pages < 4)
+        } while (completedTurnId == null && cursor != null && ++pages < 4)
         if (attachedId != id) return false
         val active = read.o("status").str("type") == "active"
+        if (completedTurnId != null && (active || transcript.isTurnActive || turnStartedAt > reloadStartedAt)) return false
         // a turn started while this was loading: the snapshot is older than what is on screen, its end reloads again
         if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return false
         // each turn's model and token use: Codex's record on disk (history has neither)
@@ -1351,9 +1352,18 @@ class CodexChatBackend(
         }
         recordEffectivePermission(id, JsonObject(read.orEmpty() + readResponse.orEmpty()), fromSettings = false)
         if (attachedId != id || wantedId != id) return false
+        if (completedTurnId != null) {
+            if (transcript.isTurnActive || turnStartedAt > reloadStartedAt) return false
+            val completed = turns.singleOrNull()?.takeIf { it.str("id") == completedTurnId }
+            if (completed == null || !transcript.mergeCompletedTurn(completed)) {
+                return reload(id)
+            }
+            meta?.get(completedTurnId)?.let { transcript.applyMeta(mapOf(completedTurnId to it)) }
+        } else {
+            transcript.loadHistory(turns.asReversed(), active)
+            meta?.let { transcript.applyMeta(it) }
+        }
         transcript.model = read.str("model")
-        transcript.loadHistory(turns.asReversed(), active)
-        meta?.let { transcript.applyMeta(it) }
         if (restoreChoices && nativeControlsRevision == nativeRevisionAtStart) {
             // Current thread settings take precedence over historical turn metadata.
             // Preserve any next-turn choice that has not yet been dispatched.
@@ -1380,7 +1390,7 @@ class CodexChatBackend(
         refreshQueue(id)
         emitNow()
         // Optional feature discovery must not block chat history or mark it as failed.
-        backendScope.launch(worker) {
+        if (completedTurnId == null) backendScope.launch(worker) {
             if (attachedId == id && wantedId == id && !_goalBusy.value) readGoal(id)
         }
         return catalogUpdated
@@ -3877,11 +3887,14 @@ class CodexChatBackend(
             onTurnFinished()
             // Native rate-limit events update the observed account. Only recover a missing snapshot.
             if (controlsDefault(binding) && _rateLimits.value == null) refreshRateLimitsSoon(binding)
-            // the stored chat is the reference (final items): load it again once the turn is over
+            // Reconcile the finished native turn, not the full transcript.
             val id = tid
+            val finishedTurn = p.o("turn").str("id")
+            val started = turnStartedAt
             backendScope.launch(worker) {
-                delay(500)
-                if (attachedId != id || transcript.isTurnActive || !reload(id))
+                delay(500) // Native storage can settle after the completion notification.
+                if (attachedId != id || transcript.isTurnActive || turnStartedAt != started ||
+                    !reload(id, completedTurnId = finishedTurn))
                     scheduleHistoryRefresh(binding)
             }
             return

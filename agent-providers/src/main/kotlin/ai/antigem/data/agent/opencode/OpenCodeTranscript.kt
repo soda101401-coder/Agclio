@@ -204,16 +204,37 @@ class OpenCodeTranscript(var sessionId: String = "") {
 
     /** Replaces everything with the stored messages ([items] newest or oldest first, both work). */
     fun loadHistory(items: List<JsonObject>, active: Boolean) {
+        replaceHistory(items, active, emptyList())
+    }
+
+    /** A partial newest page is usable only if its oldest record overlaps
+     * the current transcript. Preserve everything strictly before it. */
+    fun mergeRecentHistory(items: List<JsonObject>): Boolean {
+        val oldest = items.minOfOrNull { it.o("time").long("created") ?: return false } ?: return false
+        val ids = items.mapNotNull { it.str("id") }.toSet()
+        if (messages.values.none { it.id in ids && it.created == oldest }) return false
+        // Reject a split boundary or a page that has not persisted the
+        // observed tail yet. Do not treat missing live records as deletions.
+        if (messages.values.any { it.created >= oldest && it.id !in ids && !it.local && !it.pending }) return false
+        val prefix = messages.values.filter { it.created < oldest && it.id !in ids }
+        replaceHistory(items, false, prefix)
+        return true
+    }
+
+    private fun replaceHistory(items: List<JsonObject>, active: Boolean, prefix: List<Msg>) {
         // prompts sent a moment ago (and the app's own error cards) that the stored list does not show yet stay visible:
         // without this a prompt sent while the previous turn's history was loading vanished, and its reply was glued
         // to the answer before it
         val storedIds = items.mapNotNull { it.str("id") }.toHashSet()
-        val keep = messages.values.filter { (it.local || it.pending) && it.id !in storedIds }
+        val prefixIds = prefix.map { it.id }.toHashSet()
+        val keep = messages.values.filter { (it.local || it.pending) && it.id !in storedIds && it.id !in prefixIds }
         val childIds = messages.values.flatMap { msg ->
             msg.parts.mapNotNull { part -> part.nativeChildId?.let { (msg.id to part.key) to it } }
         }.toMap()
-        completedProjections.clear()
+        if (prefix.isEmpty()) completedProjections.clear()
+        else completedProjections.keys.removeAll { key -> key.steps.any { it.id !in prefixIds } }
         messages.clear()
+        for (msg in prefix) messages[msg.id] = msg
         val sorted = items.sortedWith(compareBy({ it.o("time").long("created") ?: 0L }, { it.str("id") ?: "" }))
         for (m in sorted) applyStored(m)
         for (msg in messages.values) for (part in msg.parts) {

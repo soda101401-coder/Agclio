@@ -1508,7 +1508,7 @@ class OpenCodeChatBackend(
     }
 
     /** Loads the chat's messages, pending approvals and questions from OpenCode (on [worker]). */
-    private suspend fun reload(id: String, capturedScope: OpenCodeBridgeClient.McpLocation? = null): Boolean {
+    private suspend fun reload(id: String, capturedScope: OpenCodeBridgeClient.McpLocation? = null, recentOnly: Boolean = false): Boolean {
         val reloadStartedAt = System.nanoTime()
         val scope = capturedScope ?: try {
             client.mcpLocation(null, id)
@@ -1518,7 +1518,7 @@ class OpenCodeChatBackend(
             if (attachedId == id) _conversationError.value = "无法连接此会话的 OpenCode 实例：${error.message}"
             return false
         }
-        val history = client.readCursorPages("/session/$id/message?limit=200&order=desc", scope, 10)
+        val history = client.readCursorPages("/session/$id/message?limit=200&order=desc", scope, if (recentOnly) 1 else 10)
             .getOrElse { e ->
                 if (attachedId == id) _conversationError.value = "无法加载此聊天：${e.message}"
                 return false
@@ -1535,14 +1535,18 @@ class OpenCodeChatBackend(
         val forms = client.get("/session/$id/form", scope).getOrNull().obj().a("data")?.mapNotNull { it.obj() }
         try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return false }
         if (attachedId != id) return false
-        if (!history.complete) _conversationError.value = "历史尚未全部读取，当前仅显示最近一部分消息。"
+        if (!history.complete && !recentOnly) _conversationError.value = "历史尚未全部读取，当前仅显示最近一部分消息。"
         refreshNativeInbox(id, scope)
         if (attachedId != id) return false
         try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return false }
         // a turn started while this was loading (a message sent right after the last reply): the snapshot is older than
         // what is on screen, and the turn's end loads it again
         if (!active && transcript.isTurnActive && turnStartedAt > reloadStartedAt) return false
-        transcript.loadHistory(items, active)
+        if (recentOnly) {
+            if (active || transcript.isTurnActive || turnStartedAt > reloadStartedAt) return false
+            if (history.complete) transcript.loadHistory(items, false)
+            else if (!transcript.mergeRecentHistory(items)) return reload(id, scope)
+        } else transcript.loadHistory(items, active)
         permissionScope = scope.takeIf { perms != null }
         formScope = scope.takeIf { forms != null }
         if (perms != null) {
@@ -2657,11 +2661,12 @@ class OpenCodeChatBackend(
                 emitNow()
                 if (type == "session.execution.succeeded") titleIfMissing(sid)
                 onTurnFinished()
-                // the stored chat is the reference (ids, final texts, usage): reload it once the turn is over
+                // Only the newest stored page is needed for normal completion.
                 val id = sid
+                val started = turnStartedAt
                 backendScope.launch(worker) {
-                    delay(400)
-                    if (attachedId != id || transcript.isTurnActive || !reload(id, scope))
+                    delay(400) // Let native storage settle; the live result is already visible.
+                    if (attachedId != id || transcript.isTurnActive || turnStartedAt != started || !reload(id, scope, recentOnly = true))
                         scheduleHistoryRefresh(scope)
                 }
                 return

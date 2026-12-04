@@ -550,4 +550,24 @@ class OpenCodeTranscriptTest {
         assertEquals(AgentRunPhase.WAITING_MODEL, t.buildRunSnapshot(sid).phase)
     }
 
+
+    @Test
+    fun recentHistoryKeepsEarlierMessagesAndRejectsUnanchoredPage() {
+        val t = OpenCodeTranscript("tail")
+        t.loadHistory(miniHistory, false)
+        val recent = listOf(
+            """{"id":"msg_a2","type":"assistant","content":[{"type":"text","text":"stored answer"}],"time":{"created":1001,"completed":1002}}""",
+            """{"id":"msg_a3","type":"user","text":"next prompt","time":{"created":1003}}"""
+        ).map { OpenCodeJson.parseToJsonElement(it).jsonObject }
+        assertTrue(t.mergeRecentHistory(recent))
+        val messages = t.toChatMessages("tail")
+        assertEquals(3, messages.size)
+        assertTrue(messages[0].content.contains("first prompt"))
+        assertTrue(messages[1].content.contains("stored answer"))
+        assertFalse(t.mergeRecentHistory(listOf(OpenCodeJson.parseToJsonElement(
+            """{"id":"unrelated","type":"user","text":"other","time":{"created":2000}}"""
+        ).jsonObject)))
+        assertEquals(3, t.toChatMessages("tail").size)
+    }
+
 }
