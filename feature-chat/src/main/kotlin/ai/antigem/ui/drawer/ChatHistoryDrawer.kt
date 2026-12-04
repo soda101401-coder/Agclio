@@ -146,6 +146,7 @@ internal fun historyDefaultGroup(keys: Collection<String>): String? =
     keys.firstOrNull { it != PINNED_GROUP } ?: keys.firstOrNull()
 
 internal fun <T> historyStableOrder(previous: List<T>, current: List<T>): List<T> {
+    if (previous.isEmpty() || current.isEmpty()) return current
     val available = current.toSet()
     val existing = previous.filter { it in available }
     val seen = existing.toSet()
@@ -305,8 +306,8 @@ fun ChatHistoryDrawer(
         }
         children.groupBy { it.parentConversationId!! } to roots
     }
-    val topLevelChats = remember(rootChats, pinnedIds) {
-        rootChats.sortedByDescending { it.id in pinnedIds }
+    val topLevelChats = remember(groupByWorkspace, rootChats, pinnedIds) {
+        if (groupByWorkspace) rootChats else rootChats.sortedByDescending { it.id in pinnedIds }
     }
 
     var expandedParentIds by remember { mutableStateOf(setOf<String>()) }
@@ -331,22 +332,22 @@ fun ChatHistoryDrawer(
     val chatKeys = remember(rankedGroups) {
         rankedGroups.mapValues { (_, chats) -> chats.map { it.id }.toSet() }
     }
-    LaunchedEffect(isOpen, groupByWorkspace, agentFilter, showArchived, teamsOnly, searchQuery, groupKeys, chatKeys) {
-        if (isOpen && groupByWorkspace) {
-            groupOrder = historyStableOrder(groupOrder, groupKeys.toList())
-                .sortedByDescending { it == PINNED_GROUP }
-            chatOrder = rankedGroups.mapValues { (key, chats) ->
-                historyStableOrder(chatOrder[key].orEmpty(), chats.map { it.id })
-            }
-        }
-    }
     val grouped = remember(rankedGroups, groupOrder, chatOrder) {
         historyStableOrder(groupOrder, groupKeys.toList()).sortedByDescending { it == PINNED_GROUP }
             .associateWith { key ->
                 val chats = rankedGroups.getValue(key)
-                val byId = chats.associateBy { it.id }
-                historyStableOrder(chatOrder[key].orEmpty(), chats.map { it.id }).mapNotNull(byId::get)
+                val previous = chatOrder[key].orEmpty()
+                if (previous.isEmpty()) chats else {
+                    val byId = chats.associateBy { it.id }
+                    historyStableOrder(previous, chats.map { it.id }).mapNotNull(byId::get)
+                }
             }
+    }
+    LaunchedEffect(isOpen, groupByWorkspace, agentFilter, showArchived, teamsOnly, searchQuery, groupKeys, chatKeys) {
+        if (isOpen && groupByWorkspace) {
+            groupOrder = grouped.keys.toList()
+            chatOrder = grouped.mapValues { (_, chats) -> chats.map { it.id } }
+        }
     }
     val groupLabels = remember(grouped) {
         grouped.mapValues { (key, chats) -> historyWorkspaceLabel(key, chats.first()) }
