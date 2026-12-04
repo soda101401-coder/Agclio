@@ -418,6 +418,9 @@ mod tests {
         assert_eq!(wide["autoExecutionPolicy"], agy_hub::CMD_OFF);
         assert_eq!(wide["nonWorkspaceFileAccessPolicy"], agy_hub::FILE_ALLOW);
         assert_eq!(wide["inheritGlobal"], false);
+        for preset in ["inherit", "manual", "wide", "auto"] {
+            assert!(agy_hub::build_preset_params(preset).unwrap().get("artifactReviewMode").is_none());
+        }
 
         let ctx = agy_hub::AgyHubCatalogContext {
             has_global: true,

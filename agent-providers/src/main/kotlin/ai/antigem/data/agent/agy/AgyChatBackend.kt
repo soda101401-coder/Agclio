@@ -640,34 +640,6 @@ class AgyChatBackend(
         }
     }
 
-    init {
-        // Use confirmed Hub settings and resolve each live native tool request once.
-        backendScope.launch(Dispatchers.Main.immediate) {
-            var owner: Pair<String, QueueOrigin>? = null
-            val attempted = mutableSetOf<Pair<String, Int>>()
-            combine(pendingApprovals, _currentConversation, securityManager.globalSecuritySettings,
-                securityManager.projectsList, _streamRun) { pending, conv, _, _, run ->
-                Triple(pending, conv, run)
-            }.collect { (pending, conv, run) ->
-                if (conv == null || run?.conversationId != conv.id || activeStreamConversationId != conv.id ||
-                    trajectoryEngine.conversationId != conv.id || !localCascadeMatches(conv.id, conv.isCloud)) return@collect
-                val origin = conversationQueueOrigin(conv.id)
-                val nextOwner = conv.id to origin
-                if (owner != nextOwner) { owner = nextOwner; attempted.clear() }
-                if (!securityManager.automaticToolApproval(conv, origin.hub)) return@collect
-                pending.forEach { approval ->
-                    val tool = approval.toolCall
-                    val step = tool.stepIndex ?: return@forEach
-                    val trajectory = tool.trajectoryId?.takeIf { it.isNotBlank() } ?: return@forEach
-                    // User questions and unknown interactions are not tool grants.
-                    if (tool.interactionType?.lowercase() !in setOf("permission", "mcp", "readurlcontent", "read_url_content", "browseraction", "browser_action")) return@forEach
-                    if (attempted.add(trajectory to step))
-                        approveAndExecuteTerminalTool(tool, approval.messageId, "PERMISSION_SCOPE_ONCE")
-                }
-            }
-        }
-    }
-
     private fun refreshQuotaAfterRun(runtimeId: String?) {
         quotaAfterRunJobs.remove(runtimeId)?.cancel()
         val origin = queueOrigin(runtimeId)

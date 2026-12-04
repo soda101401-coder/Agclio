@@ -1203,9 +1203,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     override fun controls(conversationId: String) = stateOrNull(conversationId)?.let { state ->
         val native = state.mapControls(state.connected).controls
         if (state.transcript.provider.id != "agy") native else native.copy(options = listOf(
-            AgentControl("agy-tool-approval", "全局工具审批",
+            AgentControl("agy-tool-approval", "ACP 启动权限",
                 if (AcpPreferences.get(app).agyFullAccess) "agy-auto-approve" else "agy-ask",
-                listOf(AgentControlChoice("agy-auto-approve", "自动"), AgentControlChoice("agy-ask", "手动")),
+                listOf(AgentControlChoice("agy-auto-approve", "跳过审批"), AgentControlChoice("agy-ask", "原生策略")),
                 category = "permission")
         ) + native.options)
     }?.let { controls ->
@@ -2539,14 +2539,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     (current.transcript.provider.id == "agy" && (executionUnavailable(id) != null || agyAuthBusy(current.transcript.runtimeId)))
                 ) false
                 else {
-                    // The user-selected AGY automatic mode also covers native ACP requests
-                    // that still arrive after session restoration. Use only an offered allow option.
-                    val automatic = current.transcript.provider.id == "agy" && AcpPreferences.get(app).agyFullAccess
-                    val options = (request.obj("params")?.get("options") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-                    val allow = if (automatic) (options.firstOrNull { it.str("kind") == "allow_once" }
-                        ?: options.firstOrNull { it.str("kind") == "allow_always" })?.str("optionId") else null
-                    if (!allow.isNullOrBlank()) reply.complete(permissionResult(allow))
-                    else change(id) { it.copy(approvals = it.approvals + approval) }
+                    // Native launch policy is evaluated by the CLI. Any request it still
+                    // emits is a real approval and must remain visible to the user.
+                    change(id) { it.copy(approvals = it.approvals + approval) }
                     true
                 }
                 registered()

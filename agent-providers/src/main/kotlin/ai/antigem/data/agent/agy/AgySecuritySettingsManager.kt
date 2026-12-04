@@ -201,7 +201,12 @@ class AgySecuritySettingsManager(
                 return@launch
             }
             if (resolved.inheritGlobal) {
-                if (project != null) patchProject(project, inherit = true, onComplete = onComplete)
+                if (project != null) patchProject(
+                    project,
+                    autoExec = "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED",
+                    fileAccess = "AGENT_SETTING_POLICY_UNSPECIFIED",
+                    onComplete = onComplete
+                )
                 else onComplete?.invoke(false)
                 return@launch
             }
@@ -211,8 +216,8 @@ class AgySecuritySettingsManager(
                 onComplete?.invoke(false)
                 return@launch
             }
-            if (project != null) patchProject(project, autoExec, fileAccess, review = resolved.artifactReviewMode, onComplete = onComplete)
-            else updateGlobal(autoExec = autoExec, fileAccess = fileAccess, review = resolved.artifactReviewMode, targetHubUrl = targetHub, onComplete = onComplete)
+            if (project != null) patchProject(project, autoExec, fileAccess, onComplete = onComplete)
+            else updateGlobal(autoExec = autoExec, fileAccess = fileAccess, targetHubUrl = targetHub, onComplete = onComplete)
         }
     }
 
@@ -265,7 +270,8 @@ class AgySecuritySettingsManager(
 
     fun updateGlobalCustomFileAccessPolicy(policy: String) = updateGlobal(fileAccess = policy)
 
-    fun updateGlobalTerminalSandbox(enabled: Boolean) = updateGlobal(sandbox = enabled)
+    fun updateGlobalTerminalSandbox(enabled: Boolean, onComplete: ((Boolean) -> Unit)? = null) =
+        updateGlobal(sandbox = enabled, onComplete = onComplete)
 
     fun settingsMatchConversation(conversation: Conversation?, unstarted: Boolean = false): Boolean {
         if (settingsHub != AuthPreferences.currentHubUrl || _globalSecuritySettings.value == null) return false
@@ -303,16 +309,6 @@ class AgySecuritySettingsManager(
         return project?.autoExecutionPolicy ?: _globalSecuritySettings.value?.autoExecutionPolicy ?: unspecified
     }
 
-    fun automaticToolApproval(conversation: Conversation, hubUrl: String): Boolean {
-        if (settingsHub != hubUrl || !settingsMatchConversation(conversation)) return false
-        val global = _globalSecuritySettings.value ?: return false
-        val project = projectFor(conversation)
-        if (project == null && (conversation.workspaceUri?.isNotBlank() == true || conversation.cloudProjectId != null)) return false
-        val command = project?.autoExecutionPolicy ?: global.autoExecutionPolicy
-        val files = project?.fileAccessPolicy ?: global.nonWorkspaceFileAccessPolicy
-        return command == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" && files == "AGENT_SETTING_POLICY_ALLOW"
-    }
-
     fun updateProjectReview(project: AgyHubClient.ProjectItem, review: String, onComplete: ((Boolean) -> Unit)? = null) =
         patchProject(project, review = review, onComplete = onComplete)
 
@@ -343,9 +339,9 @@ class AgySecuritySettingsManager(
                         applied = projects.any {
                             it.id == project.id &&
                                 (!inherit || it.isInheritingGlobal == true) &&
-                                (review == null || it.artifactReviewMode == review) &&
-                                (autoExec == null || it.autoExecutionPolicy == autoExec) &&
-                                (fileAccess == null || it.fileAccessPolicy == fileAccess)
+                                (review == null || it.artifactReviewMode == review.takeUnless { value -> value == "ARTIFACT_REVIEW_MODE_UNSPECIFIED" }) &&
+                                (autoExec == null || it.autoExecutionPolicy == autoExec.takeUnless { value -> value == "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED" }) &&
+                                (fileAccess == null || it.fileAccessPolicy == fileAccess.takeUnless { value -> value == "AGENT_SETTING_POLICY_UNSPECIFIED" })
                         }
                     }
                     if (!applied) _conversationError.value = refreshed.exceptionOrNull()?.message ?: "工作区设置未确认"

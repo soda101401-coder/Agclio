@@ -444,8 +444,8 @@ fun AgyAcpPermissionControl() {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("ACP 自动审批", style = AntiGemDesign.typography.rowTitle)
-                Text("官方启动参数 · 影响所有本地 AGY ACP 会话", style = AntiGemDesign.typography.rowSubtitle)
+                Text("ACP 跳过工具审批", style = AntiGemDesign.typography.rowTitle)
+                Text("关闭时遵循 CLI 原生权限策略 · 影响所有本地 AGY ACP 会话", style = AntiGemDesign.typography.rowSubtitle)
             }
             SettingsSwitch(fullAccess, onCheckedChange = {
                 if (!canChange) error = "请先完成或停止 AGY 任务。"
@@ -456,7 +456,7 @@ fun AgyAcpPermissionControl() {
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
     }
     if (confirmEnable) ai.antigem.ui.designsystem.DsConfirmDialog(
-        title = "启用 AGY 自动审批？",
+        title = "启用 AGY 跳过工具审批？",
         message = "官方 --dangerously-skip-permissions 会自动批准工具权限请求。所有本地 AGY ACP 会话将以此参数重新连接；这不是沙箱隔离。仅在信任代码与工具时启用。",
         confirmLabel = "启用", dismissLabel = "取消", confirmEnabled = canChange,
         onDismiss = { confirmEnable = false },

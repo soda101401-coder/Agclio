@@ -914,7 +914,7 @@ private fun routedComposerSections(
         opt.category == "mode" || "mode" in id || "模式" in lbl || "权限" in lbl
     }
     val tierOptions = effortControl?.toComposerOptions(viewModel::selectChatOption).orEmpty()
-    val permissionTitle = if (modeControl?.id == "agy-tool-approval") "全局工具审批" else "权限"
+    val permissionTitle = if (modeControl?.id == "agy-tool-approval") modeControl.label else "权限"
     val permissionOptions = modeControl?.toComposerOptions(viewModel::selectChatOption).orEmpty()
     val additionalOptions = controls.options
         .filterNot { it == workMode || it == effortControl || it == modeControl }
@@ -1356,7 +1356,7 @@ private fun agyComposerSections(
     val command = project?.autoExecutionPolicy ?: global?.autoExecutionPolicy
     val fileAccess = project?.fileAccessPolicy ?: global?.nonWorkspaceFileAccessPolicy
     val review = project?.artifactReviewMode ?: global?.artifactReviewMode
-    val inherited = project?.isInheritingGlobal == true
+    val inherited = project != null && project.autoExecutionPolicy == null && project.fileAccessPolicy == null
     var agyCatalog by remember(currentConv?.id, securityHub, project?.id, rustHostGeneration, hubStatus.generation, hubStatus.accountRevision) {
         mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
     }
@@ -1394,13 +1394,17 @@ private fun agyComposerSections(
             }
         )
     }
-    val additionalOptions = if (global != null && review != null) {
-        listOf(ComposerOptionGroup("审阅", listOf(
-            "ARTIFACT_REVIEW_MODE_ALWAYS" to "询问",
-            "ARTIFACT_REVIEW_MODE_AUTO" to "智能",
-            "ARTIFACT_REVIEW_MODE_TURBO" to "自动"
-        ).map { (id, label) ->
-            ComposerControlOption(id, label, review == id,
+    val additionalOptions = if (global != null) buildList {
+        val reviewChoices = buildList {
+            if (project != null) add("ARTIFACT_REVIEW_MODE_UNSPECIFIED" to "继承")
+            add("ARTIFACT_REVIEW_MODE_ALWAYS" to "询问")
+            add("ARTIFACT_REVIEW_MODE_AUTO" to "智能")
+            add("ARTIFACT_REVIEW_MODE_TURBO" to "自动")
+        }
+        add(ComposerOptionGroup("成果审阅", reviewChoices.map { (id, label) ->
+            val selected = if (project != null) (project.artifactReviewMode ?: "ARTIFACT_REVIEW_MODE_UNSPECIFIED") == id
+                else review == id
+            ComposerControlOption(id, label, selected,
                 onSelectWithResult = { done ->
                     if (!viewModel.agyBackend.canConfigureConversationSecurity(currentConv) ||
                         securityHub != ai.antigem.data.preferences.AuthPreferences.currentHubUrl) done(false)
@@ -1408,6 +1412,14 @@ private fun agyComposerSections(
                     else manager.updateGlobalArtifactReviewMode(id, done)
                 }
             )
+        }))
+        add(ComposerOptionGroup("全局终端沙箱", listOf(false, true).map { enabled ->
+            ComposerControlOption(enabled.toString(), if (enabled) "开启" else "关闭",
+                global.enableTerminalSandbox == enabled, onSelectWithResult = { done ->
+                    if (!viewModel.agyBackend.canConfigureConversationSecurity(currentConv) ||
+                        securityHub != ai.antigem.data.preferences.AuthPreferences.currentHubUrl) done(false)
+                    else manager.updateGlobalTerminalSandbox(enabled, done)
+                })
         }))
     } else emptyList()
     LaunchedEffect(Unit) { viewModel.refreshQuotas(force = true, showToastFeedback = false) }
