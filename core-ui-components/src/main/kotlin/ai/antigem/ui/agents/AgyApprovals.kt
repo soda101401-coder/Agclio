@@ -34,8 +34,16 @@ fun agyApprovalItems(
     // Only PermissionInteraction carries a native PermissionScope. MCP,
     // browser and artifact interactions carry a single confirmation boolean.
     val supportsScope = call.interactionType.equals("permission", ignoreCase = true)
+    fun scopeAllowed(value: String): Boolean = call.nativeApprovalScopes?.let { scopes ->
+        value in scopes || (value == PermissionScopes.PROJECT && PermissionScopes.WORKSPACE in scopes)
+    } ?: true
     fun scope(label: String, description: String, value: String) =
-        ApprovalChoice(label, description) { onApprove(call, approval.messageId, value) }
+        ApprovalChoice(label, description) {
+            val native = if (value == PermissionScopes.PROJECT && call.nativeApprovalScopes?.let {
+                    value !in it && PermissionScopes.WORKSPACE in it
+                } == true) PermissionScopes.WORKSPACE else value
+            onApprove(call, approval.messageId, native)
+        }
     ApprovalItem(
         key = call.id,
         agent = AgentKind.AGY,
@@ -44,10 +52,10 @@ fun agyApprovalItems(
         subtitle = call.name,
         preview = if (call.toolType == ToolType.BASH) "$ $body" else body,
         primary = ApprovalChoice(context.getString(R.string.app_permissions_dialog_allow)) { onApprove(call, approval.messageId, PermissionScopes.ONCE) },
-        always = if (supportsScope) listOf(
-            scope(context.getString(R.string.main_ui_for_this_conversation), context.getString(R.string.main_ui_don_t_ask_again_in_this_chat), PermissionScopes.CONVERSATION),
-            scope(context.getString(R.string.main_ui_in_this_workspace), context.getString(R.string.main_ui_don_t_ask_again_in_this_project), PermissionScopes.PROJECT),
-            scope(context.getString(R.string.main_ui_everywhere), context.getString(R.string.main_ui_don_t_ask_again_anywhere), PermissionScopes.GLOBAL)
+        always = if (supportsScope) listOfNotNull(
+            scope(context.getString(R.string.main_ui_for_this_conversation), context.getString(R.string.main_ui_don_t_ask_again_in_this_chat), PermissionScopes.CONVERSATION).takeIf { scopeAllowed(PermissionScopes.CONVERSATION) },
+            scope(context.getString(R.string.main_ui_in_this_workspace), context.getString(R.string.main_ui_don_t_ask_again_in_this_project), PermissionScopes.PROJECT).takeIf { scopeAllowed(PermissionScopes.PROJECT) },
+            scope(context.getString(R.string.main_ui_everywhere), context.getString(R.string.main_ui_don_t_ask_again_anywhere), PermissionScopes.GLOBAL).takeIf { scopeAllowed(PermissionScopes.GLOBAL) }
         ) else emptyList(),
         denyPlaceholder = context.getString(R.string.main_ui_tell_antigravity_what_to_do_instead_optional),
         onDeny = { onReject(call, approval.messageId, it) }

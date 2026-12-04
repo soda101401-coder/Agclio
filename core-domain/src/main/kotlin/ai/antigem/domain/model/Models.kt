@@ -45,7 +45,9 @@ data class ToolCall(
     /** Provider-reported tool arguments; never reconstruct missing arguments from output. */
     val inputRaw: String? = null,
     /** Explicit provider-reported file paths, not display labels or inferred shell paths. */
-    val filePaths: List<String> = emptyList()
+    val filePaths: List<String> = emptyList(),
+    /** Native permission scope filter, when the agent declares one. Null means no filter was reported. */
+    val nativeApprovalScopes: List<String>? = null
 )
 
 @Serializable

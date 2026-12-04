@@ -2063,8 +2063,20 @@ class TrajectoryEngine {
             durationMs = toolDurationMs,
             stepIndex = stepIndex,
             trajectoryId = trajectoryId,
-            interactionType = "permission",
-            questionnaire = questionnaire
+            interactionType = when {
+                step.requested_interaction?.permission != null -> "permission"
+                step.requested_interaction?.mcp != null -> "mcp"
+                step.requested_interaction?.approval_interaction != null -> "approvalInteraction"
+                step.requested_interaction?.read_url_content != null -> "readUrlContent"
+                step.requested_interaction?.browser_action != null -> "browserAction"
+                else -> null
+            },
+            questionnaire = questionnaire,
+            nativeApprovalScopes = step.requested_interaction?.permission?.let { permission ->
+                permission.approval_scope_filter.map { it.name }.takeIf { it.isNotEmpty() }
+                    ?: if (permission.persist_suggestion_type.name == "PERSIST_SUGGESTION_TYPE_BLOCKED")
+                        listOf("PERMISSION_SCOPE_ONCE") else null
+            }
         )
     }
 

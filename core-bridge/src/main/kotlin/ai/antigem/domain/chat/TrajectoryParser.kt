@@ -271,12 +271,15 @@ object TrajectoryParser {
 
         val stepType = step.optString("type", "")
         val interactionType = when {
-            reqInteraction?.has("mcp") == true || step.has("mcpTool") || step.has("callMcpTool") || stepType.contains("MCP") ||
-                reqInteraction?.optString("type")?.contains("MCP", ignoreCase = true) == true -> "mcp"
             perm != null || reqInteraction?.has("permission") == true -> "permission"
-            reqInteraction?.has("approvalInteraction") == true || (step.has("generic") && perm == null) -> "approvalInteraction"
-            reqInteraction?.has("readUrlContent") == true || step.has("readUrlContent") -> "readUrlContent"
+            reqInteraction?.has("mcp") == true -> "mcp"
+            reqInteraction?.has("approvalInteraction") == true -> "approvalInteraction"
+            reqInteraction?.has("readUrlContent") == true -> "readUrlContent"
             reqInteraction?.has("browserAction") == true -> "browserAction"
+            step.has("mcpTool") || step.has("callMcpTool") || stepType.contains("MCP") ||
+                reqInteraction?.optString("type")?.contains("MCP", ignoreCase = true) == true -> "mcp"
+            step.has("generic") -> "approvalInteraction"
+            step.has("readUrlContent") -> "readUrlContent"
             else -> "permission"
         }
 
@@ -284,7 +287,18 @@ object TrajectoryParser {
         return rawCall.copy(
             stepIndex = actualStepIndex,
             trajectoryId = trajId ?: rawCall.trajectoryId,
-            interactionType = rawCall.interactionType ?: interactionType
+            interactionType = if (reqInteraction != null && (perm != null ||
+                reqInteraction.has("mcp") || reqInteraction.has("approvalInteraction") ||
+                reqInteraction.has("readUrlContent") || reqInteraction.has("browserAction"))) interactionType
+                else rawCall.interactionType ?: interactionType,
+            nativeApprovalScopes = perm?.let { permission ->
+                val declared = permission.optJSONArray("approvalScopeFilter")
+                val scopes = if (declared == null) emptyList() else (0 until declared.length()).mapNotNull {
+                    declared.optString(it).takeIf { value -> value.startsWith("PERMISSION_SCOPE_") }
+                }
+                scopes.takeIf { it.isNotEmpty() } ?: if (permission.optString("persistSuggestionType") ==
+                    "PERSIST_SUGGESTION_TYPE_BLOCKED") listOf("PERMISSION_SCOPE_ONCE") else null
+            }
         )
     }
 

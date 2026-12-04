@@ -2873,7 +2873,9 @@ class AgyChatBackend(
         scope: String? = null
     ) {
         submitHubInteraction(toolCall, messageId, "审批失败") { id, step, trajectory, hub ->
-            val resolvedScope = scope ?: authPrefs.defaultApprovalScope.firstOrNull() ?: "PERMISSION_SCOPE_ONCE"
+            val selected = scope ?: authPrefs.defaultApprovalScope.firstOrNull() ?: "PERMISSION_SCOPE_ONCE"
+            val resolvedScope = if (toolCall.nativeApprovalScopes?.let { selected !in it } == true)
+                "PERMISSION_SCOPE_ONCE" else selected
             agyHubClient.handleCascadeUserInteraction(
                 cascadeId = id, stepIndex = step, trajectoryId = trajectory, allow = true,
                 scope = resolvedScope, interactionType = hubInteractionType(toolCall), hubUrl = hub
