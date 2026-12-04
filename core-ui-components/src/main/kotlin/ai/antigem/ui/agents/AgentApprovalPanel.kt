@@ -112,7 +112,8 @@ fun AgentApprovalPanel(
     items: List<ApprovalItem>,
     modifier: Modifier = Modifier,
     onAllowAll: (() -> Unit)? = null,
-    onDenyAll: (() -> Unit)? = null
+    onDenyAll: (() -> Unit)? = null,
+    submissionPending: ((String) -> Boolean)? = null,
 ) {
     val item = items.firstOrNull() ?: return
     val reducedMotion = AntiGemDesign.reducedMotion
@@ -141,15 +142,18 @@ fun AgentApprovalPanel(
         label = "approval"
     ) { current ->
         key(current.key) {
-            ApprovalBody(current, count = items.size, onAllowAll = onAllowAll, onDenyAll = onDenyAll)
+            ApprovalBody(current, count = items.size, onAllowAll = onAllowAll, onDenyAll = onDenyAll,
+                submissionPending = submissionPending?.invoke(current.key))
         }
     }
 }
 
 @Composable
-private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit)?, onDenyAll: (() -> Unit)?) {
+private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit)?, onDenyAll: (() -> Unit)?,
+    submissionPending: Boolean?) {
     var denying by remember(item.key) { mutableStateOf(false) }
-    var submitted by remember(item.key) { mutableStateOf(false) }
+    var localSubmitted by remember(item.key) { mutableStateOf(false) }
+    val submitted = submissionPending ?: localSubmitted
     val denyLabel = item.denyLabel ?: stringResource(R.string.agent_approval_panel_deny)
     val denyPlaceholder = item.denyPlaceholder ?: stringResource(R.string.main_ui_tell_the_agent_what_to_do_instead)
     var feedback by remember(item.key) { mutableStateOf("") }
@@ -158,7 +162,7 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
 
     fun submitOnce(action: () -> Unit) {
         if (submitted) return
-        submitted = true
+        if (submissionPending == null) localSubmitted = true
         action()
     }
 

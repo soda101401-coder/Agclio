@@ -755,7 +755,7 @@ class ClaudeChatBackend(
                 }
             }
             val input = JsonObject(p.input + ("answers" to answers))
-            respond(p.requestId, ClaudePermissionResult(behavior = "allow", updatedInput = input, toolUseID = p.toolUseId))
+            if (!respond(p.requestId, ClaudePermissionResult(behavior = "allow", updatedInput = input, toolUseID = p.toolUseId))) return@launch
             transcript.markPermissionAnswered(p.toolUseId, "RUNNING", summaryDisplay)
             emitNow()
         }
@@ -773,7 +773,7 @@ class ClaudeChatBackend(
         backendScope.launch(worker) {
             val p = transcript.pendingFor(toolUseId) ?: return@launch
             val (result, status) = build(p)
-            respond(p.requestId, result)
+            if (!respond(p.requestId, result)) return@launch
             transcript.markPermissionAnswered(p.toolUseId, status, result.message?.takeIf { status == "REJECTED" })
             emitNow()
         }
@@ -1997,8 +1997,12 @@ class ClaudeChatBackend(
         send(ClaudeJson.encodeToString(ClaudeControlRequest(request_id = "app_${UUID.randomUUID()}", request = body)))
     }
 
-    private fun respond(requestId: String, result: ClaudePermissionResult) {
-        send(ClaudeJson.encodeToString(ClaudeControlResponse(ClaudeControlResponseBody(request_id = requestId, response = result))))
+    private fun respond(requestId: String, result: ClaudePermissionResult): Boolean {
+        // A permission response belongs to this live request, not the reconnecting prompt outbox.
+        val sent = socket?.send(ClaudeJson.encodeToString(ClaudeControlResponse(
+            ClaudeControlResponseBody(request_id = requestId, response = result)))) == true
+        if (!sent) _controlMessages.tryEmit("Claude Code 连接尚未恢复，未发送此次回答或审批。")
+        return sent
     }
 
     private fun detachLocked() {

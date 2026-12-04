@@ -398,7 +398,8 @@ class CodexChatBackend(
     private val directoryPreferences = application.getSharedPreferences("codex_working_directories", android.content.Context.MODE_PRIVATE)
     private val localConversations = LinkedHashMap<String, Conversation>()
     private val pendingAll = LinkedHashMap<String, CodexPending>()
-    private val answeringRequests = mutableSetOf<String>()
+    private val _answeringRequests = MutableStateFlow<Set<String>>(emptySet())
+    val answeringRequests = _answeringRequests.asStateFlow()
     private var lastServerList: List<Conversation> = emptyList()
     private class EventStream(val binding: RustCodexRuntime.Binding?) {
         var lastSeq = -1L
@@ -3516,7 +3517,8 @@ class CodexChatBackend(
     }
 
     private suspend fun answer(p: CodexPending, result: JsonElement): Boolean {
-        if (pendingAll[p.key] == null || !answeringRequests.add(p.key)) return false
+        if (pendingAll[p.key] == null || p.key in _answeringRequests.value) return false
+        _answeringRequests.value += p.key
         try {
             val r = client.reply(p.key, result, p.binding)
             if (r.isSuccess) {
@@ -3546,7 +3548,7 @@ class CodexChatBackend(
                 else "回复结果未确认，请检查请求状态后再操作：${failure?.message.orEmpty()}")
             return false
         } finally {
-            answeringRequests.remove(p.key)
+            _answeringRequests.value -= p.key
         }
     }
 

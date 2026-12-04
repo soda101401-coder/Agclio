@@ -187,6 +187,8 @@ internal fun AgentComposerRequests(
     val context = androidx.compose.ui.platform.LocalContext.current
     val currentConv = state.currentConv
     val paseoQuestion = state.paseoPermission?.takeIf { state.isPaseoChat && it.isQuestion }
+    val codexAnswering = if (state.isCodexChat && activeControls == null && !state.isPaseoChat)
+        viewModel.codexBackend.answeringRequests.collectAsStateWithLifecycle().value else emptySet()
     val pendingApprovals = if (state.isAgyChat && activeControls == null && !state.isPaseoChat)
         viewModel.pendingApprovals.collectAsStateWithLifecycle().value else emptyList()
     val approvalItems = when {
@@ -233,6 +235,13 @@ internal fun AgentComposerRequests(
         val canBatch = approvalItems.isNotEmpty() && activeControls == null && !state.isPaseoChat
         ai.antigem.ui.agents.AgentApprovalPanel(
             items = approvalItems.ifEmpty { lastApprovalItems[0] },
+            submissionPending = when {
+                activeControls != null -> null
+                state.isPaseoChat -> { key -> state.paseoPermission?.let { "${it.serverId}:${it.key}" == key && it.responding } == true }
+                state.isCodexChat -> { key -> key in codexAnswering }
+                state.isClaudeChat -> { _ -> false } // Socket handoff is synchronous; pending removal belongs to the backend.
+                else -> null
+            },
             onAllowAll = if (!canBatch) null else if (state.isCodexChat) {
                 { state.codexPending.forEach { viewModel.codexBackend.approve(it.key) } }
             } else if (state.isOpenCodeChat) {
@@ -275,8 +284,12 @@ internal fun AgentComposerRequests(
                 onSubmit = { responses, summary -> viewModel.submitUserChoices(q.toolCall, q.messageId, responses, summary) },
                 onSkip = { responses -> viewModel.skipUserChoices(q.toolCall, q.messageId, responses) },
                 onCancel = { viewModel.cancelUserChoices(q.toolCall, q.messageId) },
-                submissionPending = if (state.isOpenCodeChat)
-                    currentConv?.id?.let { (it to q.toolCall.id) in openCodeSubmittingForms } == true else null,
+                submissionPending = when {
+                    state.isOpenCodeChat -> currentConv?.id?.let { (it to q.toolCall.id) in openCodeSubmittingForms } == true
+                    state.isCodexChat -> codexAnswering.any { ai.antigem.data.agent.codex.CodexTranscript.questionToolId(it) == q.toolCall.id }
+                    state.isClaudeChat || (state.isAgyChat && activeControls == null) -> false
+                    else -> null
+                },
             )
         }
     }
