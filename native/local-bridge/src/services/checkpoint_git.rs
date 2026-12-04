@@ -504,7 +504,7 @@ impl<'a> Store<'a>{
     /// Apply age/count retention and preserve the newest survivor under
     /// storage pressure. Freshly published turns and undo copies younger
     /// than a day are protected. Never delete a user's repository.
-    fn retain(&mut self,newest:&str)->Result<usize>{
+    fn retain(&mut self,newest:&str)->Result<(usize,bool)>{
         let at=now();
         let retention=self.settings["retention_days"].as_u64().unwrap_or(0);
         let per_chat=self.settings["max_per_chat"].as_u64().unwrap_or(0);
@@ -539,11 +539,13 @@ impl<'a> Store<'a>{
             .map(|r|field(r,"id").to_owned()).unwrap_or_default();
         // Reclaim dangling preview/snapshot objects before sacrificing any
         // retained records for a storage quota.
-        if max_size>0&&tree_size(&self.dir)?>max_size{
+        let mut size=if max_size>0{tree_size(&self.dir)?}else{0};
+        if max_size>0&&size>max_size{
             self.reclaim_caches()?;
+            size=tree_size(&self.dir)?;
         }
         for _ in 0..4{
-            if max_size==0||tree_size(&self.dir)?<=max_size{break;}
+            if max_size==0||size<=max_size{break;}
             let mut candidates:Vec<_>=self.records.iter().filter(|r|{
                 field(r,"id")!=newest&&field(r,"id")!=size_protected&&match field(r,"kind"){
                     "turn"=>true,
@@ -556,8 +558,9 @@ impl<'a> Store<'a>{
             let ids:BTreeSet<String>=candidates.into_iter().take(n).map(|r|field(r,"id").to_owned()).collect();
             if ids.is_empty(){break;}
             removed+=self.drop_records(&ids,false)?;
+            size=tree_size(&self.dir)?;
         }
-        Ok(removed)
+        Ok((removed,max_size>0&&size>max_size))
     }
 
     fn deletion_file(&self)->String{format!("{}/pending-delete.json",self.relative)}
@@ -645,16 +648,11 @@ impl<'a> Store<'a>{
         // failed snapshot and must never lead the caller to retry creation.
         let mut result=json!({"tracked":true,"checkpoint":summary,"skipped":skipped});
         match self.retain(&newest){
-            Ok(count)=>{result["pruned"]=json!(count);}
-            Err(e)=>{result["cleanup_error"]=json!(e.to_string());}
-        }
-        let limit=self.settings["max_project_mb"].as_u64().unwrap_or(0).saturating_mul(1024*1024);
-        if limit>0{
-            match tree_size(&self.dir){
-                Ok(size) if size>limit=>{result["storage_limit_exceeded"]=json!(true);}
-                Err(e)=>{result["cleanup_error"]=json!(e.to_string());}
-                _=>{}
+            Ok((count,over_limit))=>{
+                result["pruned"]=json!(count);
+                if over_limit{result["storage_limit_exceeded"]=json!(true);}
             }
+            Err(e)=>{result["cleanup_error"]=json!(e.to_string());}
         }
         Ok(json!({"success":true,"result":result}))
     }
@@ -976,7 +974,7 @@ pub(super) fn cleanup_projects(state:&SharedStoreState,settings:&Value)->Result<
             // interrupted snapshots leave unreachable objects behind.
             store.reclaim_caches()?;
             // No newly published turn needs protection in a periodic sweep.
-            store.retain("")
+            store.retain("").map(|(removed,_)|removed)
         })();
         match result{
             Ok(n)=>pruned=pruned.saturating_add(n),
@@ -1169,13 +1167,13 @@ mod tests{
         // Make the original turn older than the configured retention.
         store.records.iter_mut().find(|r|field(r,"id")==id).unwrap()["time"]=json!(now()-172_800_000);
         write(&state.home_dir,&format!("{}/records.json",store.relative),Some(&encode(&json!(store.records)).unwrap())).unwrap();
-        assert_eq!(store.retain("").unwrap(),1);
+        assert_eq!(store.retain("").unwrap().0,1);
         assert!(store.find(id).is_err());
         assert!(store.find(undo).is_ok());
         // Once the undo expires it is eligible for age retention as well.
         store.records[0]["time"]=json!(now()-172_800_000);
         write(&state.home_dir,&format!("{}/records.json",store.relative),Some(&encode(&json!(store.records)).unwrap())).unwrap();
-        assert_eq!(store.retain("").unwrap(),1);
+        assert_eq!(store.retain("").unwrap().0,1);
         assert!(store.records.is_empty());
     }
     #[test]

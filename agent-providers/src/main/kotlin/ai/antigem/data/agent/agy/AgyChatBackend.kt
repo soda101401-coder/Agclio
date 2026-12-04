@@ -1642,18 +1642,6 @@ class AgyChatBackend(
 
                                         _messages.value = msgs
                                         if (historyChunk) adoptChatModelFromHistory(conversationId, msgs)
-                                        if (msgs.isNotEmpty()) {
-
-                                            msgs.flatMap { it.toolCalls }.filter {
-                                                it.toolType == ai.antigem.domain.model.ToolType.GENERATE_IMAGE && it.output.isNotBlank()
-                                            }.forEach { tc ->
-                                                ai.antigem.data.remote.HubMediaResolver.resolveMediaUri(application, tc.output, agyHubClient, hubUrl)
-                                            }
-                                            msgs.flatMap { it.attachments }.filter { it.isImage && it.path.isNotBlank() }.forEach { att ->
-                                                val rawUri = if (att.path.startsWith("file://") || att.path.startsWith("http")) att.path else "file://${att.path}"
-                                                ai.antigem.data.remote.HubMediaResolver.resolveMediaUri(application, rawUri, agyHubClient, hubUrl)
-                                            }
-                                        }
                                     }
                                 }
                             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -2742,11 +2730,19 @@ class AgyChatBackend(
             var failureError: String? = null
             try {
                 val hubUrl = origin.hub
-                val modelsDeferred = async { agyHubClient.getAvailableModels(forceRefresh = force, hubUrl = hubUrl) }
-                val quotasDeferred = async { agyHubClient.retrieveUserQuotaSummary(forceRefresh = force, hubUrl = hubUrl) }
+                val quotasDeferred = async {
+                    val result = agyHubClient.retrieveUserQuotaSummary(forceRefresh = force, hubUrl = hubUrl)
+                    if (current()) result.getOrNull()?.let(::applyQuotaSummary)
+                    result.exceptionOrNull()?.message
+                }
+                val userJob = launch {
+                    val result = agyHubClient.getLocalUserInfo(hubUrl)
+                    if (current()) result.getOrNull()?.first?.takeIf { it.isNotBlank() }?.let {
+                        _userEmail.value = it
+                    }
+                }
 
-                val modelsRes = modelsDeferred.await()
-                val quotasRes = quotasDeferred.await()
+                val modelsRes = agyHubClient.getAvailableModels(forceRefresh = force, hubUrl = hubUrl)
                 if (!current()) return@launch
 
                 if (modelsRes.isSuccess) {
@@ -2788,24 +2784,14 @@ class AgyChatBackend(
                         _selectedModelId.value = ""
                     }
                     recomputeEnabledModels()
+                    recomputeQuotas()
                 } else {
                     failureError = modelsRes.exceptionOrNull()?.message
                 }
 
-                if (!current()) return@launch
-                if (quotasRes.isSuccess) {
-                    applyQuotaSummary(quotasRes.getOrThrow())
-                } else if (failureError == null) {
-                    failureError = quotasRes.exceptionOrNull()?.message
-                }
-
-                val userRes = agyHubClient.getLocalUserInfo(hubUrl)
-                if (current() && userRes.isSuccess) {
-                    val (username, _) = userRes.getOrThrow()
-                    if (username.isNotBlank()) {
-                        _userEmail.value = username
-                    }
-                }
+                val quotaError = quotasDeferred.await()
+                if (failureError == null) failureError = quotaError
+                userJob.join()
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
