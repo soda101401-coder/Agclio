@@ -92,7 +92,7 @@ jobs:
           retention-days: 3
 
       - name: Compile runtime consumers and test runtime
-        if: ${{ inputs.compiler_profile == 'normal' && inputs.runtime_only }}
+        if: ${{ inputs.runtime_only }}
         run: >-
           ./gradlew :core-terminal-view:compileDebugKotlin :feature-settings:compileDebugKotlin :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest :agent-paseo:testDebugUnitTest
           --no-parallel --max-workers=2 --console=plain
@@ -120,7 +120,7 @@ jobs:
           retention-days: 3
       - name: Render chat style previews
         id: chat-previews
-        if: ${{ !cancelled() && inputs.compiler_profile == 'normal' && inputs.chat_previews && !inputs.runtime_only }}
+        if: ${{ !cancelled() && inputs.chat_previews && !inputs.runtime_only }}
         run: >-
           ./gradlew :core-ui-components:updateDebugChatStylesDefaultTestSuite
           -Pandroid.experimental.enableScreenshotTest=true
@@ -143,7 +143,7 @@ jobs:
           if-no-files-found: error
 
   rust-check:
-    if: ${{ inputs.compiler_profile == 'normal' && (inputs.rust_only || !inputs.chat_previews) }}
+    if: ${{ inputs.rust_only || (!inputs.chat_previews && (inputs.runtime_only || inputs.compiler_profile == 'normal')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
