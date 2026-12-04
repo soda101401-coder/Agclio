@@ -598,10 +598,9 @@ internal fun ChatComposerArea(
                             }
                             return@ChatInputBar
                         }
-                        val unreadable = if (isClaudeChat) attachments.filter { a ->
-                            a.isAudio || a.mimeType?.startsWith("audio/") == true || a.mimeType?.startsWith("video/") == true
-                        } else emptyList()
-                        if (unreadable.isNotEmpty()) {
+                        if (isClaudeChat && attachments.any { a ->
+                                a.isAudio || a.mimeType?.startsWith("audio/") == true || a.mimeType?.startsWith("video/") == true
+                            }) {
                             // Validation failed: preserve user's draft in inputState
                             ai.antigem.ui.components.AppToastHelper.showToast(
                                 context.getString(R.string.main_ui_claude_can_t_read_audio_or_video),
@@ -868,14 +867,17 @@ private fun routedComposerSections(
         windows.takeIf { it.isNotEmpty() }?.let { group.label to it }
     } else {
         val report = chatControlQuota
-        var quotaNow by remember { mutableStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(report?.observedAtMs) {
-            while (true) {
-                quotaNow = System.currentTimeMillis()
+        val observed = report?.observedAtMs
+        val hasBuckets = !report?.nativeBuckets.isNullOrEmpty()
+        var quotaNow by remember(observed) { mutableStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(observed, hasBuckets) {
+            if (observed == null || !hasBuckets) return@LaunchedEffect
+            quotaNow = System.currentTimeMillis()
+            while (quotaNow - observed <= 300_000L) {
                 delay(1000)
+                quotaNow = System.currentTimeMillis()
             }
         }
-        val observed = report?.observedAtMs
         val recent = observed != null && quotaNow - observed in 0L..300_000L
         if (recent) report?.nativeBuckets.orEmpty()
             .filter { it.disabled != true && !it.isExpired(observed, quotaNow) }
@@ -949,19 +951,18 @@ private fun claudeComposerSections(
     val appliedEffort by claudeBackend.appliedEffort.collectAsState()
     val thinking by claudeBackend.thinkingEnabled.collectAsState()
     val mode by claudeBackend.permissionMode.collectAsState()
-    val limits by claudeBackend.rateLimits.collectAsState()
-    val usage by viewModel.claudeChatUsage.collectAsState()
-    val providerId = ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(selected)
-    val custom = providerId.isNotEmpty()
+    val custom = ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(selected).isNotEmpty()
     val info = models.firstOrNull { it.value == selected }.takeUnless { custom }
     val levels = info?.supportedEffortLevels.orEmpty()
-    val groups = remember(usage, limits) {
-        ai.antigem.data.agent.claude.ClaudeQuotaGroups.groups(usage, limits)
-    }
-    remember(context) { ai.antigem.domain.model.ModelGroupPrefs.init(context) }
-    val overrides by ai.antigem.domain.model.ModelGroupPrefs
-        .overrides(ai.antigem.domain.model.QuotaAgent.CLAUDE).collectAsState()
-    val quotaWindows = if (!custom) {
+    val quotaWindows = if (!custom && state.showModelQuota) {
+        val limits by claudeBackend.rateLimits.collectAsState()
+        val usage by viewModel.claudeChatUsage.collectAsState()
+        val groups = remember(usage, limits) {
+            ai.antigem.data.agent.claude.ClaudeQuotaGroups.groups(usage, limits)
+        }
+        remember(context) { ai.antigem.domain.model.ModelGroupPrefs.init(context) }
+        val overrides by ai.antigem.domain.model.ModelGroupPrefs
+            .overrides(ai.antigem.domain.model.QuotaAgent.CLAUDE).collectAsState()
         ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupOf(
             selected, currentModel.displayName, groups, overrides
         )?.headerWindows.orEmpty()
@@ -1082,14 +1083,13 @@ private fun codexComposerSections(
     val currentConv = state.currentConv
     val codexState = state.codexState
     val codexBackend = viewModel.codexBackend
-    val codexLimits by codexBackend.chatRateLimits.collectAsState()
     val efforts by codexBackend.efforts.collectAsState()
     val effort by codexBackend.effort.collectAsState()
     val mode by codexBackend.permissionMode.collectAsState()
     val codexSelected = state.selectedModelId
     val tierCatalog by codexBackend.nativeServiceTiers.collectAsState()
     val tierChoice by codexBackend.nativeServiceTierChoice.collectAsState()
-    LaunchedEffect(Unit) {
+    LaunchedEffect(currentConv?.id) {
         if (codexBackend.availableModels.value.isEmpty()) codexBackend.refreshModels()
         val id = currentConv?.id
         if (id != null && codexBackend.nativeRuntimeId(id) != null)
@@ -1102,9 +1102,10 @@ private fun codexComposerSections(
         ComposerControlOption("build", "Build", plan == false) { codexBackend.setPlanMode(false) },
         ComposerControlOption("plan", "Plan", plan == true) { codexBackend.setPlanMode(true) }
     )
-    val quotaWindows = remember(codexLimits) {
-        ai.antigem.ui.codex.codexQuotaWindows(codexLimits)
-    }
+    val quotaWindows = if (state.showModelQuota) {
+        val codexLimits by codexBackend.chatRateLimits.collectAsState()
+        remember(codexLimits) { ai.antigem.ui.codex.codexQuotaWindows(codexLimits) }
+    } else emptyList()
     val tierOptions = efforts.map { e ->
         ComposerControlOption(
             id = e,
