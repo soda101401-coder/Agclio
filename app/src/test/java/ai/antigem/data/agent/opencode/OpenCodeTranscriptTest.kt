@@ -139,7 +139,7 @@ class OpenCodeTranscriptTest {
         t.apply("session.step.started", obj("""{"sessionID":"ses_q","assistantMessageID":"msg_q"}"""))
         t.apply("form.created", obj("""{"form":{"id":"frm_1","sessionID":"ses_q","title":"Pick a stack","fields":[
             {"key":"lang","type":"multiselect","title":"Which language?","maxItems":1,"options":[{"value":"kt","label":"Kotlin"},{"value":"go","label":"Go"}]},
-            {"key":"tests","type":"boolean","title":"Add tests?"}]}}"""))
+            {"key":"tests","type":"boolean","title":"Add tests?","required":true}]}}"""))
         val call = t.toChatMessages("ses_q").single().toolCalls.single()
         assertEquals(ToolType.ASK_CHOICE, call.toolType)
         assertEquals("AWAITING_CHOICE", call.status)
@@ -147,6 +147,8 @@ class OpenCodeTranscriptTest {
         val q = call.questionnaire!!.questions
         assertEquals(listOf("Which language?", "Add tests?"), q.map { it.prompt })
         assertFalse(q[0].isMultiSelect)
+        assertTrue(q[0].allowEmpty)
+        assertFalse(q[1].allowEmpty)
         assertEquals(listOf("kt", "go"), q[0].options.map { it.id })
         assertEquals("lang", t.pendingForms["frm_1"]!!.keyByPrompt["Which language?"])
         t.apply("form.replied", obj("""{"formID":"frm_1"}"""))
