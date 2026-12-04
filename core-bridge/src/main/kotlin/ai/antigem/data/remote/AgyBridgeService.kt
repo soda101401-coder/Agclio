@@ -83,19 +83,7 @@ data class AgyHubStatus(
 )
 
 class AgyBridgeService(
-    val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(if (AuthPreferences.isRemoteEndpoint()) 12 else 5, TimeUnit.SECONDS)
-        .readTimeout(if (AuthPreferences.isRemoteEndpoint()) 60 else 30, TimeUnit.SECONDS)
-        .writeTimeout(if (AuthPreferences.isRemoteEndpoint()) 60 else 30, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .addInterceptor { chain ->
-            ai.antigem.data.local.RustPublicServices.route(chain.request())?.let { return@addInterceptor chain.proceed(it) }
-            val b = chain.request().newBuilder()
-                .header(AuthPreferences.currentFramedHeader, "true")
-            AuthPreferences.edgeHeader()?.let { (n, v) -> b.header(n, v) }
-            chain.proceed(b.build())
-        }
-        .build()
+    val client: OkHttpClient = BridgeHttpClient.agentClient
 ) {
     companion object {
         const val TAG = "AgyBridgeService"

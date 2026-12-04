@@ -78,7 +78,7 @@ object HubMediaResolver {
     /** Downloads a bridge file with the authenticated client (null when it is gone or the bridge is offline). */
     suspend fun fetchBridgeFile(url: String): ByteArray? = withContext(Dispatchers.IO) {
         runCatching {
-            AgyBridgeService.instance.client.newCall(okhttp3.Request.Builder().url(url).get().build()).execute().use { resp ->
+            BridgeHttpClient.client.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
                 if (resp.isSuccessful) resp.body?.bytes() else null
             }
         }.getOrNull()

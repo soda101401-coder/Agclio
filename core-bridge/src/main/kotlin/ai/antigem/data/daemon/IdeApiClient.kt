@@ -115,7 +115,7 @@ object IdeApiClient {
         get() = AuthPreferences.currentBridgeHttpUrl
         set(value) { AuthPreferences.currentBridgeHttpUrl = value }
 
-    val okHttpClient: OkHttpClient get() = ai.antigem.data.remote.AgyBridgeService.instance.client
+    val okHttpClient: OkHttpClient get() = ai.antigem.data.remote.BridgeHttpClient.client
     private val client: OkHttpClient by lazy {
         okHttpClient.newBuilder().apply {
             interceptors().add(0, okhttp3.Interceptor { chain ->

@@ -100,7 +100,7 @@ object GitApiClient {
         set(value) { AuthPreferences.currentBridgeHttpUrl = value }
 
     private val client: OkHttpClient by lazy {
-        ai.antigem.data.remote.AgyBridgeService.instance.client.newBuilder().apply {
+        ai.antigem.data.remote.BridgeHttpClient.client.newBuilder().apply {
             interceptors().add(0, okhttp3.Interceptor { chain ->
                 val tagged = chain.request().newBuilder()
                     .tag(ai.antigem.data.local.RustPublicServices.GitRequest::class.java,
