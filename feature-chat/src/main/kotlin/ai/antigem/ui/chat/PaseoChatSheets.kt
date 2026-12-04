@@ -166,11 +166,10 @@ internal fun ai.antigem.data.agent.paseo.PaseoPermission.toApprovalItem(
     agent: ai.antigem.domain.model.AgentKind,
     onAction: (ai.antigem.data.agent.paseo.PaseoPermissionAction) -> Unit,
 ): ai.antigem.ui.agents.ApprovalItem {
-    val primaryChoice = actions.firstOrNull()?.let { action ->
-        ai.antigem.ui.agents.ApprovalChoice(action.label) { onAction(action) }
-    } ?: ai.antigem.ui.agents.ApprovalChoice("允许") {}
-    val secondaryChoices = actions.drop(1).map { action ->
-        ai.antigem.ui.agents.ApprovalChoice(action.label) { onAction(action) }
+    val nativeActions = actions.map { action ->
+        ai.antigem.ui.agents.ApprovalChoice(action.label) { onAction(action) } to
+            if (action.behavior == "deny") ai.antigem.ui.designsystem.DsButtonKind.DANGER
+            else ai.antigem.ui.designsystem.DsButtonKind.PRIMARY
     }
     return ai.antigem.ui.agents.ApprovalItem(
         key = "$serverId:$key",
@@ -178,8 +177,9 @@ internal fun ai.antigem.data.agent.paseo.PaseoPermission.toApprovalItem(
         icon = DsRoundedIcons.Security,
         title = request.optString("title").ifBlank { request.optString("name", "Paseo 权限请求") },
         reason = request.optString("description").takeIf { it.isNotBlank() },
-        primary = primaryChoice,
-        secondary = secondaryChoices,
+        // nativeActions owns the entire visible action set; no synthetic approval/deny buttons.
+        primary = nativeActions.firstOrNull()?.first ?: ai.antigem.ui.agents.ApprovalChoice("") {},
+        nativeActions = nativeActions,
         onDeny = {},
     )
 }

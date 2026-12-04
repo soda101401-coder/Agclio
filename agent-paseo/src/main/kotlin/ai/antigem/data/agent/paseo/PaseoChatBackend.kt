@@ -2183,7 +2183,7 @@ data class PaseoPermission(val agentId: String, val request: JSONObject, val ser
     val questionForm = if (isQuestion) PaseoQuestionForm.parse(request) else null
     val requestId = request.optString("id")
     val key = "$agentId:$requestId"
-    val actions = request.optJSONArray("actions")?.takeIf { it.length() > 0 }?.let { entries ->
+    val actions = request.optJSONArray("actions")?.let { entries ->
         (0 until entries.length()).mapNotNull { index ->
             val entry = entries.optJSONObject(index) ?: return@mapNotNull null
             val id = entry.optString("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
