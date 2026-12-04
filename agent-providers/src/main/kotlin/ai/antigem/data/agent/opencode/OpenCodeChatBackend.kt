@@ -33,6 +33,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -403,11 +405,11 @@ class OpenCodeChatBackend(
         })
     }
 
-    private fun scheduleInboxRefresh(id: String) {
+    private fun scheduleInboxRefresh(id: String, scope: OpenCodeBridgeClient.McpLocation? = null) {
         inboxRefreshJob?.cancel()
         inboxRefreshJob = backendScope.launch(worker) {
             delay(180)
-            if (attachedId == id) refreshNativeInbox(id)
+            if (attachedId == id) refreshNativeInbox(id, scope)
         }
     }
 
@@ -1402,8 +1404,11 @@ class OpenCodeChatBackend(
         scope: OpenCodeBridgeClient.McpLocation) {
         if (root == childId || !isCurrentNativeSession(root) || !ownsFocusedSession(scope)) return
         val child = findInteractionChild(root, childId, scope) ?: return
-        val permissions = client.get("/session/$childId/permission", scope).getOrNull().obj().a("data")
-        val forms = client.get("/session/$childId/form", scope).getOrNull().obj().a("data")
+        val (permissions, forms) = coroutineScope {
+            val permissionRead = async { client.get("/session/$childId/permission", scope).getOrNull().obj().a("data") }
+            val formRead = async { client.get("/session/$childId/form", scope).getOrNull().obj().a("data") }
+            permissionRead.await() to formRead.await()
+        }
         if (!isCurrentNativeSession(root) || !ownsFocusedSession(scope)) return
         val old = _childInteractions.value.firstOrNull { it.parentId == root && it.sessionId == childId }
         val approval = permissions?.isNotEmpty() ?: old?.needsApproval ?: false
@@ -2666,7 +2671,7 @@ class OpenCodeChatBackend(
             }
         }
         if (type.startsWith("session.inbox.") || type == "session.execution.started" ||
-            type.startsWith("session.execution.") || type == "session.idle") scheduleInboxRefresh(sid)
+            type.startsWith("session.execution.") || type == "session.idle") scheduleInboxRefresh(sid, scope)
         lastActivityAt = System.currentTimeMillis()
         if (type == "session.execution.started") {
             turnStartedAt = System.nanoTime()

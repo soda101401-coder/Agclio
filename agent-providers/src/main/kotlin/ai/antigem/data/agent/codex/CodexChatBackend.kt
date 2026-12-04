@@ -553,6 +553,8 @@ class CodexChatBackend(
         _contextState.value = ContextWindowState.EMPTY
         _sessionUsage.value = SessionUsageSummary.EMPTY
         backendScope.launch(worker) {
+            queueRefreshJob?.cancel(); queueRefreshJob = null
+            queueReadSequence++
             switchTo(null)
             _messages.value = emptyList()
         }
@@ -3561,7 +3563,11 @@ class CodexChatBackend(
 
     // ------------------------------------------------------------------ queue
 
-    private suspend fun readNativeQueue(threadId: String): Result<List<JsonObject>> = runCatching {
+    private var queueRefreshJob: Job? = null
+    private var queueReadSequence = 0L
+
+    private suspend fun readNativeQueue(threadId: String, capturedBinding: RustCodexRuntime.Binding? = null): Result<List<JsonObject>> = runCatching {
+        val binding = capturedBinding ?: client.captureLocalBinding(threadId)
         val entries = mutableListOf<JsonObject>()
         val cursors = mutableSetOf<String>()
         var cursor: String? = null
@@ -3569,7 +3575,7 @@ class CodexChatBackend(
             val page = client.rpc("thread/queue/list", buildJsonObject {
                 put("threadId", threadId)
                 cursor?.let { put("cursor", it) }
-            }).getOrThrow().obj() ?: error("Codex 未返回队列。")
+            }, binding = binding).getOrThrow().obj() ?: error("Codex 未返回队列。")
             entries += page.a("data").orEmpty().mapNotNull { it.obj() }
             cursor = page.str("nextCursor")
             check(cursor == null || cursors.add(cursor)) { "Codex 队列分页未推进。" }
@@ -3577,9 +3583,11 @@ class CodexChatBackend(
         entries
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-    private suspend fun refreshQueue(threadId: String) {
-        val entries = readNativeQueue(threadId).getOrNull() ?: return
-        if (attachedId != threadId) return
+    private suspend fun refreshQueue(threadId: String, binding: RustCodexRuntime.Binding? = null) {
+        val sequence = ++queueReadSequence
+        val entries = readNativeQueue(threadId, binding).getOrNull() ?: return
+        if (sequence != queueReadSequence || attachedId != threadId || wantedId != threadId) return
+        if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) return
         _queuedMessages.value = entries.mapNotNull { q ->
             val id = q.str("id") ?: return@mapNotNull null
             val parts = q.a("input").orEmpty().mapNotNull { it.obj() }
@@ -3847,7 +3855,13 @@ class CodexChatBackend(
                 val origin = binding?.runtime?.id ?: defaultAccountScope().takeIf { controlsDefault(null) }
                 origin?.let { _mcpAuthEvents.tryEmit(it) }
             }
-            "thread/queue/changed" -> if (tid != null && tid == attachedId) refreshQueue(tid)
+            "thread/queue/changed" -> if (tid != null && tid == attachedId) {
+                // A native queue invalidation must not hold up subsequent stream frames.
+                queueRefreshJob?.cancel()
+                queueRefreshJob = backendScope.launch(worker) {
+                    if (attachedId == tid && wantedId == tid) refreshQueue(tid, binding)
+                }
+            }
             "model/rerouted" -> if (tid == attachedId) _toasts.tryEmit("Codex 已从 ${p.str("fromModel")} 切换到 ${p.str("toModel")}")
         }
         if (tid != null && tid != attachedId) {
