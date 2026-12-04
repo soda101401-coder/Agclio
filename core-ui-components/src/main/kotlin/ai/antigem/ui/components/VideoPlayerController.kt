@@ -102,6 +102,7 @@ class VideoPlayerController(context: Context, val source: String) {
     private var seekTarget: Int? = null
     private var triedDownload = false
     private var pollJob: Job? = null
+    private var openJob: Job? = null
     private var taskJob: Job? = null
     private var refs = 0
     private var released = false
@@ -123,6 +124,7 @@ class VideoPlayerController(context: Context, val source: String) {
         error = null
         val p = player
         when {
+            phase == Phase.PREPARING && (openJob?.isActive == true || taskJob?.isActive == true) -> playWhenReady = true
             p == null || phase == Phase.ERROR -> {
                 playWhenReady = true
                 open()
@@ -143,6 +145,8 @@ class VideoPlayerController(context: Context, val source: String) {
     fun toggle() = if (isPlaying || (playWhenReady && phase == Phase.PREPARING)) pause() else play()
 
     fun retry() {
+        openJob?.cancel()
+        taskJob?.cancel()
         triedDownload = false
         stream = previewStream
         player?.let { releasePlayer() }
@@ -253,7 +257,23 @@ class VideoPlayerController(context: Context, val source: String) {
         hasFrame = false
         isBuffering = false
         bufferedFraction = if (stream.viaBridge || stream.uri.scheme?.startsWith("http") == true) 0f else 1f
-        val s = stream
+        openJob?.cancel()
+        val sourceStream = stream
+        openJob = scope.launch {
+            val resolved = try {
+                HubMediaResolver.nativeMediaStream(sourceStream)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                phase = Phase.ERROR
+                error = e.message ?: "无法读取视频文件"
+                return@launch
+            }
+            if (!released) openResolved(resolved)
+        }
+    }
+
+    private fun openResolved(s: HubMediaResolver.MediaStream) {
         val mp = MediaPlayer()
         player = mp
         try {
@@ -292,14 +312,14 @@ class VideoPlayerController(context: Context, val source: String) {
             }
             mp.setOnErrorListener { _, _, _ ->
                 // freeing the player inside its own callback is unsafe: do it right after
-                scope.launch { onPlayerError() }
+                scope.launch { if (player === mp) onPlayerError() }
                 true
             }
             (fullSurface ?: inlineSurface)?.let { mp.setSurface(it) }
             if (muted) mp.setVolume(0f, 0f)
             mp.prepareAsync()
         } catch (_: Exception) {
-            scope.launch { onPlayerError() }
+            scope.launch { if (player === mp) onPlayerError() }
         }
     }
 
@@ -334,13 +354,18 @@ class VideoPlayerController(context: Context, val source: String) {
 
     private fun downloadThenPlay() {
         val primary = stream.uri.toString()
+        if (!mediaConnectionCurrent(stream)) {
+            phase = Phase.ERROR
+            error = "媒体所属连接已切换，请重新打开文件。"
+            return
+        }
         val legacy = listOfNotNull(HubMediaResolver.bridgeUrlFor(source))
         phase = Phase.PREPARING
         runTask("正在加载视频…") { progress ->
             val file = HubMediaResolver.downloadBridgeMedia(appContext, primary, legacy, progress)
             if (file == null) {
                 phase = Phase.ERROR
-                error = "无法从 IDE 桥接服务加载此视频"
+                error = "无法从文件服务读取此视频"
             } else {
                 stream = HubMediaResolver.MediaStream(Uri.fromFile(file), emptyMap(), false)
                 playWhenReady = true
@@ -363,6 +388,7 @@ class VideoPlayerController(context: Context, val source: String) {
         released = true
         ActiveVideo.drop(this)
         taskJob?.cancel()
+        openJob?.cancel()
         releasePlayer()
         scope.cancel()
         phase = Phase.IDLE
@@ -391,8 +417,12 @@ class VideoPlayerController(context: Context, val source: String) {
     }
 
     /** A `content://` uri other apps can read: files on the phone go through FileProvider, bridge videos are fetched once. */
+    private fun mediaConnectionCurrent(s: HubMediaResolver.MediaStream): Boolean =
+        s.connectionScope == null || s.connectionScope == ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+
     private suspend fun shareableUri(onProgress: (Float?) -> Unit): Uri? {
         val s = previewStream
+        if (!mediaConnectionCurrent(s)) return null
         return when {
             s.viaBridge -> HubMediaResolver.downloadBridgeMedia(appContext, s.uri.toString(), listOfNotNull(HubMediaResolver.bridgeUrlFor(source)), onProgress)
                 ?.let { runCatching { FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", it) }.getOrNull() }

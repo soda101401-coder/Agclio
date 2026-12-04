@@ -101,7 +101,37 @@ object HubMediaResolver {
     }
 
     /** How to play or read a media file without copying it first: a file or link the app opens itself, or a bridge stream. */
-    data class MediaStream(val uri: android.net.Uri, val headers: Map<String, String>, val viaBridge: Boolean)
+    data class MediaStream(
+        val uri: android.net.Uri,
+        val headers: Map<String, String>,
+        val viaBridge: Boolean,
+        val connectionScope: String? = if (viaBridge) RustPublicServices.editorConnectionScope() else null
+    )
+
+    /** Android's native media APIs do not use the OkHttp routing interceptor.
+     * Resolve the same authenticated file request on IO before native playback or metadata extraction. */
+    suspend fun nativeMediaStream(stream: MediaStream): MediaStream = withContext(Dispatchers.IO) {
+        if (!stream.viaBridge) return@withContext stream
+        val scope = stream.connectionScope
+            ?: throw IOException("文件所属连接不可用。")
+        if (scope != RustPublicServices.editorConnectionScope())
+            throw IOException("媒体所属连接已切换，请重新打开文件。")
+        val url = stream.uri.toString()
+        if (!AuthPreferences.isBridgeUrl(url))
+            throw IOException("媒体所属连接已切换，请重新打开文件。")
+        val request = Request.Builder().url(url)
+            .tag(RustPublicServices.EditorRequest::class.java, RustPublicServices.EditorRequest(scope))
+            .apply { stream.headers.forEach { (name, value) -> header(name, value) } }
+            .get().build()
+        val routed = RustPublicServices.route(request)
+        if (routed == null) {
+            if (!AuthPreferences.isRemoteEndpoint() && request.url.encodedPath == "/api/fs/raw")
+                throw IOException("本地文件服务不可用。")
+            return@withContext stream
+        }
+        val headers = routed.headers.names().associateWith { name -> routed.header(name).orEmpty() }
+        stream.copy(uri = android.net.Uri.parse(routed.url.toString()), headers = headers)
+    }
 
     /** The security headers every bridge request needs (also for players that fetch the stream themselves). */
     fun bridgeHeaders(): Map<String, String> = buildMap {
@@ -261,7 +291,7 @@ object HubMediaResolver {
         if (s.isEmpty()) return null
         if (s.startsWith("http://") || s.startsWith("https://")) {
             val fixed = ai.antigem.data.preferences.AuthPreferences.rebaseBridgeUrl(s)
-            return fixed.takeIf { ai.antigem.data.preferences.AuthPreferences.isBridgeUrl(it) }
+            return fixed.takeIf { AuthPreferences.isRemoteEndpoint() && AuthPreferences.isBridgeUrl(it) }
         }
         if (s.startsWith("content://")) return null
         if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return null

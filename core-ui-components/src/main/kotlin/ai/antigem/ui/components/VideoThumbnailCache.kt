@@ -58,13 +58,14 @@ internal object VideoThumbnailCache {
         return request.await()
     }
 
-    private fun extract(context: Context, stream: HubMediaResolver.MediaStream): Info {
+    private suspend fun extract(context: Context, stream: HubMediaResolver.MediaStream): Info {
         val retriever = MediaMetadataRetriever()
         return try {
-            if (stream.uri.scheme == "http" || stream.uri.scheme == "https") {
-                retriever.setDataSource(stream.uri.toString(), stream.headers)
+            val resolved = HubMediaResolver.nativeMediaStream(stream)
+            if (resolved.uri.scheme == "http" || resolved.uri.scheme == "https") {
+                retriever.setDataSource(resolved.uri.toString(), resolved.headers)
             } else {
-                retriever.setDataSource(context, stream.uri)
+                retriever.setDataSource(context, resolved.uri)
             }
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull() ?: 0
             var w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
@@ -73,6 +74,8 @@ internal object VideoThumbnailCache {
             if (rotation == 90 || rotation == 270) { val t = w; w = h; h = t }
             val frame = runCatching { frameOf(retriever) }.getOrNull()
             Info(frame, duration, w, h)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             Info(null, 0, 0, 0)
         } finally {
