@@ -328,8 +328,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val hasReceivedInitialSync = agyBackend.hasReceivedInitialSync
     val isConversationsLoading = agyBackend.isConversationsLoading
     val artifacts = agyBackend.artifacts
-    val pendingApprovals = combine(store.currentConversation, agyBackend.pendingApprovals) { conversation, pending ->
-        if (backendRegistry.nativeAgentOf(conversation) == AgentKind.AGY) pending else emptyList()
+    val pendingApprovals = combine(
+        store.currentConversation.map { backendRegistry.nativeAgentOf(it) == AgentKind.AGY }.distinctUntilChanged(),
+        agyBackend.pendingApprovals
+    ) { focused, pending ->
+        if (focused) pending else emptyList()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val isStreaming = routed(AgentChatBackend::isStreaming, paseoBackend.isStreaming, siwc = siwcProvider.streaming, acpFallback = false, acp = { it.generating })
     val focusedPaseoUsage = combine(
@@ -520,23 +523,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    private val nativeGenerationOrTaskActive = combine(
+    private fun Flow<List<Conversation>>.hasRunningChat(): Flow<Boolean> =
+        map { conversations -> conversations.any { it.isRunning } }.distinctUntilChanged()
+
+    val isAnyGenerationOrTaskActive: StateFlow<Boolean> = combine(
         agyBackend.isAnyGenerationOrTaskActive,
         claudeBackend.isCurrentChatActivelyRunning,
-        claudeBackend.conversations,
-        combine(
-            openCodeBackend.isCurrentChatActivelyRunning, openCodeBackend.conversations,
-            codexBackend.isCurrentChatActivelyRunning, codexBackend.conversations
-        ) { ocTurn, ocChats, cxTurn, cxChats ->
-            ocTurn || ocChats.any { it.isRunning } || cxTurn || cxChats.any { it.isRunning }
-        }
-    ) { agy, claudeTurn, claudeChats, openCodeOrCodex ->
-        agy || claudeTurn || claudeChats.any { it.isRunning } || openCodeOrCodex
-    }
-    val isAnyGenerationOrTaskActive: StateFlow<Boolean> = combine(
-        nativeGenerationOrTaskActive, paseoBackend.conversations, acpConversationSummaries, siwcProvider.conversations,
-    ) { active, paseo, acp, siwc ->
-        active || paseo.any { it.isRunning } || acp.any { it.isRunning } || siwc.any { it.isRunning }
+        openCodeBackend.isCurrentChatActivelyRunning,
+        codexBackend.isCurrentChatActivelyRunning,
+        claudeBackend.conversations.hasRunningChat(),
+        openCodeBackend.conversations.hasRunningChat(),
+        codexBackend.conversations.hasRunningChat(),
+        paseoBackend.conversations.hasRunningChat(),
+        acpConversationSummaries.hasRunningChat(),
+        siwcProvider.conversations.hasRunningChat(),
+    ) { active ->
+        active.any { it }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val isCurrentChatActivelyRunning = routed({ backend -> when (backend.kind) {
