@@ -806,7 +806,7 @@ private fun ChatComposerModelControls(
     isUploadingAttachment: Boolean,
 ) {
     if (!state.isModelPopoverOpen || state.isReadOnlyChat || composerWidthPx <= 0 || activeModelAnchor == null) return
-    val chatControlQuota by viewModel.activeChatQuota.collectAsState()
+    val chatControlQuota = if (hasBackendControls) viewModel.activeChatQuota.collectAsState().value else null
     val context = LocalContext.current
     val currentConv = state.currentConv
     val draftAgent = state.draftAgent
@@ -856,14 +856,17 @@ private fun ChatComposerModelControls(
     val source = composerControlSource(state, activeControls, hasBackendControls, modelControlsReady, isAgyAcp)
     val quotaWindows: List<ai.antigem.domain.model.QuotaWindowUi>
     var quotaSections: List<Pair<String, List<ai.antigem.domain.model.QuotaWindowUi>>> = emptyList()
-    val workModes: List<ComposerTierOption>
-    val tierOptions: List<ComposerTierOption>
-    val permissionOptions: List<ComposerPermissionOption>
+    val workModes: List<ComposerControlOption>
+    val tierOptions: List<ComposerControlOption>
+    val permissionOptions: List<ComposerControlOption>
     var permissionTitle: String? = null
     var additionalOptions: List<ComposerOptionGroup> = emptyList()
-    val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsState()
-    val rustHostGeneration = remember(rustHostStatus) {
-        ai.antigem.data.local.LocalServerManager.rustHostConnection().generation
+    val rustHostGeneration = when (source) {
+        ComposerControlSource.CLAUDE, ComposerControlSource.CODEX, ComposerControlSource.AGY -> {
+            val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsState()
+            remember(rustHostStatus) { ai.antigem.data.local.LocalServerManager.rustHostConnection().generation }
+        }
+        else -> null
     }
 
     when (source) {
@@ -927,7 +930,7 @@ private fun ChatComposerModelControls(
                     (category == "mode" || opt.choices.any { it.id.equals("plan", true) || it.id.endsWith("-plan", true) })
             }
             workModes = workMode?.choices?.map { choice ->
-                ComposerTierOption(choice.id, choice.label, choice.id == workMode.selectedId, description = choice.description) {
+                ComposerControlOption(choice.id, choice.label, choice.id == workMode.selectedId, description = choice.description) {
                     viewModel.selectChatOption(workMode.id, choice.id)
                 }
             }.orEmpty()
@@ -942,7 +945,7 @@ private fun ChatComposerModelControls(
                 opt.category == "mode" || "mode" in id || "模式" in lbl || "权限" in lbl
             }
             tierOptions = effortControl?.choices?.map { c ->
-                ComposerTierOption(
+                ComposerControlOption(
                     id = c.id,
                     label = c.label,
                     selected = c.id == effortControl.selectedId,
@@ -954,7 +957,7 @@ private fun ChatComposerModelControls(
             }.orEmpty()
             permissionTitle = if (modeControl?.id == "agy-tool-approval") "全局工具审批" else "权限"
             permissionOptions = modeControl?.choices?.map { c ->
-                ComposerPermissionOption(
+                ComposerControlOption(
                     id = c.id,
                     label = c.label,
                     selected = c.id == modeControl.selectedId,
@@ -969,7 +972,7 @@ private fun ChatComposerModelControls(
                 .filter { it.choices.isNotEmpty() }
                 .map { option ->
                     ComposerOptionGroup(option.label, option.choices.map { choice ->
-                        ComposerTierOption(choice.id, choice.label, choice.id == option.selectedId, description = choice.description) {
+                        ComposerControlOption(choice.id, choice.label, choice.id == option.selectedId, description = choice.description) {
                             if (choice.id != option.selectedId) viewModel.selectChatOption(option.id, choice.id)
                         }
                     })
@@ -1004,7 +1007,7 @@ private fun ChatComposerModelControls(
             tierOptions = if (levels.isNotEmpty()) (listOf<String?>(null) + levels).map { level ->
                 val label = ai.antigem.ui.claude.effortLabel(context, level) +
                     if (level == null && appliedEffort != null) " (${ai.antigem.ui.claude.effortLabel(context, appliedEffort)})" else ""
-                ComposerTierOption(level ?: "default", label, level == effort) {
+                ComposerControlOption(level ?: "default", label, level == effort) {
                     claudeBackend.setEffort(level)
                 }
             } else emptyList()
@@ -1022,7 +1025,7 @@ private fun ChatComposerModelControls(
             }
             permissionOptions = claudeCatalog?.shortcuts.orEmpty().takeIf { info != null || custom }.orEmpty().mapNotNull { opt ->
                 val label = quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
-                ComposerPermissionOption(opt.id, label, opt.selected) {
+                ComposerControlOption(opt.id, label, opt.selected) {
                     claudeBackend.setPermissionMode(opt.id)
                 }
             }
@@ -1030,8 +1033,8 @@ private fun ChatComposerModelControls(
                 additionalOptions = listOf(ComposerOptionGroup(
                     title = stringResource(R.string.claude_chat_controls_thinking),
                     options = listOf(
-                        ComposerTierOption("on", stringResource(R.string.agclio_composer_on), thinking) { claudeBackend.setThinking(true) },
-                        ComposerTierOption("off", stringResource(R.string.agclio_ui_off), !thinking) { claudeBackend.setThinking(false) }
+                        ComposerControlOption("on", stringResource(R.string.agclio_composer_on), thinking) { claudeBackend.setThinking(true) },
+                        ComposerControlOption("off", stringResource(R.string.agclio_ui_off), !thinking) { claudeBackend.setThinking(false) }
                     )
                 ))
             }
@@ -1059,12 +1062,12 @@ private fun ChatComposerModelControls(
             quotaWindows = emptyList()
             workModes = emptyList()
             tierOptions = model?.thinkingOptions.orEmpty().map { option ->
-                ComposerTierOption(option.id, option.label, option.id == thinkingId) {
+                ComposerControlOption(option.id, option.label, option.id == thinkingId) {
                     viewModel.paseoBackend.selectPaseoThinking(option.id)
                 }
             }
             permissionOptions = provider?.modes.orEmpty().filter { draft || it.id in native?.availableModes.orEmpty() }.map { option ->
-                ComposerPermissionOption(option.id, option.label, option.id == modeId) {
+                ComposerControlOption(option.id, option.label, option.id == modeId) {
                     viewModel.paseoBackend.selectPaseoMode(option.id)
                 }
             }
@@ -1080,7 +1083,7 @@ private fun ChatComposerModelControls(
                         else -> emptyList()
                     }
                     if (choices.isEmpty()) null else ComposerOptionGroup(control.label, choices.map { (value, label) ->
-                        ComposerTierOption(value.toString(), label, value == control.value) {
+                        ComposerControlOption(value.toString(), label, value == control.value) {
                             viewModel.paseoBackend.selectSessionProviderOption(agentId, control.key, value)
                         }
                     })
@@ -1105,15 +1108,15 @@ private fun ChatComposerModelControls(
             }
             val plan by codexBackend.planMode.collectAsState()
             workModes = listOf(
-                ComposerTierOption("inherit", "跟随会话", plan == null) { codexBackend.setPlanMode(null) },
-                ComposerTierOption("build", "Build", plan == false) { codexBackend.setPlanMode(false) },
-                ComposerTierOption("plan", "Plan", plan == true) { codexBackend.setPlanMode(true) }
+                ComposerControlOption("inherit", "跟随会话", plan == null) { codexBackend.setPlanMode(null) },
+                ComposerControlOption("build", "Build", plan == false) { codexBackend.setPlanMode(false) },
+                ComposerControlOption("plan", "Plan", plan == true) { codexBackend.setPlanMode(true) }
             )
             quotaWindows = remember(codexLimits) {
                 ai.antigem.ui.codex.codexQuotaWindows(codexLimits)
             }
             tierOptions = efforts.map { e ->
-                ComposerTierOption(
+                ComposerControlOption(
                     id = e,
                     label = if (e.equals("medium", true)) "Med" else if (e.equals("xhigh", true)) "XHigh" else e.replaceFirstChar { it.uppercase() },
                     selected = e == effort,
@@ -1134,7 +1137,7 @@ private fun ChatComposerModelControls(
                         "标准速度" -> "标准"
                         else -> option.name
                     }
-                    ComposerTierOption(option.id, speedLabel, option.id == selectedTier) {
+                    ComposerControlOption(option.id, speedLabel, option.id == selectedTier) {
                             codexBackend.selectNativeServiceTier(option.id.ifBlank { null })
                         }
                     }))
@@ -1184,10 +1187,10 @@ private fun ChatComposerModelControls(
             val resolvedCodex = codexCatalog
             permissionTitle = "下一轮权限"
             permissionOptions = (if (resolvedCodex != null && resolvedCodex.shortcuts.isNotEmpty()) listOf(
-                ComposerPermissionOption("inherit", "跟随", mode == "inherit") { codexBackend.setPermissionMode("inherit") }
+                ComposerControlOption("inherit", "跟随", mode == "inherit") { codexBackend.setPermissionMode("inherit") }
             ) else emptyList()) + resolvedCodex?.shortcuts.orEmpty().mapNotNull { opt ->
                 val label = quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
-                ComposerPermissionOption(
+                ComposerControlOption(
                     id = opt.id,
                     label = label,
                     selected = opt.selected,
@@ -1214,13 +1217,13 @@ private fun ChatComposerModelControls(
             val activeWorkMode by openCodeBackend.agent.collectAsState()
             val liveModes by openCodeBackend.chatAgents.collectAsState()
             workModes = liveModes.map { agent ->
-                ComposerTierOption(agent.id, agent.name.replaceFirstChar { it.uppercase() }, agent.id == activeWorkMode) {
+                ComposerControlOption(agent.id, agent.name.replaceFirstChar { it.uppercase() }, agent.id == activeWorkMode) {
                     openCodeBackend.selectAgent(agent.id)
                 }
             }
             quotaWindows = emptyList()
             tierOptions = if (variants.isEmpty()) emptyList() else listOf(
-                ComposerTierOption("default-model-variant", "默认", variant == null) {
+                ComposerControlOption("default-model-variant", "默认", variant == null) {
                     openCodeBackend.setVariant(null)
                 }
             ) + variants.map { v ->
@@ -1232,7 +1235,7 @@ private fun ChatComposerModelControls(
                     "xhigh" -> "XHigh"
                     else -> v.replaceFirstChar { it.uppercase() }
                 }
-                ComposerTierOption(
+                ComposerControlOption(
                     id = v,
                     label = label,
                     selected = v == variant,
@@ -1249,7 +1252,7 @@ private fun ChatComposerModelControls(
                 ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_DEFAULT,
                 ai.antigem.data.agent.opencode.OpenCodePreferences.MODE_AUTO
             ).map { m ->
-                ComposerPermissionOption(
+                ComposerControlOption(
                     id = m,
                     label = m,
                     selected = m == mode,
@@ -1314,7 +1317,7 @@ private fun ChatComposerModelControls(
             }
             tierOptions = if (variants.size > 1) {
                 variants.map { v ->
-                    ComposerTierOption(
+                    ComposerControlOption(
                         id = v.model.id,
                         label = v.tierLabel.ifBlank { v.model.displayName },
                         selected = v.model.id == selectedModelId,
@@ -1357,7 +1360,7 @@ private fun ChatComposerModelControls(
             }
             permissionOptions = agyCatalog?.shortcuts.orEmpty().takeIf { securityReady }.orEmpty().mapNotNull { opt ->
                 val label = if (opt.id == "wide") "手动·全盘" else quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
-                ComposerPermissionOption(opt.id, label, opt.selected,
+                ComposerControlOption(opt.id, label, opt.selected,
                     onSelectWithResult = { done ->
                         if (viewModel.agyBackend.canConfigureConversationSecurity(currentConv) &&
                             securityHub == ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
@@ -1372,7 +1375,7 @@ private fun ChatComposerModelControls(
                     "ARTIFACT_REVIEW_MODE_AUTO" to "智能",
                     "ARTIFACT_REVIEW_MODE_TURBO" to "自动"
                 ).map { (id, label) ->
-                    ComposerTierOption(id, label, review == id,
+                    ComposerControlOption(id, label, review == id,
                         onSelectWithResult = { done ->
                             if (!viewModel.agyBackend.canConfigureConversationSecurity(currentConv) ||
                                 securityHub != ai.antigem.data.preferences.AuthPreferences.currentHubUrl) done(false)
@@ -1398,7 +1401,7 @@ private fun ChatComposerModelControls(
     }
     val executionModes = buildList {
         if (!isPaseoChat || primaryAgent != null) {
-            add(ComposerTierOption("native-solo", "Solo", !isPaseoChat && !isSiwc) {
+            add(ComposerControlOption("native-solo", "Solo", !isPaseoChat && !isSiwc) {
                 if (canSwitchOwner()) {
                     if (isPaseoChat) {
                         if (viewModel.leaveTeamMode(currentConv?.id)) callbacks.onSetModelPopoverOpen(false)
@@ -1410,7 +1413,7 @@ private fun ChatComposerModelControls(
             })
         }
         if (isPaseoChat || teamSupported && currentConv?.isCloud != true) {
-            add(ComposerTierOption("paseo-team", if (switchingTeam) "Team…" else "Team", isPaseoChat) {
+            add(ComposerControlOption("paseo-team", if (switchingTeam) "Team…" else "Team", isPaseoChat) {
                 if (canSwitchOwner() && primaryAgent != null) {
                     switchingTeam = true
                     teamSwitchScope.launch {
@@ -1426,7 +1429,7 @@ private fun ChatComposerModelControls(
                 }
             })
         }
-        add(ComposerTierOption("siwc-chat", "ChatGPT", isSiwc) {
+        add(ComposerControlOption("siwc-chat", "ChatGPT", isSiwc) {
             if (canSwitchOwner()) {
                 callbacks.onSetModelPopoverOpen(false)
                 callbacks.onPickSiwc()

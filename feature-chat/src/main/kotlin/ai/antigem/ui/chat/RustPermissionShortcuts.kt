@@ -35,8 +35,8 @@ internal fun quickPermissionLabel(context: Context, kind: String): String? {
 @Composable
 internal fun rememberRustPermissionShortcuts(
     source: String?,
-    nativeOptions: List<ComposerPermissionOption>,
-): List<ComposerPermissionOption> {
+    nativeOptions: List<ComposerControlOption>,
+): List<ComposerControlOption> {
     val status by LocalServerManager.rustHostStatus.collectAsState()
     val generation = remember(status) { LocalServerManager.rustHostConnection().generation }
     val ids = nativeOptions.map { it.id }

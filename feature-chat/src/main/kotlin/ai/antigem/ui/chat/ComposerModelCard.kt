@@ -74,7 +74,7 @@ import ai.antigem.ui.models.formatCleanCountdown
 import ai.antigem.domain.model.quotaPercentText
 import ai.antigem.ui.models.quotaLeftColor
 
-internal data class ComposerTierOption(
+internal data class ComposerControlOption(
     val id: String,
     val label: String,
     val selected: Boolean,
@@ -83,16 +83,7 @@ internal data class ComposerTierOption(
     val onSelect: () -> Unit = {},
 )
 
-internal data class ComposerPermissionOption(
-    val id: String,
-    val label: String,
-    val selected: Boolean,
-    val onSelectWithResult: (((Boolean) -> Unit) -> Unit)? = null,
-    val description: String = "",
-    val onSelect: () -> Unit = {},
-)
-
-internal data class ComposerOptionGroup(val title: String, val options: List<ComposerTierOption>)
+internal data class ComposerOptionGroup(val title: String, val options: List<ComposerControlOption>)
 
 private enum class PopoverExit { DISMISS, OPEN_PICKER }
 
@@ -105,10 +96,10 @@ internal fun ComposerModelCardPopover(
     quotaSections: List<Pair<String, List<QuotaWindowUi>>> = emptyList(),
     quotaLoading: Boolean = false,
     quotaError: String? = null,
-    workModes: List<ComposerTierOption>,
-    executionModes: List<ComposerTierOption> = emptyList(),
-    tierOptions: List<ComposerTierOption>,
-    permissionOptions: List<ComposerPermissionOption>,
+    workModes: List<ComposerControlOption>,
+    executionModes: List<ComposerControlOption> = emptyList(),
+    tierOptions: List<ComposerControlOption>,
+    permissionOptions: List<ComposerControlOption>,
     permissionTitle: String? = null,
     additionalOptions: List<ComposerOptionGroup> = emptyList(),
     onOpenFullPicker: () -> Unit,
@@ -247,10 +238,7 @@ internal fun ComposerModelCardPopover(
                             icon = DsRoundedIcons.Security,
                             title = permissionTitle?.takeIf { it.isNotBlank() }
                                 ?: stringResource(R.string.chat_controls_permission),
-                            options = permissionOptions.map { option ->
-                                ComposerTierOption(option.id, option.label, option.selected, option.onSelectWithResult,
-                                    description = option.description, onSelect = option.onSelect)
-                            },
+                            options = permissionOptions,
                             track = true,
                             compactPermissionLabels = true
                         )
@@ -266,7 +254,7 @@ internal fun ComposerModelCardPopover(
 private fun ControlOptions(
     icon: ImageVector,
     title: String,
-    options: List<ComposerTierOption>,
+    options: List<ComposerControlOption>,
     track: Boolean,
     compactPermissionLabels: Boolean = false
 ) {
@@ -325,7 +313,7 @@ private fun ControlOptions(
 
 @Composable
 private fun ControlSelector(
-    options: List<ComposerTierOption>,
+    options: List<ComposerControlOption>,
     modifier: Modifier,
     compactPermissionLabels: Boolean = false
 ) {
