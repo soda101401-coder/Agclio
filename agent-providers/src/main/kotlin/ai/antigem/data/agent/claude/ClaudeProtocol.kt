@@ -340,6 +340,15 @@ data class ClaudeModelInfo(
     val disabled: Boolean = false
 )
 
+/** Display aliases without replacing the CLI's selectable model value. */
+internal fun ClaudeModelInfo.presentationName(): String {
+    val name = displayName.ifBlank { value }
+    if (value != "default") return name
+    val resolved = description.substringBefore(" · ", "").takeIf { it.isNotBlank() }
+        ?: resolvedModel?.takeIf { it.isNotBlank() && it != value }
+    return resolved?.let { "Default ($it)" } ?: name
+}
+
 @Serializable
 data class ClaudeCommandInfo(
     val name: String,

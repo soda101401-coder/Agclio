@@ -168,13 +168,17 @@ class ClaudeChatBackend(
         val model = str("model") ?: "default"
         val effort = str("effortLevel") ?: "default"
         val defaultLabel = effortLabel(null)
-        val levels = models.firstOrNull { it.value == model }?.supportedEffortLevels.orEmpty()
+        val selectableModels = models.filterNot { it.disabled }
+        val modelInfo = selectableModels.firstOrNull { it.value == model }
+            ?: selectableModels.singleOrNull { it.resolvedModel == model }
+        val levels = modelInfo?.supportedEffortLevels.orEmpty()
         val thinking = (settings["alwaysThinkingEnabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.contentOrNull?.toBooleanStrictOrNull()
         return buildList {
             add(AgentControl("model", application.getString(R.string.claude_settings_screen_default_model), model,
-                (listOf(AgentControlChoice("default", defaultLabel)) + models.map {
-                    AgentControlChoice(it.value, it.displayName.ifBlank { it.value })
-                }).distinctBy { it.id }, category = "model", scope = AgentControlScope.GLOBAL))
+                (selectableModels.map {
+                    AgentControlChoice(it.value, it.presentationName(), it.description)
+                } + AgentControlChoice("default", defaultLabel)).distinctBy { it.id },
+                category = "model", scope = AgentControlScope.GLOBAL))
             if (levels.isNotEmpty()) add(AgentControl("effortLevel", application.getString(R.string.claude_settings_screen_default_effort), effort,
                 (listOf(AgentControlChoice("default", defaultLabel)) + levels.map { AgentControlChoice(it, effortLabel(it)) }).distinctBy { it.id },
                 category = "thought_level", scope = AgentControlScope.GLOBAL))
@@ -1279,12 +1283,10 @@ class ClaudeChatBackend(
     private fun applyInfo(info: ClaudeInitializeInfo) {
         if (info.models.isNotEmpty()) {
             _modelInfos.value = info.models
-            officialModels = info.models.map { m ->
-                // "Default (recommended)" + "Opus 5.5 · Best for…" → "Default (Opus 5.5)"
-                val resolved = m.description.substringBefore(" · ", "").takeIf { m.value == "default" && it.isNotBlank() }
+            officialModels = info.models.filterNot { it.disabled }.map { m ->
                 AiModel(
                     id = m.value,
-                    displayName = resolved?.let { "Default ($it)" } ?: m.displayName.ifBlank { m.value },
+                    displayName = m.presentationName(),
                     family = ai.antigem.domain.model.ModelFamily.CLAUDE,
                     description = m.description,
                     key = m.value,
@@ -1321,7 +1323,7 @@ class ClaudeChatBackend(
                 AiModel(
                     id = ref,
                     displayName = m.name?.takeIf { it.isNotBlank() } ?: m.id,
-                    family = ai.antigem.domain.model.ModelFamily.CLAUDE,
+                    family = ai.antigem.domain.model.ModelFamily.OTHER,
                     description = listOfNotNull(p.name, m.contextLabel(p)).joinToString(" · "),
                     key = ref,
                     baseName = m.id

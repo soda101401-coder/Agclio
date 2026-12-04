@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ClaudeToolSettingsTest {
+    @Test fun modelPresentationPreservesNativeIdAndUsesReportedAlias() {
+        val model = ClaudeModelInfo("default", resolvedModel = "claude-opus-5",
+            displayName = "Default (recommended)", description = "Opus 5 · Best for complex tasks")
+        assertEquals("Default (Opus 5)", model.presentationName())
+        assertEquals("default", model.value)
+        assertEquals("Default (claude-opus-5)", model.copy(description = "").presentationName())
+        assertEquals("Sonnet", model.copy(value = "sonnet", displayName = "Sonnet").presentationName())
+    }
+
     @Test fun preservesOtherEnvironmentAndSettings() {
         val old = Json.parseToJsonElement("""{"env":{"OTHER":"keep"},"sandbox":{"enabled":true}}""").jsonObject
         val enabled = requireNotNull(ClaudeToolSettings.systemRipgrep(old, true))

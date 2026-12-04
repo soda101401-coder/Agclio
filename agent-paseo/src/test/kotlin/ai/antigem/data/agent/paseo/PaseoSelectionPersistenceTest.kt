@@ -45,6 +45,18 @@ class PaseoSelectionPersistenceTest {
     }
 
     @Test
+    fun sessionModeChoicesPreserveNativeOrderLabelsAndIds() {
+        val native = listOf(
+            ai.antigem.data.agent.AgentControlChoice("custom-mode", "Custom mode", "Native description"),
+            ai.antigem.data.agent.AgentControlChoice("plan", "Plan")
+        )
+        val state = PaseoChatBackend.SessionControls(null, "custom-mode", null, native)
+        assertEquals(native, state.modeChoices)
+        assertEquals(setOf("custom-mode", "plan"), state.availableModes)
+        assertEquals("custom-mode", state.modeId)
+    }
+
+    @Test
     fun emptyPersistenceHasNoHardcodedProviderOrProfile() {
         val restored = PaseoSelectionPersistence.decode(emptyMap())
 

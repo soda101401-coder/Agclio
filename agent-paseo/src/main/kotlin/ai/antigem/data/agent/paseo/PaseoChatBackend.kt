@@ -221,9 +221,11 @@ class PaseoChatBackend(
         val model: String?,
         val modeId: String?,
         val thinkingOptionId: String?,
-        val availableModes: Set<String>,
+        val modeChoices: List<AgentControlChoice>,
         val options: List<PaseoOptionControl> = emptyList(),
-    )
+    ) {
+        val availableModes: Set<String> get() = modeChoices.mapTo(mutableSetOf()) { it.id }
+    }
     private val _sessionControls = MutableStateFlow<Map<String, SessionControls>>(emptyMap())
     val sessionControls = _sessionControls.asStateFlow()
 
@@ -231,22 +233,23 @@ class PaseoChatBackend(
         combine(store.currentConversation, providers, connectionConfig, sessionControls) { conv, providers, config, sessions ->
             if (conv?.paseo != true) return@combine emptyList()
             val selection = config.selection
-            val provider = providers.firstOrNull { it.id == conv.paseoProvider } ?: return@combine emptyList()
+            val providerId = conv.paseoProvider ?: return@combine emptyList()
+            val provider = providers.firstOrNull { it.id == providerId }
             val draft = conv.id.startsWith("paseo-draft:")
             val native = sessions[conv.id].takeUnless { draft }
-            val activeModel = if (draft) conv.modelId else native?.model.orEmpty()
-            if (activeModel != modelId) return@combine emptyList()
-            val model = provider.models.firstOrNull { it.id == activeModel }
+            val activeModel = if (draft) conv.modelId else native?.model
+            val model = provider?.models?.firstOrNull { it.id == activeModel && it.id == modelId }
             val thinking = if (draft) selection.thinkingOptionId.takeIf {
-                selection.provider == provider.id && selection.model == activeModel
+                selection.provider == providerId && selection.model == activeModel
             } else native?.thinkingOptionId
-            val mode = if (draft) selection.modeId.takeIf { selection.provider == provider.id } else native?.modeId
+            val mode = if (draft) selection.modeId.takeIf { selection.provider == providerId } else native?.modeId
+            val modes = if (draft) provider?.modes.orEmpty().map {
+                AgentControlChoice(it.id, it.label, it.description.orEmpty())
+            } else native?.modeChoices.orEmpty()
             buildList {
                 add(AgentControl("reasoning", "推理", thinking,
                     model?.thinkingOptions.orEmpty().map { AgentControlChoice(it.id, it.label) }, category = "thought_level"))
-                add(AgentControl("mode", "权限", mode,
-                    provider.modes.filter { draft || it.id in native?.availableModes.orEmpty() }
-                        .map { AgentControlChoice(it.id, it.label, it.description.orEmpty()) }, category = "permission"))
+                add(AgentControl("mode", "权限", mode, modes, category = "permission"))
                 native?.options.orEmpty().forEach { control ->
                     control.toAgentControl(AgentControlScope.SESSION)?.let { add(it.copy(id = "feature:${it.id}")) }
                 }
@@ -262,7 +265,7 @@ class PaseoChatBackend(
             }
             "mode" -> selectPaseoMode(choiceId)
             else -> if (optionId.startsWith("feature:")) {
-                if (sessionControls.value[conv.id]?.model != modelId) return
+                if (conv.modelId != modelId) return
                 val key = optionId.removePrefix("feature:")
                 val control = sessionControls.value[conv.id]?.options?.firstOrNull { it.key == key } ?: return
                 val value = control.nativeChoiceValue(choiceId) ?: return
@@ -583,14 +586,14 @@ class PaseoChatBackend(
 
     fun selectPaseoMode(modeId: String?) {
         val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
-        val provider = _providers.value.firstOrNull { it.id == conv.paseoProvider } ?: return
+        val providerId = conv.paseoProvider ?: return
         val draft = conv.id.startsWith("paseo-draft:")
-        val availableModes = if (draft) provider.modes.map { it.id }
-            else _sessionControls.value[conv.id]?.availableModes.orEmpty().toList()
+        val availableModes = if (draft) _providers.value.firstOrNull { it.id == providerId }?.modes.orEmpty().map { it.id }
+            else _sessionControls.value[conv.id]?.availableModes.orEmpty()
         if (modeId == null || modeId !in availableModes) return
         if (draft) {
             persistSelection(selection.copy(modeId = modeId, profileId = null))
-        } else applySessionControls(conv, PaseoAgentSettings(provider.id, modeId = modeId))
+        } else applySessionControls(conv, PaseoAgentSettings(providerId, modeId = modeId))
     }
 
     fun selectPaseoThinking(thinkingOptionId: String?) {
@@ -1987,9 +1990,15 @@ class PaseoChatBackend(
             modeId = agent.nativeString("currentModeId"),
             thinkingOptionId = runtime.nativeString("thinkingOptionId")
                 ?: agent.nativeString("effectiveThinkingOptionId"),
-            availableModes = (0 until (available?.length() ?: 0)).mapNotNull {
-                available?.optJSONObject(it).nativeString("id")
-            }.toSet(),
+            modeChoices = (0 until (available?.length() ?: 0)).mapNotNull {
+                val mode = available?.optJSONObject(it) ?: return@mapNotNull null
+                val modeId = mode.nativeString("id") ?: return@mapNotNull null
+                val catalogMode = _providers.value.firstOrNull { it.id == agent.nativeString("provider") }
+                    ?.modes?.firstOrNull { it.id == modeId }
+                AgentControlChoice(modeId,
+                    mode.nativeString("label") ?: catalogMode?.label ?: modeId,
+                    mode.nativeString("description") ?: catalogMode?.description.orEmpty())
+            }.distinctBy { it.id },
             options = paseoOptionControls(agent),
         )
         _sessionControls.update { it + (id to controls) }

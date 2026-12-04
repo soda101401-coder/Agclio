@@ -88,8 +88,7 @@ fun ClaudeModelSheet(
     account: ClaudeAccountManager,
     onDismiss: () -> Unit
 ) {
-    val models by backend.modelInfos.collectAsState()
-    val fallback by backend.availableModels.collectAsState()
+    val models by backend.availableModels.collectAsState()
     val selected by backend.selectedModelId.collectAsState()
     val active by backend.activeModel.collectAsState()
     val refreshingModels by backend.isRefreshingModels.collectAsState()
@@ -115,13 +114,9 @@ fun ClaudeModelSheet(
     }
 
     val signedOut = accountState == ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT
-    val rows = remember(signedOut, models, fallback) {
-        when {
-            signedOut -> emptyList()
-            models.isNotEmpty() -> models.map { Triple(it.value, it.displayName.ifBlank { it.value }, it.description) }
-            else -> fallback.filter { ClaudeChatBackend.providerOf(it.id).isEmpty() }
-                .map { Triple(it.id, it.displayName, it.description) }
-        }
+    val rows = remember(signedOut, models) {
+        if (signedOut) emptyList() else models.filter { ClaudeChatBackend.providerOf(it.id).isEmpty() }
+            .map { Triple(it.id, it.displayName, it.description) }
     }
     val customSections = remember(providers) { providers.filter { it.models.isNotEmpty() } }
     val planGroups = quotaGroups.takeIf { rows.isNotEmpty() }.orEmpty()
@@ -171,7 +166,9 @@ fun ClaudeModelSheet(
                 itemsIndexed(shown, key = { _, model -> "native:${model.first}" }, contentType = { _, _ -> "model" }) { index, (value, name, desc) ->
                     ModelChoiceRow(
                         name, desc, index, shown.size, value == selected,
-                        onSelect = { choose { backend.selectModel(value) } },
+                        onSelect = { choose {
+                            if (backend.availableModels.value.any { it.id == value }) backend.selectModel(value)
+                        } },
                         enabled = !editingGroups,
                         leading = { AgentMark(AgentKind.CLAUDE, size = 24.dp) },
                         extra = if (editingGroups) {
