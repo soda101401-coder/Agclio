@@ -228,6 +228,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         }
         (failure ?: account?.verificationError)?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         val canBrowser = account?.offersGoogleLogin != false && runtime.supportsStdio
+        val canEnterprise = account?.offersEnterpriseLogin == true && runtime.supportsStdio
         val canTerminal = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio &&
             runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX)
         val preferTerminal = canTerminal && !canBrowser
@@ -276,6 +277,21 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                             }
                         }
                     })
+            }
+            if (canEnterprise) {
+                DsSettingsGroup(1) {
+                    DsSettingsRow(title = "Gemini Enterprise 登录", icon = DsRoundedIcons.Login,
+                        subtitle = "使用 CLI 声明的企业账号授权方式",
+                        enabled = !busy && !installing && !AuthPreferences.currentRemoteMode,
+                        showChevron = true,
+                        onClick = {
+                            run(login = true) {
+                                val result = backend.signInAgy("oauth-business")
+                                if (result.state != "authenticated")
+                                    failure = result.verificationError ?: "CLI 尚未返回已登录状态。"
+                            }
+                        })
+                }
             }
             if (canBrowser && canTerminal) {
                 DsButton(text = if (useTerminal) "改用浏览器授权" else "改用终端验证码",

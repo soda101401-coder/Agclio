@@ -16,8 +16,6 @@ import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.validateNativeAgyConfig
 import ai.antigem.data.agent.opencode.OpenCodePreferences
 import ai.antigem.data.agent.AgentChatControlBackend
-import ai.antigem.data.agent.AgentControl
-import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.checkpoint.ProjectCheckpoints
 import ai.antigem.data.remote.AgyAccounts
@@ -788,6 +786,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val version: String?,
         val verifiedSession: Boolean = false,
         val verificationError: String? = null,
+        val offersEnterpriseLogin: Boolean = false,
     )
 
     /** Account evidence from the owning native session, independent of the settings selection. */
@@ -1003,14 +1002,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     // initialization and authentication results.
     private fun accountSnapshot(init: JsonObject, runtimeId: String, auth: JsonObject?,
         state: String?, verified: Boolean = false): AgyAcpAccount {
-        val offersLogin = (init["authMethods"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().any {
-            it["id"] == JsonPrimitive("oauth-personal") &&
-                (it["type"] == null || it["type"] == JsonPrimitive("agent"))
-        }
+        val browserMethods = (init["authMethods"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+            .filter { it["type"] == null || it["type"] == JsonPrimitive("agent") }
+        val offersLogin = browserMethods.any { it["id"] == JsonPrimitive("oauth-personal") }
         return AgyAcpAccount(runtimeId, state,
             auth?.takeIf { state != "unauthenticated" }?.let { accountIdentity(it, legacyEmail = true) },
             offersLogin, init.obj("agentCapabilities")?.obj("auth")?.obj("logout") != null,
-            init.obj("agentInfo")?.str("version"), verified)
+            init.obj("agentInfo")?.str("version"), verified,
+            offersEnterpriseLogin = browserMethods.any { it["id"] == JsonPrimitive("oauth-business") })
     }
 
     private fun beginAgyAuthentication(): String {
@@ -1059,12 +1058,13 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     /** Account-only operations use the same native ACP connection as chats. */
     private suspend fun nativeAgyAccount(runtimeId: String, action: String,
+        authMethod: String = "oauth-personal",
         onDiagnostic: (String) -> Unit = {}): AgyAcpAccount = withContext(Dispatchers.IO) {
         val runtime = checkNotNull(RuntimeEnvironments.byId(app, runtimeId)) { "原运行环境不可用。" }
         executionUnavailable(runtime)?.let { error(it) }
         val provider = checkNotNull(AcpPreferences.builtIn(AgentKind.AGY))
         val result = nativeAccountOperation(runtime, provider, "", action, applyPermissionMode = false,
-            onDiagnostic = onDiagnostic)
+            authMethod = authMethod, onDiagnostic = onDiagnostic)
         val init = checkNotNull(result.obj("initialization")) { "AGY 未返回原生初始化结果" }
         val auth = result.obj("authentication")
         checkAgyAccountRuntime(runtime)
@@ -1084,6 +1084,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private suspend fun nativeAccountOperation(runtime: RuntimeEnvironment, provider: AcpProvider,
         selection: String, action: String, applyPermissionMode: Boolean = true,
+        authMethod: String = "oauth-personal",
         onDiagnostic: (String) -> Unit = {}): JsonObject {
         val transport = launch(runtime, provider, selection, applyPermissionMode = applyPermissionMode,
             accountMutation = action == "login" || action == "logout")
@@ -1092,7 +1093,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         try {
             val client = AcpClient.initialize(connection)
             when (action) {
-                "login" -> client.authenticate("oauth-personal")
+                "login" -> client.authenticate(authMethod)
                 "logout" -> client.logout()
             }
             var statusError: JsonElement? = null
@@ -1118,11 +1119,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
     }
 
-    suspend fun signInAgy(): AgyAcpAccount = withContext(Dispatchers.Main.immediate) {
+    suspend fun signInAgy(methodId: String = "oauth-personal"): AgyAcpAccount = withContext(Dispatchers.Main.immediate) {
+        require(methodId in setOf("oauth-personal", "oauth-business")) { "不支持此 AGY 浏览器登录方式" }
         val runtimeId = RuntimeEnvironments.current(app).id
         val operation = beginAgyAuthentication()
         try {
-            nativeAgyAccount(runtimeId, "login") { line ->
+            nativeAgyAccount(runtimeId, "login", authMethod = methodId) { line ->
                 googleSignInUrl(line)?.let { url ->
                     scope.launch {
                         if (agyAuthOperations[runtimeId] == operation && RuntimeEnvironments.current(app).id == runtimeId) {
@@ -1194,13 +1196,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     override fun controls(conversationId: String) = stateOrNull(conversationId)?.let { state ->
-        val native = state.mapControls(state.connected).controls
-        if (state.transcript.provider.id != "agy") native else native.copy(options = listOf(
-            AgentControl("agy-tool-approval", "ACP 启动权限",
-                if (AcpPreferences.get(app).agyFullAccess) "agy-auto-approve" else "agy-ask",
-                listOf(AgentControlChoice("agy-auto-approve", "跳过审批"), AgentControlChoice("agy-ask", "原生策略")),
-                category = "permission", scope = ai.antigem.data.agent.AgentControlScope.GLOBAL)
-        ) + native.options)
+        // Launch flags are managed in native settings, not session config options.
+        state.mapControls(state.connected).controls
     }?.let { controls ->
         if (executionUnavailable(conversationId) == null) controls else controls.copy(canSend = false)
     }
@@ -1300,17 +1297,6 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     override fun selectOption(conversationId: String, optionId: String, choiceId: String) {
         val state = stateOrNull(conversationId) ?: return
-        if (state.transcript.provider.id == "agy" && optionId == "agy-tool-approval") {
-            val automatic = when (choiceId) {
-                "agy-auto-approve" -> true
-                "agy-ask" -> false
-                else -> return
-            }
-            if (!reloadAgyPermissions(automatic)) {
-                controlNotice("AGY 正在运行，请在任务空闲后切换全局工具审批模式。")
-            }
-            return
-        }
         val mapping = state.mapControls(false)
         if (optionId == LEGACY_MODE) {
             if (mapping.controls.options.any { it.id == optionId && it.choices.any { item -> item.id == choiceId } }) {
@@ -2417,7 +2403,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             check(record.provider.id != "agy" || !executor.restoring || sessionId == conversation.sessionId) {
                 "AGY 恢复返回了不同的原生会话标识，已停止连接，不会自动替换会话。"
             }
-            setup = restoreMode(client, record, sessionId, setup)
+            // AGY persists its own session mode. Its returned setup is authoritative;
+            // replaying an app-cached mode can overwrite a newer CLI setting.
+            if (record.provider.id != "agy") setup = restoreMode(client, record, sessionId, setup)
             check(client.isOpen && executors[id] === executor && executor.connectionRevision == revision) {
                 "ACP 会话连接已失效"
             }
