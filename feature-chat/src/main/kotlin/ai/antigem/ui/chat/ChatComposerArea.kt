@@ -1284,9 +1284,17 @@ private fun agyComposerSections(
     val quotaSummary = state.agyQuotaSummary
     val hubSettings by viewModel.securityManager.globalSecuritySettings.collectAsState()
     val hubProjects by viewModel.securityManager.projectsList.collectAsState()
+    val localHub = ai.antigem.data.local.LocalServerManager.ownsAgyHub()
+    val hubStatus by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsState()
     val securityHub = ai.antigem.data.preferences.AuthPreferences.currentHubUrl
-    val project = remember(hubProjects, hubSettings, currentConv, securityHub, rustHostGeneration) { viewModel.securityManager.projectFor(currentConv) }
-    LaunchedEffect(currentConv?.id, securityHub, rustHostGeneration) { viewModel.securityManager.loadSecurityAndProjectSettings() }
+    val hubReady = !localHub || hubStatus.phase == ai.antigem.data.local.LocalServerManager.AgyHubPreviewPhase.READY
+    val project = remember(hubProjects, hubSettings, currentConv, securityHub, hubStatus, rustHostGeneration) {
+        viewModel.agyBackend.conversationSecurityProject(currentConv)
+    }
+    LaunchedEffect(currentConv?.id, securityHub, rustHostGeneration, hubReady,
+        hubStatus.runtimeId, hubStatus.generation, hubStatus.accountRevision) {
+        if (hubReady) viewModel.securityManager.loadSecurityAndProjectSettings(securityHub)
+    }
     val families = remember(agyModels) { ai.antigem.ui.models.groupModelsByBaseName(agyModels) }
     val activeFamily = remember(families, selectedModelId) {
         families.firstOrNull { f -> f.variants.any { it.model.id == selectedModelId } }
@@ -1342,19 +1350,19 @@ private fun agyComposerSections(
             )
         }
     } else emptyList()
-    val securityReady = viewModel.agyBackend.canConfigureConversationSecurity(currentConv)
+    val securityReady = hubReady && viewModel.agyBackend.canConfigureConversationSecurity(currentConv)
     val global = hubSettings.takeIf { securityReady }
     val manager = viewModel.securityManager
     val command = project?.autoExecutionPolicy ?: global?.autoExecutionPolicy
     val fileAccess = project?.fileAccessPolicy ?: global?.nonWorkspaceFileAccessPolicy
     val review = project?.artifactReviewMode ?: global?.artifactReviewMode
     val inherited = project?.isInheritingGlobal == true
-    var agyCatalog by remember(currentConv?.id, securityHub, project?.id) {
+    var agyCatalog by remember(currentConv?.id, securityHub, project?.id, rustHostGeneration, hubStatus.generation, hubStatus.accountRevision) {
         mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
     }
     // A review-only change must not rebuild the permission selector.
     LaunchedEffect(currentConv?.id, securityHub, project?.id, rustHostGeneration,
-        global != null, command, fileAccess, inherited) {
+        hubStatus.generation, hubStatus.accountRevision, global != null, command, fileAccess, inherited) {
         agyCatalog = if (global == null) null else {
             ai.antigem.data.local.RustPermissionManager.catalog(
                 source = "agy-hub",

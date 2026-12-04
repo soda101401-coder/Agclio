@@ -747,10 +747,13 @@ class AgyChatBackend(
 
     private fun conversationQueueOrigin(id: String): QueueOrigin = queueOrigin(nativeRuntimeId(id))
 
+    fun conversationSecurityProject(conversation: Conversation?): AgyHubClient.ProjectItem? =
+        securityManager.projectFor(conversation, unstarted = conversation?.id in unstartedCascadeIds)
+
     fun canConfigureConversationSecurity(conversation: Conversation?): Boolean =
         securityManager.settingsMatchConversation(conversation, unstarted = conversation?.id in unstartedCascadeIds) &&
             (conversation == null || (conversation.workspaceUri.isNullOrBlank() && conversation.cloudProjectId == null) ||
-                securityManager.projectFor(conversation) != null)
+                conversationSecurityProject(conversation) != null)
 
     private data class AccountPresentation(
         val models: List<AiModel>,

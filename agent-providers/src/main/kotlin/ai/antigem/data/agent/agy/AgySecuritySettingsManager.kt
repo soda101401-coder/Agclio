@@ -278,12 +278,19 @@ class AgySecuritySettingsManager(
             settingsHub == "http://127.0.0.1:${binding.port}"
     }
 
-    fun projectFor(conversation: Conversation?): AgyHubClient.ProjectItem? {
-        if (!settingsMatchConversation(conversation, unstarted = true) || conversation == null) return null
-        return _projectsList.value.singleOrNull {
+    fun projectFor(conversation: Conversation?, unstarted: Boolean = false): AgyHubClient.ProjectItem? {
+        if (!settingsMatchConversation(conversation, unstarted = unstarted) || conversation == null) return null
+        val projects = _projectsList.value
+        val registered = projects.singleOrNull {
             if (conversation.cloudProjectId != null) it.id == conversation.cloudProjectId
             else conversation.id in it.conversationIds
         }
+        if (registered != null) return registered
+        // The existing Hub creation path registers local workspaces in default-cli-project.
+        // A draft has no daemon conversation ID yet; use only the returned native project.
+        return if (unstarted && !conversation.isCloud && !conversation.workspaceUri.isNullOrBlank())
+            projects.singleOrNull { it.id == "default-cli-project" }
+        else null
     }
 
     fun commandPolicy(conversation: Conversation?): String {
