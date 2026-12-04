@@ -170,6 +170,63 @@ private fun chatDisplayModel(
     return if (cleanName.isNotBlank() && cleanName != model.displayName) model.copy(displayName = cleanName) else model
 }
 
+private data class FeedInput(
+    val messages: List<ChatMessage>,
+    val model: String,
+    val names: (String) -> String,
+    val policy: ai.antigem.domain.model.ChatDisplayPolicy,
+    val expanded: Set<String>,
+    val minimum: Int,
+)
+
+/** Own the message projection and cache warming for one conversation. */
+@Composable
+private fun rememberChatFeedItems(convKey: String, input: FeedInput): State<List<ChatFeedItem>> {
+    val feedInputs by rememberUpdatedState(
+        input
+    )
+    val feedItems = key(convKey) {
+        produceState(emptyList<ChatFeedItem>()) {
+            val parser = ChatFeedCache.SessionParser()
+            var previousInput: FeedInput? = null
+            var previousFeed: List<ChatFeedItem> = emptyList()
+            snapshotFlow { feedInputs }.conflate().collect { input ->
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val previous = previousInput
+                    val items = if (previous != null && previous.messages === input.messages &&
+                        previous.model == input.model && previous.names === input.names) previousFeed
+                    else ChatFeedCache.buildFeedItems(input.messages, input.model, dividers = true,
+                        modelName = input.names, parser = parser)
+                    previousInput = input
+                    previousFeed = items
+                    parser.applyDisplayPolicy(
+                        items = items,
+                        policy = input.policy,
+                        expandedKeys = input.expanded,
+                        foldMinimum = input.minimum
+                    )
+                }
+            }
+        }
+    }
+    val isDarkTheme = ai.antigem.theme.isAppInDarkTheme()
+
+    // Only completed message revisions require prewarming. Use the actual display theme.
+    LaunchedEffect(convKey, isDarkTheme) {
+        var previous = emptyList<ChatMessage>()
+        snapshotFlow { ChatFeedCache.prewarmWindow(feedInputs.messages) }.conflate().collect { recent ->
+            val changed = recent.filterNot { it in previous }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                ChatFeedCache.prewarm(changed, isDark = isDarkTheme)
+            }
+            previous = recent
+        }
+    }
+
+
+    return feedItems
+}
+
 /** Owns the tail's effects and transient working-row visibility independently of the screen. */
 @Composable
 private fun rememberChatTailWorkingRow(
@@ -1092,41 +1149,9 @@ fun ChatScreen(
     val shouldFoldTools = chatDisplayPolicy.mode != ai.antigem.domain.model.ChatDisplayMode.DETAILED
     val foldMinimum = defaultFoldMinimum.takeIf { it >= 2 } ?: 1
     var expandedToolRuns by remember(convKey) { mutableStateOf(emptySet<String>()) }
-    data class FeedInput(
-        val messages: List<ChatMessage>,
-        val model: String,
-        val names: (String) -> String,
-        val policy: ai.antigem.domain.model.ChatDisplayPolicy,
-        val expanded: Set<String>,
-        val minimum: Int,
+    val feedItems by rememberChatFeedItems(
+        convKey, FeedInput(messages, selectedModelId, modelNameOf, chatDisplayPolicy, expandedToolRuns, foldMinimum)
     )
-    val feedInputs by rememberUpdatedState(
-        FeedInput(messages, selectedModelId, modelNameOf, chatDisplayPolicy, expandedToolRuns, foldMinimum)
-    )
-    val feedItems by key(convKey) {
-        produceState(emptyList<ChatFeedItem>()) {
-            val parser = ChatFeedCache.SessionParser()
-            var previousInput: FeedInput? = null
-            var previousFeed: List<ChatFeedItem> = emptyList()
-            snapshotFlow { feedInputs }.conflate().collect { input ->
-                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    val previous = previousInput
-                    val items = if (previous != null && previous.messages === input.messages &&
-                        previous.model == input.model && previous.names === input.names) previousFeed
-                    else ChatFeedCache.buildFeedItems(input.messages, input.model, dividers = true,
-                        modelName = input.names, parser = parser)
-                    previousInput = input
-                    previousFeed = items
-                    parser.applyDisplayPolicy(
-                        items = items,
-                        policy = input.policy,
-                        expandedKeys = input.expanded,
-                        foldMinimum = input.minimum
-                    )
-                }
-            }
-        }
-    }
     val hasFeedItems = feedItems.isNotEmpty()
     val initialSavedPos = remember(convKey) { ConversationScrollCache.get(convKey) }
     val listState = remember(convKey, hasFeedItems) {
@@ -1295,21 +1320,6 @@ fun ChatScreen(
 
 
     var userSentMessageTrigger by remember { mutableStateOf(0) }
-
-    val isDarkTheme = ai.antigem.theme.isAppInDarkTheme()
-
-    // Only completed message revisions require prewarming. Use the actual display theme.
-    LaunchedEffect(convKey, isDarkTheme) {
-        var previous = emptyList<ChatMessage>()
-        snapshotFlow { ChatFeedCache.prewarmWindow(feedInputs.messages) }.conflate().collect { recent ->
-            val changed = recent.filterNot { it in previous }
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                ChatFeedCache.prewarm(changed, isDark = isDarkTheme)
-            }
-            previous = recent
-        }
-    }
-
 
     // Scroll to bottom when user explicitly sends a message (instant)
     LaunchedEffect(userSentMessageTrigger) {
