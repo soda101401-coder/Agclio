@@ -170,6 +170,67 @@ private fun chatDisplayModel(
     return if (cleanName.isNotBlank() && cleanName != model.displayName) model.copy(displayName = cleanName) else model
 }
 
+/** Observe and refresh only the focused owner's native command catalog. */
+@Composable
+private fun rememberChatSlashCommands(
+    mode: ChatAgentMode,
+    conversation: ai.antigem.domain.model.Conversation?,
+    controls: ai.antigem.data.agent.AgentChatControls?,
+    listedConversationId: String?,
+    agyHubUrl: String,
+    hubOnline: Boolean,
+    paseoConnected: Boolean,
+    viewModel: ChatViewModel,
+): List<ai.antigem.data.remote.SlashCommandItem> {
+    // Only the focused agent's native command list is needed.
+    val commands = when {
+        mode.isAcp -> controls?.takeIf { it.conversationId == conversation?.id }?.commands.orEmpty().map { command ->
+            ai.antigem.data.remote.SlashCommandItem(
+                name = command.label,
+                command = "/" + command.id.trimStart('/'),
+                description = command.description,
+                type = "command",
+                argumentHint = command.argumentHint
+            )
+        }
+        mode.isPaseo -> viewModel.paseoBackend.slashCommands.collectAsStateWithLifecycle().value
+        mode.isClaude -> viewModel.claudeBackend.slashCommands.collectAsStateWithLifecycle().value
+        mode.isCodex -> viewModel.codexBackend.slashCommands.collectAsStateWithLifecycle().value
+        mode.isOpenCode -> viewModel.openCodeBackend.slashCommands.collectAsStateWithLifecycle().value
+        mode.isAgy -> {
+            val agySlashScope = ai.antigem.data.remote.SlashCommandsCache.Scope(
+                agyHubUrl,
+                cascadeId = listedConversationId.takeIf { conversation?.title != "New Chat" }.orEmpty(),
+                workspaceUri = conversation?.workspaceUri.orEmpty().let {
+                    if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
+                },
+                projectId = conversation?.cloudProjectId.orEmpty()
+            )
+            val agySlashSnapshot by ai.antigem.data.remote.SlashCommandsCache.snapshot.collectAsStateWithLifecycle()
+            val agyAccountRevision by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
+            LaunchedEffect(agySlashScope, hubOnline, agyAccountRevision.accountRevision, agyAccountRevision.generation) {
+                if (hubOnline) {
+                    ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl, scope = agySlashScope)
+                }
+            }
+            agySlashSnapshot.items.takeIf { agySlashSnapshot.scope == agySlashScope }.orEmpty()
+        }
+        else -> emptyList()
+    }
+
+    // the "/" menu follows the open chat's project
+    LaunchedEffect(conversation?.id, conversation?.workspaceUri, conversation?.agent, conversation?.paseo, conversation?.paseoProvider, conversation?.modelId, paseoConnected) {
+        when {
+            mode.isPaseo -> viewModel.paseoBackend.refreshSlashCommands()
+            mode.isClaude -> viewModel.claudeBackend.refreshInfoForChat()
+            mode.isCodex -> viewModel.codexBackend.refreshSkills(force = false)
+            mode.isOpenCode -> viewModel.openCodeBackend.refreshSlashCommands()
+        }
+    }
+
+    return commands
+}
+
 private data class FeedInput(
     val messages: List<ChatMessage>,
     val model: String,
@@ -1073,51 +1134,10 @@ fun ChatScreen(
     val isConversationsLoading by viewModel.isConversationsLoading.collectAsStateWithLifecycle()
     val hasReceivedInitialSync by viewModel.hasReceivedInitialSync.collectAsStateWithLifecycle()
 
-    // Only the focused agent's native command list is needed.
-    val effectiveSlashCommands = when {
-        isAcpChat -> backendControls?.takeIf { it.conversationId == currentConv?.id }?.commands.orEmpty().map { command ->
-            ai.antigem.data.remote.SlashCommandItem(
-                name = command.label,
-                command = "/" + command.id.trimStart('/'),
-                description = command.description,
-                type = "command",
-                argumentHint = command.argumentHint
-            )
-        }
-        isPaseoChat -> viewModel.paseoBackend.slashCommands.collectAsStateWithLifecycle().value
-        isClaudeChat -> claudeBackend.slashCommands.collectAsStateWithLifecycle().value
-        isCodexChat -> codexBackend.slashCommands.collectAsStateWithLifecycle().value
-        isOpenCodeChat -> openCodeBackend.slashCommands.collectAsStateWithLifecycle().value
-        isAgyChat -> {
-            val agySlashScope = ai.antigem.data.remote.SlashCommandsCache.Scope(
-                agyHubUrl,
-                cascadeId = listedConversationId.takeIf { currentConv?.title != "New Chat" }.orEmpty(),
-                workspaceUri = currentConv?.workspaceUri.orEmpty().let {
-                    if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
-                },
-                projectId = currentConv?.cloudProjectId.orEmpty()
-            )
-            val agySlashSnapshot by ai.antigem.data.remote.SlashCommandsCache.snapshot.collectAsStateWithLifecycle()
-            val agyAccountRevision by ai.antigem.data.local.LocalServerManager.agyHubPreviewStatus.collectAsStateWithLifecycle()
-            LaunchedEffect(agySlashScope, systemConnectionState.isHubOnline, agyAccountRevision.accountRevision, agyAccountRevision.generation) {
-                if (systemConnectionState.isHubOnline) {
-                    ai.antigem.data.remote.SlashCommandsCache.getCommands(agyHubUrl, scope = agySlashScope)
-                }
-            }
-            agySlashSnapshot.items.takeIf { agySlashSnapshot.scope == agySlashScope }.orEmpty()
-        }
-        else -> emptyList()
-    }
-
-    // the "/" menu follows the open chat's project
-    LaunchedEffect(currentConv?.id, currentConv?.workspaceUri, currentConv?.agent, currentConv?.paseo, currentConv?.paseoProvider, currentConv?.modelId, paseoConnected) {
-        when {
-            isPaseoChat -> viewModel.paseoBackend.refreshSlashCommands()
-            isClaudeChat -> claudeBackend.refreshInfoForChat()
-            isCodexChat -> codexBackend.refreshSkills(force = false)
-            isOpenCodeChat -> openCodeBackend.refreshSlashCommands()
-        }
-    }
+    val effectiveSlashCommands = rememberChatSlashCommands(
+        mode, currentConv, backendControls, listedConversationId, agyHubUrl,
+        systemConnectionState.isHubOnline, paseoConnected, viewModel,
+    )
 
     // Granular block-level feed item expansion from pre-warmed background cache (0ms UI thread work)
     // model ids → display names for the "Switched to …" dividers (Claude: resolved ids; Antigravity: enum names)
