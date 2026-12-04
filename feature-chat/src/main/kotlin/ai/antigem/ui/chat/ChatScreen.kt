@@ -2441,7 +2441,7 @@ internal fun popConversationBackStack(
     return null
 }
 
-private fun saveVisibleConversationScroll(
+internal fun saveVisibleConversationScroll(
     id: String?,
     hasFeedItems: Boolean,
     listState: LazyListState,
