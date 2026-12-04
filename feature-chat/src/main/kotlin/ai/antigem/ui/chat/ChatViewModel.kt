@@ -101,11 +101,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         siwc = siwcProvider
     )
 
+    // Only the actual display owner and, for negotiated controls, its session ID
+    // determine subscriptions. Conversation metadata updates do not change this route.
+    private fun routeForDisplay(conversation: Conversation?): Triple<AgentBackendRegistry.Owner, AgentKind?, String?> {
+        val owner = backendRegistry.ownerOf(conversation)
+        return Triple(
+            owner,
+            if (owner == AgentBackendRegistry.Owner.NATIVE) backendRegistry.backendOf(conversation?.agent).kind else null,
+            conversation?.id?.takeIf { owner == AgentBackendRegistry.Owner.ACP || owner == AgentBackendRegistry.Owner.SIWC }
+        )
+    }
+
+    private val displayRoute = store.currentConversation.map(::routeForDisplay)
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, routeForDisplay(store.currentConversation.value))
+
     private val isAcpActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.ACP
     val activeAcp = combine(
-        store.currentConversation.map { conversation ->
-            conversation?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.ACP }?.id
-        }.distinctUntilChanged(),
+        displayRoute.map { (owner, _, id) -> id.takeIf { owner == AgentBackendRegistry.Owner.ACP } }.distinctUntilChanged(),
         acpBackend.sessions,
     ) { id, sessions ->
         id?.let(sessions::get)
@@ -132,10 +145,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         store.currentConversation.value?.id?.let { backendRegistry.controlBackend(it)?.refreshQuotas(it) }
     }
 
-    val activeControls: StateFlow<AgentChatControls?> = combine(store.currentConversation, activeAcp, siwcProvider.controls) { conversation, session, direct ->
-        if (conversation?.siwcAccountId != null) direct?.takeIf { it.conversationId == conversation.id }
-        else conversation?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.ACP &&
-            it.id == session?.transcript?.conversation?.id }?.id?.let(acpBackend::controls)
+    val activeControls: StateFlow<AgentChatControls?> = combine(displayRoute, activeAcp, siwcProvider.controls) { route, session, direct ->
+        val (owner, _, id) = route
+        when (owner) {
+            AgentBackendRegistry.Owner.SIWC -> direct?.takeIf { it.conversationId == id }
+            AgentBackendRegistry.Owner.ACP -> id?.takeIf { it == session?.transcript?.conversation?.id }?.let(acpBackend::controls)
+            else -> null
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     init {
@@ -254,18 +270,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     private val noQuotas = MutableStateFlow<List<ModelQuota>>(emptyList())
     private val alwaysFalse = MutableStateFlow(false)
-
-    // All chat projections follow the same display owner. Metadata changes to the
-    // focused conversation do not require new backend subscriptions.
-    private fun routeForDisplay(conversation: Conversation?): Triple<AgentBackendRegistry.Owner, AgentKind?, String?> {
-        val owner = backendRegistry.ownerOf(conversation)
-        return Triple(owner, backendRegistry.nativeAgentOf(conversation),
-            conversation?.id?.takeIf { owner == AgentBackendRegistry.Owner.ACP || owner == AgentBackendRegistry.Owner.SIWC })
-    }
-
-    private val displayRoute = store.currentConversation.map(::routeForDisplay)
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, routeForDisplay(store.currentConversation.value))
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun <T> routed(
@@ -1527,9 +1531,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         store.currentConversation,
         messages.map { list -> list.filter { it.role == MessageRole.USER } }.distinctUntilChanged(),
         ai.antigem.data.checkpoint.ProjectCheckpoints.settings,
-        ai.antigem.data.checkpoint.ProjectCheckpoints.changes,
-        ai.antigem.data.checkpoint.ProjectCheckpoints.byKey
-    ) { conv, msgs, _, changes, _ ->
+        ai.antigem.data.checkpoint.ProjectCheckpoints.changes
+    ) { conv, msgs, _, changes ->
         val storage = conv?.let(::checkpointStorage)
         if (conv == null || storage == null) null
         else CheckpointTargets(conv.workspaceUri, buildMap {
