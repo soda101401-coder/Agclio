@@ -2,7 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlPlacement
-import ai.antigem.data.agent.AgentControlType
+import ai.antigem.data.agent.canRenderSwitch
 import ai.antigem.ui.designsystem.DsAnchoredChoiceRow
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -31,9 +31,7 @@ fun AgentCapabilitySettings(
             key(control.id) {
                 if (index > 0) DsHairlineDivider()
                 val choices = control.choices
-                val booleanToggle = control.type == AgentControlType.TOGGLE &&
-                    control.selectedId in listOf("true", "false") &&
-                    choices.map { it.id }.toSet() == setOf("true", "false")
+                val booleanToggle = control.type.canRenderSwitch(control.selectedId, choices.map { it.id })
                 if (booleanToggle) DsSettingsRow(
                         title = control.label,
                         subtitle = control.description.takeIf { it.isNotBlank() },

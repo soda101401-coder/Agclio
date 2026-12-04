@@ -98,6 +98,27 @@ class AcpChatControlsTest {
     }
 
     @Test
+    fun mapsModelParametersAndUnknownBooleanStateWithoutInventingAValue() {
+        val mapped = state("""
+            {"configOptions":[
+              {"id":"model","category":"model","type":"select","currentValue":"m","options":[{"value":"m","name":"Model"}]},
+              {"id":"context_size","category":"model_config","type":"select","currentValue":"200k","options":[{"value":"200k","name":"200K"},{"value":"1m","name":"1M"}]},
+              {"id":"fast","category":"speed","type":"boolean"},
+              {"id":"unsupported","type":"slider","currentValue":"x","options":[{"value":"x","name":"X"}]},
+              {"id":"vendor","category":"_vendor","type":"select","currentValue":"x","options":[{"value":"x","name":"X"}]}
+            ]}
+        """).mapControls(true)
+        assertEquals(listOf("context_size", "fast", "vendor"), mapped.controls.options.map { it.id })
+        assertEquals(AgentControlCategory.MODEL_CONFIG, mapped.controls.options.first().semantic)
+        assertEquals(ai.antigem.data.agent.AgentControlPlacement.QUICK, mapped.controls.options.first().placement)
+        val fast = mapped.controls.options[1]
+        assertEquals(ai.antigem.data.agent.AgentControlType.TOGGLE, fast.type)
+        assertNull(fast.selectedId)
+        assertEquals(JsonPrimitive(true), mapped.values.getValue("fast").getValue("true"))
+        assertEquals(ai.antigem.data.agent.AgentControlPlacement.MORE, mapped.controls.options.last().placement)
+    }
+
+    @Test
     fun exposesLegacyModelsAndOnlyAdvertisedCommandsAndContext() {
         val state = state(
             """{"models":{"currentModelId":"old","availableModels":[{"modelId":"old","name":"Legacy"}]}}""",

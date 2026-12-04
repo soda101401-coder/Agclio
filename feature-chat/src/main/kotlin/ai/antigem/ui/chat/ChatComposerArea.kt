@@ -862,7 +862,9 @@ private fun routedComposerSections(
         .map { option -> option.toComposerGroup(context) { id, choice ->
             viewModel.selectChatOption(id, choice, controls.conversationId)
         } }
-    LaunchedEffect(controls.conversationId) { viewModel.refreshChatControlQuota() }
+    LaunchedEffect(controls.conversationId, state.showModelQuota) {
+        if (state.showModelQuota) viewModel.refreshChatControlQuota()
+    }
     return ComposerCardSections(quotaSections = quotaSections, controlGroups = controlGroups)
 }
 
@@ -875,7 +877,9 @@ private fun nativeComposerSections(
     selectedModelId: String,
     showQuota: Boolean,
 ): ComposerCardSections {
-    LaunchedEffect(backend, conversationId) { viewModel.refreshNativeComposerQuota(backend, conversationId, selectedModelId) }
+    LaunchedEffect(backend, conversationId, selectedModelId, showQuota) {
+        if (showQuota) viewModel.refreshNativeComposerQuota(backend, conversationId, selectedModelId)
+    }
     return key(backend, conversationId, selectedModelId) {
     val context = LocalContext.current
     val optionsFlow = remember { backend.observeChatOptions(selectedModelId) }

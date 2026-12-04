@@ -19,24 +19,28 @@ internal data class AcpChatControlMapping(
 internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpChatControlMapping {
     val setup = transcript.setup
     val options = (setup?.get("configOptions") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-    val model = options.firstOrNull { it.text("category") == "model" && it.text("id") == "model" }
-        ?: options.firstOrNull { it.text("category") == "model" }
-        ?: options.firstOrNull { it.text("category") == null && it.text("id") == "model" }
+        .filter { it.text("type") in listOf(null, "select", "boolean") }
+    val modelOptions = options.filter { it.text("type") != "boolean" && it.acpSelectEntries().isNotEmpty() }
+    val model = modelOptions.firstOrNull { it.text("category") == "model" && it.text("id") == "model" }
+        ?: modelOptions.firstOrNull { it.text("category") == "model" }
+        ?: modelOptions.firstOrNull { it.text("category") == null && it.text("id") == "model" }
     val values = linkedMapOf<String, Map<String, JsonPrimitive>>()
 
     fun choices(option: JsonObject): List<AgentControlChoice> {
         val id = option.text("id") ?: return emptyList()
         val selected = option["currentValue"] as? JsonPrimitive
+        val type = option.text("type")
         val entries = option.acpSelectEntries()
-        val pairs = entries.mapNotNull { entry ->
+        val pairs = if (type == "boolean" || (type == null && entries.isEmpty() &&
+                selected?.booleanOrNull != null && !selected.isString)) {
+            listOf(
+                AgentControlChoice("true", "开启") to JsonPrimitive(true),
+                AgentControlChoice("false", "关闭") to JsonPrimitive(false),
+            )
+        } else entries.mapNotNull { entry ->
             val value = entry["value"] as? JsonPrimitive ?: return@mapNotNull null
             AgentControlChoice(value.content, entry.text("name") ?: value.content,
                 description = entry.text("description").orEmpty()) to value
-        }.ifEmpty {
-            if (selected?.booleanOrNull != null && !selected.isString) listOf(
-                AgentControlChoice("true", "开启") to JsonPrimitive(true),
-                AgentControlChoice("false", "关闭") to JsonPrimitive(false),
-            ) else emptyList()
         }
         values[id] = pairs.associate { it.first.id to it.second }
         return pairs.map { it.first }

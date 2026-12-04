@@ -14,11 +14,12 @@ data class AgentControlChoice(
 
 /** Stable application semantics. Protocol-specific aliases are resolved by their adapters. */
 enum class AgentControlCategory {
-    MODEL, MODE, REASONING, REVIEW, SPEED, PERMISSION, OTHER;
+    MODEL, MODE, REASONING, REVIEW, SPEED, PERMISSION, OTHER, MODEL_CONFIG;
 
     companion object {
         fun fromWire(category: String?): AgentControlCategory = when (category) {
             "model" -> MODEL
+            "model_config" -> MODEL_CONFIG
             "mode" -> MODE
             "thought_level", "reasoning" -> REASONING
             "review" -> REVIEW
@@ -31,6 +32,11 @@ enum class AgentControlCategory {
 
 enum class AgentControlScope { SESSION, WORKSPACE, GLOBAL }
 enum class AgentControlType { SELECT, TOGGLE }
+
+/** Both settings and composer use a switch only when the native boolean state is known. */
+fun AgentControlType.canRenderSwitch(selectedId: String?, choiceIds: List<String>): Boolean =
+    this == AgentControlType.TOGGLE && selectedId in listOf("true", "false") &&
+        choiceIds.size == 2 && choiceIds.toSet() == setOf("true", "false")
 enum class AgentControlPlacement { QUICK, MORE, SETTINGS }
 
 data class AgentControl(

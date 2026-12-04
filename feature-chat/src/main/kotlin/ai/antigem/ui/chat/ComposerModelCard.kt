@@ -2,6 +2,7 @@ package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.data.agent.AgentControlType
+import ai.antigem.data.agent.canRenderSwitch
 import ai.antigem.ui.designsystem.DsSwitch
 import androidx.compose.runtime.key
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
@@ -229,7 +230,7 @@ internal fun ComposerModelCardPopover(
                         ControlOptions(DsRoundedIcons.Lightbulb, "运行方式", executionModes)
                     }
                     val groups = controlGroups.filter { it.options.isNotEmpty() }
-                    groups.filterNot { it.advanced }.sortedBy { it.category.ordinal }.forEach { group ->
+                    groups.filterNot { it.advanced }.forEach { group ->
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         key(group.id) { ComposerCapabilityOptions(group) }
                     }
@@ -283,9 +284,7 @@ private fun ControlOptions(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val optionStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
-    val booleanChoice = type == AgentControlType.TOGGLE &&
-        options.size == 2 && options.map { it.id }.toSet() == setOf("true", "false") &&
-        options.any { it.selected }
+    val booleanChoice = type.canRenderSwitch(options.firstOrNull { it.selected }?.id, options.map { it.id })
     if (booleanChoice) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
