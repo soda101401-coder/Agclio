@@ -1306,7 +1306,8 @@ class PaseoChatBackend(
         fun setResponding(value: Boolean) {
             _permissions.update { entries ->
                 val current = entries[pending.key]
-                if (current?.serverId == pending.serverId) entries + (pending.key to current.copy(responding = value)) else entries
+                if (current != null && current.serverId == pending.serverId)
+                    entries + (pending.key to current.copy(responding = value)) else entries
             }
         }
         setResponding(true)
