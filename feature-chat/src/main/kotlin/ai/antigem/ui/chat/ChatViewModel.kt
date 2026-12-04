@@ -432,17 +432,38 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
      * Claude's plan limits as the model pill's quota: the 5-hour limit, or the weekly one (the user's choice in the
      * model sheet). A model with its own weekly share (Fable) shows the tighter of its share and the all-models limit.
      */
-    val claudeChatUsage = combine(store.currentConversation, claudeAccount.usage, claudeAccount.sessionAccount) { conv, defaults, native ->
-        if (conv?.agent != AgentKind.CLAUDE || !claudeBackend.requiresNativeAccount(conv.id)) defaults
-        else native?.takeIf { it.sessionId == conv.id && it.runtimeId == claudeBackend.nativeRuntimeId(conv.id) }?.usage
+    private fun focusedClaudeId(conversation: Conversation?): String? =
+        conversation?.takeIf { backendRegistry.nativeAgentOf(it) == AgentKind.CLAUDE }?.id
+
+    private fun claudeAccountTarget(id: String): Triple<String, Boolean, String?> {
+        val runtimeId = claudeBackend.nativeRuntimeId(id)
+        return Triple(id, runtimeId != null || claudeBackend.requiresNativeAccount(id), runtimeId)
+    }
+
+    private val focusedClaudeAccount = combine(
+        store.currentConversation.map(::focusedClaudeId).distinctUntilChanged(),
+        claudeBackend.conversations,
+        endpointChanges
+    ) { id, _, _ ->
+        id?.let(::claudeAccountTarget)
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val claudeChatUsage = combine(focusedClaudeAccount, claudeAccount.usage, claudeAccount.sessionAccount) { target, defaults, native ->
+        if (target == null || !target.second) defaults
+        else native?.takeIf { it.sessionId == target.first && it.runtimeId == target.third }?.usage
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun refreshClaudeChatAccount(force: Boolean = false) {
-        val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CLAUDE && it.acpProvider == null && !it.paseo } ?: return
-        if (claudeBackend.requiresNativeAccount(conv.id)) {
-            val runtimeId = claudeBackend.nativeRuntimeId(conv.id)
+        val id = focusedClaudeId(store.currentConversation.value) ?: return
+        refreshClaudeChatAccount(claudeAccountTarget(id), force)
+    }
+
+    private fun refreshClaudeChatAccount(target: Triple<String, Boolean, String?>, force: Boolean = false) {
+        val (id, requiresNative, runtimeId) = target
+        if (focusedClaudeId(store.currentConversation.value) != id) return
+        if (requiresNative) {
             if (runtimeId == null) claudeAccount.clearSessionAccount()
-            else claudeAccount.refreshSessionAccount(conv.id, runtimeId, force)
+            else claudeAccount.refreshSessionAccount(id, runtimeId, force)
         } else {
             claudeAccount.clearSessionAccount()
             if (force) claudeAccount.refreshUsage(force = true, recheckSignIn = true)
@@ -2027,8 +2048,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
         claudeBackend.onTurnFinished = { refreshClaudeChatAccount() }
         claudeAccount.onFreshUsage = {
-            val id = store.currentConversation.value?.takeIf { it.agent == AgentKind.CLAUDE }?.id
-            if (id != null && !claudeBackend.requiresNativeAccount(id)) claudeBackend.dropLiveRateLimits()
+            val id = focusedClaudeId(store.currentConversation.value)
+            if (id != null && !claudeAccountTarget(id).second) claudeBackend.dropLiveRateLimits()
         }
         claudeConfig.onSettingsChanged = {
             claudeBackend.refreshInfo(force = true)
@@ -2126,12 +2147,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             claudeBackend.needsLogin.filter { it }.collect { refreshClaudeChatAccount() }
         }
         viewModelScope.launch {
-            combine(store.currentConversation, claudeBackend.conversations) { conv, _ ->
-                conv?.takeIf { it.agent == AgentKind.CLAUDE && it.acpProvider == null && !it.paseo }?.let {
-                    Triple(it.id, claudeBackend.requiresNativeAccount(it.id), claudeBackend.nativeRuntimeId(it.id))
-                }
-            }.distinctUntilChanged().collect { target ->
-                if (target == null) claudeAccount.clearSessionAccount() else refreshClaudeChatAccount()
+            focusedClaudeAccount.collect { target ->
+                if (target == null) claudeAccount.clearSessionAccount()
+                else refreshClaudeChatAccount(target)
             }
         }
         // models and slash commands could not load before Claude was reachable and signed in
