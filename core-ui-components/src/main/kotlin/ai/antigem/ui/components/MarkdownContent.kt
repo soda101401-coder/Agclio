@@ -1274,6 +1274,30 @@ fun AgentErrorCard(
     }
 }
 
+/** Use the same session-scoped file reference resolver as clickable links.
+ * Network URLs and content/data URIs retain their normal media handling. */
+@Composable
+private fun rememberMarkdownMediaSource(source: String): State<Result<String>?> {
+    val resolver = LocalFileLinkHandler.current.resolveMediaPath
+    val external = source.startsWith("http://", true) || source.startsWith("https://", true) ||
+        source.startsWith("content://", true) || source.startsWith("data:", true)
+    val state = remember(source, resolver) {
+        mutableStateOf<Result<String>?>(if (resolver == null || external) Result.success(source) else null)
+    }
+    LaunchedEffect(source, resolver) {
+        if (resolver != null && !external) {
+            state.value = try {
+                Result.success(resolver(source))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+    return state
+}
+
 /**
  * Renders an Image in Markdown using Coil with rounded corners and full-screen viewer.
  */
@@ -1284,14 +1308,15 @@ fun MarkdownImageView(
 ) {
     val context = LocalContext.current
     var showFullDialog by remember { mutableStateOf(false) }
-    var resolvedUrl by remember(image.url) {
-        mutableStateOf(HubMediaResolver.getResolvedUriSync(context, image.url))
+    val sourceResult by rememberMarkdownMediaSource(image.url)
+    val source = sourceResult?.getOrNull()
+    var resolvedUrl by remember(source) {
+        mutableStateOf(source?.let { HubMediaResolver.getResolvedUriSync(context, it) }.orEmpty())
     }
 
-    LaunchedEffect(image.url) {
-        if (!HubMediaResolver.isLocalOrCached(context, image.url)) {
-            val res = HubMediaResolver.resolveMediaUri(context, image.url)
-            if (res.isNotBlank()) resolvedUrl = res
+    LaunchedEffect(source) {
+        if (source != null && !HubMediaResolver.isLocalOrCached(context, source)) {
+            resolvedUrl = HubMediaResolver.resolveMediaUri(context, source)
         }
     }
 
@@ -1311,7 +1336,7 @@ fun MarkdownImageView(
                     BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)),
                     RoundedCornerShape(AntiGemDesign.radii.md)
                 )
-                .clickable {
+                .clickable(enabled = resolvedUrl.isNotBlank()) {
                     showFullDialog = true
                 },
             shape = RoundedCornerShape(AntiGemDesign.radii.md),
@@ -1344,7 +1369,7 @@ fun MarkdownImageView(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                if (isImageLoading) {
+                if (sourceResult == null || isImageLoading) {
                     DsActivityIndicator(
                         modifier = Modifier.size(24.dp),
                         strokeWidth = 2.dp,
@@ -1352,7 +1377,7 @@ fun MarkdownImageView(
                     )
                 }
 
-                if (isImageError) {
+                if (sourceResult?.isFailure == true || isImageError) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(16.dp)
@@ -1404,7 +1429,16 @@ fun MarkdownVideoView(
     video: MarkdownBlock.Video,
     modifier: Modifier = Modifier
 ) {
-    ChatVideoPlayer(source = video.url, caption = video.alt, modifier = modifier)
+    val sourceResult by rememberMarkdownMediaSource(video.url)
+    val source = sourceResult?.getOrNull()
+    when {
+        source != null -> ChatVideoPlayer(source = source, caption = video.alt, modifier = modifier)
+        sourceResult?.isFailure == true -> Text(
+            sourceResult?.exceptionOrNull()?.message ?: "视频无法打开",
+            modifier = modifier, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        else -> DsActivityIndicator(modifier = modifier.size(24.dp), strokeWidth = 2.dp, color = chatContentColors().activity)
+    }
 }
 
 private val YOUTUBE_EXTRACT_REGEX = Regex(

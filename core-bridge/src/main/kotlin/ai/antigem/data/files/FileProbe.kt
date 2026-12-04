@@ -26,11 +26,14 @@ object FileProbe {
     suspend fun probe(path: String): Result = withContext(Dispatchers.IO) {
         val name = path.trimEnd('/').substringAfterLast('/').ifBlank { path }
         val file = File(path)
-        // readable here: the bridge runs on this phone, or the file is a copy downloaded into the app
-        if (runCatching { file.isDirectory && file.canRead() }.getOrDefault(false)) {
+        // Managed files must use the Rust read/save contract (hash and environment markers).
+        // Only external/cache files use direct Android access.
+        val managed = FileExplorerApi.isLocallyReadable(path) ||
+            ai.antigem.data.local.RustPublicServices.isReadOnlyTermuxPath(path)
+        if (!managed && runCatching { file.isDirectory && file.canRead() }.getOrDefault(false)) {
             return@withContext Result.Folder(path)
         }
-        if (runCatching { file.isFile && file.canRead() }.getOrDefault(false)) {
+        if (!managed && runCatching { file.isFile && file.canRead() }.getOrDefault(false)) {
             val textual = runCatching { looksLikeText(file) }.getOrElse { FileKinds.of(name).isTextual }
             return@withContext Result.Found(path, name, file.length(), textual, FileKinds.mimeOf(name), local = true)
         }

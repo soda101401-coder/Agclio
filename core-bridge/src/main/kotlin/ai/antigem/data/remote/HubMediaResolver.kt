@@ -387,6 +387,9 @@ object HubMediaResolver {
         imageDownloadMutex.withLock {
             imageRamCache.get(key)?.uri?.let { return@withContext it }
 
+            // An identity-bound guest reference belongs to Rust's file service, never AGY Hub.
+            if (key.startsWith("/@agclio-guest/")) return@withContext viaBridge(key).orEmpty()
+
             // a file on the server (Server mode): the bridge reads it for every agent, while the AGY
             // hub may not run there at all (only Antigravity uses it)
             if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {

@@ -589,7 +589,7 @@ object RustPublicServices {
     }
 
     private fun guestRuntime(context: Context, input: String?): RuntimeEnvironment.IndependentLinux? {
-        if (input?.startsWith("/@agclio-guest/") != true)
+        if (input == null || !input.startsWith("/@agclio-guest/"))
             return RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
         val container = input.removePrefix("/@agclio-guest/").substringBefore('/')
         val distro = LinuxTerminalRuntime.entries.firstOrNull { it.container == container } ?: return null
