@@ -9,6 +9,18 @@ import java.nio.ByteOrder
 
 class PaseoProtocolTest {
     @Test
+    fun nativeQueueActionsUseServerMessageIdentity() {
+        val promote = PaseoProtocol.promoteQueueItem("agent", "native-message")
+        assertEquals("agent.queue.promote.request", promote.type)
+        assertEquals("agent.queue.promote.response", promote.expectedResponseType)
+        assertEquals(mapOf("agentId" to "agent", "messageId" to "native-message", "activeTurnBehavior" to "steer"), promote.fields)
+        val withdraw = PaseoProtocol.withdrawQueueItem("agent", "native-message")
+        assertEquals("agent.queue.withdraw.request", withdraw.type)
+        assertEquals("agent.queue.withdraw.response", withdraw.expectedResponseType)
+        assertEquals(mapOf("agentId" to "agent", "messageId" to "native-message"), withdraw.fields)
+    }
+
+    @Test
     fun providerControlsUseNativeDraftOptions() {
         val settings = PaseoAgentSettings("codex", model = "gpt-test", modeId = "default",
             features = mapOf("nativeToggle" to true, "nativeChoice" to "value"))

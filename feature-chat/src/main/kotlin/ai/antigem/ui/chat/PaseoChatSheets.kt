@@ -63,7 +63,7 @@ fun PaseoModelSelectorSheet(
         onDismiss = onDismiss,
         refreshing = false,
         onRefresh = onRefreshProviders,
-        modelCount = visibleProviders.filter { it.available }.sumOf { it.models.size },
+        modelCount = visibleProviders.filter { it.available }.sumOf { provider -> provider.models.count { it.isSelectable } },
         actions = {
             ai.antigem.ui.designsystem.DsIconButton(
                 icon = DsRoundedIcons.Settings,
@@ -75,7 +75,7 @@ fun PaseoModelSelectorSheet(
         var first = true
         visibleProviders.forEach { provider ->
             val models = provider.models.filter { model ->
-                ai.antigem.ui.models.modelMatches(query, provider.id, model.id, model.label)
+                model.isSelectable && ai.antigem.ui.models.modelMatches(query, provider.id, model.id, model.label)
             }
             if (models.isNotEmpty() && provider.available) {
                 val firstGroup = first
@@ -87,7 +87,7 @@ fun PaseoModelSelectorSheet(
                     val model = models[index]
                     ai.antigem.ui.models.ModelChoiceRow(
                         title = model.label,
-                        description = model.id.takeIf { it != model.label }.orEmpty(),
+                        description = listOfNotNull(model.id.takeIf { it != model.label }, model.description).joinToString(" · "),
                         index = index,
                         count = models.size,
                         selected = provider.id == activeProviderId && model.id == activeModelId,
@@ -126,6 +126,7 @@ fun PaseoModelSelectorSheet(
                     provider?.available != true -> "Provider 暂不可用"
                     explicitModel == null && model == null -> "请先选择此 Provider 的模型"
                     model == null -> "模型未在当前目录中返回"
+                    !model.isSelectable -> "模型不可选择"
                     else -> null
                 }
                 ai.antigem.ui.models.ModelChoiceRow(

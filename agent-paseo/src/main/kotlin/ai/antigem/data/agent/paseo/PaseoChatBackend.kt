@@ -35,6 +35,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
@@ -239,8 +242,41 @@ class PaseoChatBackend(
     private val _sessionControls = MutableStateFlow<Map<String, SessionControls>>(emptyMap())
     val sessionControls = _sessionControls.asStateFlow()
 
+    private data class DraftControlsKey(
+        val id: String, val provider: String, val model: String, val cwd: String,
+        val config: PaseoConnectionConfig
+    )
+
+    private fun draftControlsKey(conv: Conversation?, config: PaseoConnectionConfig): DraftControlsKey? {
+        if (conv?.paseo != true || !conv.id.startsWith("paseo-draft:")) return null
+        val provider = conv.paseoProvider ?: return null
+        val cwd = conv.workspaceUri.removePrefix("file://").ifBlank { return null }
+        return DraftControlsKey(conv.id, provider, conv.modelId.orEmpty(), cwd, config)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val draftProviderControls by lazy {
+        combine(store.currentConversation, connectionConfig, connected) { conv, config, online ->
+            if (online) draftControlsKey(conv, config) else null
+        }.distinctUntilChanged().flatMapLatest { key ->
+            flow<Pair<DraftControlsKey, List<PaseoOptionControl>>?> {
+                emit(null)
+                if (key != null) {
+                    try {
+                        val controls = readDefaultProviderControls(key.provider, key.model, key.cwd)
+                        emit(key to controls)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Do not fabricate options when discovery fails or is unsupported.
+                    }
+                }
+            }
+        }.stateIn(scope, SharingStarted.WhileSubscribed(0, 0), null)
+    }
+
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
-        combine(store.currentConversation, providers, connectionConfig, sessionControls) { conv, providers, config, sessions ->
+        combine(store.currentConversation, providers, connectionConfig, sessionControls, draftProviderControls) { conv, providers, config, sessions, draftOptions ->
             if (conv?.paseo != true) return@combine emptyList()
             val selection = config.selection
             val providerId = conv.paseoProvider ?: return@combine emptyList()
@@ -251,16 +287,19 @@ class PaseoChatBackend(
             val model = provider?.models?.firstOrNull { it.id == activeModel && it.id == modelId }
             val thinking = if (draft) selection.thinkingOptionId.takeIf {
                 selection.provider == providerId && selection.model == activeModel
-            } else native?.thinkingOptionId
-            val mode = if (draft) selection.modeId.takeIf { selection.provider == providerId } else native?.modeId
+            } ?: model?.defaultThinkingOptionId else native?.thinkingOptionId
+            val mode = if (draft) selection.modeId.takeIf { selection.provider == providerId }
+                ?: provider?.defaultModeId else native?.modeId
             val modes = if (draft) provider?.modes.orEmpty().map {
                 AgentControlChoice(it.id, it.label, it.description.orEmpty())
             } else native?.modeChoices.orEmpty()
             buildList {
                 add(AgentControl("reasoning", "推理", thinking,
-                    model?.thinkingOptions.orEmpty().map { AgentControlChoice(it.id, it.label) }, category = "thought_level"))
+                    model?.thinkingOptions.orEmpty().map { AgentControlChoice(it.id, it.label, it.description.orEmpty()) }, category = "thought_level"))
                 add(AgentControl("mode", "权限", mode, modes, category = "permission"))
-                native?.options.orEmpty().forEach { control ->
+                val optionControls = if (draft) draftOptions?.takeIf { it.first == draftControlsKey(conv, config) }?.second.orEmpty()
+                    else native?.options.orEmpty()
+                optionControls.forEach { control ->
                     control.toAgentControl(AgentControlScope.SESSION)?.let { add(it.copy(id = "feature:${it.id}")) }
                 }
             }.filter { it.choices.isNotEmpty() }
@@ -275,12 +314,18 @@ class PaseoChatBackend(
             }
             "mode" -> selectPaseoMode(choiceId)
             else -> if (optionId.startsWith("feature:")) {
-                val native = sessionControls.value[conv.id] ?: return
-                if (native.model.orEmpty() != modelId) return
                 val key = optionId.removePrefix("feature:")
-                val control = native.options.firstOrNull { it.key == key } ?: return
-                val value = control.nativeChoiceValue(choiceId) ?: return
-                selectSessionProviderOption(conv.id, key, value)
+                if (conv.id.startsWith("paseo-draft:")) {
+                    val catalog = draftProviderControls.value ?: return
+                    if (catalog.first != draftControlsKey(conv, connectionConfig.value) || conv.modelId != modelId) return
+                    val value = catalog.second.firstOrNull { it.key == key }?.nativeChoiceValue(choiceId) ?: return
+                    setDefaultProviderOption(catalog.first.provider, modelId, key, value)
+                } else {
+                    val native = sessionControls.value[conv.id] ?: return
+                    if (native.model.orEmpty() != modelId) return
+                    val value = native.options.firstOrNull { it.key == key }?.nativeChoiceValue(choiceId) ?: return
+                    selectSessionProviderOption(conv.id, key, value)
+                }
             }
         }
     }
@@ -438,7 +483,7 @@ class PaseoChatBackend(
         if (providerId != null) {
             val provider = _providers.value.firstOrNull { it.id == providerId && it.available }
                 ?: error("Paseo 主智能体不可用。")
-            require(modelId == null || provider.models.any { it.id == modelId }) { "Paseo 模型不可用。" }
+            require(modelId == null || provider.models.any { it.id == modelId && it.isSelectable }) { "Paseo 模型不可用。" }
             val previous = selection
             val sameProvider = previous.provider == provider.id
             val resolvedModel = modelId ?: previous.model.takeIf { sameProvider }
@@ -455,7 +500,7 @@ class PaseoChatBackend(
         val defaults = selection
         val provider = providerId ?: defaults.provider ?: _providers.value.firstOrNull { it.available }?.id
         val model = defaults.model ?: if (providerId != null) "" else
-            _providers.value.firstOrNull { it.id == provider }?.models?.firstOrNull()?.id.orEmpty()
+            _providers.value.firstOrNull { it.id == provider }?.models?.firstOrNull { it.isSelectable }?.id.orEmpty()
         val conv = Conversation(id = id, sessionId = id, title = "新建 Paseo Agent", workspaceUri = workspace,
             agent = AgentKind.AGY, paseo = true, paseoProvider = provider, modelId = model)
         currentId = id
@@ -569,7 +614,7 @@ class PaseoChatBackend(
             return
         }
         val catalog = _providers.value.firstOrNull { it.id == provider && it.available } ?: return
-        if (!model.isNullOrBlank() && catalog.models.none { it.id == model }) return
+        if (!model.isNullOrBlank() && catalog.models.none { it.id == model && it.isSelectable }) return
         val resolvedModel = model.orEmpty()
         val previous = selection
         val providerChanged = previous.provider != provider
@@ -586,7 +631,7 @@ class PaseoChatBackend(
     fun selectPaseoModel(model: String) {
         val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
         val provider = _providers.value.firstOrNull { it.id == conv.paseoProvider } ?: return
-        if (provider.models.none { it.id == model }) return
+        if (provider.models.none { it.id == model && it.isSelectable }) return
         if (conv.id.startsWith("paseo-draft:")) {
             store.currentConversation.value = conv.copy(modelId = model)
             persistSelection(selection.copy(model = model, profileId = null,
@@ -652,8 +697,9 @@ class PaseoChatBackend(
     suspend fun readDefaultProviderControls(provider: String, model: String?, cwd: String): List<PaseoOptionControl> {
         val serverId = client.serverId?.takeIf { client.connected } ?: error("请先连接 Paseo Daemon。")
         val settings = selectedSettings(provider, model)
-        val response = client.request(PaseoProtocol.providerControls(settings, cwd))
-        check(client.connected && client.serverId == serverId) { "Paseo Daemon 已切换。" }
+        val target = client.captureConnectedSocket() ?: error("请先连接 Paseo Daemon。")
+        val response = client.request(PaseoProtocol.providerControls(settings, cwd), expectedSocket = target)
+        check(client.ownsSocket(target) && client.serverId == serverId) { "Paseo Daemon 已切换。" }
         val payload = response.optJSONObject("payload") ?: response
         if (!payload.isNull("error")) error(payload.optString("error"))
         check(payload.optString("provider") == provider) { "Provider 已切换。" }
@@ -757,7 +803,7 @@ class PaseoChatBackend(
                 val profile = profileId?.let { id -> _profiles.value.firstOrNull { it.id == id } }
                 val provider = profile?.provider ?: _providers.value.firstOrNull { it.available }?.id
                     ?: throw IllegalStateException("没有可用 Provider，无法执行验证")
-                val model = profile?.model ?: _providers.value.firstOrNull { it.id == provider }?.models?.firstOrNull()?.id
+                val model = profile?.model ?: _providers.value.firstOrNull { it.id == provider }?.models?.firstOrNull { it.isSelectable }?.id
                 createAgent(
                     title = "AntiGem Paseo 执行验证",
                     cwd = workspace.workspaceDirectory.ifBlank { workspace.projectRootPath },
@@ -2382,7 +2428,9 @@ data class PaseoModel(
     val id: String,
     val label: String,
     val thinkingOptions: List<PaseoThinkingOption> = emptyList(),
-    val defaultThinkingOptionId: String? = null
+    val defaultThinkingOptionId: String? = null,
+    val isSelectable: Boolean = true,
+    val description: String? = null
 ) {
     companion object {
         fun from(json: JSONObject): PaseoModel {
@@ -2393,7 +2441,9 @@ data class PaseoModel(
                 thinkingOptions = (0 until thinking.length()).mapNotNull {
                     thinking.optJSONObject(it)?.let(PaseoThinkingOption::from)
                 },
-                defaultThinkingOptionId = json.optString("defaultThinkingOptionId").takeIf(String::isNotBlank)
+                defaultThinkingOptionId = (json.opt("defaultThinkingOptionId") as? String)?.takeIf(String::isNotBlank),
+                isSelectable = json.opt("isSelectable") != false,
+                description = json.opt("description") as? String
             )
         }
     }

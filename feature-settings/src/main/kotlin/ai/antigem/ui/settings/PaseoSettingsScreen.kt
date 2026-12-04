@@ -425,7 +425,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         backend.setDefaultPaseoSelection(provider, null, null)
                     }
                     DsHairlineDivider()
-                    PaseoChoice(stringResource(R.string.agclio_paseo_model), selectedProvider?.models.orEmpty().map { it.id }, model.ifBlank { profile?.model.orEmpty() }) { value ->
+                    PaseoChoice(stringResource(R.string.agclio_paseo_model), selectedProvider?.models.orEmpty().filter { it.isSelectable }.map { it.id }, model.ifBlank { profile?.model.orEmpty() }) { value ->
                         model = value
                         profile = null
                         backend.setDefaultPaseoSelection(selectedProviderId, model, null)
