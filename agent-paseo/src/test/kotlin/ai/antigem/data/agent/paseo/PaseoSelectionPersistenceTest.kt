@@ -34,7 +34,10 @@ class PaseoSelectionPersistenceTest {
         assertEquals("false", setting.selectedId)
         assertEquals(true, toggle.nativeChoiceValue("true"))
         assertNull(toggle.nativeChoiceValue("other"))
-        assertNull(toggle.copy(value = "false").toAgentControl(ai.antigem.data.agent.AgentControlScope.SESSION))
+        val unknown = checkNotNull(toggle.copy(value = "false").toAgentControl(ai.antigem.data.agent.AgentControlScope.SESSION))
+        assertNull(unknown.selectedId)
+        assertEquals(listOf("true", "false"), unknown.choices.map { it.id })
+        assertEquals(false, toggle.copy(value = null).nativeChoiceValue("false"))
         val select = PaseoOptionControl("mode", "Mode", "Native choice", "select", "true",
             listOf(PaseoOptionChoice("true", "Named option")))
         assertEquals("true", select.nativeChoiceValue("true"))

@@ -231,21 +231,22 @@ class PaseoChatBackend(
         combine(store.currentConversation, providers, connectionConfig, sessionControls) { conv, providers, config, sessions ->
             if (conv?.paseo != true) return@combine emptyList()
             val selection = config.selection
-            val provider = providers.firstOrNull { it.id == (conv.paseoProvider ?: selection.provider) }
+            val provider = providers.firstOrNull { it.id == conv.paseoProvider } ?: return@combine emptyList()
             val draft = conv.id.startsWith("paseo-draft:")
             val native = sessions[conv.id].takeUnless { draft }
-            val activeModel = if (draft) modelId.ifBlank { selection.model.orEmpty() } else native?.model.orEmpty()
-            val model = provider?.models?.firstOrNull { it.id == activeModel }
+            val activeModel = if (draft) conv.modelId else native?.model.orEmpty()
+            if (activeModel != modelId) return@combine emptyList()
+            val model = provider.models.firstOrNull { it.id == activeModel }
             val thinking = if (draft) selection.thinkingOptionId.takeIf {
-                selection.provider == provider?.id && selection.model == activeModel
+                selection.provider == provider.id && selection.model == activeModel
             } else native?.thinkingOptionId
-            val mode = if (draft) selection.modeId.takeIf { selection.provider == provider?.id } else native?.modeId
+            val mode = if (draft) selection.modeId.takeIf { selection.provider == provider.id } else native?.modeId
             buildList {
                 add(AgentControl("reasoning", "推理", thinking,
                     model?.thinkingOptions.orEmpty().map { AgentControlChoice(it.id, it.label) }, category = "thought_level"))
                 add(AgentControl("mode", "权限", mode,
-                    provider?.modes.orEmpty().filter { draft || it.id in native?.availableModes.orEmpty() }
-                        .map { AgentControlChoice(it.id, it.label) }, category = "permission"))
+                    provider.modes.filter { draft || it.id in native?.availableModes.orEmpty() }
+                        .map { AgentControlChoice(it.id, it.label, it.description.orEmpty()) }, category = "permission"))
                 native?.options.orEmpty().forEach { control ->
                     control.toAgentControl(AgentControlScope.SESSION)?.let { add(it.copy(id = "feature:${it.id}")) }
                 }
@@ -261,6 +262,7 @@ class PaseoChatBackend(
             }
             "mode" -> selectPaseoMode(choiceId)
             else -> if (optionId.startsWith("feature:")) {
+                if (sessionControls.value[conv.id]?.model != modelId) return
                 val key = optionId.removePrefix("feature:")
                 val control = sessionControls.value[conv.id]?.options?.firstOrNull { it.key == key } ?: return
                 val value = control.nativeChoiceValue(choiceId) ?: return
@@ -2198,9 +2200,9 @@ data class PaseoOptionControl(
     fun toAgentControl(scope: AgentControlScope): AgentControl? {
         val values = choiceValues()
         if (values.isEmpty()) return null
-        // A toggle without a known native boolean is not an operable switch.
-        if (type == "toggle" && value !is Boolean) return null
-        return AgentControl(key, label, values.firstOrNull { it.first == value }?.first?.toString(),
+        // Unknown values remain unselected. The shared renderer offers choices instead of
+        // pretending an unknown native toggle is on or off.
+        return AgentControl(key, label, values.singleOrNull { it.first == value }?.first?.toString(),
             values.map { (value, label) -> AgentControlChoice(value.toString(), label) },
             scope = scope, type = if (type == "toggle") AgentControlType.TOGGLE else AgentControlType.SELECT,
             description = description.orEmpty())
@@ -2216,12 +2218,15 @@ private fun paseoOptionControls(payload: JSONObject): List<PaseoOptionControl> {
         val type = control.optString("type")
         if (type != "toggle" && type != "select") return@mapNotNull null
         val choices = control.optJSONArray("choices")
-        val effective = (options?.opt(key) ?: control.opt("defaultValue")).takeUnless { it == JSONObject.NULL }
+        // The daemon returns effective options separately from the control descriptor.
+        // A descriptor's default is not the current value of an existing session.
+        val effective = options?.opt(key)?.takeUnless { it == JSONObject.NULL }
         PaseoOptionControl(key, control.optString("label", key),
             control.optString("description").takeIf(String::isNotBlank), type, effective,
             (0 until (choices?.length() ?: 0)).mapNotNull { n ->
                 val choice = choices?.optJSONObject(n) ?: return@mapNotNull null
-                PaseoOptionChoice(choice.getString("value"), choice.getString("label"))
+                val value = choice.opt("value") as? String ?: return@mapNotNull null
+                PaseoOptionChoice(value, (choice.opt("label") as? String) ?: value)
             })
     }
 }

@@ -795,7 +795,8 @@ class AgyChatBackend(
                 val reviews = settings.map { pair ->
                     pair?.let { (project, global) ->
                         val review = project?.artifactReviewMode ?: global.artifactReviewMode
-                        AgentControl("review", if (review == "ARTIFACT_REVIEW_MODE_AUTO") "成果审阅 · 智能" else "成果审阅",
+                        val title = if (review == "ARTIFACT_REVIEW_MODE_AUTO") "成果审阅 · 智能" else "成果审阅"
+                        AgentControl("review", if (project == null) "$title · 全局" else title,
                             review, listOf(AgentControlChoice("ARTIFACT_REVIEW_MODE_ALWAYS", "询问"),
                                 AgentControlChoice("ARTIFACT_REVIEW_MODE_TURBO", "自动")),
                             category = "review", scope = if (project == null) AgentControlScope.GLOBAL else AgentControlScope.WORKSPACE,
