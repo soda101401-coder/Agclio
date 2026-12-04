@@ -1062,15 +1062,6 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(agyHubUrl, systemConnectionState) {
-        if (systemConnectionState.isHubOnline) {
-            val curId = listedConversationId
-            if (!curId.isNullOrBlank() && curId != "new" && currentConv?.title != "New Chat" && messages.isEmpty()) {
-                viewModel.startPersistentStream(curId)
-            }
-        }
-    }
-
     // Granular block-level feed item expansion from pre-warmed background cache (0ms UI thread work)
     // model ids → display names for the "Switched to …" dividers (Claude: resolved ids; Antigravity: enum names)
     val claudeModelInfos = if (isClaudeChat) claudeBackend.modelInfos.collectAsStateWithLifecycle().value else emptyList()
