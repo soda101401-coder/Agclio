@@ -297,25 +297,16 @@ fun ChatHistoryDrawer(
         }
     }
 
-    val allFilteredIds = remember(filtered) { filtered.map { it.id }.toSet() }
-
-    // Map parentConversationId -> List<Conversation> (subagents)
-    // Only if parentConversationId != null and parentConversationId is found in allFilteredIds!
-    val subagentsByParent = remember(filtered, allFilteredIds) {
-        filtered.filter { conv ->
-            conv.parentConversationId != null &&
-                    conv.parentConversationId != conv.id &&
-                    conv.parentConversationId in allFilteredIds
-        }.groupBy { it.parentConversationId!! }
+    val (subagentsByParent, rootChats) = remember(filtered) {
+        val ids = filtered.mapTo(HashSet()) { it.id }
+        val (children, roots) = filtered.partition { conv ->
+            val parentId = conv.parentConversationId
+            parentId != null && parentId != conv.id && parentId in ids
+        }
+        children.groupBy { it.parentConversationId!! } to roots
     }
-
-    // Top-level conversations (conversations without a valid parent in the list)
-    // pinned ones first (a stable sort: both parts keep their usual newest-first order)
-    val topLevelChats = remember(filtered, allFilteredIds, pinnedIds) {
-        filtered.filter { conv ->
-            val pId = conv.parentConversationId
-            pId == null || pId == conv.id || !allFilteredIds.contains(pId)
-        }.sortedByDescending { it.id in pinnedIds }
+    val topLevelChats = remember(rootChats, pinnedIds) {
+        rootChats.sortedByDescending { it.id in pinnedIds }
     }
 
     var expandedParentIds by remember { mutableStateOf(setOf<String>()) }
@@ -327,8 +318,8 @@ fun ChatHistoryDrawer(
     val selectedRootId = selectedAncestors.lastOrNull() ?: currentConversationId
 
     // Re-rank on drawer entry or filter change; keep positions stable while browsing.
-    val rankedGroups = remember(topLevelChats, pinnedIds) {
-        historyOrderedGroups(topLevelChats, pinnedIds)
+    val rankedGroups = remember(groupByWorkspace, rootChats, pinnedIds) {
+        if (groupByWorkspace) historyOrderedGroups(rootChats, pinnedIds) else emptyMap()
     }
     var groupOrder by remember(isOpen, agentFilter, showArchived, teamsOnly, searchQuery, groupByWorkspace) {
         mutableStateOf(emptyList<String>())
@@ -390,6 +381,55 @@ fun ChatHistoryDrawer(
     }
     val searching = searchQuery.isNotBlank()
     val visibleExpandedParents = if (searching) expandedParentIds + subagentsByParent.keys else expandedParentIds
+
+    val historyRow: @Composable (VisibleChatTreeItem) -> Unit = { item ->
+        val conv = item.conv
+        val isSelected = conv.id == currentConversationId
+        val activeInst = activeInstances.find { it.conversationId == conv.id }
+        val phase = runStates[conv.id]?.phase?.takeUnless { it == AgentRunPhase.IDLE }
+        val isActivelyRunning = phase?.isActive
+            ?: (conv.isRunning && (systemConnectionState.isHubOnline || conv.agent != ai.antigem.domain.model.AgentKind.AGY))
+        val isScheduledOrBackground = phase == null && systemConnectionState.isHubOnline &&
+            !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity || activeInst != null)
+
+        ChatHistoryItemRow(
+            conv = conv,
+            showAgentLogo = agentFilter == null,
+            isSelected = isSelected,
+            activeInst = activeInst,
+            isActivelyRunning = isActivelyRunning,
+            isScheduledOrBackground = isScheduledOrBackground,
+            depth = item.depth,
+            displayName = if (item.depth > 0) conv.subagentRole?.takeIf { it.isNotBlank() }
+                ?: conv.title else conv.title,
+            subagents = item.subagents,
+            isSubagentsExpanded = item.isExpanded,
+            onToggleSubagents = if (item.subagents.isNotEmpty()) {
+                {
+                    expandedParentIds =
+                        if (item.isExpanded) expandedParentIds - conv.id else expandedParentIds + conv.id
+                }
+            } else null,
+            onSelectConversation = {
+                Log.d(
+                    "CHAT_OPEN_DEBUG",
+                    "📂 [Drawer] User clicked conversation: id=${conv.id}, title='${conv.title}'"
+                )
+                onSelectConversation(conv.id)
+            },
+            onForkConversation = onForkConversation,
+            canFork = conv.siwcAccountId == null && (conv.acpProvider == null || canForkAcp(conv.id)),
+            onRequestDelete = { conversationToDelete = it },
+            isPinned = item.depth == 0 && conv.id in pinnedIds,
+            onTogglePin = if (item.depth == 0) {
+                { ai.antigem.data.preferences.PinnedChats.setPinned(conv.id, conv.id !in pinnedIds) }
+            } else null,
+            claudeActions = claudeActions,
+            onTerminateInstance = { inst, title ->
+                instanceToTerminate = inst to title
+            }
+        )
+    }
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -818,59 +858,14 @@ fun ChatHistoryDrawer(
                             it.depth == 0 && it.conv.id in pinnedIds
                         }?.conv?.id
                         items(visibleTree, key = { it.conv.id }) { item ->
-                            val conv = item.conv
-                            val isSelected = conv.id == currentConversationId
-                            val activeInst = activeInstances.find { it.conversationId == conv.id }
-                            val phase = runStates[conv.id]?.phase?.takeUnless { it == AgentRunPhase.IDLE }
-                            val isActivelyRunning = phase?.isActive
-                                ?: (conv.isRunning && (systemConnectionState.isHubOnline || conv.agent != ai.antigem.domain.model.AgentKind.AGY))
-                            val isScheduledOrBackground = phase == null && systemConnectionState.isHubOnline &&
-                                !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity || activeInst != null)
-
-                            if (conv.id == firstPinnedId) {
+                            if (item.conv.id == firstPinnedId) {
                                 Text(
                                     stringResource(R.string.upgrade_201_chat_pinned), modifier = Modifier.padding(start = 10.dp, top = 9.dp, bottom = 3.dp),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.onSurfaceVariant
                                 )
                             }
-                            ChatHistoryItemRow(
-                                conv = conv,
-                                showAgentLogo = agentFilter == null,
-                                isSelected = isSelected,
-                                activeInst = activeInst,
-                                isActivelyRunning = isActivelyRunning,
-                                isScheduledOrBackground = isScheduledOrBackground,
-                                depth = item.depth,
-                                displayName = if (item.depth > 0) conv.subagentRole?.takeIf { it.isNotBlank() }
-                                    ?: conv.title else conv.title,
-                                subagents = item.subagents,
-                                isSubagentsExpanded = item.isExpanded,
-                                onToggleSubagents = if (item.subagents.isNotEmpty()) {
-                                    {
-                                        expandedParentIds =
-                                            if (item.isExpanded) expandedParentIds - conv.id else expandedParentIds + conv.id
-                                    }
-                                } else null,
-                                onSelectConversation = {
-                                    Log.d(
-                                        "CHAT_OPEN_DEBUG",
-                                        "📂 [Drawer] User clicked conversation: id=${conv.id}, title='${conv.title}'"
-                                    )
-                                    onSelectConversation(conv.id)
-                                },
-                                onForkConversation = onForkConversation,
-                                canFork = conv.siwcAccountId == null && (conv.acpProvider == null || canForkAcp(conv.id)),
-                                onRequestDelete = { conversationToDelete = it },
-                                isPinned = item.depth == 0 && conv.id in pinnedIds,
-                                onTogglePin = if (item.depth == 0) {
-                                    { ai.antigem.data.preferences.PinnedChats.setPinned(conv.id, conv.id !in pinnedIds) }
-                                } else null,
-                                claudeActions = claudeActions,
-                                onTerminateInstance = { inst, title ->
-                                    instanceToTerminate = inst to title
-                                }
-                            )
+                            historyRow(item)
                         }
                     } else {
                         grouped.forEach { (groupName, chats) ->
@@ -946,52 +941,7 @@ fun ChatHistoryDrawer(
                             val groupTree =
                                 buildVisibleChatTree(displayChats, subagentsByParent, visibleExpandedParents)
                             items(groupTree, key = { it.conv.id }) { item ->
-                                val conv = item.conv
-                                val isSelected = conv.id == currentConversationId
-                                val activeInst = activeInstances.find { it.conversationId == conv.id }
-                                val phase = runStates[conv.id]?.phase?.takeUnless { it == AgentRunPhase.IDLE }
-                                val isActivelyRunning = phase?.isActive
-                                    ?: (conv.isRunning && (systemConnectionState.isHubOnline || conv.agent != ai.antigem.domain.model.AgentKind.AGY))
-                                val isScheduledOrBackground = phase == null && systemConnectionState.isHubOnline &&
-                                    !isActivelyRunning && (conv.notFullyIdle || conv.hasActivity || activeInst != null)
-
-                                ChatHistoryItemRow(
-                                    conv = conv,
-                                    showAgentLogo = agentFilter == null,
-                                    isSelected = isSelected,
-                                    activeInst = activeInst,
-                                    isActivelyRunning = isActivelyRunning,
-                                    isScheduledOrBackground = isScheduledOrBackground,
-                                    depth = item.depth,
-                                    displayName = if (item.depth > 0) conv.subagentRole?.takeIf { it.isNotBlank() }
-                                        ?: conv.title else conv.title,
-                                    subagents = item.subagents,
-                                    isSubagentsExpanded = item.isExpanded,
-                                    onToggleSubagents = if (item.subagents.isNotEmpty()) {
-                                        {
-                                            expandedParentIds =
-                                                if (item.isExpanded) expandedParentIds - conv.id else expandedParentIds + conv.id
-                                        }
-                                    } else null,
-                                    onSelectConversation = {
-                                        Log.d(
-                                            "CHAT_OPEN_DEBUG",
-                                            "📂 [Drawer Compact] User clicked conversation: id=${conv.id}, title='${conv.title}'"
-                                        )
-                                        onSelectConversation(conv.id)
-                                    },
-                                    onForkConversation = onForkConversation,
-                                canFork = conv.siwcAccountId == null && (conv.acpProvider == null || canForkAcp(conv.id)),
-                                    onRequestDelete = { conversationToDelete = it },
-                                    isPinned = item.depth == 0 && conv.id in pinnedIds,
-                                    onTogglePin = if (item.depth == 0) {
-                                        { ai.antigem.data.preferences.PinnedChats.setPinned(conv.id, conv.id !in pinnedIds) }
-                                    } else null,
-                                    claudeActions = claudeActions,
-                                    onTerminateInstance = { inst, title ->
-                                        instanceToTerminate = inst to title
-                                    }
-                                )
+                                historyRow(item)
                             }
 
                             val hiddenCount = chats.size - displayChats.size
