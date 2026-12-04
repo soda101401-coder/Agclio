@@ -147,11 +147,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     // Subscribe when the ACP session actually exists, not just when its conversation id changes.
     val activeChatQuota = activeAcp.map { it?.transcript?.conversation?.id }.distinctUntilChanged().flatMapLatest { id ->
-        if (id == null) flowOf(null) else backendRegistry.controlBackend(id)?.quotas(id) ?: flowOf(null)
+        if (id == null) flowOf(null) else acpBackend.quotas(id)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun refreshChatControlQuota() {
-        store.currentConversation.value?.id?.let { backendRegistry.controlBackend(it)?.refreshQuotas(it) }
+        store.currentConversation.value?.let { backendRegistry.controlBackend(it)?.refreshQuotas(it.id) }
     }
 
     val activeControls: StateFlow<AgentChatControls?> = combine(displayRoute, activeAcp, siwcProvider.controls) { route, session, direct ->
@@ -174,8 +174,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
         }
         viewModelScope.launch {
-            store.currentConversation.map { it?.id }.distinctUntilChanged().collect { id ->
-                if (id != null) backendRegistry.controlBackend(id)?.connect(id)
+            displayRoute.collect { (owner, _, id) ->
+                val focused = store.currentConversation.value ?: return@collect
+                if (focused.id != id || backendRegistry.ownerOf(focused) != owner) return@collect
+                backendRegistry.controlBackend(focused)?.connect(focused.id)
             }
         }
         viewModelScope.launch {
@@ -610,7 +612,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
         if (isOpenCodeEnabled) openCodeBackend.onAppForegrounded()
         if (isCodexEnabled) codexBackend.onAppForegrounded()
-        store.currentConversation.value?.id?.takeIf(backendRegistry::ownsAcp)?.let(acpBackend::ensureConnected)
+        store.currentConversation.value?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.ACP }
+            ?.id?.let(acpBackend::ensureConnected)
     }
     fun canChangeWorkingDirectory(conversation: Conversation?): Boolean =
         conversation?.acpProvider != null ||
@@ -861,7 +864,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 backendRegistry.detachAllExcept()
                 paseoBackend.detach()
                 store.currentConversation.value = acpConversation
-                acpBackend.ensureConnected(id)
+                if (!switching) acpBackend.ensureConnected(id)
             }
             AgentBackendRegistry.Owner.PASEO -> {
                 backendRegistry.detachAllExcept(keep = null)
@@ -982,15 +985,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     fun reconnectChatControls() {
-        store.currentConversation.value?.id?.let { backendRegistry.controlBackend(it)?.connect(it) }
+        store.currentConversation.value?.let { backendRegistry.controlBackend(it)?.connect(it.id) }
     }
 
     fun selectChatOption(optionId: String, choiceId: String) {
-        store.currentConversation.value?.id?.let { backendRegistry.controlBackend(it)?.selectOption(it, optionId, choiceId) }
+        store.currentConversation.value?.let { backendRegistry.controlBackend(it)?.selectOption(it.id, optionId, choiceId) }
     }
 
     fun answerChatApproval(requestId: String, choiceId: String?) {
-        store.currentConversation.value?.id?.let { backendRegistry.controlBackend(it)?.answerApproval(it, requestId, choiceId) }
+        store.currentConversation.value?.let { backendRegistry.controlBackend(it)?.answerApproval(it.id, requestId, choiceId) }
     }
 
     fun selectModel(modelId: String) = backendRegistry.selectModel(store.currentConversation.value, modelId)

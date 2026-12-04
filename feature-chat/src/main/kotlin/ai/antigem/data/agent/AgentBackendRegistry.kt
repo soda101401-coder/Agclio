@@ -38,9 +38,9 @@ class AgentBackendRegistry(
     }
 
     fun ownsAcp(id: String?): Boolean = id != null && id in acp.sessions.value
-    fun controlBackend(id: String): AgentChatControlBackend? = when {
-        siwc.owns(id) -> siwc
-        ownsAcp(id) -> acp
+    fun controlBackend(conversation: Conversation): AgentChatControlBackend? = when (ownerOf(conversation)) {
+        Owner.SIWC -> siwc.takeIf { it.owns(conversation.id) }
+        Owner.ACP -> acp.takeIf { ownsAcp(conversation.id) }
         else -> null
     }
 
@@ -70,10 +70,9 @@ class AgentBackendRegistry(
         }
     }
 
-    fun nativeIndex(agent: AgentKind?): Int = legacyBackends.indexOf(backendOf(agent))
     fun selectModel(conversation: Conversation?, modelId: String) {
         when (ownerOf(conversation)) {
-            Owner.ACP, Owner.SIWC -> conversation?.id?.let { controlBackend(it)?.selectModel(it, modelId) }
+            Owner.ACP, Owner.SIWC -> conversation?.let { controlBackend(it)?.selectModel(it.id, modelId) }
             Owner.PASEO -> Unit
             Owner.NATIVE -> backendOf(conversation?.agent).selectModel(modelId)
         }
@@ -118,10 +117,10 @@ class AgentBackendRegistry(
     fun stopStreaming(conversation: Conversation?) {
         if (conversation == null) return
         when (ownerOf(conversation)) {
-            Owner.SIWC -> conversation?.id?.let(siwc::stop)
-            Owner.ACP -> conversation?.id?.let(acp::cancel)
-            Owner.PASEO -> paseo.stopCurrent()
-            Owner.NATIVE -> backendOf(conversation?.agent).stopStreaming()
+            Owner.SIWC -> siwc.stop(conversation.id)
+            Owner.ACP -> acp.cancel(conversation.id)
+            Owner.PASEO -> paseo.stopAgent(conversation.id)
+            Owner.NATIVE -> backendOf(conversation.agent).stopStreaming()
         }
     }
 }
