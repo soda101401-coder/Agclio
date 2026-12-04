@@ -166,7 +166,7 @@ private fun chatDisplayModel(
     }
     if (!mode.isAgy || mode.isAcp) return model
     val cleanName = model.displayName
-        .replace(Regex("\\s*\\((XHigh|High|Medium|Low|Med|Thinking)\\)", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("\\s*\\((Extra Low|Extra High|XHigh|Extra|Max|High|Medium|Low|Med|Thinking)\\)", RegexOption.IGNORE_CASE), "")
         .trim()
     return if (cleanName.isNotBlank() && cleanName != model.displayName) model.copy(displayName = cleanName) else model
 }

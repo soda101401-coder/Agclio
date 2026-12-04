@@ -32,6 +32,27 @@ class DomainModelTest {
     }
 
     @Test
+    fun agyReasoningUsesOnlyAdvertisedModelVariants() {
+        val variants = listOf(
+            AiModel("n-medium", "Example (Medium)", key = "example-medium", baseName = "Example"),
+            AiModel("n-extra", "Example (Extra)", key = "example-xhigh", baseName = "Example (Extra)"),
+            AiModel("n-max", "Example (Max)", key = "example-max", baseName = "Example (Max)")
+        )
+        assertEquals(listOf("Medium", "XHigh", "Max"), agyReasoningVariants(variants, "n-medium").map { it.tierLabel })
+        assertEquals(listOf("n-medium", "n-extra", "n-max"), agyReasoningVariants(variants, "n-extra").map { it.model.id })
+        assertTrue(agyReasoningVariants(variants.take(1), "n-medium").isEmpty())
+        val fixed = listOf(
+            AiModel("o1", "Orchestrator (Neon)", baseName = "Orchestrator"),
+            AiModel("o2", "Orchestrator (Carbon)", baseName = "Orchestrator"),
+            AiModel("unrelated", "High performance model", baseName = "High performance model")
+        )
+        assertTrue(agyReasoningVariants(fixed, "o1").isEmpty())
+        assertEquals("", groupModelsByBaseName(fixed).last().variants.single().tierLabel)
+        val duplicate = variants + variants.first().copy(id = "alias-medium")
+        assertTrue(agyReasoningVariants(duplicate, "n-medium").isEmpty())
+    }
+
+    @Test
     fun agentKind_containsAllExpectedProviders() {
         val names = AgentKind.entries.map { it.name }.toSet()
         assertTrue(setOf("AGY", "CLAUDE", "CODEX", "OPENCODE").all { it in names })

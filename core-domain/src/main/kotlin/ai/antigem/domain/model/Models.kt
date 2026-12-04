@@ -412,8 +412,8 @@ data class McpServerState(
     val serverVersion: String? = null
 )
 
-private val TIER_SUFFIX = Regex("-(extra-low|low|medium|med|xhigh|high)$", RegexOption.IGNORE_CASE)
-private val PAREN_TIER = Regex("\\s*\\((XHigh|High|Medium|Low|Med|Thinking)\\)$", RegexOption.IGNORE_CASE)
+private val TIER_SUFFIX = Regex("-(extra-low|low|medium|med|xhigh|extra-high|extra|max|high)$", RegexOption.IGNORE_CASE)
+private val PAREN_TIER = Regex("\\s*\\((Extra Low|Extra High|XHigh|Extra|Max|High|Medium|Low|Med|Thinking)\\)$", RegexOption.IGNORE_CASE)
 
 /** The model without its Low/Medium/High/XHigh tier: all tiers of a model share one quota, so they move together. */
 fun agyModelKey(m: AiModel): String {
@@ -422,11 +422,13 @@ fun agyModelKey(m: AiModel): String {
 }
 
 fun tierRank(label: String): Int = when (label.lowercase()) {
+    "extra-low", "extra low" -> 0
     "low" -> 1
     "medium", "med" -> 2
     "high" -> 3
-    "xhigh" -> 4
-    else -> 5
+    "xhigh", "extra", "extra high", "extra-high" -> 4
+    "max" -> 5
+    else -> 6
 }
 
 /** One model's tier (Low, Medium, High, XHigh) as a selectable variant. */
@@ -444,7 +446,7 @@ data class SubGroupedModel(
     val variants: List<ModelVariant>
 )
 
-private val TIER_LABEL_REGEX = Regex("\\s*\\((XHigh|High|Medium|Low|Med|Thinking)\\)", RegexOption.IGNORE_CASE)
+private val TIER_LABEL_REGEX = Regex("\\s*\\((Extra Low|Extra High|XHigh|Extra|Max|High|Medium|Low|Med|Thinking)\\)", RegexOption.IGNORE_CASE)
 
 fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> {
     val map = LinkedHashMap<String, MutableList<AiModel>>()
@@ -456,17 +458,18 @@ fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> {
             .replace(TIER_LABEL_REGEX, "")
             .trim()
         val variants = modelList.map { m ->
-            val rawTier = m.tier?.ifBlank { null }
-            val label = rawTier ?: when {
-                m.key.endsWith("-xhigh", ignoreCase = true) || m.id.endsWith("-xhigh", ignoreCase = true) || m.displayName.contains("XHigh", ignoreCase = true) -> "XHigh"
-                m.key.endsWith("-high", ignoreCase = true) || m.id.endsWith("-high", ignoreCase = true) || m.displayName.contains("High", ignoreCase = true) -> "High"
-                m.key.endsWith("-medium", ignoreCase = true) || m.key.endsWith("-med", ignoreCase = true) || m.id.endsWith("-medium", ignoreCase = true) || m.displayName.contains("Medium", ignoreCase = true) -> "Medium"
-                m.key.endsWith("-low", ignoreCase = true) || m.id.endsWith("-low", ignoreCase = true) || m.displayName.contains("Low", ignoreCase = true) -> "Low"
-                else -> ""
-            }
-            val normalized = when {
-                label.equals("Med", ignoreCase = true) -> "Medium"
-                label.equals("xhigh", ignoreCase = true) -> "XHigh"
+            val label = TIER_SUFFIX.find(m.key)?.groupValues?.get(1)
+                ?: TIER_SUFFIX.find(m.id)?.groupValues?.get(1)
+                ?: m.tier?.takeIf { it.isNotBlank() }
+                ?: PAREN_TIER.find(m.displayName)?.groupValues?.get(1)
+                ?: ""
+            val normalized = when (label.lowercase()) {
+                "extra-low", "extra low" -> "Extra Low"
+                "low" -> "Low"
+                "medium", "med" -> "Medium"
+                "high" -> "High"
+                "xhigh", "extra", "extra high", "extra-high" -> "XHigh"
+                "max" -> "Max"
                 else -> label
             }
             ModelVariant(m, normalized)
@@ -481,3 +484,13 @@ fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> {
     }
 }
 
+/** Only distinct reasoning variants actually advertised for this model are adjustable. */
+fun agyReasoningVariants(models: List<AiModel>, modelId: String): List<ModelVariant> {
+    val family = groupModelsByBaseName(models).firstOrNull { group -> group.variants.any { it.model.id == modelId } }
+        ?: return emptyList()
+    val variants = family.variants.filter { tierRank(it.tierLabel) in 0..5 }
+    return variants.takeIf { it.size > 1 && it.any { variant -> variant.model.id == modelId } &&
+        it.map { variant -> tierRank(variant.tierLabel) }.distinct().size == it.size &&
+        it.map { variant -> variant.model.id }.distinct().size == it.size }
+        ?.sortedBy { tierRank(it.tierLabel) }.orEmpty()
+}

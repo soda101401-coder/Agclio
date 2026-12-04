@@ -36,8 +36,7 @@ import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.data.local.RustPermissionManager
-import ai.antigem.domain.model.groupModelsByBaseName
-import ai.antigem.domain.model.tierRank
+import ai.antigem.domain.model.agyReasoningVariants
 import ai.antigem.data.agent.updateConversationRow
 import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.domain.model.AgentKind
@@ -739,9 +738,8 @@ class AgyChatBackend(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> {
         val reasoning = enabledModels.map { models ->
-            val family = groupModelsByBaseName(models).firstOrNull { group -> group.variants.any { it.model.id == modelId } }
-            val variants = family?.variants.orEmpty().sortedBy { tierRank(it.tierLabel) }
-            if (variants.size <= 1) null else AgentControl("reasoning-model", "推理", modelId,
+            val variants = agyReasoningVariants(models, modelId)
+            if (variants.isEmpty()) null else AgentControl("reasoning-model", "推理", modelId,
                 variants.map { AgentControlChoice(it.model.id, it.tierLabel.ifBlank { it.model.displayName }) },
                 category = "thought_level")
         }.distinctUntilChanged()
@@ -815,8 +813,7 @@ class AgyChatBackend(
         val conv = currentConversation.value
         if (conv?.id != conversationId || (conv != null && (conv.agent != kind || conv.acpProvider != null || conv.paseo)) ||
             selectedModelId.value != modelId || optionId != "reasoning-model") return
-        val family = groupModelsByBaseName(enabledModels.value).firstOrNull { group -> group.variants.any { it.model.id == modelId } }
-        if (family?.variants?.any { it.model.id == choiceId } == true) selectModel(choiceId)
+        if (agyReasoningVariants(enabledModels.value, modelId).any { it.model.id == choiceId }) selectModel(choiceId)
     }
 
     override fun selectConfirmedChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String,

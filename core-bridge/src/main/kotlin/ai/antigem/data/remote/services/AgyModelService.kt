@@ -167,7 +167,7 @@ class AgyModelService {
                 var baseName = displayName
                 var tier: String? = null
                 val tierMatch =
-                    Regex("^(.*?)\\s*\\((High|Medium|Low|Med|Thinking)\\)$", RegexOption.IGNORE_CASE).find(baseName)
+                    Regex("^(.*?)\\s*\\((Extra Low|Extra High|XHigh|Extra|Max|High|Medium|Low|Med|Thinking)\\)$", RegexOption.IGNORE_CASE).find(baseName)
                 if (tierMatch != null) {
                     baseName = tierMatch.groupValues[1].trim()
                     tier =
@@ -180,7 +180,8 @@ class AgyModelService {
                         ignoreCase = true
                     ) -> ModelFamily.CLAUDE
 
-                    else -> ModelFamily.GEMINI
+                    displayName.contains("gemini", ignoreCase = true) || key.contains("gemini", ignoreCase = true) -> ModelFamily.GEMINI
+                    else -> ModelFamily.OTHER
                 }
 
                 resultList.add(
