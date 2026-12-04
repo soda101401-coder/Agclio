@@ -15,6 +15,26 @@ import org.junit.Test
 
 class AcpChatControlsTest {
     @Test
+    fun agyQuotaUsesStandaloneCommandOnCurrentStableReleases() {
+        assertEquals(listOf("usage", "--output-format", "json"), agyUsageArguments("1.5.24", JsonPrimitive(true)))
+        assertEquals(listOf("usage", "--output-format", "json"), agyUsageArguments("1.5.22", null))
+        assertEquals(listOf("-p", "/usage", "--output-format", "json"), agyUsageArguments("1.5.14", null))
+        assertNull(agyUsageArguments("1.5.14", JsonPrimitive(true)))
+        assertNull(agyUsageArguments("1.5.21", null))
+        assertNull(agyUsageArguments("1.5.24-dev", null))
+    }
+
+    @Test
+    fun agyUnusedQuotaWindowDoesNotAppearExpired() {
+        val quota = AcpChatBackend.QuotaState(data = objectOf("""
+            {"groups":[{"name":"Gemini","buckets":[{"id":"gemini-5h","name":"Five hour","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z","reset_in_seconds":0}]}]}
+        """), observedAtMs = 1796000000000L).toChatQuota()
+        assertEquals(1f, quota.nativeBuckets.single().remainingFraction)
+        assertNull(quota.nativeBuckets.single().resetIso)
+        assertEquals(1, quota.groups.single().windows.size)
+    }
+
+    @Test
     fun mapsNegotiatedModelsThinkingModeAndBooleanOptions() {
         val state = state("""
             {"configOptions":[

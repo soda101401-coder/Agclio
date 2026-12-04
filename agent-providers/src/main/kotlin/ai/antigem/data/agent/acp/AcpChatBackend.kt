@@ -511,23 +511,16 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private suspend fun readBoundQuota(runtime: RuntimeEnvironment, binding: QuotaState,
         stillBound: () -> Boolean): QuotaState {
-        // Headless slash commands can be forwarded to the model when disabled.
-        // Never use /usage as a model prompt or override the user's settings.
+        // Use the standalone usage command on current CLI versions.
+        // The older headless slash command is only used on known compatible releases.
         val settings = AgyNativeConfigManager(app).inspectForRuntime(AgyNativeConfigKind.SETTINGS, runtime.id)
         check(settings.runtimeId == runtime.id && stillBound()) { "AGY 账号或运行环境已变化。" }
         val native = validateNativeAgyConfig(AgyNativeConfigKind.SETTINGS, settings.text)
-        val disabled = native["disableSlashCommands"]
-        check(disabled == null || disabled == JsonPrimitive(false)) {
-            "CLI 已禁用 headless Slash 命令或设置值未知，请在原生终端查看 /usage。"
-        }
         val executable = runtime.resolveExecutable("agy", runtime.homePath)
         val version = runtime.executeArgv(listOf(executable, "--version"), timeoutSeconds = 5,
             workingDir = runtime.homePath)
-        // Only versions with community captures of this local command are
-        // accepted until the installed Android CLI is device-verified.
-        check(version.exitCode == 0 && version.output.trim() in setOf("1.5.12", "1.5.14")) {
-            "当前 CLI 版本的无模型额度查询尚未验收，请使用原生终端 /usage。"
-        }
+        val args = if (version.exitCode == 0) agyUsageArguments(version.output.trim(), native["disableSlashCommands"]) else null
+        checkNotNull(args) { "当前 AGY 版本或设置不支持安全的独立额度查询，请使用原生终端 /usage。" }
         check(stillBound() && native["modelProvider"]?.let { it == JsonPrimitive("") } != false) {
             "原生账号或模型提供方无法确认，请使用原生终端 /usage。"
         }
@@ -535,7 +528,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             "test -z \"\$GEMINI_HOME\$GEMINI_API_KEY\$AGY_ADC_AUTH\" && test \"\$HOME\" = \"\$1\"",
             "agy-usage-profile", runtime.homePath), timeoutSeconds = 5, workingDir = runtime.homePath)
         check(profile.exitCode == 0 && stillBound()) { "非默认账号或数据目录，请使用原生终端 /usage。" }
-        val result = runtime.executeArgv(listOf(executable, "-p", "/usage", "--output-format", "json"),
+        val result = runtime.executeArgv(listOf(executable) + args,
             timeoutSeconds = 20, workingDir = runtime.homePath)
         val response = result.output.lineSequence().mapNotNull { line ->
             runCatching { Json.parseToJsonElement(line) as? JsonObject }.getOrNull()

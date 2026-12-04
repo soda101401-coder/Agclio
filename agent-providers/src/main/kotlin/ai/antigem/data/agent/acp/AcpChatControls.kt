@@ -173,6 +173,19 @@ internal const val LEGACY_MODE = "session/set_mode"
 private fun JsonObject.obj(key: String) = get(key) as? JsonObject
 private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
 
+/** AGY 1.5.22 introduced a standalone, zero-turn quota command with the same JSON envelope. */
+internal fun agyUsageArguments(version: String, disabledSlashCommands: JsonElement?): List<String>? {
+    val parts = Regex("""^(\d+)\.(\d+)\.(\d+)$""").matchEntire(version)?.groupValues
+        ?.drop(1)?.map { it.toIntOrNull() ?: return null } ?: return null
+    val (major, minor, patch) = parts
+    if (major > 1 || (major == 1 && (minor > 5 || (minor == 5 && patch >= 22)))) {
+        return listOf("usage", "--output-format", "json")
+    }
+    return if (version in setOf("1.5.12", "1.5.14") &&
+        (disabledSlashCommands == null || disabledSlashCommands == JsonPrimitive(false)))
+        listOf("-p", "/usage", "--output-format", "json") else null
+}
+
 internal fun AcpChatBackend.QuotaState.toChatQuota(): ai.antigem.data.agent.AgentQuotaStatus {
     val groups = (data?.get("groups") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
     fun groupName(group: JsonObject) = group.text("name") ?: group.text("id") ?: "未命名原生额度组"
@@ -185,11 +198,14 @@ internal fun AcpChatBackend.QuotaState.toChatQuota(): ai.antigem.data.agent.Agen
                 id.endsWith("-weekly") -> name + " · 7d"
                 else -> name
             }
+            // Unused native quota windows may report the Unix epoch as a sentinel, not an expired reset.
+            val reset = bucket.text("reset_time")
+            val noReset = reset == "1970-01-01T00:00:00Z"
             ai.antigem.data.agent.AgentNativeQuotaBucket(groupName(group), id, label,
                 bucket.text("remaining_fraction")?.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..1f },
                 bucket.text("remaining_amount")?.takeIf { it.toDoubleOrNull()?.let { n -> n.isFinite() && n >= 0 } == true },
-                bucket.text("reset_time"),
-                bucket.text("reset_in_seconds")?.toLongOrNull()?.takeIf { it >= 0 },
+                reset?.takeUnless { noReset },
+                bucket.text("reset_in_seconds")?.toLongOrNull()?.takeIf { it >= 0 && !noReset },
                 (bucket["disabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull)
         }
     }
@@ -201,5 +217,5 @@ internal fun AcpChatBackend.QuotaState.toChatQuota(): ai.antigem.data.agent.Agen
                 ai.antigem.data.agent.AgentQuotaWindow(window.label, remaining, window.resetIso)
             })
         }, nativeBuckets = buckets, observedAtMs = observedAtMs, nativeGroupNames = groups.map(::groupName),
-        creditsEnabled = creditsEnabled, nativeSource = "AGY CLI /usage")
+        creditsEnabled = creditsEnabled, nativeSource = "AGY CLI usage")
 }
