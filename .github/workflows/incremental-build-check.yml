@@ -29,7 +29,7 @@ permissions:
 
 concurrency:
   group: agclio-incremental-build-check-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   kotlin-check:
@@ -71,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           free -m
-          ./gradlew --continue --no-daemon --no-parallel --max-workers=1 --console=plain \
+          ./gradlew --continue --parallel --max-workers=2 --console=plain \
             compileReleaseKotlin compileReleaseJavaWithJavac compileKotlin compileJava \
             -Pkotlin.build.report.output=file -Pkotlin.build.report.file.output_dir="$RUNNER_TEMP/kotlin-build-reports"
       - name: Compile all Debug sources
@@ -79,7 +79,7 @@ jobs:
         if: ${{ inputs.compiler_profile == 'debug-check' && !inputs.chat_previews && !inputs.runtime_only }}
         run: |
           set -euo pipefail
-          ./gradlew --continue --no-daemon --no-parallel --max-workers=1 --console=plain \
+          ./gradlew --continue --parallel --max-workers=2 --console=plain \
             compileDebugKotlin compileDebugJavaWithJavac compileKotlin compileJava \
             -Pkotlin.build.report.output=file -Pkotlin.build.report.file.output_dir="$RUNNER_TEMP/kotlin-build-reports"
       - name: Retain Kotlin compilation reports
@@ -102,12 +102,12 @@ jobs:
         run: >-
           ./gradlew --continue testReleaseUnitTest :core-domain:test :core-protocol:test
           -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
-          --no-parallel --max-workers=1 --console=plain
+          --parallel --max-workers=2 --console=plain
       - name: Run Debug module regression tests
         if: steps.debug_compile.outcome == 'success'
         run: >-
           ./gradlew --continue testDebugUnitTest :core-domain:test :core-protocol:test
-          --no-parallel --max-workers=1 --console=plain
+          --parallel --max-workers=2 --console=plain
       - name: Retain module test reports on failure
         if: ${{ failure() && !inputs.chat_previews }}
         uses: actions/upload-artifact@v4
