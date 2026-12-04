@@ -265,7 +265,10 @@ private fun ComposerCapabilityOptions(group: ComposerOptionGroup) {
     val icon = when (group.category) {
         AgentControlCategory.MODE -> DsRoundedIcons.Lightbulb
         AgentControlCategory.PERMISSION -> DsRoundedIcons.Security
-        else -> DsRoundedIcons.Reasoning
+        AgentControlCategory.MODEL, AgentControlCategory.MODEL_CONFIG -> DsRoundedIcons.Model
+        AgentControlCategory.REASONING -> DsRoundedIcons.Reasoning
+        AgentControlCategory.REVIEW -> DsRoundedIcons.Check
+        else -> DsRoundedIcons.Settings
     }
     ControlOptions(icon, group.title, group.options,
         compactPermissionLabels = group.category == AgentControlCategory.PERMISSION,

@@ -10,7 +10,11 @@ data class AgentControlChoice(
     val description: String = "", val argumentHint: String = "",
     /** Standardized Rust permission kind, independent of the provider's native ID. */
     val permissionKind: String? = null,
-)
+    /** Native select group is presentation metadata, not part of the operation ID. */
+    val groupLabel: String? = null,
+) {
+    val displayLabel: String get() = groupLabel?.takeIf { it.isNotBlank() }?.let { "$it · $label" } ?: label
+}
 
 /** Stable application semantics. Protocol-specific aliases are resolved by their adapters. */
 enum class AgentControlCategory {

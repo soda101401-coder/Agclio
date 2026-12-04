@@ -8,6 +8,7 @@ import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.AgentControlType
 import ai.antigem.domain.model.AiModel
+import ai.antigem.domain.model.ModelFamily
 import kotlinx.serialization.json.*
 
 internal data class AcpChatControlMapping(
@@ -31,17 +32,17 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
         val id = option.text("id") ?: return emptyList()
         val selected = option["currentValue"] as? JsonPrimitive
         val type = option.text("type")
-        val entries = option.acpSelectEntries()
+        val entries = option.acpGroupedSelectEntries()
         val pairs = if (type == "boolean" || (type == null && entries.isEmpty() &&
                 selected?.booleanOrNull != null && !selected.isString)) {
             listOf(
                 AgentControlChoice("true", "开启") to JsonPrimitive(true),
                 AgentControlChoice("false", "关闭") to JsonPrimitive(false),
             )
-        } else entries.mapNotNull { entry ->
+        } else entries.mapNotNull { (entry, group) ->
             val value = (entry["value"] as? JsonPrimitive)?.takeIf { it.isString } ?: return@mapNotNull null
             AgentControlChoice(value.content, entry.text("name") ?: value.content,
-                description = entry.text("description").orEmpty()) to value
+                description = entry.text("description").orEmpty(), groupLabel = group) to value
         }
         values[id] = pairs.associate { it.first.id to it.second }
         return pairs.map { it.first }
@@ -55,9 +56,14 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
     val dynamicModels = model?.let { choices(it) }.orEmpty()
     val modelOption = model?.text("id").takeIf { dynamicModels.isNotEmpty() }
     val legacyModels = setup?.obj("models")
-    val models = if (dynamicModels.isNotEmpty()) dynamicModels.map { AiModel.fromApi(it.id, it.label) } else
-        (legacyModels?.get("availableModels") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-            .mapNotNull { item -> item.text("modelId")?.let { AiModel.fromApi(it, item.text("name")) } }
+    fun nativeModel(id: String, label: String?, description: String?, group: String? = null): AiModel =
+        AiModel(id = id, displayName = label ?: id, family = ModelFamily.OTHER,
+            supportsThinking = false, description = listOfNotNull(group, description?.takeIf { it.isNotBlank() }).joinToString(" · "),
+            key = id, baseName = label ?: id)
+    val models = if (dynamicModels.isNotEmpty()) dynamicModels.map {
+        nativeModel(it.id, it.label, it.description, it.groupLabel)
+    } else (legacyModels?.get("availableModels") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        .mapNotNull { item -> item.text("modelId")?.let { nativeModel(it, item.text("name"), item.text("description")) } }
     fun semanticCategory(optionId: String, category: String?, choices: List<AgentControlChoice>): String? {
         // Explicit ACP categories take precedence. Only exact legacy IDs are recognized.
         val resolved = category ?: when (optionId) {
@@ -151,8 +157,14 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
 
 /** Select choices have the same shape whether grouped or ungrouped. */
 internal fun JsonObject.acpSelectEntries(): List<JsonObject> =
+    acpGroupedSelectEntries().map { it.first }
+
+private fun JsonObject.acpGroupedSelectEntries(): List<Pair<JsonObject, String?>> =
     (get("options") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-        .flatMap { group -> (group["options"] as? JsonArray)?.filterIsInstance<JsonObject>() ?: listOf(group) }
+        .flatMap { group ->
+            (group["options"] as? JsonArray)?.filterIsInstance<JsonObject>()?.map { it to group.text("name") }
+                ?: listOf(group to null)
+        }
 
 /** A declared category takes precedence over a legacy ID. */
 internal fun JsonObject.isAcpModeOption(): Boolean =

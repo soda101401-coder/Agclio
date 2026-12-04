@@ -43,7 +43,7 @@ fun AgentCapabilitySettings(
                 else Column {
                         DsAnchoredChoiceRow(
                             title = control.label,
-                            options = choices.map { DsSegmentOption<String?>(value = it.id, label = it.label) },
+                            options = choices.map { DsSegmentOption<String?>(value = it.id, label = it.displayLabel) },
                             selected = control.selectedId,
                             onSelect = { value -> if (value != null && choices.any { it.id == value }) onSelect(control.id, value) }
                         )

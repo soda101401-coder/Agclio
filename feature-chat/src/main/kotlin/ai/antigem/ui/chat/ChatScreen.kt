@@ -122,7 +122,8 @@ private fun chatDisplayModel(
     codexModelsFailed: Boolean,
 ): AiModel {
     val model = when {
-        mode.isAcp -> enabledModels.find { it.id == selectedModelId } ?: AiModel(selectedModelId, "选择模型")
+        mode.isAcp -> enabledModels.find { it.id == selectedModelId }
+            ?: AiModel(selectedModelId, "选择模型", family = ai.antigem.domain.model.ModelFamily.OTHER, supportsThinking = false)
         mode.isPaseo -> {
             val provider = conversation?.paseoProvider ?: paseoSelection.provider
             val id = selectedModelId.ifBlank {
@@ -163,7 +164,7 @@ private fun chatDisplayModel(
         }
         else -> AiModel.findInList(enabledModels, selectedModelId, preferredModelName)
     }
-    if (!mode.isAgy && !mode.isAcp) return model
+    if (!mode.isAgy || mode.isAcp) return model
     val cleanName = model.displayName
         .replace(Regex("\\s*\\((XHigh|High|Medium|Low|Med|Thinking)\\)", RegexOption.IGNORE_CASE), "")
         .trim()

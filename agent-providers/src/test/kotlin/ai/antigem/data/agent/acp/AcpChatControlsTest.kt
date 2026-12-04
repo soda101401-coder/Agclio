@@ -27,6 +27,8 @@ class AcpChatControlsTest {
         assertEquals(AgentConnection.READY, mapped.controls.connection)
         assertEquals("engine", mapped.modelOption)
         assertEquals("Model M", mapped.controls.models.single().displayName)
+        assertEquals("Models", mapped.controls.models.single().description)
+        assertEquals(ai.antigem.domain.model.ModelFamily.OTHER, mapped.controls.models.single().family)
         assertEquals("m", mapped.controls.modelId)
         assertEquals(listOf("effort", "fast", LEGACY_MODE), mapped.controls.options.map { it.id })
         assertEquals(JsonPrimitive(true), mapped.values.getValue("fast").getValue("true"))
@@ -95,6 +97,8 @@ class AcpChatControlsTest {
         assertEquals(listOf(JsonPrimitive("build"), JsonPrimitive("plan")), entries.map { it["value"] })
         assertEquals(listOf("build", "plan"), mapped.values.getValue("execution").keys.toList())
         assertEquals("plan", mapped.controls.options.single().selectedId)
+        assertEquals(listOf("Execution", "Execution"), mapped.controls.options.single().choices.map { it.groupLabel })
+        assertEquals(listOf("Execution · Build", "Execution · Plan"), mapped.controls.options.single().choices.map { it.displayLabel })
     }
 
     @Test
