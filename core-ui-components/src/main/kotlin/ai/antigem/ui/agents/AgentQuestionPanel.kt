@@ -95,6 +95,7 @@ fun AgentQuestionPanel(
         onSubmit = onSubmit, onSkip = onSkip, onCancel = onCancel,
         modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
         submissionPending = submissionPending,
+        enableAutoResolution = true,
     )
 }
 
@@ -136,6 +137,7 @@ internal fun QuestionnaireRequestPanel(
     requireAllAnswers: Boolean = false,
     dismissLabel: String? = null,
     submissionPending: Boolean? = null,
+    enableAutoResolution: Boolean = false,
 ) {
     val questions = questionnaire.questions
     if (questions.isEmpty()) return
@@ -149,15 +151,19 @@ internal fun QuestionnaireRequestPanel(
     var localSubmitted by remember(requestId, questionnaire) { mutableStateOf(false) }
     val submitted = submissionPending ?: localSubmitted
     val current = questions[page.coerceIn(0, questions.lastIndex)]
+    var snoozed by remember(requestId, questionnaire) { mutableStateOf(false) }
+    var remaining by remember(requestId, questionnaire) { mutableIntStateOf(0) }
+    fun noteEnabled(q: ChoiceQuestion) = otherOn[q.id] == true ||
+        (q.allowOptionNotes && (q.options.isEmpty() || selected[q.id].orEmpty().isNotEmpty()))
 
     fun answered(q: ChoiceQuestion) = selected[q.id].orEmpty().isNotEmpty() ||
-        (otherOn[q.id] == true && customState(q.id).text.toString().isNotBlank())
+        (noteEnabled(q) && customState(q.id).text.toString().isNotBlank())
     fun canLeave(q: ChoiceQuestion) = q.allowEmpty || answered(q)
 
     fun responses(skipAll: Boolean) = questions.map { q ->
         val options = q.options.map { AskQuestionOptionDto(id = it.id, text = it.label) }
         val picked = selected[q.id].orEmpty()
-        val write = customState(q.id).text.toString().trim().takeIf { otherOn[q.id] == true && it.isNotBlank() }
+        val write = customState(q.id).text.toString().trim().takeIf { noteEnabled(q) && it.isNotBlank() }
         if (skipAll || (picked.isEmpty() && write == null && !q.allowEmpty)) {
             AskQuestionResponseItemDto(question = q.prompt, options = options, isMultiSelect = if (q.isMultiSelect) true else null, skipped = true)
         } else {
@@ -175,9 +181,24 @@ internal fun QuestionnaireRequestPanel(
     val canSubmit = if (requireAllAnswers) questions.all(::canLeave)
         else questions.any(::answered) || questions.all { it.allowEmpty }
 
+    val autoSkip by androidx.compose.runtime.rememberUpdatedState(newValue = { onSkip(responses(skipAll = true)) })
+    androidx.compose.runtime.LaunchedEffect(requestId, questionnaire.isBlocking, enableAutoResolution, snoozed, submitted) {
+        remaining = 0
+        if (enableAutoResolution && !questionnaire.isBlocking && !snoozed && !submitted) {
+            kotlinx.coroutines.delay(60_000)
+            for (seconds in 60 downTo 1) {
+                remaining = seconds
+                kotlinx.coroutines.delay(1_000)
+            }
+            remaining = 0
+            snoozed = true
+            localSubmitted = true
+            autoSkip()
+        }
+    }
     AgentRequestFrame(
         title = questionnaire.title.ifBlank { title },
-        subtitle = questionnaire.description?.takeIf { it.isNotBlank() },
+        subtitle = if (remaining > 0) "${remaining} 秒后自动跳过" else questionnaire.description?.takeIf { it.isNotBlank() },
         counter = if (questions.size > 1) "${page + 1}/${questions.size}" else null,
         headerTrailing = if (onCancel != null) {
             {
@@ -207,7 +228,7 @@ internal fun QuestionnaireRequestPanel(
                 if (page > 0) {
                     DsButton(
                         text = stringResource(R.string.agent_approval_panel_back),
-                        onClick = { page-- },
+                        onClick = { snoozed = true; page-- },
                         kind = DsButtonKind.SECONDARY,
                         enabled = !submitted
                     )
@@ -222,6 +243,7 @@ internal fun QuestionnaireRequestPanel(
                     enabled = !submitted && (if (isLast) canSubmit else !requireAllAnswers || canLeave(current)),
                     loading = submitted && isLast,
                     onClick = {
+                        snoozed = true
                         if (!isLast) {
                             page++
                         } else if (!submitted) {
@@ -246,7 +268,7 @@ internal fun QuestionnaireRequestPanel(
                 questions.forEachIndexed { i, q ->
                     Box(
                         Modifier.heightIn(min = 32.dp)
-                            .clickable(enabled = !submitted, onClick = { page = i })
+                            .clickable(enabled = !submitted, onClick = { snoozed = true; page = i })
                             .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -287,6 +309,7 @@ internal fun QuestionnaireRequestPanel(
                     q.options.forEach { opt ->
                         val isOn = opt.id in selected[q.id].orEmpty()
                         QuestionOptionCard(opt.label, opt.description, isOn, q.isMultiSelect, enabled = !submitted) {
+                            snoozed = true
                             val cur = selected[q.id].orEmpty()
                             if (q.isMultiSelect) {
                                 selected[q.id] = if (isOn) cur - opt.id else cur + opt.id
@@ -296,24 +319,33 @@ internal fun QuestionnaireRequestPanel(
                             }
                         }
                     }
-                    if (q.allowCustomAnswer) {
+                    if (q.allowCustomAnswer && !q.allowOptionNotes) {
                         val isOn = otherOn[q.id] == true
                         QuestionOptionCard(stringResource(R.string.choice_questionnaire_card_other), null, isOn, q.isMultiSelect, enabled = !submitted) {
+                            snoozed = true
                             otherOn[q.id] = !isOn
                             if (!q.isMultiSelect && !isOn) selected[q.id] = emptySet()
                         }
-                        DsExpandableContent(expanded = isOn) {
-                            if (q.isSecret) {
+                    }
+                    if (q.allowCustomAnswer || q.allowOptionNotes) {
+                        DsExpandableContent(expanded = noteEnabled(q)) {
+                            if (q.isSecret || q.allowOptionNotes) {
                                 val state = customState(q.id)
                                 ai.antigem.ui.designsystem.DsTextField(
                                     value = state.text.toString(),
-                                    onValueChange = { value -> state.edit { replace(0, length, value) } },
+                                    onValueChange = { value ->
+                                        snoozed = true
+                                        state.edit { replace(0, length, value) }
+                                    },
                                     placeholder = stringResource(R.string.agent_question_panel_your_answer),
                                     enabled = !submitted,
-                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                    keyboardOptions = if (q.isSecret) androidx.compose.foundation.text.KeyboardOptions(
                                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Password
-                                    ),
-                                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                    ) else androidx.compose.foundation.text.KeyboardOptions.Default,
+                                    visualTransformation = if (q.isSecret) androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                        else androidx.compose.ui.text.input.VisualTransformation.None,
+                                    singleLine = q.isSecret,
+                                    maxLines = if (q.isSecret) 1 else 4,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             } else ai.antigem.ui.designsystem.DsStateTextField(

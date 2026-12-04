@@ -1484,9 +1484,15 @@ class CodexTranscript(var threadId: String = "") {
                 id = qid,
                 prompt = o.str("question") ?: o.str("header") ?: qid,
                 description = o.str("header")?.takeIf { it != o.str("question") },
-                options = opts.mapNotNull { op -> op.str("label")?.let { ChoiceOption(id = it, label = it, description = op.str("description")) } },
-                allowCustomAnswer = o["isOther"]?.toString() == "true" || opts.isEmpty(),
-                isSecret = o["isSecret"]?.toString() == "true"
+                options = opts.mapNotNull { op -> op.str("label")?.let { ChoiceOption(id = it, label = it, description = op.str("description")) } } +
+                    if (opts.isNotEmpty() && o["isOther"]?.toString() == "true" &&
+                        opts.none { it.str("label") == "None of the above" })
+                        listOf(ChoiceOption(id = "None of the above", label = "None of the above"))
+                    else emptyList(),
+                allowCustomAnswer = opts.isEmpty(),
+                allowEmpty = true,
+                isSecret = o["isSecret"]?.toString() == "true",
+                allowOptionNotes = true
             )
         }
         if (questions.isEmpty()) return null

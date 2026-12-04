@@ -4182,10 +4182,13 @@ internal fun codexQuestionAnswers(
         return null
     return buildJsonObject {
         questions.zip(responses).forEach { (q, r) ->
-            if (r.skipped != true) {
-                val values = r.selectedOptionIds.orEmpty() + listOfNotNull(r.writeInResponse?.trim()?.takeIf { it.isNotBlank() })
+            val values = if (r.skipped == true) emptyList() else
+                r.selectedOptionIds.orEmpty() + listOfNotNull(r.writeInResponse?.trim()?.takeIf { it.isNotBlank() }
+                    ?.let { "user_note: $it" })
+            // The native manual response includes every question, including unanswered ones.
+            // An explicit skip-all (including automatic resolution) sends an empty map.
+            if (!responses.all { it.skipped == true })
                 put(q.id, buildJsonObject { put("answers", JsonArray(values.map { JsonPrimitive(it) })) })
-            }
         }
     }
 }

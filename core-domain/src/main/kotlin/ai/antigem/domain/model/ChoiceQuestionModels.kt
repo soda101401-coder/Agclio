@@ -22,7 +22,8 @@ data class ChoiceQuestion(
     val options: List<ChoiceOption> = emptyList(),
     val allowCustomAnswer: Boolean = true,
     val allowEmpty: Boolean = false,
-    val isSecret: Boolean = false
+    val isSecret: Boolean = false,
+    val allowOptionNotes: Boolean = false
 )
 
 @Serializable
