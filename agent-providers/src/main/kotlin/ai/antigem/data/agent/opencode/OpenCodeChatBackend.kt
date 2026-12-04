@@ -172,6 +172,8 @@ class OpenCodeChatBackend(
     private val _providers = MutableStateFlow<List<OpenCodeProviderInfo>>(emptyList())
     val providers: StateFlow<List<OpenCodeProviderInfo>> = _providers.asStateFlow()
 
+    private data class ModelSpeed(val baseId: String, val label: String, val faster: Boolean)
+    private val _modelSpeeds = MutableStateFlow<Map<String, ModelSpeed>>(emptyMap())
     private val _modelVariants = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     /** Each model's thinking levels ("provider/model" → OpenCode's variant ids: "low", "high", "none"…), from the model list. */
     val modelVariants: StateFlow<Map<String, List<String>>> = _modelVariants.asStateFlow()
@@ -202,6 +204,7 @@ class OpenCodeChatBackend(
         val connected: List<String>,
         val models: List<AiModel>,
         val variants: Map<String, List<String>>,
+        val speeds: Map<String, ModelSpeed>,
         val limits: Map<String, OpenCodeModelLimits>,
         val agents: List<OpenCodeAgent>
     )
@@ -223,6 +226,23 @@ class OpenCodeChatBackend(
         if (!requiresFocusedCatalog(conv)) defaults
         else focus?.takeIf { it.sessionId == conv?.id }?.variants.orEmpty()
     }.stateIn(backendScope, SharingStarted.Eagerly, emptyMap())
+    private fun currentModelSpeeds(): Map<String, ModelSpeed> {
+        val conv = store.currentConversation.value
+        return if (!requiresFocusedCatalog(conv)) _modelSpeeds.value
+        else focusedCatalogFor(conv?.id)?.speeds.orEmpty()
+    }
+
+    private fun speedChoices(modelId: String, speeds: Map<String, ModelSpeed>, models: List<AiModel>): List<AgentControlChoice> {
+        val base = speeds[modelId]?.baseId ?: modelId
+        val available = models.map { it.id }.toSet()
+        if (base !in available) return emptyList()
+        val related = speeds.filter { (id, speed) -> id in available && speed.baseId == base && id != base }
+        if (related.isEmpty()) return emptyList()
+        fun choices(faster: Boolean) = related.entries.filter { it.value.faster == faster }
+            .map { AgentControlChoice(it.key, it.value.label) }
+        return choices(false) + AgentControlChoice(base, "标准") + choices(true)
+    }
+
     val chatAgents = combine(store.currentConversation, agents, focusedCatalog) { conv, defaults, focus ->
         if (!requiresFocusedCatalog(conv)) defaults
         else focus?.takeIf { it.sessionId == conv?.id }?.agents.orEmpty()
@@ -299,7 +319,7 @@ class OpenCodeChatBackend(
                 else -> "权限"
             }, mode, choices, category = "permission")
         }
-        return combine(chatAgents, agent, chatModelVariants, variant, permission) { agents, activeAgent, variants, activeVariant, permissions ->
+        val controls = combine(chatAgents, agent, chatModelVariants, variant, permission) { agents, activeAgent, variants, activeVariant, permissions ->
             val levels = variants[modelId].orEmpty()
             buildList {
                 add(AgentControl("mode", "模式", activeAgent,
@@ -313,6 +333,14 @@ class OpenCodeChatBackend(
                 add(permissions)
             }.filter { it.choices.isNotEmpty() }
         }
+        val speeds = combine(store.currentConversation, _modelSpeeds, focusedCatalog) { conv, defaults, focus ->
+            if (!requiresFocusedCatalog(conv)) defaults
+            else focus?.takeIf { it.sessionId == conv?.id }?.speeds.orEmpty()
+        }
+        return combine(controls, speeds, chatAvailableModels) { options, nativeSpeeds, models ->
+            val choices = speedChoices(modelId, nativeSpeeds, models)
+            if (choices.isEmpty()) options else options + AgentControl("speed", "速度", modelId, choices, category = "speed")
+        }
     }
 
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
@@ -324,6 +352,15 @@ class OpenCodeChatBackend(
             "reasoning" -> if (_selectedModelId.value == modelId &&
                 (choiceId == "default-model-variant" || choiceId in chatModelVariants.value[modelId].orEmpty()))
                 setVariant(choiceId.takeUnless { it == "default-model-variant" })
+            "speed" -> if (_selectedModelId.value == modelId && choiceId != modelId &&
+                speedChoices(modelId, currentModelSpeeds(), chatAvailableModels.value).any { it.id == choiceId }) {
+                val selectedVariant = _variant.value?.takeIf { it in chatModelVariants.value[choiceId].orEmpty() }
+                if (conv != null && conv.id in created) updateSessionModel(conv, choiceId, selectedVariant)
+                else {
+                    selectModel(choiceId)
+                    setVariant(selectedVariant)
+                }
+            }
             "permission" -> if (choiceId in setOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_DEFAULT, OpenCodePreferences.MODE_AUTO))
                 setPermissionMode(choiceId)
         }
@@ -921,6 +958,7 @@ class OpenCodeChatBackend(
         _connectedProviders.value = emptyList()
         _allModels.value = emptyList()
         _availableModels.value = emptyList()
+        _modelSpeeds.value = emptyMap()
         _modelVariants.value = emptyMap()
         modelLimits = emptyMap()
         defaultModelId = null
@@ -1116,6 +1154,16 @@ class OpenCodeChatBackend(
                         val variants = res.obj().a("data").orEmpty().mapNotNull { it.obj() }.associate { m ->
                             "${m.str("providerID").orEmpty()}/${m.str("id")}" to m.a("variants").orEmpty().mapNotNull { v -> v.obj().str("id") }
                         }.filterValues { it.isNotEmpty() }
+                        val speeds = res.obj().a("data").orEmpty().mapNotNull { raw ->
+                            val m = raw.obj() ?: return@mapNotNull null
+                            val speed = m.o("experimental").o("speed") ?: return@mapNotNull null
+                            val provider = m.str("providerID") ?: return@mapNotNull null
+                            val id = m.str("id") ?: return@mapNotNull null
+                            val base = speed.str("base") ?: return@mapNotNull null
+                            val label = speed.str("id") ?: return@mapNotNull null
+                            val faster = speed.bool("faster") ?: return@mapNotNull null
+                            "$provider/$id" to ModelSpeed("$provider/$base", label, faster)
+                        }.toMap()
                         val limits = res.obj().a("data").orEmpty().mapNotNull { it.obj() }.mapNotNull { m ->
                             val limit = m.o("limit") ?: return@mapNotNull null
                             val context = limit.long("context")?.toInt()?.takeIf { it > 0 }
@@ -1134,11 +1182,12 @@ class OpenCodeChatBackend(
                         client.verifyLocation(location)
                         if (!current()) return@onSuccess
                         if (sessionId != null) {
-                            focusedCatalog.value = FocusedCatalog(sessionId, location, connected, list, variants, limits, availableAgents)
+                            focusedCatalog.value = FocusedCatalog(sessionId, location, connected, list, variants, speeds, limits, availableAgents)
                             backendScope.launch(worker) { if (attachedId == sessionId) emitNow() }
                         } else {
                             _connectedProviders.value = connected
                             _providers.value = providerNames
+                            _modelSpeeds.value = speeds
                             _modelVariants.value = variants
                             _agents.value = availableAgents
                             modelLimits = limits
