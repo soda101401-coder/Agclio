@@ -55,7 +55,7 @@ class AcpChatControlsTest {
     }
 
     @Test
-    fun prefersPrimaryModelAndPreservesAdditionalModelOptions() {
+    fun respectsNativeModelPriorityAndPreservesAdditionalModelOptions() {
         val mapped = state("""
             {"configOptions":[
               {"id":"planner","category":"model","currentValue":"p","options":[{"value":"p","name":"Planner"}]},
@@ -63,10 +63,30 @@ class AcpChatControlsTest {
               {"id":"executor","category":"model","currentValue":"e","options":[{"value":"e","name":"Executor"}]}
             ]}
         """).mapControls(true)
-        assertEquals("model", mapped.modelOption)
-        assertEquals("m", mapped.controls.modelId)
-        assertEquals(listOf("planner", "executor"), mapped.controls.options.map { it.id })
+        assertEquals("planner", mapped.modelOption)
+        assertEquals("p", mapped.controls.modelId)
+        assertEquals(listOf("model", "executor"), mapped.controls.options.map { it.id })
+        assertEquals(JsonPrimitive("m"), mapped.values.getValue("model").getValue("m"))
         assertEquals(JsonPrimitive("e"), mapped.values.getValue("executor").getValue("e"))
+    }
+
+    @Test
+    fun advertisedModeCategoryIsNotReclassifiedByProviderOrChoiceId() {
+        val original = state("""
+            {"configOptions":[
+              {"id":"mode","category":"mode","type":"select","currentValue":"acceptEdits",
+                "options":[{"value":"acceptEdits","name":"Accept edits"},{"value":"plan","name":"Plan"}]}
+            ]}
+        """)
+        for (provider in listOf("claude", "codex", "future-agent")) {
+            val session = original.copy(transcript = original.transcript.copy(
+                provider = AcpProvider(provider, provider, listOf(provider))
+            ))
+            val mapped = session.mapControls(true)
+            assertEquals(AgentControlCategory.MODE, mapped.controls.options.single().semantic)
+            assertEquals("acceptEdits", mapped.controls.options.single().selectedId)
+            assertEquals(JsonPrimitive("plan"), mapped.values.getValue("mode").getValue("plan"))
+        }
     }
 
     @Test

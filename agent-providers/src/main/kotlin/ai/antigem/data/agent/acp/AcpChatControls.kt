@@ -23,8 +23,8 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
         .filter { it.text("type") in listOf(null, "select", "boolean") }
     val modelOptions = options.filter { it.text("type") != "boolean" &&
         it.acpSelectEntries().any { entry -> (entry["value"] as? JsonPrimitive)?.isString == true } }
-    val model = modelOptions.firstOrNull { it.text("category") == "model" && it.text("id") == "model" }
-        ?: modelOptions.firstOrNull { it.text("category") == "model" }
+    // ACP orders same-category options by the agent's preferred presentation priority.
+    val model = modelOptions.firstOrNull { it.text("category") == "model" }
         ?: modelOptions.firstOrNull { it.text("category") == null && it.text("id") == "model" }
     val values = linkedMapOf<String, Map<String, JsonPrimitive>>()
 
@@ -64,28 +64,21 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
         nativeModel(it.id, it.label, it.description, it.groupLabel)
     } else (legacyModels?.get("availableModels") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         .mapNotNull { item -> item.text("modelId")?.let { nativeModel(it, item.text("name"), item.text("description")) } }
-    fun semanticCategory(optionId: String, category: String?, choices: List<AgentControlChoice>): String? {
-        // Explicit ACP categories take precedence. Only exact legacy IDs are recognized.
-        val resolved = category ?: when (optionId) {
-            "effort", "reasoning_effort", "reasoning", "thinking", "thought_level" -> "thought_level"
-            "fast", "speed" -> "speed"
-            "permission", "permission_mode", "permissionMode", "tool_approval" -> "permission"
-            "mode", LEGACY_MODE -> "mode"
-            else -> null
-        }
-        // These known native ACP modes combine permissions with execution mode.
-        // Keep the actual choice IDs; never infer permissions from display labels.
-        if (resolved == "mode" && transcript.provider.id in setOf("claude", "codex") &&
-            choices.any { it.id in setOf("accept-edits", "acceptEdits", "bypassPermissions", "agent-full-access", "dontAsk") }
-        ) return "permission"
-        return resolved
+    // Categories affect presentation only. Preserve explicitly advertised semantics;
+    // retain exact legacy aliases for older integrations without category metadata.
+    fun semanticCategory(optionId: String, category: String?): String? = category ?: when (optionId) {
+        "effort", "reasoning_effort", "reasoning", "thinking", "thought_level" -> "thought_level"
+        "fast", "speed" -> "speed"
+        "permission", "permission_mode", "permissionMode", "tool_approval" -> "permission"
+        "mode", LEGACY_MODE -> "mode"
+        else -> null
     }
 
     val controls = options.filterNot { it === model }.mapNotNull { option ->
         val id = option.text("id") ?: return@mapNotNull null
         val choices = choices(option)
         if (choices.isEmpty()) null else AgentControl(id, option.text("name") ?: id, selectedChoice(option), choices,
-            category = semanticCategory(id, option.text("category"), choices),
+            category = semanticCategory(id, option.text("category")),
             type = if (values[id]?.values?.all { !it.isString && it.booleanOrNull != null } == true)
                 AgentControlType.TOGGLE else AgentControlType.SELECT,
             description = option.text("description").orEmpty())
@@ -95,7 +88,7 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
             val choices = (modes["availableModes"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
                 .mapNotNull { item -> item.text("id")?.let { AgentControlChoice(it, item.text("name") ?: it, description = item.text("description").orEmpty()) } }
             if (choices.isNotEmpty()) controls += AgentControl(LEGACY_MODE, "执行模式", modes.text("currentModeId"), choices,
-                category = semanticCategory(LEGACY_MODE, "mode", choices))
+                category = "mode")
         }
     }
     fun update(type: String) = transcript.updates.asReversed().firstNotNullOfOrNull {
