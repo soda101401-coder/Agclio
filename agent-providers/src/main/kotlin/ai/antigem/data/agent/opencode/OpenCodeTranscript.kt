@@ -1286,7 +1286,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                     val label = oo.str("label") ?: return@mapNotNull null
                     ChoiceOption(id = label, label = label, description = oo.str("description"))
                 },
-                allowCustomAnswer = true
+                allowCustomAnswer = q.bool("custom") != false
             )
         }
         // the answers as OpenCode writes them ("Q"="A"): the card pairs each question with its own answer, also when a

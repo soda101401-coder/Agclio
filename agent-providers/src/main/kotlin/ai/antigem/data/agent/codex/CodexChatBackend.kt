@@ -3544,16 +3544,10 @@ class CodexChatBackend(
     fun submitChoices(toolCall: ToolCall, responses: List<AskQuestionResponseItemDto>) {
         backendScope.launch(worker) {
             val p = pendingAll.values.firstOrNull { it.isQuestion && CodexTranscript.questionToolId(it.key) == toolCall.id } ?: return@launch
-            val questions = p.params.a("questions").orEmpty().mapNotNull { it.obj() }
-            val answers = buildJsonObject {
-                for (r in responses) {
-                    if (r.skipped == true) continue
-                    val q = questions.firstOrNull { (it.str("question") ?: it.str("header")) == r.question } ?: continue
-                    val qid = q.str("id") ?: continue
-                    val list = r.selectedOptionIds.orEmpty() + listOfNotNull(r.writeInResponse?.trim()?.takeIf { it.isNotBlank() })
-                    put(qid, buildJsonObject { put("answers", JsonArray(list.map { JsonPrimitive(it) })) })
-                }
-            }
+            val nativeIds = p.params.a("questions").orEmpty().mapNotNull { it.obj()?.str("id") }
+            val questions = toolCall.questionnaire?.questions.orEmpty()
+            if (questions.map { it.id } != nativeIds) return@launch
+            val answers = codexQuestionAnswers(questions, responses) ?: return@launch
             answer(p, buildJsonObject { put("answers", answers) })
         }
     }
@@ -4106,5 +4100,22 @@ class CodexChatBackend(
             ai.antigem.data.remote.SlashCommandItem("mcp", "/mcp", "Codex 可用的 MCP 服务", "app"),
             ai.antigem.data.remote.SlashCommandItem("new", "/new", "新建 Codex 聊天", "app")
         )
+    }
+}
+
+/** The common questionnaire preserves Codex's native IDs and response order. */
+internal fun codexQuestionAnswers(
+    questions: List<ai.antigem.domain.model.ChoiceQuestion>,
+    responses: List<AskQuestionResponseItemDto>,
+): JsonObject? {
+    if (questions.size != responses.size || questions.zip(responses).any { (q, r) -> q.prompt != r.question })
+        return null
+    return buildJsonObject {
+        questions.zip(responses).forEach { (q, r) ->
+            if (r.skipped != true) {
+                val values = r.selectedOptionIds.orEmpty() + listOfNotNull(r.writeInResponse?.trim()?.takeIf { it.isNotBlank() })
+                put(q.id, buildJsonObject { put("answers", JsonArray(values.map { JsonPrimitive(it) })) })
+            }
+        }
     }
 }

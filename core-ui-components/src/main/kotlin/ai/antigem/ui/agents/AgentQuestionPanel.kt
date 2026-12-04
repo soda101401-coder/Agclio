@@ -140,7 +140,8 @@ internal fun QuestionnaireRequestPanel(
     val canSubmit = questions.any { answered(it) }
 
     AgentRequestFrame(
-        title = title,
+        title = questionnaire.title.ifBlank { title },
+        subtitle = questionnaire.description?.takeIf { it.isNotBlank() },
         counter = if (questions.size > 1) "${page + 1}/${questions.size}" else null,
         headerTrailing = if (onCancel != null) {
             {
