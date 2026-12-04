@@ -74,6 +74,19 @@ class AgentApiContractTest {
     }
 
     @Test
+    fun quotaProjectionPrefersFreshNativeBucketsAndKeepsGroupIdentity() {
+        val summary = AgentQuotaGroup("fallback", listOf(AgentQuotaWindow("5h", 0.8f, null)))
+        val bucket = AgentNativeQuotaBucket("native", "a", "5h", 0.4f, null, null, 30L, false)
+        val status = AgentQuotaStatus(groups = listOf(summary), nativeBuckets = listOf(bucket),
+            observedAtMs = 1000L)
+        assertEquals(listOf(AgentQuotaGroup("native", listOf(AgentQuotaWindow("5h", 0.4f, null)))), status.displayGroups(2000L))
+        assertTrue(status.displayGroups(31_000L).isEmpty())
+        assertTrue(status.displayGroups(301_001L).isEmpty())
+        assertTrue(status.copy(nativeBuckets = emptyList()).displayGroups(2000L).isEmpty())
+        assertEquals(listOf(summary), AgentQuotaStatus(groups = listOf(summary)).displayGroups(2000L))
+    }
+
+    @Test
     fun agentUiHooks_noOpDoesNotThrow() {
         val hooks = AgentUiHooks.NoOp
         hooks.onChatFocusChanged("c-1")

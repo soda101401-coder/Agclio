@@ -96,7 +96,28 @@ data class AgentQuotaStatus(val loading: Boolean = false, val error: String? = n
     val nativeBuckets: List<AgentNativeQuotaBucket> = emptyList(),
     val observedAtMs: Long? = null, val nativeGroupNames: List<String> = emptyList(),
     val creditsEnabled: Boolean? = null, val nativeSource: String? = null
-)
+) {
+    /** Detailed native buckets are authoritative when present; never resurrect stale percentages from a summary. */
+    fun displayGroups(now: Long = System.currentTimeMillis()): List<AgentQuotaGroup> {
+        val observed = observedAtMs
+        if (observed != null || nativeBuckets.isNotEmpty()) {
+            if (observed == null || now - observed !in 0L..300_000L) return emptyList()
+            return nativeBuckets.filter { it.disabled != true && !it.isExpired(observed, now) }
+                .groupBy { it.group }.mapNotNull { (label, buckets) ->
+                    val windows = buckets.mapNotNull { bucket ->
+                        bucket.remainingFraction?.takeIf { it.isFinite() && it in 0f..1f }?.let {
+                            AgentQuotaWindow(bucket.label, it, bucket.resetIso)
+                        }
+                    }
+                    windows.takeIf { it.isNotEmpty() }?.let { AgentQuotaGroup(label, it) }
+                }
+        }
+        return groups.mapNotNull { group ->
+            group.windows.filter { it.remaining.isFinite() && it.remaining in 0f..1f }
+                .takeIf { it.isNotEmpty() }?.let { group.copy(windows = it) }
+        }
+    }
+}
 
 data class AgentChatControls(
     val conversationId: String,

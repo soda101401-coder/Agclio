@@ -757,15 +757,8 @@ private fun ChatComposerModelControls(
     val sections = when (source) {
         ComposerControlSource.UNAVAILABLE, ComposerControlSource.AGY_ACP_DRAFT -> ComposerCardSections()
         ComposerControlSource.ROUTED -> routedComposerSections(viewModel, state, checkNotNull(activeControls), chatControlQuota)
-        ComposerControlSource.NATIVE_OPTIONS -> {
-            val controls = nativeComposerSections(checkNotNull(nativeOptionsBackend), currentConv?.id, selectedModelId)
-            when {
-                state.isClaudeChat -> controls.copy(quotaWindows = claudeComposerQuota(viewModel, state))
-                state.isCodexChat -> controls.copy(quotaWindows = codexComposerQuota(viewModel, state))
-                state.isAgyChat && !state.isPaseoChat -> controls.copy(quotaWindows = agyComposerQuota(viewModel, state))
-                else -> controls
-            }
-        }
+        ComposerControlSource.NATIVE_OPTIONS -> nativeComposerSections(
+            viewModel, checkNotNull(nativeOptionsBackend), currentConv?.id, currentModel, selectedModelId, state.showModelQuota)
     }
 
     // Execution owner is distinct from native Build/Plan and other Agent modes.
@@ -845,43 +838,22 @@ private fun routedComposerSections(
     controls: ai.antigem.data.agent.AgentChatControls,
     chatControlQuota: ai.antigem.data.agent.AgentQuotaStatus?,
 ): ComposerCardSections {
-    val currentConv = state.currentConv
-    // ACP reports account quota groups, not a native ModelQuota per model.
-    // Retain the server group names rather than guessing which group a model belongs to.
-    val quotaSections = if (!state.showModelQuota) emptyList() else if (currentConv?.acpProvider != "agy") chatControlQuota?.groups.orEmpty().mapNotNull { group ->
-        val windows = group.windows.filter { it.remaining.isFinite() }.map { window ->
-            ai.antigem.domain.model.QuotaWindowUi(
-                label = window.label,
-                remaining = window.remaining,
-                resetIso = window.resetIso,
-                oneDecimal = true
-            )
-        }
-        windows.takeIf { it.isNotEmpty() }?.let { group.label to it }
-    } else {
-        val report = chatControlQuota
-        val observed = report?.observedAtMs
-        val hasBuckets = !report?.nativeBuckets.isNullOrEmpty()
+    val quotaSections = if (!state.showModelQuota || chatControlQuota == null) emptyList() else {
+        val observed = chatControlQuota.observedAtMs
         var quotaNow by remember(observed) { mutableStateOf(System.currentTimeMillis()) }
-        LaunchedEffect(observed, hasBuckets) {
-            if (observed == null || !hasBuckets) return@LaunchedEffect
+        LaunchedEffect(observed) {
+            if (observed == null || chatControlQuota.nativeBuckets.isEmpty()) return@LaunchedEffect
             quotaNow = System.currentTimeMillis()
             while (quotaNow - observed <= 300_000L) {
                 delay(1000)
                 quotaNow = System.currentTimeMillis()
             }
         }
-        val recent = observed != null && quotaNow - observed in 0L..300_000L
-        if (recent) report?.nativeBuckets.orEmpty()
-            .filter { it.disabled != true && !it.isExpired(observed, quotaNow) }
-            .groupBy { it.group }.mapNotNull { (group, buckets) ->
-                val windows = buckets.mapNotNull { bucket ->
-                    bucket.remainingFraction?.takeIf { it.isFinite() && it in 0f..1f }?.let {
-                        ai.antigem.domain.model.QuotaWindowUi(bucket.label, it, bucket.resetIso, oneDecimal = true)
-                    }
-                }
-                windows.takeIf { it.isNotEmpty() }?.let { group to it }
-            } else emptyList()
+        chatControlQuota.displayGroups(quotaNow).map { group ->
+            group.label to group.windows.map { window ->
+                ai.antigem.domain.model.QuotaWindowUi(window.label, window.remaining, window.resetIso, oneDecimal = true)
+            }
+        }
     }
     val context = LocalContext.current
     val controlGroups = controls.options
@@ -892,122 +864,25 @@ private fun routedComposerSections(
 }
 
 @Composable
-private fun claudeComposerQuota(
-    viewModel: ChatViewModel,
-    state: ChatComposerUiState,
-): List<ai.antigem.domain.model.QuotaWindowUi> {
-    val context = LocalContext.current
-    val currentModel = state.currentModel
-    val claudeBackend = viewModel.claudeBackend
-    val selected = state.selectedModelId
-    val custom = ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(selected).isNotEmpty()
-    val quotaWindows = if (!custom && state.showModelQuota) {
-        val limits by claudeBackend.rateLimits.collectAsState()
-        val usage by viewModel.claudeChatUsage.collectAsState()
-        val groups = remember(usage, limits) {
-            ai.antigem.data.agent.claude.ClaudeQuotaGroups.groups(usage, limits)
-        }
-        remember(context) { ai.antigem.domain.model.ModelGroupPrefs.init(context) }
-        val overrides by ai.antigem.domain.model.ModelGroupPrefs
-            .overrides(ai.antigem.domain.model.QuotaAgent.CLAUDE).collectAsState()
-        ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupOf(
-            selected, currentModel.displayName, groups, overrides
-        )?.headerWindows.orEmpty()
-    } else emptyList()
-    LaunchedEffect(custom) { if (!custom) viewModel.refreshClaudeChatAccount() }
-    return quotaWindows
-}
-
-@Composable
-private fun codexComposerQuota(
-    viewModel: ChatViewModel,
-    state: ChatComposerUiState,
-): List<ai.antigem.domain.model.QuotaWindowUi> {
-    val currentConv = state.currentConv
-    val codexBackend = viewModel.codexBackend
-    LaunchedEffect(currentConv?.id) {
-        if (codexBackend.availableModels.value.isEmpty()) codexBackend.refreshModels()
-        val id = currentConv?.id
-        if (id != null && codexBackend.nativeRuntimeId(id) != null)
-            codexBackend.refreshFocusedNativeAccount(id)
-        else codexBackend.refreshRateLimits()
-    }
-    val quotaWindows = if (state.showModelQuota) {
-        val codexLimits by codexBackend.chatRateLimits.collectAsState()
-        remember(codexLimits) { ai.antigem.ui.codex.codexQuotaWindows(codexLimits) }
-    } else emptyList()
-    return quotaWindows
-}
-
-@Composable
 private fun nativeComposerSections(
+    viewModel: ChatViewModel,
     backend: ai.antigem.data.agent.AgentChatOptionsBackend,
     conversationId: String?,
+    currentModel: AiModel,
     selectedModelId: String,
+    showQuota: Boolean,
 ): ComposerCardSections = key(backend, conversationId, selectedModelId) {
     val context = LocalContext.current
     val optionsFlow = remember { backend.observeChatOptions(selectedModelId) }
     val options by optionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    ComposerCardSections(controlGroups = options.filter { it.isChatControl }.map { option ->
+    val windows = if (showQuota) {
+        val quotaFlow = remember(viewModel, backend, currentModel) { viewModel.observeNativeComposerQuota(backend, currentModel) }
+        quotaFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
+    } else emptyList()
+    LaunchedEffect(backend, conversationId) { viewModel.refreshNativeComposerQuota(backend, conversationId, selectedModelId) }
+    ComposerCardSections(quotaWindows = windows, controlGroups = options.filter { it.isChatControl }.map { option ->
         option.toComposerGroup(context,
             selectConfirmed = { id, choice, done -> backend.selectConfirmedChatOption(conversationId, selectedModelId, id, choice, done) }
         ) { id, choice -> backend.selectChatOption(conversationId, selectedModelId, id, choice) }
     })
-}
-
-@Composable
-private fun agyComposerQuota(
-    viewModel: ChatViewModel,
-    state: ChatComposerUiState,
-): List<ai.antigem.domain.model.QuotaWindowUi> {
-    val context = LocalContext.current
-    val selectedModelId = state.selectedModelId
-    val currentModel = state.currentModel
-    val currentQuota = state.currentQuota
-    val agyModels = state.enabledModels
-    val quotaSummary = state.agyQuotaSummary
-    val families = remember(agyModels) { ai.antigem.ui.models.groupModelsByBaseName(agyModels) }
-    val activeFamily = remember(families, selectedModelId) {
-        families.firstOrNull { f -> f.variants.any { it.model.id == selectedModelId } }
-    }
-    val agyGroups = remember(quotaSummary) {
-        ai.antigem.domain.model.AgyQuotaGroups.groups(quotaSummary)
-    }
-    remember(context) { ai.antigem.domain.model.ModelGroupPrefs.init(context) }
-    val overrides by ai.antigem.domain.model.ModelGroupPrefs
-        .overrides(ai.antigem.domain.model.QuotaAgent.AGY).collectAsState()
-    // Use the same family key and user overrides as the full model picker.
-    val quotaModel = activeFamily?.variants?.firstOrNull()?.model
-        ?: agyModels.firstOrNull { it.id == selectedModelId }
-        ?: currentModel
-    val activeGroup = remember(agyGroups, quotaModel, overrides) {
-        ai.antigem.domain.model.AgyQuotaGroups.groupOf(quotaModel, agyGroups, overrides)
-    }
-    val quotaWindows = remember(activeGroup, currentQuota) {
-        val list = activeGroup?.headerWindows.orEmpty().toMutableList()
-        if (list.isEmpty()) {
-            currentQuota?.remainingFraction?.let { frac ->
-                list.add(
-                    ai.antigem.domain.model.QuotaWindowUi(
-                        label = "5 小时",
-                        remaining = frac,
-                        resetIso = currentQuota.resetTime,
-                        countdown = currentQuota.resetCountdown
-                    )
-                )
-            }
-            currentQuota?.weeklyRemainingFraction?.let { frac ->
-                list.add(
-                    ai.antigem.domain.model.QuotaWindowUi(
-                        label = "7 天",
-                        remaining = frac,
-                        countdown = currentQuota.weeklyResetCountdown
-                    )
-                )
-            }
-        }
-        list
-    }
-    LaunchedEffect(Unit) { viewModel.refreshQuotas(force = true, showToastFeedback = false) }
-    return quotaWindows
 }

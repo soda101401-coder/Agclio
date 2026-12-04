@@ -22,6 +22,13 @@ import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.Conversation
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.ModelQuota
+import ai.antigem.domain.model.AiModel
+import ai.antigem.domain.model.QuotaWindowUi
+import ai.antigem.domain.model.ModelGroupPrefs
+import ai.antigem.domain.model.QuotaAgent
+import ai.antigem.domain.model.AgyQuotaGroups
+import ai.antigem.domain.model.groupModelsByBaseName
+import ai.antigem.data.agent.AgentChatOptionsBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -523,6 +530,53 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         AgentKind.CODEX -> codexQuotas
     } }, acpFallback = emptyList())
     val quotaSummary = agyBackend.quotaSummary
+
+    /** On-demand presentation of existing quota state; opening a panel does not create a persistent subscription. */
+    internal fun observeNativeComposerQuota(backend: AgentChatOptionsBackend, model: AiModel): Flow<List<QuotaWindowUi>> =
+        when (backend) {
+            claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(model.id).isNotEmpty()) {
+                flowOf(emptyList())
+            } else combine(claudeBackend.rateLimits, claudeChatUsage, ModelGroupPrefs.overrides(QuotaAgent.CLAUDE)) { limits, usage, overrides ->
+                val groups = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groups(usage, limits)
+                ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupOf(model.id, model.displayName, groups, overrides)
+                    ?.headerWindows.orEmpty()
+            }
+            codexBackend -> codexBackend.chatRateLimits.map { ai.antigem.ui.codex.codexQuotaWindows(it) }
+            agyBackend -> combine(agyBackend.enabledModels, agyBackend.quotaSummary, agyBackend.quotas,
+                ModelGroupPrefs.overrides(QuotaAgent.AGY)) { models, summary, quotas, overrides ->
+                val quotaModel = groupModelsByBaseName(models).firstOrNull { family ->
+                    family.variants.any { it.model.id == model.id }
+                }?.variants?.firstOrNull()?.model ?: models.firstOrNull { it.id == model.id } ?: model
+                val windows = AgyQuotaGroups.groupOf(quotaModel, AgyQuotaGroups.groups(summary), overrides)
+                    ?.headerWindows.orEmpty()
+                windows.ifEmpty {
+                    val quota = quotas.firstOrNull { it.modelId == model.id }
+                    buildList {
+                        quota?.remainingFraction?.let { fraction ->
+                            add(QuotaWindowUi("5 小时", fraction, resetIso = quota.resetTime, countdown = quota.resetCountdown))
+                        }
+                        quota?.weeklyRemainingFraction?.let { fraction ->
+                            add(QuotaWindowUi("7 天", fraction, countdown = quota.weeklyResetCountdown))
+                        }
+                    }
+                }
+            }
+            else -> flowOf(emptyList())
+        }
+
+    internal suspend fun refreshNativeComposerQuota(backend: AgentChatOptionsBackend, conversationId: String?, modelId: String) {
+        if (store.currentConversation.value?.id != conversationId) return
+        when (backend) {
+            claudeBackend -> if (ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(modelId).isEmpty()) refreshClaudeChatAccount()
+            codexBackend -> {
+                if (codexBackend.availableModels.value.isEmpty()) codexBackend.refreshModels()
+                if (conversationId != null && codexBackend.nativeRuntimeId(conversationId) != null)
+                    codexBackend.refreshFocusedNativeAccount(conversationId)
+                else codexBackend.refreshRateLimits()
+            }
+            agyBackend -> agyBackend.refreshQuotas(force = true, showToastFeedback = false)
+        }
+    }
     val isLoadingConversation = routed(AgentChatBackend::isLoadingConversation, siwc = siwcProvider.historyBusy, acpFallback = true, paseoFallback = false, acp = { it.busy && it.transcript.messages.isEmpty() })
     val bridgeStatusMessage = agyBackend.bridgeStatusMessage
     val isServerOnline = agyBackend.isServerOnline
