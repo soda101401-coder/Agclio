@@ -452,7 +452,7 @@ fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> {
     val map = LinkedHashMap<String, MutableList<AiModel>>()
     for (model in models) map.getOrPut(agyModelKey(model)) { mutableListOf() }.add(model)
 
-    return map.map { (baseId, modelList) ->
+    return map.flatMap { (baseId, modelList) ->
         val first = modelList.first()
         val cleanBaseName = first.baseName.ifBlank { first.displayName }
             .replace(TIER_LABEL_REGEX, "")
@@ -474,13 +474,26 @@ fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> {
             }
             ModelVariant(m, normalized)
         }
-        SubGroupedModel(
+        // A family card is safe only if every member can be reached through its reasoning selector.
+        // Otherwise keep the advertised models individually selectable in the full picker.
+        if (variants.size > 1 && !variants.areDistinctAgyReasoningTiers()) {
+            variants.distinctBy { it.model.id }.map { variant ->
+                val model = variant.model
+                SubGroupedModel(
+                    baseId = "$baseId:${model.id}",
+                    baseName = model.displayName,
+                    description = model.description,
+                    family = model.family,
+                    variants = listOf(variant)
+                )
+            }
+        } else listOf(SubGroupedModel(
             baseId = baseId,
-            baseName = cleanBaseName,
+            baseName = if (variants.size == 1) first.displayName else cleanBaseName,
             description = first.description,
             family = first.family,
             variants = variants
-        )
+        ))
     }
 }
 
@@ -488,9 +501,11 @@ fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> {
 fun agyReasoningVariants(models: List<AiModel>, modelId: String): List<ModelVariant> {
     val family = groupModelsByBaseName(models).firstOrNull { group -> group.variants.any { it.model.id == modelId } }
         ?: return emptyList()
-    val variants = family.variants.filter { tierRank(it.tierLabel) in 0..5 }
-    return variants.takeIf { it.size > 1 && it.any { variant -> variant.model.id == modelId } &&
-        it.map { variant -> tierRank(variant.tierLabel) }.distinct().size == it.size &&
-        it.map { variant -> variant.model.id }.distinct().size == it.size }
+    return family.variants.takeIf { it.size > 1 && it.areDistinctAgyReasoningTiers() }
         ?.sortedBy { tierRank(it.tierLabel) }.orEmpty()
 }
+
+private fun List<ModelVariant>.areDistinctAgyReasoningTiers(): Boolean =
+    all { tierRank(it.tierLabel) in 0..5 } &&
+        map { tierRank(it.tierLabel) }.distinct().size == size &&
+        map { it.model.id }.distinct().size == size

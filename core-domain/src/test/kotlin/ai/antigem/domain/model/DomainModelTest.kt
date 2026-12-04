@@ -47,9 +47,12 @@ class DomainModelTest {
             AiModel("unrelated", "High performance model", baseName = "High performance model")
         )
         assertTrue(agyReasoningVariants(fixed, "o1").isEmpty())
+        assertEquals(fixed.map { it.id }, groupModelsByBaseName(fixed).map { it.variants.single().model.id })
+        assertEquals(fixed.map { it.displayName }, groupModelsByBaseName(fixed).map { it.baseName })
         assertEquals("", groupModelsByBaseName(fixed).last().variants.single().tierLabel)
         val duplicate = variants + variants.first().copy(id = "alias-medium")
         assertTrue(agyReasoningVariants(duplicate, "n-medium").isEmpty())
+        assertEquals(duplicate.map { it.id }, groupModelsByBaseName(duplicate).map { it.variants.single().model.id })
     }
 
     @Test
