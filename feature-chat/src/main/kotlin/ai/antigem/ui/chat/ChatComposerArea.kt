@@ -210,32 +210,24 @@ internal fun ChatComposerArea(
     val acpQuestion = acpComposer?.first
     val isSiwc = currentConv?.siwcAccountId != null
     val hasBackendControls = isSiwc || activeControls != null || currentConv?.acpProvider != null
-    val draftAgent = state.draftAgent
     val messages = state.messages
     val attachments = state.attachments
     val queuedMessages by viewModel.queuedMessages.collectAsStateWithLifecycle()
     val chatSubagents = state.chatSubagents
-    val cloudProjects = state.cloudProjects
     val pendingApprovals = if (state.isAgyChat) viewModel.pendingApprovals.collectAsStateWithLifecycle().value else emptyList()
     val claudePending = state.claudePending
     val openCodePending = state.openCodePending
     val codexPending = state.codexPending
-    val claudeStartup = state.claudeStartup
     val claudeChatState = state.claudeChatState
     val claudeState = state.claudeState
     val openCodeState = state.openCodeState
     val codexState = state.codexState
-    val paseoConnected = state.paseoConnected
     val paseoPermission = state.paseoPermission
-    val paseoChatUsage = state.paseoChatUsage
     val paseoTurnBehavior = state.paseoTurnBehavior
     val shouldFoldTools = state.shouldFoldTools
     val activeConversationKey = state.activeConversationKey
     val latestConversationKey by rememberUpdatedState(activeConversationKey)
-    val currentModel = state.currentModel
-    val currentQuota = state.currentQuota
     val systemConnectionState = state.systemConnectionState
-    val isAgyChat = state.isAgyChat
     val isClaudeChat = state.isClaudeChat
     val isOpenCodeChat = state.isOpenCodeChat
     val isCodexChat = state.isCodexChat
@@ -243,8 +235,6 @@ internal fun ChatComposerArea(
     val isReadOnlyChat = state.isReadOnlyChat
     val isActivelyRunning = state.isActivelyRunning
     val isBackgroundActive = state.isBackgroundActive
-    val serverRestarting = state.serverRestarting
-    val agyNotInstalled = state.agyNotInstalled
     // Cloud inference is selectable independently of local CLI connectivity.
     LaunchedEffect(isReadOnlyChat) {
         if (isReadOnlyChat) callbacks.onSetModelPopoverOpen(false)
@@ -364,11 +354,11 @@ internal fun ChatComposerArea(
                 // Claude startup/status and live subagent navigation; model options live in the shared popover.
                 if (isClaudeChat) {
                     DsExpandableContent(
-                        expanded = claudeStartup != null
+                        expanded = state.claudeStartup != null
                     ) {
-                        ai.antigem.ui.claude.ClaudeStartupNotice(claudeStartup ?: "")
+                        ai.antigem.ui.claude.ClaudeStartupNotice(state.claudeStartup ?: "")
                     }
-                    if (messages.isNotEmpty() && !serverRestarting) {
+                    if (messages.isNotEmpty() && !state.serverRestarting) {
                         ai.antigem.ui.claude.ClaudeStatusBanner(
                             state = claudeChatState,
                             onSignIn = { callbacks.onOpenClaudeLogin() },
@@ -406,7 +396,7 @@ internal fun ChatComposerArea(
                     val acpError = acpComposer?.third?.second
                     activeControls?.takeIf { it.connection != ai.antigem.data.agent.AgentConnection.READY }?.let { controls ->
                         AgentConnectionStrip(
-                            agent = currentConv?.agent ?: draftAgent,
+                            agent = currentConv?.agent ?: state.draftAgent,
                             connection = controls.connection,
                             connectionError = acpError,
                             onConnect = viewModel::reconnectChatControls,
@@ -415,9 +405,9 @@ internal fun ChatComposerArea(
                 }
 
                 // an Antigravity cloud chat: its project, web preview, run a command, the chat on the web
-                if (isAgyChat && currentConv?.isCloud == true) {
+                if (state.isAgyChat && currentConv?.isCloud == true) {
                     ai.antigem.ui.cloud.CloudChatStrip(
-                        projectName = cloudProjects.firstOrNull { it.id == currentConv?.cloudProjectId }?.name,
+                        projectName = state.cloudProjects.firstOrNull { it.id == currentConv?.cloudProjectId }?.name,
                         onProject = { callbacks.onOpenCloudProjects() },
                         onPreview = {
                             if (messages.isEmpty()) ai.antigem.ui.components.AppToastHelper.showToast(
@@ -516,7 +506,7 @@ internal fun ChatComposerArea(
                     contextState = if (state.showContextUsage) state.activeContextState else null,
                     contextAtTop = state.contextAtComposerTop,
                     onOpenContextDetails = { callbacks.onOpenChatTelemetry() },
-                    isOnline = if (hasBackendControls) activeControls?.canSend == true else if (isPaseoChat) paseoConnected else if (isCodexChat) codexState.isComposerOnline
+                    isOnline = if (hasBackendControls) activeControls?.canSend == true else if (isPaseoChat) state.paseoConnected else if (isCodexChat) codexState.isComposerOnline
                         else if (isOpenCodeChat) !openCodeState.isBlocking else if (isClaudeChat) !claudeState.isBlocking else systemConnectionState.canSend,
                     isAuth = if (hasBackendControls || isPaseoChat) true else if (isCodexChat) codexState != ai.antigem.data.agent.codex.CodexState.SIGNED_OUT else if (isOpenCodeChat) true else if (isClaudeChat) claudeChatState != ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT && claudeChatState != ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN else systemConnectionState.isAuth,
                     offlineMessage = if (hasBackendControls) "Agent 尚未连接，请稍后重试。" else if (isCodexChat) when (codexState) {
@@ -531,10 +521,10 @@ internal fun ChatComposerArea(
                         ai.antigem.data.agent.claude.ClaudeStatus.NOT_INSTALLED -> stringResource(R.string.chat_screen_claude_code_is_not_installed_set_it)
                         ai.antigem.data.agent.claude.ClaudeStatus.BRIDGE_OUTDATED -> stringResource(R.string.chat_screen_restart_the_local_server_to_use_claude)
                         else -> stringResource(R.string.chat_screen_the_local_server_is_offline_start_it)
-                    } else if (agyNotInstalled) stringResource(R.string.upgrade_201_chat_antigravity_not_installed)
+                    } else if (state.agyNotInstalled) stringResource(R.string.upgrade_201_chat_antigravity_not_installed)
                     else stringResource(R.string.chat_screen_server_is_offline_start_the_server_to),
-                    selectedModel = currentModel,
-                    quota = if (state.showModelQuota) currentQuota else null,
+                    selectedModel = state.currentModel,
+                    quota = if (state.showModelQuota) state.currentQuota else null,
                     showModelSelector = true,
                     separateWorkspace = separateWorkspace,
                     workspaceStatus = if (separateWorkspace) {
@@ -663,7 +653,7 @@ internal fun ChatComposerArea(
                             PaseoComposerActions(
                                 activeTurnBehavior = paseoTurnBehavior.takeIf { isActivelyRunning },
                                 onTurnBehavior = { callbacks.onSetPaseoTurnBehavior(it)},
-                                usage = paseoChatUsage,
+                                usage = state.paseoChatUsage,
                                 onUsage = { callbacks.onOpenPaseoUsage() },
                                 foldCompletedSteps = shouldFoldTools,
                                 onToggleCompletedSteps = if (messages.isEmpty()) null else {
@@ -672,7 +662,7 @@ internal fun ChatComposerArea(
                                         callbacks.onSetExpandedToolRuns(emptySet())
                                     }
                                 },
-                                onDelegate = currentConv?.id?.takeIf { paseoConnected && !it.startsWith("paseo-draft:") }
+                                onDelegate = currentConv?.id?.takeIf { state.paseoConnected && !it.startsWith("paseo-draft:") }
                                     ?.let { id -> { callbacks.onSetPaseoDelegateParent(id) } }
                             )
                         }
@@ -769,6 +759,14 @@ private val ai.antigem.data.agent.codex.CodexState.isComposerOnline: Boolean
         this != ai.antigem.data.agent.codex.CodexState.DISABLED &&
         this != ai.antigem.data.agent.codex.CodexState.OUTDATED
 
+private fun ai.antigem.data.agent.AgentControl.toComposerOptions(
+    select: (String, String) -> Unit,
+): List<ComposerControlOption> = choices.map { choice ->
+    ComposerControlOption(choice.id, choice.label, choice.id == selectedId, description = choice.description) {
+        select(id, choice.id)
+    }
+}
+
 private enum class ComposerControlSource {
     UNAVAILABLE, ROUTED, CLAUDE, PASEO, CODEX, OPENCODE, AGY_ACP_DRAFT, AGY
 }
@@ -810,37 +808,25 @@ private fun ChatComposerModelControls(
     val context = LocalContext.current
     val currentConv = state.currentConv
     val draftAgent = state.draftAgent
-    val attachments = state.attachments
     val selectedModelId = state.selectedModelId
     val currentModel = state.currentModel
     val currentQuota = state.currentQuota
-    val activeConversationKey = state.activeConversationKey
-    val isClaudeChat = state.isClaudeChat
     val isPaseoChat = state.isPaseoChat
-    val isCodexChat = state.isCodexChat
-    val isOpenCodeChat = state.isOpenCodeChat
-    val serverRestarting = state.serverRestarting
-    val paseoConnected = state.paseoConnected
-    val claudeChatState = state.claudeChatState
     val codexState = state.codexState
-    val openCodeState = state.openCodeState
-    val agyNotInstalled = state.agyNotInstalled
-    val systemConnectionState = state.systemConnectionState
-    val paseoProviders = state.paseoProviders
     val paseoSelection = state.paseoSelection
     val claudeBackend = viewModel.claudeBackend
     val codexBackend = viewModel.codexBackend
     val openCodeBackend = viewModel.openCodeBackend
     fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
-    val modelControlsReady = !serverRestarting && when {
+    val modelControlsReady = !state.serverRestarting && when {
         hasBackendControls -> activeControls?.connection == ai.antigem.data.agent.AgentConnection.READY &&
             activeControls.models.isNotEmpty()
-        isPaseoChat -> paseoConnected
-        isClaudeChat -> claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.READY
-        isCodexChat -> codexState.isComposerOnline &&
+        isPaseoChat -> state.paseoConnected
+        state.isClaudeChat -> state.claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.READY
+        state.isCodexChat -> codexState.isComposerOnline &&
             codexState != ai.antigem.data.agent.codex.CodexState.SIGNED_OUT
-        isOpenCodeChat -> !openCodeState.isBlocking
-        else -> !agyNotInstalled && systemConnectionState.canSend
+        state.isOpenCodeChat -> !state.openCodeState.isBlocking
+        else -> !state.agyNotInstalled && state.systemConnectionState.canSend
     }
     // SIWC has no native CLI. Returning to a native mode uses the remembered Agent.
     val primaryAgent = when {
@@ -929,11 +915,7 @@ private fun ChatComposerModelControls(
                     (currentConv?.acpProvider == "agy" || opt.choices.none { it.id in setOf("accept-edits", "acceptEdits", "agent-full-access", "auto", "dontAsk") }) &&
                     (category == "mode" || opt.choices.any { it.id.equals("plan", true) || it.id.endsWith("-plan", true) })
             }
-            workModes = workMode?.choices?.map { choice ->
-                ComposerControlOption(choice.id, choice.label, choice.id == workMode.selectedId, description = choice.description) {
-                    viewModel.selectChatOption(workMode.id, choice.id)
-                }
-            }.orEmpty()
+            workModes = workMode?.toComposerOptions(viewModel::selectChatOption).orEmpty()
             val modeCandidates = controls.options.filterNot { it == workMode || it == effortControl }
             val modeControl = modeCandidates.firstOrNull { opt ->
                 val category = opt.category.orEmpty().lowercase()
@@ -944,38 +926,14 @@ private fun ChatComposerModelControls(
                 val lbl = opt.label.lowercase()
                 opt.category == "mode" || "mode" in id || "模式" in lbl || "权限" in lbl
             }
-            tierOptions = effortControl?.choices?.map { c ->
-                ComposerControlOption(
-                    id = c.id,
-                    label = c.label,
-                    selected = c.id == effortControl.selectedId,
-                    description = c.description,
-                    onSelect = {
-                        if (c.id != effortControl.selectedId) viewModel.selectChatOption(effortControl.id, c.id)
-                    }
-                )
-            }.orEmpty()
+            tierOptions = effortControl?.toComposerOptions(viewModel::selectChatOption).orEmpty()
             permissionTitle = if (modeControl?.id == "agy-tool-approval") "全局工具审批" else "权限"
-            permissionOptions = modeControl?.choices?.map { c ->
-                ComposerControlOption(
-                    id = c.id,
-                    label = c.label,
-                    selected = c.id == modeControl.selectedId,
-                    description = c.description,
-                    onSelect = {
-                        if (c.id != modeControl.selectedId) viewModel.selectChatOption(modeControl.id, c.id)
-                    }
-                )
-            }.orEmpty()
+            permissionOptions = modeControl?.toComposerOptions(viewModel::selectChatOption).orEmpty()
             additionalOptions = controls.options
                 .filterNot { it == workMode || it == effortControl || it == modeControl }
                 .filter { it.choices.isNotEmpty() }
                 .map { option ->
-                    ComposerOptionGroup(option.label, option.choices.map { choice ->
-                        ComposerControlOption(choice.id, choice.label, choice.id == option.selectedId, description = choice.description) {
-                            if (choice.id != option.selectedId) viewModel.selectChatOption(option.id, choice.id)
-                        }
-                    })
+                    ComposerOptionGroup(option.label, option.toComposerOptions(viewModel::selectChatOption))
                 }
             LaunchedEffect(controls.conversationId) { viewModel.refreshChatControlQuota() }
         }
@@ -1043,7 +1001,7 @@ private fun ChatComposerModelControls(
             }
         }
         ComposerControlSource.PASEO -> {
-            val provider = paseoProviders.firstOrNull { it.id == (currentConv?.paseoProvider ?: paseoSelection.provider) }
+            val provider = state.paseoProviders.firstOrNull { it.id == (currentConv?.paseoProvider ?: paseoSelection.provider) }
             val draft = currentConv?.id?.startsWith("paseo-draft:") == true
             val native = key(currentConv?.id) {
                 val id = currentConv?.id
@@ -1391,9 +1349,9 @@ private fun ChatComposerModelControls(
 
     // Execution owner is distinct from native Build/Plan and other Agent modes.
     val teamSwitchScope = rememberCoroutineScope()
-    var switchingTeam by remember(activeConversationKey) { mutableStateOf(false) }
+    var switchingTeam by remember(state.activeConversationKey) { mutableStateOf(false) }
     fun canSwitchOwner(): Boolean {
-        if (inputState.text.isNotBlank() || attachments.isNotEmpty() || isUploadingAttachment) {
+        if (inputState.text.isNotBlank() || state.attachments.isNotEmpty() || isUploadingAttachment) {
             showToast("请先清空或发送当前草稿，再切换运行方式。", ChatToastType.INFO)
             return false
         }
