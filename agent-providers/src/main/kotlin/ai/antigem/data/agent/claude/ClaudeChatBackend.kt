@@ -52,6 +52,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -295,7 +296,8 @@ class ClaudeChatBackend(
         val fast: String? = null,
         val fastDisabledReason: String? = null,
         val ultracodeAvailable: Boolean? = null,
-        val ultracodeRequested: Boolean? = null
+        val ultracodeRequested: Boolean? = null,
+        val reportsUnanswered: Boolean = false
     )
     private val sessionFlags = MutableStateFlow(SessionFlags())
 
@@ -789,12 +791,17 @@ class ClaudeChatBackend(
         ClaudePermissionResult(behavior = "deny", message = message, interrupt = interrupt.takeIf { it }, toolUseID = p.toolUseId) to "REJECTED"
     }
 
-    /** Plan approval: allow ExitPlanMode, then switch to [nextMode] ("acceptEdits", "default", "auto"). */
+    /** The native permission response approves ExitPlanMode and changes mode atomically. */
     fun approvePlan(toolUseId: String, nextMode: String) {
+        if (nextMode !in setOf("acceptEdits", "default", "auto")) return
         respondTool(toolUseId) { p ->
-            ClaudePermissionResult(behavior = "allow", updatedInput = p.input, toolUseID = p.toolUseId) to "RUNNING"
+            ClaudePermissionResult(behavior = "allow", updatedInput = p.input, toolUseID = p.toolUseId,
+                updatedPermissions = JsonArray(listOf(buildJsonObject {
+                    put("type", "setMode")
+                    put("mode", nextMode)
+                    put("destination", "session")
+                }))) to "RUNNING"
         }
-        setPermissionMode(nextMode)
     }
 
     /** Plan rejected: Claude keeps planning with the feedback. */
@@ -806,17 +813,8 @@ class ClaudeChatBackend(
     fun submitChoices(toolCall: ToolCall, responses: List<AskQuestionResponseItemDto>, summaryDisplay: String) {
         backendScope.launch(worker) {
             val p = transcript.pendingFor(toolCall.id) ?: return@launch
-            val answers = buildJsonObject {
-                for (r in responses) {
-                    if (r.skipped == true) continue
-                    val picked = r.selectedOptionIds.orEmpty().map { id ->
-                        r.options.find { it.id == id }?.let { it.text.ifBlank { it.label } } ?: id
-                    }
-                    val value = (picked + listOfNotNull(r.writeInResponse?.takeIf { it.isNotBlank() })).joinToString(", ")
-                    if (value.isNotBlank()) put(r.question, JsonPrimitive(value))
-                }
-            }
-            val input = JsonObject(p.input + ("answers" to answers))
+            if (p.toolName != "AskUserQuestion") return@launch
+            val input = claudeQuestionInput(p.input, responses, sessionFlags.value.reportsUnanswered) ?: return@launch
             if (!respond(p.requestId, ClaudePermissionResult(behavior = "allow", updatedInput = input, toolUseID = p.toolUseId))) return@launch
             transcript.markPermissionAnswered(p.toolUseId, "RUNNING", summaryDisplay)
             emitNow()
@@ -824,7 +822,8 @@ class ClaudeChatBackend(
     }
 
     fun skipChoices(toolCall: ToolCall) = respondTool(toolCall.id) { p ->
-        ClaudePermissionResult(behavior = "deny", message = "The user skipped the question. Continue with your best judgement.", toolUseID = p.toolUseId) to "RUNNING"
+        val input = checkNotNull(claudeQuestionInput(p.input, null, sessionFlags.value.reportsUnanswered))
+        ClaudePermissionResult(behavior = "allow", updatedInput = input, toolUseID = p.toolUseId) to "RUNNING"
     }
 
     fun cancelChoices(toolCall: ToolCall) = respondTool(toolCall.id) { p ->
@@ -1874,6 +1873,21 @@ class ClaudeChatBackend(
                 }
                 if (type == "command_lifecycle" && data?.get("state")?.jsonPrimitive?.contentOrNull == "cancelled")
                     data?.get("command_uuid")?.jsonPrimitive?.contentOrNull?.let { contextReceipts.remove(it) }
+                if (data != null && (type == "result" ||
+                        (type == "system" && data["subtype"]?.jsonPrimitive?.contentOrNull == "init"))) {
+                    val fast = (data["fast_mode_state"] as? JsonPrimitive)?.contentOrNull
+                    if (fast in setOf("off", "on", "cooldown")) {
+                        sessionFlags.value = sessionFlags.value.copy(fast = fast,
+                            fastDisabledReason = (data["fast_mode_disabled_reason"] as? JsonPrimitive)?.contentOrNull)
+                        _fastModeState.value = fast ?: "off"
+                    }
+                    if (type == "system" && data["subtype"]?.jsonPrimitive?.contentOrNull == "init") {
+                        sessionFlags.value = sessionFlags.value.copy(reportsUnanswered =
+                            (data["capabilities"] as? JsonArray).orEmpty().any {
+                                it == JsonPrimitive("ask_user_question_unanswered_v1")
+                            })
+                    }
+                }
                 val replayTarget = replayUntilSeq
                 if (replayTarget != null) {
                     // old output being replayed while the chat opens: no side effects, show it once at the end.
@@ -1889,14 +1903,6 @@ class ClaudeChatBackend(
                 if (retryNoticeShown && (type == "stream_event" || type == "assistant" || type == "result")) {
                     retryNoticeShown = false
                     _startupStatus.value = null
-                }
-                if (type == "result" || (type == "system" && data["subtype"]?.jsonPrimitive?.contentOrNull == "init")) {
-                    val fast = (data["fast_mode_state"] as? JsonPrimitive)?.contentOrNull
-                    if (fast in setOf("off", "on", "cooldown")) {
-                        sessionFlags.value = sessionFlags.value.copy(fast = fast,
-                            fastDisabledReason = (data["fast_mode_disabled_reason"] as? JsonPrimitive)?.contentOrNull)
-                        _fastModeState.value = fast ?: "off"
-                    }
                 }
                 when (type) {
                     "result" -> {
@@ -2237,4 +2243,39 @@ fun tokenLabel(n: Long): String = when {
     n >= 1_000_000 -> (n / 1_000_000.0).let { if (it % 1.0 == 0.0) "${it.toLong()}M" else String.format(java.util.Locale.US, "%.1fM", it) }
     n >= 1000 -> "${(n + 500) / 1000}K"
     else -> n.toString()
+}
+
+
+/** Native AskUserQuestion input: single picks retain notes; multi-select answers use CLI quoting. */
+internal fun claudeQuestionInput(
+    input: JsonObject,
+    responses: List<AskQuestionResponseItemDto>?,
+    reportsUnanswered: Boolean
+): JsonObject? {
+    val questions = ClaudeTranscript.questionnaireFrom(input).questions
+    if (responses != null && (questions.size != responses.size ||
+            questions.zip(responses).any { (q, r) -> q.prompt != r.question })) return null
+    val answers = linkedMapOf<String, JsonElement>()
+    val annotations = linkedMapOf<String, JsonElement>()
+    for ((index, q) in questions.withIndex()) {
+        val response = responses?.get(index)
+        val selected = if (response == null || response.skipped == true) emptyList() else
+            response.selectedOptionIds.orEmpty().map { id -> q.options.find { it.id == id }?.label ?: return null }
+        val note = response?.takeUnless { it.skipped == true }?.writeInResponse?.trim().orEmpty()
+        if (!q.isMultiSelect && selected.size > 1) return null
+        val answer = if (q.isMultiSelect) {
+            (selected + listOfNotNull(note.takeIf { it.isNotEmpty() })).joinToString(", ") {
+                if (it.contains(", ") || it.contains('"')) JsonPrimitive(it).toString() else it
+            }
+        } else selected.firstOrNull() ?: note
+        if (answer.isNotEmpty()) {
+            answers[q.prompt] = JsonPrimitive(answer)
+            if (!q.isMultiSelect && selected.isNotEmpty() && note.isNotEmpty())
+                annotations[q.prompt] = buildJsonObject { put("notes", note) }
+        } else if (reportsUnanswered) {
+            annotations[q.prompt] = buildJsonObject { put("unanswered", if (responses == null) "dismissed" else "skipped") }
+        }
+    }
+    return JsonObject((input - "annotations") + ("answers" to JsonObject(answers)) +
+        if (annotations.isEmpty()) emptyMap() else mapOf("annotations" to JsonObject(annotations)))
 }

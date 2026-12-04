@@ -883,6 +883,8 @@ class ClaudeTranscript {
                     prompt = q["question"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                     description = q["header"]?.jsonPrimitive?.contentOrNull,
                     isMultiSelect = q["multiSelect"]?.jsonPrimitive?.contentOrNull == "true",
+                    allowEmpty = true,
+                    allowOptionNotes = true,
                     options = (q["options"] as? JsonArray).orEmpty().mapIndexedNotNull { j, o ->
                         val opt = o as? JsonObject ?: return@mapIndexedNotNull null
                         ChoiceOption(

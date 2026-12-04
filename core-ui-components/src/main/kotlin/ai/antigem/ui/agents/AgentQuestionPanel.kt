@@ -154,7 +154,7 @@ internal fun QuestionnaireRequestPanel(
     var snoozed by remember(requestId, questionnaire) { mutableStateOf(false) }
     var remaining by remember(requestId, questionnaire) { mutableIntStateOf(0) }
     fun noteEnabled(q: ChoiceQuestion) = otherOn[q.id] == true ||
-        (q.allowOptionNotes && (q.options.isEmpty() || selected[q.id].orEmpty().isNotEmpty()))
+        (q.allowOptionNotes && (q.allowCustomAnswer || q.options.isEmpty() || selected[q.id].orEmpty().isNotEmpty()))
 
     fun answered(q: ChoiceQuestion) = selected[q.id].orEmpty().isNotEmpty() ||
         (noteEnabled(q) && customState(q.id).text.toString().isNotBlank())

@@ -103,7 +103,7 @@ fun formatSelectionsSummary(
         val optLabels = selectedOpts.map { it.label }.toMutableList()
 
         if (otherSelected[q.id] == true || (q.allowOptionNotes &&
-                (q.options.isEmpty() || selectedIds.isNotEmpty()))) {
+                (q.allowCustomAnswer || q.options.isEmpty() || selectedIds.isNotEmpty()))) {
             val customText = customAnswers[q.id]?.trim()
             if (!customText.isNullOrBlank()) {
                 optLabels.add(if (q.isSecret) "Other: ••••••" else "Other: \"$customText\"")
