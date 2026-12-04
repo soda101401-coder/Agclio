@@ -360,15 +360,16 @@ object RustOpenCodeRuntime {
         bind(context, restart = restart, runtimeId = runtimeId)
 
     internal suspend fun bind(context: Context, restart: Boolean, runtimeId: String?,
-        warmupHost: (() -> RustLocalBridge.Session)? = null): Connection = withContext(Dispatchers.IO) {
+        warmupHost: (suspend () -> RustLocalBridge.Session)? = null): Connection = withContext(Dispatchers.IO) {
         val id = runtimeId ?: RuntimeEnvironments.current(context).id
         val instance = instanceFor(id)
         instance.startup.start(restart) {
-            val capturedHost = warmupHost?.invoke()
+            val capturedHost = LocalServerManager.activeRustHost()?.let { warmupHost?.invoke() ?: it }
             val app = context.applicationContext
             check(isAgentEnabled(app) && LocalServerManager.rustHostAvailable(app))
             instance.binding?.let {
                 if (!restart && it.live && !it.observationEnded.get() && LocalServerManager.ownsRustHostProcess(it.host)) {
+                    warmupHost?.invoke()
                     return@start it.connection
                 }
             }
@@ -377,9 +378,9 @@ object RustOpenCodeRuntime {
             _bindingRevision.update { it + 1 }
             try {
                 val runtime = selected(app, id)
-                val host = capturedHost ?: LocalServerManager.ensureRustHost(app)
-                if (!restart) {
-                    nativeBinding(host, runtime, timeoutSeconds = 65)?.let {
+                if (!restart && capturedHost != null) {
+                    nativeBinding(capturedHost, runtime, timeoutSeconds = 65)?.let {
+                        warmupHost?.invoke()
                         return@start it.connection
                     }
                 }
@@ -395,6 +396,7 @@ object RustOpenCodeRuntime {
                     )
                     val argv = listOf(executable, "serve", "--hostname", "127.0.0.1", "--port", "__AGCLIO_OPENCODE_PORT__")
                     val launch = runtime.buildLaunchPlan(RuntimeLaunchRequest(argv, runtime.homePath, env))
+                    val host = warmupHost?.invoke() ?: capturedHost ?: LocalServerManager.ensureRustHost(app)
                     val ticket = RuntimeEnvironments.acquireTicket(app, runtime)
                     val exited = AtomicBoolean()
                     val observationEnded = AtomicBoolean()

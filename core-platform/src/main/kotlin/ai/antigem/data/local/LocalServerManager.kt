@@ -525,11 +525,7 @@ object LocalServerManager {
                 shutdownSharedHost(captureRecoveryTargets = recovering)
             } else RetiredLocalServices()
             val selected = RuntimeEnvironments.current(app)
-            rustHostLock.withLock {
-                rustHostPaused = false
-                startRustHostLocked(app, selected.id)
-            }
-            startEnabledLocalServices(app, selected)
+            startHostAndEnabledLocalServices(app, selected)
             restoreLocalServices(app, retired, selected.id)
         }
     }
@@ -764,16 +760,27 @@ object LocalServerManager {
     private suspend fun startLocalServices(context: Context, forceRestart: Boolean) {
         check(rustHostAvailable(context)) { "Rust local bridge is unavailable in this APK" }
         val runtime = RuntimeEnvironments.current(context)
-        // Use the same selected environment for recovery exclusion and warmup.
-        rustHostLock.withLock {
-            rustHostPaused = false
-            startRustHostLocked(context.applicationContext, runtime.id)
-        }
-        startEnabledLocalServices(context.applicationContext, runtime, forceRestart)
+        startHostAndEnabledLocalServices(context.applicationContext, runtime, forceRestart)
         if (!localAgyEnabled(context)) managerScope.launch {
             // A disabled Agent must not delay another Agent's startup.
             stopAllAgyHubs { !localAgyEnabled(context) }
         }
+    }
+
+    /** Start the shared host and prepare enabled CLI launches concurrently.
+     * Native admission still waits for the same authenticated host generation. */
+    private suspend fun startHostAndEnabledLocalServices(
+        app: Context, runtime: RuntimeEnvironment, restart: Boolean = false
+    ) = coroutineScope {
+        val host = async(Dispatchers.IO) {
+            rustHostLock.withLock {
+                rustHostPaused = false
+                startRustHostLocked(app, runtime.id)
+            }
+        }
+        startEnabledLocalServices(app, runtime, restart, pendingHost = host)
+        host.await()
+        Unit
     }
 
     /** Restore only persistent services previously bound in each runtime. */
@@ -795,12 +802,14 @@ object LocalServerManager {
      * Session-scoped CLIs (e.g. Claude) remain on demand. No downloads here. */
     private fun startEnabledLocalServices(app: Context, runtime: RuntimeEnvironment, restart: Boolean = false,
         services: Set<RuntimeExecutionAgent> = setOf(RuntimeExecutionAgent.AGY, RuntimeExecutionAgent.CODEX, RuntimeExecutionAgent.OPENCODE),
-        selectedOnly: Boolean = true) {
+        selectedOnly: Boolean = true, pendingHost: Deferred<RustLocalBridge.Session>? = null) {
         if (!runtime.isInstalled || AuthPreferences.isRemoteEndpoint() ||
             !ai.antigem.data.agent.AgentPreferences.hasChosenSync(app)) return
-        val host = activeRustHost() ?: return
-        // Recheck after waiting for the instance lock and preparing the native launch.
-        val warmupHost = {
+        val existingHost = activeRustHost()
+        if (pendingHost == null && existingHost == null) return
+        // Await the shared host only when admitting a prepared CLI launch.
+        val warmupHost: suspend () -> RustLocalBridge.Session = {
+            val host = pendingHost?.await() ?: checkNotNull(existingHost)
             if (rustHostPaused || !isCurrentRustHost(host) ||
                 (selectedOnly && RuntimeEnvironments.current(app).id != runtime.id)) {
                 throw CancellationException("CLI warmup scope changed")
@@ -844,28 +853,35 @@ object LocalServerManager {
         restart: Boolean = false): Job? = launchAgyHubStart(context, runtimeId, restart)
 
     private fun launchAgyHubStart(context: Context, runtimeId: String, restart: Boolean,
-        warmupHost: (() -> RustLocalBridge.Session)? = null): Job? {
+        warmupHost: (suspend () -> RustLocalBridge.Session)? = null): Job? {
         if (!localAgyEnabled(context) || !rustHostAvailable(context)) return null
         val app = context.applicationContext
         return managerScope.launch {
             try {
                 val instance = hubInstance(runtimeId)
                 instance.operation.withLock {
-                    warmupHost?.invoke()
-                    if (!localAgyEnabled(app) || rustHostPaused) return@withLock
+                    if (activeRustHost() != null) warmupHost?.invoke()
+                    if (!localAgyEnabled(app) || (warmupHost == null && rustHostPaused)) return@withLock
                     val runtime = RuntimeEnvironments.byId(app, runtimeId) ?: return@withLock
                     selectHub(app, runtimeId)
-                    if (!restart && recoverPendingHub(instance)) return@withLock
+                    if (!restart && recoverPendingHub(instance)) {
+                        warmupHost?.invoke()
+                        return@withLock
+                    }
                     val current = instance.binding
                     if (!restart && current?.session?.isAlive == true) {
                         if (instance.observer?.isActive == true && instance.status.phase in setOf(
                                 AgyHubPreviewPhase.READY, AgyHubPreviewPhase.STARTING, AgyHubPreviewPhase.UNREACHABLE
-                            )) return@withLock
+                            )) {
+                            warmupHost?.invoke()
+                            return@withLock
+                        }
                         // An ended observer does not imply that the CLI exited.
                         // Reattach only to the original generation; an explicit
                         // restart is still required if its state cannot be read.
                         val native = current.status()
                         if (native.optString("phase") == "starting") {
+                            warmupHost?.invoke()
                             publishAgyHubPreview(AgyHubPreviewPhase.STARTING, current, instance = instance,
                                 observation = native)
                             observeAgyHubPreview(current)
@@ -979,9 +995,9 @@ object LocalServerManager {
     }
 
     private suspend fun restartStandaloneHubLocked(context: Context, runtime: RuntimeEnvironment,
-        restart: Boolean = true, warmupHost: (() -> RustLocalBridge.Session)? = null) {
+        restart: Boolean = true, warmupHost: (suspend () -> RustLocalBridge.Session)? = null) {
         val instance = hubInstance(runtime.id)
-        check(!rustHostPaused) { "Rust host is stopped" }
+        check(warmupHost != null || !rustHostPaused) { "Rust host is stopped" }
         selectHub(context, runtime.id)
         try {
             withContext(NonCancellable) {
@@ -1116,6 +1132,8 @@ object LocalServerManager {
                                     val totalMs = (android.os.SystemClock.elapsedRealtime() - instance.launchElapsedMs).coerceAtLeast(0L)
                                     instance.startupMetrics = instance.startupMetrics?.let { m ->
                                         m.copy(readyMs = (totalMs - m.cliResolveMs - m.digestMs - m.bindTotalMs).coerceAtLeast(0L), totalMs = totalMs)
+                                    }?.also { m ->
+                                        Log.i(TAG, "[AgyHubTiming] ready runtime=${initial.plan.runtimeLabel} totalMs=${m.totalMs} readyMs=${m.readyMs}")
                                     }
                                 }
                                 publishAgyHubPreview(AgyHubPreviewPhase.READY, initial, rpc, instance = instance, observation = status)

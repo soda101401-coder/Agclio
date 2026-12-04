@@ -247,23 +247,23 @@ object RustCodexRuntime {
         bind(context, restart = restart, runtimeId = runtimeId)
 
     internal suspend fun bind(context: Context, restart: Boolean, runtimeId: String?,
-        warmupHost: (() -> RustLocalBridge.Session)? = null): Binding? =
+        warmupHost: (suspend () -> RustLocalBridge.Session)? = null): Binding? =
         withContext(Dispatchers.IO) {
             val id = runtimeId ?: RuntimeEnvironments.current(context).identity.id
             val instance = instances.computeIfAbsent(id) { Instance() }
             instance.startup.start(restart) {
-                val capturedHost = warmupHost?.invoke()
+                val capturedHost = LocalServerManager.activeRustHost()?.let { warmupHost?.invoke() ?: it }
                 if (!managesLocal(context)) return@start null
                 check(isAgentEnabled(context)) { "Codex is disabled in Agent settings." }
                 instance.binding?.let { binding ->
                     if (!restart && isActiveBinding(context, binding) && !binding.observationEnded.get()) {
+                        warmupHost?.invoke()
                         return@start binding
                     }
                 }
                 val runtime = selectedRuntime(context, id)
                     ?: throw java.io.IOException("Codex 原运行环境不可用或不支持受监管 stdio：$id")
-                val session = capturedHost ?: LocalServerManager.ensureRustHost(context)
-                if (!restart) nativeBinding(instance, runtime, session)?.let { return@start it }
+                if (!restart && capturedHost != null) nativeBinding(instance, runtime, capturedHost)?.let { return@start it }
                 val environment = runtime.processEnvironmentDefaults()
                 RuntimeEnvironments.withUse(runtime) {
                     val home = runtime.homePath
@@ -312,6 +312,7 @@ object RustCodexRuntime {
                         is RuntimeEnvironment.Native, is RuntimeEnvironment.Termux -> java.io.File(codexHome)
                         else -> error("Unsupported Codex runtime")
                     }
+                    val session = warmupHost?.invoke() ?: capturedHost ?: LocalServerManager.ensureRustHost(context)
                     val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
                     val terminal = java.util.concurrent.atomic.AtomicBoolean()
                     val observationEnded = java.util.concurrent.atomic.AtomicBoolean()
