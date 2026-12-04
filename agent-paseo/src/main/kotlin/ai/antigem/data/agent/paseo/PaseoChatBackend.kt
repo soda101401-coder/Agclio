@@ -275,9 +275,10 @@ class PaseoChatBackend(
             }
             "mode" -> selectPaseoMode(choiceId)
             else -> if (optionId.startsWith("feature:")) {
-                if (conv.modelId != modelId) return
+                val native = sessionControls.value[conv.id] ?: return
+                if (native.model.orEmpty() != modelId) return
                 val key = optionId.removePrefix("feature:")
-                val control = sessionControls.value[conv.id]?.options?.firstOrNull { it.key == key } ?: return
+                val control = native.options.firstOrNull { it.key == key } ?: return
                 val value = control.nativeChoiceValue(choiceId) ?: return
                 selectSessionProviderOption(conv.id, key, value)
             }

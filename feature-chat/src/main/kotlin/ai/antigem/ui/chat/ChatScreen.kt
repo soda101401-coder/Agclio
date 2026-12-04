@@ -1704,7 +1704,10 @@ fun ChatScreen(
         currentConv?.id?.takeIf { id -> conversations.any { it.id == id } }
     }
     val isReadOnlyChat = currentConv?.readOnly == true
-    val selectedModelId = if (mode.isPaseo) currentConv?.modelId.orEmpty() else providerSelectedModelId
+    val selectedModelId = if (mode.isPaseo) {
+        if (currentConv?.id?.startsWith("paseo-draft:") == true) currentConv.modelId
+        else viewModel.paseoBackend.sessionControls.collectAsStateWithLifecycle().value[currentConv?.id]?.model.orEmpty()
+    } else providerSelectedModelId
     val quotaSummary = if (mode.isAgy) viewModel.quotaSummary.collectAsStateWithLifecycle().value else null
     val preferredModelName = if (mode.isAgy) viewModel.preferredModelName.collectAsStateWithLifecycle().value else viewModel.preferredModelName.value
     val showTopContext = showContextUsage &&
