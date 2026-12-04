@@ -105,6 +105,71 @@ private class ChatAgentMode(conversation: ai.antigem.domain.model.Conversation?)
     val isAgy = nativeAgent == AgentKind.AGY
 }
 
+/** Resolve the model pill once, retaining each native agent's own fallback semantics. */
+@Composable
+private fun chatDisplayModel(
+    mode: ChatAgentMode,
+    conversation: ai.antigem.domain.model.Conversation?,
+    paseoSelection: ai.antigem.data.agent.paseo.PaseoSelectionState,
+    paseoProviders: List<ai.antigem.data.agent.paseo.PaseoProvider>,
+    selectedModelId: String,
+    availableModels: List<AiModel>,
+    enabledModels: List<AiModel>,
+    preferredModelName: String,
+    refreshing: Boolean,
+    claudeModelsFailed: Boolean,
+    openCodeModelsFailed: Boolean,
+    codexModelsFailed: Boolean,
+): AiModel {
+    val model = when {
+        mode.isAcp -> enabledModels.find { it.id == selectedModelId } ?: AiModel(selectedModelId, "选择模型")
+        mode.isPaseo -> {
+            val provider = conversation?.paseoProvider ?: paseoSelection.provider
+            val id = selectedModelId.ifBlank {
+                paseoSelection.model.orEmpty().takeIf { conversation?.id?.startsWith("paseo-draft:") == true }.orEmpty()
+            }
+            AiModel(
+                id = id.ifBlank { provider.orEmpty() },
+                displayName = paseoProviders.firstOrNull { it.id == provider }?.models
+                    ?.firstOrNull { it.id == id }?.label
+                    ?: id.takeIf(String::isNotBlank)
+                    ?: stringResource(R.string.main_ui_choose_model),
+                family = ai.antigem.domain.model.ModelFamily.OTHER,
+            )
+        }
+        mode.isClaude || mode.isOpenCode || mode.isCodex -> {
+            val models = if (mode.isClaude) availableModels else enabledModels
+            models.find { it.id == selectedModelId } ?: run {
+                val failed = when {
+                    mode.isClaude -> claudeModelsFailed
+                    mode.isOpenCode -> openCodeModelsFailed
+                    else -> codexModelsFailed
+                }
+                val name = when {
+                    refreshing -> stringResource(R.string.main_ui_loading_models)
+                    failed && mode.isClaude -> stringResource(R.string.main_ui_models_unavailable)
+                    failed -> stringResource(R.string.main_ui_no_models)
+                    !mode.isClaude && selectedModelId.isNotBlank() ->
+                        if (mode.isOpenCode) selectedModelId.substringAfter('/') else selectedModelId
+                    else -> stringResource(R.string.main_ui_choose_model)
+                }
+                val fallback = AiModel(selectedModelId.ifBlank { "default" }, name)
+                when {
+                    mode.isClaude -> fallback.copy(family = ai.antigem.domain.model.ModelFamily.CLAUDE)
+                    mode.isCodex -> fallback.copy(family = ai.antigem.domain.model.ModelFamily.OTHER)
+                    else -> fallback
+                }
+            }
+        }
+        else -> AiModel.findInList(enabledModels, selectedModelId, preferredModelName)
+    }
+    if (!mode.isAgy && !mode.isAcp) return model
+    val cleanName = model.displayName
+        .replace(Regex("\\s*\\((XHigh|High|Medium|Low|Med|Thinking)\\)", RegexOption.IGNORE_CASE), "")
+        .trim()
+    return if (cleanName.isNotBlank() && cleanName != model.displayName) model.copy(displayName = cleanName) else model
+}
+
 /** Owns the tail's effects and transient working-row visibility independently of the screen. */
 @Composable
 private fun rememberChatTailWorkingRow(
@@ -1280,59 +1345,11 @@ fun ChatScreen(
             (isPaseoChat && paseoPermission != null),
     )
 
-    val rawCurrentModel = if (isAcpChat) {
-        enabledModels.find { it.id == selectedModelId } ?: AiModel(selectedModelId, "选择模型")
-    } else if (isPaseoChat) {
-        val activeProvider = currentConv?.paseoProvider ?: paseoSelection.provider
-        val activeModel = selectedModelId.ifBlank { paseoSelection.model.orEmpty().takeIf { currentConv?.id?.startsWith("paseo-draft:") == true }.orEmpty() }
-        AiModel(
-            id = activeModel.ifBlank { activeProvider.orEmpty() },
-            displayName = paseoProviders.firstOrNull { it.id == activeProvider }?.models
-                ?.firstOrNull { it.id == activeModel }?.label
-                ?: activeModel.takeIf(String::isNotBlank)
-                ?: stringResource(R.string.main_ui_choose_model),
-            family = ai.antigem.domain.model.ModelFamily.OTHER
-        )
-    } else if (isClaudeChat) {
-        availableModels.find { it.id == selectedModelId } ?: AiModel(
-            id = selectedModelId.ifBlank { "default" },
-            displayName = when {
-                isRefreshingModels -> stringResource(R.string.main_ui_loading_models)
-                claudeModelsError != null -> stringResource(R.string.main_ui_models_unavailable)
-                else -> stringResource(R.string.main_ui_choose_model)
-            },
-            family = ai.antigem.domain.model.ModelFamily.CLAUDE
-        )
-    } else if (isOpenCodeChat) {
-        enabledModels.find { it.id == selectedModelId } ?: AiModel(
-            id = selectedModelId.ifBlank { "default" },
-            displayName = when {
-                isRefreshingModels -> stringResource(R.string.main_ui_loading_models)
-                openCodeModelsError != null -> stringResource(R.string.main_ui_no_models)
-                selectedModelId.isNotBlank() -> selectedModelId.substringAfter('/')
-                else -> stringResource(R.string.main_ui_choose_model)
-            }
-        )
-    } else if (isCodexChat) {
-        enabledModels.find { it.id == selectedModelId } ?: AiModel(
-            id = selectedModelId.ifBlank { "default" },
-            displayName = when {
-                isRefreshingModels -> stringResource(R.string.main_ui_loading_models)
-                codexModelsError != null -> stringResource(R.string.main_ui_no_models)
-                selectedModelId.isNotBlank() -> selectedModelId
-                else -> stringResource(R.string.main_ui_choose_model)
-            },
-            family = ai.antigem.domain.model.ModelFamily.OTHER
-        )
-    } else AiModel.findInList(enabledModels, selectedModelId, preferredModelName)
-    val currentModel = if (isAgyChat || isAcpChat) {
-        val cleanName = rawCurrentModel.displayName
-            .replace(Regex("\\s*\\((XHigh|High|Medium|Low|Med|Thinking)\\)", RegexOption.IGNORE_CASE), "")
-            .trim()
-        if (cleanName.isNotBlank() && cleanName != rawCurrentModel.displayName) {
-            rawCurrentModel.copy(displayName = cleanName)
-        } else rawCurrentModel
-    } else rawCurrentModel
+    val currentModel = chatDisplayModel(
+        mode, currentConv, paseoSelection, paseoProviders, selectedModelId,
+        availableModels, enabledModels, preferredModelName, isRefreshingModels,
+        claudeModelsError != null, openCodeModelsError != null, codexModelsError != null,
+    )
     val paseoChatUsage = if (isPaseoChat) {
         val focusedUsage by viewModel.focusedPaseoUsage.collectAsStateWithLifecycle()
         focusedUsage?.takeIf { it.first == currentConv?.id }?.second
