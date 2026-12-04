@@ -76,7 +76,6 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
  */
 internal fun applyDisplayPolicyAndFolding(
     items: List<ChatFeedItem>,
-    streamingReplies: Set<String>,
     policy: ChatDisplayPolicy,
     expandedKeys: Set<String>,
     foldMinimum: Int = 1
@@ -145,7 +144,7 @@ internal fun applyDisplayPolicyAndFolding(
         }
     }
     if (policy.mode == ChatDisplayMode.DETAILED) return filtered
-    return foldCompletedTools(filtered, streamingReplies, expandedKeys, if (concise) 1 else foldMinimum.coerceAtLeast(1))
+    return foldCompletedTools(filtered, expandedKeys, if (concise) 1 else foldMinimum.coerceAtLeast(1))
 }
 
 /** Walk the same contiguous process groups for both disclosure keys and rendering. */
@@ -173,7 +172,7 @@ private inline fun forEachFoldRun(
 }
 
 /** Collects all foldable group keys so "Expand All" / "Collapse All" can toggle every group cleanly. */
-internal fun collectFoldableGroupKeys(items: List<ChatFeedItem>, streamingReplies: Set<String>, minimum: Int = 1): Set<String> =
+internal fun collectFoldableGroupKeys(items: List<ChatFeedItem>, minimum: Int = 1): Set<String> =
     buildSet {
         forEachFoldRun(items, minimum, onPlain = {}, onGroup = { add(it.first().key) })
     }
@@ -181,7 +180,6 @@ internal fun collectFoldableGroupKeys(items: List<ChatFeedItem>, streamingReplie
 /** Keep the original tool/step cards and their keys when a group is expanded. */
 internal fun foldCompletedTools(
     items: List<ChatFeedItem>,
-    streamingReplies: Set<String>,
     expandedKeys: Set<String>,
     minimum: Int
 ): List<ChatFeedItem> = buildList {
@@ -308,7 +306,7 @@ object ChatFeedCache {
         private var displayedPrefix: DisplayPrefix? = null
 
         internal fun applyDisplayPolicy(
-            items: List<ChatFeedItem>, streamingReplies: Set<String>, policy: ChatDisplayPolicy,
+            items: List<ChatFeedItem>, policy: ChatDisplayPolicy,
             expandedKeys: Set<String>, foldMinimum: Int
         ): List<ChatFeedItem> {
             val raw = prefix
@@ -320,17 +318,17 @@ object ChatFeedCache {
                 (next !is ChatFeedItem.User && next !is ChatFeedItem.Divider) ||
                 !raw.feed.indices.all { i -> raw.feed[i] === items[i] || raw.feed[i] == items[i] }) {
                 displayedPrefix = null
-                return applyDisplayPolicyAndFolding(items, streamingReplies, policy, expandedKeys, foldMinimum)
+                return applyDisplayPolicyAndFolding(items, policy, expandedKeys, foldMinimum)
             }
             val cached = displayedPrefix?.takeIf {
                 it.raw === raw && it.policy == policy && it.expanded == expandedKeys &&
                     it.minimum == foldMinimum
             }
             val stable = cached?.items ?: applyDisplayPolicyAndFolding(
-                raw.feed, streamingReplies, policy, expandedKeys, foldMinimum
+                raw.feed, policy, expandedKeys, foldMinimum
             ).also { displayedPrefix = DisplayPrefix(raw, policy, expandedKeys, foldMinimum, it) }
             val tail = applyDisplayPolicyAndFolding(
-                items.subList(split, items.size), streamingReplies, policy, expandedKeys, foldMinimum
+                items.subList(split, items.size), policy, expandedKeys, foldMinimum
             )
             return stable + tail
         }

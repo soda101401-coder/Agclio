@@ -23,16 +23,16 @@ class ChatDisplayPolicyTest {
             isFirst = index == 0, isLast = false
         )
 
-    private fun display(items: List<ChatFeedItem>, mode: ChatDisplayMode, streaming: Boolean = false,
+    private fun display(items: List<ChatFeedItem>, mode: ChatDisplayMode,
                         expanded: Set<String> = emptySet(), policy: ChatDisplayPolicy = ChatDisplayPolicy.forMode(mode)) =
-        applyDisplayPolicyAndFolding(items, if (streaming) setOf("reply") else emptySet(), policy, expanded)
+        applyDisplayPolicyAndFolding(items, policy, expanded)
 
     @Test
     fun liveAndCompletedProcessKeepSameDisclosureKey() {
         val thought = ChatFeedItem.AssistantThinking("reply", "thinking", 100L, false)
         val running = tool(0, status = "RUNNING")
         val notice = tool(1, ToolType.SYSTEM_NOTIFICATION)
-        val live = display(listOf(thought, running, notice), ChatDisplayMode.STANDARD, true)
+        val live = display(listOf(thought, running, notice), ChatDisplayMode.STANDARD)
         val group = live.single() as ChatFeedItem.CompletedTools
         assertTrue(group.isRunning)
         assertEquals(3, group.count)
@@ -66,7 +66,7 @@ class ChatDisplayPolicyTest {
         val image = tool(3, ToolType.GENERATE_IMAGE)
         val text = ChatFeedItem.AssistantBlock("reply", 4, MarkdownBlock.Paragraph("Final answer"), false, true)
         val input = listOf(tool(0), approval, failure, image, text)
-        val result = display(input, ChatDisplayMode.CONCISE, streaming = true)
+        val result = display(input, ChatDisplayMode.CONCISE)
         assertTrue(result.first() is ChatFeedItem.CompletedTools)
         assertEquals(listOf(approval, failure, image, text), result.drop(1))
     }
@@ -79,7 +79,7 @@ class ChatDisplayPolicyTest {
         val final = ChatFeedItem.AssistantBlock("reply", 2, MarkdownBlock.Paragraph("Done"), false, true)
         val policy = ChatDisplayPolicy.forMode(ChatDisplayMode.DETAILED).copy(
             showThinking = false, showToolResults = false, showIntermediateText = false)
-        val result = display(listOf(thought, running, intermediate, final), ChatDisplayMode.DETAILED, true, policy = policy)
+        val result = display(listOf(thought, running, intermediate, final), ChatDisplayMode.DETAILED, policy = policy)
         assertEquals(2, result.size)
         assertEquals("", ((result.first() as ChatFeedItem.AssistantBlock).block as MarkdownBlock.AgentTool).toolCall.output)
         assertEquals(final, result.last())
@@ -140,13 +140,12 @@ class ChatDisplayPolicyTest {
         for (message in listOf(live, live.copy(content = "Working now"), live.copy(isStreaming = false))) {
             val messages = listOf(prompt, reply, second, message)
             val items = ChatFeedCache.buildFeedItems(messages, "model", true, name, parser)
-            val streaming = if (message.isStreaming) setOf(message.id) else emptySet()
-            val keys = collectFoldableGroupKeys(items, streaming)
+            val keys = collectFoldableGroupKeys(items)
             for (expanded in listOf(emptySet(), keys)) {
                 for (p in listOf(policy, policy.copy(showToolResults = false))) {
-                    val expected = applyDisplayPolicyAndFolding(items, streaming, p, expanded, 1)
-                    assertEquals(expected, parser.applyDisplayPolicy(items, streaming, p, expanded, 1))
-                    assertEquals(expected, parser.applyDisplayPolicy(items, streaming, p, expanded, 1))
+                    val expected = applyDisplayPolicyAndFolding(items, p, expanded, 1)
+                    assertEquals(expected, parser.applyDisplayPolicy(items, p, expanded, 1))
+                    assertEquals(expected, parser.applyDisplayPolicy(items, p, expanded, 1))
                 }
             }
         }
@@ -203,11 +202,10 @@ class ChatDisplayPolicyTest {
             val full = ChatFeedCache.buildFeedItems(messages, "m2", true, name)
             val incremental = ChatFeedCache.buildFeedItems(messages, "m2", true, name, parser)
             assertEquals(full, incremental)
-            val streaming = messages.filter { it.isStreaming }.mapTo(HashSet()) { it.id }
             for (mode in ChatDisplayMode.entries) {
                 val policy = ChatDisplayPolicy.forMode(mode)
-                assertEquals(applyDisplayPolicyAndFolding(full, streaming, policy, emptySet(), 1),
-                    parser.applyDisplayPolicy(incremental, streaming, policy, emptySet(), 1))
+                assertEquals(applyDisplayPolicyAndFolding(full, policy, emptySet(), 1),
+                    parser.applyDisplayPolicy(incremental, policy, emptySet(), 1))
             }
         }
     }

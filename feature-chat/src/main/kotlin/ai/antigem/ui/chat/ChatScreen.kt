@@ -1126,10 +1126,8 @@ fun ChatScreen(
                         modelName = input.names, parser = parser)
                     previousInput = input
                     previousFeed = items
-                    val streamingReplies = input.messages.filter { it.isStreaming }.mapTo(HashSet()) { it.id }
                     parser.applyDisplayPolicy(
                         items = items,
-                        streamingReplies = streamingReplies,
                         policy = input.policy,
                         expandedKeys = input.expanded,
                         foldMinimum = input.minimum
