@@ -182,6 +182,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
     private var retryStatusActive = false
 
     fun reset(id: String) {
+        cachedUsageSummary = null
         sessionId = id
         completedProjections.clear()
         messages.clear()
@@ -222,6 +223,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
     }
 
     private fun replaceHistory(items: List<JsonObject>, active: Boolean, prefix: List<Msg>) {
+        cachedUsageSummary = null
         // prompts sent a moment ago (and the app's own error cards) that the stored list does not show yet stay visible:
         // without this a prompt sent while the previous turn's history was loading vanished, and its reply was glued
         // to the answer before it
@@ -449,13 +451,16 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 isRateLimited = false
                 retryStatusActive = false
                 val msg = assistant(d.str("assistantMessageID") ?: return false, d.long("started"))
-                msg.model = modelRef(d.o("model")) ?: msg.model
+                val nextModel = modelRef(d.o("model")) ?: msg.model
+                if (msg.model != nextModel) cachedUsageSummary = null
+                msg.model = nextModel
                 msg.agent = d.str("agent") ?: msg.agent
             }
             "session.step.ended" -> {
                 val msg = messages[d.str("assistantMessageID")] ?: return false
                 msg.projectionVersion++
                 msg.finish = d.str("finish")
+                cachedUsageSummary = null
                 msg.completed = System.currentTimeMillis()
                 applyTokens(msg, d.o("tokens"), d.dbl("cost"))
                 val ctxAfter = (msg.inputTokens + msg.cacheRead + msg.cacheWrite).toInt()
@@ -544,6 +549,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 compactionBeforeTokens = latestContextTokens()
             }
             "session.compaction.ended" -> {
+                cachedUsageSummary = null
                 compacting = false
                 compactionRecords.add(
                     ContextCompactionRecord(
@@ -1177,7 +1183,11 @@ class OpenCodeTranscript(var sessionId: String = "") {
         )
     }
 
+    // Token totals change on native usage/history events, not text deltas.
+    private var cachedUsageSummary: SessionUsageSummary? = null
+
     fun buildSessionUsageSummary(conversationId: String): SessionUsageSummary {
+        cachedUsageSummary?.takeIf { it.conversationId == conversationId }?.let { return it }
         var inputSum = 0L
         var outputSum = 0L
         var reasoningSum = 0L
@@ -1233,7 +1243,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
             modelRecords = byModel.values.toList(),
             compactionRecords = compactionRecords.toList(),
             updatedAtMs = latestUpdated
-        )
+        ).also { cachedUsageSummary = it }
     }
 
     private fun toolCall(p: Part): ToolCall {

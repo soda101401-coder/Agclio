@@ -570,4 +570,23 @@ class OpenCodeTranscriptTest {
         assertEquals(3, t.toChatMessages("tail").size)
     }
 
+
+    @Test
+    fun usageSummaryIsReusedAcrossTextDeltasAndUpdatedOnNativeUsage() {
+        val t = OpenCodeTranscript("usage")
+        t.apply("session.step.started", obj("""{"assistantMessageID":"a1","model":{"id":"m","providerID":"p"}}"""))
+        val initial = t.buildSessionUsageSummary("usage")
+        t.apply("session.text.delta", obj("""{"assistantMessageID":"a1","ordinal":0,"delta":"hello"}"""))
+        org.junit.Assert.assertSame(initial, t.buildSessionUsageSummary("usage"))
+        t.apply("session.step.ended", obj("""{"assistantMessageID":"a1","tokens":{"input":10,"output":3},"cost":0.01}"""))
+        val measured = t.buildSessionUsageSummary("usage")
+        assertEquals(10L, measured.totalInputTokens)
+        t.apply("session.text.delta", obj("""{"assistantMessageID":"a1","ordinal":0,"delta":" world"}"""))
+        org.junit.Assert.assertSame(measured, t.buildSessionUsageSummary("usage"))
+        t.loadHistory(miniHistory, false)
+        assertEquals(5L, t.buildSessionUsageSummary("usage").totalInputTokens)
+        t.reset("usage")
+        assertEquals(0L, t.buildSessionUsageSummary("usage").totalInputTokens)
+    }
+
 }

@@ -444,4 +444,25 @@ class CodexTranscriptTest {
         assertFalse(t.mergeCompletedTurn(turn("unknown", "unrelated")))
     }
 
+
+    @Test
+    fun usageSummaryIsReusedAcrossTextDeltasAndUpdatedOnNativeUsage() {
+        val t = CodexTranscript("usage")
+        fun apply(method: String, payload: String) =
+            t.apply(method, CodexJson.parseToJsonElement(payload).obj()!!)
+        apply("turn/started", """{"turn":{"id":"t1","status":"inProgress"}}""")
+        val initial = t.buildSessionUsageSummary("usage")
+        apply("item/agentMessage/delta", """{"turnId":"t1","itemId":"a1","delta":"hello"}""")
+        org.junit.Assert.assertSame(initial, t.buildSessionUsageSummary("usage"))
+        apply("thread/tokenUsage/updated", """{"turnId":"t1","tokenUsage":{"total":{"inputTokens":10,"outputTokens":3},"last":{"inputTokens":10,"outputTokens":3}}}""")
+        val measured = t.buildSessionUsageSummary("usage")
+        assertEquals(10L, measured.totalInputTokens)
+        apply("item/agentMessage/delta", """{"turnId":"t1","itemId":"a1","delta":" world"}""")
+        org.junit.Assert.assertSame(measured, t.buildSessionUsageSummary("usage"))
+        apply("turn/completed", """{"turn":{"id":"t1","status":"completed","durationMs":1500}}""")
+        assertEquals(1500L, t.buildSessionUsageSummary("usage").totalDurationMs)
+        t.reset("usage")
+        assertEquals(0L, t.buildSessionUsageSummary("usage").totalInputTokens)
+    }
+
 }

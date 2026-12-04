@@ -133,6 +133,10 @@ class CodexTranscript(var threadId: String = "") {
 
     /** The model of the chat (Codex does not say per reply). */
     var model: String? = null
+        set(value) {
+            if (field != value) cachedUsageSummary = null
+            field = value
+        }
 
     private var lastContextTokens: Int? = null
     private var lastContextUpdatedAtMs: Long = 0L
@@ -154,6 +158,7 @@ class CodexTranscript(var threadId: String = "") {
     val isEmpty get() = turns.isEmpty() && localPrompts.isEmpty()
 
     fun reset(id: String) {
+        cachedUsageSummary = null
         threadId = id
         completedProjections.clear()
         turns.clear()
@@ -182,6 +187,7 @@ class CodexTranscript(var threadId: String = "") {
 
     /** Replaces everything with stored turns (oldest first). [active]: the thread has a turn running. */
     fun loadHistory(stored: List<JsonObject>, active: Boolean) {
+        cachedUsageSummary = null
         // usage and model of turns seen live survive a reload (history has neither; [applyMeta] adds Codex's record)
         val previous = LinkedHashMap(turns)
         completedProjections.clear()
@@ -254,6 +260,7 @@ class CodexTranscript(var threadId: String = "") {
         replacement.reroutes.addAll(previous.reroutes)
         if (replacement.unifiedDiff == null) replacement.unifiedDiff = previous.unifiedDiff
         replacement.projectionVersion = previous.projectionVersion + 1
+        cachedUsageSummary = null
         turns[id] = replacement
         localPrompts.keys.removeAll(replacement.items.values.mapNotNull { it.json.str("clientId") }.toSet())
         return true
@@ -276,7 +283,10 @@ class CodexTranscript(var threadId: String = "") {
         turn.error = t.o("error") ?: turn.error
         t.long("startedAt")?.let { turn.startedAt = it * 1000 }
         t.long("completedAt")?.let { turn.completedAt = it * 1000 }
-        t.long("durationMs")?.let { turn.durationMs = it }
+        t.long("durationMs")?.let {
+            if (turn.durationMs != it) cachedUsageSummary = null
+            turn.durationMs = it
+        }
     }
 
     private fun itemOf(o: JsonObject): Item {
@@ -356,7 +366,10 @@ class CodexTranscript(var threadId: String = "") {
                 applyTurnFields(turn, t)
                 turn.status = "inProgress"
                 // the chat's model right now runs this turn (a model switch comes as thread/settings/updated first)
-                if (turn.model == null) turn.model = model
+                if (turn.model == null) {
+                    turn.model = model
+                    cachedUsageSummary = null
+                }
                 safetyBuffering = null
                 awaitingStart = false
             }
@@ -372,6 +385,7 @@ class CodexTranscript(var threadId: String = "") {
                 val fromModel = p.str("fromModel") ?: t.model
                 val reason = p.str("reason")
                 t.model = toModel
+                cachedUsageSummary = null
                 t.reroutes.add(ModelReroute(fromModel = fromModel, toModel = toModel, reason = reason))
             }
             "model/safetyBuffering/updated" -> {
@@ -395,6 +409,7 @@ class CodexTranscript(var threadId: String = "") {
                 val turn = turn(t.str("id")) ?: return false
                 applyTurnFields(turn, t)
                 if (turn.status == "inProgress") turn.status = "completed"
+                cachedUsageSummary = null
                 turn.turnUsage?.let { tu ->
                     turn.turnUsage = tu.copy(isLive = false, durationMs = turn.durationMs ?: tu.durationMs)
                 }
@@ -426,6 +441,7 @@ class CodexTranscript(var threadId: String = "") {
                         isCompacting = true
                     } else {
                         isCompacting = false
+                        cachedUsageSummary = null
                         compactionRecords.add(
                             ContextCompactionRecord(
                                 timestampMs = it.completedAt ?: System.currentTimeMillis(),
@@ -545,6 +561,7 @@ class CodexTranscript(var threadId: String = "") {
                         compactionRecords[compactionRecords.lastIndex] = lastRec.copy(afterTokens = latestPromptCtx)
                     }
                 }
+                cachedUsageSummary = null
                 sessionTotalUsage = total
                 sessionTotalUpdatedAtMs = now
                 if (t.usageBase == null) {
@@ -598,8 +615,9 @@ class CodexTranscript(var threadId: String = "") {
 
     /** Codex's record of each turn (model, token use, duration), which history leaves out. */
     fun applyMeta(meta: Map<String, CodexTurnMeta>) {
-        for (t in turns.values) {
-            val m = meta[t.id] ?: continue
+        for ((id, m) in meta) {
+            val t = turns[id] ?: continue
+            cachedUsageSummary = null
             t.projectionVersion++
             m.model?.let { t.model = it }
             m.durationMs?.let { if (t.durationMs == null || t.durationMs == 0L) t.durationMs = it }
@@ -1271,7 +1289,11 @@ class CodexTranscript(var threadId: String = "") {
         )
     }
 
+    // Token totals change on native usage/history events, not text deltas.
+    private var cachedUsageSummary: SessionUsageSummary? = null
+
     fun buildSessionUsageSummary(conversationId: String): SessionUsageSummary {
+        cachedUsageSummary?.takeIf { it.conversationId == conversationId }?.let { return it }
         var inputSum = 0L
         var outputSum = 0L
         var reasoningSum = 0L
@@ -1366,7 +1388,7 @@ class CodexTranscript(var threadId: String = "") {
             modelRecords = byModel.values.toList(),
             compactionRecords = compactionRecords.toList(),
             updatedAtMs = latestUpdated
-        )
+        ).also { cachedUsageSummary = it }
     }
 
     private fun toolCall(item: Item, t: Turn, awaiting: Set<String>, turnRunning: Boolean): ToolCall? {
