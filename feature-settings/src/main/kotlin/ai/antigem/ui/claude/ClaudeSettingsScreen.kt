@@ -447,48 +447,18 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
 private fun DefaultsPage(deps: ClaudeSettingsDeps) {
     val settings by deps.config.settings.collectAsState()
     val models by deps.backend.modelInfos.collectAsState()
-    val styles by deps.backend.outputStyles.collectAsState()
+    val controlsFlow = remember(deps.backend, deps.config) { deps.backend.observeDefaultChatOptions(deps.config) }
+    val controls by controlsFlow.collectAsState(initial = emptyList())
     LaunchedEffect(Unit) {
         deps.config.loadSettings()
         if (models.isEmpty()) deps.backend.refreshInfo(force = false)
     }
-    val s = settings ?: JsonObject(emptyMap())
-    fun str(key: String) = (s[key] as? JsonPrimitive)?.content
-    val model = str("model") ?: "default"
-    val effort = str("effortLevel")
-    val thinking = (s["alwaysThinkingEnabled"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
-    val style = str("outputStyle") ?: "default"
+    val model = (settings?.get("model") as? JsonPrimitive)?.content ?: "default"
     val mode = deps.config.defaultMode().orEmpty()
 
     Hint(stringResource(R.string.claude_settings_screen_these_apply_to_new_claude_chats_saved))
-
-    SettingsContentCard {
-        SectionTitle(stringResource(R.string.claude_settings_screen_default_model))
-        Spacer(Modifier.height(6.dp))
-        val defaultLabel = stringResource(R.string.claude_ui_kit_effort_default)
-        ai.antigem.ui.settings.SettingsSegments(
-            options = (listOf("default" to defaultLabel) + models.map { it.value to it.displayName.ifBlank { it.value } }).distinctBy { it.first },
-            selected = model,
-            onSelect = { value -> deps.config.setValue("model", if (value == "default") null else JsonPrimitive(value)) })
-        val levels = models.find { it.value == model }?.supportedEffortLevels.orEmpty()
-        if (levels.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            SectionTitle(stringResource(R.string.claude_settings_screen_default_effort))
-            Spacer(Modifier.height(6.dp))
-            ai.antigem.ui.settings.SettingsSegments(
-                options = (listOf<String?>(null) + levels).map { it to effortLabel(it) },
-                selected = effort,
-                onSelect = { level -> deps.config.setValue("effortLevel", level?.let { JsonPrimitive(it) }) }
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        if (thinking != null) Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                SectionTitle(stringResource(R.string.claude_chat_controls_thinking))
-                Hint(stringResource(R.string.claude_settings_screen_reason_before_answering))
-            }
-            DsSwitch(checked = thinking, onCheckedChange = { deps.config.setValue("alwaysThinkingEnabled", JsonPrimitive(it)) })
-        }
+    ai.antigem.ui.components.AgentCapabilitySettings(controls) { id, choice ->
+        deps.backend.selectDefaultChatOption(deps.config, id, choice)
     }
 
     val defaultModelInfo = models.firstOrNull { it.value == model }
@@ -505,16 +475,6 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
         SectionTitle(stringResource(R.string.claude_settings_screen_default_permission_mode))
         AgentModeSetting(permissionModes, mode,
             { permissionModeLabel(it) }, { permissionModeDescription(it) }, { deps.config.setDefaultMode(it) })
-    }
-
-    if (styles.isNotEmpty()) {
-        SettingsContentCard {
-            SectionTitle(stringResource(R.string.claude_settings_screen_output_style))
-            Hint(stringResource(R.string.claude_settings_screen_how_claude_writes_its_replies))
-            Spacer(Modifier.height(6.dp))
-            ai.antigem.ui.settings.SettingsSegments(styles.map { it to it }, style,
-                { st -> deps.config.setValue("outputStyle", if (st == "default") null else JsonPrimitive(st)) })
-        }
     }
 
 

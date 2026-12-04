@@ -6,6 +6,8 @@ import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlScope
+import ai.antigem.data.agent.AgentControlType
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.core.resources.R
 import ai.antigem.data.agent.updateConversationRow
@@ -143,22 +145,67 @@ class ClaudeChatBackend(
     private val controlMutex = Mutex()
     val permissionMode: StateFlow<String> = _permissionMode.asStateFlow()
 
+    private fun effortLabel(level: String?): String = when (level) {
+        null -> application.getString(R.string.claude_ui_kit_effort_default)
+        "none" -> "关闭"
+        "low" -> application.getString(R.string.claude_ui_kit_effort_low)
+        "medium" -> application.getString(R.string.claude_ui_kit_effort_medium)
+        "high" -> application.getString(R.string.claude_ui_kit_effort_high)
+        "xhigh" -> application.getString(R.string.claude_ui_kit_effort_xhigh)
+        "max" -> application.getString(R.string.claude_ui_kit_effort_max)
+        else -> level.replaceFirstChar { it.uppercase() }
+    }
+
+    /** Default configuration and chat controls share the native model catalog and capability contract. */
+    fun observeDefaultChatOptions(config: ClaudeConfigManager): Flow<List<AgentControl>> =
+        combine(config.settings, modelInfos, outputStyles) { settings, models, styles ->
+            defaultChatOptions(settings, models, styles)
+        }.distinctUntilChanged()
+
+    private fun defaultChatOptions(settings: JsonObject?, models: List<ClaudeModelInfo>, styles: List<String>): List<AgentControl> {
+        settings ?: return emptyList()
+        fun str(key: String) = (settings[key] as? JsonPrimitive)?.contentOrNull
+        val model = str("model") ?: "default"
+        val effort = str("effortLevel") ?: "default"
+        val defaultLabel = effortLabel(null)
+        val levels = models.firstOrNull { it.value == model }?.supportedEffortLevels.orEmpty()
+        val thinking = (settings["alwaysThinkingEnabled"] as? JsonPrimitive)?.takeUnless { it.isString }?.contentOrNull?.toBooleanStrictOrNull()
+        return buildList {
+            add(AgentControl("model", application.getString(R.string.claude_settings_screen_default_model), model,
+                (listOf(AgentControlChoice("default", defaultLabel)) + models.map {
+                    AgentControlChoice(it.value, it.displayName.ifBlank { it.value })
+                }).distinctBy { it.id }, category = "model", scope = AgentControlScope.GLOBAL))
+            if (levels.isNotEmpty()) add(AgentControl("effortLevel", application.getString(R.string.claude_settings_screen_default_effort), effort,
+                (listOf(AgentControlChoice("default", defaultLabel)) + levels.map { AgentControlChoice(it, effortLabel(it)) }).distinctBy { it.id },
+                category = "thought_level", scope = AgentControlScope.GLOBAL))
+            if (thinking != null) add(AgentControl("alwaysThinkingEnabled", application.getString(R.string.claude_chat_controls_thinking),
+                thinking.toString(), listOf(AgentControlChoice("true", "开启"), AgentControlChoice("false", "关闭")),
+                category = "thought_level", scope = AgentControlScope.GLOBAL, type = AgentControlType.TOGGLE,
+                description = application.getString(R.string.claude_settings_screen_reason_before_answering)))
+            if (styles.isNotEmpty()) add(AgentControl("outputStyle", application.getString(R.string.claude_settings_screen_output_style),
+                str("outputStyle") ?: "default", styles.distinct().map { AgentControlChoice(it, it) },
+                scope = AgentControlScope.GLOBAL, description = application.getString(R.string.claude_settings_screen_how_claude_writes_its_replies)))
+        }
+    }
+
+    fun selectDefaultChatOption(config: ClaudeConfigManager, id: String, choice: String) {
+        val control = defaultChatOptions(config.settings.value, modelInfos.value, outputStyles.value)
+            .firstOrNull { it.id == id } ?: return
+        if (control.choices.none { it.id == choice }) return
+        val value = when {
+            control.type == AgentControlType.TOGGLE -> JsonPrimitive(choice.toBooleanStrict())
+            choice == "default" -> null
+            else -> JsonPrimitive(choice)
+        }
+        config.setValue(id, value)
+    }
+
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> {
         val custom = providerOf(modelId).isNotEmpty()
         val modelInfo = modelInfos.map { models -> models.firstOrNull { it.value == modelId }.takeUnless { custom } }
             .distinctUntilChanged()
         val reasoning = combine(modelInfo, effort, appliedEffort, thinkingEnabled) { info, selected, applied, thinking ->
             val levels = info?.supportedEffortLevels.orEmpty()
-            fun effortLabel(level: String?): String = when (level) {
-                null -> application.getString(R.string.claude_ui_kit_effort_default)
-                "none" -> "关闭"
-                "low" -> application.getString(R.string.claude_ui_kit_effort_low)
-                "medium" -> application.getString(R.string.claude_ui_kit_effort_medium)
-                "high" -> application.getString(R.string.claude_ui_kit_effort_high)
-                "xhigh" -> application.getString(R.string.claude_ui_kit_effort_xhigh)
-                "max" -> application.getString(R.string.claude_ui_kit_effort_max)
-                else -> level.replaceFirstChar { it.uppercase() }
-            }
             when {
                 levels.isNotEmpty() -> AgentControl("reasoning", "推理", selected ?: "default",
                     (listOf<String?>(null) + levels).map { level ->

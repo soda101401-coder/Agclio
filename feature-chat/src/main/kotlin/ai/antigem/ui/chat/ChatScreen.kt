@@ -2109,7 +2109,6 @@ fun ChatScreen(
         currentModel = currentModel,
         currentQuota = currentQuota,
         enabledModels = enabledModels,
-        agyQuotaSummary = quotaSummary,
         navStyle = contextNavStyle,
         systemConnectionState = systemConnectionState,
         isAgyChat = mode.isAgy,

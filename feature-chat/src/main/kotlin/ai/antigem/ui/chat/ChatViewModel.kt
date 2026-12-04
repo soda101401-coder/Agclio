@@ -1050,8 +1050,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         store.currentConversation.value?.let { backendRegistry.controlBackend(it)?.connect(it.id) }
     }
 
-    fun selectChatOption(optionId: String, choiceId: String) {
-        store.currentConversation.value?.let { backendRegistry.controlBackend(it)?.selectOption(it.id, optionId, choiceId) }
+    fun selectChatOption(optionId: String, choiceId: String) = selectChatOption(optionId, choiceId, null)
+
+    internal fun selectChatOption(optionId: String, choiceId: String, expectedConversationId: String?) {
+        store.currentConversation.value?.takeIf { expectedConversationId == null || it.id == expectedConversationId }
+            ?.let { backendRegistry.controlBackend(it)?.selectOption(it.id, optionId, choiceId) }
     }
 
     fun answerChatApproval(requestId: String, choiceId: String?) {

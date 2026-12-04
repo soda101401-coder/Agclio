@@ -98,7 +98,6 @@ internal data class ChatComposerUiState(
     val currentModel: AiModel,
     val currentQuota: ModelQuota?,
     val enabledModels: List<AiModel>,
-    val agyQuotaSummary: ai.antigem.domain.model.QuotaSummaryResponse?,
     val navStyle: ai.antigem.data.preferences.ChatNavStyle,
     val systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
     val isAgyChat: Boolean,
@@ -858,7 +857,9 @@ private fun routedComposerSections(
     val context = LocalContext.current
     val controlGroups = controls.options
         .filter { it.isChatControl }
-        .map { it.toComposerGroup(context, select = viewModel::selectChatOption) }
+        .map { option -> option.toComposerGroup(context) { id, choice ->
+            viewModel.selectChatOption(id, choice, controls.conversationId)
+        } }
     LaunchedEffect(controls.conversationId) { viewModel.refreshChatControlQuota() }
     return ComposerCardSections(quotaSections = quotaSections, controlGroups = controlGroups)
 }
@@ -871,7 +872,9 @@ private fun nativeComposerSections(
     currentModel: AiModel,
     selectedModelId: String,
     showQuota: Boolean,
-): ComposerCardSections = key(backend, conversationId, selectedModelId) {
+): ComposerCardSections {
+    LaunchedEffect(backend, conversationId) { viewModel.refreshNativeComposerQuota(backend, conversationId, selectedModelId) }
+    return key(backend, conversationId, selectedModelId) {
     val context = LocalContext.current
     val optionsFlow = remember { backend.observeChatOptions(selectedModelId) }
     val options by optionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -879,10 +882,10 @@ private fun nativeComposerSections(
         val quotaFlow = remember(viewModel, backend, currentModel) { viewModel.observeNativeComposerQuota(backend, currentModel) }
         quotaFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
     } else emptyList()
-    LaunchedEffect(backend, conversationId) { viewModel.refreshNativeComposerQuota(backend, conversationId, selectedModelId) }
     ComposerCardSections(quotaWindows = windows, controlGroups = options.filter { it.isChatControl }.map { option ->
         option.toComposerGroup(context,
             selectConfirmed = { id, choice, done -> backend.selectConfirmedChatOption(conversationId, selectedModelId, id, choice, done) }
         ) { id, choice -> backend.selectChatOption(conversationId, selectedModelId, id, choice) }
     })
+}
 }

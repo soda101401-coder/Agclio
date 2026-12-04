@@ -70,7 +70,7 @@ class AgySecuritySettingsManager(
 
     fun loadSecurityAndProjectSettings(targetHubUrl: String = AuthPreferences.currentHubUrl): Job {
         settingsRead?.cancel()
-        return backendScope.launch {
+        return backendScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             val hubUrl = targetHubUrl.trim()
             val pinned = try {
                 check(hubUrl.isNotBlank() && hubUrl == AuthPreferences.currentHubUrl) { "目标 AGY Hub 已切换" }
@@ -116,7 +116,7 @@ class AgySecuritySettingsManager(
                     _isProjectsLoading.value = false
                 }
             }
-        }.also { settingsRead = it }
+        }.also { settingsRead = it; it.start() }
     }
 
     private fun mutateGlobalPermissionGrants(
