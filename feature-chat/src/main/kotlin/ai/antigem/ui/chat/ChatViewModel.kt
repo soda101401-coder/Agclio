@@ -695,11 +695,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     return@launch
                 }
                 if (store.currentConversation.value?.id != origin) return@launch
-                val switching = origin != conversation.id
-                if (switching) saveCurrentAttachments()
                 backendRegistry.detachAllExcept()
-                store.currentConversation.value = conversation
-                if (switching) restoreAttachmentsFor(conversation.id)
+                focusDirectConversation(conversation)
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: Exception) { agentUiHooks.onErrorMessage(failure.message ?: "ChatGPT connection failed") }
         }
@@ -708,6 +705,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     fun focusSiwcCurrent() {
         val conversation = siwcProvider.active.value?.currentConversation?.value ?: return
         if (store.currentConversation.value?.siwcAccountId != conversation.siwcAccountId) return
+        focusDirectConversation(conversation)
+    }
+
+    private fun focusDirectConversation(conversation: Conversation) {
         val switching = store.currentConversation.value?.id != conversation.id
         if (switching) saveCurrentAttachments()
         store.currentConversation.value = conversation
@@ -890,11 +891,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     agentUiHooks.onErrorMessage("ChatGPT: unable to delete this conversation.")
                     return@launch
                 }
-                draftStore.clear(id)
-                _conversationAttachments.remove(id)?.forEach { discardAttachment(it) }
-                if (store.currentConversation.value?.id == id) {
-                    _attachments.value.forEach { discardAttachment(it) }
-                    _attachments.value = emptyList()
+                if (discardConversationDraft(id)) {
                     val next = siwcProvider.active.value?.currentConversation?.value
                     if (next != null && next.id != id) {
                         store.currentConversation.value = next
@@ -911,18 +908,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (owner == AgentBackendRegistry.Owner.ACP) {
             acpBackend.delete(id)
         } else backendRegistry.backendOf(target.agent).deleteConversation(id)
-        draftStore.clear(id)
-        _conversationAttachments.remove(id)?.forEach { discardAttachment(it) }
-        if (store.currentConversation.value?.id == id) {
-            val activeAtts = _attachments.value
-            _attachments.value = emptyList()
-            activeAtts.forEach { discardAttachment(it) }
-            if (isAcpActive) startNewChat()
-        }
+        if (discardConversationDraft(id) && isAcpActive) startNewChat()
         // files the app copied for this chat go with it (never the user's own files picked in Files)
         val copies = ai.antigem.data.files.AttachedFiles.takeCopiesOf(getApplication(), id)
         if (copies.isNotEmpty()) viewModelScope.launch(Dispatchers.IO) { ai.antigem.data.files.FileExplorerApi.delete(copies) }
     }
+    /** Clear local draft resources after the owning backend accepts deletion. */
+    private fun discardConversationDraft(id: String): Boolean {
+        draftStore.clear(id)
+        _conversationAttachments.remove(id)?.forEach(::discardAttachment)
+        if (store.currentConversation.value?.id != id) return false
+        val activeAttachments = _attachments.value
+        _attachments.value = emptyList()
+        activeAttachments.forEach(::discardAttachment)
+        return true
+    }
+
     fun forkConversation(id: String) {
         val target = requireConversation(id) ?: return
         val owner = backendRegistry.ownerOf(target)
@@ -1124,9 +1125,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (store.currentConversation.value?.siwcAccountId != null) {
             val id = origin.conversationId ?: return SendMessageResult.REJECTED
             if (!siwcProvider.sendPrompt(id, content, batchAttachments)) return SendMessageResult.REJECTED
-            val sentIds = batchAttachments.map { it.id }.toSet()
-            _attachments.update { list -> list.filterNot { it.id in sentIds } }
-            return SendMessageResult.SUBMITTED
+            return finishDirectSubmission(origin.attachmentIds)
         }
         val recovered = java.util.concurrent.atomic.AtomicBoolean(false)
         val recoverUnsent: (String) -> Unit = { failedId ->
@@ -1167,9 +1166,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 if (backend === acpBackend) {
                     rememberCopies(id, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin)
                 }
-                val sentIds = batchAttachments.map { it.id }.toSet()
-                _attachments.update { list -> list.filterNot { it.id in sentIds } }
-                return SendMessageResult.SUBMITTED
+                return finishDirectSubmission(origin.attachmentIds)
             }
         }
         // A missing ACP binding must never turn an ACP prompt into a native request.
@@ -1191,9 +1188,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 }
             }.getOrDefault(false)
             if (!dispatched) return SendMessageResult.REJECTED
-            val sentIds = batchAttachments.map { it.id }.toSet()
-            _attachments.update { list -> list.filterNot { it.id in sentIds } }
-            return SendMessageResult.SUBMITTED
+            return finishDirectSubmission(origin.attachmentIds)
         }
         val refs = ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments)
         val targetRuntime = origin.localRuntimeId?.let { RuntimeEnvironments.byId(getApplication<Application>(), it) }
@@ -1228,6 +1223,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }.getOrDefault(false)
         if (!dispatched) return SendMessageResult.REJECTED
         rememberCopies(chatId, refs, origin)
+        return SendMessageResult.SUBMITTED
+    }
+
+    /** Negotiated backends accept explicit attachments; native backends consume the shared store. */
+    private fun finishDirectSubmission(sentIds: Set<String>): SendMessageResult {
+        _attachments.update { list -> list.filterNot { it.id in sentIds } }
         return SendMessageResult.SUBMITTED
     }
 
