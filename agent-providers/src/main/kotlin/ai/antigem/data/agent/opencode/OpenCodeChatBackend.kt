@@ -885,6 +885,7 @@ class OpenCodeChatBackend(
 
     /** Leaves the chat on screen (another agent's chat opens). */
     override fun detach() {
+        childInteractionRefresh.cancel()
         _nativeInbox.value = NativeInboxState()
         _nativeRevert.value = null
         _childInteractions.value = emptyList()
@@ -1400,6 +1401,15 @@ class OpenCodeChatBackend(
         return child?.takeIf { id == root }
     }
 
+    // Reuse the existing keyed refresh queue: an interaction invalidation is
+    // independent of subsequent text, tool and lifecycle events.
+    private val childInteractionRefresh = ai.antigem.data.agent.HistoryRefreshQueue<Triple<String, String, OpenCodeBridgeClient.McpLocation>>(
+        backendScope, worker,
+        { (root, child, scope) -> "${historyKey(scope)}:$root:$child" },
+        { (root, child, scope) -> refreshChildInteraction(root, child, scope) },
+        debounceMs = 0,
+    )
+
     private suspend fun refreshChildInteraction(root: String, childId: String,
         scope: OpenCodeBridgeClient.McpLocation) {
         if (root == childId || !isCurrentNativeSession(root) || !ownsFocusedSession(scope)) return
@@ -1410,6 +1420,8 @@ class OpenCodeChatBackend(
             permissionRead.await() to formRead.await()
         }
         if (!isCurrentNativeSession(root) || !ownsFocusedSession(scope)) return
+        try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return }
+        if (!isCurrentNativeSession(root)) return
         val old = _childInteractions.value.firstOrNull { it.parentId == root && it.sessionId == childId }
         val approval = permissions?.isNotEmpty() ?: old?.needsApproval ?: false
         val input = forms?.any { it.obj().o("state").str("status")?.let { status -> status == "pending" } ?: true }
@@ -1439,6 +1451,7 @@ class OpenCodeChatBackend(
     // ------------------------------------------------------------------ AgentChatBackend
 
     override fun startNewChat() {
+        childInteractionRefresh.cancel()
         _childInteractions.value = emptyList()
         _nativeInbox.value = NativeInboxState()
         _nativeRevert.value = null
@@ -1483,6 +1496,7 @@ class OpenCodeChatBackend(
     }
 
     override fun selectConversation(id: String) {
+        childInteractionRefresh.cancel()
         _childInteractions.value = emptyList()
         _nativeInbox.value = NativeInboxState()
         _nativeRevert.value = null
@@ -1529,15 +1543,19 @@ class OpenCodeChatBackend(
                 return false
             }
         val items = history.items
-        val activeStatus = client.get("/session/active", scope).getOrNull().obj().o("data")
+        val (activeStatus, sessionInfo, interactions) = coroutineScope {
+            val statusRead = async { client.get("/session/active", scope).getOrNull().obj().o("data") }
+            val sessionRead = async { client.get("/session/$id", scope).getOrNull().obj().o("data") }
+            val permissionRead = async { client.get("/session/$id/permission", scope).getOrNull().obj().a("data")?.mapNotNull { it.obj() } }
+            val formRead = async { client.get("/session/$id/form", scope).getOrNull().obj().a("data")?.mapNotNull { it.obj() } }
+            Triple(statusRead.await(), sessionRead.await(), permissionRead.await() to formRead.await())
+        }
         if (activeStatus == null) {
             if (attachedId == id) _notice.value = "暂无法确认 CLI 任务状态，等待重新同步。"
             return false
         }
         val active = activeStatus.containsKey(id)
-        val sessionInfo = client.get("/session/$id", scope).getOrNull().obj().o("data")
-        val perms = client.get("/session/$id/permission", scope).getOrNull().obj().a("data")?.mapNotNull { it.obj() }
-        val forms = client.get("/session/$id/form", scope).getOrNull().obj().a("data")?.mapNotNull { it.obj() }
+        val (perms, forms) = interactions
         try { client.verifyLocation(scope) } catch (_: OpenCodeLocationChangedException) { return false }
         if (attachedId != id) return false
         if (!history.complete && !recentOnly) _conversationError.value = "历史尚未全部读取，当前仅显示最近一部分消息。"
@@ -1592,7 +1610,7 @@ class OpenCodeChatBackend(
         } + _childInteractions.value.filter { it.parentId == id }.map { it.sessionId }
         for (childId in candidates.distinct()) {
             if (!isCurrentNativeSession(id)) break
-            refreshChildInteraction(id, childId, scope)
+            childInteractionRefresh.schedule(Triple(id, childId, scope))
         }
         return catalogUpdated
     }
@@ -2657,7 +2675,7 @@ class OpenCodeChatBackend(
             if (sid != null && root != null && ownsFocusedSession(scope) &&
                 type in setOf("permission.asked", "permission.replied", "form.created", "form.replied", "form.cancelled",
                     "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted", "session.idle")) {
-                refreshChildInteraction(root, sid, scope)
+                childInteractionRefresh.schedule(Triple(root, sid, scope))
             }
             return
         }
