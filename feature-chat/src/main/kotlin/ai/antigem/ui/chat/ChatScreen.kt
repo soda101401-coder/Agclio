@@ -91,6 +91,82 @@ internal fun nativeChatAgent(agent: AgentKind?, acp: Boolean, paseo: Boolean): A
 
 
 
+/** Classify the focused conversation once, outside the large composable's flow analysis. */
+private class ChatAgentMode(conversation: ai.antigem.domain.model.Conversation?, controlsConversationId: String?) {
+    val isPaseo = conversation?.paseo == true
+    val isSiwc = conversation?.siwcAccountId != null
+    val isAcp = isSiwc || conversation?.acpProvider != null ||
+        (controlsConversationId != null && controlsConversationId == conversation?.id)
+    private val nativeAgent = nativeChatAgent(conversation?.agent, isAcp, isPaseo)
+    val isClaude = nativeAgent == AgentKind.CLAUDE
+    val isOpenCode = nativeAgent == AgentKind.OPENCODE
+    val isCodex = nativeAgent == AgentKind.CODEX
+    val isAgy = nativeAgent == AgentKind.AGY
+}
+
+/** Owns the tail's effects and transient working-row visibility independently of the screen. */
+@Composable
+private fun rememberChatTailWorkingRow(
+    convKey: String,
+    messages: List<ChatMessage>,
+    activeRunState: ai.antigem.domain.model.AgentRunSnapshot,
+    isActivelyRunning: Boolean,
+    feedItems: List<ChatFeedItem>,
+    shouldAutoScroll: Boolean,
+    isUserDragging: Boolean,
+    listState: LazyListState,
+    pendingNativeInteraction: Boolean,
+): Boolean {
+    // Smart auto-scroll during streaming & tool execution: follows live stream and tool calls smoothly without getting stuck
+    val lastMsg = messages.lastOrNull()
+    val lastToolCalls = lastMsg?.toolCalls.orEmpty()
+    val isRunningOrStreaming = if (activeRunState.phase.isTerminal) {
+        false
+    } else {
+        activeRunState.isActive || isActivelyRunning || lastMsg?.isStreaming == true
+    }
+
+    // The end of a turn is one step: the working row stays until the reply's footer (tokens, actions) exists, then
+    // the two cross-fade in place while the end of the chat stays pinned (no animated scroll afterwards)
+    val lastIsAssistantWithText = lastMsg?.role == ai.antigem.domain.model.MessageRole.ASSISTANT && lastMsg.content.isNotEmpty()
+    val footerShown = feedItems.lastOrNull() is ChatFeedItem.AssistantFooter
+    var tailFinishing by remember(convKey) { mutableStateOf(false) }
+    var wasRunning by remember(convKey) { mutableStateOf(isRunningOrStreaming) }
+    LaunchedEffect(convKey, isRunningOrStreaming) {
+        val finished = wasRunning && !isRunningOrStreaming
+        wasRunning = isRunningOrStreaming
+        if (!finished) {
+            tailFinishing = false
+            return@LaunchedEffect
+        }
+        tailFinishing = true
+        delay(1_000) // safety: never hold the end longer than this
+        tailFinishing = false
+    }
+    LaunchedEffect(tailFinishing, footerShown, lastIsAssistantWithText) {
+        if (tailFinishing && (footerShown || !lastIsAssistantWithText)) {
+            // keep pinning for the frames in which the footer is laid out and fades in
+            delay(300)
+            tailFinishing = false
+        }
+    }
+    val holdingTail = tailFinishing && lastIsAssistantWithText && !footerShown
+
+    // Applied in the same layout pass as the new content (not a frame later), so the end of the chat (the working
+    // row) never drops below the screen while the reply grows: the output grows above it
+    val followTail = feedItems.isNotEmpty() && (isRunningOrStreaming || tailFinishing) && shouldAutoScroll && !isUserDragging
+    if (followTail) {
+        SideEffect { listState.requestScrollToItem(feedItems.size) }
+    }
+
+    // The Claude Code-style working row: under the reply for as long as the agent works, but not while it waits for
+    // the user (an approval or a question)
+    val waitingForUser = activeRunState.phase.needsAttention || pendingNativeInteraction ||
+        lastToolCalls.any { it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE" }
+    return (isRunningOrStreaming || holdingTail) && !waitingForUser && !footerShown &&
+        (!activeRunState.phase.isTerminal || activeRunState.phase == ai.antigem.domain.model.AgentRunPhase.COMPLETED)
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ChatScreen(
@@ -157,16 +233,15 @@ fun ChatScreen(
         }
     }
     val newChatAgent by viewModel.newChatAgent.collectAsStateWithLifecycle()
-    val isPaseoChat = currentConv?.paseo == true
     val backendControls by viewModel.activeControls.collectAsStateWithLifecycle()
-    val isSiwcChat = currentConv?.siwcAccountId != null
-    val isAcpChat = isSiwcChat || currentConv?.acpProvider != null || backendControls?.conversationId?.let { it == currentConv?.id } == true
-    val nativeAgent = nativeChatAgent(currentConv?.agent, isAcpChat, isPaseoChat)
-    val isClaudeChat = nativeAgent == AgentKind.CLAUDE
-    val isOpenCodeChat = nativeAgent == AgentKind.OPENCODE
-    val isCodexChat = nativeAgent == AgentKind.CODEX
-    /** The chat on screen is Antigravity's (its hub, bridge banners and sign-in apply). */
-    val isAgyChat = nativeAgent == AgentKind.AGY
+    val mode = ChatAgentMode(currentConv, backendControls?.conversationId)
+    val isPaseoChat = mode.isPaseo
+    val isSiwcChat = mode.isSiwc
+    val isAcpChat = mode.isAcp
+    val isClaudeChat = mode.isClaude
+    val isOpenCodeChat = mode.isOpenCode
+    val isCodexChat = mode.isCodex
+    val isAgyChat = mode.isAgy
     val openCodeBackend = viewModel.openCodeBackend
     val openCodePending = if (isOpenCodeChat) openCodeBackend.pendingPermissions.collectAsStateWithLifecycle().value else emptyList()
     val openCodeState by openCodeBackend.state.collectAsStateWithLifecycle()
@@ -1232,55 +1307,20 @@ fun ChatScreen(
         }
     }
 
-    // Smart auto-scroll during streaming & tool execution: follows live stream and tool calls smoothly without getting stuck
-    val lastMsg = messages.lastOrNull()
-    val lastToolCalls = lastMsg?.toolCalls.orEmpty()
-    val isRunningOrStreaming = if (activeRunState.phase.isTerminal) {
-        false
-    } else {
-        activeRunState.isActive || isActivelyRunning || lastMsg?.isStreaming == true
-    }
-
-    // The end of a turn is one step: the working row stays until the reply's footer (tokens, actions) exists, then
-    // the two cross-fade in place while the end of the chat stays pinned (no animated scroll afterwards)
-    val lastIsAssistantWithText = lastMsg?.role == ai.antigem.domain.model.MessageRole.ASSISTANT && lastMsg.content.isNotEmpty()
-    val footerShown = feedItems.lastOrNull() is ChatFeedItem.AssistantFooter
-    var tailFinishing by remember(convKey) { mutableStateOf(false) }
-    var wasRunning by remember(convKey) { mutableStateOf(isRunningOrStreaming) }
-    LaunchedEffect(convKey, isRunningOrStreaming) {
-        val finished = wasRunning && !isRunningOrStreaming
-        wasRunning = isRunningOrStreaming
-        if (!finished) {
-            tailFinishing = false
-            return@LaunchedEffect
-        }
-        tailFinishing = true
-        delay(1_000) // safety: never hold the end longer than this
-        tailFinishing = false
-    }
-    LaunchedEffect(tailFinishing, footerShown, lastIsAssistantWithText) {
-        if (tailFinishing && (footerShown || !lastIsAssistantWithText)) {
-            // keep pinning for the frames in which the footer is laid out and fades in
-            delay(300)
-            tailFinishing = false
-        }
-    }
-    val holdingTail = tailFinishing && lastIsAssistantWithText && !footerShown
-
-    // Applied in the same layout pass as the new content (not a frame later), so the end of the chat (the working
-    // row) never drops below the screen while the reply grows: the output grows above it
-    val followTail = feedItems.isNotEmpty() && (isRunningOrStreaming || tailFinishing) && shouldAutoScroll && !isUserDragging
-    if (followTail) {
-        SideEffect { listState.requestScrollToItem(feedItems.size) }
-    }
-
-    // The Claude Code-style working row: under the reply for as long as the agent works, but not while it waits for
-    // the user (an approval or a question)
-    val waitingForUser = activeRunState.phase.needsAttention || (isClaudeChat && claudePending.isNotEmpty()) || (isOpenCodeChat && openCodePending.isNotEmpty()) || (isCodexChat && codexPending.isNotEmpty()) ||
-        (isPaseoChat && paseoPermission != null) ||
-        lastToolCalls.any { it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE" }
-    val showWorkingRow = (isRunningOrStreaming || holdingTail) && !waitingForUser && !footerShown &&
-        (!activeRunState.phase.isTerminal || activeRunState.phase == ai.antigem.domain.model.AgentRunPhase.COMPLETED)
+    val showWorkingRow = rememberChatTailWorkingRow(
+        convKey = convKey,
+        messages = messages,
+        activeRunState = activeRunState,
+        isActivelyRunning = isActivelyRunning,
+        feedItems = feedItems,
+        shouldAutoScroll = shouldAutoScroll,
+        isUserDragging = isUserDragging,
+        listState = listState,
+        pendingNativeInteraction = (isClaudeChat && claudePending.isNotEmpty()) ||
+            (isOpenCodeChat && openCodePending.isNotEmpty()) ||
+            (isCodexChat && codexPending.isNotEmpty()) ||
+            (isPaseoChat && paseoPermission != null),
+    )
 
     val rawCurrentModel = if (isAcpChat) {
         enabledModels.find { it.id == selectedModelId } ?: AiModel(selectedModelId, "选择模型")
