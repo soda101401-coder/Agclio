@@ -1391,12 +1391,6 @@ class CodexChatBackend(
         if (content.isBlank() && atts.isEmpty()) return false
         val conv = store.currentConversation.value ?: return false
         if (conv.agent != AgentKind.CODEX) return false
-        if (conv.id !in created || client.runtimeIdForThread(conv.id) != null) {
-            validateExecutionDirectory(conv)?.let {
-                _toasts.tryEmit(it)
-                return false
-            }
-        }
         // commands are read without the app's hidden notes (its global context goes in front of messages)
         if (atts.isEmpty() && runCommand(conv, ai.antigem.data.remote.PromptExpansion.collapse(content).trim())) return true
         if (_state.value.isBlocking && client.runtimeIdForThread(conv.id) == null) {

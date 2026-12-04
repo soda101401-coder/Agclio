@@ -27,7 +27,7 @@ val RuntimeEnvironment.promptFacts: RuntimePromptFacts
         is RuntimeEnvironment.IndependentLinux -> RuntimePromptFacts(
             displayName = "独立 Linux",
             canReadAppFiles = false,
-            executionNotes = "- Independent Linux with ${capabilities.libc.name.lowercase()}. Paths are guest paths. A mapped workspace is available at $projectsPath when configured.",
+            executionNotes = "- Independent Linux with ${distro.libc.name.lowercase()}. Paths are guest paths. A mapped workspace is available at $projectsPath when configured.",
         )
         is RuntimeEnvironment.Termux -> RuntimePromptFacts(
             displayName = "Agclio 内置环境",

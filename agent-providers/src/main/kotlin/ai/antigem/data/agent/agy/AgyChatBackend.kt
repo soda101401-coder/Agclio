@@ -2412,7 +2412,7 @@ class AgyChatBackend(
             try {
                 pinned.verify()
                 checkCascadeOwner(conv, newAllowed = !isKnownOnDaemon && conv.id in unstartedCascadeIds && pinnedOperation != null, runtimeId = pinned.runtimeId)
-                val workspaceUri = if (convWorkspace.isBlank() || conv.isCloud) "" else {
+                val workspaceUri = if (isKnownOnDaemon || convWorkspace.isBlank() || conv.isCloud) "" else {
                     val path = convWorkspace.removePrefix("file://")
                     val runtime = pinned.runtimeId?.let {
                         ai.antigem.data.local.RuntimeEnvironments.byId(application, it)
@@ -2486,7 +2486,6 @@ class AgyChatBackend(
                 // Ensure persistent stream is active for this conversation
                 if (activeStreamConversationId != conv.id || persistentStreamJob?.isActive != true) {
                     startPersistentStream(conv.id)
-                    delay(50)
                 }
 
                 // Reset turn boundary and state for this active turn (a queued message does not start one now)

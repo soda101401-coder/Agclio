@@ -323,8 +323,14 @@ object ProjectCheckpoints {
     ): CheckpointSummary? {
         if (!valid(storage)) return null
         val path = pathOf(workspaceUri) ?: return null
-        val s = knownSettings(storage) ?: return null
-        if (!s.isOn || !valid(storage)) return null
+        // The local Rust /turn handler reads the current settings and project
+        // decision before opening the snapshot store. Do not query them twice.
+        // Preserve the settings preflight for externally deployed legacy bridges.
+        if (!storage.startsWith("session:local:") && !storage.startsWith("local:")) {
+            if (knownSettings(storage)?.isOn != true || !valid(storage)) return null
+        } else if (storage == scope() && _settings.value?.isOn == false) {
+            return null
+        }
         val started = System.currentTimeMillis()
         val r = post("/turn", mapOf(
             "project" to path, "agent" to agent.name.lowercase(), "chat_id" to chatId, "key" to key,
