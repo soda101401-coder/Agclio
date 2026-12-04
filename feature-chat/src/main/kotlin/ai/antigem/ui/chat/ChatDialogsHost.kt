@@ -204,7 +204,7 @@ internal fun PendingAgyLoginDialogsHost(
 
 /**
  * Hosts chat utility, confirmation, picker, preview, and overlay dialogs outside [ChatScreen].
- * Subscribes directly to dialog-only flows ([ChatViewModel.terminatedToolDialogState],
+ * Subscribes directly to dialog-only flows ([ChatViewModel.terminatedToolDialog],
  * [ChatViewModel.sharedConversationPreview], [ChatViewModel.isSharedConversationLoading],
  * [ChatViewModel.incomingMarkdownPreview]) so [ChatScreen] does not retain them.
  */
@@ -273,10 +273,6 @@ internal fun BoxScope.ChatUtilityDialogsHost(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val terminatedToolDialogState by viewModel.terminatedToolDialog.collectAsState()
-    val sharedConversationPreview by viewModel.sharedConversationPreview.collectAsState()
-    val isSharedConversationLoading by viewModel.isSharedConversationLoading.collectAsState()
-    val incomingMarkdownPreview by viewModel.incomingMarkdownPreview.collectAsState()
     if (showStopConfirmDialog) {
         DsConfirmDialog(
             title = stringResource(R.string.chat_screen_stop_generation),
@@ -292,50 +288,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         )
     }
 
-    // Command Terminated Action Dialog (When user clicks Stop during command execution)
-    terminatedToolDialogState?.let { (toolCall, msgId) ->
-        var userFeedback by remember(toolCall.id) { mutableStateOf("") }
-
-        DsConfirmDialog(
-            title = stringResource(R.string.chat_screen_command_terminated),
-            confirmLabel = stringResource(R.string.chat_screen_send_to_ai_proceed),
-            dismissLabel = stringResource(R.string.chat_screen_stop_turn_here),
-            onConfirm = {
-                viewModel.proceedAfterTermination(toolCall, msgId, userFeedback)
-            },
-            onDismiss = { viewModel.dismissTerminatedToolDialog() },
-            message = stringResource(R.string.chat_screen_you_stopped_the_running_command)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                color = ai.antigem.theme.AppColors.terminalBg,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "$ ${toolCall.command}",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AppColors.terminalFg,
-                    modifier = Modifier.padding(10.dp)
-                )
-            }
-            DsTextField(
-                value = userFeedback,
-                onValueChange = { userFeedback = it },
-                label = stringResource(R.string.chat_screen_explain_why_or_give_new_instructions_to),
-                placeholder = stringResource(R.string.chat_screen_e_g_it_was_taking_too_long),
-                singleLine = false,
-                maxLines = 3,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
-
-
-
-
-
+    TerminatedToolDialogHost(viewModel)
 
     // Fully Working Local Terminal (Termux Shell with close button above)
     if (showLocalTerminalDialog) {
@@ -431,46 +384,12 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         )
     }
 
-    fun openMarkdownInIde(path: String, fallbackContent: String, dismiss: () -> Unit) {
-        dismiss()
-        scope.launch {
-            val content = try { File(path).readText() } catch (e: Exception) { fallbackContent }
-            IdeDaemonManager.openOrSelectTab(path, File(path).name, content)
-            onNavigateToIde()
-        }
-    }
-
-    activeMarkdownDoc?.let { (docPath, docContent) ->
-        MarkdownDocViewerModal(
-            filePath = docPath,
-            content = docContent,
-            onDismiss = onDismissMarkdownDoc,
-            onOpenInIde = { path -> openMarkdownInIde(path, docContent, onDismissMarkdownDoc) }
-        )
-    }
-
-    incomingMarkdownPreview?.let { (docPath, docContent) ->
-        MarkdownDocViewerModal(
-            filePath = docPath,
-            content = docContent,
-            onDismiss = viewModel::dismissIncomingMarkdownPreview,
-            onOpenInIde = { path -> openMarkdownInIde(path, docContent, viewModel::dismissIncomingMarkdownPreview) }
-        )
-    }
-
-    // Shared Conversation Viewer Modal (.antigem / .jsonl shared chats)
-    sharedConversationPreview?.let { previewData ->
-        SharedChatViewerModal(
-            data = previewData,
-            onDismiss = { viewModel.dismissSharedConversation() }
-        )
-    }
-
-    if (isSharedConversationLoading) {
-        SharedChatLoadingDialog(
-            onCancel = { viewModel.cancelSharedConversationLoading() }
-        )
-    }
+    ChatPreviewDialogs(
+        viewModel = viewModel,
+        activeMarkdownDoc = activeMarkdownDoc,
+        onDismissMarkdownDoc = onDismissMarkdownDoc,
+        onNavigateToIde = onNavigateToIde
+    )
 
     // "Open with" sheet, archive contents and progress for tapped file paths
     ai.antigem.ui.files.FileLinkOpenerHost(fileLinkOpener)
@@ -587,6 +506,105 @@ internal fun BoxScope.ChatUtilityDialogsHost(
 
 }
 
+
+/** Tool-stop state is only consumed by the confirmation dialog. */
+@Composable
+private fun TerminatedToolDialogHost(viewModel: ChatViewModel) {
+    val terminatedToolDialogState by viewModel.terminatedToolDialog.collectAsState()
+    // Command Terminated Action Dialog (When user clicks Stop during command execution)
+    terminatedToolDialogState?.let { (toolCall, msgId) ->
+        var userFeedback by remember(toolCall.id) { mutableStateOf("") }
+
+        DsConfirmDialog(
+            title = stringResource(R.string.chat_screen_command_terminated),
+            confirmLabel = stringResource(R.string.chat_screen_send_to_ai_proceed),
+            dismissLabel = stringResource(R.string.chat_screen_stop_turn_here),
+            onConfirm = {
+                viewModel.proceedAfterTermination(toolCall, msgId, userFeedback)
+            },
+            onDismiss = { viewModel.dismissTerminatedToolDialog() },
+            message = stringResource(R.string.chat_screen_you_stopped_the_running_command)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
+                color = ai.antigem.theme.AppColors.terminalBg,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "$ ${toolCall.command}",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AppColors.terminalFg,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
+            DsTextField(
+                value = userFeedback,
+                onValueChange = { userFeedback = it },
+                label = stringResource(R.string.chat_screen_explain_why_or_give_new_instructions_to),
+                placeholder = stringResource(R.string.chat_screen_e_g_it_was_taking_too_long),
+                singleLine = false,
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+/** Shared and local preview dialogs have an independent lifetime from the utility controls. */
+@Composable
+private fun ChatPreviewDialogs(
+    viewModel: ChatViewModel,
+    activeMarkdownDoc: Pair<String, String>?,
+    onDismissMarkdownDoc: () -> Unit,
+    onNavigateToIde: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val incomingMarkdownPreview by viewModel.incomingMarkdownPreview.collectAsState()
+    val sharedConversationPreview by viewModel.sharedConversationPreview.collectAsState()
+    val isSharedConversationLoading by viewModel.isSharedConversationLoading.collectAsState()
+    fun openMarkdownInIde(path: String, fallbackContent: String, dismiss: () -> Unit) {
+        dismiss()
+        scope.launch {
+            val content = try { File(path).readText() } catch (e: Exception) { fallbackContent }
+            IdeDaemonManager.openOrSelectTab(path, File(path).name, content)
+            onNavigateToIde()
+        }
+    }
+
+    activeMarkdownDoc?.let { (docPath, docContent) ->
+        MarkdownDocViewerModal(
+            filePath = docPath,
+            content = docContent,
+            onDismiss = onDismissMarkdownDoc,
+            onOpenInIde = { path -> openMarkdownInIde(path, docContent, onDismissMarkdownDoc) }
+        )
+    }
+
+    incomingMarkdownPreview?.let { (docPath, docContent) ->
+        MarkdownDocViewerModal(
+            filePath = docPath,
+            content = docContent,
+            onDismiss = viewModel::dismissIncomingMarkdownPreview,
+            onOpenInIde = { path -> openMarkdownInIde(path, docContent, viewModel::dismissIncomingMarkdownPreview) }
+        )
+    }
+
+    // Shared Conversation Viewer Modal (.antigem / .jsonl shared chats)
+    sharedConversationPreview?.let { previewData ->
+        SharedChatViewerModal(
+            data = previewData,
+            onDismiss = { viewModel.dismissSharedConversation() }
+        )
+    }
+
+    if (isSharedConversationLoading) {
+        SharedChatLoadingDialog(
+            onCancel = { viewModel.cancelSharedConversationLoading() }
+        )
+    }
+}
 
 /** One workspace selection path shared by the inline composer and other entry points. */
 @Composable
