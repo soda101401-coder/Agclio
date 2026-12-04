@@ -3,7 +3,7 @@ package ai.antigem.data.checkpoint
 import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustPublicServices
-import ai.antigem.data.remote.AgyBridgeService
+import ai.antigem.data.remote.BridgeHttpClient
 import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -189,12 +189,12 @@ object ProjectCheckpoints {
     // ------------------------------------------------------------------ http
 
     private val baseUrl get() = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/checkpoints"
-    private val client: OkHttpClient get() = AgyBridgeService.instance.client
+    private val client: OkHttpClient get() = BridgeHttpClient.client
     private val slowClient: OkHttpClient by lazy {
-        AgyBridgeService.instance.client.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
+        BridgeHttpClient.client.newBuilder().readTimeout(120, TimeUnit.SECONDS).build()
     }
     private val turnClient: OkHttpClient by lazy {
-        AgyBridgeService.instance.client.newBuilder().readTimeout(TURN_DEADLINE_MS + 2_000, TimeUnit.MILLISECONDS).build()
+        BridgeHttpClient.client.newBuilder().readTimeout(TURN_DEADLINE_MS + 2_000, TimeUnit.MILLISECONDS).build()
     }
 
     private suspend fun call(request: Request, http: OkHttpClient = client): Result<JsonObject> = withContext(Dispatchers.IO) {

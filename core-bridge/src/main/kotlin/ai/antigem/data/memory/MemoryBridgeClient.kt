@@ -2,7 +2,7 @@ package ai.antigem.data.memory
 
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.local.RustPublicServices
-import ai.antigem.data.remote.AgyBridgeService
+import ai.antigem.data.remote.BridgeHttpClient
 import ai.antigem.domain.model.AgentKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -91,9 +91,9 @@ object MemoryBridgeClient {
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val baseUrl get() = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/memory"
-    private val client: OkHttpClient get() = AgyBridgeService.instance.client
+    private val client: OkHttpClient get() = BridgeHttpClient.client
     private val syncClient: OkHttpClient by lazy {
-        AgyBridgeService.instance.client.newBuilder().writeTimeout(60, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+        BridgeHttpClient.client.newBuilder().writeTimeout(60, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     }
 
     private suspend fun call(request: Request, http: OkHttpClient = client): Result<JsonObject> = withContext(Dispatchers.IO) {
