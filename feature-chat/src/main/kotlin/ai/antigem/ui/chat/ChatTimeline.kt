@@ -51,6 +51,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.collectAsState
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.domain.model.ChatMessage
+import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
 import ai.antigem.theme.*
 import ai.antigem.ui.components.ActiveContextSummaryCard
@@ -160,7 +161,6 @@ internal fun ChatTimeline(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val density = LocalDensity.current
     val claudeBackend = viewModel.claudeBackend
     val openCodeBackend = viewModel.openCodeBackend
     val codexBackend = viewModel.codexBackend
@@ -231,6 +231,11 @@ internal fun ChatTimeline(
     }
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
     val scrollDirection = state.scrollDirection
+
+    fun rejectTool(toolCall: ToolCall, messageId: String) {
+        if (toolCall.toolType == ToolType.ASK_CHOICE) viewModel.cancelUserChoices(toolCall, messageId)
+        else viewModel.rejectTerminalTool(toolCall, messageId)
+    }
 
     val handleClaudeCommand = callbacks.handleClaudeCommand
     val handleCodexCommand = callbacks.handleCodexCommand
@@ -342,6 +347,7 @@ internal fun ChatTimeline(
                                         key = { it.key },
                                         contentType = { it.contentType }
                                     ) { feedItem ->
+                                        val inExecutionGroup = feedItem.key in groupedStepKeys
                                         when (feedItem) {
                                         is ChatFeedItem.Summary -> {
                                             Box(
@@ -399,7 +405,7 @@ internal fun ChatTimeline(
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(start = if (feedItem.key in groupedStepKeys) 24.dp else 16.dp, end = 16.dp)
+                                                    .padding(start = if (inExecutionGroup) 24.dp else 16.dp, end = 16.dp)
                                             ) {
                                                 ThinkingAccordion(
                                                     thoughtText = feedItem.thoughtText,
@@ -436,7 +442,7 @@ internal fun ChatTimeline(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(start = if (feedItem.key in groupedStepKeys) 24.dp else 16.dp, end = 16.dp, top = if (feedItem.key in groupedStepKeys) 0.dp else 3.dp, bottom = if (feedItem.key in groupedStepKeys) 0.dp else 3.dp)
+                                                    .padding(start = if (inExecutionGroup) 24.dp else 16.dp, end = 16.dp, top = if (inExecutionGroup) 0.dp else 3.dp, bottom = if (inExecutionGroup) 0.dp else 3.dp)
                                             ) {
                                                 when (val sb = feedItem.block) {
                                                     is ai.antigem.domain.model.StructuredBlock.PlanProgress ->
@@ -491,17 +497,19 @@ internal fun ChatTimeline(
                                             }
                                         }
                                         is ChatFeedItem.AssistantBlock -> {
+                                            val isTool = feedItem.block is MarkdownBlock.AgentTool
+                                            val isThought = feedItem.block is MarkdownBlock.AgentThought
+                                            val verticalPadding = if (isTool || isThought) 0.dp else 2.dp
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(start = if (feedItem.key in groupedStepKeys) 24.dp else 16.dp, end = 16.dp, top = if (feedItem.block is MarkdownBlock.AgentTool || feedItem.block is MarkdownBlock.AgentThought) 0.dp else 2.dp, bottom = if (feedItem.block is MarkdownBlock.AgentTool || feedItem.block is MarkdownBlock.AgentThought) 0.dp else 2.dp)
+                                                    .padding(start = if (inExecutionGroup) 24.dp else 16.dp, end = 16.dp, top = verticalPadding, bottom = verticalPadding)
                                             ) {
-                                                val isTool = feedItem.block is MarkdownBlock.AgentTool
                                                 val blockView: @Composable () -> Unit = {
                                                     MarkdownBlockView(
                                                         block = feedItem.block,
                                                         onApproveTool = if (isTool) { { toolCall -> viewModel.approveAndExecuteTerminalTool(toolCall, feedItem.messageId) } } else null,
-                                                        onRejectTool = if (isTool) { { toolCall -> if (toolCall.toolType == ToolType.ASK_CHOICE) viewModel.cancelUserChoices(toolCall, feedItem.messageId) else viewModel.rejectTerminalTool(toolCall, feedItem.messageId) } } else null,
+                                                        onRejectTool = if (isTool) { { toolCall -> rejectTool(toolCall, feedItem.messageId) } } else null,
                                                         onTerminateTool = if (isTool) { { toolCall -> viewModel.terminateRunningTerminalTool(toolCall, feedItem.messageId) } } else null,
                                                         onSubmitChoices = if (isTool) { { toolCall, responses, summaryPayload -> viewModel.submitUserChoices(toolCall, feedItem.messageId, responses, summaryPayload) } } else null,
                                                         onSkipChoices = if (isTool) { { toolCall, responses -> viewModel.skipUserChoices(toolCall, feedItem.messageId, responses) } } else null
@@ -518,7 +526,7 @@ internal fun ChatTimeline(
                                                 }
                                                 val replyStyle = ai.antigem.ui.components.LocalChatVisualStyle.current
                                                 val isProcess = feedItem.isIntermediate || isTool ||
-                                                    feedItem.block is MarkdownBlock.AgentThought || feedItem.block is MarkdownBlock.AgentError
+                                                    isThought || feedItem.block is MarkdownBlock.AgentError
                                                 CompositionLocalProvider(
                                                     ai.antigem.ui.components.LocalWebViewSlot provides feedItem.key,
                                                     ai.antigem.ui.components.LocalChatVisualStyle provides if (isProcess) null else replyStyle,
@@ -566,13 +574,7 @@ internal fun ChatTimeline(
                                                 onApproveTool = { toolCall, msgId ->
                                                     viewModel.approveAndExecuteTerminalTool(toolCall, msgId)
                                                 },
-                                                onRejectTool = { toolCall, msgId ->
-                                                    if (toolCall.toolType == ToolType.ASK_CHOICE) {
-                                                        viewModel.cancelUserChoices(toolCall, msgId)
-                                                    } else {
-                                                        viewModel.rejectTerminalTool(toolCall, msgId)
-                                                    }
-                                                },
+                                                onRejectTool = ::rejectTool,
                                                 onTerminateTool = { toolCall, msgId ->
                                                     viewModel.terminateRunningTerminalTool(toolCall, msgId)
                                                 },
@@ -677,9 +679,7 @@ internal fun ChatTimeline(
                             isAgyChat && systemConnectionState.isHubOnline -> SlashCommandsCache.refresh(agyHubUrl,
                                 scope = SlashCommandsCache.Scope(
                                     agyHubUrl,
-                                    currentConv?.id.orEmpty().takeIf {
-                                        currentConv?.title != "New Chat" && conversations.any { conv -> conv.id == it }
-                                    }.orEmpty(),
+                                    currentConv?.id.orEmpty().takeIf { isExistingConversation }.orEmpty(),
                                     currentConv?.workspaceUri.orEmpty().let {
                                         if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
                                     },
