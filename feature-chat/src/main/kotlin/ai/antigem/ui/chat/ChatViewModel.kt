@@ -189,10 +189,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     private val isSiwcActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.SIWC
     private val isPaseoActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.PASEO
-    private val activeNativeAgent get() = backendRegistry.nativeAgentOf(store.currentConversation.value)
-    private val isClaudeActive get() = activeNativeAgent == AgentKind.CLAUDE
-    private val isOpenCodeActive get() = activeNativeAgent == AgentKind.OPENCODE
-    private val isCodexActive get() = activeNativeAgent == AgentKind.CODEX
 
     /** Agent used for new chats, picked on the empty chat screen (remembered). */
     val newChatAgent: StateFlow<AgentKind> = claudePrefs.newChatAgent
@@ -585,17 +581,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
     fun retryConnections() {
-        if (isPaseoActive) { paseoBackend.reconnect(); return }
-        if (isSiwcActive) { reconnectChatControls(); return }
-        if (isAcpActive) {
-            store.currentConversation.value?.id?.let(acpBackend::open)
-            return
+        val conversation = store.currentConversation.value
+        when (backendRegistry.ownerOf(conversation)) {
+            AgentBackendRegistry.Owner.PASEO -> paseoBackend.reconnect()
+            AgentBackendRegistry.Owner.SIWC -> reconnectChatControls()
+            AgentBackendRegistry.Owner.ACP -> conversation?.id?.let(acpBackend::open)
+            AgentBackendRegistry.Owner.NATIVE -> {
+                agyBackend.retryConnections()
+                val remote = AuthPreferences.isRemoteEndpoint()
+                val agent = conversation?.agent
+                if (agent == AgentKind.CLAUDE) claudeBackend.retryConnections()
+                if (isOpenCodeEnabled && (remote || agent == AgentKind.OPENCODE)) openCodeBackend.retryConnections()
+                if (isCodexEnabled && (remote || agent == AgentKind.CODEX)) codexBackend.retryConnections()
+            }
         }
-        agyBackend.retryConnections()
-        if (isClaudeActive) claudeBackend.retryConnections()
-        val remote = AuthPreferences.isRemoteEndpoint()
-        if (isOpenCodeEnabled && (remote || isOpenCodeActive)) openCodeBackend.retryConnections()
-        if (isCodexEnabled && (remote || isCodexActive)) codexBackend.retryConnections()
     }
     fun onAppForegrounded() {
         siwcProvider.refresh()
@@ -1144,33 +1143,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
         }
         if (origin.acpProvider != null) {
-            val record = origin.conversationId?.let { acpBackend.sessions.value[it] }
+            val id = origin.conversationId ?: return SendMessageResult.REJECTED
+            val record = acpBackend.sessions.value[id]
             if (record?.transcript?.provider?.id != origin.acpProvider ||
                 store.currentConversation.value?.acpProvider != origin.acpProvider) {
                 agentUiHooks.onErrorMessage("ACP 会话归属已变化或记录不可用，请重新打开该会话。")
                 return SendMessageResult.REJECTED
             }
+            // The advertised native command owns its arguments; only APP
+            // custom commands outside that namespace may be expanded.
+            val prompt = if (origin.acpProvider == "agy") content else PromptExpansion.expand(content,
+                acpBackend.controls(id)?.commands.orEmpty().map { it.id })
+            val ok = runCatching {
+                acpBackend.sendPromptWithReceipt(id, prompt, batchAttachments, recoverUnsent)
+            }.getOrDefault(false)
+            if (!ok) return SendMessageResult.REJECTED
+            rememberCopies(id, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin)
+            return finishDirectSubmission(origin.attachmentIds)
         }
-        origin.conversationId?.let { id ->
-            backendRegistry.controlBackend(id)?.let { backend ->
-                val nativeAgy = acpBackend.sessions.value[id]?.transcript?.provider?.id == "agy"
-                // The advertised native command owns its arguments; only APP
-                // custom commands outside that namespace may be expanded.
-                val prompt = if (nativeAgy) content else PromptExpansion.expand(content,
-                    backend.controls(id)?.commands.orEmpty().map { it.id })
-                val ok = runCatching {
-                    if (backend === acpBackend) acpBackend.sendPromptWithReceipt(id, prompt, batchAttachments, recoverUnsent)
-                    else backend.sendPrompt(id, prompt, batchAttachments)
-                }.getOrDefault(false)
-                if (!ok) return SendMessageResult.REJECTED
-                if (backend === acpBackend) {
-                    rememberCopies(id, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin)
-                }
-                return finishDirectSubmission(origin.attachmentIds)
-            }
-        }
-        // A missing ACP binding must never turn an ACP prompt into a native request.
-        if (origin.acpProvider != null) return SendMessageResult.REJECTED
         if (origin.paseo) {
             val conv = store.currentConversation.value
             if (conv?.id?.startsWith("paseo-draft:") == true && conv.modelId.isBlank()) {
@@ -1360,24 +1350,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) {
-        if (isPaseoActive) { paseoBackend.refreshProviders(); return }
-        if (isSiwcActive) { reconnectChatControls(); return }
-        if (isAcpActive) { refreshChatControlQuota(); return }
-        if (isCodexActive) {
-            val id = store.currentConversation.value?.id ?: return
-            codexBackend.refreshModels()
-            viewModelScope.launch {
-                if (store.currentConversation.value?.id != id) return@launch
-                if (codexBackend.nativeRuntimeId(id) != null) codexBackend.refreshFocusedNativeAccount(id)
-                else codexBackend.refreshRateLimits()
+        val conversation = store.currentConversation.value
+        when (backendRegistry.ownerOf(conversation)) {
+            AgentBackendRegistry.Owner.PASEO -> paseoBackend.refreshProviders()
+            AgentBackendRegistry.Owner.SIWC -> reconnectChatControls()
+            AgentBackendRegistry.Owner.ACP -> refreshChatControlQuota()
+            AgentBackendRegistry.Owner.NATIVE -> when (conversation?.agent) {
+                AgentKind.CODEX -> {
+                    val id = conversation.id
+                    codexBackend.refreshModels()
+                    viewModelScope.launch {
+                        val focused = store.currentConversation.value
+                        if (focused?.id != id || backendRegistry.nativeAgentOf(focused) != AgentKind.CODEX) return@launch
+                        if (codexBackend.nativeRuntimeId(id) != null) codexBackend.refreshFocusedNativeAccount(id)
+                        else codexBackend.refreshRateLimits()
+                    }
+                }
+                AgentKind.OPENCODE -> openCodeBackend.refreshChatModels()
+                AgentKind.CLAUDE -> {
+                    claudeBackend.refreshInfo(force)
+                    refreshClaudeChatAccount(force)
+                }
+                else -> agyBackend.refreshQuotas(force, showToastFeedback)
             }
-        } else if (isOpenCodeActive) {
-            openCodeBackend.refreshChatModels()
-        } else if (isClaudeActive) {
-            claudeBackend.refreshInfo(force)
-            refreshClaudeChatAccount(force)
-        } else {
-            agyBackend.refreshQuotas(force, showToastFeedback)
         }
     }
     private fun nativeAgentForMessage(messageId: String): AgentKind? =
