@@ -187,6 +187,9 @@ internal fun AgentComposerRequests(
     val context = androidx.compose.ui.platform.LocalContext.current
     val currentConv = state.currentConv
     val paseoQuestion = state.paseoPermission?.takeIf { state.isPaseoChat && it.isQuestion }
+    val codexElicitation = if (state.isCodexChat && activeControls == null && !state.isPaseoChat)
+        state.codexPending.firstOrNull { it.isElicitation } else null
+    val codexApprovals = state.codexPending.filterNot { it.isElicitation }
     val codexAnswering = if (state.isCodexChat && activeControls == null && !state.isPaseoChat)
         viewModel.codexBackend.answeringRequests.collectAsStateWithLifecycle().value else emptySet()
     val pendingApprovals = if (state.isAgyChat && activeControls == null && !state.isPaseoChat)
@@ -206,9 +209,9 @@ internal fun AgentComposerRequests(
                 })
             }
         state.isCodexChat -> {
-            val approvalMessages = if (state.codexPending.isNotEmpty()) state.messages else emptyList()
-            remember(state.activeConversationKey, state.codexPending, approvalMessages, context, viewModel) {
-                ai.antigem.ui.codex.codexApprovalItems(context, state.codexPending, viewModel.codexBackend, approvalMessages)
+            val approvalMessages = if (codexApprovals.isNotEmpty()) state.messages else emptyList()
+            remember(state.activeConversationKey, codexApprovals, approvalMessages, context, viewModel) {
+                ai.antigem.ui.codex.codexApprovalItems(context, codexApprovals, viewModel.codexBackend, approvalMessages)
             }
         }
         state.isOpenCodeChat -> remember(state.activeConversationKey, state.openCodePending, viewModel) {
@@ -244,7 +247,7 @@ internal fun AgentComposerRequests(
                 else -> null
             },
             onAllowAll = if (!canBatch) null else if (state.isCodexChat) {
-                { state.codexPending.forEach { viewModel.codexBackend.approve(it.key) } }
+                { codexApprovals.forEach { viewModel.codexBackend.approve(it.key) } }
             } else if (state.isOpenCodeChat) {
                 { state.openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "once") } }
             } else if (state.isClaudeChat) {
@@ -253,7 +256,7 @@ internal fun AgentComposerRequests(
                 { viewModel.approveAllPendingTools(pendingApprovals) }
             },
             onDenyAll = if (!canBatch) null else if (state.isCodexChat) {
-                { state.codexPending.forEach { viewModel.codexBackend.deny(it.key) } }
+                { codexApprovals.forEach { viewModel.codexBackend.deny(it.key) } }
             } else if (state.isOpenCodeChat) {
                 { state.openCodePending.forEach { viewModel.openCodeBackend.replyPermission(it.id, "reject") } }
             } else if (state.isClaudeChat) {
@@ -273,7 +276,7 @@ internal fun AgentComposerRequests(
     val openCodeSubmittingForms = if (state.isOpenCodeChat)
         viewModel.openCodeBackend.submittingForms.collectAsStateWithLifecycle().value else emptySet()
     val dockedQuestion = pendingQuestion?.takeIf {
-        !state.isReadOnlyChat && acpQuestion == null && paseoQuestion == null && approvalItems.isEmpty()
+        !state.isReadOnlyChat && acpQuestion == null && paseoQuestion == null && codexElicitation == null && approvalItems.isEmpty()
     }
     SideEffect { onDockedQuestionChanged(dockedQuestion?.toolCall?.id) }
     DsExpandableContent(
@@ -323,6 +326,31 @@ internal fun AgentComposerRequests(
                 ) {}
             }
         }
+        codexElicitation?.let { request ->
+            val form = remember(request.key, request.params) { ai.antigem.data.agent.acp.AcpElicitationForm.parse(request.params) }
+            val submitting = request.key in codexAnswering
+            val source = request.params["serverName"]?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+            if (form != null) {
+                NativeElicitationFormPanel(request.key, form, attribution = source, submissionPending = submitting) { action, content ->
+                    viewModel.codexBackend.replyElicitation(request.key, action, content)
+                    true
+                }
+            } else {
+                // Do not send an empty acceptance for an unsupported native request schema.
+                ai.antigem.ui.components.AgentRequestFrame(
+                    title = source ?: "Codex MCP 请求",
+                    subtitle = "此请求需要尚未接入的原生表单或外部交互。",
+                    actions = {
+                        ai.antigem.ui.designsystem.DsActionPair(
+                            secondaryLabel = "取消", primaryLabel = "拒绝",
+                            onSecondary = { viewModel.codexBackend.replyElicitation(request.key, "cancel", null) },
+                            onPrimary = { viewModel.codexBackend.replyElicitation(request.key, "decline", null) },
+                            secondaryEnabled = !submitting, primaryEnabled = !submitting,
+                        )
+                    }
+                ) {}
+            }
+        }
         acpQuestion?.let { question ->
             val id = currentConv?.id
             val attributedSession = question.nativeSessionId?.takeIf {
@@ -335,7 +363,7 @@ internal fun AgentComposerRequests(
     }
     return when {
         approvalItems.isNotEmpty() -> ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL
-        pendingQuestion != null || acpQuestion != null || paseoQuestion != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
+        pendingQuestion != null || acpQuestion != null || paseoQuestion != null || codexElicitation != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
         else -> null
     }
 }

@@ -21,6 +21,7 @@ import ai.antigem.data.agent.AgentCoalescingTask
 import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.data.agent.AgentCliJobObserver
 import ai.antigem.data.agent.claude.BridgeStartup
+import ai.antigem.data.agent.acp.AcpElicitationForm
 import ai.antigem.data.agent.opencode.a
 import ai.antigem.data.agent.opencode.dbl
 import ai.antigem.data.agent.opencode.long
@@ -112,6 +113,7 @@ data class CodexPending(
     internal val binding: RustCodexRuntime.Binding? = null
 ) {
     val isQuestion get() = method == "item/tool/requestUserInput"
+    val isElicitation get() = method == "mcpServer/elicitation/request"
     // Null is an older server; an empty array is an explicit native catalogue.
     val commandDecisions: JsonArray? get() = if (method == "item/commandExecution/requestApproval")
         params["availableDecisions"] as? JsonArray else null
@@ -3488,7 +3490,10 @@ class CodexChatBackend(
                     put("permissions", p.params.o("permissions") ?: JsonObject(emptyMap()))
                     put("scope", if (always) "session" else "turn")
                 }
-                "mcpServer/elicitation/request" -> buildJsonObject { put("action", "accept"); put("content", JsonNull); put("_meta", JsonNull) }
+                "mcpServer/elicitation/request" -> {
+                    _toasts.tryEmit("请在原生表单中完成回答。")
+                    return@launch
+                }
                 "applyPatchApproval", "execCommandApproval" -> buildJsonObject { put("decision", if (always) "approved_for_session" else "approved") }
                 else -> buildJsonObject { put("decision", if (always) "acceptForSession" else "accept") }
             }
@@ -3517,7 +3522,7 @@ class CodexChatBackend(
                 "applyPatchApproval", "execCommandApproval" -> buildJsonObject { put("decision", "denied") }
                 else -> buildJsonObject { put("decision", "decline") }
             }
-            if (!answer(p, result)) return@launch
+            if (!answer(p, result) || p.isElicitation) return@launch
             val note = feedback?.trim().orEmpty()
             val tid = p.threadId ?: return@launch
             if (note.isNotBlank() && p.turnId != null) {
@@ -3525,6 +3530,17 @@ class CodexChatBackend(
                     put("threadId", tid); put("expectedTurnId", p.turnId); put("input", JsonArray(listOf(textInput(note))))
                 }).onFailure { _toasts.tryEmit("Codex 没有收到你的备注：${it.message}") }
             }
+        }
+    }
+
+    fun replyElicitation(key: String, action: String, content: JsonObject?) {
+        backendScope.launch(worker) {
+            val p = pendingAll[key]?.takeIf { it.isElicitation } ?: return@launch
+            val result = codexElicitationResponse(p.params, action, content) ?: run {
+                _toasts.tryEmit("表单内容与 Codex 原生请求不匹配。")
+                return@launch
+            }
+            answer(p, result)
         }
     }
 
@@ -4168,5 +4184,16 @@ internal fun codexQuestionAnswers(
                 put(q.id, buildJsonObject { put("answers", JsonArray(values.map { JsonPrimitive(it) })) })
             }
         }
+    }
+}
+
+/** Standard MCP form mode uses the same flat typed schema as ACP. */
+internal fun codexElicitationResponse(params: JsonObject, action: String, content: JsonObject?): JsonObject? {
+    if (action !in setOf("accept", "decline", "cancel")) return null
+    if (action == "accept" && (content == null || AcpElicitationForm.parse(params)?.accepts(content) != true)) return null
+    return buildJsonObject {
+        put("action", action)
+        put("content", if (action == "accept") content ?: JsonNull else JsonNull)
+        put("_meta", JsonNull)
     }
 }

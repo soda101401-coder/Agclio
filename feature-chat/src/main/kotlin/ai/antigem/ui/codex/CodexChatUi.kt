@@ -41,7 +41,7 @@ import kotlinx.serialization.json.contentOrNull
  * where a file change's diff is (its request does not carry it).
  */
 fun codexApprovalItems(context: android.content.Context, pending: List<CodexPending>, backend: CodexChatBackend, messages: List<ChatMessage>): List<ApprovalItem> =
-    pending.map { p ->
+    pending.filterNot { it.isElicitation }.map { p ->
         val prm = p.params
         val tool = p.itemId?.let { id -> CodexTranscript.safeId(id) }?.let { id -> messages.asReversed().firstNotNullOfOrNull { m -> m.toolCalls.firstOrNull { it.id == id } } }
         val reason = prm.str("reason")
@@ -125,17 +125,6 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
                 reason = reason,
                 primary = ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_for_turn)) { backend.approve(p.key) },
                 always = listOf(ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_for_session)) { backend.approve(p.key, always = true) }),
-                onDeny = deny
-            )
-            "mcpServer/elicitation/request" -> ApprovalItem(
-                key = p.key,
-                agent = AgentKind.CODEX,
-                icon = DsRoundedIcons.Extensions,
-                title = prm.str("title") ?: context.getString(R.string.codex_chat_ui_mcp_server_asks, prm.str("serverName") ?: context.getString(R.string.codex_chat_ui_mcp_server_default)),
-                subtitle = prm.str("serverName"),
-                target = prm.str("url"),
-                reason = prm.str("message") ?: prm.str("description"),
-                primary = ApprovalChoice(context.getString(R.string.codex_chat_ui_continue)) { backend.approve(p.key) },
                 onDeny = deny
             )
             else -> ApprovalItem(

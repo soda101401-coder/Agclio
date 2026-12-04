@@ -1,6 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.acp.AcpChatBackend
+import ai.antigem.data.agent.acp.AcpElicitationForm
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.AgentRequestFrame
@@ -23,27 +24,41 @@ internal fun AcpElicitationPanel(
     attributedSessionId: String? = null,
     onAnswer: (String, JsonObject?) -> Boolean,
 ) {
-    val fields = request.form.fields
-    val values = remember(request.id) {
+    NativeElicitationFormPanel(request.id, request.form,
+        attribution = attributedSessionId?.let { "原生会话 $it" }, onAnswer = onAnswer)
+}
+
+/** Render standard MCP/ACP form fields without changing the native response contract. */
+@Composable
+internal fun NativeElicitationFormPanel(
+    requestId: String,
+    form: AcpElicitationForm,
+    attribution: String? = null,
+    submissionPending: Boolean? = null,
+    onAnswer: (String, JsonObject?) -> Boolean,
+) {
+    val fields = form.fields
+    val values = remember(requestId, form) {
         mutableStateMapOf<String, JsonElement>().apply {
             fields.forEach { field -> field.default?.let { put(field.id, it) } }
         }
     }
-    val textStates = remember(request.id) { mutableStateMapOf<String, String>() }
-    var submitted by remember(request.id) { mutableStateOf(false) }
+    val textStates = remember(requestId, form) { mutableStateMapOf<String, String>() }
+    var localSubmitted by remember(requestId, form) { mutableStateOf(false) }
+    val submitted = submissionPending ?: localSubmitted
     val content = JsonObject(values.toMap())
-    val valid = request.form.accepts(content) && fields.all { field ->
+    val valid = form.accepts(content) && fields.all { field ->
         !textStates.containsKey(field.id) || textStates[field.id].isNullOrEmpty() ||
             values.containsKey(field.id)
     }
     fun answer(action: String) {
-        if (!submitted && onAnswer(action, if (action == "accept") content else null)) submitted = true
+        if (!submitted && onAnswer(action, if (action == "accept") content else null) && submissionPending == null)
+            localSubmitted = true
     }
     AgentRequestFrame(
-        title = request.form.title?.takeIf { it.isNotBlank() }
+        title = form.title?.takeIf { it.isNotBlank() }
             ?: stringResource(R.string.choice_questionnaire_card_request_title),
-        subtitle = listOfNotNull(attributedSessionId?.let { "原生会话 $it" },
-            request.form.message, request.form.description)
+        subtitle = listOfNotNull(attribution, form.message, form.description)
             .filter { it.isNotBlank() }.distinct().joinToString("\n"),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         icon = DsRoundedIcons.Help,
