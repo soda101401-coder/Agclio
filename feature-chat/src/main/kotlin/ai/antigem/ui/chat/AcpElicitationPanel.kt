@@ -1,13 +1,12 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.acp.AcpChatBackend
+import ai.antigem.core.resources.R
+import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.AgentRequestFrame
 import ai.antigem.ui.designsystem.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -41,8 +40,11 @@ internal fun AcpElicitationPanel(
         if (!submitted && onAnswer(action, if (action == "accept") content else null)) submitted = true
     }
     AgentRequestFrame(
-        title = "AGY 请求补充信息",
-        subtitle = attributedSessionId?.let { "原生会话 $it\n${request.form.message}" } ?: request.form.message,
+        title = request.form.title?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.choice_questionnaire_card_request_title),
+        subtitle = listOfNotNull(attributedSessionId?.let { "原生会话 $it" },
+            request.form.message, request.form.description)
+            .filter { it.isNotBlank() }.distinct().joinToString("\n"),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         icon = DsRoundedIcons.Help,
         actions = {

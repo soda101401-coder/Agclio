@@ -43,6 +43,28 @@ class AcpElicitationFormTest {
     }
 
     @Test
+    fun preservesNativeFormMetadataAndRejectsUnknownItemTypes() {
+        val form = checkNotNull(AcpElicitationForm.parse(objectOf("""
+            {"mode":"form","message":"Choose settings","requestedSchema":{"type":"object",
+              "title":"Build settings","description":"Configure this project","properties":{
+                "features":{"type":"array","items":{"type":"string","enum":["a","b"]}}
+              }}}
+        """)))
+        assertEquals("Build settings", form.title)
+        assertEquals("Configure this project", form.description)
+        assertEquals("Choose settings", form.message)
+        assertEquals(listOf("a", "b"), form.fields.single().choices.map { it.value })
+        assertNull(AcpElicitationForm.parse(objectOf("""
+            {"mode":"form","message":"Choose settings","requestedSchema":{"type":"object","properties":{
+              "features":{"type":"array","items":{"type":"_vendor","enum":["a"]}}
+            }}}
+        """)))
+        assertNull(AcpElicitationForm.parse(objectOf("""
+            {"mode":"form","message":"Continue","requestedSchema":{"type":"object","title":"Enter password","properties":{}}}
+        """)))
+    }
+
+    @Test
     fun unsupportedAndCredentialSchemasDoNotBecomeFormInputs() {
         assertNull(AcpElicitationForm.parse(objectOf("""{"mode":"url","message":"Open"}""")))
         assertNull(AcpElicitationForm.parse(objectOf("""{"mode":"form","message":"Enter password","requestedSchema":{"type":"object","properties":{}}}""")))

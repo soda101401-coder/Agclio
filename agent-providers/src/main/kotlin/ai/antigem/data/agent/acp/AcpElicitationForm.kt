@@ -54,7 +54,12 @@ data class AcpFormField(
     }
 }
 
-data class AcpElicitationForm(val message: String, val fields: List<AcpFormField>) {
+data class AcpElicitationForm(
+    val message: String,
+    val fields: List<AcpFormField>,
+    val title: String? = null,
+    val description: String? = null,
+) {
     fun accepts(content: JsonObject): Boolean =
         content.keys.all { id -> fields.any { it.id == id } } &&
             fields.all { field -> content[field.id]?.let(field::accepts) ?: !field.required }
@@ -72,7 +77,9 @@ data class AcpElicitationForm(val message: String, val fields: List<AcpFormField
             // Form mode must never collect credentials. Do not execute agent-supplied
             // regular expressions on the UI thread; unsupported constraints fail closed.
             val secret = Regex("password|api[ _-]?key|access[ _-]?token|refresh[ _-]?token|private[ _-]?key|recovery[ _-]?code|credit[ _-]?card|密码|密钥|验证码", RegexOption.IGNORE_CASE)
-            if (secret.containsMatchIn(message)) return null
+            val title = schema.text("title")
+            val description = schema.text("description")
+            if (secret.containsMatchIn(listOfNotNull(message, title, description).joinToString(" "))) return null
             val fields = properties.map { (id, raw) ->
                 val field = raw as? JsonObject ?: return null
                 if (secret.containsMatchIn(listOf(id, field.text("title"), field.text("description")).joinToString(" "))) return null
@@ -80,6 +87,8 @@ data class AcpElicitationForm(val message: String, val fields: List<AcpFormField
                 val type = field.text("type") ?: if (field.containsKey("oneOf")) "string" else return null
                 if (type !in setOf("string", "boolean", "number", "integer", "array")) return null
                 val optionSchema = if (type == "array") field.obj("items") ?: return null else field
+                // Do not render an extension's unknown item type as a string choice.
+                if (type == "array" && optionSchema.text("type")?.let { it != "string" } == true) return null
                 val enumKey = if (type == "array") "anyOf" else "oneOf"
                 val choices = when {
                     optionSchema.containsKey(enumKey) -> {
@@ -106,7 +115,7 @@ data class AcpElicitationForm(val message: String, val fields: List<AcpFormField
                     id in required, choices, field["default"], field)
                 item.copy(default = item.default?.takeIf(item::accepts))
             }
-            return AcpElicitationForm(message, fields)
+            return AcpElicitationForm(message, fields, title, description)
         }
     }
 }
