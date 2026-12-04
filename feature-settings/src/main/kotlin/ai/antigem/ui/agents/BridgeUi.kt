@@ -226,6 +226,7 @@ fun AgyAccountCard(
     modifier: Modifier = Modifier
 ) {
     val cli by BridgeInfo.agyCli.collectAsState()
+    val action = entry?.action
     val subtle = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     DsGroupedCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
@@ -255,15 +256,15 @@ fun AgyAccountCard(
                         kind = DsButtonKind.PRIMARY
                     )
                 }
-                entry.pending && entry.action != null -> {
+                entry.pending && action != null -> {
                     entry.detail?.let { Text(it, fontSize = 12.5.sp, color = subtle) }
                     Spacer(Modifier.height(8.dp))
                     var checking by remember(entry.label) { mutableStateOf(false) }
                     DsActionPair(
                         secondaryLabel = stringResource(R.string.accounts_ui_cancel),
-                        primaryLabel = if (checking) stringResource(R.string.bridge_ui_checking) else entry.action.label,
+                        primaryLabel = if (checking) stringResource(R.string.bridge_ui_checking) else action.label,
                         onSecondary = onCancelSignIn,
-                        onPrimary = { checking = true; entry.action.onClick() },
+                        onPrimary = { checking = true; action.onClick() },
                         primaryEnabled = !checking,
                         primaryLoading = checking
                     )
