@@ -553,6 +553,8 @@ class PaseoChatBackend(
             if (provider == conv.paseoProvider && model != null) selectPaseoModel(model)
             return
         }
+        val catalog = _providers.value.firstOrNull { it.id == provider && it.available } ?: return
+        if (!model.isNullOrBlank() && catalog.models.none { it.id == model }) return
         val resolvedModel = model.orEmpty()
         val previous = selection
         val providerChanged = previous.provider != provider

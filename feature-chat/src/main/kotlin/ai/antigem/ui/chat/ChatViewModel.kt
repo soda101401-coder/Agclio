@@ -1087,7 +1087,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val current = store.currentConversation.value
         if (current?.id != conversationId) return
         if (current != null && backendRegistry.ownerOf(current) in setOf(AgentBackendRegistry.Owner.ACP, AgentBackendRegistry.Owner.SIWC)) {
-            val controls = activeControls.value?.takeIf { it.conversationId == current.id && it.connection == ai.antigem.data.agent.AgentConnection.READY }
+            val controls = backendRegistry.controlBackend(current)?.controls(current.id)
+                ?.takeIf { it.conversationId == current.id && it.connection == ai.antigem.data.agent.AgentConnection.READY }
                 ?: return
             if (controls.models.none { it.id == modelId }) return
         }

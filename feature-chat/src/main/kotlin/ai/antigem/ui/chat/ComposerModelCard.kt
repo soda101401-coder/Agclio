@@ -268,7 +268,8 @@ private fun ComposerCapabilityOptions(group: ComposerOptionGroup) {
         AgentControlCategory.MODEL, AgentControlCategory.MODEL_CONFIG -> DsRoundedIcons.Model
         AgentControlCategory.REASONING -> DsRoundedIcons.Reasoning
         AgentControlCategory.REVIEW -> DsRoundedIcons.Check
-        else -> DsRoundedIcons.Settings
+        AgentControlCategory.SPEED -> DsRoundedIcons.Bolt
+        AgentControlCategory.OTHER -> DsRoundedIcons.Settings
     }
     ControlOptions(icon, group.title, group.options,
         compactPermissionLabels = group.category == AgentControlCategory.PERMISSION,

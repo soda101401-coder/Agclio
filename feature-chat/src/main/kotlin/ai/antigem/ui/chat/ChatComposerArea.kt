@@ -696,8 +696,7 @@ private fun composerControlSource(
     isAgyAcp: Boolean,
     hasNativeOptions: Boolean,
 ): ComposerControlSource = when {
-    !modelControlsReady && activeControls?.connection != ai.antigem.data.agent.AgentConnection.READY ->
-        ComposerControlSource.UNAVAILABLE
+    !modelControlsReady -> ComposerControlSource.UNAVAILABLE
     hasBackendControls -> if (activeControls == null) ComposerControlSource.UNAVAILABLE else ComposerControlSource.ROUTED
     isAgyAcp -> ComposerControlSource.AGY_ACP_DRAFT
     hasNativeOptions -> ComposerControlSource.NATIVE_OPTIONS
@@ -730,8 +729,7 @@ private fun ChatComposerModelControls(
     val codexState = state.codexState
     fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
     val modelControlsReady = !state.serverRestarting && when {
-        hasBackendControls -> activeControls?.connection == ai.antigem.data.agent.AgentConnection.READY &&
-            activeControls.models.isNotEmpty()
+        hasBackendControls -> activeControls?.connection == ai.antigem.data.agent.AgentConnection.READY
         isPaseoChat -> state.paseoConnected
         state.isClaudeChat -> state.claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.READY
         state.isCodexChat -> codexState.isComposerOnline &&

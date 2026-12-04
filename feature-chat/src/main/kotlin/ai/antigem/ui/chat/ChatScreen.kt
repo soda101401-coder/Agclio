@@ -1690,7 +1690,10 @@ fun ChatScreen(
     var showArtifactsDrawer by rememberSaveable { mutableStateOf(false) }
     var showClaudeLogin by remember { mutableStateOf(false) }
     var showClaudeUsage by remember { mutableStateOf(false) }
-    var showModelSelector by remember { mutableStateOf(false) }
+    var showModelSelector by remember(currentConv?.id, currentConv?.acpProvider,
+        currentConv?.paseoProvider, currentConv?.siwcAccountId, currentConv?.agent ?: newChatAgent) {
+        mutableStateOf(false)
+    }
     var showAccountsDialog by remember { mutableStateOf(false) }
     var showSiwcAccount by remember { mutableStateOf(false) }
     var showSiwcOptions by remember { mutableStateOf(false) }
