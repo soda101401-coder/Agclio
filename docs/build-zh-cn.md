@@ -121,7 +121,7 @@ bash scripts/build-termux-jni.sh "$ANDROID_NDK_HOME" "$PWD/app/build/termux-jni"
 
 公共 Android Library 的 SDK 默认值由 `settings.gradle.kts` 中的 Android Settings 插件统一提供；Termux AM 保留独立 SDK，APP 保留原生打包脚本所读取的显式 minSdk。公共 Compose Library Host Test 约定由根 Gradle 配置提供，截图测试等专用配置仍留在所属模块。
 
-CI 编译策略对比使用现有 `Incremental build configuration and compilation check` 的 `compiler_profile` 选项：`normal` 维持原有回归流程，`in-process` 与 `daemon` 只编译 `:app:compileDebugKotlin`，不打包、不运行 Rust 或回归测试。两种模式均限制为 2 workers、关闭并行、Gradle Build Cache 与 Configuration Cache，Daemon 模式禁止编译器自动回退，分别使用 5 GiB Gradle 堆及 2 GiB Gradle + 3 GiB Kotlin daemon 堆，上传 Gradle profile 与 Kotlin build report。比较同一源码、runner 和依赖缓存条件下实际执行的任务，避免把缓存命中误判为编译器加速；该参数仅用于测量，不改变正常 CI 的默认策略。新版 Kotlin Build Tools API 支持 in-process 增量编译，实际收益以 Kotlin 报告为准。
+CI 使用现有 `Incremental build configuration and compilation check` 进行分阶段验证。各组源码整改完成后，先选择 `release-compile`，集中编译所有 Release 生产代码及 JVM 模块，使用 `--continue` 收集独立模块的错误，不打包、不运行测试；通过后选择 `normal`，复用编译缓存并执行 Release 模块单元测试及 Rust 工作区测试。`debug-check` 独立验证 Debug 生产代码和单元测试，在正式 APK 构建前完成需要的变体验证。常规验证保留 Gradle Build Cache、Configuration Cache、Kotlin 增量编译和 Rust 缓存；编译报告使用 Kotlin 原生 build report，不再使用临时 FIR 探针、清空缓存或反复切换编译器进程的实验流程。所有验证通过后，使用原有正式 APK 工作流。
 
 - 使用现有版本目录与 Wrapper 统一版本；将真正重复的 Android Library、JVM、Compose 配置收敛为最小的 Gradle convention plugins 或等效公共配置，保留模块自身差异。优先采用惰性任务注册、精确输入输出和可缓存任务，避免新增重复构建编排。
 - 以 GitHub Actions runner 实际 CPU、内存为依据，实测 Kotlin Daemon/in-process、worker 数和 GC 后选型；不为手机建立编译参数体系。保留 Build Cache、Configuration Cache 和有效增量编译，日常不执行 clean。
