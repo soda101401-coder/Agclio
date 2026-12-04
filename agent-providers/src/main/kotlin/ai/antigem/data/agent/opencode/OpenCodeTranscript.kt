@@ -1276,7 +1276,7 @@ class OpenCodeTranscript(var sessionId: String = "") {
 
     /** The choice card of a pending form. */
     private fun formCall(f: Form): ToolCall? {
-        val q = questionnaireOf(f) ?: return null
+        val q = if (f.isQuestion) questionnaireOf(f) ?: return null else null
         return ToolCall(id = formToolId(f.id), name = "question", toolType = ToolType.ASK_CHOICE, command = f.title.ifBlank { "Question" },
             status = "AWAITING_CHOICE", interactionType = "opencode", questionnaire = q)
     }

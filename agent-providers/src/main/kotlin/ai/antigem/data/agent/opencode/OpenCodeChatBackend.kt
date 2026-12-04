@@ -366,6 +366,8 @@ class OpenCodeChatBackend(
         }
     }
 
+    private val _pendingForms = MutableStateFlow<List<OpenCodeTranscript.Form>>(emptyList())
+    val pendingForms = _pendingForms.asStateFlow()
     private val _pendingPermissions = MutableStateFlow<List<OpenCodeTranscript.Permission>>(emptyList())
     val pendingPermissions: StateFlow<List<OpenCodeTranscript.Permission>> = _pendingPermissions.asStateFlow()
 
@@ -932,6 +934,7 @@ class OpenCodeChatBackend(
         _childInteractions.value = emptyList()
         _isStreaming.value = false
         _isLoadingConversation.value = false
+        _pendingForms.value = emptyList()
         _pendingPermissions.value = emptyList()
         _notice.value = null
         _runState.value = AgentRunSnapshot.IDLE
@@ -1529,6 +1532,7 @@ class OpenCodeChatBackend(
         _conversationError.value = null
         _isLoadingConversation.value = false
         _isStreaming.value = false
+        _pendingForms.value = emptyList()
         _pendingPermissions.value = emptyList()
         _notice.value = null
         _runState.value = AgentRunSnapshot.IDLE
@@ -1565,6 +1569,7 @@ class OpenCodeChatBackend(
         effectivePermissionMode.value = ""
         _conversationError.value = null
         _isLoadingConversation.value = true
+        _pendingForms.value = emptyList()
         _pendingPermissions.value = emptyList()
         _notice.value = null
         _runState.value = AgentRunSnapshot.IDLE
@@ -2499,6 +2504,7 @@ class OpenCodeChatBackend(
     fun submitChoices(toolCall: ToolCall, responses: List<AskQuestionResponseItemDto>) {
         backendScope.launch(worker) {
             val form = transcript.pendingForms.values.firstOrNull { OpenCodeTranscript.formToolId(it.id) == toolCall.id } ?: return@launch
+            if (!form.isQuestion) return@launch
             val questions = toolCall.questionnaire?.questions.orEmpty()
             if (questions.map { it.id } != form.questionKeys ||
                 questions.size != responses.size ||
@@ -2552,6 +2558,17 @@ class OpenCodeChatBackend(
         backendScope.launch(worker) {
             val form = transcript.pendingForms.values.firstOrNull { OpenCodeTranscript.formToolId(it.id) == toolCall.id } ?: return@launch
             settleForm(form, null)
+        }
+    }
+
+    fun replyNativeForm(form: OpenCodeTranscript.Form, answer: JsonObject?) {
+        backendScope.launch(worker) {
+            if (form.isQuestion || transcript.pendingForms[form.id] !== form) return@launch
+            if (answer != null && ai.antigem.data.agent.acp.AcpElicitationForm.fromOpenCode(form.title, form.fields)?.accepts(answer) != true) {
+                _toasts.tryEmit("表单内容无效，请检查原生字段。")
+                return@launch
+            }
+            settleForm(form, answer)
         }
     }
 
@@ -2879,6 +2896,7 @@ class OpenCodeChatBackend(
     private fun emitNow() {
         val id = attachedId ?: return
         _messages.value = transcript.toChatMessages(id)
+        _pendingForms.value = transcript.pendingForms.values.filterNot { it.isQuestion }
         _pendingPermissions.value = transcript.pendingPermissions.values.toList()
         _isStreaming.value = transcript.isTurnActive
         _notice.value = when {

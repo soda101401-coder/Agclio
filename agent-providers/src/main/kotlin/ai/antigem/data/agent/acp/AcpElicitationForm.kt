@@ -18,11 +18,38 @@ data class AcpFormField(
     val choices: List<AcpFormChoice>,
     val default: JsonElement?,
     val schema: JsonObject,
+    val openCode: Boolean = false,
 ) {
+    val custom: Boolean get() = openCode && (schema["custom"] as? JsonPrimitive)?.booleanOrNull == true
+    val hidden: Boolean get() = openCode && (schema["hidden"] as? JsonPrimitive)?.booleanOrNull == true
+    val externalUrl: String? get() = if (type == "external") schema.text("url") else null
+    val placeholder: String? get() = if (openCode) schema.text("placeholder") else null
+
+    fun active(answers: Map<String, JsonElement>): Boolean =
+        !openCode || (schema["when"] as? JsonArray).orEmpty().all { raw ->
+            val condition = raw as? JsonObject ?: return@all false
+            val actual = answers[condition.text("key")] ?: return@all false
+            val expected = condition["value"] ?: return@all false
+            fun equal(a: JsonElement, b: JsonElement): Boolean {
+                if (a == b) return true
+                val x = a as? JsonPrimitive ?: return false
+                val y = b as? JsonPrimitive ?: return false
+                return !x.isString && !y.isString && x.doubleOrNull != null && x.doubleOrNull == y.doubleOrNull
+            }
+            val matches = if (actual is JsonArray) actual.any { equal(it, expected) } else equal(actual, expected)
+            when (condition.text("op")) {
+                "eq" -> matches
+                "neq" -> !matches
+                else -> false
+            }
+        }
+
     fun accepts(value: JsonElement): Boolean {
+        if (type == "external") return value == JsonPrimitive(true)
         if (type == "array") {
             val values = (value as? JsonArray)?.map { it.stringValue() ?: return false } ?: return false
-            return values.distinct().size == values.size && values.all { v -> choices.any { it.value == v } } &&
+            return values.distinct().size == values.size && (custom || values.all { v -> choices.any { it.value == v } }) &&
+                (!openCode || !required || values.isNotEmpty()) &&
                 values.size >= (schema.number("minItems") ?: 0.0) &&
                 values.size <= (schema.number("maxItems") ?: Double.POSITIVE_INFINITY)
         }
@@ -30,12 +57,14 @@ data class AcpFormField(
         return when (type) {
             "string" -> {
                 val v = primitive.stringValue() ?: return false
-                val n = v.codePointCount(0, v.length)
-                (choices.isEmpty() || choices.any { it.value == v }) &&
+                val n = if (openCode) v.length else v.codePointCount(0, v.length)
+                (!openCode || !required || v.isNotEmpty()) &&
+                    (custom || (choices.isEmpty() && (!openCode || !schema.containsKey("options"))) || choices.any { it.value == v }) &&
                     n >= (schema.number("minLength") ?: 0.0) &&
                     n <= (schema.number("maxLength") ?: Double.POSITIVE_INFINITY) &&
                     when (schema.text("format")) {
-                        "email" -> v.contains('@') && !v.any(Char::isWhitespace)
+                        "email" -> if (openCode) Regex("""[^\s@]+@[^\s@]+\.[^\s@]+""").matches(v)
+                            else v.contains('@') && !v.any(Char::isWhitespace)
                         "uri" -> runCatching { java.net.URI(v).isAbsolute }.getOrDefault(false)
                         "date" -> runCatching { java.time.LocalDate.parse(v) }.isSuccess
                         "date-time" -> runCatching { java.time.OffsetDateTime.parse(v) }.isSuccess
@@ -60,11 +89,43 @@ data class AcpElicitationForm(
     val title: String? = null,
     val description: String? = null,
 ) {
+    // Walk in native field order: inactive values must not activate dependent fields.
+    fun activeContent(values: Map<String, JsonElement>): JsonObject {
+        val content = linkedMapOf<String, JsonElement>()
+        fields.forEach { field ->
+            if (field.active(content)) values[field.id]?.let { content[field.id] = it }
+        }
+        return JsonObject(content)
+    }
+
     fun accepts(content: JsonObject): Boolean =
-        content.keys.all { id -> fields.any { it.id == id } } &&
-            fields.all { field -> content[field.id]?.let(field::accepts) ?: !field.required }
+        activeContent(content) == content &&
+            fields.all { field -> !field.active(content) || (content[field.id]?.let(field::accepts) ?: !field.required) }
 
     companion object {
+        /** OpenCode native form: preserve keys, wire types and constraints, not MCP response envelopes. */
+        fun fromOpenCode(title: String, fields: List<JsonObject>): AcpElicitationForm? {
+            val result = fields.map { raw ->
+                val id = raw.text("key") ?: return null
+                val type = when (val kind = raw.text("type")) {
+                    "multiselect" -> "array"
+                    "string", "boolean", "integer", "number", "external" -> kind
+                    else -> return null
+                }
+                val choices = (raw["options"] as? JsonArray).orEmpty().map { item ->
+                    val option = item as? JsonObject ?: return null
+                    val value = option["value"]?.stringValue() ?: return null
+                    AcpFormChoice(value, option.text("label") ?: value, option.text("description"))
+                }
+                val required = type == "external" || (raw["required"] as? JsonPrimitive)?.booleanOrNull == true
+                val field = AcpFormField(id, raw.text("title") ?: id, raw.text("description"), type,
+                    required, choices, raw["default"], raw, openCode = true)
+                field.copy(default = field.default?.takeIf(field::accepts))
+            }
+            if (result.isEmpty() || result.map { it.id }.distinct().size != result.size) return null
+            return AcpElicitationForm("", result, title = title)
+        }
+
         fun parse(params: JsonObject): AcpElicitationForm? {
             if (params.text("mode") != "form") return null
             val schema = params.obj("requestedSchema") ?: return null

@@ -134,7 +134,7 @@ class OpenCodeTranscriptTest {
     }
 
     @Test
-    fun formsBecomeQuestions() {
+    fun generalFormsKeepNativeIdentityWithoutQuestionnaireProjection() {
         val t = OpenCodeTranscript("ses_q")
         t.apply("session.step.started", obj("""{"sessionID":"ses_q","assistantMessageID":"msg_q"}"""))
         t.apply("form.created", obj("""{"form":{"id":"frm_1","sessionID":"ses_q","title":"Pick a stack","fields":[
@@ -144,13 +144,13 @@ class OpenCodeTranscriptTest {
         assertEquals(ToolType.ASK_CHOICE, call.toolType)
         assertEquals("AWAITING_CHOICE", call.status)
         assertEquals(OpenCodeTranscript.formToolId("frm_1"), call.id)
-        val q = call.questionnaire!!.questions
-        assertEquals(listOf("Which language?", "Add tests?"), q.map { it.prompt })
-        assertFalse(q[0].isMultiSelect)
-        assertTrue(q[0].allowEmpty)
-        assertFalse(q[1].allowEmpty)
-        assertEquals(listOf("kt", "go"), q[0].options.map { it.id })
-        assertEquals("lang", t.pendingForms["frm_1"]!!.keyByPrompt["Which language?"])
+        assertNull(call.questionnaire)
+        val native = t.pendingForms["frm_1"]!!
+        val form = checkNotNull(ai.antigem.data.agent.acp.AcpElicitationForm.fromOpenCode(native.title, native.fields))
+        assertEquals(listOf("lang", "tests"), form.fields.map { it.id })
+        assertFalse(form.fields[0].required)
+        assertTrue(form.fields[1].required)
+        assertEquals(listOf("kt", "go"), form.fields[0].choices.map { it.value })
         t.apply("form.replied", obj("""{"formID":"frm_1"}"""))
         assertTrue(t.toChatMessages("ses_q").single().toolCalls.isEmpty())
     }

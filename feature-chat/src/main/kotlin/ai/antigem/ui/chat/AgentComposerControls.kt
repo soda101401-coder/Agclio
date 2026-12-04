@@ -275,10 +275,14 @@ internal fun AgentComposerRequests(
     }
     val openCodeSubmittingForms = if (state.isOpenCodeChat)
         viewModel.openCodeBackend.submittingForms.collectAsStateWithLifecycle().value else emptySet()
+    val openCodeForms = if (state.isOpenCodeChat && activeControls == null && !state.isPaseoChat)
+        viewModel.openCodeBackend.pendingForms.collectAsStateWithLifecycle().value else emptyList()
+    val openCodeForm = openCodeForms.firstOrNull { it.sessionId == currentConv?.id }
     val dockedQuestion = pendingQuestion?.takeIf {
-        !state.isReadOnlyChat && acpQuestion == null && paseoQuestion == null && codexElicitation == null && approvalItems.isEmpty()
+        !state.isReadOnlyChat && acpQuestion == null && paseoQuestion == null && codexElicitation == null && openCodeForm == null && approvalItems.isEmpty()
     }
-    SideEffect { onDockedQuestionChanged(dockedQuestion?.toolCall?.id) }
+    SideEffect { onDockedQuestionChanged(dockedQuestion?.toolCall?.id ?:
+        openCodeForm?.let { ai.antigem.data.agent.opencode.OpenCodeTranscript.formToolId(it.id) }) }
     DsExpandableContent(
         expanded = dockedQuestion != null
     ) {
@@ -299,6 +303,27 @@ internal fun AgentComposerRequests(
     }
 
     if (approvalItems.isEmpty() && !state.isReadOnlyChat) {
+        openCodeForm?.let { request ->
+            val form = remember(request) {
+                ai.antigem.data.agent.acp.AcpElicitationForm.fromOpenCode(request.title, request.fields)
+            }
+            val key = ai.antigem.data.agent.opencode.OpenCodeTranscript.formToolId(request.id)
+            val submitting = (request.sessionId to key) in openCodeSubmittingForms
+            if (form != null) {
+                NativeElicitationFormPanel(key, form, submissionPending = submitting, nativeCancelOnly = true) { action, content ->
+                    viewModel.openCodeBackend.replyNativeForm(request, if (action == "accept") content else null)
+                    true
+                }
+            } else {
+                ai.antigem.ui.components.AgentRequestFrame(
+                    title = request.title, subtitle = "暂不支持此原生表单格式。",
+                    actions = {
+                        ai.antigem.ui.designsystem.DsButton(text = "取消", enabled = !submitting,
+                            onClick = { viewModel.openCodeBackend.replyNativeForm(request, null) })
+                    }
+                ) {}
+            }
+        }
         paseoQuestion?.let { pending ->
             val form = pending.questionForm
             if (form != null) {
@@ -363,7 +388,7 @@ internal fun AgentComposerRequests(
     }
     return when {
         approvalItems.isNotEmpty() -> ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL
-        pendingQuestion != null || acpQuestion != null || paseoQuestion != null || codexElicitation != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
+        pendingQuestion != null || openCodeForm != null || acpQuestion != null || paseoQuestion != null || codexElicitation != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
         else -> null
     }
 }

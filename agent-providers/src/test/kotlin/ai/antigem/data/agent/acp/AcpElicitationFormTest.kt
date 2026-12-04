@@ -65,6 +65,26 @@ class AcpElicitationFormTest {
     }
 
     @Test
+    fun openCodeNativeFieldsRetainConditionsDefaultsCustomAndExternalAcknowledgement() {
+        val fields = Json.parseToJsonElement("""[
+          {"key":"enabled","type":"boolean","default":false},
+          {"key":"port","type":"integer","required":true,"minimum":1,"maximum":10,"when":[{"key":"enabled","op":"eq","value":true}]},
+          {"key":"tags","type":"multiselect","custom":true,"options":[{"value":"a","label":"Alpha"}],"maxItems":2},
+          {"key":"link","type":"external","url":"https://example.com"}
+        ]""").jsonArray.map { it.jsonObject }
+        val form = checkNotNull(AcpElicitationForm.fromOpenCode("Native", fields))
+        assertEquals(JsonPrimitive(false), form.fields[0].default)
+        assertTrue(form.accepts(objectOf("""{"enabled":false,"link":true,"tags":["custom"]}""")))
+        assertFalse(form.accepts(objectOf("""{"enabled":true,"link":true}""")))
+        assertFalse(form.accepts(objectOf("""{"enabled":false,"port":2,"link":true}""")))
+        assertFalse(form.accepts(objectOf("""{"enabled":true,"port":11,"link":true}""")))
+        assertTrue(form.accepts(objectOf("""{"enabled":true,"port":5,"link":true}""")))
+        assertFalse(form.accepts(objectOf("""{"enabled":false}""")))
+        assertEquals(objectOf("""{"enabled":false,"link":true}"""),
+            form.activeContent(objectOf("""{"enabled":false,"port":2,"link":true}""")))
+    }
+
+    @Test
     fun unsupportedAndCredentialSchemasDoNotBecomeFormInputs() {
         assertNull(AcpElicitationForm.parse(objectOf("""{"mode":"url","message":"Open"}""")))
         assertNull(AcpElicitationForm.parse(objectOf("""{"mode":"form","message":"Enter password","requestedSchema":{"type":"object","properties":{}}}""")))

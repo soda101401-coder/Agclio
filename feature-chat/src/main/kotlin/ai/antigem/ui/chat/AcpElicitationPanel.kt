@@ -35,6 +35,7 @@ internal fun NativeElicitationFormPanel(
     form: AcpElicitationForm,
     attribution: String? = null,
     submissionPending: Boolean? = null,
+    nativeCancelOnly: Boolean = false,
     onAnswer: (String, JsonObject?) -> Boolean,
 ) {
     val fields = form.fields
@@ -46,9 +47,9 @@ internal fun NativeElicitationFormPanel(
     val textStates = remember(requestId, form) { mutableStateMapOf<String, String>() }
     var localSubmitted by remember(requestId, form) { mutableStateOf(false) }
     val submitted = submissionPending ?: localSubmitted
-    val content = JsonObject(values.toMap())
+    val content = form.activeContent(values.toMap())
     val valid = form.accepts(content) && fields.all { field ->
-        !textStates.containsKey(field.id) || textStates[field.id].isNullOrEmpty() ||
+        !field.active(content) || field.custom || !textStates.containsKey(field.id) || textStates[field.id].isNullOrEmpty() ||
             values.containsKey(field.id)
     }
     fun answer(action: String) {
@@ -64,14 +65,14 @@ internal fun NativeElicitationFormPanel(
         icon = DsRoundedIcons.Help,
         actions = {
             DsActionPair(
-                secondaryLabel = "拒绝",
+                secondaryLabel = if (nativeCancelOnly) "取消" else "拒绝",
                 primaryLabel = "提交",
-                onSecondary = { answer("decline") },
+                onSecondary = { answer(if (nativeCancelOnly) "cancel" else "decline") },
                 onPrimary = { answer("accept") },
                 primaryEnabled = valid && !submitted,
                 secondaryEnabled = !submitted
             )
-            DsButton(text = "取消", onClick = { answer("cancel") }, enabled = !submitted, kind = DsButtonKind.TEXT,
+            if (!nativeCancelOnly) DsButton(text = "取消", onClick = { answer("cancel") }, enabled = !submitted, kind = DsButtonKind.TEXT,
                 modifier = Modifier.align(Alignment.End))
         }
     ) {
@@ -79,13 +80,24 @@ internal fun NativeElicitationFormPanel(
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("请勿在表单中填写密码、密钥或其他登录凭据。",
                 style = MaterialTheme.typography.bodySmall)
-            fields.forEach { field ->
+            fields.filter { !it.hidden && it.active(content) }.forEach { field ->
                 key(field.id) {
                     Text(field.title + if (field.required) " *" else "", style = MaterialTheme.typography.titleSmall)
                     field.description?.takeIf { it.isNotBlank() }?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall)
                     }
-                    if (field.type == "array" || field.choices.isNotEmpty()) {
+                    if (field.type == "external") {
+                        val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                        val url = field.externalUrl
+                        if (url != null && runCatching { java.net.URI(url).scheme?.lowercase() in setOf("http", "https") }.getOrDefault(false)) {
+                            DsButton(text = "打开链接", enabled = !submitted, kind = DsButtonKind.TEXT,
+                                onClick = { runCatching { uriHandler.openUri(url) } })
+                        }
+                        val checked = values[field.id] == JsonPrimitive(true)
+                        ai.antigem.ui.agents.QuestionOptionCard("已完成外部操作", null, checked, false, enabled = !submitted) {
+                            if (checked) values.remove(field.id) else values[field.id] = JsonPrimitive(true)
+                        }
+                    } else if (field.type == "array" || field.choices.isNotEmpty()) {
                         val selected = when (val v = values[field.id]) {
                             is JsonArray -> v.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet()
                             is JsonPrimitive -> setOf(v.content)
@@ -100,9 +112,28 @@ internal fun NativeElicitationFormPanel(
                                     checked, multiple, enabled = !submitted) {
                                     if (multiple) {
                                         val next = if (checked) selected - choice.value else selected + choice.value
-                                        values[field.id] = JsonArray(field.choices.filter { it.value in next }.map { JsonPrimitive(it.value) })
+                                        values[field.id] = JsonArray(next.map { JsonPrimitive(it) })
                                     } else values[field.id] = JsonPrimitive(choice.value)
                                 }
+                            }
+                            if (field.custom) {
+                                val extra = selected.filter { value -> field.choices.none { it.value == value } }
+                                if (multiple) extra.forEach { value ->
+                                    ai.antigem.ui.agents.QuestionOptionCard(value, null, true, true, enabled = !submitted) {
+                                        values[field.id] = JsonArray((selected - value).map { JsonPrimitive(it) })
+                                    }
+                                }
+                                val raw = if (multiple) textStates[field.id].orEmpty() else extra.firstOrNull().orEmpty()
+                                DsTextField(value = raw, enabled = !submitted, placeholder = field.placeholder ?: "自定义",
+                                    onValueChange = { next ->
+                                        if (multiple) textStates[field.id] = next
+                                        else if (next.isEmpty()) values.remove(field.id) else values[field.id] = JsonPrimitive(next)
+                                    })
+                                if (multiple) DsButton(text = "添加", enabled = !submitted && raw.isNotBlank(),
+                                    kind = DsButtonKind.TEXT, onClick = {
+                                        values[field.id] = JsonArray((selected + raw).map { JsonPrimitive(it) })
+                                        textStates.remove(field.id)
+                                    })
                             }
                         }
                     } else if (field.type == "boolean") {
@@ -118,7 +149,7 @@ internal fun NativeElicitationFormPanel(
                         }
                     } else {
                         val raw = textStates[field.id] ?: (values[field.id] as? JsonPrimitive)?.content.orEmpty()
-                        DsTextField(value = raw, enabled = !submitted, placeholder = field.title,
+                        DsTextField(value = raw, enabled = !submitted, placeholder = field.placeholder ?: field.title,
                             isError = raw.isNotEmpty() && values[field.id]?.let(field::accepts) != true,
                             onValueChange = { next ->
                                 textStates[field.id] = next
