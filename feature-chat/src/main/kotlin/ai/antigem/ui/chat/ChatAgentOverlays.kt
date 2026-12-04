@@ -171,6 +171,7 @@ internal fun ChatCloudDialogsHost(
 @Composable
 internal fun ChatModelSheetsHost(
     currentConv: Conversation?,
+    routedControls: ai.antigem.data.agent.AgentChatControls?,
     isClaudeChat: Boolean,
     isCodexChat: Boolean,
     isOpenCodeChat: Boolean,
@@ -195,7 +196,20 @@ internal fun ChatModelSheetsHost(
 ) {
     if (isClaudeChat) ai.antigem.ui.claude.ClaudeProviderSwitchDialog(claudeBackend)
 
-    if (showModelSelector && isClaudeChat) {
+    if (showModelSelector && (currentConv?.acpProvider != null || currentConv?.siwcAccountId != null)) {
+        val controls = routedControls?.takeIf { it.conversationId == currentConv?.id }
+        androidx.compose.runtime.key(currentConv?.id, currentConv?.acpProvider, currentConv?.siwcAccountId) {
+            ai.antigem.ui.models.AdvertisedModelSheet(
+                models = controls?.models.orEmpty(),
+                selectedModelId = controls?.modelId.orEmpty(),
+                refreshing = controls?.connection == ai.antigem.data.agent.AgentConnection.CONNECTING,
+                onRefresh = onRefreshQuotas,
+                onSelect = onSelectModel,
+                onDismiss = onDismissModelSelector,
+                enabled = controls?.connection == ai.antigem.data.agent.AgentConnection.READY
+            )
+        }
+    } else if (showModelSelector && isClaudeChat) {
         ai.antigem.ui.claude.ClaudeModelSheet(claudeBackend, claudeAccount, onDismissModelSelector)
     } else if (showModelSelector && isCodexChat) {
         ai.antigem.ui.codex.CodexModelSheet(

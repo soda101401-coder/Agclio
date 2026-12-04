@@ -27,6 +27,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -162,6 +163,38 @@ fun ModelChoiceSheet(
 
 fun modelMatches(query: String, vararg fields: String): Boolean =
     query.isEmpty() || fields.any { it.contains(query, ignoreCase = true) }
+
+/** Generic model catalogue: preserve the adapter's IDs, labels and order. */
+@Composable
+fun AdvertisedModelSheet(
+    models: List<AiModel>,
+    selectedModelId: String,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+    enabled: Boolean = true,
+) {
+    ModelChoiceSheet(onDismiss, refreshing, onRefresh, models.size) { query, noMatches, choose ->
+        val shown = models.filter { modelMatches(query, it.id, it.displayName, it.description) }
+        if (shown.isEmpty()) item("empty") {
+            ModelChoiceMessage(if (query.isNotBlank()) noMatches else stringResource(R.string.main_ui_no_models_loaded))
+        } else {
+            item("models") {
+                ModelChoiceGroupLabel(stringResource(R.string.codex_chat_ui_all_models), shown.size, first = true)
+            }
+            itemsIndexed(shown, key = { _, model -> model.id }, contentType = { _, _ -> "model" }) { index, model ->
+                ModelChoiceRow(model.displayName, model.description, index, shown.size,
+                    selected = model.id == selectedModelId, enabled = enabled,
+                    onSelect = { choose { onSelect(model.id) } },
+                    leading = {
+                        ModelBrandLogo(modelId = model.id, displayName = model.displayName,
+                            size = ai.antigem.ui.components.BrandLogoSizes.Menu, tone = BrandLogoTone.BrandColor)
+                    })
+            }
+        }
+    }
+}
 
 @Composable
 fun ModelChoiceGroupLabel(

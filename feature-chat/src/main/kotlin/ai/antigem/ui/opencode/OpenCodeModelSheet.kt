@@ -21,14 +21,16 @@ import androidx.compose.ui.res.stringResource
 
 @Composable
 fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
-    val models by backend.availableModels.collectAsState()
+    val models by backend.chatAvailableModels.collectAsState()
     val selected by backend.selectedModelId.collectAsState()
-    val refreshing by backend.isRefreshingModels.collectAsState()
-    val error by backend.modelsError.collectAsState()
+    val refreshing by backend.chatIsRefreshingModels.collectAsState()
+    val error by backend.chatModelsError.collectAsState()
     val groups = remember(models) { models.groupBy { it.baseName.ifBlank { it.id.substringBefore('/') } } }
-    LaunchedEffect(backend) { backend.refreshModels() }
+    val conversation by backend.currentConversation.collectAsState()
+    val conversationId = conversation?.id
+    LaunchedEffect(backend, conversationId) { backend.refreshChatModels() }
 
-    ModelChoiceSheet(onDismiss, refreshing, { backend.refreshModels() }, modelCount = models.size) { query, noMatches, choose ->
+    ModelChoiceSheet(onDismiss, refreshing, { backend.refreshChatModels() }, modelCount = models.size) { query, noMatches, choose ->
         if (error != null) item("error") { ModelChoiceMessage(error.orEmpty(), error = true) }
         var first = true
         groups.forEach { (provider, modelsInGroup) ->
@@ -43,7 +45,10 @@ fun OpenCodeModelSheet(backend: OpenCodeChatBackend, onOpenSettings: () -> Unit,
                         (metadata + stringResource(R.string.codex_chat_ui_default_suffix)).trimStart(' ', '·')
                     } else metadata
                     ModelChoiceRow(model.displayName, description, index, shown.size, model.id == selected, {
-                        choose { backend.selectModel(model.id) }
+                        choose {
+                            if (backend.currentConversation.value?.id == conversationId &&
+                                backend.chatAvailableModels.value.any { it.id == model.id }) backend.selectModel(model.id)
+                        }
                     }, leading = {
                         ModelBrandLogo(modelId = model.id, displayName = model.displayName,
                             size = ai.antigem.ui.components.BrandLogoSizes.Menu, tone = BrandLogoTone.BrandColor)

@@ -147,7 +147,7 @@ private fun acpInstallGuide(agent: AgentKind, missingBinary: String?): AcpInstal
 
 internal fun AgentApproval.toApprovalItem(agent: AgentKind, answer: (String, String?) -> Unit): ApprovalItem {
     val actions = choices.filterNot { it.id == denyId }
-        .map { choice -> ApprovalChoice(choice.label) { answer(id, choice.id) } }
+        .map { choice -> ApprovalChoice(choice.label, choice.description.ifBlank { null }) { answer(id, choice.id) } }
     return ApprovalItem(
         key = id,
         agent = agent,
@@ -185,7 +185,9 @@ internal fun AgentComposerRequests(
         }
         activeControls != null && currentConv != null ->
             remember(state.activeConversationKey, activeControls.approval, currentConv.agent, viewModel) {
-                listOfNotNull(activeControls.approval?.toApprovalItem(currentConv.agent, viewModel::answerChatApproval))
+                listOfNotNull(activeControls.approval?.toApprovalItem(currentConv.agent) { request, choice ->
+                    viewModel.answerChatApproval(activeControls.conversationId, request, choice)
+                })
             }
         state.isCodexChat -> {
             val approvalMessages = if (state.codexPending.isNotEmpty()) state.messages else emptyList()

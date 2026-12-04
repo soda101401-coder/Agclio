@@ -2390,6 +2390,7 @@ fun ChatScreen(
             ) {
                 ChatModelSheetsHost(
                     currentConv = currentConv,
+                    routedControls = backendControls,
                     isClaudeChat = mode.isClaude,
                     isCodexChat = mode.isCodex,
                     isOpenCodeChat = mode.isOpenCode,
@@ -2406,7 +2407,7 @@ fun ChatScreen(
                     isRefreshingModels = isRefreshingModels,
                     showModelSelector = showModelSelector,
                     onRefreshQuotas = { viewModel.refreshQuotas(force = true, showToastFeedback = true) },
-                    onSelectModel = { modelId -> viewModel.selectModel(modelId) },
+                    onSelectModel = { modelId -> viewModel.selectModelForConversation(currentConv?.id, modelId) },
                     onOpenCodexSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.CODEX) },
                     onOpenOpenCodeProviders = { settingsRequest = ChatSettingsRequest(openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS) },
                     onOpenPaseoSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.PASEO) },

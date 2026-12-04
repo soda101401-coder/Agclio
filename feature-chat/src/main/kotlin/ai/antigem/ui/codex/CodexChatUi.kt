@@ -153,17 +153,25 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
     val tierChoice by backend.nativeServiceTierChoice.collectAsState()
     val refreshing by backend.isRefreshingModels.collectAsState()
     val error by backend.modelsError.collectAsState()
-    val limits by backend.rateLimits.collectAsState()
+    val limits by backend.chatRateLimits.collectAsState()
+    val conversation by backend.currentConversation.collectAsState()
+    val conversationId = conversation?.id
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    LaunchedEffect(backend) {
+    suspend fun refreshFocusedLimits() {
+        if (backend.currentConversation.value?.id != conversationId) return
+        if (conversationId != null && backend.nativeRuntimeId(conversationId) != null)
+            backend.refreshFocusedNativeAccount(conversationId)
+        else backend.refreshRateLimits()
+    }
+    LaunchedEffect(backend, conversationId) {
         backend.refreshModels()
-        backend.refreshRateLimits()
+        refreshFocusedLimits()
     }
     val windows = remember(limits) { codexQuotaWindows(limits) }
 
     ModelChoiceSheet(onDismiss, refreshing, modelCount = models.size, onRefresh = {
         backend.refreshModels()
-        scope.launch { backend.refreshRateLimits() }
+        scope.launch { refreshFocusedLimits() }
     }) { query, noMatches, choose ->
         if (error != null) item("error") { ModelChoiceMessage(error.orEmpty(), error = true) }
         val shown = models.filter { modelMatches(query, "Codex", it.displayName, it.id, it.description) }
@@ -177,7 +185,10 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                     model.displayName + if (model.isDefault) stringResource(R.string.codex_chat_ui_default_suffix) else "",
                     model.description, index, shown.size, model.id == selected,
                     onSelect = {
-                        choose { backend.selectModel(model.id) }
+                        choose {
+                            if (backend.currentConversation.value?.id == conversationId &&
+                                backend.availableModels.value.any { it.id == model.id }) backend.selectModel(model.id)
+                        }
                     },
                     leading = { ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = 24.dp) }
                 )
@@ -194,9 +205,12 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
             val options = backend.serviceTierOptions(tiers)
             itemsIndexed(options, key = { _, option -> "service-tier:${option.id}" }) { index, option ->
                 ModelChoiceRow(option.name, option.description, index, options.size,
-                    selected = option.id == tierChoice?.takeIf { it.modelId == selected }?.tierId.orEmpty(),
+                    selected = option.id == tierChoice?.takeIf { it.conversationId == conversationId && it.modelId == selected }?.tierId.orEmpty(),
                     enabled = !refreshing,
-                    onSelect = { backend.selectNativeServiceTier(option.id.ifBlank { null }) },
+                    onSelect = {
+                        if (backend.currentConversation.value?.id == conversationId && backend.selectedModelId.value == selected)
+                            backend.selectNativeServiceTier(option.id.ifBlank { null })
+                    },
                     warning = option.id.isNotBlank() && option.id != "default" && option.id != "flex")
             }
         }

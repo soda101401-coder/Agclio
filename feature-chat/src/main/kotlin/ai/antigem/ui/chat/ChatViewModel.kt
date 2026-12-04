@@ -1057,11 +1057,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             ?.let { backendRegistry.controlBackend(it)?.selectOption(it.id, optionId, choiceId) }
     }
 
-    fun answerChatApproval(requestId: String, choiceId: String?) {
-        store.currentConversation.value?.let { backendRegistry.controlBackend(it)?.answerApproval(it.id, requestId, choiceId) }
+    fun answerChatApproval(requestId: String, choiceId: String?) =
+        answerChatApproval(store.currentConversation.value?.id, requestId, choiceId)
+
+    internal fun answerChatApproval(conversationId: String?, requestId: String, choiceId: String?) {
+        val current = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
+        val request = activeControls.value?.takeIf { it.conversationId == current.id }?.approval
+            ?.takeIf { it.id == requestId } ?: return
+        if (choiceId != null && request.choices.none { it.id == choiceId }) return
+        backendRegistry.controlBackend(current)?.answerApproval(current.id, requestId, choiceId)
     }
 
     fun selectModel(modelId: String) = backendRegistry.selectModel(store.currentConversation.value, modelId)
+
+    internal fun selectModelForConversation(conversationId: String?, modelId: String) {
+        val current = store.currentConversation.value
+        if (current?.id != conversationId) return
+        if (current != null && backendRegistry.ownerOf(current) in setOf(AgentBackendRegistry.Owner.ACP, AgentBackendRegistry.Owner.SIWC)) {
+            val controls = activeControls.value?.takeIf { it.conversationId == current.id && it.connection == ai.antigem.data.agent.AgentConnection.READY }
+                ?: return
+            if (controls.models.none { it.id == modelId }) return
+        }
+        backendRegistry.selectModel(current, modelId)
+    }
     private var nativeTerminalOpen = false
     private var terminalBoundary = 0L
 
