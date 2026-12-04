@@ -184,7 +184,7 @@ class CodexChatBackend(
 
     /** Shared service-tier choices for the full model picker and next-turn controls. */
     fun serviceTierOptions(tiers: List<NativeServiceTier>?): List<NativeServiceTier> =
-        if (tiers == null) emptyList() else listOf(
+        if (tiers.isNullOrEmpty()) emptyList() else listOf(
             NativeServiceTier("", "跟随会话", "不发送额外的档位覆盖"),
             NativeServiceTier("default", "标准速度", "仅覆盖下一次手动轮次")
         ) + tiers
@@ -270,8 +270,9 @@ class CodexChatBackend(
                 listOf(AgentControlChoice("inherit", "默认"), AgentControlChoice("build", "Build"),
                     AgentControlChoice("plan", "Plan")), category = "mode")
         }
-        val reasoning = combine(efforts, effort) { choices, selected ->
-            AgentControl("reasoning", "推理", selected, choices.map { e ->
+        val reasoning = combine(efforts, effort, selectedModelId) { choices, selected, activeModel ->
+            val advertised = choices.takeIf { activeModel == modelId }.orEmpty()
+            AgentControl("reasoning", "推理", selected.takeIf { it in advertised }, advertised.map { e ->
                 AgentControlChoice(e, when {
                     e.equals("medium", true) -> "Med"
                     e.equals("xhigh", true) -> "XHigh"
@@ -946,7 +947,8 @@ class CodexChatBackend(
                         if (!current()) return@onSuccess
                         val raw = models.filter { it.str("hidden") != "true" && !it.str("id").isNullOrBlank() }
                         val nextEfforts = raw.associate { m ->
-                            m.str("id").orEmpty() to m.a("supportedReasoningEfforts").orEmpty().mapNotNull { it.obj().str("reasoningEffort") }
+                            m.str("id").orEmpty() to m.a("supportedReasoningEfforts").orEmpty()
+                                .mapNotNull { it.obj().str("reasoningEffort")?.takeIf(String::isNotBlank) }.distinct()
                         }
                         val nextDefaults = raw.associate { m -> m.str("id").orEmpty() to m.str("defaultReasoningEffort").orEmpty() }
                         val list = raw.map { m ->
@@ -1935,7 +1937,7 @@ class CodexChatBackend(
         _nativeServiceTiers.value = catalog
         val choice = _nativeServiceTierChoice.value ?: return
         val options = catalog[choice.modelId]
-        if (options == null || (choice.tierId != "default" && options.none { it.id == choice.tierId })) {
+        if (serviceTierOptions(options).none { it.id == choice.tierId }) {
             if (_nativeServiceTierChoice.compareAndSet(choice, null))
                 _toasts.tryEmit("原服务档位已不可用，后续轮次跟随会话设置。")
         }
@@ -1973,8 +1975,7 @@ class CodexChatBackend(
         }
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX } ?: return
         val model = _selectedModelId.value
-        val options = _nativeServiceTiers.value[model] ?: return
-        if (tier != "default" && options.none { it.id == tier }) return
+        if (serviceTierOptions(_nativeServiceTiers.value[model]).none { it.id == tier }) return
         _nativeServiceTierChoice.value = NativeServiceTierChoice(conv.id, model, tier)
     }
 
