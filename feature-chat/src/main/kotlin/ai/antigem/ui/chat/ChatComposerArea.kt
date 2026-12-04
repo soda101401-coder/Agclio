@@ -685,7 +685,7 @@ private fun ai.antigem.data.agent.AgentControl.toComposerGroup(
 })
 
 private enum class ComposerControlSource {
-    UNAVAILABLE, ROUTED, NATIVE_OPTIONS, CLAUDE, PASEO, CODEX, AGY_ACP_DRAFT, AGY
+    UNAVAILABLE, ROUTED, NATIVE_OPTIONS, CODEX, AGY_ACP_DRAFT, AGY
 }
 
 private fun composerControlSource(
@@ -701,8 +701,6 @@ private fun composerControlSource(
     hasBackendControls -> if (activeControls == null) ComposerControlSource.UNAVAILABLE else ComposerControlSource.ROUTED
     isAgyAcp -> ComposerControlSource.AGY_ACP_DRAFT
     hasNativeOptions -> ComposerControlSource.NATIVE_OPTIONS
-    state.isClaudeChat -> ComposerControlSource.CLAUDE
-    state.isPaseoChat -> ComposerControlSource.PASEO
     state.isCodexChat -> ComposerControlSource.CODEX
     state.isOpenCodeChat -> ComposerControlSource.UNAVAILABLE
     else -> ComposerControlSource.AGY
@@ -758,7 +756,7 @@ private fun ChatComposerModelControls(
     val source = composerControlSource(state, activeControls, hasBackendControls, modelControlsReady, isAgyAcp,
         nativeOptionsBackend != null)
     val rustHostGeneration = when (source) {
-        ComposerControlSource.CLAUDE, ComposerControlSource.CODEX, ComposerControlSource.AGY -> {
+        ComposerControlSource.CODEX, ComposerControlSource.AGY -> {
             val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsState()
             remember(rustHostStatus) { ai.antigem.data.local.LocalServerManager.rustHostConnection().generation }
         }
@@ -768,10 +766,11 @@ private fun ChatComposerModelControls(
     val sections = when (source) {
         ComposerControlSource.UNAVAILABLE, ComposerControlSource.AGY_ACP_DRAFT -> ComposerCardSections()
         ComposerControlSource.ROUTED -> routedComposerSections(viewModel, state, checkNotNull(activeControls), chatControlQuota)
-        ComposerControlSource.CLAUDE -> claudeComposerSections(viewModel, state, rustHostGeneration)
-        ComposerControlSource.PASEO -> paseoComposerSections(viewModel, state)
         ComposerControlSource.CODEX -> codexComposerSections(viewModel, state, rustHostGeneration, callbacks.showToast)
-        ComposerControlSource.NATIVE_OPTIONS -> nativeComposerSections(checkNotNull(nativeOptionsBackend), currentConv?.id, selectedModelId)
+        ComposerControlSource.NATIVE_OPTIONS -> {
+            val controls = nativeComposerSections(checkNotNull(nativeOptionsBackend), currentConv?.id, selectedModelId)
+            if (state.isClaudeChat) controls.copy(quotaWindows = claudeComposerQuota(viewModel, state)) else controls
+        }
         ComposerControlSource.AGY -> agyComposerSections(viewModel, state, rustHostGeneration)
     }
 
@@ -899,24 +898,15 @@ private fun routedComposerSections(
 }
 
 @Composable
-private fun claudeComposerSections(
+private fun claudeComposerQuota(
     viewModel: ChatViewModel,
     state: ChatComposerUiState,
-    rustHostGeneration: String?,
-): ComposerCardSections {
+): List<ai.antigem.domain.model.QuotaWindowUi> {
     val context = LocalContext.current
-    val currentConv = state.currentConv
     val currentModel = state.currentModel
     val claudeBackend = viewModel.claudeBackend
-    val models by claudeBackend.modelInfos.collectAsState()
     val selected = state.selectedModelId
-    val effort by claudeBackend.effort.collectAsState()
-    val appliedEffort by claudeBackend.appliedEffort.collectAsState()
-    val thinking by claudeBackend.thinkingEnabled.collectAsState()
-    val mode by claudeBackend.permissionMode.collectAsState()
     val custom = ai.antigem.data.agent.claude.ClaudeChatBackend.providerOf(selected).isNotEmpty()
-    val info = models.firstOrNull { it.value == selected }.takeUnless { custom }
-    val levels = info?.supportedEffortLevels.orEmpty()
     val quotaWindows = if (!custom && state.showModelQuota) {
         val limits by claudeBackend.rateLimits.collectAsState()
         val usage by viewModel.claudeChatUsage.collectAsState()
@@ -930,112 +920,8 @@ private fun claudeComposerSections(
             selected, currentModel.displayName, groups, overrides
         )?.headerWindows.orEmpty()
     } else emptyList()
-    val tierOptions = if (levels.isNotEmpty()) (listOf<String?>(null) + levels).map { level ->
-        val label = ai.antigem.ui.claude.effortLabel(context, level) +
-            if (level == null && appliedEffort != null) " (${ai.antigem.ui.claude.effortLabel(context, appliedEffort)})" else ""
-        ComposerControlOption(level ?: "default", label, level == effort) {
-            claudeBackend.setEffort(level)
-        }
-    } else emptyList()
-    var claudeCatalog by remember(currentConv?.id, custom, info?.supportsAutoMode, mode) {
-        mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
-    }
-    LaunchedEffect(currentConv?.id, rustHostGeneration, custom, info?.supportsAutoMode, mode) {
-        claudeCatalog = ai.antigem.data.local.RustPermissionManager.catalog(
-            source = "claude",
-            claudeContext = org.json.JSONObject()
-                .put("currentMode", mode)
-                .put("customProvider", custom)
-                .put("supportsAutoMode", info?.supportsAutoMode == true)
-        )
-    }
-    val permissionOptions = claudeCatalog?.shortcuts.orEmpty().takeIf { info != null || custom }.orEmpty().mapNotNull { opt ->
-        val label = quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
-        ComposerControlOption(opt.id, label, opt.selected) {
-            claudeBackend.setPermissionMode(opt.id)
-        }
-    }
-    val additionalOptions = if (levels.isEmpty() && info != null && !custom) {
-        listOf(ComposerOptionGroup(
-            category = AgentControlCategory.REASONING,
-            title = stringResource(R.string.claude_chat_controls_thinking),
-            options = listOf(
-                ComposerControlOption("on", stringResource(R.string.agclio_composer_on), thinking) { claudeBackend.setThinking(true) },
-                ComposerControlOption("off", stringResource(R.string.agclio_ui_off), !thinking) { claudeBackend.setThinking(false) }
-            )
-        ))
-    } else emptyList()
-    LaunchedEffect(custom) {
-        if (!custom) viewModel.refreshClaudeChatAccount()
-    }
-    return ComposerCardSections(
-        quotaWindows = quotaWindows,
-        controlGroups = listOf(
-            ComposerOptionGroup(AgentControlCategory.REASONING, "推理", tierOptions),
-            ComposerOptionGroup(AgentControlCategory.PERMISSION, "权限", permissionOptions),
-        ) + additionalOptions,
-    )
-}
-
-@Composable
-private fun paseoComposerSections(
-    viewModel: ChatViewModel,
-    state: ChatComposerUiState,
-): ComposerCardSections {
-    val context = LocalContext.current
-    val currentConv = state.currentConv
-    val paseoSelection = state.paseoSelection
-    val selectedModelId = state.selectedModelId
-    val provider = state.paseoProviders.firstOrNull { it.id == (currentConv?.paseoProvider ?: paseoSelection.provider) }
-    val draft = currentConv?.id?.startsWith("paseo-draft:") == true
-    val native = if (!draft && currentConv != null) key(currentConv.id) {
-        val id = currentConv.id
-        val focused = remember(viewModel, id) {
-            viewModel.paseoBackend.sessionControls.map { it[id] }.distinctUntilChanged()
-        }
-        focused.collectAsStateWithLifecycle(initialValue = null).value
-    } else null
-    val modelId = if (draft) selectedModelId.ifBlank { paseoSelection.model.orEmpty() } else native?.model.orEmpty()
-    val model = provider?.models?.firstOrNull { it.id == modelId }
-    val thinkingId = if (draft) paseoSelection.thinkingOptionId.takeIf {
-        paseoSelection.provider == provider?.id && paseoSelection.model == modelId
-    } else native?.thinkingOptionId
-    val modeId = if (draft) paseoSelection.modeId.takeIf { paseoSelection.provider == provider?.id }
-        else native?.modeId
-    val tierOptions = model?.thinkingOptions.orEmpty().map { option ->
-        ComposerControlOption(option.id, option.label, option.id == thinkingId) {
-            viewModel.paseoBackend.selectPaseoThinking(option.id)
-        }
-    }
-    val permissionOptions = provider?.modes.orEmpty().filter { draft || it.id in native?.availableModes.orEmpty() }.map { option ->
-        ComposerControlOption(option.id, option.label, option.id == modeId) {
-            viewModel.paseoBackend.selectPaseoMode(option.id)
-        }
-    }
-    val additionalOptions = if (!draft && currentConv != null) {
-        val agentId = currentConv.id
-        native?.options.orEmpty().mapNotNull { control ->
-            val choices: List<Pair<Any, String>> = when (control.type) {
-                "toggle" -> listOf(
-                    true to context.getString(R.string.agclio_composer_on),
-                    false to context.getString(R.string.agclio_ui_off)
-                )
-                "select" -> control.choices.map { it.value to it.label }
-                else -> emptyList()
-            }
-            if (choices.isEmpty()) null else ComposerOptionGroup(AgentControlCategory.OTHER, control.label, choices.map { (value, label) ->
-                ComposerControlOption(value.toString(), label, value == control.value) {
-                    viewModel.paseoBackend.selectSessionProviderOption(agentId, control.key, value)
-                }
-            })
-        }
-    } else emptyList()
-    return ComposerCardSections(
-        controlGroups = listOf(
-            ComposerOptionGroup(AgentControlCategory.REASONING, "推理", tierOptions),
-            ComposerOptionGroup(AgentControlCategory.PERMISSION, "权限", permissionOptions),
-        ) + additionalOptions,
-    )
+    LaunchedEffect(custom) { if (!custom) viewModel.refreshClaudeChatAccount() }
+    return quotaWindows
 }
 
 @Composable

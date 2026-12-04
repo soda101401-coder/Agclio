@@ -111,9 +111,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     )
 
     internal fun nativeChatOptionsBackend(conversation: Conversation?, draftAgent: AgentKind): ai.antigem.data.agent.AgentChatOptionsBackend? =
-        backendRegistry.backendOf(conversation?.agent ?: draftAgent)
-            .takeIf { backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.NATIVE }
-            as? ai.antigem.data.agent.AgentChatOptionsBackend
+        when (backendRegistry.ownerOf(conversation)) {
+            AgentBackendRegistry.Owner.PASEO -> paseoBackend
+            AgentBackendRegistry.Owner.NATIVE -> backendRegistry.backendOf(conversation?.agent ?: draftAgent)
+                as? ai.antigem.data.agent.AgentChatOptionsBackend
+            else -> null
+        }
 
     // Only the actual display owner and, for negotiated controls, its session ID
     // determine subscriptions. Conversation metadata updates do not change this route.

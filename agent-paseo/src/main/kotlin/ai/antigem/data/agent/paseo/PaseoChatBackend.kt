@@ -3,6 +3,9 @@ package ai.antigem.data.agent.paseo
 import android.app.Application
 import android.net.Uri
 import ai.antigem.data.agent.ChatSessionStore
+import ai.antigem.data.agent.AgentChatOptionsBackend
+import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.data.agent.updateConversationRow
 import ai.antigem.data.agent.updateFocusedConversation
@@ -26,6 +29,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -50,7 +54,7 @@ class PaseoChatBackend(
     private val app: Application,
     private val scope: CoroutineScope,
     private val store: ChatSessionStore
-) {
+) : AgentChatOptionsBackend {
     private val client = PaseoDaemonClient(app)
     private val localDaemon = PaseoLocalDaemonAccess(app)
     private val _localService = PaseoManagedInstallation.status
@@ -220,6 +224,57 @@ class PaseoChatBackend(
     )
     private val _sessionControls = MutableStateFlow<Map<String, SessionControls>>(emptyMap())
     val sessionControls = _sessionControls.asStateFlow()
+
+    override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> =
+        combine(store.currentConversation, providers, connectionConfig, sessionControls) { conv, providers, config, sessions ->
+            if (conv?.paseo != true) return@combine emptyList()
+            val selection = config.selection
+            val provider = providers.firstOrNull { it.id == (conv.paseoProvider ?: selection.provider) }
+            val draft = conv.id.startsWith("paseo-draft:")
+            val native = sessions[conv.id].takeUnless { draft }
+            val activeModel = if (draft) modelId.ifBlank { selection.model.orEmpty() } else native?.model.orEmpty()
+            val model = provider?.models?.firstOrNull { it.id == activeModel }
+            val thinking = if (draft) selection.thinkingOptionId.takeIf {
+                selection.provider == provider?.id && selection.model == activeModel
+            } else native?.thinkingOptionId
+            val mode = if (draft) selection.modeId.takeIf { selection.provider == provider?.id } else native?.modeId
+            buildList {
+                add(AgentControl("reasoning", "推理", thinking,
+                    model?.thinkingOptions.orEmpty().map { AgentControlChoice(it.id, it.label) }, category = "thought_level"))
+                add(AgentControl("mode", "权限", mode,
+                    provider?.modes.orEmpty().filter { draft || it.id in native?.availableModes.orEmpty() }
+                        .map { AgentControlChoice(it.id, it.label) }, category = "permission"))
+                native?.options.orEmpty().forEach { control ->
+                    val choices = providerOptionValues(control)
+                    if (choices.isNotEmpty()) add(AgentControl("feature:${control.key}", control.label,
+                        choices.firstOrNull { it.first == control.value }?.first?.toString(),
+                        choices.map { (value, label) -> AgentControlChoice(value.toString(), label, control.description.orEmpty()) }))
+                }
+            }.filter { it.choices.isNotEmpty() }
+        }
+
+    private fun providerOptionValues(control: PaseoOptionControl): List<Pair<Any, String>> = when (control.type) {
+        "toggle" -> listOf(true to "开启", false to "关闭")
+        "select" -> control.choices.map { it.value to it.label }
+        else -> emptyList()
+    }
+
+    override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
+        val conv = store.currentConversation.value?.takeIf { it.paseo && it.id == conversationId } ?: return
+        when (optionId) {
+            "reasoning" -> {
+                val activeModel = if (conv.id.startsWith("paseo-draft:")) conv.modelId else sessionControls.value[conv.id]?.model
+                if (activeModel == modelId) selectPaseoThinking(choiceId)
+            }
+            "mode" -> selectPaseoMode(choiceId)
+            else -> if (optionId.startsWith("feature:")) {
+                val key = optionId.removePrefix("feature:")
+                val control = sessionControls.value[conv.id]?.options?.firstOrNull { it.key == key } ?: return
+                val value = providerOptionValues(control).singleOrNull { it.first.toString() == choiceId }?.first ?: return
+                selectSessionProviderOption(conv.id, key, value)
+            }
+        }
+    }
 
     private val selection get() = _connectionConfig.value.selection
     private var currentId: String? = null

@@ -3,6 +3,11 @@ package ai.antigem.data.agent.claude
 import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
+import ai.antigem.data.agent.AgentChatOptionsBackend
+import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.local.LocalServerManager
+import ai.antigem.core.resources.R
 import ai.antigem.data.agent.updateConversationRow
 import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.agent.ChatSessionStore
@@ -27,6 +32,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,7 +73,7 @@ class ClaudeChatBackend(
     private val prefs: ClaudePreferences,
     private val client: ClaudeBridgeClient = ClaudeBridgeClient(context = application),
     private val uiHooks: ai.antigem.data.agent.AgentUiHooks = ai.antigem.data.agent.AgentUiHooks.NoOp
-) : AgentChatBackend {
+) : AgentChatBackend, AgentChatOptionsBackend {
 
     override val kind = AgentKind.CLAUDE
 
@@ -131,6 +142,75 @@ class ClaudeChatBackend(
     private val _permissionMode = MutableStateFlow("")
     private val controlMutex = Mutex()
     val permissionMode: StateFlow<String> = _permissionMode.asStateFlow()
+
+    override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> {
+        val custom = providerOf(modelId).isNotEmpty()
+        val modelInfo = modelInfos.map { models -> models.firstOrNull { it.value == modelId }.takeUnless { custom } }
+            .distinctUntilChanged()
+        val reasoning = combine(modelInfo, effort, appliedEffort, thinkingEnabled) { info, selected, applied, thinking ->
+            val levels = info?.supportedEffortLevels.orEmpty()
+            fun effortLabel(level: String?): String = when (level) {
+                null -> application.getString(R.string.claude_ui_kit_effort_default)
+                "none" -> "关闭"
+                "low" -> application.getString(R.string.claude_ui_kit_effort_low)
+                "medium" -> application.getString(R.string.claude_ui_kit_effort_medium)
+                "high" -> application.getString(R.string.claude_ui_kit_effort_high)
+                "xhigh" -> application.getString(R.string.claude_ui_kit_effort_xhigh)
+                "max" -> application.getString(R.string.claude_ui_kit_effort_max)
+                else -> level.replaceFirstChar { it.uppercase() }
+            }
+            when {
+                levels.isNotEmpty() -> AgentControl("reasoning", "推理", selected ?: "default",
+                    (listOf<String?>(null) + levels).map { level ->
+                        AgentControlChoice(level ?: "default", effortLabel(level) +
+                            if (level == null && applied != null) " (${effortLabel(applied)})" else "")
+                    }, category = "thought_level")
+                info != null && !custom -> AgentControl("thinking",
+                    application.getString(R.string.claude_chat_controls_thinking), if (thinking) "on" else "off",
+                    listOf(AgentControlChoice("on", application.getString(R.string.agclio_composer_on)),
+                        AgentControlChoice("off", application.getString(R.string.agclio_ui_off))), category = "thought_level")
+                else -> null
+            }
+        }
+        val hostGeneration = LocalServerManager.rustHostStatus.map { LocalServerManager.rustHostConnection().generation }
+            .distinctUntilChanged()
+        val permissions = combine(modelInfo, permissionMode, hostGeneration) { info, mode, generation ->
+            Triple(info, mode, generation)
+        }.flatMapLatest { (info, mode, generation) ->
+            flow {
+                emit(null as AgentControl?)
+                if (generation == null || (info == null && !custom)) return@flow
+                val catalog = try {
+                    RustPermissionManager.catalog(source = "claude", claudeContext = org.json.JSONObject()
+                        .put("currentMode", mode).put("customProvider", custom)
+                        .put("supportsAutoMode", info?.supportsAutoMode == true))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) { null }
+                val choices = catalog?.shortcuts.orEmpty()
+                if (choices.isNotEmpty()) emit(AgentControl("permission", "权限",
+                    choices.firstOrNull { it.selected }?.id,
+                    choices.map { AgentControlChoice(it.id, it.id, permissionKind = it.kind) }, category = "permission"))
+            }
+        }
+        return combine(reasoning, permissions) { reasoningOption, permissionOption -> listOfNotNull(reasoningOption, permissionOption) }
+    }
+
+    override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
+        val conv = store.currentConversation.value ?: return
+        if (conv.id != conversationId || conv.agent != kind || conv.acpProvider != null || conv.paseo ||
+            selectedModelId.value != modelId) return
+        val custom = providerOf(modelId).isNotEmpty()
+        val info = modelInfos.value.firstOrNull { it.value == modelId }.takeUnless { custom }
+        when (optionId) {
+            "reasoning" -> if (info?.supportedEffortLevels.orEmpty().isNotEmpty() &&
+                (choiceId == "default" || choiceId in info?.supportedEffortLevels.orEmpty()))
+                setEffort(choiceId.takeUnless { it == "default" })
+            "thinking" -> if (info != null && info.supportedEffortLevels.isEmpty() && choiceId in setOf("on", "off"))
+                setThinking(choiceId == "on")
+            "permission" -> setPermissionMode(choiceId)
+        }
+    }
 
     private val _fastModeState = MutableStateFlow("off")
     val fastModeState: StateFlow<String> = _fastModeState.asStateFlow()
