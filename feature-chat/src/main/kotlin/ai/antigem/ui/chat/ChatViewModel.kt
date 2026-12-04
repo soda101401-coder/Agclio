@@ -1431,6 +1431,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     } }, paseoBackend.queuedMessages, acpFallback = emptyList())
     fun sendQueuedNow(conversationId: String?, id: String) {
         val conversation = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
+        if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.PASEO) {
+            paseoBackend.sendQueuedNow(id)
+            return
+        }
         if (backendRegistry.ownerOf(conversation) != AgentBackendRegistry.Owner.NATIVE) return
         when (conversation.agent) {
             AgentKind.CODEX -> codexBackend.sendQueuedNow(id)
@@ -1442,6 +1446,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
 
     fun deleteQueued(conversationId: String?, id: String) {
         val conversation = store.currentConversation.value?.takeIf { it.id == conversationId } ?: return
+        if (backendRegistry.ownerOf(conversation) == AgentBackendRegistry.Owner.PASEO) {
+            paseoBackend.deleteQueued(id)
+            return
+        }
         if (backendRegistry.ownerOf(conversation) != AgentBackendRegistry.Owner.NATIVE) return
         when (conversation.agent) {
             AgentKind.CODEX -> codexBackend.deleteQueued(id)

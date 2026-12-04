@@ -163,9 +163,9 @@ class PaseoChatBackend(
                     id = it.id,
                     text = it.text,
                     attachmentCount = it.attachments.size,
-                    canSendNow = false,
-                    canDelete = false,
-                    isPending = !it.accepted
+                    canSendNow = it.nativeQueueId != null && client.serverInfo?.features?.contains("agentMessageQueue") == true && !it.queueOperation,
+                    canDelete = it.nativeQueueId != null && client.serverInfo?.features?.contains("agentMessageQueue") == true && !it.queueOperation,
+                    isPending = !it.accepted || it.queueOperation
                 )
             }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -1049,7 +1049,8 @@ class PaseoChatBackend(
                     if (!isQueued) context?.second?.invoke(agentId)
                     _submissions.update { current ->
                         val pending = current[submission.id] ?: return@update current
-                        current + (submission.id to pending.copy(serverId = server, accepted = true, queued = isQueued))
+                        current + (submission.id to pending.copy(serverId = server, accepted = true, queued = isQueued,
+                            nativeQueueId = if (isQueued) (payload.opt("messageId") as? String)?.takeIf { it.isNotBlank() } else null))
                     }
                     if (timelineReplicas[agentId]?.let { synchronized(it) { it.position } } == null) legacyTimelineRefreshes.trySend(agentId)
                 }
@@ -1110,6 +1111,50 @@ class PaseoChatBackend(
                 File(temporary.path + ".part").delete()
             }
         }
+
+    fun sendQueuedNow(id: String) = changeQueuedMessage(id, promote = true)
+
+    fun deleteQueued(id: String) = changeQueuedMessage(id, promote = false)
+
+    private fun changeQueuedMessage(id: String, promote: Boolean) {
+        val conv = store.currentConversation.value?.takeIf { it.paseo } ?: return
+        val item = _submissions.value[id]?.takeIf { it.conversationId == conv.id && it.queued &&
+            !it.queueOperation && !it.failed && it.serverId == client.serverId } ?: return
+        val nativeId = item.nativeQueueId ?: return
+        if (client.serverInfo?.features?.contains("agentMessageQueue") != true) return
+        val target = client.captureConnectedSocket() ?: return
+        _submissions.update { current ->
+            val latest = current[id] ?: return@update current
+            current + (id to latest.copy(queueOperation = true))
+        }
+        scope.launch {
+            try {
+                val spec = if (promote) PaseoProtocol.promoteQueueItem(conv.id, nativeId)
+                    else PaseoProtocol.withdrawQueueItem(conv.id, nativeId)
+                val response = client.request(spec, expectedSocket = target)
+                if (!client.ownsSocket(target)) return@launch
+                val payload = response.optJSONObject("payload") ?: response
+                check(payload.optString("agentId") == conv.id && payload.optString("messageId") == nativeId)
+                check(payload.optBoolean(if (promote) "promoted" else "withdrawn")) {
+                    (payload.opt("error") as? String) ?: "消息已离开队列或正在发送。"
+                }
+                if (promote) _submissions.update { current ->
+                    val latest = current[id] ?: return@update current
+                    current + (id to latest.copy(queued = false, queueOperation = false))
+                } else finishSubmission(id, failed = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _error.value = error.message ?: "Paseo 队列操作失败"
+            } finally {
+                _submissions.update { current ->
+                    val latest = current[id] ?: return@update current
+                    if (latest.serverId != item.serverId) current
+                    else current + (id to latest.copy(queueOperation = false))
+                }
+            }
+        }
+    }
 
     private fun finishSubmission(id: String, failed: Boolean) {
         _submissions.update { current ->
@@ -2172,6 +2217,8 @@ data class PaseoSubmission(
     val queued: Boolean = false,
     val initial: Boolean = false,
     val serverId: String? = null,
+    val nativeQueueId: String? = null,
+    val queueOperation: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val attachments: List<ChatAttachment> = emptyList()
 )
@@ -2237,7 +2284,7 @@ data class PaseoHost(
 }
 
 /** Native daemon option controls, shared by draft settings and running-agent controls. */
-data class PaseoOptionChoice(val value: String, val label: String)
+data class PaseoOptionChoice(val value: String, val label: String, val description: String? = null)
 
 data class PaseoOptionControl(
     val key: String,
@@ -2262,7 +2309,8 @@ data class PaseoOptionControl(
         // Unknown values remain unselected. The shared renderer offers choices instead of
         // pretending an unknown native toggle is on or off.
         return AgentControl(key, label, values.singleOrNull { it.first == value }?.first?.toString(),
-            values.map { (value, label) -> AgentControlChoice(value.toString(), label) },
+            values.map { (value, label) -> AgentControlChoice(value.toString(), label,
+                choices.firstOrNull { it.value == value }?.description.orEmpty()) },
             scope = scope, type = if (type == "toggle") AgentControlType.TOGGLE else AgentControlType.SELECT,
             description = description.orEmpty())
     }
@@ -2277,16 +2325,20 @@ private fun paseoOptionControls(payload: JSONObject): List<PaseoOptionControl> {
         val type = control.optString("type")
         if (type != "toggle" && type != "select") return@mapNotNull null
         val choices = control.optJSONArray("choices")
-        // The daemon returns effective options separately from the control descriptor.
-        // A descriptor's default is not the current value of an existing session.
-        val effective = options?.opt(key)?.takeUnless { it == JSONObject.NULL }
+        val nativeChoices = (0 until (choices?.length() ?: 0)).mapNotNull { n ->
+            val choice = choices?.optJSONObject(n) ?: return@mapNotNull null
+            val value = choice.opt("value") as? String ?: return@mapNotNull null
+            PaseoOptionChoice(value, (choice.opt("label") as? String) ?: value, choice.opt("description") as? String)
+        }
+        val reported = options?.opt(key)
+        val default = control.opt("defaultValue")
+        // Match the daemon client's native option presentation, including descriptor defaults.
+        val effective = if (type == "toggle") (reported as? Boolean) ?: (default as? Boolean) ?: false
+            else (reported as? String)?.takeIf { value -> nativeChoices.any { it.value == value } }
+                ?: (default as? String)
         PaseoOptionControl(key, control.optString("label", key),
-            control.optString("description").takeIf(String::isNotBlank), type, effective,
-            (0 until (choices?.length() ?: 0)).mapNotNull { n ->
-                val choice = choices?.optJSONObject(n) ?: return@mapNotNull null
-                val value = choice.opt("value") as? String ?: return@mapNotNull null
-                PaseoOptionChoice(value, (choice.opt("label") as? String) ?: value)
-            })
+            (control.opt("description") as? String) ?: (control.opt("tooltip") as? String), type, effective,
+            nativeChoices)
     }
 }
 

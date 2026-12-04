@@ -353,6 +353,16 @@ object PaseoProtocol {
         return requests
     }
 
+    fun promoteQueueItem(agentId: String, messageId: String) = request(
+        "agent.queue.promote.request", "agent.queue.promote.response",
+        mapOf("agentId" to agentId, "messageId" to messageId, "activeTurnBehavior" to "steer")
+    )
+
+    fun withdrawQueueItem(agentId: String, messageId: String) = request(
+        "agent.queue.withdraw.request", "agent.queue.withdraw.response",
+        mapOf("agentId" to agentId, "messageId" to messageId)
+    )
+
     fun agentStop(agentId: String) = request(
         "cancel_agent_request",
         "cancel_agent_response",
