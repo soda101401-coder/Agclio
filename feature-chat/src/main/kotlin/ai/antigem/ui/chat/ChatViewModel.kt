@@ -268,18 +268,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
 
-    private val noQuotas = MutableStateFlow<List<ModelQuota>>(emptyList())
-    private val alwaysFalse = MutableStateFlow(false)
-
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun <T> routed(
-        native: (AgentChatBackend) -> StateFlow<T>,
-        paseo: StateFlow<T>? = null,
+        native: (AgentChatBackend) -> Flow<T>,
+        paseo: Flow<T>? = null,
         siwc: StateFlow<T>? = null,
         acpFallback: T,
         paseoFallback: T = acpFallback,
         acpControls: ((AgentChatControls) -> T)? = null,
-        acp: (ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T = { acpFallback },
+        acp: ((ai.antigem.data.agent.acp.AcpChatBackend.SessionState) -> T)? = null,
     ): StateFlow<T> {
         return displayRoute.flatMapLatest { (owner, agent, id) ->
             when {
@@ -289,18 +286,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                     activeControls.map { controls ->
                         if (controls != null && controls.conversationId == id) acpControls(controls) else acpFallback
                     }
-                } else {
+                } else if (acp != null) {
                     activeAcp.map { session ->
                         if (session != null && session.transcript.conversation.id == id) acp(session) else acpFallback
                     }
-                }
+                } else flowOf(acpFallback)
                 owner == AgentBackendRegistry.Owner.PASEO -> paseo ?: flowOf(paseoFallback)
                 else -> native(backendRegistry.backendOf(agent))
             }
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, native(agyBackend).value)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, (native(agyBackend) as? StateFlow<T>)?.value ?: acpFallback)
     }
-
-    private val noQueued = MutableStateFlow<List<ai.antigem.domain.model.QueuedMessage>>(emptyList())
 
     private fun conversationFor(id: String): Conversation? =
         backendRegistry.findConversation(id, store.currentConversation.value)
@@ -345,7 +340,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             currentTokens = metric(value?.contextUsed),
             maxContextTokens = metric(value?.contextMax)
         )
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, ai.antigem.domain.model.ContextWindowState.EMPTY)
+    }
     val activeReportedUsage = focusedPaseoUsage.map { focused ->
         focused?.let { (_, value) ->
             ai.antigem.domain.model.ReportedTokenUsage(value?.input, value?.output, value?.cacheRead)
@@ -443,7 +438,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         }
     }
 
-    private val claudeQuotas: StateFlow<List<ModelQuota>> =
+    private val claudeQuotas: Flow<List<ModelQuota>> =
         combine(
             claudeBackend.selectedModelId,
             claudeBackend.rateLimits,
@@ -456,9 +451,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val groups = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groups(usage, live)
             val group = ai.antigem.data.agent.claude.ClaudeQuotaGroups.groupOf(modelId, claudeBackend.modelLabel(modelId), groups, overrides)
             listOfNotNull(group?.toModelQuota(modelId, pill))
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        }
     /** Codex's plan limits as the model pill's quota (the account's limits apply to every model). */
-    private val codexQuotas: StateFlow<List<ModelQuota>> = combine(codexBackend.selectedModelId, codexBackend.chatRateLimits) { modelId, limits ->
+    private val codexQuotas: Flow<List<ModelQuota>> = combine(codexBackend.selectedModelId, codexBackend.chatRateLimits) { modelId, limits ->
         val primary = limits?.primary ?: return@combine emptyList()
         fun countdown(resetsAt: Long?): String? = resetsAt?.let { s ->
             val left = s * 1000 - System.currentTimeMillis()
@@ -481,11 +476,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 weeklyResetCountdown = secondary?.let { countdown(it.resetsAt) }
             )
         )
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    }
     val quotas = routed({ backend -> when (backend.kind) {
         AgentKind.AGY -> agyBackend.quotas
         AgentKind.CLAUDE -> claudeQuotas
-        AgentKind.OPENCODE -> noQuotas
+        AgentKind.OPENCODE -> flowOf(emptyList<ModelQuota>())
         AgentKind.CODEX -> codexQuotas
     } }, acpFallback = emptyList())
     val quotaSummary = agyBackend.quotaSummary
@@ -538,10 +533,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val isCurrentChatActivelyRunning = routed({ backend -> when (backend.kind) {
         AgentKind.AGY -> agyBackend.isCurrentChatActivelyRunning
         AgentKind.CLAUDE -> claudeBackend.isCurrentChatActivelyRunning
-        AgentKind.OPENCODE -> openCodeBackend.isCurrentChatActivelyRunning
-        AgentKind.CODEX -> codexBackend.isCurrentChatActivelyRunning
+        AgentKind.OPENCODE, AgentKind.CODEX -> backend.isStreaming
     } }, paseoBackend.isStreaming, siwc = siwcProvider.streaming, acpFallback = false, acp = { it.busy && !it.connecting })
-    val isCurrentChatBackgroundActive = routed({ if (it.kind == AgentKind.AGY) agyBackend.isCurrentChatBackgroundActive else alwaysFalse }, acpFallback = false)
+    val isCurrentChatBackgroundActive = routed({ if (it.kind == AgentKind.AGY) agyBackend.isCurrentChatBackgroundActive else flowOf(false) }, acpFallback = false)
     fun terminateInstance(conversationId: String) {
         val conversation = conversationFor(conversationId)
         if (conversation == null) {
@@ -1309,7 +1303,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     val queuedMessages = routed({ backend -> when (backend.kind) {
         AgentKind.AGY -> agyBackend.queuedMessages
         AgentKind.CLAUDE -> claudeBackend.queuedMessages
-        AgentKind.OPENCODE -> noQueued
+        AgentKind.OPENCODE -> flowOf(emptyList<ai.antigem.domain.model.QueuedMessage>())
         AgentKind.CODEX -> codexBackend.queuedMessages
     } }, paseoBackend.queuedMessages, acpFallback = emptyList())
     fun sendQueuedNow(conversationId: String?, id: String) {
