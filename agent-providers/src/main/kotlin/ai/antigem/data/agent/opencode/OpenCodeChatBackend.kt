@@ -834,6 +834,8 @@ class OpenCodeChatBackend(
                         }
                         if (!ownsFocusedSession(pinned)) return@withContext
                         connected = false
+                        effectivePermissionJob?.cancel(); effectivePermissionJob = null
+                        permissionReadSequence++
                         focusedCatalog.value?.takeIf { client.sameServer(it.location, pinned) }?.let {
                             focusedCatalog.compareAndSet(it, null)
                         }
@@ -897,6 +899,8 @@ class OpenCodeChatBackend(
         _contextState.value = ContextWindowState.EMPTY
         _sessionUsage.value = SessionUsageSummary.EMPTY
         backendScope.launch(worker) {
+            effectivePermissionJob?.cancel(); effectivePermissionJob = null
+            permissionReadSequence++
             attachedId = null
             permissionScope = null
             formScope = null
@@ -1529,6 +1533,7 @@ class OpenCodeChatBackend(
     /** Loads the chat's messages, pending approvals and questions from OpenCode (on [worker]). */
     private suspend fun reload(id: String, capturedScope: OpenCodeBridgeClient.McpLocation? = null, recentOnly: Boolean = false): Boolean {
         val reloadStartedAt = System.nanoTime()
+        val permissionSequenceAtStart = permissionReadSequence
         val scope = capturedScope ?: try {
             client.mcpLocation(null, id)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -1590,11 +1595,10 @@ class OpenCodeChatBackend(
                 _selectedModelId.value = it
                 _variant.value = s.o("model").str("variant")
             }
-            s.str("agent")?.let { _agent.value = it }
-            val nativeMode = RustPermissionManager.openCodeEffectiveMode(application,
-                (s["permissions"] as? JsonArray)?.let { org.json.JSONArray(it.toString()) },
-                s.str("agent").orEmpty()).getOrNull().orEmpty()
-            if (attachedId == id && store.currentConversation.value?.id == id) effectivePermissionMode.value = nativeMode
+            if (permissionSequenceAtStart == permissionReadSequence && isCurrentNativeSession(id)) {
+                s.str("agent")?.let { _agent.value = it }
+                scheduleEffectivePermission(id, scope, s)
+            }
         }
         if (active) {
             running.add(id)
@@ -2296,8 +2300,16 @@ class OpenCodeChatBackend(
             prefs.setAgent(agentId)
             return
         }
-        val mode = effectivePermissionMode.value
         backendScope.launch(worker) {
+            // This explicit action can change native rules, unlike rendering them.
+            // Wait only for the already-running projection before preserving the mode.
+            while (true) {
+                val pending = effectivePermissionJob ?: break
+                pending.join()
+                if (effectivePermissionJob === pending) break
+            }
+            if (!isCurrentNativeSession(conv.id)) return@launch
+            val mode = effectivePermissionMode.value
             val location = runCatching { client.mcpLocation(null, conv.id) }.getOrElse {
                 _toasts.tryEmit("无法连接此会话的 OpenCode 实例：${it.message}")
                 return@launch
@@ -2324,17 +2336,33 @@ class OpenCodeChatBackend(
         }
     }
 
-    private suspend fun refreshEffectivePermission(id: String, location: OpenCodeBridgeClient.McpLocation): Boolean {
-        val session = client.get("/session/$id", location).getOrNull().obj().o("data") ?: return false
+    private var effectivePermissionJob: Job? = null
+    private var permissionReadSequence = 0L
+
+    private suspend fun refreshEffectivePermission(id: String, location: OpenCodeBridgeClient.McpLocation,
+        confirmed: JsonObject? = null): Boolean {
+        val sequence = ++permissionReadSequence
+        val session = confirmed ?: client.get("/session/$id", location).getOrNull().obj().o("data") ?: return false
         val rules = (session["permissions"] as? JsonArray)?.let { org.json.JSONArray(it.toString()) }
         val nativeAgent = session.str("agent").orEmpty()
         val mode = RustPermissionManager.openCodeEffectiveMode(application, rules,
             nativeAgent).getOrNull().orEmpty()
-        if (isCurrentNativeSession(id) && ownsFocusedSession(location)) {
+        currentCoroutineContext().ensureActive()
+        if (sequence == permissionReadSequence && isCurrentNativeSession(id) && ownsFocusedSession(location)) {
             if (nativeAgent.isNotBlank()) _agent.value = nativeAgent
             effectivePermissionMode.value = mode
         }
         return true
+    }
+
+    private fun scheduleEffectivePermission(id: String, scope: OpenCodeBridgeClient.McpLocation,
+        confirmed: JsonObject? = null) {
+        effectivePermissionJob?.cancel()
+        permissionReadSequence++
+        effectivePermissionJob = backendScope.launch(worker) {
+            if (isCurrentNativeSession(id) && ownsFocusedSession(scope))
+                refreshEffectivePermission(id, scope, confirmed)
+        }
     }
 
     fun setPermissionMode(mode: String) {
@@ -2358,7 +2386,10 @@ class OpenCodeChatBackend(
                 put("permissions", sessionRules ?: JsonArray(emptyList()))
             }, location)
             if (result.isSuccess) {
-                if (!refreshEffectivePermission(conv.id, location) && isCurrentNativeSession(conv.id))
+                val confirmed = result.getOrNull().obj().o("data")?.takeIf {
+                    it.str("id") == conv.id && it.str("agent") != null && it["permissions"] is JsonArray
+                }
+                if (!refreshEffectivePermission(conv.id, location, confirmed) && isCurrentNativeSession(conv.id))
                     _toasts.tryEmit("审批设置已提交，实际权限暂未确认。")
             } else _toasts.tryEmit("无法更改审批设置：${result.exceptionOrNull()?.message}")
         }
@@ -2721,16 +2752,14 @@ class OpenCodeChatBackend(
             }
             "session.agent.selected" -> d.str("agent")?.let {
                 _agent.value = it
-                refreshEffectivePermission(sid, scope)
+                scheduleEffectivePermission(sid, scope)
             }
             "session.permissions" -> {
-                val rules = (d["permissions"] as? JsonArray)?.let { org.json.JSONArray(it.toString()) }
-                if (rules != null) {
-                    val mode = RustPermissionManager.openCodeEffectiveMode(application, rules, _agent.value)
-                        .getOrNull().orEmpty()
-                    if (attachedId == sid && store.currentConversation.value?.id == sid && ownsFocusedSession(scope))
-                        effectivePermissionMode.value = mode
-                }
+                val rules = d["permissions"] as? JsonArray
+                if (rules != null) scheduleEffectivePermission(sid, scope, buildJsonObject {
+                    put("agent", _agent.value)
+                    put("permissions", rules)
+                })
             }
         }
         if (changed) messagePublisher.schedule()

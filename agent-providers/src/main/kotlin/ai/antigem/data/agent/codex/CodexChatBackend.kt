@@ -214,12 +214,27 @@ class CodexChatBackend(
     private val _effectivePermission = MutableStateFlow<CodexEffectivePermission?>(null)
     val effectivePermission: StateFlow<CodexEffectivePermission?> = _effectivePermission.asStateFlow()
 
-    private suspend fun recordEffectivePermission(threadId: String, raw: JsonObject?, fromSettings: Boolean) {
-        if (threadId != wantedId || threadId != store.currentConversation.value?.id) return
-        val result = RustPermissionManager.codexEffectivePermission(application, threadId, raw?.toString(), fromSettings)
-            ?: return
-        if (threadId == wantedId && threadId == store.currentConversation.value?.id)
-            _effectivePermission.value = CodexEffectivePermission(result.threadId, result.profileId, result.approvalPolicy, result.sandboxType)
+    private var effectivePermissionJob: Job? = null
+
+    // The native policy is already in force. Its display projection does not
+    // belong on the send or event-consumption path.
+    private fun recordEffectivePermission(threadId: String, raw: JsonObject?, fromSettings: Boolean,
+        binding: RustCodexRuntime.Binding?) {
+        if (threadId != wantedId || threadId != store.currentConversation.value?.id || raw == null) return
+        val sandboxKey = if (fromSettings) "sandboxPolicy" else "sandbox"
+        if (!raw.containsKey("activePermissionProfile") && !raw.containsKey("approvalPolicy") &&
+            !raw.containsKey(sandboxKey)) return
+        val origin = defaultAccountScope()
+        effectivePermissionJob?.cancel()
+        effectivePermissionJob = backendScope.launch(worker) {
+            val result = RustPermissionManager.codexEffectivePermission(application, threadId, raw.toString(), fromSettings)
+                ?: return@launch
+            ensureActive()
+            if (threadId == wantedId && threadId == store.currentConversation.value?.id &&
+                (if (binding == null) origin == defaultAccountScope() else RustCodexRuntime.isActiveBinding(application, binding))) {
+                _effectivePermission.value = CodexEffectivePermission(result.threadId, result.profileId, result.approvalPolicy, result.sandboxType)
+            }
+        }
     }
     private data class PermissionScope(val conversationId: String, val cwd: String?, val host: String, val generation: Long?)
     private data class ScopedNativePermission(val mode: String, val scope: PermissionScope)
@@ -553,6 +568,7 @@ class CodexChatBackend(
         _contextState.value = ContextWindowState.EMPTY
         _sessionUsage.value = SessionUsageSummary.EMPTY
         backendScope.launch(worker) {
+            effectivePermissionJob?.cancel(); effectivePermissionJob = null
             queueRefreshJob?.cancel(); queueRefreshJob = null
             queueReadSequence++
             switchTo(null)
@@ -1352,7 +1368,7 @@ class CodexChatBackend(
             _conversationError.value = "Codex 服务实例已变化，请重新加载会话。"
             return false
         }
-        recordEffectivePermission(id, JsonObject(read.orEmpty() + readResponse.orEmpty()), fromSettings = false)
+        recordEffectivePermission(id, JsonObject(read.orEmpty() + readResponse.orEmpty()), fromSettings = false, binding = binding)
         if (attachedId != id || wantedId != id) return false
         if (completedTurnId != null) {
             if (transcript.isTurnActive || turnStartedAt > reloadStartedAt) return false
@@ -1603,7 +1619,7 @@ class CodexChatBackend(
                 threadId = tid
                 client.rememberThreadBinding(tid, binding)
                 remap(conv.id, tid)
-                recordEffectivePermission(tid, r.getOrNull().obj(), fromSettings = false)
+                recordEffectivePermission(tid, r.getOrNull().obj(), fromSettings = false, binding = binding)
             }
             running.add(threadId)
             sentTo.add(threadId)
@@ -3253,7 +3269,7 @@ class CodexChatBackend(
         localConversations[conv.id] = conv
         client.rememberThreadBinding(tid, newSessionBinding)
         remap(conv.id, tid)
-        recordEffectivePermission(tid, r.getOrNull().obj(), fromSettings = false)
+        recordEffectivePermission(tid, r.getOrNull().obj(), fromSettings = false, binding = newSessionBinding)
         return tid
     }
 
@@ -3827,7 +3843,7 @@ class CodexChatBackend(
             "thread/settings/updated" -> if (tid != null) {
                 val settings = p.o("threadSettings")
                 observeThreadControls(tid, settings)
-                recordEffectivePermission(tid, settings, fromSettings = true)
+                recordEffectivePermission(tid, settings, fromSettings = true, binding = binding)
             }
             "thread/name/updated" -> if (tid != null) p.str("threadName")?.let { applyTitle(tid, it) }
             "account/rateLimits/updated" -> limitsOf(p.o("rateLimits"))?.let { limits ->
@@ -4024,6 +4040,7 @@ class CodexChatBackend(
     private suspend fun resync(binding: RustCodexRuntime.Binding?) {
         scheduleHistoryRefresh(binding)
         val id = attachedId?.takeIf { threadOnBinding(it, binding) } ?: return
+        effectivePermissionJob?.cancel(); effectivePermissionJob = null
         _effectivePermission.value = null
         sessionPermissionChoices.remove(id)
         requestedPermission.value = "inherit"
