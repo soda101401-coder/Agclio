@@ -423,7 +423,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
     }
 }
 
-// Shared between the AGY permission page, the ACP transport page and the chat composer.
+// Advanced AGY ACP startup permission setting.
 @Composable
 fun AgyAcpPermissionControl() {
     if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return

@@ -888,13 +888,15 @@ private fun routedComposerSections(
                 windows.takeIf { it.isNotEmpty() }?.let { group to it }
             } else emptyList()
     }
-    val effortControl = controls.options.firstOrNull { it.category == "thought_level" }
-        ?: controls.options.firstOrNull { opt ->
+    // Global ACP startup permissions are edited in native settings.
+    val sessionOptions = controls.options.filterNot { it.id == "agy-tool-approval" }
+    val effortControl = sessionOptions.firstOrNull { it.category == "thought_level" }
+        ?: sessionOptions.firstOrNull { opt ->
             val id = opt.id.lowercase()
             val lbl = opt.label.lowercase()
             "effort" in id || "thinking" in id || "reasoning" in id || "推理" in lbl
         }
-    val workMode = controls.options.firstOrNull { opt ->
+    val workMode = sessionOptions.firstOrNull { opt ->
         val category = opt.category.orEmpty().lowercase()
         val id = opt.id.lowercase()
         opt != effortControl && !id.contains("permission") && !id.contains("approval") &&
@@ -903,7 +905,7 @@ private fun routedComposerSections(
             (category == "mode" || opt.choices.any { it.id.equals("plan", true) || it.id.endsWith("-plan", true) })
     }
     val workModes = workMode?.toComposerOptions(viewModel::selectChatOption).orEmpty()
-    val modeCandidates = controls.options.filterNot { it == workMode || it == effortControl }
+    val modeCandidates = sessionOptions.filterNot { it == workMode || it == effortControl }
     val modeControl = modeCandidates.firstOrNull { opt ->
         val category = opt.category.orEmpty().lowercase()
         val id = opt.id.lowercase()
@@ -914,13 +916,13 @@ private fun routedComposerSections(
         opt.category == "mode" || "mode" in id || "模式" in lbl || "权限" in lbl
     }
     val tierOptions = effortControl?.toComposerOptions(viewModel::selectChatOption).orEmpty()
-    val permissionTitle = if (modeControl?.id == "agy-tool-approval") modeControl.label else "权限"
+    val permissionTitle = modeControl?.label
     val permissionOptions = modeControl?.toComposerOptions(viewModel::selectChatOption).orEmpty()
-    val additionalOptions = controls.options
+    val additionalOptions = sessionOptions
         .filterNot { it == workMode || it == effortControl || it == modeControl }
         .filter { it.choices.isNotEmpty() }
         .map { option ->
-            ComposerOptionGroup(option.label, option.toComposerOptions(viewModel::selectChatOption))
+            ComposerOptionGroup(option.label, option.toComposerOptions(viewModel::selectChatOption), advanced = true)
         }
     LaunchedEffect(controls.conversationId) { viewModel.refreshChatControlQuota() }
     return ComposerCardSections(
@@ -1060,7 +1062,7 @@ private fun paseoComposerSections(
                 ComposerControlOption(value.toString(), label, value == control.value) {
                     viewModel.paseoBackend.selectSessionProviderOption(agentId, control.key, value)
                 }
-            })
+            }, advanced = true)
         }
     } else emptyList()
     return ComposerCardSections(
@@ -1096,7 +1098,7 @@ private fun codexComposerSections(
     }
     val plan by codexBackend.planMode.collectAsState()
     val workModes = listOf(
-        ComposerControlOption("inherit", "跟随会话", plan == null) { codexBackend.setPlanMode(null) },
+        ComposerControlOption("inherit", "默认", plan == null) { codexBackend.setPlanMode(null) },
         ComposerControlOption("build", "Build", plan == false) { codexBackend.setPlanMode(false) },
         ComposerControlOption("plan", "Plan", plan == true) { codexBackend.setPlanMode(true) }
     )
@@ -1176,7 +1178,7 @@ private fun codexComposerSections(
     val resolvedCodex = codexCatalog
     val permissionTitle = "下一轮权限"
     val permissionOptions = (if (resolvedCodex != null && resolvedCodex.shortcuts.isNotEmpty()) listOf(
-        ComposerControlOption("inherit", "跟随", mode == "inherit") { codexBackend.setPermissionMode("inherit") }
+        ComposerControlOption("inherit", "默认", mode == "inherit") { codexBackend.setPermissionMode("inherit") }
     ) else emptyList()) + resolvedCodex?.shortcuts.orEmpty().mapNotNull { opt ->
         val label = quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
         ComposerControlOption(
@@ -1356,20 +1358,19 @@ private fun agyComposerSections(
     val command = project?.autoExecutionPolicy ?: global?.autoExecutionPolicy
     val fileAccess = project?.fileAccessPolicy ?: global?.nonWorkspaceFileAccessPolicy
     val review = project?.artifactReviewMode ?: global?.artifactReviewMode
-    val inherited = project != null && project.autoExecutionPolicy == null && project.fileAccessPolicy == null
     var agyCatalog by remember(currentConv?.id, securityHub, project?.id, rustHostGeneration, hubStatus.generation, hubStatus.accountRevision) {
         mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
     }
     // A review-only change must not rebuild the permission selector.
     LaunchedEffect(currentConv?.id, securityHub, project?.id, rustHostGeneration,
-        hubStatus.generation, hubStatus.accountRevision, global != null, command, fileAccess, inherited) {
+        hubStatus.generation, hubStatus.accountRevision, global != null, command, fileAccess) {
         agyCatalog = if (global == null) null else {
             ai.antigem.data.local.RustPermissionManager.catalog(
                 source = "agy-hub",
                 agyHubContext = org.json.JSONObject()
                     .put("hasGlobal", true)
-                    .put("hasProject", project != null)
-                    .put("inherited", inherited)
+                    // Display effective permission values; inheritance is edited in settings.
+                    .put("hasProject", false)
                     .apply {
                         command?.let { put("autoExecutionPolicy", it) }
                         fileAccess?.let { put("fileAccessPolicy", it) }
@@ -1394,17 +1395,14 @@ private fun agyComposerSections(
             }
         )
     }
-    val additionalOptions = if (global != null) buildList {
-        val reviewChoices = buildList {
-            if (project != null) add("ARTIFACT_REVIEW_MODE_UNSPECIFIED" to "继承")
-            add("ARTIFACT_REVIEW_MODE_ALWAYS" to "询问")
-            add("ARTIFACT_REVIEW_MODE_AUTO" to "智能")
-            add("ARTIFACT_REVIEW_MODE_TURBO" to "自动")
-        }
-        add(ComposerOptionGroup("成果审阅", reviewChoices.map { (id, label) ->
-            val selected = if (project != null) (project.artifactReviewMode ?: "ARTIFACT_REVIEW_MODE_UNSPECIFIED") == id
-                else review == id
-            ComposerControlOption(id, label, selected,
+    val additionalOptions = if (global != null) {
+        val reviewChoices = listOf(
+            "ARTIFACT_REVIEW_MODE_ALWAYS" to "询问",
+            "ARTIFACT_REVIEW_MODE_TURBO" to "自动"
+        )
+        val title = if (review == "ARTIFACT_REVIEW_MODE_AUTO") "成果审阅 · 智能" else "成果审阅"
+        listOf(ComposerOptionGroup(title, reviewChoices.map { (id, label) ->
+            ComposerControlOption(id, label, review == id,
                 onSelectWithResult = { done ->
                     if (!viewModel.agyBackend.canConfigureConversationSecurity(currentConv) ||
                         securityHub != ai.antigem.data.preferences.AuthPreferences.currentHubUrl) done(false)
@@ -1412,14 +1410,6 @@ private fun agyComposerSections(
                     else manager.updateGlobalArtifactReviewMode(id, done)
                 }
             )
-        }))
-        add(ComposerOptionGroup("全局终端沙箱", listOf(false, true).map { enabled ->
-            ComposerControlOption(enabled.toString(), if (enabled) "开启" else "关闭",
-                global.enableTerminalSandbox == enabled, onSelectWithResult = { done ->
-                    if (!viewModel.agyBackend.canConfigureConversationSecurity(currentConv) ||
-                        securityHub != ai.antigem.data.preferences.AuthPreferences.currentHubUrl) done(false)
-                    else manager.updateGlobalTerminalSandbox(enabled, done)
-                })
         }))
     } else emptyList()
     LaunchedEffect(Unit) { viewModel.refreshQuotas(force = true, showToastFeedback = false) }

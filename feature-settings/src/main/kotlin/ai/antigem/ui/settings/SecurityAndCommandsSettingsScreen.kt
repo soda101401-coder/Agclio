@@ -121,6 +121,7 @@ internal fun CommandsSettingsScreen(
         onSetGlobalTerminalSandbox = { securityManager.updateGlobalTerminalSandbox(it) },
         onSetProjectInheritGlobal = { securityManager.setProjectInheritGlobal(it) },
         onSetProjectPreset = { proj, presetId -> securityManager.applySecurityPreset(proj, presetId) },
+        onSetProjectReview = { proj, review -> securityManager.updateProjectReview(proj, review) },
         onRefreshSecurityAndProjects = { securityManager.loadSecurityAndProjectSettings() },
         onSetDefaultApprovalScope = { scope ->
             settingsWriteScope.launch { authPrefs.setDefaultApprovalScope(scope) }
@@ -292,6 +293,7 @@ private fun CommandsSubScreen(
     onSetGlobalTerminalSandbox: (Boolean) -> Unit,
     onSetProjectInheritGlobal: (ai.antigem.data.remote.AgyHubClient.ProjectItem) -> Unit,
     onSetProjectPreset: (ai.antigem.data.remote.AgyHubClient.ProjectItem, presetId: String) -> Unit,
+    onSetProjectReview: (ai.antigem.data.remote.AgyHubClient.ProjectItem, review: String) -> Unit,
     onRefreshSecurityAndProjects: () -> Unit,
     onSetDefaultApprovalScope: (String) -> Unit,
     onAddPermissionRule: (action: String, pattern: String, decision: String) -> Unit,
@@ -1032,6 +1034,31 @@ private fun CommandsSubScreen(
                                         minHeight = 34.dp
                                     )
                                 }
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Text("成果审阅", style = AntiGemDesign.typography.rowTitle)
+                                val reviewModes = listOf(
+                                    "ARTIFACT_REVIEW_MODE_UNSPECIFIED",
+                                    "ARTIFACT_REVIEW_MODE_ALWAYS",
+                                    "ARTIFACT_REVIEW_MODE_AUTO",
+                                    "ARTIFACT_REVIEW_MODE_TURBO"
+                                )
+                                AgentModeSetting(
+                                    options = reviewModes,
+                                    selected = project.artifactReviewMode ?: "ARTIFACT_REVIEW_MODE_UNSPECIFIED",
+                                    label = { mode -> when (mode) {
+                                        "ARTIFACT_REVIEW_MODE_UNSPECIFIED" -> "使用全局设置"
+                                        "ARTIFACT_REVIEW_MODE_ALWAYS" -> "询问"
+                                        "ARTIFACT_REVIEW_MODE_AUTO" -> "智能"
+                                        else -> "自动"
+                                    } },
+                                    description = { mode -> when (mode) {
+                                        "ARTIFACT_REVIEW_MODE_UNSPECIFIED" -> "跟随全局成果审阅策略"
+                                        "ARTIFACT_REVIEW_MODE_ALWAYS" -> "请求人工审阅"
+                                        "ARTIFACT_REVIEW_MODE_AUTO" -> "由 AGY 决定是否请求审阅"
+                                        else -> "无需人工审阅"
+                                    } },
+                                    onSelect = { mode -> onSetProjectReview(project, mode) }
+                                )
                             }
                         }
                     }

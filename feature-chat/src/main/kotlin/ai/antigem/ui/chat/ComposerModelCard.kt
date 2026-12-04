@@ -83,7 +83,11 @@ internal data class ComposerControlOption(
     val onSelect: () -> Unit = {},
 )
 
-internal data class ComposerOptionGroup(val title: String, val options: List<ComposerControlOption>)
+internal data class ComposerOptionGroup(
+    val title: String,
+    val options: List<ComposerControlOption>,
+    val advanced: Boolean = false,
+)
 
 private enum class PopoverExit { DISMISS, OPEN_PICKER }
 
@@ -106,6 +110,7 @@ internal fun ComposerModelCardPopover(
     onDismiss: () -> Unit,
 ) {
     var exit by remember { mutableStateOf<PopoverExit?>(null) }
+    var showAdvanced by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val keyboard = LocalSoftwareKeyboardController.current
     val imeBottom = WindowInsets.ime.getBottom(density)
@@ -228,7 +233,7 @@ internal fun ComposerModelCardPopover(
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         ControlOptions(DsRoundedIcons.Reasoning, "推理", tierOptions)
                     }
-                    additionalOptions.filter { it.options.isNotEmpty() }.forEach { group ->
+                    additionalOptions.filter { !it.advanced && it.options.isNotEmpty() }.forEach { group ->
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         ControlOptions(DsRoundedIcons.Reasoning, group.title, group.options)
                     }
@@ -241,6 +246,24 @@ internal fun ComposerModelCardPopover(
                             options = permissionOptions,
                             compactPermissionLabels = true
                         )
+                    }
+                    val advancedOptions = additionalOptions.filter { it.advanced && it.options.isNotEmpty() }
+                    if (advancedOptions.isNotEmpty()) {
+                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                                .clickable { showAdvanced = !showAdvanced }.padding(horizontal = 8.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(if (showAdvanced) "收起更多会话选项" else "更多会话选项",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f))
+                            Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(16.dp))
+                        }
+                        if (showAdvanced) advancedOptions.forEach { group ->
+                            ControlOptions(DsRoundedIcons.Reasoning, group.title, group.options)
+                        }
                     }
 
                 }
