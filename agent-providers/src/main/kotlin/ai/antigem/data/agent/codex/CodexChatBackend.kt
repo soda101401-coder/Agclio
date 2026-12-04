@@ -112,6 +112,9 @@ data class CodexPending(
     internal val binding: RustCodexRuntime.Binding? = null
 ) {
     val isQuestion get() = method == "item/tool/requestUserInput"
+    // Null is an older server; an empty array is an explicit native catalogue.
+    val commandDecisions: JsonArray? get() = if (method == "item/commandExecution/requestApproval")
+        params["availableDecisions"] as? JsonArray else null
 }
 
 /**
@@ -3467,6 +3470,15 @@ class CodexChatBackend(
 
     // ------------------------------------------------------------------ approvals & questions
 
+    /** Reply with the exact decision advertised by the live native request. */
+    fun replyCommandDecision(key: String, decision: JsonElement) {
+        backendScope.launch(worker) {
+            val p = pendingAll[key] ?: return@launch
+            if (p.commandDecisions == null) return@launch
+            answer(p, buildJsonObject { put("decision", decision) })
+        }
+    }
+
     /** Allows a request: once, or for the rest of the session ([always]). */
     fun approve(key: String, always: Boolean = false) {
         backendScope.launch(worker) {
@@ -3517,7 +3529,13 @@ class CodexChatBackend(
     }
 
     private suspend fun answer(p: CodexPending, result: JsonElement): Boolean {
-        if (pendingAll[p.key] == null || p.key in _answeringRequests.value) return false
+        if (pendingAll[p.key] !== p || p.key in _answeringRequests.value) return false
+        val decisions = p.commandDecisions
+        val decision = (result as? JsonObject)?.get("decision")
+        if (decisions != null && (decision == null || decision !in decisions)) {
+            _toasts.tryEmit("Codex 未提供此审批操作，请使用原生请求中的选项。")
+            return false
+        }
         _answeringRequests.value += p.key
         try {
             val r = client.reply(p.key, result, p.binding)

@@ -232,7 +232,8 @@ internal fun AgentComposerRequests(
     DsExpandableContent(
         expanded = approvalItems.isNotEmpty()
     ) {
-        val canBatch = approvalItems.isNotEmpty() && activeControls == null && !state.isPaseoChat
+        val canBatch = approvalItems.isNotEmpty() && approvalItems.none { it.nativeActions != null } &&
+            activeControls == null && !state.isPaseoChat
         ai.antigem.ui.agents.AgentApprovalPanel(
             items = approvalItems.ifEmpty { lastApprovalItems[0] },
             submissionPending = when {

@@ -1,6 +1,7 @@
 package ai.antigem.ui.codex
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsButtonKind
 
 import ai.antigem.core.resources.R
 import ai.antigem.ui.models.modelMatches
@@ -31,6 +32,7 @@ import ai.antigem.ui.agents.ApprovalChoice
 import ai.antigem.ui.agents.ApprovalItem
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 
 /**
@@ -51,6 +53,29 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
                     ?: prm.a("command")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.joinToString(" ")
                     ?: tool?.command.orEmpty()
                 val rule = prm.a("proposedExecpolicyAmendment")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+                val nativeActions = p.commandDecisions?.map { decision ->
+                    val scalar = (decision as? JsonPrimitive)?.contentOrNull
+                    val objectDecision = decision as? JsonObject
+                    val execRule = objectDecision?.o("acceptWithExecpolicyAmendment")?.a("execpolicy_amendment")
+                    val networkRule = objectDecision?.o("applyNetworkPolicyAmendment")?.o("network_policy_amendment")
+                    val label = when {
+                        scalar == "accept" -> context.getString(R.string.codex_chat_ui_allow)
+                        scalar == "acceptForSession" -> context.getString(R.string.codex_chat_ui_allow_for_session)
+                        scalar == "decline" -> "拒绝并继续任务"
+                        scalar == "cancel" -> "拒绝并中断任务"
+                        execRule != null -> context.getString(R.string.codex_chat_ui_always_allow_rule,
+                            execRule.joinToString(" ") { (it as? JsonPrimitive)?.contentOrNull ?: it.toString() })
+                        networkRule?.str("action") == "allow" -> "始终允许访问 ${networkRule.str("host").orEmpty()}"
+                        networkRule?.str("action") == "deny" -> "始终禁止访问 ${networkRule.str("host").orEmpty()}"
+                        else -> scalar ?: decision.toString()
+                    }
+                    val kind = when {
+                        scalar == "accept" -> DsButtonKind.PRIMARY
+                        scalar == "decline" || scalar == "cancel" || networkRule?.str("action") == "deny" -> DsButtonKind.DANGER
+                        else -> DsButtonKind.SECONDARY
+                    }
+                    ApprovalChoice(label) { backend.replyCommandDecision(p.key, decision) } to kind
+                }
                 ApprovalItem(
                     key = p.key,
                     agent = AgentKind.CODEX,
@@ -59,8 +84,9 @@ fun codexApprovalItems(context: android.content.Context, pending: List<CodexPend
                     subtitle = network?.let { "${it.str("protocol").orEmpty()} ${it.str("host").orEmpty()}".trim() } ?: prm.str("cwd"),
                     preview = command.takeIf { it.isNotBlank() }?.let { "$ $it" },
                     reason = reason,
-                    primary = ApprovalChoice(context.getString(R.string.codex_chat_ui_allow)) { backend.approve(p.key) },
-                    always = buildList {
+                    primary = nativeActions?.firstOrNull()?.first ?: ApprovalChoice(context.getString(R.string.codex_chat_ui_allow)) { backend.approve(p.key) },
+                    nativeActions = nativeActions,
+                    always = if (nativeActions != null) emptyList() else buildList {
                         add(ApprovalChoice(context.getString(R.string.codex_chat_ui_allow_for_session), context.getString(R.string.codex_chat_ui_asks_again_after_restart)) { backend.approve(p.key, always = true) })
                         if (rule.isNotEmpty()) add(ApprovalChoice(context.getString(R.string.codex_chat_ui_always_allow_rule, rule.joinToString(" ")), context.getString(R.string.codex_chat_ui_saves_this_rule)) { backend.approveRule(p.key) })
                     },
