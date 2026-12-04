@@ -282,7 +282,8 @@ internal fun AgentComposerRequests(
         !state.isReadOnlyChat && acpQuestion == null && paseoQuestion == null && codexElicitation == null && openCodeForm == null && approvalItems.isEmpty()
     }
     SideEffect { onDockedQuestionChanged(dockedQuestion?.toolCall?.id ?:
-        openCodeForm?.let { ai.antigem.data.agent.opencode.OpenCodeTranscript.formToolId(it.id) }) }
+        openCodeForm?.takeIf { approvalItems.isEmpty() && !state.isReadOnlyChat }
+            ?.let { ai.antigem.data.agent.opencode.OpenCodeTranscript.formToolId(it.id) }) }
     DsExpandableContent(
         expanded = dockedQuestion != null
     ) {

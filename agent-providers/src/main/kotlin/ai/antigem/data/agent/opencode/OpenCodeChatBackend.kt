@@ -376,8 +376,13 @@ class OpenCodeChatBackend(
                 val selectedVariant = _variant.value?.takeIf { it in chatModelVariants.value[choiceId].orEmpty() }
                 if (conv != null && conv.id in created) updateSessionModel(conv, choiceId, selectedVariant)
                 else {
+                    val inherited = draftVariantChoice.value == "inherit-model-variant"
                     selectModel(choiceId)
-                    setVariant(selectedVariant)
+                    if (inherited) {
+                        prefs.clearVariant(choiceId)
+                        draftVariantChoice.value = "inherit-model-variant"
+                        _variant.value = rememberedVariant(choiceId)
+                    } else setVariant(selectedVariant)
                 }
             }
             "permission" -> if (choiceId in setOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_DEFAULT, OpenCodePreferences.MODE_AUTO))
@@ -1813,7 +1818,9 @@ class OpenCodeChatBackend(
                 val body = buildJsonObject {
                     put("id", conv.id)
                     workspacePath(conv)?.let { dir -> put("location", buildJsonObject { put("directory", dir) }) }
-                    modelRefJson(_selectedModelId.value, _variant.value)?.let { put("model", it) }
+                    val selectedVariant = if (draftVariantChoice.value == "inherit-model-variant")
+                        rememberedVariant(_selectedModelId.value) else _variant.value
+                    modelRefJson(_selectedModelId.value, selectedVariant)?.let { put("model", it) }
                     if (_agent.value.isNotBlank()) put("agent", _agent.value)
                     sessionRules?.let { put("permissions", it) }
                 }
@@ -2263,9 +2270,12 @@ class OpenCodeChatBackend(
 
     /** Resolve the native configured variant only when the user has not chosen an explicit default or override. */
     private fun rememberedVariant(modelId: String): String? {
-        val levels = chatModelVariants.value[modelId].orEmpty()
+        val conversation = store.currentConversation.value
+        val focused = if (requiresFocusedCatalog(conversation)) focusedCatalogFor(conversation?.id) else null
+        val levels = (if (requiresFocusedCatalog(conversation)) focused?.variants.orEmpty() else _modelVariants.value)[modelId].orEmpty()
         if (prefs.hasVariantPreference(modelId)) return prefs.variantFor(modelId)?.takeIf { it in levels }
-        val configured = chatAgents.value.firstOrNull { it.id == _agent.value } ?: return null
+        val configured = (if (requiresFocusedCatalog(conversation)) focused?.agents.orEmpty() else _agents.value)
+            .firstOrNull { it.id == _agent.value } ?: return null
         val base = currentModelSpeeds()[modelId]?.baseId ?: modelId
         return configured.modelVariant?.takeIf {
             (configured.modelId == modelId || configured.modelId == base) && it in levels

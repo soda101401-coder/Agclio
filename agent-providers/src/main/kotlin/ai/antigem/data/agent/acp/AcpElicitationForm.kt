@@ -26,7 +26,7 @@ data class AcpFormField(
     val placeholder: String? get() = if (openCode) schema.text("placeholder") else null
 
     fun active(answers: Map<String, JsonElement>): Boolean =
-        !openCode || (schema["when"] as? JsonArray).orEmpty().all { raw ->
+        !openCode || type == "external" || (schema["when"] as? JsonArray).orEmpty().all { raw ->
             val condition = raw as? JsonObject ?: return@all false
             val key = condition.text("key") ?: return@all false
             val actual = answers[key] ?: return@all false
@@ -122,6 +122,8 @@ data class AcpElicitationForm(
                 val required = type == "external" || (raw["required"] as? JsonPrimitive)?.booleanOrNull == true
                 val field = AcpFormField(id, raw.text("title") ?: id, raw.text("description"), type,
                     required, choices, raw["default"], raw, openCode = true)
+                // Native pattern constraints use JavaScript regex semantics; the server validates them.
+                // Do not execute untrusted regex on the Compose thread or silently drop valid native defaults.
                 field.copy(default = field.default?.takeIf(field::accepts))
             }
             if (result.isEmpty() || result.map { it.id }.distinct().size != result.size) return null

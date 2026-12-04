@@ -49,8 +49,9 @@ internal fun NativeElicitationFormPanel(
     val submitted = submissionPending ?: localSubmitted
     val content = form.activeContent(values.toMap())
     val valid = form.accepts(content) && fields.all { field ->
-        !field.active(content) || field.custom || !textStates.containsKey(field.id) || textStates[field.id].isNullOrEmpty() ||
-            values.containsKey(field.id)
+        !field.active(content) || if (field.custom && field.type == "array")
+            textStates[field.id].isNullOrEmpty()
+        else !textStates.containsKey(field.id) || textStates[field.id].isNullOrEmpty() || values.containsKey(field.id)
     }
     fun answer(action: String) {
         if (!submitted && onAnswer(action, if (action == "accept") content else null) && submissionPending == null)
@@ -112,7 +113,9 @@ internal fun NativeElicitationFormPanel(
                                     checked, multiple, enabled = !submitted) {
                                     if (multiple) {
                                         val next = if (checked) selected - choice.value else selected + choice.value
-                                        values[field.id] = JsonArray(next.map { JsonPrimitive(it) })
+                                        val ordered = if (field.custom) next.toList()
+                                            else field.choices.filter { it.value in next }.map { it.value }
+                                        values[field.id] = JsonArray(ordered.map { JsonPrimitive(it) })
                                     } else values[field.id] = JsonPrimitive(choice.value)
                                 }
                             }
