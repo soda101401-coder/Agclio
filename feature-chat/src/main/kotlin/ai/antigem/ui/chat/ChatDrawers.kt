@@ -75,6 +75,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.collectAsState
 import ai.antigem.data.daemon.FileNode
@@ -138,14 +139,9 @@ internal fun ChatHistoryDrawerHost(
     conversations: List<Conversation>,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>,
     currentConv: Conversation?,
-    activeInstances: List<ai.antigem.data.remote.AgyActiveInstance>,
-    isConversationsLoading: Boolean,
-    hasReceivedInitialSync: Boolean,
     systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
     conversationError: String?,
     isActivelyRunning: Boolean,
-    groupChatsByWorkspace: Boolean,
-    showArchivedChats: Boolean,
     feedItems: List<ChatFeedItem>,
     onOpenSettings: () -> Unit,
     onOpenPaseoSettings: () -> Unit,
@@ -157,6 +153,11 @@ internal fun ChatHistoryDrawerHost(
     onClearConversationBackStack: () -> Unit,
     onRemoveConversationFromBackStack: (String) -> Unit
 ) {
+    val activeInstances by viewModel.activeInstances.collectAsStateWithLifecycle()
+    val isConversationsLoading by viewModel.isConversationsLoading.collectAsStateWithLifecycle()
+    val hasReceivedInitialSync by viewModel.hasReceivedInitialSync.collectAsStateWithLifecycle()
+    val groupChatsByWorkspace by viewModel.groupChatsByWorkspace.collectAsStateWithLifecycle()
+    val showArchivedChats by viewModel.showArchivedChats.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val claudeBackend = viewModel.claudeBackend
     val openCodeBackend = viewModel.openCodeBackend

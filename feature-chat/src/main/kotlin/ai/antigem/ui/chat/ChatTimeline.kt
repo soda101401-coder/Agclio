@@ -89,7 +89,6 @@ internal data class ChatTimelineUiState(
     val messageCheckpoints: Map<String, CheckpointSummary>,
     val expandedToolRuns: Set<String>,
     val activeConversationKey: String,
-    val activeChatProject: ai.antigem.data.daemon.ProjectItem?,
     val agyHubUrl: String,
     val isAgyChat: Boolean,
     val isClaudeChat: Boolean,
@@ -97,9 +96,6 @@ internal data class ChatTimelineUiState(
     val isCodexChat: Boolean,
     val isReadOnlyChat: Boolean,
     val isActivelyRunning: Boolean,
-    val isDevModeEnabled: Boolean,
-    val isServerOnline: Boolean?,
-    val isNetworkConnected: Boolean,
     val systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
     val conversationError: String?,
     val connectingAcp: Boolean,
@@ -184,8 +180,8 @@ internal fun ChatTimeline(
     val isAgyChat = state.isAgyChat
     val isReadOnlyChat = state.isReadOnlyChat
     val isLoadingConversation by viewModel.isLoadingConversation.collectAsStateWithLifecycle()
-    val isDevModeEnabled = state.isDevModeEnabled
-    val isNetworkConnected = state.isNetworkConnected
+    val isDevModeEnabled by viewModel.isDevModeEnabled.collectAsStateWithLifecycle()
+    val isNetworkConnected by viewModel.isNetworkConnectedState.collectAsStateWithLifecycle()
     val conversationError = state.conversationError
     val paseoSubmissions = state.paseoSubmissions
     val isAtBottom = state.isAtBottom
@@ -653,15 +649,13 @@ internal fun ChatTimeline(
                     )
                     TimelineMentionSuggestions(
                         inputState = inputState,
-                        mention = state.mentionTrigger,
-                        mentionProjectPath = state.activeChatProject?.path
+                        mention = state.mentionTrigger
                     )
                 }
 
     AgyTimelineConnectionBanners(
         viewModel = viewModel,
         isAgyChat = isAgyChat,
-        isServerOnline = state.isServerOnline,
         hasMessages = messages.isNotEmpty()
     )
 }
@@ -809,9 +803,10 @@ private fun BoxScope.TimelineSlashSuggestions(
 @Composable
 private fun BoxScope.TimelineMentionSuggestions(
     inputState: TextFieldState,
-    mention: MentionTrigger?,
-    mentionProjectPath: String?
+    mention: MentionTrigger?
 ) {
+    val activeChatProject by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
+    val mentionProjectPath = activeChatProject?.path
     // Floating File Autocomplete Suggestions when user types @
     val atIndex = mention?.index ?: -1
     val isAtMentioning = mention != null
@@ -864,9 +859,9 @@ private fun BoxScope.TimelineMentionSuggestions(
 private fun AgyTimelineConnectionBanners(
     viewModel: ChatViewModel,
     isAgyChat: Boolean,
-    isServerOnline: Boolean?,
     hasMessages: Boolean
 ) {
+    val isServerOnline = if (isAgyChat) viewModel.isServerOnline.collectAsStateWithLifecycle().value else null
     val bridgeStatusMessage = if (isAgyChat) viewModel.bridgeStatusMessage.collectAsStateWithLifecycle().value else null
     val isReconnecting = isAgyChat && viewModel.isReconnecting.collectAsStateWithLifecycle().value
 

@@ -548,10 +548,7 @@ fun ChatScreen(
     val enabledModels by viewModel.enabledModels.collectAsStateWithLifecycle()
     val isRefreshingModels by viewModel.isRefreshingModels.collectAsStateWithLifecycle()
     val quotas by viewModel.quotas.collectAsStateWithLifecycle()
-    val isDevModeEnabled by viewModel.isDevModeEnabled.collectAsStateWithLifecycle()
-    val isServerOnline by viewModel.isServerOnline.collectAsStateWithLifecycle()
     val conversationError by viewModel.conversationError.collectAsStateWithLifecycle()
-    val activeInstances by viewModel.activeInstances.collectAsStateWithLifecycle()
     val isActivelyRunning by viewModel.isCurrentChatActivelyRunning.collectAsStateWithLifecycle()
     val isBackgroundActive by viewModel.isCurrentChatBackgroundActive.collectAsStateWithLifecycle()
     val quotaSummary = if (isAgyChat) viewModel.quotaSummary.collectAsStateWithLifecycle().value else null
@@ -559,17 +556,14 @@ fun ChatScreen(
     val isLocalToolsInstalled by viewModel.isLocalToolsInstalled.collectAsStateWithLifecycle(initialValue = false)
     // the floating theme picker opened from the sidebar's palette button
     val agyHubUrl by viewModel.agyHubUrl.collectAsStateWithLifecycle(initialValue = AuthPreferences.currentHubUrl)
-    val groupChatsByWorkspace by viewModel.groupChatsByWorkspace.collectAsStateWithLifecycle()
     val showModelQuota by viewModel.authPreferences.showModelQuota.collectAsStateWithLifecycle(initialValue = true)
     val showContextUsage by viewModel.authPreferences.showContextUsage.collectAsStateWithLifecycle(initialValue = true)
     val contextNavStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsStateWithLifecycle()
     val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsStateWithLifecycle()
     val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsStateWithLifecycle()
     val showTopContext = showContextUsage && contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE && contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE
-    val showArchivedChats by viewModel.showArchivedChats.collectAsStateWithLifecycle()
     val hasSeenTerminalLauncherOnboarding by viewModel.authPreferences.hasSeenTerminalLauncherOnboarding.collectAsStateWithLifecycle(initialValue = true)
     val systemConnectionState by viewModel.systemConnectionState.collectAsStateWithLifecycle()
-    val isNetworkConnected by viewModel.isNetworkConnectedState.collectAsStateWithLifecycle()
     val isAnyGenerationOrTaskActive by viewModel.isAnyGenerationOrTaskActive.collectAsStateWithLifecycle()
 
     DisposableEffect(isAnyGenerationOrTaskActive) {
@@ -1131,8 +1125,6 @@ fun ChatScreen(
             trackProjectAsk = st to storage
         }
     }
-    val isConversationsLoading by viewModel.isConversationsLoading.collectAsStateWithLifecycle()
-    val hasReceivedInitialSync by viewModel.hasReceivedInitialSync.collectAsStateWithLifecycle()
 
     val effectiveSlashCommands = rememberChatSlashCommands(
         mode, currentConv, backendControls, listedConversationId, agyHubUrl,
@@ -1393,7 +1385,6 @@ fun ChatScreen(
     }
     val currentQuota = if (isPaseoChat) paseoQuota else quotas.find { it.modelId == selectedModelId }
 
-    val activeChatProject by IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val usedProjects by IdeDaemonManager.projects.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
@@ -1610,7 +1601,6 @@ fun ChatScreen(
         messageCheckpoints = messageCheckpoints,
         expandedToolRuns = expandedToolRuns,
         activeConversationKey = activeConversationKey,
-        activeChatProject = activeChatProject,
         agyHubUrl = agyHubUrl,
         isAgyChat = isAgyChat,
         isClaudeChat = isClaudeChat,
@@ -1618,9 +1608,6 @@ fun ChatScreen(
         isCodexChat = isCodexChat,
         isReadOnlyChat = isReadOnlyChat,
         isActivelyRunning = isActivelyRunning,
-        isDevModeEnabled = isDevModeEnabled,
-        isServerOnline = isServerOnline,
-        isNetworkConnected = isNetworkConnected,
         systemConnectionState = systemConnectionState,
         conversationError = conversationError,
         connectingAcp = isAcpChat && backendControls?.conversationId == currentConv?.id &&
@@ -1811,14 +1798,9 @@ fun ChatScreen(
                 conversations = conversations,
                 enabledAgents = enabledAgents,
                 currentConv = currentConv,
-                activeInstances = activeInstances,
-                isConversationsLoading = isConversationsLoading,
-                hasReceivedInitialSync = hasReceivedInitialSync,
                 systemConnectionState = systemConnectionState,
                 conversationError = conversationError,
                 isActivelyRunning = isActivelyRunning,
-                groupChatsByWorkspace = groupChatsByWorkspace,
-                showArchivedChats = showArchivedChats,
                 feedItems = feedItems,
                 onOpenSettings = { showSettingsDialog = true },
                 onOpenPaseoSettings = {
