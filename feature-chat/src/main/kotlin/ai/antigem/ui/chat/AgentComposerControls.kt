@@ -389,7 +389,7 @@ internal fun AgentComposerRequests(
     }
     return when {
         approvalItems.isNotEmpty() -> ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL
-        pendingQuestion != null || openCodeForm != null || acpQuestion != null || paseoQuestion != null || codexElicitation != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
+        pendingQuestion?.toolCall?.questionnaire?.isBlocking == true || openCodeForm != null || acpQuestion != null || paseoQuestion != null || codexElicitation != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
         else -> null
     }
 }

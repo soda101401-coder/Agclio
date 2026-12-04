@@ -287,7 +287,7 @@ class CodexChatBackend(
         val hostGeneration = LocalServerManager.rustHostStatus.map { LocalServerManager.rustHostConnection().generation }.distinctUntilChanged()
         val modes = planMode.map { plan ->
             AgentControl("mode", "模式", when (plan) { true -> "plan"; false -> "build"; null -> "inherit" },
-                listOf(AgentControlChoice("inherit", "默认"), AgentControlChoice("build", "Build"),
+                listOf(AgentControlChoice("inherit", "跟随会话"), AgentControlChoice("build", "Build"),
                     AgentControlChoice("plan", "Plan")), category = "mode")
         }
         val reasoning = combine(efforts, effort, selectedModelId) { choices, selected, activeModel ->
@@ -1198,7 +1198,7 @@ class CodexChatBackend(
             id = id, title = "New Chat", modelId = _selectedModelId.value, sessionId = id,
             workspaceUri = defaultWorkspaceUri(), agent = AgentKind.CODEX
         )
-        _planMode.value = false
+        _planMode.value = null
         submittedControls = controlRevisions()
         wantedId = id
         _conversationError.value = null
@@ -2004,7 +2004,9 @@ class CodexChatBackend(
                 val tier = raw.str("id") ?: return@mapNotNull null
                 val allowed = when (tier) { "flex" -> true; "ultrafast" -> ultra; else -> fast }
                 if (!allowed || tier == "default") null else NativeServiceTier(tier,
-                    raw.str("name") ?: tier, raw.str("description").orEmpty())
+                    raw.str("name") ?: tier,
+                    listOfNotNull(raw.str("description")?.takeIf { it.isNotBlank() },
+                        "模型目录默认档位".takeIf { model.str("defaultServiceTier") == tier }).joinToString(" · "))
             }.distinctBy { it.id }
             id to tiers
         }.toMap()
