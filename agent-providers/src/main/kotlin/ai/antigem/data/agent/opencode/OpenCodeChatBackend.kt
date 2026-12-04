@@ -303,17 +303,11 @@ class OpenCodeChatBackend(
                 add(AgentControl("mode", "模式", activeAgent,
                     agentChoices(agents),
                     category = "mode"))
-                if (levels.isNotEmpty()) add(AgentControl("reasoning", "推理", activeVariant ?: "default-model-variant",
+                // OpenCode variants may contain arbitrary model parameters, not just reasoning.
+                if (levels.isNotEmpty()) add(AgentControl("reasoning", "模型变体", activeVariant ?: "default-model-variant",
                     listOf(AgentControlChoice("default-model-variant", "默认")) + levels.map { level ->
-                        AgentControlChoice(level, when (level.lowercase()) {
-                            "none" -> "关闭"
-                            "low" -> "Low"
-                            "medium" -> "Medium"
-                            "high" -> "High"
-                            "xhigh" -> "XHigh"
-                            else -> level.replaceFirstChar { it.uppercase() }
-                        })
-                    }, category = "thought_level"))
+                        AgentControlChoice(level, level)
+                    }, category = "model_config"))
                 add(permissions)
             }.filter { it.choices.isNotEmpty() }
         }

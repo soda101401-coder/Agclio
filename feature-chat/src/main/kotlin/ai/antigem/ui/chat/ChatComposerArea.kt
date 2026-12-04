@@ -808,7 +808,7 @@ private fun ChatComposerModelControls(
         })
     }
 
-    androidx.compose.runtime.key(state.activeConversationKey) {
+    androidx.compose.runtime.key(state.activeConversationKey, source, nativeOptionsBackend, selectedModelId) {
     ComposerModelCardPopover(
         currentModel = currentModel,
         composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },

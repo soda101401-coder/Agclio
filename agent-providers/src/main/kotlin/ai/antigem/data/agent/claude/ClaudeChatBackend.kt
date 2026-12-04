@@ -202,7 +202,7 @@ class ClaudeChatBackend(
 
     override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> {
         val custom = providerOf(modelId).isNotEmpty()
-        val modelInfo = modelInfos.map { models -> models.firstOrNull { it.value == modelId }.takeUnless { custom } }
+        val modelInfo = modelInfos.map { models -> models.firstOrNull { it.value == modelId && !it.disabled }.takeUnless { custom } }
             .distinctUntilChanged()
         val reasoning = combine(modelInfo, effort, appliedEffort, thinkingEnabled) { info, selected, applied, thinking ->
             val levels = info?.supportedEffortLevels.orEmpty()
@@ -249,7 +249,7 @@ class ClaudeChatBackend(
         if (conv.id != conversationId || conv.agent != kind || conv.acpProvider != null || conv.paseo ||
             selectedModelId.value != modelId) return
         val custom = providerOf(modelId).isNotEmpty()
-        val info = modelInfos.value.firstOrNull { it.value == modelId }.takeUnless { custom }
+        val info = modelInfos.value.firstOrNull { it.value == modelId && !it.disabled }.takeUnless { custom }
         when (optionId) {
             "reasoning" -> if (info?.supportedEffortLevels.orEmpty().isNotEmpty() &&
                 (choiceId == "default" || choiceId in info?.supportedEffortLevels.orEmpty()))
@@ -878,12 +878,13 @@ class ClaudeChatBackend(
     /** level: low | medium | high | xhigh | max, or null for the model default. */
     fun setEffort(level: String?) {
         val owner = store.currentConversation.value?.id ?: return
+        val modelId = _selectedModelId.value
         backendScope.launch(worker) {
             val resolved = RustPermissionManager.claudeEffortControl(application, level).getOrElse { err ->
                 _controlMessages.tryEmit(err.message ?: "无效的推理强度")
                 return@launch
             }
-            if (store.currentConversation.value?.id != owner) return@launch
+            if (store.currentConversation.value?.id != owner || _selectedModelId.value != modelId) return@launch
             applyControl(
                 live = ClaudeControlRequestBody(
                     subtype = "apply_flag_settings",
@@ -900,11 +901,12 @@ class ClaudeChatBackend(
 
     fun setThinking(enabled: Boolean) {
         val owner = store.currentConversation.value?.id ?: return
+        val modelId = _selectedModelId.value
         backendScope.launch(worker) {
-            val providerId = providerOf(_selectedModelId.value)
+            val providerId = providerOf(modelId)
             val customProvider = providerId.isNotEmpty()
             val customBudget = if (customProvider) {
-                _providers.value.find { it.id == providerId }?.limitsOf(rawModel(_selectedModelId.value))?.thinkingBudget ?: 0
+                _providers.value.find { it.id == providerId }?.limitsOf(rawModel(modelId))?.thinkingBudget ?: 0
             } else 0
             val resolved = RustPermissionManager.claudeThinkingControl(
                 application, enabled, customProvider, customBudget
@@ -912,7 +914,7 @@ class ClaudeChatBackend(
                 _controlMessages.tryEmit(err.message ?: "无法设置思考模式")
                 return@launch
             }
-            if (store.currentConversation.value?.id != owner) return@launch
+            if (store.currentConversation.value?.id != owner || _selectedModelId.value != modelId) return@launch
             applyControl(
                 live = if (!resolved.sendLive) null else ClaudeControlRequestBody(
                     subtype = "set_max_thinking_tokens",
