@@ -49,7 +49,11 @@ fun AgentCapabilitySettings(
                             selected = control.selectedId.orEmpty(),
                             onSelect = { value -> if (choices.any { it.id == value }) onSelect(control.id, value) }
                         )
-                        if (control.description.isNotBlank()) Text(control.description,
+                        val detail = listOfNotNull(
+                            control.description.takeIf { it.isNotBlank() },
+                            choices.firstOrNull { it.id == control.selectedId }?.description?.takeIf { it.isNotBlank() }
+                        ).distinct().joinToString("\n")
+                        if (detail.isNotBlank()) Text(detail,
                             modifier = Modifier.padding(horizontal = 12.dp),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)

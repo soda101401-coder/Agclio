@@ -245,7 +245,6 @@ fun OpenCodeSettingsScreen(
     val scope = rememberCoroutineScope()
     val state by backend.state.collectAsState()
     val status by backend.status.collectAsState()
-    val mode by backend.prefs.permissionMode.collectAsState()
     val settingsContext = androidx.compose.ui.platform.LocalContext.current
     val activeProject by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
     val settingsRuntime by remember(settingsContext) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(settingsContext) }
@@ -256,8 +255,6 @@ fun OpenCodeSettingsScreen(
     val permissionDirectory = activeProject?.path?.removePrefix("file://")?.takeIf { it.isNotBlank() }?.let {
         if (settingsRemote) it else ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(settingsContext, settingsRuntime, it)
     }
-    val defaultAgent by backend.prefs.agent.collectAsState()
-    val agents by backend.agents.collectAsState()
     val models by backend.availableModels.collectAsState()
     var customs by remember { mutableStateOf<List<OpenCodeCustomProvider>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
@@ -359,50 +356,14 @@ fun OpenCodeSettingsScreen(
 
         // ---- defaults
         if (page == OpenCodeSettingsPage.DEFAULTS) {
-        val permissionModes = ai.antigem.ui.settings.rememberRustSettingsPermissionModes(
-            source = "opencode",
-            fallbackModes = emptyList()
-        )
-        if (permissionModes.isNotEmpty()) {
-            SectionTitle("新会话默认审批")
-            AgentModeSetting(permissionModes,
-                mode, { openCodeModeLabel(it) }, { openCodeModeDescription(it) }, { backend.prefs.setPermissionMode(it) })
-        }
-        androidx.compose.runtime.key(settingsRuntime.id, settingsRemote, settingsEndpoint, permissionDirectory) {
-            OpenCodeSavedPermissionsPanel(backend, permissionDirectory)
-        }
-        if (agents.isNotEmpty()) {
-        SectionTitle(stringResource(R.string.open_code_settings_screen_agent_for_new_chats))
-        SettingsContentCard {
-            val agentList = agents
-            val useEqualWidth = agentList.size <= 4
-            ai.antigem.ui.designsystem.DsSlidingSelector(
-                options = agentList.map { a ->
-                    ai.antigem.ui.designsystem.DsSegmentOption(
-                        value = a.id,
-                        label = a.name.replaceFirstChar { it.uppercase() }
-                    )
-                },
-                selected = defaultAgent,
-                onSelect = { backend.prefs.setAgent(it) },
-                modifier = if (useEqualWidth) Modifier.fillMaxWidth() else Modifier.horizontalScroll(rememberScrollState()),
-                equalWidth = useEqualWidth,
-                contentPadding = PaddingValues(4.dp),
-                itemSpacing = 4.dp,
-                itemContentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                minItemHeight = 38.dp,
-                textStyle = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            )
-            agentList.firstOrNull { it.id == defaultAgent }?.description?.takeIf(String::isNotBlank)?.let { description ->
-                Text(description, style = AntiGemDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            val optionsFlow = remember(backend, settingsRuntime.id, settingsRemote, settingsEndpoint) {
+                backend.observeDefaultChatOptions()
             }
-        }
-        }
-
+            val options by optionsFlow.collectAsState(initial = emptyList())
+            ai.antigem.ui.components.AgentCapabilitySettings(options, backend::selectDefaultChatOption)
+            androidx.compose.runtime.key(settingsRuntime.id, settingsRemote, settingsEndpoint, permissionDirectory) {
+                OpenCodeSavedPermissionsPanel(backend, permissionDirectory)
+            }
         }
 
         // ---- built-in providers: accounts and signing in

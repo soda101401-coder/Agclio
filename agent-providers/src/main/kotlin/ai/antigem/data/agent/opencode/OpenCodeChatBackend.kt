@@ -9,6 +9,8 @@ import ai.antigem.data.agent.AgentChatBackend
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlScope
+import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.agent.withUpdatedConversation
 import ai.antigem.data.agent.updateFocusedConversation
@@ -229,27 +231,65 @@ class OpenCodeChatBackend(
     private val effectivePermissionMode = MutableStateFlow("")
     val permissionMode: StateFlow<String> = effectivePermissionMode.asStateFlow()
 
-    /** On-demand native capabilities for the focused model. No persistent extra subscription. */
-    override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> {
-        val permissionIds = listOf(OpenCodePreferences.MODE_ASK, OpenCodePreferences.MODE_DEFAULT, OpenCodePreferences.MODE_AUTO)
-        val permissionChoices = LocalServerManager.rustHostStatus
+    private fun observePermissionCatalog(): Flow<RustPermissionManager.CatalogResult?> =
+        LocalServerManager.rustHostStatus
             .map { LocalServerManager.rustHostConnection().generation }
             .distinctUntilChanged()
             .flatMapLatest { generation ->
                 flow {
-                    emit(emptyList<AgentControlChoice>())
+                    emit(null)
                     if (generation != null) {
-                        val shortcuts = try {
-                            RustPermissionManager.shortcuts("opencode", permissionIds)
+                        val catalog = try {
+                            RustPermissionManager.catalog("opencode")
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
-                        } catch (_: Exception) {
-                            emptyList()
-                        }
-                        emit(shortcuts.map { (id, kind) -> AgentControlChoice(id, id, permissionKind = kind) })
+                        } catch (_: Exception) { null }
+                        emit(catalog)
                     }
                 }
             }
+
+    private fun agentChoices(agents: List<OpenCodeAgent>) = agents.map {
+        AgentControlChoice(it.id, it.name.replaceFirstChar { ch -> ch.uppercase() }, it.description)
+    }
+
+    private fun defaultPermissionChoice(id: String): AgentControlChoice? {
+        val (label, description) = when (id) {
+            OpenCodePreferences.MODE_AUTO -> R.string.agent_permission_allow_all to
+                R.string.agent_permission_commands_edits_and_web_access_run_without_asking
+            OpenCodePreferences.MODE_DEFAULT -> R.string.agent_permission_opencode_rules to
+                R.string.agent_permission_opencode_s_own_rules_from_its_config_by_default_most_tools
+            OpenCodePreferences.MODE_ASK -> R.string.agent_permission_ask_first to
+                R.string.agent_permission_ask_before_commands_file_changes_and_web_access_reading_th
+            else -> return null
+        }
+        return AgentControlChoice(id, application.getString(label), application.getString(description))
+    }
+
+    /** Defaults change only the preferences used when creating future sessions. */
+    fun observeDefaultChatOptions(): Flow<List<AgentControl>> =
+        combine(agents, prefs.agent, prefs.permissionMode, observePermissionCatalog()) { nativeAgents, selectedAgent, selectedMode, catalog ->
+            listOf(
+                AgentControl("permission", "新会话默认审批", selectedMode,
+                    catalog?.options.orEmpty().filter { it.supported }.mapNotNull { defaultPermissionChoice(it.id) },
+                    category = "permission", scope = AgentControlScope.GLOBAL),
+                AgentControl("mode", application.getString(R.string.open_code_settings_screen_agent_for_new_chats),
+                    selectedAgent, agentChoices(nativeAgents), category = "mode", scope = AgentControlScope.GLOBAL)
+            ).filter { it.choices.isNotEmpty() }
+        }
+
+    fun selectDefaultChatOption(optionId: String, choiceId: String) {
+        when (optionId) {
+            "mode" -> if (agents.value.any { it.id == choiceId }) prefs.setAgent(choiceId)
+            "permission" -> if (defaultPermissionChoice(choiceId) != null) prefs.setPermissionMode(choiceId)
+        }
+    }
+
+    /** On-demand native capabilities for the focused model. No persistent extra subscription. */
+    override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> {
+        val permissionChoices = observePermissionCatalog().map { catalog ->
+            catalog?.shortcuts.orEmpty().map { AgentControlChoice(it.id, it.id, permissionKind = it.kind) }
+        }
         val permission = combine(permissionMode, permissionChoices) { mode, choices ->
             AgentControl("permission", when (mode) {
                 "" -> "权限 · 待同步"
@@ -261,7 +301,7 @@ class OpenCodeChatBackend(
             val levels = variants[modelId].orEmpty()
             buildList {
                 add(AgentControl("mode", "模式", activeAgent,
-                    agents.map { AgentControlChoice(it.id, it.name.replaceFirstChar { ch -> ch.uppercase() }) },
+                    agentChoices(agents),
                     category = "mode"))
                 if (levels.isNotEmpty()) add(AgentControl("reasoning", "推理", activeVariant ?: "default-model-variant",
                     listOf(AgentControlChoice("default-model-variant", "默认")) + levels.map { level ->
@@ -280,7 +320,9 @@ class OpenCodeChatBackend(
     }
 
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
-        if (store.currentConversation.value?.id != conversationId) return
+        val conv = store.currentConversation.value
+        if (conv?.id != conversationId || (conv != null &&
+                (conv.agent != kind || conv.acpProvider != null || conv.paseo || conv.siwcAccountId != null))) return
         when (optionId) {
             "mode" -> if (chatAgents.value.any { it.id == choiceId }) selectAgent(choiceId)
             "reasoning" -> if (_selectedModelId.value == modelId &&
