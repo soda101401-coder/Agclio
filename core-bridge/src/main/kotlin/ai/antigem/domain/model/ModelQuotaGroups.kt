@@ -127,14 +127,7 @@ fun resolveQuotaGroup(groups: List<QuotaGroup>, modelKey: String, overrides: Map
 
 /** Antigravity's quota groups (RetrieveUserQuotaSummary) and which group each model falls in. */
 object AgyQuotaGroups {
-    private val TIER_SUFFIX = Regex("-(extra-low|low|medium|med|xhigh|high)$", RegexOption.IGNORE_CASE)
-    private val PAREN_TIER = Regex("\\s*\\((XHigh|High|Medium|Low|Med|Thinking)\\)$", RegexOption.IGNORE_CASE)
-
-    /** The model without its Low/Medium/High/XHigh tier: all tiers of a model share one quota, so they move together. */
-    fun modelKey(m: AiModel): String {
-        val raw = m.baseName.ifBlank { (m.key.ifBlank { m.id }).replace(TIER_SUFFIX, "") }
-        return raw.replace(PAREN_TIER, "").replace(TIER_SUFFIX, "").trim().lowercase(Locale.ROOT)
-    }
+    fun modelKey(m: AiModel): String = agyModelKey(m)
 
     fun groups(summary: QuotaSummaryResponse?): List<QuotaGroup> = summary?.groups.orEmpty().map { g ->
         QuotaGroup(

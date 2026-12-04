@@ -412,6 +412,15 @@ data class McpServerState(
     val serverVersion: String? = null
 )
 
+private val TIER_SUFFIX = Regex("-(extra-low|low|medium|med|xhigh|high)$", RegexOption.IGNORE_CASE)
+private val PAREN_TIER = Regex("\\s*\\((XHigh|High|Medium|Low|Med|Thinking)\\)$", RegexOption.IGNORE_CASE)
+
+/** The model without its Low/Medium/High/XHigh tier: all tiers of a model share one quota, so they move together. */
+fun agyModelKey(m: AiModel): String {
+    val raw = m.baseName.ifBlank { (m.key.ifBlank { m.id }).replace(TIER_SUFFIX, "") }
+    return raw.replace(PAREN_TIER, "").replace(TIER_SUFFIX, "").trim().lowercase(java.util.Locale.ROOT)
+}
+
 fun tierRank(label: String): Int = when (label.lowercase()) {
     "low" -> 1
     "medium", "med" -> 2
@@ -439,7 +448,7 @@ private val TIER_LABEL_REGEX = Regex("\\s*\\((XHigh|High|Medium|Low|Med|Thinking
 
 fun groupModelsByBaseName(models: List<AiModel>): List<SubGroupedModel> {
     val map = LinkedHashMap<String, MutableList<AiModel>>()
-    for (model in models) map.getOrPut(AgyQuotaGroups.modelKey(model)) { mutableListOf() }.add(model)
+    for (model in models) map.getOrPut(agyModelKey(model)) { mutableListOf() }.add(model)
 
     return map.map { (baseId, modelList) ->
         val first = modelList.first()
