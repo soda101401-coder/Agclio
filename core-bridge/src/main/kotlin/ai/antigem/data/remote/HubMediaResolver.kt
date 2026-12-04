@@ -18,8 +18,8 @@ import ai.antigem.data.local.RustPublicServices
 import android.util.LruCache
 
 /**
- * In-RAM caching and resolver for media & documents produced by AGY Hub / Cortex
- * (such as Termux host paths, images, or remote files). Avoids disk writes.
+ * App media access and preview caching. Use the shared filesystem first;
+ * retain AGY Hub ReadFile only for legacy Agent-specific artifacts.
  */
 object HubMediaResolver {
     private const val TAG = "HubMediaResolver"
@@ -117,6 +117,15 @@ object HubMediaResolver {
         if (source.startsWith("file://")) runCatching { android.net.Uri.parse(source).path }.getOrNull() ?: source.removePrefix("file://")
         else source
 
+    /** Shared projects and ordinary Android files can be read without starting any Agent.
+     * Private managed paths must retain their file-service identity. */
+    private fun directMediaFile(path: String): File? {
+        if (AuthPreferences.isRemoteEndpoint()) return null
+        RustPublicServices.sharedReadableFile(path)?.let { return it }
+        if (RustPublicServices.isManagedFilePath(path)) return null
+        return File(path).takeIf { it.isFile && it.canRead() }
+    }
+
     /**
      * Where to play [source] from. A web link, `content://` uri or a file this phone can read is used directly. Anything
      * else is a file only the bridge sees (Server mode, or a Linux distro in local mode): it is streamed from
@@ -134,11 +143,8 @@ object HubMediaResolver {
         }
         if (s.startsWith("content://")) return MediaStream(android.net.Uri.parse(s), emptyMap(), false)
         val path = localPathOf(s)
-        RustPublicServices.sharedReadableFile(path)?.let {
+        directMediaFile(path)?.let {
             return MediaStream(android.net.Uri.fromFile(it), emptyMap(), false)
-        }
-        if (!AuthPreferences.isRemoteEndpoint() && runCatching { File(path).let { it.isFile && it.canRead() } }.getOrDefault(false)) {
-            return MediaStream(android.net.Uri.fromFile(File(path)), emptyMap(), false)
         }
         return MediaStream(android.net.Uri.parse(bridgeRawUrl(path)), bridgeHeaders(), true)
     }
@@ -174,11 +180,10 @@ object HubMediaResolver {
             return@withContext streamToFile(AuthPreferences.rebaseBridgeUrl(s), target) {}
         }
         val path = localPathOf(s)
-        val local = RustPublicServices.sharedReadableFile(path) ?: File(path).takeIf {
-            !AuthPreferences.isRemoteEndpoint() && it.isFile && it.canRead()
-        }
+        val local = directMediaFile(path)
         if (local != null) return@withContext copyInputToFile(local.inputStream(), target, local.length()) {}
         if (path.startsWith("/") && streamToFile(bridgeRawUrl(path), target) {}) return@withContext true
+        if (RustPublicServices.isManagedFilePath(path)) return@withContext false
         // Only the existing Agent-specific resolver knows its private files.
         val resolved = resolveMediaUri(context, s)
         if (resolved == s || resolved.isBlank()) return@withContext false
@@ -320,8 +325,7 @@ object HubMediaResolver {
         if (imageRamCache.get(key) != null) {
             return true
         }
-        val directFile = RustPublicServices.sharedReadableFile(key) ?: File(key)
-        return !AuthPreferences.isRemoteEndpoint() && directFile.isFile && directFile.canRead()
+        return directMediaFile(key) != null
     }
 
     /**
@@ -337,12 +341,7 @@ object HubMediaResolver {
         val key = normalizeKey(uriOrPath)
         imageRamCache.get(key)?.uri?.let { return it }
 
-        val directFile = RustPublicServices.sharedReadableFile(key) ?: File(key)
-        if (!AuthPreferences.isRemoteEndpoint() && directFile.isFile && directFile.canRead()) {
-            val res = "file://${directFile.absolutePath}"
-            imageRamCache.put(key, CachedImage(res))
-            return res
-        }
+        directMediaFile(key)?.let { return android.net.Uri.fromFile(it).toString() }
 
         return uriOrPath
     }
@@ -377,24 +376,15 @@ object HubMediaResolver {
         val key = normalizeKey(rawUri)
         imageRamCache.get(key)?.uri?.let { return@withContext it }
 
-        val directFile = RustPublicServices.sharedReadableFile(key) ?: File(key)
-        if (!AuthPreferences.isRemoteEndpoint() && directFile.isFile && directFile.canRead()) {
-            val localUri = "file://${directFile.absolutePath}"
-            imageRamCache.put(key, CachedImage(localUri))
-            return@withContext localUri
-        }
+        directMediaFile(key)?.let { return@withContext android.net.Uri.fromFile(it).toString() }
 
         imageDownloadMutex.withLock {
             imageRamCache.get(key)?.uri?.let { return@withContext it }
 
-            // An identity-bound guest reference belongs to Rust's file service, never AGY Hub.
-            if (key.startsWith("/@agclio-guest/")) return@withContext viaBridge(key).orEmpty()
-
-            // a file on the server (Server mode): the bridge reads it for every agent, while the AGY
-            // hub may not run there at all (only Antigravity uses it)
-            if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-                viaBridge(key)?.let { return@withContext it }
-            }
+            // The common filesystem handles normal local and remote paths for every Agent.
+            viaBridge(key)?.let { return@withContext it }
+            // A known managed file must not fall back to another Agent or environment.
+            if (RustPublicServices.isManagedFilePath(key)) return@withContext ""
 
             try {
                 val formattedUri = "file://$key"
@@ -415,12 +405,10 @@ object HubMediaResolver {
                 }.onFailure { err ->
                     Log.w("ANTI_MEDIA", "HubMediaResolver: Failed to read file from hub: $rawUri: ${err.message}")
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e("ANTI_MEDIA", "HubMediaResolver: Error resolving media $rawUri: ${e.message}")
-            }
-            // the hub could not read it (not running, or not Antigravity's file): the bridge may
-            if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-                viaBridge(key)?.let { return@withContext it }
             }
         }
 
@@ -430,7 +418,17 @@ object HubMediaResolver {
     /** Reads a file from the bridge's machine (`/api/fs/raw`) into the RAM cache as a data: URI; null when it cannot. */
     private suspend fun viaBridge(path: String): String? {
         if (!path.startsWith("/")) return null
-        val bytes = fetchBridgeFile(bridgeRawUrl(path))?.takeIf { it.isNotEmpty() } ?: return null
+        val bytes = try {
+            ai.antigem.data.files.FileExplorerApi.transferClient.newCall(
+                Request.Builder().url(bridgeRawUrl(path)).get().build()
+            ).execute().use { response ->
+                if (response.isSuccessful) response.body?.bytes() else null
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            null
+        }?.takeIf { it.isNotEmpty() } ?: return null
         val ext = path.substringAfterLast('.', "").lowercase()
         val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
             ?: if (ext == "svg") "image/svg+xml" else "image/png"
