@@ -114,7 +114,7 @@ class CodexTranscript(var threadId: String = "") {
     )
 
     /** A question Codex asked (`item/tool/requestUserInput`), answered in the chat's question card. */
-    class Question(val key: String, val turnId: String?, val questions: List<JsonObject>)
+    class Question(val key: String, val turnId: String?, val questions: List<JsonObject>, val isBlocking: Boolean = true)
 
     private data class AssistantProjectionKey(
         val conversationId: String,
@@ -1203,7 +1203,7 @@ class CodexTranscript(var threadId: String = "") {
         val phase = when {
             isCompacting -> AgentRunPhase.COMPACTING
             authRecoveryMessage != null -> AgentRunPhase.RECONNECTING
-            question != null && (activeTurn == null || question.turnId == activeTurn.id) -> AgentRunPhase.WAITING_INPUT
+            question?.isBlocking == true && (activeTurn == null || question.turnId == activeTurn.id) -> AgentRunPhase.WAITING_INPUT
             awaiting.isNotEmpty() -> AgentRunPhase.WAITING_APPROVAL
             activeReviewNotice != null -> {
                 customLabel = "自动安全审查中"
@@ -1485,11 +1485,13 @@ class CodexTranscript(var threadId: String = "") {
                 prompt = o.str("question") ?: o.str("header") ?: qid,
                 description = o.str("header")?.takeIf { it != o.str("question") },
                 options = opts.mapNotNull { op -> op.str("label")?.let { ChoiceOption(id = it, label = it, description = op.str("description")) } },
-                allowCustomAnswer = o["isOther"]?.toString() == "true" || opts.isEmpty()
+                allowCustomAnswer = o["isOther"]?.toString() == "true" || opts.isEmpty(),
+                isSecret = o["isSecret"]?.toString() == "true"
             )
         }
         if (questions.isEmpty()) return null
-        return ChoiceQuestionnaire(title = "Codex 有问题要问", questions = questions, allowCustomNote = false)
+        return ChoiceQuestionnaire(title = "Codex 有问题要问", questions = questions, allowCustomNote = false,
+            isBlocking = q.isBlocking, description = if (q.isBlocking) null else "非阻塞问答，Codex 可继续执行任务。")
     }
 
     companion object {

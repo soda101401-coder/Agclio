@@ -21,7 +21,8 @@ data class ChoiceQuestion(
     val isMultiSelect: Boolean = false,
     val options: List<ChoiceOption> = emptyList(),
     val allowCustomAnswer: Boolean = true,
-    val allowEmpty: Boolean = false
+    val allowEmpty: Boolean = false,
+    val isSecret: Boolean = false
 )
 
 @Serializable
@@ -29,7 +30,8 @@ data class ChoiceQuestionnaire(
     val title: String = "澄清与选项",
     val description: String? = null,
     val questions: List<ChoiceQuestion> = emptyList(),
-    val allowCustomNote: Boolean = true
+    val allowCustomNote: Boolean = true,
+    val isBlocking: Boolean = true
 ) {
     companion object
 }

@@ -4104,7 +4104,8 @@ class CodexChatBackend(
         val mine = pendingAll.values.filter { it.threadId == id }
         val awaiting = mine.filter { !it.isQuestion }.mapNotNull { it.itemId }.toSet()
         val question = mine.firstOrNull { it.isQuestion }?.let { q ->
-            CodexTranscript.Question(q.key, q.turnId, q.params.a("questions").orEmpty().mapNotNull { it.obj() })
+            CodexTranscript.Question(q.key, q.turnId, q.params.a("questions").orEmpty().mapNotNull { it.obj() },
+                isBlocking = q.params["isBlocking"] != JsonPrimitive(false))
         }
         _messages.value = transcript.toChatMessages(id, awaiting, question)
         _pendingApprovals.value = mine.filter { !it.isQuestion }

@@ -105,7 +105,7 @@ fun formatSelectionsSummary(
         if (otherSelected[q.id] == true) {
             val customText = customAnswers[q.id]?.trim()
             if (!customText.isNullOrBlank()) {
-                optLabels.add("Other: \"$customText\"")
+                optLabels.add(if (q.isSecret) "Other: ••••••" else "Other: \"$customText\"")
             } else {
                 optLabels.add("Other")
             }

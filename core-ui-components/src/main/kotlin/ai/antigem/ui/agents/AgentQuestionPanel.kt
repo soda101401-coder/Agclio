@@ -303,7 +303,20 @@ internal fun QuestionnaireRequestPanel(
                             if (!q.isMultiSelect && !isOn) selected[q.id] = emptySet()
                         }
                         DsExpandableContent(expanded = isOn) {
-                            ai.antigem.ui.designsystem.DsStateTextField(
+                            if (q.isSecret) {
+                                val state = customState(q.id)
+                                ai.antigem.ui.designsystem.DsTextField(
+                                    value = state.text.toString(),
+                                    onValueChange = { value -> state.edit { replace(0, length, value) } },
+                                    placeholder = stringResource(R.string.agent_question_panel_your_answer),
+                                    enabled = !submitted,
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password
+                                    ),
+                                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else ai.antigem.ui.designsystem.DsStateTextField(
                                 state = customState(q.id),
                                 placeholder = stringResource(R.string.agent_question_panel_your_answer),
                                 enabled = !submitted,
