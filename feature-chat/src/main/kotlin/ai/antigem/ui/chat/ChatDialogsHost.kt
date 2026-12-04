@@ -388,7 +388,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         viewModel = viewModel,
         activeMarkdownDoc = activeMarkdownDoc,
         onDismissMarkdownDoc = onDismissMarkdownDoc,
-        onNavigateToIde = onNavigateToIde
+        onNavigateToIde = onNavigateToIde,
+        fileLinkOpener = fileLinkOpener
     )
 
     // "Open with" sheet, archive contents and progress for tapped file paths
@@ -409,10 +410,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             },
             onOpenMarkdownViewer = { filePath ->
                 onDismissFileDetails()
-                scope.launch {
-                    val content = try { File(filePath).readText() } catch (e: Exception) { IdeApiClient.readFile(filePath) ?: "" }
-                    onOpenMarkdownDoc(filePath to content)
-                }
+                fileLinkOpener.open(filePath)
             }
         )
     }
@@ -558,7 +556,8 @@ private fun ChatPreviewDialogs(
     viewModel: ChatViewModel,
     activeMarkdownDoc: Pair<String, String>?,
     onDismissMarkdownDoc: () -> Unit,
-    onNavigateToIde: () -> Unit
+    onNavigateToIde: () -> Unit,
+    fileLinkOpener: ai.antigem.ui.files.FileLinkOpener
 ) {
     val scope = rememberCoroutineScope()
     val incomingMarkdownPreview by viewModel.incomingMarkdownPreview.collectAsState()
@@ -578,7 +577,10 @@ private fun ChatPreviewDialogs(
             filePath = docPath,
             content = docContent,
             onDismiss = onDismissMarkdownDoc,
-            onOpenInIde = { path -> openMarkdownInIde(path, docContent, onDismissMarkdownDoc) }
+            onOpenInIde = { path ->
+                onDismissMarkdownDoc()
+                fileLinkOpener.open(path, line = 1)
+            }
         )
     }
 

@@ -1095,34 +1095,30 @@ private fun rememberChatLinkHandlers(
         }
     )
     val linkWorkspace = currentConv?.workingDirectory ?: currentConv?.workspaceUri
-    val linkRuntimeId = currentConv?.takeUnless { it.isCloud || it.siwcAccountId != null || it.paseo }?.let { conversation ->
-        when (conversation.agent) {
-            AgentKind.CODEX -> viewModel.codexBackend.nativeRuntimeId(conversation.id)
-            AgentKind.OPENCODE -> viewModel.openCodeBackend.nativeRuntimeId(conversation.id)
-            AgentKind.CLAUDE -> viewModel.claudeBackend.nativeRuntimeId(conversation.id)
-            else -> null
-        }
+    val linkRuntimeId = currentConv?.let { conversation ->
+        if (conversation.paseo) viewModel.paseoBackend.fileRuntimeId(conversation.id)
+        else viewModel.workspaceRuntimeId(conversation)
     }
-    val localFileLinks = currentConv?.let { !it.isCloud && it.siwcAccountId == null && !it.paseo } == true &&
+    val localFileLinks = currentConv?.let { !it.isCloud && it.siwcAccountId == null && (!it.paseo || linkRuntimeId != null) } == true &&
         !AuthPreferences.isRemoteEndpoint()
-    // Resolve only on demand; HOME identity and filesystem checks stay off the UI thread.
-    fun openChatFile(rawUrl: String, chooseApp: Boolean) {
+    // All file-reference actions use the same session directory and runtime binding.
+    suspend fun resolveFileReference(reference: ChatSourceReference): String =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (!localFileLinks) return@withContext resolveChatFileLink(reference.path, linkWorkspace)
+            val runtimeId = linkRuntimeId ?: throw java.io.IOException("无法确认文件所属会话的运行环境。")
+            val runtime = ai.antigem.data.local.RuntimeEnvironments.byId(context, runtimeId)
+                ?: throw java.io.IOException("会话所属运行环境不可用。")
+            val home = runtime.homePath
+            val resolved = resolveChatFileLink(reference.path, linkWorkspace?.ifBlank { home } ?: home, home)
+            ai.antigem.data.local.RustPublicServices.chatFilePath(context, resolved, runtimeId)
+        }
+
+    fun withChatFile(rawUrl: String, action: (String, ChatSourceReference) -> Unit) {
         scope.launch {
             try {
                 val reference = parseChatSourceReference(rawUrl)
-                val path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    if (!localFileLinks) resolveChatFileLink(reference.path, linkWorkspace)
-                    else {
-                        val runtime = ai.antigem.data.local.RuntimeEnvironments.current(context)
-                        val home = runtime.homePath
-                        val resolved = resolveChatFileLink(reference.path, linkWorkspace?.ifBlank { home } ?: home, home)
-                        ai.antigem.data.local.RustPublicServices.chatFilePath(context, resolved, linkRuntimeId ?: runtime.id)
-                    }
-                }
-                if (path.isNotBlank()) {
-                    if (chooseApp) fileLinkOpener.openWith(path)
-                    else fileLinkOpener.open(path, reference.line, reference.column)
-                }
+                val path = resolveFileReference(reference)
+                if (path.isNotBlank()) action(path, reference)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1147,19 +1143,16 @@ private fun rememberChatLinkHandlers(
                     if (rawUrl.startsWith("https://", true) || rawUrl.startsWith("http://", true) || rawUrl.startsWith("content://", true)) {
                         currentUriHandler.openUri(rawUrl)
                     } else {
-                        openChatFile(rawUrl, chooseApp = false)
+                        withChatFile(rawUrl) { path, reference -> fileLinkOpener.open(path, reference.line, reference.column) }
                     }
                 } catch (e: Exception) {
                     Log.e("ChatScreen", "Error opening file link $rawUrl", e)
                 }
             },
-            onOpenWith = { rawUrl -> openChatFile(rawUrl, chooseApp = true) },
-            onShowDetails = { rawUrl ->
-                onShowFileDetails(resolveChatFileLink(parseChatSourceReference(rawUrl).path, linkWorkspace))
-            },
+            onOpenWith = { rawUrl -> withChatFile(rawUrl) { path, _ -> fileLinkOpener.openWith(path) } },
+            onShowDetails = { rawUrl -> withChatFile(rawUrl) { path, _ -> onShowFileDetails(path) } },
             onOpenAgentDiff = { eventId, entry ->
-                val path = resolveChatFileLink(entry.path.removePrefix("file://"), linkWorkspace)
-                if (entry.diffPreview.isNotBlank() && path.isNotBlank()) {
+                if (entry.diffPreview.isNotBlank()) withChatFile(entry.path) { path, _ ->
                     IdeDaemonManager.openDiffTab(path, entry.diffPreview, isStaged = false,
                         agentEventId = "${currentConv?.id.orEmpty()}:$eventId")
                     onNavigateToIde()

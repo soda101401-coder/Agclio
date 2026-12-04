@@ -124,6 +124,16 @@ class PaseoChatBackend(
             it.copy(error = "当前运行环境已有 CLI 组件操作。") }
     }
     private val connectionPreferences = PaseoConnectionPreferences(app)
+
+    /** Only the currently connected, locally discovered daemon's own session catalog identifies local files. */
+    fun fileRuntimeId(conversationId: String): String? {
+        if (!client.discoveredLocally || !client.connected || _conversations.value.none { it.id == conversationId }) return null
+        val connection = client.activeConnection ?: return null
+        val selection = connection.linuxRuntime ?: return RuntimeEnvironments.appRuntime(app).id
+        val distro = RuntimeEnvironments.independentDistro(selection) ?: return null
+        return RuntimeEnvironments.independentLinux(app, distro).id
+    }
+
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     val conversations = _conversations.asStateFlow()
     private val _teamDirectoryReady = MutableStateFlow(false)

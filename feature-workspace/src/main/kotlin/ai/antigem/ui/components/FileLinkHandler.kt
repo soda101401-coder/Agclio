@@ -103,7 +103,21 @@ fun FileDetailsDialog(
     onOpenWith: (path: String) -> Unit = onOpenInIde
 ) {
     val context = LocalContext.current
-    val details = remember(filePath) { extractFileDetails(filePath) }
+    val details by produceState(
+        initialValue = FileDetailsInfo(File(filePath).name, filePath, File(filePath).extension, 0, null, "—", false,
+            File(filePath).extension.lowercase() in setOf("md", "markdown")),
+        key1 = filePath
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val local = extractFileDetails(filePath)
+            if (local.exists) local
+            else ai.antigem.data.files.FileExplorerApi.stat(filePath).getOrNull()?.let { stat ->
+                local.copy(sizeBytes = stat.size, exists = true,
+                    lastModified = if (stat.modTime > 0) java.text.SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+                        .format(Date(if (stat.modTime < 100_000_000_000L) stat.modTime * 1000 else stat.modTime)) else "—")
+            } ?: local
+        }
+    }
     val kind = remember(details.name) { ai.antigem.data.files.FileKinds.of(details.name) }
     // only text belongs in the editor; videos, PDFs, archives… get the app chooser
     val opensInIde = kind.isTextual

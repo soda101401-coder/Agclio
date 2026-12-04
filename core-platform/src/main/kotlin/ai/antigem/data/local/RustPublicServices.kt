@@ -545,6 +545,12 @@ object RustPublicServices {
         val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
             ?: error("Select the independent Linux environment first")
         require(runtime.distro == distro && runtime.isInstalled) { "Select this distribution in runtime settings first" }
+        return guestExplorerPath(context, runtime, guestPath)
+    }
+
+    private fun guestExplorerPath(context: Context, runtime: RuntimeEnvironment.IndependentLinux, guestPath: String): String {
+        require(!AuthPreferences.isRemoteEndpoint() && localServicesAvailable(context, runtime)) { "Local file service unavailable" }
+        val distro = runtime.distro
         LinuxEnvironmentLease.use(context, distro).use {
             val base = "/@agclio-guest/" + distro.container + "/" + persistenceHomeIdentity(context, runtime)
             if (guestPath == "/root") return base + "/root"
@@ -556,24 +562,43 @@ object RustPublicServices {
         }
     }
 
-    /** Translate a CLI-visible HOME path into the existing identity-bound guest file namespace.
-     * Shared projects and remote paths retain their existing routing. Never reinterpret a
-     * known session from another runtime as a file in the currently selected runtime. */
-    fun chatFilePath(context: Context, path: String, runtimeId: String? = null): String {
-        if (AuthPreferences.isRemoteEndpoint()) return path
-        val runtime = RuntimeEnvironments.current(context)
-        if (runtimeId != null && runtime.id != runtimeId)
-            throw IOException("文件属于其他运行环境，请切换到会话所属环境后打开。")
-        val linux = runtime as? RuntimeEnvironment.IndependentLinux ?: return path
-        if (path != linux.homePath && !path.startsWith(linux.homePath + "/")) return path
-        val home = systemExplorerPath(context, linux.distro, linux.homePath)
-        return home + path.removePrefix(linux.homePath)
+    /** Convert session-native paths to the existing file-service namespace, not the Android root.
+     * The shared project mount is common; guest HOME/system paths carry the owning distro and identity. */
+    fun chatFilePath(context: Context, path: String, runtimeId: String): String {
+        if (AuthPreferences.isRemoteEndpoint()) throw IOException("会话所属本地连接已切换。")
+        val runtime = RuntimeEnvironments.byId(context, runtimeId)
+            ?: throw IOException("会话所属运行环境不可用。")
+        if (!runtime.isInstalled) throw IOException("会话所属运行环境尚未安装。")
+        val mapped = RuntimeEnvironments.projectPathForRuntime(context, RuntimeEnvironments.appRuntime(context), path)
+        val projectRoot = LocalEnvironmentManager.getProjectsDir(context).absoluteFile.toPath()
+        val canonicalProjectRoot = projectRoot.toFile().canonicalFile.toPath()
+        val candidate = File(mapped).toPath()
+        if (candidate.isAbsolute && candidate == candidate.normalize() &&
+            (candidate.startsWith(projectRoot) || candidate.startsWith(canonicalProjectRoot))) return mapped
+        val linux = runtime as? RuntimeEnvironment.IndependentLinux
+        if (linux == null) {
+            if (runtime.id != RuntimeEnvironments.current(context).id)
+                throw IOException("请切换到会话所属环境后打开私有文件。")
+            return path
+        }
+        // HOME has the existing editable scope; system scopes retain their read-only policy.
+        val root = linux.homePath.takeIf { path == it || path.startsWith(it + "/") }
+            ?: guestSystemScopes.keys.filter { path == it || path.startsWith(it + "/") }.maxByOrNull { it.length }
+            ?: throw IOException("此 Linux 路径不在现有文件服务范围内，请在会话终端打开。")
+        return guestExplorerPath(context, linux, root) + path.removePrefix(root)
+    }
+
+    private fun guestRuntime(context: Context, input: String?): RuntimeEnvironment.IndependentLinux? {
+        if (input?.startsWith("/@agclio-guest/") != true)
+            return RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
+        val container = input.removePrefix("/@agclio-guest/").substringBefore('/')
+        val distro = LinuxTerminalRuntime.entries.firstOrNull { it.container == container } ?: return null
+        return RuntimeEnvironments.byId(context, "app:linux:${distro.container}") as? RuntimeEnvironment.IndependentLinux
     }
 
     private fun guestExplorerRoute(context: Context, request: Request, operation: String, input: String?): Request {
-        val runtime = RuntimeEnvironments.current(context) as? RuntimeEnvironment.IndependentLinux
-            ?: throw IOException("当前环境不是独立 Linux。")
-        if (!runtime.isInstalled) throw IOException("当前 Linux 环境尚未安装。")
+        val runtime = guestRuntime(context, input) ?: throw IOException("Linux 文件所属环境不可用。")
+        if (!localServicesAvailable(context, runtime)) throw IOException("Linux 文件所属环境或 Rust 服务不可用。")
         val identity = persistenceHomeIdentity(context, runtime)
         val base = "/@agclio-guest/" + runtime.distro.container + "/" + identity
         val rootIdentity = if (input?.startsWith(base + "/system/") == true) guestRootIdentity(context, runtime) else null
@@ -592,9 +617,10 @@ object RustPublicServices {
         LinuxEnvironmentLease.preparePersistenceLease(context, runtime.distro)
         val session = host(context)
         validateEditorConnection(request)
-        check(RuntimeEnvironments.current(context).identity == runtime.identity &&
-            persistenceHomeIdentity(context, runtime) == identity && managesLocal(context) &&
-            (rootIdentity == null || guestRootIdentity(context, runtime) == rootIdentity)) { "Linux 环境已切换。" }
+        if (AuthPreferences.isRemoteEndpoint() || guestRuntime(context, input)?.identity != runtime.identity ||
+            persistenceHomeIdentity(context, runtime) != identity || !localServicesAvailable(context, runtime) ||
+            (rootIdentity != null && guestRootIdentity(context, runtime) != rootIdentity))
+            throw IOException("Linux 文件所属环境已变化。")
         val address = session.baseUrl.toHttpUrl()
         val url = request.url.newBuilder().scheme(address.scheme).host(address.host).port(address.port)
             .encodedPath("/api/fs/guest/" + operation).removeAllQueryParameters("dir")
