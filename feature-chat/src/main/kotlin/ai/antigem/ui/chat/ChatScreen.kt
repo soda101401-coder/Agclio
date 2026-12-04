@@ -1708,6 +1708,9 @@ fun ChatScreen(
         selectedModelId = selectedModelId,
         currentModel = currentModel,
         currentQuota = currentQuota,
+        enabledModels = enabledModels,
+        agyQuotaSummary = quotaSummary,
+        navStyle = contextNavStyle,
         systemConnectionState = systemConnectionState,
         isAgyChat = isAgyChat,
         isClaudeChat = isClaudeChat,
@@ -1721,7 +1724,6 @@ fun ChatScreen(
         agyNotInstalled = agyNotInstalled && isAgyChat,
         activeRunState = activeRunState,
         activeContextState = activeContextState,
-        activeSessionUsage = activeSessionUsage,
         isAttachmentMenuOpen = showAttachmentSelector,
         isModelPopoverOpen = showModelPopover,
         showModelQuota = showModelQuota,
@@ -1753,7 +1755,6 @@ fun ChatScreen(
         onSetModelPopoverOpen = { showModelPopover = it },
         onOpenAttachmentSelector = { if (attachmentAnchor != null) showAttachmentSelector = true },
         onOpenStopConfirm = { showStopConfirmDialog = true },
-        onOpenPaseoUsage = { showSessionStats = true },
         onSetPaseoDelegateParent = { paseoDelegateParent = it },
         onSetPaseoFoldOverride = { fold ->
             viewModel.updateChatDisplayPolicy(chatDisplayPolicy.copy(mode = if (fold == false)
@@ -1763,15 +1764,7 @@ fun ChatScreen(
         onSetExpandedToolRuns = { expandedToolRuns = it },
         onUserSentMessage = { userSentMessageTrigger++ },
         onOpenChatTelemetry = { showSessionStats = true },
-        onOpenTerminal = onNavigateToTerminal,
-        onOpenAgyPermissions = { useAcp ->
-            openAgyConfig(useAcp, ai.antigem.ui.settings.SettingsSection.COMMANDS)
-        },
-        onOpenCodexPermissions = {
-            requestedSettingsSection = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE
-            codexSettingsPage = ai.antigem.ui.codex.CodexSettingsPage.PERMISSIONS
-            showSettingsDialog = true
-        }
+        onOpenTerminal = onNavigateToTerminal
     )
     val chatVisualStyle by ChatDisplayPrefs.visualStyle.collectAsStateWithLifecycle()
     CompositionLocalProvider(

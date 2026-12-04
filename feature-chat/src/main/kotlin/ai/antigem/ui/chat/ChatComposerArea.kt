@@ -96,6 +96,9 @@ internal data class ChatComposerUiState(
     val selectedModelId: String,
     val currentModel: AiModel,
     val currentQuota: ModelQuota?,
+    val enabledModels: List<AiModel>,
+    val agyQuotaSummary: ai.antigem.domain.model.QuotaSummaryResponse?,
+    val navStyle: ai.antigem.data.preferences.ChatNavStyle,
     val systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
     val isAgyChat: Boolean,
     val isClaudeChat: Boolean,
@@ -109,7 +112,6 @@ internal data class ChatComposerUiState(
     val agyNotInstalled: Boolean,
     val activeRunState: ai.antigem.domain.model.AgentRunSnapshot = ai.antigem.domain.model.AgentRunSnapshot.IDLE,
     val activeContextState: ai.antigem.domain.model.ContextWindowState = ai.antigem.domain.model.ContextWindowState.EMPTY,
-    val activeSessionUsage: ai.antigem.domain.model.SessionUsageSummary = ai.antigem.domain.model.SessionUsageSummary.EMPTY,
     val isAttachmentMenuOpen: Boolean = false,
     val isModelPopoverOpen: Boolean = false,
     val showModelQuota: Boolean = true,
@@ -134,15 +136,12 @@ internal class ChatComposerCallbacks(
     val onSetModelPopoverOpen: (Boolean) -> Unit = {},
     val onOpenAttachmentSelector: () -> Unit,
     val onOpenStopConfirm: () -> Unit,
-    val onOpenPaseoUsage: () -> Unit,
     val onSetPaseoDelegateParent: (String?) -> Unit,
     val onSetPaseoFoldOverride: (Boolean?) -> Unit,
     val onSetPaseoTurnBehavior: (String) -> Unit,
     val onSetExpandedToolRuns: (Set<String>) -> Unit,
     val onUserSentMessage: () -> Unit,
     val onOpenChatTelemetry: () -> Unit = {},
-    val onOpenAgyPermissions: (Boolean) -> Unit = {},
-    val onOpenCodexPermissions: () -> Unit = {},
     val onOpenTerminal: () -> Unit = {}
 )
 
@@ -342,8 +341,7 @@ internal fun ChatComposerArea(
 
                 // Workspace placement is a display preference; the picker and current conversation stay shared.
                 LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
-                val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
-                val showBottomWorkspace = !isSiwc && navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
+                val showBottomWorkspace = !isSiwc && state.navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
                 val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
                 val showLocalRuntime = showBottomWorkspace && !isPaseoChat && currentConv?.isCloud != true &&
                     !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
@@ -568,7 +566,7 @@ internal fun ChatComposerArea(
                                 activeTurnBehavior = paseoTurnBehavior.takeIf { isActivelyRunning },
                                 onTurnBehavior = { callbacks.onSetPaseoTurnBehavior(it)},
                                 usage = state.paseoChatUsage,
-                                onUsage = { callbacks.onOpenPaseoUsage() },
+                                onUsage = callbacks.onOpenChatTelemetry,
                                 foldCompletedSteps = shouldFoldTools,
                                 onToggleCompletedSteps = if (messages.isEmpty()) null else {
                                     {
@@ -1282,8 +1280,8 @@ private fun agyComposerSections(
     val currentModel = state.currentModel
     val currentQuota = state.currentQuota
     // Native Antigravity (AGY)
-    val agyModels by viewModel.agyBackend.enabledModels.collectAsState()
-    val quotaSummary by viewModel.quotaSummary.collectAsState()
+    val agyModels = state.enabledModels
+    val quotaSummary = state.agyQuotaSummary
     val hubSettings by viewModel.securityManager.globalSecuritySettings.collectAsState()
     val hubProjects by viewModel.securityManager.projectsList.collectAsState()
     val securityHub = ai.antigem.data.preferences.AuthPreferences.currentHubUrl
