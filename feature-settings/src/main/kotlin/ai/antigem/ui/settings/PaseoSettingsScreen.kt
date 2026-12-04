@@ -663,32 +663,16 @@ private fun PaseoNativeProviderOptions(
     if (response != null && response.isEmpty()) {
         Text("当前 Provider 未返回额外选项。", style = AntiGemDesign.typography.rowSubtitle)
     }
-    if (!response.isNullOrEmpty()) DsGroupedCard {
-        response.forEachIndexed { index, control ->
-            val key = control.key
-            val title = control.label
-            val description = control.description
-            val effective = control.value
-            when (control.type) {
-                "toggle" -> {
-                    if (index > 0) DsHairlineDivider()
-                    DsSettingsRow(title = title, subtitle = description, trailing = {
-                        DsSwitch(checked = effective == true, enabled = effective is Boolean,
-                            onCheckedChange = { backend.setDefaultProviderOption(provider, model, key, it) })
-                    })
-                }
-                "select" -> {
-                    val rows = control.choices.map { choice ->
-                        DsSegmentOption(value = choice.value, label = choice.label)
-                    }
-                    if (index > 0) DsHairlineDivider()
-                    DsAnchoredChoiceRow(title = title, options = rows, selected = effective as? String ?: "",
-                        onSelect = { backend.setDefaultProviderOption(provider, model, key, it) })
-                    description?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle,
-                        modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter)) }
+    if (!response.isNullOrEmpty()) {
+        val nativeById = response.associateBy { it.key }
+        ai.antigem.ui.components.AgentCapabilitySettings(
+            controls = response.mapNotNull { it.toAgentControl(ai.antigem.data.agent.AgentControlScope.GLOBAL) },
+            onSelect = { id, choice ->
+                nativeById[id]?.nativeChoiceValue(choice)?.let { value ->
+                    backend.setDefaultProviderOption(provider, model, id, value)
                 }
             }
-        }
+        )
     }
 }
 

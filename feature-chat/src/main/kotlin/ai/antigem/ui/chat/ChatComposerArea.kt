@@ -6,7 +6,6 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.AgentControlCategory
-import ai.antigem.data.agent.AgentControlScope
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsAnchoredPopupMotion
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -682,17 +681,16 @@ private fun ai.antigem.data.agent.AgentControl.toComposerGroup(
         else choice.label
     ComposerControlOption(choice.id, label, choice.id == selectedId,
         onSelectWithResult = if (confirmedWrite && selectConfirmed != null) { done -> selectConfirmed(id, choice.id, done) } else null,
-        description = choice.description) {
+        description = choice.description.ifBlank { description }) {
         select(id, choice.id)
     }
-})
+}, advanced = placement == ai.antigem.data.agent.AgentControlPlacement.MORE)
 
 private enum class ComposerControlSource {
     UNAVAILABLE, ROUTED, NATIVE_OPTIONS, AGY_ACP_DRAFT
 }
 
 private fun composerControlSource(
-    state: ChatComposerUiState,
     activeControls: ai.antigem.data.agent.AgentChatControls?,
     hasBackendControls: Boolean,
     modelControlsReady: Boolean,
@@ -704,7 +702,6 @@ private fun composerControlSource(
     hasBackendControls -> if (activeControls == null) ComposerControlSource.UNAVAILABLE else ComposerControlSource.ROUTED
     isAgyAcp -> ComposerControlSource.AGY_ACP_DRAFT
     hasNativeOptions -> ComposerControlSource.NATIVE_OPTIONS
-    state.isOpenCodeChat -> ComposerControlSource.UNAVAILABLE
     else -> ComposerControlSource.UNAVAILABLE
 }
 
@@ -755,7 +752,7 @@ private fun ChatComposerModelControls(
             !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
             ai.antigem.data.agent.acp.AcpPreferences.get(context).selection(AgentKind.AGY) == "acp")
     val nativeOptionsBackend = viewModel.nativeChatOptionsBackend(currentConv, draftAgent)
-    val source = composerControlSource(state, activeControls, hasBackendControls, modelControlsReady, isAgyAcp,
+    val source = composerControlSource(activeControls, hasBackendControls, modelControlsReady, isAgyAcp,
         nativeOptionsBackend != null)
     val sections = when (source) {
         ComposerControlSource.UNAVAILABLE, ComposerControlSource.AGY_ACP_DRAFT -> ComposerCardSections()
@@ -888,7 +885,7 @@ private fun routedComposerSections(
     }
     val context = LocalContext.current
     val controlGroups = controls.options
-        .filter { it.scope == AgentControlScope.SESSION && it.choices.isNotEmpty() }
+        .filter { it.isChatControl }
         .map { it.toComposerGroup(context, select = viewModel::selectChatOption) }
     LaunchedEffect(controls.conversationId) { viewModel.refreshChatControlQuota() }
     return ComposerCardSections(quotaSections = quotaSections, controlGroups = controlGroups)
@@ -951,7 +948,7 @@ private fun nativeComposerSections(
     val context = LocalContext.current
     val optionsFlow = remember { backend.observeChatOptions(selectedModelId) }
     val options by optionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    ComposerCardSections(controlGroups = options.map { option ->
+    ComposerCardSections(controlGroups = options.filter { it.isChatControl }.map { option ->
         option.toComposerGroup(context,
             selectConfirmed = { id, choice, done -> backend.selectConfirmedChatOption(conversationId, selectedModelId, id, choice, done) }
         ) { id, choice -> backend.selectChatOption(conversationId, selectedModelId, id, choice) }

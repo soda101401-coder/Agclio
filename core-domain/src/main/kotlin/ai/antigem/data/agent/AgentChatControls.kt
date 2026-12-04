@@ -30,6 +30,8 @@ enum class AgentControlCategory {
 }
 
 enum class AgentControlScope { SESSION, WORKSPACE, GLOBAL }
+enum class AgentControlType { SELECT, TOGGLE }
+enum class AgentControlPlacement { QUICK, MORE, SETTINGS }
 
 data class AgentControl(
     val id: String,
@@ -39,8 +41,17 @@ data class AgentControl(
     val category: String? = null,
     val scope: AgentControlScope = AgentControlScope.SESSION,
     val confirmedWrite: Boolean = false,
+    val type: AgentControlType = AgentControlType.SELECT,
+    val description: String = "",
+    // Scope determines what is changed; placement determines where it is edited.
+    val placement: AgentControlPlacement = when {
+        scope != AgentControlScope.SESSION -> AgentControlPlacement.SETTINGS
+        AgentControlCategory.fromWire(category) in setOf(AgentControlCategory.OTHER, AgentControlCategory.MODEL) -> AgentControlPlacement.MORE
+        else -> AgentControlPlacement.QUICK
+    },
 ) {
     val semantic: AgentControlCategory get() = AgentControlCategory.fromWire(category)
+    val isChatControl: Boolean get() = placement != AgentControlPlacement.SETTINGS && choices.isNotEmpty()
 }
 
 data class AgentContextUsage(val used: Long, val limit: Long)

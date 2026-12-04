@@ -34,6 +34,7 @@ import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
 import ai.antigem.data.agent.AgentControlScope
+import ai.antigem.data.agent.AgentControlPlacement
 import ai.antigem.data.local.RustPermissionManager
 import ai.antigem.domain.model.groupModelsByBaseName
 import ai.antigem.domain.model.tierRank
@@ -787,7 +788,7 @@ class AgyChatBackend(
                             if (option.id == "wide") AgentControlChoice(option.id, "手动·全盘")
                             else AgentControlChoice(option.id, option.id, permissionKind = option.kind)
                         }, category = "permission", scope = if (projectId == null) AgentControlScope.GLOBAL else AgentControlScope.WORKSPACE,
-                        confirmedWrite = true)
+                        confirmedWrite = true, placement = AgentControlPlacement.QUICK)
                 }
                 val reviews = settings.map { pair ->
                     pair?.let { (project, global) ->
@@ -796,7 +797,7 @@ class AgyChatBackend(
                             review, listOf(AgentControlChoice("ARTIFACT_REVIEW_MODE_ALWAYS", "询问"),
                                 AgentControlChoice("ARTIFACT_REVIEW_MODE_TURBO", "自动")),
                             category = "review", scope = if (project == null) AgentControlScope.GLOBAL else AgentControlScope.WORKSPACE,
-                            confirmedWrite = true)
+                            confirmedWrite = true, placement = AgentControlPlacement.QUICK)
                     }
                 }.distinctUntilChanged()
                 emitAll(combine(permissions, reviews) { permission, review ->

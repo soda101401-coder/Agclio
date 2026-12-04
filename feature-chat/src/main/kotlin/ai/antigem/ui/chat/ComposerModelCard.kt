@@ -88,9 +88,8 @@ internal data class ComposerOptionGroup(
     val category: AgentControlCategory,
     val title: String,
     val options: List<ComposerControlOption>,
-) {
-    val advanced: Boolean get() = category == AgentControlCategory.OTHER || category == AgentControlCategory.MODEL
-}
+    val advanced: Boolean = category == AgentControlCategory.OTHER || category == AgentControlCategory.MODEL,
+)
 
 private enum class PopoverExit { DISMISS, OPEN_PICKER }
 

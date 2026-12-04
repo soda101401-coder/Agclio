@@ -30,6 +30,8 @@ class AcpChatControlsTest {
         assertEquals("m", mapped.controls.modelId)
         assertEquals(listOf("effort", "fast", LEGACY_MODE), mapped.controls.options.map { it.id })
         assertEquals(JsonPrimitive(true), mapped.values.getValue("fast").getValue("true"))
+        assertEquals(ai.antigem.data.agent.AgentControlType.TOGGLE, mapped.controls.options.first { it.id == "fast" }.type)
+        assertEquals(ai.antigem.data.agent.AgentControlType.SELECT, mapped.controls.options.first { it.id == "effort" }.type)
         assertEquals("More reasoning", mapped.controls.options.first { it.id == "effort" }.choices.single().description)
         assertEquals(listOf(AgentControlCategory.REASONING, AgentControlCategory.SPEED, AgentControlCategory.MODE),
             mapped.controls.options.map { it.semantic })

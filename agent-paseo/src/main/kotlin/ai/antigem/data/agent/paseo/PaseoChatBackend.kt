@@ -6,6 +6,8 @@ import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.AgentChatOptionsBackend
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlScope
+import ai.antigem.data.agent.AgentControlType
 import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.data.agent.updateConversationRow
 import ai.antigem.data.agent.updateFocusedConversation
@@ -245,19 +247,10 @@ class PaseoChatBackend(
                     provider?.modes.orEmpty().filter { draft || it.id in native?.availableModes.orEmpty() }
                         .map { AgentControlChoice(it.id, it.label) }, category = "permission"))
                 native?.options.orEmpty().forEach { control ->
-                    val choices = providerOptionValues(control)
-                    if (choices.isNotEmpty()) add(AgentControl("feature:${control.key}", control.label,
-                        choices.firstOrNull { it.first == control.value }?.first?.toString(),
-                        choices.map { (value, label) -> AgentControlChoice(value.toString(), label, control.description.orEmpty()) }))
+                    control.toAgentControl(AgentControlScope.SESSION)?.let { add(it.copy(id = "feature:${it.id}")) }
                 }
             }.filter { it.choices.isNotEmpty() }
         }
-
-    private fun providerOptionValues(control: PaseoOptionControl): List<Pair<Any, String>> = when (control.type) {
-        "toggle" -> listOf(true to "开启", false to "关闭")
-        "select" -> control.choices.map { it.value to it.label }
-        else -> emptyList()
-    }
 
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
         val conv = store.currentConversation.value?.takeIf { it.paseo && it.id == conversationId } ?: return
@@ -270,7 +263,7 @@ class PaseoChatBackend(
             else -> if (optionId.startsWith("feature:")) {
                 val key = optionId.removePrefix("feature:")
                 val control = sessionControls.value[conv.id]?.options?.firstOrNull { it.key == key } ?: return
-                val value = providerOptionValues(control).singleOrNull { it.first.toString() == choiceId }?.first ?: return
+                val value = control.nativeChoiceValue(choiceId) ?: return
                 selectSessionProviderOption(conv.id, key, value)
             }
         }
@@ -2192,7 +2185,27 @@ data class PaseoOptionControl(
     val type: String,
     val value: Any?,
     val choices: List<PaseoOptionChoice>
-)
+) {
+    private fun choiceValues(): List<Pair<Any, String>> = when (type) {
+        "toggle" -> listOf(true to "开启", false to "关闭")
+        "select" -> choices.map { it.value to it.label }
+        else -> emptyList()
+    }
+
+    /** Preserve the actual native value type, including JSON booleans. */
+    fun nativeChoiceValue(id: String): Any? = choiceValues().singleOrNull { it.first.toString() == id }?.first
+
+    fun toAgentControl(scope: AgentControlScope): AgentControl? {
+        val values = choiceValues()
+        if (values.isEmpty()) return null
+        // A toggle without a known native boolean is not an operable switch.
+        if (type == "toggle" && value !is Boolean) return null
+        return AgentControl(key, label, values.firstOrNull { it.first == value }?.first?.toString(),
+            values.map { (value, label) -> AgentControlChoice(value.toString(), label) },
+            scope = scope, type = if (type == "toggle") AgentControlType.TOGGLE else AgentControlType.SELECT,
+            description = description.orEmpty())
+    }
+}
 
 private fun paseoOptionControls(payload: JSONObject): List<PaseoOptionControl> {
     val controls = payload.optJSONArray("controls") ?: return emptyList()

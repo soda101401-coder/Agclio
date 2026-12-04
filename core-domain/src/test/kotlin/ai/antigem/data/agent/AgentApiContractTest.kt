@@ -61,6 +61,19 @@ class AgentApiContractTest {
     }
 
     @Test
+    fun controlPlacementIsIndependentOfNativeScope() {
+        val choice = AgentControlChoice("ask", "Ask")
+        val global = AgentControl("review", "Review", "ask", listOf(choice), category = "review", scope = AgentControlScope.GLOBAL)
+        assertEquals(AgentControlPlacement.SETTINGS, global.placement)
+        assertTrue(!global.isChatControl)
+        assertTrue(global.copy(placement = AgentControlPlacement.QUICK).isChatControl)
+        val unknown = AgentControl("new-option", "Native option", null, listOf(choice))
+        assertEquals(AgentControlPlacement.MORE, unknown.placement)
+        assertTrue(unknown.isChatControl)
+        assertTrue(!unknown.copy(choices = emptyList()).isChatControl)
+    }
+
+    @Test
     fun agentUiHooks_noOpDoesNotThrow() {
         val hooks = AgentUiHooks.NoOp
         hooks.onChatFocusChanged("c-1")

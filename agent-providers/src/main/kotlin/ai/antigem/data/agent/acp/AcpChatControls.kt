@@ -6,6 +6,7 @@ import ai.antigem.data.agent.AgentConnection
 import ai.antigem.data.agent.AgentContextUsage
 import ai.antigem.data.agent.AgentControl
 import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.agent.AgentControlType
 import ai.antigem.domain.model.AiModel
 import kotlinx.serialization.json.*
 
@@ -67,7 +68,10 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
         val id = option.text("id") ?: return@mapNotNull null
         val choices = choices(option)
         if (choices.isEmpty()) null else AgentControl(id, option.text("name") ?: id, option.text("currentValue"), choices,
-            category = semanticCategory(id, option.text("category"), choices))
+            category = semanticCategory(id, option.text("category"), choices),
+            type = if (values[id]?.values?.all { !it.isString && it.booleanOrNull != null } == true)
+                AgentControlType.TOGGLE else AgentControlType.SELECT,
+            description = option.text("description").orEmpty())
     }.toMutableList()
     if (options.none { it.text("category") == "mode" || it.text("id") == "mode" }) {
         setup?.obj("modes")?.let { modes ->
