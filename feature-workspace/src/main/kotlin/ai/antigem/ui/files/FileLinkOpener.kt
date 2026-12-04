@@ -19,14 +19,15 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import ai.antigem.data.files.ExplorerEntry
 import ai.antigem.data.files.ExplorerPrefs
-import ai.antigem.data.files.FileExplorerApi
+import ai.antigem.data.files.ExplorerSide
+import ai.antigem.data.files.ExplorerSource
+import ai.antigem.data.files.PhoneSource
 import ai.antigem.data.files.FileKind
 import ai.antigem.data.files.FileKinds
 import ai.antigem.data.files.FileOpener
 import ai.antigem.data.files.FileProbe
 import ai.antigem.data.files.IdeFileLauncher
 import ai.antigem.data.files.OpenChoice
-import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
@@ -97,10 +98,10 @@ class FileLinkOpener internal constructor(private val context: Context, private 
         }
     }
 
-    /** Archive contents and extraction run on the bridge, which cannot see a file only this phone has. */
+    /** Phone files use the native ZIP implementation; managed archives use their own file service. */
     internal fun canPreview(f: FileProbe.Result.Found): Boolean =
         FileKinds.of(f.name) == FileKind.PDF || FileKinds.extOf(f.name) == "apk" || f.textual || FileKinds.of(f.name) == FileKind.MARKDOWN || FileKinds.of(f.name) == FileKind.VIDEO || FileKinds.of(f.name) == FileKind.IMAGE ||
-            !f.local || !AuthPreferences.isRemoteEndpoint()
+            !f.local || FileKinds.extOf(f.name).equals("zip", ignoreCase = true)
 
     internal fun perform(f: FileProbe.Result.Found, choice: OpenChoice) = launchJob { performNow(f, choice) }
 
@@ -116,7 +117,10 @@ class FileLinkOpener internal constructor(private val context: Context, private 
                 FileKind.IMAGE -> image = f
                 FileKind.PDF -> previewDocument(f)
                 FileKind.APK -> if (FileKinds.extOf(f.name) == "apk") previewDocument(f) else openExternal(f)
-                else -> if (f.textual) openInIde(f, force = false) else archive = f
+                else -> if (f.textual) openInIde(f, force = false) else {
+                    if (f.local) PhoneSource.init(context)
+                    archive = f
+                }
             }
         }
     }
@@ -184,10 +188,14 @@ class FileLinkOpener internal constructor(private val context: Context, private 
     internal fun extract(f: FileProbe.Result.Found, targetDir: String?) = launchJob {
         busy = context.getString(R.string.workspace_file_extracting, f.name)
         progress = null
-        val r = try { FileExplorerApi.extract(f.path, targetDir) } finally { busy = null }
+        val r = try {
+            if (f.local) PhoneSource.init(context)
+            ExplorerSource.of(if (f.local) ExplorerSide.PHONE else ExplorerSide.BRIDGE).extract(f.path, targetDir)
+        } finally { busy = null }
         if (r.ok) {
             AppToastHelper.showToast(context.getString(R.string.workspace_file_extracted, r.count), ChatToastType.SUCCESS)
-            r.path?.let { dir -> onShowFolder?.invoke(dir) }
+            // The existing navigation callback addresses the managed file browser only.
+            if (!f.local) r.path?.let { dir -> onShowFolder?.invoke(dir) }
         } else {
             toast(r.error ?: context.getString(R.string.workspace_file_extract_failed))
         }
@@ -255,7 +263,8 @@ fun FileLinkOpenerHost(opener: FileLinkOpener) {
             entry = entry,
             onExtractHere = { opener.archive = null; opener.extract(f, null) },
             onExtractTo = { opener.archive = null; opener.extractTo = f },
-            onDismiss = { opener.archive = null }
+            onDismiss = { opener.archive = null },
+            side = if (f.local) ExplorerSide.PHONE else ExplorerSide.BRIDGE
         )
     }
 
@@ -270,7 +279,17 @@ fun FileLinkOpenerHost(opener: FileLinkOpener) {
             title = stringResource(R.string.workspace_file_extract_named_to, f.name),
             confirmLabel = stringResource(R.string.workspace_file_extract_here),
             showClipboard = false,
-            onConfirmFolder = { dest -> opener.extractTo = null; opener.extract(f, dest) },
+            allowPhoneTab = f.local,
+            initialSide = if (f.local) ExplorerSide.PHONE else ExplorerSide.BRIDGE,
+            onConfirmFolder = {},
+            onConfirmFolderAt = { dest, side ->
+                if (side == (if (f.local) ExplorerSide.PHONE else ExplorerSide.BRIDGE)) {
+                    opener.extractTo = null
+                    opener.extract(f, dest)
+                } else {
+                    AppToastHelper.showToast("解压目标必须与压缩包位于同一设备。", ChatToastType.ERROR)
+                }
+            },
             onDismiss = { opener.extractTo = null }
         )
     }

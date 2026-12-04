@@ -650,7 +650,8 @@ internal fun ArchiveSheet(entry: ExplorerEntry, onExtractHere: () -> Unit, onExt
                 }
             }
             Spacer(Modifier.height(12.dp))
-            if (FileKinds.isExtractable(entry.name)) {
+            if (FileKinds.isExtractable(entry.name) &&
+                (side != ExplorerSide.PHONE || entry.name.endsWith(".zip", ignoreCase = true))) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DsButton(
                         text = stringResource(R.string.explorer_dialogs_extract_here),

@@ -314,12 +314,15 @@ object FileExplorerApi {
         path: String, payload: JSONObject, onProgress: (FsTransferProgress) -> Unit,
         decode: (Int, JSONObject?) -> FsResult
     ): FsResult {
-        if (!ai.antigem.data.local.RustPublicServices.active() || AuthPreferences.isRemoteEndpoint()) {
-            return FsResult(false, error = "运行环境已切换，请重新发起操作。")
+        if (AuthPreferences.isRemoteEndpoint()) {
+            return FsResult(false, error = "文件所属连接已切换，请重新发起操作。")
         }
         val marker = mutationMarker(path, payload)
+        val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
         val request = Request.Builder().url(base + path).apply {
             if (marker != null) header("X-Agclio-Home-Mutation", marker)
+            tag(ai.antigem.data.local.RustPublicServices.EditorRequest::class.java,
+                ai.antigem.data.local.RustPublicServices.EditorRequest(connection))
         }.header("Accept", "application/x-ndjson").post(payload.toString().toRequestBody(JSON)).build()
         val call = transferClient.newCall(request)
         return suspendCancellableCoroutine { cont ->

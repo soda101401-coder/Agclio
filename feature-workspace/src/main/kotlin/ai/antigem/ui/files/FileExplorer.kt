@@ -217,8 +217,9 @@ fun FileExplorer(
 ) {
     val context = LocalContext.current
     remember { ExplorerPrefs.init(context); PhoneSource.init(context) }
-    // the phone tab only makes sense while the bridge (and its files) is on another machine
-    val phoneTab = allowPhoneTab && ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
+    // Explicit phone-side pickers also work when the Agent runs locally.
+    val phoneTab = allowPhoneTab && (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode ||
+        inDialog && initialSide == ExplorerSide.PHONE)
 
     // ----- tabs (the Files screen): each its own folder. Server / PC: always, starting with the bridge's machine and this
     // phone. Phone-only: turned on with the toolbar button. Pickers (dialogs) show the two sides as plain tabs instead.
@@ -557,8 +558,7 @@ fun FileExplorer(
     }
 
     fun rustFileProgress(target: ExplorerSide): Boolean =
-        target == ExplorerSide.BRIDGE && ai.antigem.data.local.RustPublicServices.active() &&
-            !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+        target == ExplorerSide.BRIDGE && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
 
     suspend fun fileProgress(): (FsTransferProgress) -> Unit {
         val operation = currentCoroutineContext()[Job]
