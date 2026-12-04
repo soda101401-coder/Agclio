@@ -2403,9 +2403,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             check(record.provider.id != "agy" || !executor.restoring || sessionId == conversation.sessionId) {
                 "AGY 恢复返回了不同的原生会话标识，已停止连接，不会自动替换会话。"
             }
-            // AGY persists its own session mode. Its returned setup is authoritative;
-            // replaying an app-cached mode can overwrite a newer CLI setting.
-            if (record.provider.id != "agy") setup = restoreMode(client, record, sessionId, setup)
+            // Restored sessions use the Agent's current configuration.
+            // Apply launch preferences only when creating a new native session.
+            if (!executor.restoring && record.provider.id != "agy") {
+                setup = restoreMode(client, record, sessionId, setup)
+            }
             check(client.isOpen && executors[id] === executor && executor.connectionRevision == revision) {
                 "ACP 会话连接已失效"
             }
