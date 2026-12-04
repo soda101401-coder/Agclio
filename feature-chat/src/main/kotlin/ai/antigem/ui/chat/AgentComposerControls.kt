@@ -1,6 +1,7 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsButtonKind
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -148,6 +149,17 @@ private fun acpInstallGuide(agent: AgentKind, missingBinary: String?): AcpInstal
 internal fun AgentApproval.toApprovalItem(agent: AgentKind, answer: (String, String?) -> Unit): ApprovalItem {
     val actions = choices.filterNot { it.id == denyId }
         .map { choice -> ApprovalChoice(choice.label, choice.description.ifBlank { null }) { answer(id, choice.id) } }
+    val nativeActions = if (choices.any { it.approvalKind != null }) buildList {
+        choices.forEach { choice ->
+            val kind = when (choice.approvalKind) {
+                "allow_once" -> DsButtonKind.PRIMARY
+                "reject_once", "reject_always" -> DsButtonKind.DANGER
+                else -> DsButtonKind.OUTLINE
+            }
+            add(ApprovalChoice(choice.label, choice.description.ifBlank { null }) { answer(id, choice.id) } to kind)
+        }
+        if (denyId == null) add(ApprovalChoice("取消") { answer(id, null) } to DsButtonKind.TEXT)
+    } else null
     return ApprovalItem(
         key = id,
         agent = agent,
@@ -157,6 +169,7 @@ internal fun AgentApproval.toApprovalItem(agent: AgentKind, answer: (String, Str
         primary = actions.firstOrNull() ?: ApprovalChoice("取消") { answer(id, null) },
         secondary = actions.drop(1),
         denyLabel = choices.firstOrNull { it.id == denyId }?.label ?: "取消",
+        nativeActions = nativeActions,
         onDeny = { answer(id, denyId) },
     )
 }

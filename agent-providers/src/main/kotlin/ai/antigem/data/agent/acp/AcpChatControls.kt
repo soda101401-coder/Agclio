@@ -123,7 +123,8 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
             attributedTitle,
             tool?.get("rawInput")?.toString(),
             choices.mapNotNull { choice -> choice.text("optionId")?.let {
-                AgentControlChoice(it, choice.text("name") ?: it, description = choice.text("description").orEmpty())
+                AgentControlChoice(it, choice.text("name") ?: it, description = choice.text("description").orEmpty(),
+                    approvalKind = choice.text("kind"))
             } },
             deny,
         )

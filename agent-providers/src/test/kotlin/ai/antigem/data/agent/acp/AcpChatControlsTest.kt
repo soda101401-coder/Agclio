@@ -199,14 +199,19 @@ class AcpChatControlsTest {
         val request = objectOf("""
             {"id":1,"params":{"toolCall":{"title":"Read file"},"options":[
               {"optionId":"allow","name":"Allow","kind":"allow_once"},
-              {"optionId":"deny","name":"Deny","kind":"reject_once"}
+              {"optionId":"deny","name":"Deny","kind":"reject_once"},
+              {"optionId":"allow-scope","name":"Allow for project","kind":"allow_always"},
+              {"optionId":"deny-scope","name":"Never allow","kind":"reject_always"},
+              {"optionId":"extension","name":"Custom choice","kind":"_extension"}
             ]}}
         """)
         val approval = AcpChatBackend.Approval(request, CompletableDeferred(), id = "client-request")
         val mapped = state("{}").copy(approvals = listOf(approval)).mapControls(true).controls.approval
         assertEquals("client-request", mapped?.id)
         assertEquals("deny", mapped?.denyId)
-        assertEquals(listOf("allow", "deny"), mapped?.choices?.map { it.id })
+        assertEquals(listOf("allow", "deny", "allow-scope", "deny-scope", "extension"), mapped?.choices?.map { it.id })
+        assertEquals(listOf("allow_once", "reject_once", "allow_always", "reject_always", "_extension"),
+            mapped?.choices?.map { it.approvalKind })
     }
 
     @Test

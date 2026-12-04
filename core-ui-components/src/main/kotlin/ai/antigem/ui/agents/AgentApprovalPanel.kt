@@ -98,6 +98,8 @@ class ApprovalItem(
     val always: List<ApprovalChoice> = emptyList(),
     val denyLabel: String? = null,
     val denyPlaceholder: String? = null,
+    /** Native options already describe their exact operation; no synthetic feedback step. */
+    val nativeActions: List<Pair<ApprovalChoice, DsButtonKind>>? = null,
     val onDeny: (feedback: String?) -> Unit
 )
 
@@ -168,7 +170,37 @@ private fun ApprovalBody(item: ApprovalItem, count: Int, onAllowAll: (() -> Unit
         tone = DsStatusTone.NEUTRAL,
         iconColor = chatContentColors().warning,
         actions = {
-            if (denying) {
+            val nativeActions = item.nativeActions
+            if (nativeActions != null) {
+                val allow = nativeActions.singleOrNull { it.second == DsButtonKind.PRIMARY }
+                val reject = nativeActions.singleOrNull { it.second == DsButtonKind.DANGER }
+                if (nativeActions.size == 2 && allow != null && reject != null &&
+                    nativeActions.all { it.first.description.isNullOrBlank() }) {
+                    DsActionPair(
+                        secondaryLabel = reject.first.label,
+                        primaryLabel = allow.first.label,
+                        onSecondary = { submitOnce(reject.first.onClick) },
+                        onPrimary = { submitOnce(allow.first.onClick) },
+                        secondaryEnabled = !submitted,
+                        primaryEnabled = !submitted,
+                        primaryLoading = submitted
+                    )
+                } else {
+                    nativeActions.forEach { (choice, kind) ->
+                        DsButton(
+                            text = choice.label,
+                            onClick = { submitOnce(choice.onClick) },
+                            kind = kind,
+                            enabled = !submitted,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        choice.description?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            } else if (denying) {
                 DsTextField(
                     value = feedback,
                     onValueChange = { feedback = it },

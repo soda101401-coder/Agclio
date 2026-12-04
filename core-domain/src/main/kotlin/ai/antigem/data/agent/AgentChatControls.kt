@@ -12,6 +12,8 @@ data class AgentControlChoice(
     val permissionKind: String? = null,
     /** Native select group is presentation metadata, not part of the operation ID. */
     val groupLabel: String? = null,
+    /** Native permission-request option kind; distinct from configuration presets. */
+    val approvalKind: String? = null,
 ) {
     val displayLabel: String get() = groupLabel?.takeIf { it.isNotBlank() }?.let { "$it · $label" } ?: label
 }
