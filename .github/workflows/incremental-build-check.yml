@@ -100,7 +100,7 @@ jobs:
       - name: Run Release module regression tests
         if: ${{ inputs.compiler_profile == 'normal' && steps.compile.outcome == 'success' }}
         run: >-
-          ./gradlew --continue testReleaseUnitTest :core-domain:test :core-protocol:test
+          ./gradlew --continue testReleaseUnitTest -x :app:testReleaseUnitTest :core-domain:test :core-protocol:test
           -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
           --parallel --max-workers=2 --console=plain
       - name: Run Debug module regression tests

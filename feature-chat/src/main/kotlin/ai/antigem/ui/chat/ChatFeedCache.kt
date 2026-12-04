@@ -732,6 +732,8 @@ object ChatFeedCache {
         val year = java.util.Calendar.getInstance().apply { timeInMillis = millis }.get(java.util.Calendar.YEAR)
         val skeleton = (if (year == thisYear) "EEEMMMd" else "EEEMMMdyyyy") + "Hmm"
         val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton)
+            ?.takeIf { it.isNotBlank() }
+            ?: if (year == thisYear) "EEE, MMM d, HH:mm" else "EEE, MMM d, yyyy, HH:mm"
         return java.text.SimpleDateFormat(pattern, locale).format(java.util.Date(millis))
     }
 }
