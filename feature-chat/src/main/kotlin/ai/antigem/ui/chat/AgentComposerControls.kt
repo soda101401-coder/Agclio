@@ -186,11 +186,12 @@ internal fun AgentComposerRequests(
 ): ai.antigem.domain.model.AgentRunPhase? {
     val context = androidx.compose.ui.platform.LocalContext.current
     val currentConv = state.currentConv
+    val paseoQuestion = state.paseoPermission?.takeIf { state.isPaseoChat && it.isQuestion }
     val pendingApprovals = if (state.isAgyChat && activeControls == null && !state.isPaseoChat)
         viewModel.pendingApprovals.collectAsStateWithLifecycle().value else emptyList()
     val approvalItems = when {
         state.isPaseoChat -> remember(state.activeConversationKey, currentConv?.agent, state.paseoPermission, viewModel) {
-            listOfNotNull(state.paseoPermission?.let { pending ->
+            listOfNotNull(state.paseoPermission?.takeUnless { it.isQuestion }?.let { pending ->
                 pending.toApprovalItem(currentConv?.agent ?: AgentKind.AGY) { action ->
                     viewModel.paseoBackend.answerPermission(pending, action)
                 }
@@ -260,7 +261,7 @@ internal fun AgentComposerRequests(
         )
     }
     val dockedQuestion = pendingQuestion?.takeIf {
-        !state.isReadOnlyChat && acpQuestion == null && approvalItems.isEmpty()
+        !state.isReadOnlyChat && acpQuestion == null && paseoQuestion == null && approvalItems.isEmpty()
     }
     SideEffect { onDockedQuestionChanged(dockedQuestion?.toolCall?.id) }
     DsExpandableContent(
@@ -277,6 +278,33 @@ internal fun AgentComposerRequests(
     }
 
     if (approvalItems.isEmpty() && !state.isReadOnlyChat) {
+        paseoQuestion?.let { pending ->
+            val form = pending.questionForm
+            if (form != null) {
+                ai.antigem.ui.agents.AgentQuestionPanel(
+                    requestId = "${pending.serverId}:${pending.key}",
+                    questionnaire = form.questionnaire,
+                    onSubmit = { responses, _ ->
+                        val answers = form.questionnaire.questions.zip(responses).associate { (q, r) ->
+                            q.id to (r.selectedOptionIds.orEmpty() + listOfNotNull(r.writeInResponse?.takeIf { it.isNotBlank() }))
+                        }
+                        viewModel.paseoBackend.answerQuestion(pending, answers)
+                    },
+                    onDismiss = { viewModel.paseoBackend.answerQuestion(pending, null) },
+                    submitting = pending.responding,
+                    dismissLabel = form.dismissLabel,
+                )
+            } else {
+                ai.antigem.ui.components.AgentRequestFrame(
+                    title = pending.request.optString("title").ifBlank { "Paseo 问答" },
+                    subtitle = "暂不支持此原生问答格式。",
+                    actions = {
+                        ai.antigem.ui.designsystem.DsButton(text = "取消", enabled = !pending.responding,
+                            onClick = { viewModel.paseoBackend.answerQuestion(pending, null) })
+                    }
+                ) {}
+            }
+        }
         acpQuestion?.let { question ->
             val id = currentConv?.id
             val attributedSession = question.nativeSessionId?.takeIf {
@@ -289,7 +317,7 @@ internal fun AgentComposerRequests(
     }
     return when {
         approvalItems.isNotEmpty() -> ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL
-        pendingQuestion != null || acpQuestion != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
+        pendingQuestion != null || acpQuestion != null || paseoQuestion != null -> ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
         else -> null
     }
 }

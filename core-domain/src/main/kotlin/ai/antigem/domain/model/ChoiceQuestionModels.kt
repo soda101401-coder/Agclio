@@ -20,7 +20,8 @@ data class ChoiceQuestion(
     val description: String? = null,
     val isMultiSelect: Boolean = false,
     val options: List<ChoiceOption> = emptyList(),
-    val allowCustomAnswer: Boolean = true
+    val allowCustomAnswer: Boolean = true,
+    val allowEmpty: Boolean = false
 )
 
 @Serializable

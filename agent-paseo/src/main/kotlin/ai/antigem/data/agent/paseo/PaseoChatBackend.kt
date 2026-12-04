@@ -343,7 +343,7 @@ class PaseoChatBackend(
                         val request = event.optJSONObject("request")
                         val server = client.serverId
                         if (server != null && request != null && request.optString("id").isNotBlank()) {
-                            val permission = PaseoPermission(id, request, server)
+                            val permission = pendingPermission(id, request, server)
                             _permissions.update { it + (permission.key to permission) }
                         }
                     }
@@ -371,6 +371,7 @@ class PaseoChatBackend(
         }
         client.onDisconnected = { reason ->
             submittedPermissions.clear()
+            _permissions.update { entries -> entries.mapValues { (_, item) -> item.copy(responding = false) } }
             for (replica in timelineReplicas.values) synchronized(replica) {
                 replica.generation++
                 replica.pending.clear()
@@ -1270,26 +1271,59 @@ class PaseoChatBackend(
         }
     }
 
+    private fun pendingPermission(agentId: String, request: JSONObject, serverId: String): PaseoPermission =
+        PaseoPermission(agentId, request, serverId,
+            responding = submittedPermissions.containsKey("$serverId:$agentId:${request.optString("id")}"))
+
     fun answerPermission(displayed: PaseoPermission, action: PaseoPermissionAction) {
         val pending = _permissions.value[displayed.key] ?: return
         if (pending.serverId != displayed.serverId || store.currentConversation.value?.id != pending.agentId ||
-            action !in pending.actions) return
+            pending.isQuestion || action !in pending.actions) return
+        val response = JSONObject().put("behavior", action.behavior)
+        action.id?.let { response.put("selectedActionId", it) }
+        sendPermissionResponse(pending, response)
+    }
+
+    /** Paseo transports questions on the existing permission response channel. Null means dismiss. */
+    fun answerQuestion(displayed: PaseoPermission, answers: Map<String, List<String>>?) {
+        val pending = _permissions.value[displayed.key] ?: return
+        if (!pending.isQuestion || pending.serverId != displayed.serverId ||
+            store.currentConversation.value?.id != pending.agentId ||
+            pending.questionForm?.questionnaire != displayed.questionForm?.questionnaire) return
+        val response = if (answers == null) pending.questionForm?.dismissResponse()
+            ?: JSONObject().put("behavior", "deny").put("message", "Dismissed by user")
+        else pending.questionForm?.answerResponse(answers) ?: run {
+            _error.value = "Paseo 问答内容与原生请求不匹配。"
+            return
+        }
+        sendPermissionResponse(pending, response)
+    }
+
+    private fun sendPermissionResponse(pending: PaseoPermission, response: JSONObject) {
         val submissionKey = "${pending.serverId}:${pending.key}"
         val submission = Any()
         if (submittedPermissions.putIfAbsent(submissionKey, submission) != null) return
-        val response = JSONObject().put("behavior", action.behavior)
-        action.id?.let { response.put("selectedActionId", it) }
+        fun setResponding(value: Boolean) {
+            _permissions.update { entries ->
+                val current = entries[pending.key]
+                if (current?.serverId == pending.serverId) entries + (pending.key to current.copy(responding = value)) else entries
+            }
+        }
+        setResponding(true)
         val sent = client.send("agent_permission_response", JSONObject().put("agentId", pending.agentId)
             .put("requestId", pending.requestId).put("response", response), pending.serverId)
         if (!sent) {
             submittedPermissions.remove(submissionKey, submission)
-            _error.value = "Paseo 未连接，权限决定没有送达。"
+            setResponding(false)
+            _error.value = "Paseo 未连接，操作没有送达。"
         } else {
             scope.launch {
                 delay(10_000)
                 if (submittedPermissions.remove(submissionKey, submission) &&
-                    _permissions.value[pending.key]?.serverId == pending.serverId
-                ) _error.value = "Paseo 尚未确认这次权限决定。"
+                    _permissions.value[pending.key]?.serverId == pending.serverId) {
+                    setResponding(false)
+                    _error.value = "Paseo 尚未确认这次操作。"
+                }
             }
         }
     }
@@ -1928,7 +1962,7 @@ class PaseoChatBackend(
         if (pending != null && server != null) {
             val mapped = (0 until pending.length()).mapNotNull { pending.optJSONObject(it) }
                 .filter { it.optString("id").isNotBlank() }
-                .map { PaseoPermission(conv.id, it, server) }
+                .map { pendingPermission(conv.id, it, server) }
                 .associateBy { it.key }
             _permissions.update { state -> state.filterValues { it.agentId != conv.id } + mapped }
         }
@@ -2143,7 +2177,9 @@ data class PaseoSubmission(
 
 data class PaseoPermissionAction(val id: String?, val label: String, val behavior: String)
 
-data class PaseoPermission(val agentId: String, val request: JSONObject, val serverId: String) {
+data class PaseoPermission(val agentId: String, val request: JSONObject, val serverId: String, val responding: Boolean = false) {
+    val isQuestion = request.optString("kind") == "question"
+    val questionForm = if (isQuestion) PaseoQuestionForm.parse(request) else null
     val requestId = request.optString("id")
     val key = "$agentId:$requestId"
     val actions = request.optJSONArray("actions")?.takeIf { it.length() > 0 }?.let { entries ->

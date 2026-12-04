@@ -81,7 +81,8 @@ fun ChoiceQuestionnaireCard(
         return
     }
     ai.antigem.ui.agents.QuestionnaireRequestPanel(
-        toolCall = toolCall,
+        requestId = toolCall.id,
+        questionnaire = questionnaire,
         title = questionnaire.title.ifBlank { stringResource(R.string.choice_questionnaire_card_questionnaire) },
         onSubmit = onSubmit, onSkip = onSkip, onCancel = onCancel, modifier = modifier.fillMaxWidth()
     )

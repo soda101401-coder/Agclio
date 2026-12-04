@@ -46,6 +46,7 @@ import ai.antigem.data.remote.dto.AskQuestionOptionDto
 import ai.antigem.data.remote.dto.AskQuestionResponseItemDto
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.ChoiceQuestion
+import ai.antigem.domain.model.ChoiceQuestionnaire
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
 import ai.antigem.domain.model.ChatMessage
@@ -87,43 +88,74 @@ fun AgentQuestionPanel(
     modifier: Modifier = Modifier
 ) {
     QuestionnaireRequestPanel(
-        toolCall = question.toolCall,
+        requestId = question.toolCall.id,
+        questionnaire = question.toolCall.questionnaire ?: return,
         title = stringResource(R.string.choice_questionnaire_card_request_title),
         onSubmit = onSubmit, onSkip = onSkip, onCancel = onCancel,
         modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
     )
 }
 
+/** Shared renderer for native requests that do not have a message tool-call projection. */
+@Composable
+fun AgentQuestionPanel(
+    requestId: String,
+    questionnaire: ChoiceQuestionnaire,
+    onSubmit: (List<AskQuestionResponseItemDto>, String) -> Unit,
+    onDismiss: () -> Unit,
+    submitting: Boolean,
+    dismissLabel: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    QuestionnaireRequestPanel(
+        requestId = requestId,
+        questionnaire = questionnaire,
+        title = stringResource(R.string.choice_questionnaire_card_request_title),
+        onSubmit = onSubmit,
+        onSkip = { onDismiss() },
+        onCancel = null,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+        requireAllAnswers = true,
+        dismissLabel = dismissLabel ?: stringResource(R.string.agent_question_panel_dismiss_question),
+        submissionPending = submitting,
+    )
+}
+
 /** Shared paged questionnaire for the composer dock and in-chat fallback. */
 @Composable
 internal fun QuestionnaireRequestPanel(
-    toolCall: ToolCall,
+    requestId: String,
+    questionnaire: ChoiceQuestionnaire,
     title: String,
     onSubmit: (responses: List<AskQuestionResponseItemDto>, summary: String) -> Unit,
     onSkip: (responses: List<AskQuestionResponseItemDto>) -> Unit,
     onCancel: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    requireAllAnswers: Boolean = false,
+    dismissLabel: String? = null,
+    submissionPending: Boolean? = null,
 ) {
-    val questionnaire = toolCall.questionnaire ?: return
     val questions = questionnaire.questions
     if (questions.isEmpty()) return
 
     // state survives recomposition but resets for the next question set
-    val selected = remember(toolCall.id) { mutableStateMapOf<String, Set<String>>() }
-    val otherOn = remember(toolCall.id) { mutableStateMapOf<String, Boolean>() }
-    val otherTexts = remember(toolCall.id) { mutableMapOf<String, androidx.compose.foundation.text.input.TextFieldState>() }
+    val selected = remember(requestId, questionnaire) { mutableStateMapOf<String, Set<String>>() }
+    val otherOn = remember(requestId, questionnaire) { mutableStateMapOf<String, Boolean>() }
+    val otherTexts = remember(requestId, questionnaire) { mutableMapOf<String, androidx.compose.foundation.text.input.TextFieldState>() }
     fun customState(qid: String) = otherTexts.getOrPut(qid) { androidx.compose.foundation.text.input.TextFieldState() }
-    var page by remember(toolCall.id) { mutableIntStateOf(0) }
-    var submitted by remember(toolCall.id) { mutableStateOf(false) }
+    var page by remember(requestId, questionnaire) { mutableIntStateOf(0) }
+    var localSubmitted by remember(requestId, questionnaire) { mutableStateOf(false) }
+    val submitted = submissionPending ?: localSubmitted
     val current = questions[page.coerceIn(0, questions.lastIndex)]
 
-    fun answered(q: ChoiceQuestion) = selected[q.id].orEmpty().isNotEmpty() || (otherOn[q.id] == true && customState(q.id).text.toString().isNotBlank())
+    fun answered(q: ChoiceQuestion) = q.allowEmpty || selected[q.id].orEmpty().isNotEmpty() ||
+        (otherOn[q.id] == true && customState(q.id).text.toString().isNotBlank())
 
     fun responses(skipAll: Boolean) = questions.map { q ->
         val options = q.options.map { AskQuestionOptionDto(id = it.id, text = it.label) }
         val picked = selected[q.id].orEmpty()
         val write = customState(q.id).text.toString().trim().takeIf { otherOn[q.id] == true && it.isNotBlank() }
-        if (skipAll || (picked.isEmpty() && write == null)) {
+        if (skipAll || (picked.isEmpty() && write == null && !q.allowEmpty)) {
             AskQuestionResponseItemDto(question = q.prompt, options = options, isMultiSelect = if (q.isMultiSelect) true else null, skipped = true)
         } else {
             AskQuestionResponseItemDto(
@@ -137,7 +169,7 @@ internal fun QuestionnaireRequestPanel(
     }
 
     val isLast = page >= questions.lastIndex
-    val canSubmit = questions.any { answered(it) }
+    val canSubmit = if (requireAllAnswers) questions.all { answered(it) } else questions.any { answered(it) }
 
     AgentRequestFrame(
         title = questionnaire.title.ifBlank { title },
@@ -157,10 +189,10 @@ internal fun QuestionnaireRequestPanel(
         actions = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 DsButton(
-                    text = if (questions.size > 1) stringResource(R.string.agent_question_panel_skip_all) else stringResource(R.string.agent_question_panel_skip),
+                    text = dismissLabel ?: if (questions.size > 1) stringResource(R.string.agent_question_panel_skip_all) else stringResource(R.string.agent_question_panel_skip),
                     onClick = {
                         if (!submitted) {
-                            submitted = true
+                            localSubmitted = true
                             onSkip(responses(skipAll = true))
                         }
                     },
@@ -183,13 +215,13 @@ internal fun QuestionnaireRequestPanel(
                         else -> stringResource(R.string.agent_question_panel_submit)
                     },
                     kind = DsButtonKind.PRIMARY,
-                    enabled = !submitted && (!isLast || canSubmit),
+                    enabled = !submitted && (if (isLast) canSubmit else !requireAllAnswers || answered(current)),
                     loading = submitted && isLast,
                     onClick = {
                         if (!isLast) {
                             page++
                         } else if (!submitted) {
-                            submitted = true
+                            localSubmitted = true
                             onSubmit(
                                 responses(skipAll = false),
                                 formatSelectionsSummary(
