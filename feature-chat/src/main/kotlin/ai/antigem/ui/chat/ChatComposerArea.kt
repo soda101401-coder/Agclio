@@ -685,7 +685,7 @@ private fun ai.antigem.data.agent.AgentControl.toComposerGroup(
 })
 
 private enum class ComposerControlSource {
-    UNAVAILABLE, ROUTED, NATIVE_OPTIONS, CODEX, AGY_ACP_DRAFT, AGY
+    UNAVAILABLE, ROUTED, NATIVE_OPTIONS, AGY_ACP_DRAFT, AGY
 }
 
 private fun composerControlSource(
@@ -701,7 +701,6 @@ private fun composerControlSource(
     hasBackendControls -> if (activeControls == null) ComposerControlSource.UNAVAILABLE else ComposerControlSource.ROUTED
     isAgyAcp -> ComposerControlSource.AGY_ACP_DRAFT
     hasNativeOptions -> ComposerControlSource.NATIVE_OPTIONS
-    state.isCodexChat -> ComposerControlSource.CODEX
     state.isOpenCodeChat -> ComposerControlSource.UNAVAILABLE
     else -> ComposerControlSource.AGY
 }
@@ -756,7 +755,7 @@ private fun ChatComposerModelControls(
     val source = composerControlSource(state, activeControls, hasBackendControls, modelControlsReady, isAgyAcp,
         nativeOptionsBackend != null)
     val rustHostGeneration = when (source) {
-        ComposerControlSource.CODEX, ComposerControlSource.AGY -> {
+        ComposerControlSource.AGY -> {
             val rustHostStatus by ai.antigem.data.local.LocalServerManager.rustHostStatus.collectAsState()
             remember(rustHostStatus) { ai.antigem.data.local.LocalServerManager.rustHostConnection().generation }
         }
@@ -766,10 +765,13 @@ private fun ChatComposerModelControls(
     val sections = when (source) {
         ComposerControlSource.UNAVAILABLE, ComposerControlSource.AGY_ACP_DRAFT -> ComposerCardSections()
         ComposerControlSource.ROUTED -> routedComposerSections(viewModel, state, checkNotNull(activeControls), chatControlQuota)
-        ComposerControlSource.CODEX -> codexComposerSections(viewModel, state, rustHostGeneration, callbacks.showToast)
         ComposerControlSource.NATIVE_OPTIONS -> {
             val controls = nativeComposerSections(checkNotNull(nativeOptionsBackend), currentConv?.id, selectedModelId)
-            if (state.isClaudeChat) controls.copy(quotaWindows = claudeComposerQuota(viewModel, state)) else controls
+            when {
+                state.isClaudeChat -> controls.copy(quotaWindows = claudeComposerQuota(viewModel, state))
+                state.isCodexChat -> controls.copy(quotaWindows = codexComposerQuota(viewModel, state))
+                else -> controls
+            }
         }
         ComposerControlSource.AGY -> agyComposerSections(viewModel, state, rustHostGeneration)
     }
@@ -925,22 +927,12 @@ private fun claudeComposerQuota(
 }
 
 @Composable
-private fun codexComposerSections(
+private fun codexComposerQuota(
     viewModel: ChatViewModel,
     state: ChatComposerUiState,
-    rustHostGeneration: String?,
-    showToast: (String, ChatToastType?) -> Unit,
-): ComposerCardSections {
-    val context = LocalContext.current
+): List<ai.antigem.domain.model.QuotaWindowUi> {
     val currentConv = state.currentConv
-    val codexState = state.codexState
     val codexBackend = viewModel.codexBackend
-    val efforts by codexBackend.efforts.collectAsState()
-    val effort by codexBackend.effort.collectAsState()
-    val mode by codexBackend.permissionMode.collectAsState()
-    val codexSelected = state.selectedModelId
-    val tierCatalog by codexBackend.nativeServiceTiers.collectAsState()
-    val tierChoice by codexBackend.nativeServiceTierChoice.collectAsState()
     LaunchedEffect(currentConv?.id) {
         if (codexBackend.availableModels.value.isEmpty()) codexBackend.refreshModels()
         val id = currentConv?.id
@@ -948,116 +940,11 @@ private fun codexComposerSections(
             codexBackend.refreshFocusedNativeAccount(id)
         else codexBackend.refreshRateLimits()
     }
-    val plan by codexBackend.planMode.collectAsState()
-    val workModes = listOf(
-        ComposerControlOption("inherit", "默认", plan == null) { codexBackend.setPlanMode(null) },
-        ComposerControlOption("build", "Build", plan == false) { codexBackend.setPlanMode(false) },
-        ComposerControlOption("plan", "Plan", plan == true) { codexBackend.setPlanMode(true) }
-    )
     val quotaWindows = if (state.showModelQuota) {
         val codexLimits by codexBackend.chatRateLimits.collectAsState()
         remember(codexLimits) { ai.antigem.ui.codex.codexQuotaWindows(codexLimits) }
     } else emptyList()
-    val tierOptions = efforts.map { e ->
-        ComposerControlOption(
-            id = e,
-            label = if (e.equals("medium", true)) "Med" else if (e.equals("xhigh", true)) "XHigh" else e.replaceFirstChar { it.uppercase() },
-            selected = e == effort,
-            onSelect = { codexBackend.selectEffort(e) }
-        )
-    }
-    val nativeMode = ai.antigem.data.agent.codex.CodexPreferences.nativeProfileId(mode)
-    val nativeNeedsReview = nativeMode != null && codexBackend.nativePermissionNeedsReview()
-    val selectedTier = tierChoice?.takeIf {
-        it.conversationId == currentConv?.id && it.modelId == codexSelected
-    }?.tierId.orEmpty()
-    val speedOptions = ai.antigem.ui.codex.codexServiceTierOptions(tierCatalog[codexSelected])
-    val additionalOptions = if (currentConv != null && speedOptions.isNotEmpty()) {
-        listOf(ComposerOptionGroup(AgentControlCategory.SPEED, "单轮速度",
-            speedOptions.map { option ->
-                val speedLabel = when (option.name) {
-                "跟随会话" -> "跟随"
-                "标准速度" -> "标准"
-                else -> option.name
-            }
-            ComposerControlOption(option.id, speedLabel, option.id == selectedTier) {
-                    codexBackend.selectNativeServiceTier(option.id.ifBlank { null })
-                }
-            }))
-    } else emptyList()
-    val policyScope = rememberCoroutineScope()
-    var codexCatalog by remember(currentConv?.id, currentConv?.workingDirectory) {
-        mutableStateOf<ai.antigem.data.local.RustPermissionManager.CatalogResult?>(null)
-    }
-    LaunchedEffect(currentConv?.id, currentConv?.workingDirectory, rustHostGeneration, codexState, mode, nativeNeedsReview) {
-        val policy = codexBackend.nativePolicy().getOrNull()
-        if (policy == null) {
-            codexCatalog = null
-        } else {
-            val ctx = org.json.JSONObject()
-                .put("currentMode", mode)
-                .put("needsReview", nativeNeedsReview)
-                .put("diagnostics", org.json.JSONArray(policy.diagnostics))
-                .put(
-                    "restrictions",
-                    org.json.JSONObject().apply {
-                        policy.restrictions.forEach { (k, v) -> put(k, v) }
-                    }
-                )
-                .apply {
-                    policy.profiles?.let { list ->
-                        put(
-                            "profiles",
-                            org.json.JSONArray().apply {
-                                list.forEach { p ->
-                                    put(
-                                        org.json.JSONObject()
-                                            .put("id", p.id)
-                                            .put("allowed", p.allowed)
-                                            .apply { p.description?.let { put("description", it) } }
-                                    )
-                                }
-                            }
-                        )
-                    }
-                }
-            codexCatalog = ai.antigem.data.local.RustPermissionManager.catalog(
-                source = "codex",
-                codexContext = ctx
-            )
-        }
-    }
-    val resolvedCodex = codexCatalog
-    val permissionTitle = "下一轮权限"
-    val permissionOptions = (if (resolvedCodex != null && resolvedCodex.shortcuts.isNotEmpty()) listOf(
-        ComposerControlOption("inherit", "默认", mode == "inherit") { codexBackend.setPermissionMode("inherit") }
-    ) else emptyList()) + resolvedCodex?.shortcuts.orEmpty().mapNotNull { opt ->
-        val label = quickPermissionLabel(context, opt.kind) ?: return@mapNotNull null
-        ComposerControlOption(
-            id = opt.id,
-            label = label,
-            selected = opt.selected,
-            onSelect = {
-                if (resolvedCodex?.source == "codex-native") {
-                    policyScope.launch {
-                        codexBackend.setNativePermissionProfile(opt.id).onFailure {
-                            showToast(it.message ?: "权限切换失败", ChatToastType.ERROR)
-                        }
-                    }
-                } else {
-                    codexBackend.setPermissionMode(opt.id)
-                }
-            }
-        )
-    }
-    return ComposerCardSections(
-        quotaWindows = quotaWindows,
-        controlGroups = listOf(
-            ComposerOptionGroup(AgentControlCategory.MODE, "模式", workModes),
-            ComposerOptionGroup(AgentControlCategory.REASONING, "推理", tierOptions),
-            ComposerOptionGroup(AgentControlCategory.PERMISSION, permissionTitle, permissionOptions),
-        ) + additionalOptions,
-    )
+    return quotaWindows
 }
 
 @Composable

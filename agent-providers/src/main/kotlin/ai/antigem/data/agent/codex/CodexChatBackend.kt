@@ -10,6 +10,10 @@ import ai.antigem.data.preferences.AuthPreferences
 import android.app.Application
 import android.util.Log
 import ai.antigem.data.agent.AgentChatBackend
+import ai.antigem.data.agent.AgentChatOptionsBackend
+import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlChoice
+import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.agent.withUpdatedConversation
 import ai.antigem.data.agent.updateFocusedConversation
 import ai.antigem.data.agent.ChatSessionStore
@@ -40,6 +44,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -52,6 +59,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -119,7 +127,7 @@ class CodexChatBackend(
     private val store: ChatSessionStore,
     val prefs: CodexPreferences,
     val client: CodexBridgeClient = CodexBridgeClient(context = application),
-) : AgentChatBackend {
+) : AgentChatBackend, AgentChatOptionsBackend {
 
     override val kind = AgentKind.CODEX
 
@@ -173,6 +181,13 @@ class CodexChatBackend(
     val nativeServiceTiers: StateFlow<Map<String, List<NativeServiceTier>>> = _nativeServiceTiers.asStateFlow()
     private val _nativeServiceTierChoice = MutableStateFlow<NativeServiceTierChoice?>(null)
     val nativeServiceTierChoice: StateFlow<NativeServiceTierChoice?> = _nativeServiceTierChoice.asStateFlow()
+
+    /** Shared service-tier choices for the full model picker and next-turn controls. */
+    fun serviceTierOptions(tiers: List<NativeServiceTier>?): List<NativeServiceTier> =
+        if (tiers == null) emptyList() else listOf(
+            NativeServiceTier("", "跟随会话", "不发送额外的档位覆盖"),
+            NativeServiceTier("default", "标准速度", "仅覆盖下一次手动轮次")
+        ) + tiers
 
     private val _modelsError = MutableStateFlow<String?>(null)
     val modelsError: StateFlow<String?> = _modelsError.asStateFlow()
@@ -246,6 +261,96 @@ class CodexChatBackend(
     private val _planMode = MutableStateFlow<Boolean?>(null)
     /** Null follows the native thread's collaboration mode without overriding it. */
     val planMode: StateFlow<Boolean?> = _planMode.asStateFlow()
+
+    override fun observeChatOptions(modelId: String): Flow<List<AgentControl>> {
+        val focused = currentConversation.map { it?.let { conv -> conv.id to conv.workingDirectory } }.distinctUntilChanged()
+        val hostGeneration = LocalServerManager.rustHostStatus.map { LocalServerManager.rustHostConnection().generation }.distinctUntilChanged()
+        val modes = planMode.map { plan ->
+            AgentControl("mode", "模式", when (plan) { true -> "plan"; false -> "build"; null -> "inherit" },
+                listOf(AgentControlChoice("inherit", "默认"), AgentControlChoice("build", "Build"),
+                    AgentControlChoice("plan", "Plan")), category = "mode")
+        }
+        val reasoning = combine(efforts, effort) { choices, selected ->
+            AgentControl("reasoning", "推理", selected, choices.map { e ->
+                AgentControlChoice(e, when {
+                    e.equals("medium", true) -> "Med"
+                    e.equals("xhigh", true) -> "XHigh"
+                    else -> e.replaceFirstChar { it.uppercase() }
+                })
+            }, category = "thought_level")
+        }
+        val speed = combine(focused, nativeServiceTiers, nativeServiceTierChoice) { target, tiers, selected ->
+            if (target == null) null else AgentControl("speed", "单轮速度",
+                selected?.takeIf { it.conversationId == target.first && it.modelId == modelId }?.tierId.orEmpty(),
+                serviceTierOptions(tiers[modelId]).map { option ->
+                    AgentControlChoice(option.id, when (option.id) { "" -> "跟随"; "default" -> "标准"; else -> option.name }, option.description)
+                }, category = "speed")
+        }
+        val permissions = combine(focused, hostGeneration, state, permissionMode, effectivePermission) { target, generation, status, mode, _ ->
+            Triple(target, generation, mode) to (status to nativePermissionNeedsReview())
+        }.distinctUntilChanged().flatMapLatest { (targetState, reviewState) ->
+            flow {
+                emit(null as AgentControl?)
+                val (target, generation, mode) = targetState
+                if (generation == null) return@flow
+                val policy = nativePolicy().getOrNull() ?: return@flow
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (currentConversation.value?.let { it.id to it.workingDirectory } != target) return@flow
+                val ctx = org.json.JSONObject().put("currentMode", mode).put("needsReview", reviewState.second)
+                    .put("diagnostics", org.json.JSONArray(policy.diagnostics))
+                    .put("restrictions", org.json.JSONObject().apply { policy.restrictions.forEach { (k, v) -> put(k, v) } })
+                    .apply {
+                        policy.profiles?.let { profiles ->
+                            put("profiles", org.json.JSONArray().apply {
+                                profiles.forEach { profile ->
+                                    put(org.json.JSONObject().put("id", profile.id).put("allowed", profile.allowed)
+                                        .apply { profile.description?.let { put("description", it) } })
+                                }
+                            })
+                        }
+                    }
+                val catalog = try {
+                    RustPermissionManager.catalog(source = "codex", codexContext = ctx)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) { null }
+                val shortcuts = catalog?.shortcuts.orEmpty()
+                if (shortcuts.isEmpty()) return@flow
+                val optionId = if (catalog?.source == "codex-native") "permission-profile" else "permission"
+                emit(AgentControl(optionId, "下一轮权限",
+                    if (mode == "inherit") "inherit" else shortcuts.firstOrNull { it.selected }?.id,
+                    listOf(AgentControlChoice("inherit", "默认")) + shortcuts.map { option ->
+                        AgentControlChoice(option.id, option.id, permissionKind = option.kind)
+                    }, category = "permission"))
+            }
+        }
+        return combine(modes, reasoning, speed, permissions) { mode, reasoningOption, speedOption, permission ->
+            listOfNotNull(mode, reasoningOption, speedOption, permission).filter { it.choices.isNotEmpty() }
+        }
+    }
+
+    override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
+        val conv = currentConversation.value
+        if (conv?.id != conversationId || (conv != null && (conv.agent != kind || conv.acpProvider != null || conv.paseo)) ||
+            selectedModelId.value != modelId) return
+        when (optionId) {
+            "mode" -> when (choiceId) {
+                "inherit" -> setPlanMode(null)
+                "build" -> setPlanMode(false)
+                "plan" -> setPlanMode(true)
+            }
+            "reasoning" -> if (choiceId in efforts.value) selectEffort(choiceId)
+            "speed" -> if (serviceTierOptions(nativeServiceTiers.value[modelId]).any { it.id == choiceId })
+                selectNativeServiceTier(choiceId.ifBlank { null })
+            "permission" -> setPermissionMode(choiceId, conversationId)
+            "permission-profile" -> if (choiceId == "inherit") setPermissionMode(choiceId, conversationId)
+                else if (conversationId != null) backendScope.launch {
+                    setNativePermissionProfile(choiceId, conversationId).onFailure {
+                        _toasts.tryEmit(it.message ?: "权限切换失败")
+                    }
+                }
+        }
+    }
     private val _lastPlan = MutableStateFlow<String?>(null)
     /** The plan of the chat's newest finished turn (plan mode), offered for implementing. */
     val lastPlan: StateFlow<String?> = _lastPlan.asStateFlow()
