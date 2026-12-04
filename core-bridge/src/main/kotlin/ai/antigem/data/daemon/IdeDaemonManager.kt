@@ -107,7 +107,7 @@ object IdeDaemonManager {
 
     suspend fun loadProjects(conversations: List<ai.antigem.domain.model.Conversation> = emptyList()): List<ProjectItem> = withContext(Dispatchers.IO) {
         var daemonList = IdeApiClient.getProjects()
-        if (daemonList.isEmpty() && !RustPublicServices.active()) {
+        if (daemonList.isEmpty() && AuthPreferences.isRemoteEndpoint()) {
             val httpUrl = AuthPreferences.currentBridgeHttpUrl
             val res = ai.antigem.data.remote.AgyBridgeService().fetchProjects(httpUrl)
             if (res.isSuccess) {
@@ -156,10 +156,9 @@ object IdeDaemonManager {
             combine(
                 ai.antigem.data.remote.AgyBridgeService.instance.systemConnectionState,
                 LocalServerManager.rustHostStatus,
-                RuntimeEnvironments.observeCurrent(app),
                 AuthPreferences.getInstance(app).observeRemoteMode()
-            ) { state, host, _, _ -> state to host }.collect { (state, host) ->
-                if (RustPublicServices.active()) {
+            ) { state, host, remote -> Triple(state, host, remote) }.collect { (state, host, remote) ->
+                if (!remote) {
                     _status.value = when (host) {
                         is LocalServerStatus.Running -> DaemonStatus.RUNNING
                         LocalServerStatus.Starting -> DaemonStatus.STARTING
@@ -392,7 +391,7 @@ object IdeDaemonManager {
     suspend fun checkHealthAndReconnect(isSilent: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         val previousStatus = _status.value
         val isHealthy = IdeApiClient.checkHealth()
-        val rustActive = RustPublicServices.active()
+        val rustActive = !AuthPreferences.isRemoteEndpoint()
         val displayEndpoint = if (rustActive) {
             LocalServerManager.rustHostConnection().baseUrl
                 ?.removePrefix("http://")?.removePrefix("https://")
@@ -426,7 +425,7 @@ object IdeDaemonManager {
         pass: String = ""
     ): Boolean = withContext(Dispatchers.IO) {
         _status.value = DaemonStatus.STARTING
-        val ep = if (RustPublicServices.active()) {
+        val ep = if (!AuthPreferences.isRemoteEndpoint()) {
             LocalServerManager.rustHostConnection().baseUrl
                 ?.removePrefix("http://")?.removePrefix("https://")
                 ?: "本地 Rust 宿主"

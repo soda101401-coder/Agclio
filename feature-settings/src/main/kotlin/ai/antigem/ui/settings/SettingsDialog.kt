@@ -452,7 +452,6 @@ fun SettingsDialog(
                         )
 
                         SettingsSection.BACKUPS -> BackupsSettingsScreen(
-                            agyBackend = agyBackend,
                             cardBg = cardBg,
                             cardBorder = cardBorder
                         )

@@ -385,7 +385,7 @@ object RustPublicServices {
         val path = url.encodedPath
         // APP file/workspace operations only need the packaged public backend.
         // Guest HOME and Termux HOME routes independently check their own environment.
-        val fileService = explorer || rawFile || (ide && path != "/api/mcp/config")
+        val fileService = explorer || rawFile || attachment || publicFile || (ide && path != "/api/mcp/config")
         if (fileService) {
             if (!LocalServerManager.rustHostAvailable(context))
                 throw IOException("本地文件服务不可用。")

@@ -92,28 +92,7 @@ import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
 
 
-/**
- * Settings → Backups & Restore: self-contained slice backed directly by
- * [ai.antigem.data.agent.agy.AgyChatBackend] connection status and [LocalServerManager].
- */
-@Composable
-internal fun BackupsSettingsScreen(
-    agyBackend: ai.antigem.data.agent.agy.AgyChatBackend,
-    cardBg: Color,
-    cardBorder: BorderStroke
-) {
-    val isServerOnline by agyBackend.isServerOnline.collectAsState()
-    val isBridgeOnline by agyBackend.isBridgeOnline.collectAsState()
-
-    BackupsSubScreen(
-        isServerOnline = isServerOnline == true,
-        isBridgeOnline = isBridgeOnline == true,
-        cardBg = cardBg,
-        cardBorder = cardBorder,
-        onStopServer = { LocalServerManager.stopServer() }
-    )
-}
-
+ 
 /**
  * "Delete all app data": a warning, the typed confirmation, a countdown, then Android wipes AntiGem's data (the app
  * closes). [show] opens it; [onShown] resets the caller's flag.
@@ -263,12 +242,9 @@ data class ScriptExecutionInfo(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BackupsSubScreen(
-    isServerOnline: Boolean,
-    isBridgeOnline: Boolean,
+internal fun BackupsSettingsScreen(
     cardBg: Color,
-    cardBorder: BorderStroke,
-    onStopServer: () -> Unit
+    cardBorder: BorderStroke
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -421,7 +397,7 @@ private fun BackupsSubScreen(
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
                 showStopServerDialog = false
-                onStopServer()
+                LocalServerManager.stopServer()
             },
             onDismiss = { showStopServerDialog = false }
         )
@@ -435,7 +411,7 @@ private fun BackupsSubScreen(
             confirmLabel = stringResource(R.string.settings_dialog_stop_server),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             onConfirm = {
-                onStopServer()
+                LocalServerManager.stopServer()
                 showServerRunningAlert = null
                 AppToastHelper.showToast(context.getString(R.string.settings_stop_and_rerun, actionName))
             },
