@@ -1615,8 +1615,8 @@ class AgyChatBackend(
                                     Log.d("CHAT_OPEN_DEBUG", "📥 [ChatViewModel Stream Frame] convId=$conversationId, isFirstChunk=$isFirstChunk, status=$statusStr, stepsCount=$stepsCount")
                                     val historyChunk = isFirstChunk
                                     isFirstChunk = false
-                                    val turns = if (update != null) trajectoryEngine.ingestAgentStateUpdate(update) else emptyList()
-                                    val msgs = trajectoryEngine.toChatMessages(conversationId)
+                                    val turns = if (update != null) trajectoryEngine.ingestAgentStateUpdate(update) else trajectoryEngine.getTurns()
+                                    val msgs = trajectoryEngine.toChatMessages(conversationId, turns)
 
 
                                     withContext(Dispatchers.Main) {

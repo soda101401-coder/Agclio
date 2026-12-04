@@ -479,8 +479,12 @@ class ClaudeChatBackend(
                 transcript.reset(conv.id)
                 attachedId = conv.id
             }
-            // Only an explicit user send may publish ownership or start a generation.
-            val prepared = client.prepareSend(conv.id, spawnConfig(), isOnDisk(conv.id))
+            // A live, generation-pinned native socket is already the send
+            // binding. Enter recovery/launch only when it is not available.
+            val prepared = if (!AuthPreferences.isRemoteEndpoint() && processLive &&
+                socketJob?.isActive == true && socket?.isCurrent() == true) {
+                Result.success(false)
+            } else client.prepareSend(conv.id, spawnConfig(), isOnDisk(conv.id))
             if (attachedId != conv.id || store.currentConversation.value?.id != conv.id) {
                 onNotSent?.invoke(conv.id)
                 return@launch

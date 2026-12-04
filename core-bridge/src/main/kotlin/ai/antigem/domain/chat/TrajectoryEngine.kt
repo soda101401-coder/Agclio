@@ -545,7 +545,7 @@ class TrajectoryEngine {
         finalizeActiveTurn()
         val turnsSnapshot = getTurns()
         updateSessionUsageSummary(turnsSnapshot)
-        return toChatMessages(convId)
+        return toChatMessages(convId, turnsSnapshot)
     }
 
     /**
@@ -1320,8 +1320,10 @@ class TrajectoryEngine {
     /**
      * Converts current turns to [ChatMessage]s for UI consumption.
      */
-    fun toChatMessages(convId: String = conversationId): List<ChatMessage> {
-        val currentTurns = getTurns()
+    fun toChatMessages(convId: String = conversationId): List<ChatMessage> =
+        toChatMessages(convId, getTurns())
+
+    fun toChatMessages(convId: String, currentTurns: List<ChatTurn>): List<ChatMessage> {
         val messages = mutableListOf<ChatMessage>()
         val seenMsgIds = mutableSetOf<String>()
         val retainedProjections = HashSet<String>()

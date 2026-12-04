@@ -731,8 +731,9 @@ class ClaudeBridgeOutdatedException(
     message: String = "正在运行的桥接服务还不支持 Claude Code，重启本地服务加载新版本。"
 ) : IllegalStateException(message)
 
-class ClaudeSocket internal constructor(private val ws: WebSocket, private val current: () -> Boolean = { true }) {
-    fun send(text: String): Boolean = current() && ws.send(text)
+class ClaudeSocket internal constructor(private val ws: WebSocket, private val current: (() -> Boolean)? = null) {
+    fun isCurrent(): Boolean = current?.invoke() == true
+    fun send(text: String): Boolean = current?.invoke() != false && ws.send(text)
     fun close() {
         ws.close(1000, null)
     }
