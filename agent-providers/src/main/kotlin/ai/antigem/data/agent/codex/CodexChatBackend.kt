@@ -47,6 +47,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -312,25 +314,30 @@ class CodexChatBackend(
                     AgentControlChoice(option.id, when (option.id) { "" -> "跟随"; "default" -> "标准"; else -> option.name }, option.description)
                 }, category = "speed")
         }
-        val permissions = combine(focused, hostGeneration, state, permissionMode, effectivePermission) { target, generation, status, mode, _ ->
-            Triple(target, generation, mode) to (status to nativePermissionNeedsReview())
-        }.distinctUntilChanged().flatMapLatest { (targetState, reviewState) ->
+        // Read the native policy once per focused service/workspace, not on each local choice.
+        val permissions = combine(focused, hostGeneration, state) { target, generation, status ->
+            Triple(target, generation, status)
+        }.distinctUntilChanged().flatMapLatest { (target, generation, _) ->
             flow {
                 emit(null as AgentControl?)
-                val (target, generation, mode) = targetState
                 if (generation == null) return@flow
                 val policy = nativePolicy().getOrNull() ?: return@flow
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 if (currentConversation.value?.let { it.id to it.workingDirectory } != target) return@flow
-                val catalog = resolvePermissionCatalog(policy, mode, reviewState.second)
-                val shortcuts = catalog?.shortcuts.orEmpty()
-                if (shortcuts.isEmpty()) return@flow
-                val optionId = if (catalog?.source == "codex-native") "permission-profile" else "permission"
-                emit(AgentControl(optionId, "下一轮权限",
-                    if (mode == "inherit") "inherit" else shortcuts.firstOrNull { it.selected }?.id,
-                    listOf(AgentControlChoice("inherit", "默认")) + shortcuts.map { option ->
-                        AgentControlChoice(option.id, option.id, permissionKind = option.kind)
-                    }, category = "permission"))
+                emitAll(combine(permissionMode, effectivePermission) { mode, _ ->
+                    mode to nativePermissionNeedsReview()
+                }.distinctUntilChanged().mapLatest { (mode, needsReview) ->
+                    val catalog = resolvePermissionCatalog(policy, mode, needsReview)
+                    val shortcuts = catalog?.shortcuts.orEmpty()
+                    if (shortcuts.isEmpty()) null else {
+                        val optionId = if (catalog?.source == "codex-native") "permission-profile" else "permission"
+                        AgentControl(optionId, "下一轮权限",
+                            if (mode == "inherit") "inherit" else shortcuts.firstOrNull { it.selected }?.id,
+                            listOf(AgentControlChoice("inherit", "默认")) + shortcuts.map { option ->
+                                AgentControlChoice(option.id, option.id, permissionKind = option.kind)
+                            }, category = "permission")
+                    }
+                })
             }
         }
         return combine(modes, reasoning, speed, permissions) { mode, reasoningOption, speedOption, permission ->
