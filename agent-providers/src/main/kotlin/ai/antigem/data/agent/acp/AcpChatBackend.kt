@@ -379,6 +379,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     } },
                     onPermission = { request -> routeAgyInteraction(transport, request) },
                     onElicitation = { request -> routeAgyInteraction(transport, request) },
+                    urlElicitation = true,
                     onOrderedInteraction = { request, registered -> routeAgyInteraction(transport, request, registered) },
                     onDiagnostic = {},
                     onClosed = { scope.launch {
@@ -2423,6 +2424,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     } },
                     onPermission = { request -> requestApproval(id, executor, revision, request) },
                     onElicitation = { request -> requestElicitation(id, executor, revision, request) },
+                    urlElicitation = true,
                     onOrderedInteraction = { request, registered ->
                         if (request.str("method") == "elicitation/create")
                             requestElicitation(id, executor, revision, request, registered)
@@ -2687,11 +2689,17 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val urlRequest = AcpUrlElicitation.parse(params)
         if (form == null && urlRequest == null) return elicitationResult("decline")
         val requestScopeId = params["requestId"]
-        val pending = Elicitation(form, CompletableDeferred(), nativeSessionId =
-            (params["sessionId"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
-            urlRequest = urlRequest, agentName = withContext(Dispatchers.Main.immediate) {
-                stateOrNull(id)?.transcript?.provider?.name.orEmpty()
-            }, requestScopeId = requestScopeId, connectionRevision = revision)
+        val pending = withContext(Dispatchers.Main.immediate) {
+            val record = stateOrNull(id)?.transcript
+            val scopeSession = if (requestScopeId != null) {
+                val client = executor.client ?: executor.sharedAgy?.client
+                client?.pendingRequestScope(requestScopeId)?.second ?: record?.conversation?.sessionId
+            } else null
+            Elicitation(form, CompletableDeferred(), nativeSessionId =
+                (params["sessionId"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: scopeSession,
+                urlRequest = urlRequest, agentName = record?.provider?.name.orEmpty(),
+                requestScopeId = requestScopeId, connectionRevision = revision)
+        }
         return try {
             val accepted = withContext(Dispatchers.Main.immediate) {
                 val current = stateOrNull(id)
@@ -2724,7 +2732,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             if (pending.requestScopeId != null) {
                 // Before initialization has returned, the dedicated connection has
                 // already checked the RPC scope at admission.
-                executor.client?.let { it.pendingRequestScope(pending.requestScopeId) != null } ?: true
+                (executor.client ?: executor.sharedAgy?.client)?.let {
+                    it.pendingRequestScope(pending.requestScopeId) != null
+                } ?: true
             } else ownsInteraction(executor, current, pending.nativeSessionId)
         if (executionUnavailable(conversationId) != null ||
             (current.transcript.provider.usesManagedAgyAccount && agyAuthBusy(current.transcript.runtimeId)) ||
