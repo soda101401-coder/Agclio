@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import ai.antigem.data.agent.openai.SiwcException
 import ai.antigem.data.agent.openai.SiwcInputLimits
 import ai.antigem.data.files.ImageShrinker
+import ai.antigem.data.files.AttachedFiles
 import ai.antigem.domain.model.ChatAttachment
 import java.util.Base64
 
@@ -31,9 +32,12 @@ internal fun prepareSiwcAttachment(context: Context, uri: Uri): ChatAttachment {
             ?: throw SiwcException("unsupported_attachment")
         if (shrunk.bytes.isEmpty() || shrunk.bytes.size > SiwcInputLimits.MAX_ATTACHMENT_BYTES)
             throw SiwcException("attachment_too_large")
-        return ChatAttachment(name = ImageShrinker.nameFor(name, shrunk), path = "", isImage = true,
-            localUri = uri.toString(), size = shrunk.bytes.size.toLong(), mimeType = shrunk.mimeType,
+        val attachment = ChatAttachment(id = "att_${java.util.UUID.randomUUID()}",
+            name = ImageShrinker.nameFor(name, shrunk), path = "", isImage = true,
+            size = shrunk.bytes.size.toLong(), mimeType = shrunk.mimeType,
             base64 = Base64.getEncoder().encodeToString(shrunk.bytes))
+        return AttachedFiles.saveLocal(context, attachment,
+            resolver.openInputStream(uri) ?: throw SiwcException("attachment_read_failed"), name)
     }
     val type = SiwcInputLimits.documentMime(name) ?: throw SiwcException("unsupported_attachment")
     if (size > SiwcInputLimits.MAX_ATTACHMENT_BYTES) throw SiwcException("attachment_too_large")
@@ -41,6 +45,8 @@ internal fun prepareSiwcAttachment(context: Context, uri: Uri): ChatAttachment {
         ?: throw SiwcException("attachment_read_failed")
     if (bytes.isEmpty() || bytes.size > SiwcInputLimits.MAX_ATTACHMENT_BYTES)
         throw SiwcException("attachment_too_large")
-    return ChatAttachment(name = name, path = "", localUri = uri.toString(), size = bytes.size.toLong(),
+    val attachment = ChatAttachment(id = "att_${java.util.UUID.randomUUID()}",
+        name = name, path = "", size = bytes.size.toLong(),
         mimeType = type, base64 = Base64.getEncoder().encodeToString(bytes))
+    return AttachedFiles.saveLocal(context, attachment, bytes.inputStream())
 }

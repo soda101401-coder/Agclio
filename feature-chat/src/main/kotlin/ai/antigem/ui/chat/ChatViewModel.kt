@@ -971,6 +971,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                         restoreAttachmentsFor(next.id)
                     } else startNewChat(newChatAgent.value)
                 }
+                ai.antigem.data.files.AttachedFiles.deleteChatCopies(getApplication(), id,
+                    ai.antigem.data.local.RustPublicServices.editorConnectionScope())
             }
             return
         }
@@ -1223,6 +1225,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (store.currentConversation.value?.siwcAccountId != null) {
             val id = origin.conversationId ?: return SendMessageResult.REJECTED
             if (!siwcProvider.sendPrompt(id, content, batchAttachments)) return SendMessageResult.REJECTED
+            rememberCopies(id, emptyList(), origin, batchAttachments)
             return finishDirectSubmission(origin.attachmentIds)
         }
         val recovered = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -1834,6 +1837,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             if (owner != null) {
                 val attachment = withContext(Dispatchers.IO) { ai.antigem.data.agent.prepareSiwcAttachment(context, uri) }
                 if (attachmentFocus() == focus) _attachments.update { it + attachment }
+                else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, attachment) }
                 return
             }
             val contentResolver = context.contentResolver
