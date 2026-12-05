@@ -1455,8 +1455,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     add(checkNotNull(embedded[index]))
                 } else if (attachment.path.isNotBlank()) {
                     val wirePath = RuntimeEnvironments.projectPathForRuntime(app, runtime, attachment.path)
-                    if (current.provider.id == "opencode" && wirePath.startsWith("/") &&
-                        !wirePath.startsWith("/@agclio-guest/")) {
+                    // ACP v1 resource links are baseline prompt content.
+                    if (wirePath.startsWith("/") && !wirePath.startsWith("/@agclio-guest/")) {
                         add(openCodeAcpFileResource(wirePath, attachment.name,
                             if (attachment.isImage) ai.antigem.data.files.AttachedFiles.mimeOf(attachment.path) else mime))
                     } else {
