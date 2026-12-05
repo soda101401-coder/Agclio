@@ -85,6 +85,29 @@ class AcpElicitationFormTest {
     }
 
     @Test
+    fun urlElicitationRetainsDestinationAndDoesNotReturnCredentials() {
+        fun parse(url: String) = AcpUrlElicitation.parse(buildJsonObject {
+            put("mode", "url")
+            put("elicitationId", "auth")
+            put("message", "Authorize")
+            put("url", url)
+        })
+        val request = checkNotNull(parse("https://example.com/connect?request=1"))
+        assertEquals("example.com", request.host)
+        assertEquals("https://example.com/connect?request=1", request.url)
+        assertFalse(request.warning)
+        assertTrue(checkNotNull(parse("http://127.0.0.1:1455/connect")).warning)
+        assertTrue(checkNotNull(parse("https://xn--bcher-kva.example/connect")).warning)
+        assertNull(parse("javascript:alert(1)"))
+        assertNull(parse("https://example.com@evil.example/connect"))
+        assertNull(parse("file:///data/local/tmp/token"))
+        assertNull(parse("https:///missing-host"))
+        assertEquals(objectOf("""{"action":"accept"}"""), elicitationResult("accept"))
+        assertEquals(objectOf("""{"action":"decline"}"""), elicitationResult("decline"))
+        assertEquals(objectOf("""{"action":"cancel"}"""), elicitationResult("cancel"))
+    }
+
+    @Test
     fun unsupportedAndCredentialSchemasDoNotBecomeFormInputs() {
         assertNull(AcpElicitationForm.parse(objectOf("""{"mode":"url","message":"Open"}""")))
         assertNull(AcpElicitationForm.parse(objectOf("""{"mode":"form","message":"Enter password","requestedSchema":{"type":"object","properties":{}}}""")))
