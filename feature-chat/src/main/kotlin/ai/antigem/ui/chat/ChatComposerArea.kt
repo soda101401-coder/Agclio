@@ -853,11 +853,13 @@ private fun routedComposerSections(
         }
     }
     val context = LocalContext.current
-    val controlGroups = controls.options
-        .filter { it.isChatControl }
-        .map { option -> option.toComposerGroup(context) { id, choice ->
-            viewModel.selectChatOption(id, choice, controls.conversationId)
-        } }
+    val controlGroups = remember(controls.options, controls.conversationId, context, viewModel) {
+        controls.options.filter { it.isChatControl }.map { option ->
+            option.toComposerGroup(context) { id, choice ->
+                viewModel.selectChatOption(id, choice, controls.conversationId)
+            }
+        }
+    }
     LaunchedEffect(controls.conversationId, state.showModelQuota) {
         if (state.showModelQuota) viewModel.refreshChatControlQuota()
     }
@@ -884,17 +886,20 @@ private fun nativeComposerSections(
         val quotaFlow = remember(viewModel, backend, currentModel) { viewModel.observeNativeComposerQuota(backend, currentModel) }
         quotaFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
     } else emptyList()
-    ComposerCardSections(quotaWindows = windows, controlGroups = options.filter { it.isChatControl }.map { option ->
-        option.toComposerGroup(context,
-            selectConfirmed = { id, choice, done ->
+    val controlGroups = remember(options, context, viewModel, backend, conversationId, selectedModelId) {
+        options.filter { it.isChatControl }.map { option ->
+            option.toComposerGroup(context,
+                selectConfirmed = { id, choice, done ->
+                    if (viewModel.isFocusedNativeOptionsBackend(backend, conversationId))
+                        backend.selectConfirmedChatOption(conversationId, selectedModelId, id, choice, done)
+                    else done(false)
+                }
+            ) { id, choice ->
                 if (viewModel.isFocusedNativeOptionsBackend(backend, conversationId))
-                    backend.selectConfirmedChatOption(conversationId, selectedModelId, id, choice, done)
-                else done(false)
+                    backend.selectChatOption(conversationId, selectedModelId, id, choice)
             }
-        ) { id, choice ->
-            if (viewModel.isFocusedNativeOptionsBackend(backend, conversationId))
-                backend.selectChatOption(conversationId, selectedModelId, id, choice)
         }
-    })
+    }
+    ComposerCardSections(quotaWindows = windows, controlGroups = controlGroups)
 }
 }
