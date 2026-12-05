@@ -400,10 +400,25 @@ class SiwcDirectChat private constructor(
                 if (list.none { it.id == _modelId.value }) _modelId.value = list.firstOrNull()?.id.orEmpty()
                 updateEfforts()
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: SiwcException) { _error.value = failure.code; _models.value = emptyList(); _modelId.value = ""; catalog = emptyList(); updateEfforts() }
-            catch (_: Exception) { _error.value = "model_catalog_failed"; _models.value = emptyList(); _modelId.value = ""; catalog = emptyList(); updateEfforts() }
+            catch (failure: SiwcException) {
+                _error.value = failure.diagnostic
+                if (isAccountUnavailable(failure)) clearCatalog()
+            }
+            catch (_: Exception) { _error.value = "model_catalog_failed" }
             finally { _loading.value = false }
         }
+    }
+
+    private fun isAccountUnavailable(failure: SiwcException): Boolean =
+        failure.code in setOf("signed_out", "sign_out_in_progress", "reauthorization_required",
+            "plan_usage_not_enabled", "subscription_sharing_user_not_eligible",
+            "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context")
+
+    private fun clearCatalog() {
+        _models.value = emptyList()
+        _modelId.value = ""
+        catalog = emptyList()
+        updateEfforts()
     }
 
     fun selectModel(id: String) {
@@ -641,14 +656,9 @@ class SiwcDirectChat private constructor(
                 _notice.value = Notice.STOPPED
                 throw cancelled
             } catch (failure: SiwcException) {
-                _error.value = failure.code
+                _error.value = failure.diagnostic
                 _notice.value = Notice.INCOMPLETE
-                if (failure.code in setOf("signed_out", "sign_out_in_progress", "reauthorization_required", "plan_usage_not_enabled")) {
-                    _models.value = emptyList()
-                    _modelId.value = ""
-                    catalog = emptyList()
-                    updateEfforts()
-                }
+                if (isAccountUnavailable(failure)) clearCatalog()
             } catch (_: Exception) {
                 _error.value = "inference_failed"
                 _notice.value = Notice.INCOMPLETE
