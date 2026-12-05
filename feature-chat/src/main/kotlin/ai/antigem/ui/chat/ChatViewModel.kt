@@ -1409,8 +1409,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val restored: (String) -> Unit = { text ->
             if (firstUser) ai.antigem.data.context.GlobalContext.forget(conversation.id)
             if (store.currentConversation.value?.id == conversation.id) {
-                val direct = targetMsg.attachments.filter { !it.reference &&
-                    (!it.base64.isNullOrBlank() || !it.localUri.isNullOrBlank()) }
+                // Keep every direct attachment in the recovery accounting, even when its
+                // payload or local original was lost. Missing files must not disappear silently.
+                val direct = targetMsg.attachments.filter { !it.reference }
                 val cleaned = ai.antigem.data.files.AttachedFiles.stripInlineText(text, direct, first = agent == AgentKind.CLAUDE)
                 restoreAttachedFiles(cleaned)
                 onRestored(editableText(cleaned))
