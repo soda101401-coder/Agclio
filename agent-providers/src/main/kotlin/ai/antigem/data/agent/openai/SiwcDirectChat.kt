@@ -88,6 +88,14 @@ class SiwcDirectChat private constructor(
     val streaming = _streaming.asStateFlow()
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
+    private val _usagePaused = MutableStateFlow(false)
+    val usagePaused = _usagePaused.asStateFlow()
+    fun resumePlanUsage() {
+        if (!_streaming.value && _usagePaused.value) {
+            _usagePaused.value = false
+            _error.value = null
+        }
+    }
     private val _notice = MutableStateFlow<Notice?>(null)
     val notice = _notice.asStateFlow()
     @kotlinx.serialization.Serializable
@@ -381,7 +389,7 @@ class SiwcDirectChat private constructor(
     fun refreshModels() {
         if (closed || !_ready.value || _loading.value || _streaming.value || _historyBusy.value) return
         _loading.value = true
-        _error.value = null
+        if (!_usagePaused.value) _error.value = null
         scope.launch {
             try {
                 val state = accounts.state()
@@ -403,6 +411,9 @@ class SiwcDirectChat private constructor(
             catch (failure: SiwcException) {
                 _error.value = failure.diagnostic
                 if (isAccountUnavailable(failure)) clearCatalog()
+                if (failure.code == "subscription_sharing_invalid_user" || failure.httpStatus == 401) {
+                    try { accounts.renewOnNextRequest(account.id) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+                }
             }
             catch (_: Exception) { _error.value = "model_catalog_failed" }
             finally { _loading.value = false }
@@ -483,6 +494,10 @@ class SiwcDirectChat private constructor(
     }
 
     fun send(content: String, suppliedAttachments: List<ChatAttachment>? = null): Boolean {
+        if (_usagePaused.value) {
+            _error.value = "subscription_sharing_usage_limit_exceeded · Check ChatGPT Settings → Usage"
+            return false
+        }
         val text = content.trim()
         val model = _modelId.value
         val pending = suppliedAttachments ?: store.attachments.value
@@ -659,6 +674,10 @@ class SiwcDirectChat private constructor(
                 _error.value = failure.diagnostic
                 _notice.value = Notice.INCOMPLETE
                 if (isAccountUnavailable(failure)) clearCatalog()
+                if (failure.code == "subscription_sharing_usage_limit_exceeded") _usagePaused.value = true
+                if (failure.code == "subscription_sharing_invalid_user" || failure.httpStatus == 401) {
+                    try { accounts.renewOnNextRequest(account.id) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+                }
             } catch (_: Exception) {
                 _error.value = "inference_failed"
                 _notice.value = Notice.INCOMPLETE
