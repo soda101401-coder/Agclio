@@ -27,6 +27,11 @@ object AttachedFiles {
     private const val ORIGINAL_NOTE = "full-size original of an image attached above"
     private const val LOCAL_ROOT = "chat_attachments"
     private const val LOCAL_PREFIX = "app-attachment:"
+    private const val MESSAGE_PREFIX = "app-message:"
+    private val MESSAGE_HASH = Regex("[0-9a-f]{64}")
+    private val recordJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    @kotlinx.serialization.Serializable
+    private data class MessageCopy(val attachment: ChatAttachment, val payloadHash: String?)
     private val LOCAL_ID = Regex("att_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
     private fun safeName(name: String): String =
@@ -56,13 +61,95 @@ object AttachedFiles {
         }
     }
 
-    private fun localKey(context: Context, attachment: ChatAttachment): String? {
+    private fun localFile(context: Context, attachment: ChatAttachment): java.io.File? {
         if (!LOCAL_ID.matches(attachment.id)) return null
         val uri = attachment.localUri ?: return null
         val dir = localDirectory(context, attachment.id)
         val file = dir.listFiles()?.singleOrNull { it.isFile } ?: return null
         val ownedUri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        return (LOCAL_PREFIX + attachment.id).takeIf { ownedUri.toString() == uri }
+        return file.takeIf { ownedUri.toString() == uri }
+    }
+
+    private fun localKey(context: Context, attachment: ChatAttachment): String? =
+        localFile(context, attachment)?.let { LOCAL_PREFIX + attachment.id }
+
+    private fun digest(value: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+
+    private fun messageHash(agent: String, messageId: String): String = digest("$agent:$messageId")
+    private fun messageFile(context: Context, hash: String) = java.io.File(context.filesDir, "$LOCAL_ROOT/messages/$hash.json")
+    private val messageSerializer = kotlinx.serialization.builtins.ListSerializer(MessageCopy.serializer())
+
+    /** The native message identity, not a file path or a guessed filename, links a chat to its original attachments. */
+    @Synchronized
+    fun rememberMessage(context: Context, chatId: String, agent: String, messageId: String, attachments: List<ChatAttachment>) {
+        if (chatId.isBlank() || messageId.isBlank()) return
+        try {
+            val copies = attachments.filter { !it.reference && localKey(context, it) != null }
+            if (copies.isEmpty()) return
+            val hash = messageHash(agent, messageId)
+            val file = messageFile(context, hash)
+            file.parentFile?.mkdirs()
+            val atomic = android.util.AtomicFile(file)
+            val records = copies.map { MessageCopy(it.copy(base64 = null), it.base64?.let(::digest)) }
+            val stream = atomic.startWrite()
+            try {
+                stream.write(recordJson.encodeToString(messageSerializer, records).toByteArray(Charsets.UTF_8))
+                atomic.finishWrite(stream)
+            } catch (failure: Exception) {
+                atomic.failWrite(stream)
+                throw failure
+            }
+            rememberKeys(context, chatId, copies.mapNotNull { localKey(context, it) }.toSet() + (MESSAGE_PREFIX + hash))
+        } catch (failure: Exception) {
+            android.util.Log.w("AttachedFiles", "Could not associate native message attachments", failure)
+        }
+    }
+
+    /** Reuse native data when it matches the sent payload; the original file stays available to the Android UI. */
+    fun restoreMessage(context: Context?, chatId: String, agent: String, messageId: String?, text: String,
+                       native: List<ChatAttachment>, inlineTextInPrompt: Boolean = false): Pair<String, List<ChatAttachment>> {
+        if (context == null || messageId.isNullOrBlank() || chatId.isBlank()) return text to native
+        return try {
+            val hash = messageHash(agent, messageId)
+            if (MESSAGE_PREFIX + hash !in index(context).getStringSet(chatId, emptySet()).orEmpty()) return text to native
+            val file = messageFile(context, hash)
+            if (!file.isFile) return text to native
+            val copies = recordJson.decodeFromString(messageSerializer, file.readText())
+            val remaining = native.toMutableList()
+            var display = text
+            val restored = copies.mapNotNull { record ->
+                val attachment = record.attachment
+                val original = localFile(context, attachment) ?: return@mapNotNull null
+                val match = if (record.payloadHash == null) -1 else remaining.indexOfFirst {
+                    it.mimeType == attachment.mimeType && it.base64?.let(::digest) == record.payloadHash
+                }
+                val nativePayload = if (match >= 0) remaining.removeAt(match).base64 else null
+                val localPayload = if (nativePayload == null && isInlineTextMime(attachment.mimeType.orEmpty())) {
+                    original.inputStream().use(::readInlineText)?.let { java.util.Base64.getEncoder().encodeToString(it) }
+                        ?.takeIf { digest(it) == record.payloadHash }
+                } else null
+                val result = attachment.copy(base64 = nativePayload ?: localPayload)
+                if (inlineTextInPrompt) decodeInlineText(result)?.let { body ->
+                    display = stripInlineBlock(display, "Attached file: ${attachment.name}\n$body")
+                }
+                result
+            }
+            display to (restored + remaining)
+        } catch (failure: Exception) {
+            android.util.Log.w("AttachedFiles", "Could not restore native message attachments", failure)
+            text to native
+        }
+    }
+
+    /** Only remove the exact generated text block, at a message-block boundary. */
+    internal fun stripInlineBlock(text: String, block: String): String {
+        val start = text.lastIndexOf(block)
+        if (start < 0 || (start > 0 && text[start - 1] != '\n')) return text
+        val end = start + block.length
+        if (end < text.length && text[end] != '\n') return text
+        return (text.substring(0, start).trimEnd('\n') + "\n" + text.substring(end).trimStart('\n')).trim('\n')
     }
 
     /** A draft can share a previously sent attachment when edited; never remove a retained copy. */
@@ -95,7 +182,14 @@ object AttachedFiles {
 
     /** Local copies are deleted on the phone; compatibility copies still use the existing file service. */
     private fun deleteLocalCopies(context: Context, copies: List<String>): List<String> = copies.filter { key ->
-        if (!key.startsWith(LOCAL_PREFIX)) true
+        if (key.startsWith(MESSAGE_PREFIX)) {
+            val hash = key.removePrefix(MESSAGE_PREFIX)
+            if (MESSAGE_HASH.matches(hash)) synchronized(this) {
+                if (index(context).all.values.none { key in (it as? Set<*>).orEmpty() })
+                    android.util.AtomicFile(messageFile(context, hash)).delete()
+            }
+            false
+        } else if (!key.startsWith(LOCAL_PREFIX)) true
         else {
             val id = key.removePrefix(LOCAL_PREFIX)
             if (LOCAL_ID.matches(id)) synchronized(this) {
@@ -228,9 +322,13 @@ object AttachedFiles {
     fun rememberCopies(context: Context, chatId: String, refs: List<Ref>, attachments: List<ChatAttachment> = emptyList()) {
         val folders = (refs.mapNotNull { uploadFolderOf(it.path) } +
             attachments.mapNotNull { localKey(context, it) }).toSet()
-        if (folders.isEmpty() || chatId.isBlank()) return
+        rememberKeys(context, chatId, folders)
+    }
+
+    private fun rememberKeys(context: Context, chatId: String, keys: Set<String>) {
+        if (keys.isEmpty() || chatId.isBlank()) return
         val prefs = index(context)
-        prefs.edit().putStringSet(chatId, prefs.getStringSet(chatId, emptySet()).orEmpty() + folders).apply()
+        prefs.edit().putStringSet(chatId, prefs.getStringSet(chatId, emptySet()).orEmpty() + keys).apply()
     }
 
     /** A chat got its final id (a new Codex chat's temporary id is replaced once its thread exists). */
@@ -252,10 +350,11 @@ object AttachedFiles {
     }
 
     /** Run only after the owning backend has confirmed deletion. */
-    suspend fun deleteChatCopies(context: Context, chatId: String, connection: String) =
+    suspend fun deleteChatCopies(context: Context, chatId: String, connection: String): Unit =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val remote = deleteLocalCopies(context, takeCopiesOf(context, chatId))
             if (remote.isNotEmpty()) FileExplorerApi.deleteScoped(remote, connection)
+            Unit
         }
 
     /** Forgets chat [chatId] and returns its copies that no other chat still uses: the ones to delete. */
@@ -265,6 +364,6 @@ object AttachedFiles {
         val folders = prefs.getStringSet(chatId, null) ?: return emptyList()
         prefs.edit().remove(chatId).apply()
         val stillUsed = prefs.all.filterKeys { it != chatId }.values.flatMap { (it as? Set<*>).orEmpty() }.toSet()
-        return folders.filter { it !in stillUsed && (isUploadCopy("$it/") || it.startsWith(LOCAL_PREFIX)) }
+        return folders.filter { it !in stillUsed && (isUploadCopy("$it/") || it.startsWith(LOCAL_PREFIX) || it.startsWith(MESSAGE_PREFIX)) }
     }
 }

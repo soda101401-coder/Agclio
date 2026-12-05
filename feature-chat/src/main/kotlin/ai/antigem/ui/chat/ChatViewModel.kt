@@ -1381,6 +1381,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             if (firstUser) ai.antigem.data.context.GlobalContext.forget(conversation.id)
             if (store.currentConversation.value?.id == conversation.id) {
                 restoreAttachedFiles(text)
+                val direct = targetMsg.attachments.filter { !it.reference && !it.base64.isNullOrBlank() }
+                _attachments.update { current -> (current + direct).distinctBy { it.id } }
                 onRestored(editableText(text))
             }
         }

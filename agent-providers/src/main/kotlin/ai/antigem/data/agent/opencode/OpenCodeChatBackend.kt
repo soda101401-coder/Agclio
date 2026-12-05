@@ -697,7 +697,7 @@ class OpenCodeChatBackend(
 
     // ---- below: only touched on [worker]
     private val worker = Dispatchers.Default.limitedParallelism(1)
-    private val transcript = OpenCodeTranscript()
+    private val transcript = OpenCodeTranscript(attachmentContext = application)
     private var attachedId: String? = null
     private val running = HashSet<String>()
     private val localConversations = LinkedHashMap<String, Conversation>()
@@ -1800,6 +1800,7 @@ class OpenCodeChatBackend(
             val busy = transcript.isTurnActive
             // images show as previews, other files sent by the app by name; files by path come from the text's list
             val inline = atts.filter { !it.base64.isNullOrBlank() }
+            ai.antigem.data.files.AttachedFiles.rememberMessage(application, conv.id, "opencode", msgId, atts)
             transcript.addLocalPrompt(msgId, text, atts.filter { !it.reference && it !in inline }.map { it.name }, inline)
             turnStartedAt = System.nanoTime()
             lastActivityAt = System.currentTimeMillis()
@@ -2210,7 +2211,7 @@ class OpenCodeChatBackend(
             _toasts.tryEmit("会话历史尚未完整读取，不能导出不完整记录。")
             return emptyList()
         }
-        val t = OpenCodeTranscript(id)
+        val t = OpenCodeTranscript(id, application)
         t.loadHistory(history.items, active = false)
         return t.toChatMessages(id)
     }

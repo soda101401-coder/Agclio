@@ -84,7 +84,7 @@ class AgyChatBackend(
     val hubStatus: StateFlow<ai.antigem.data.remote.AgyHubStatus> = agyBridgeService.hubStatus
     val agyHubClient = ai.antigem.data.remote.AgyHubClient()
     val securityManager = AgySecuritySettingsManager(application, backendScope, agyHubClient, store)
-    val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine()
+    val trajectoryEngine = ai.antigem.domain.chat.TrajectoryEngine(application)
 
     private val _hasReceivedInitialSync = MutableStateFlow(false)
     val hasReceivedInitialSync: StateFlow<Boolean> = _hasReceivedInitialSync.asStateFlow()
@@ -2121,6 +2121,7 @@ class AgyChatBackend(
                 }
             }
 
+            ai.antigem.data.files.AttachedFiles.rememberMessage(application, conv.id, "agy", clientMessageId, currentAtts)
             executeStream(
                 updatedConv, updatedList,
                 mediaItems = mediaList,

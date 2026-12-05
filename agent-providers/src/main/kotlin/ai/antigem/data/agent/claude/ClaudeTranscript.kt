@@ -37,7 +37,7 @@ import kotlinx.serialization.json.longOrNull
  *
  * Not thread-safe: the owner serializes access.
  */
-class ClaudeTranscript {
+class ClaudeTranscript(private val attachmentContext: android.content.Context? = null) {
 
     /** Replaying a subagent's transcript, where every entry is a sidechain (they are skipped in a normal chat). */
     private var acceptSidechain = false
@@ -481,8 +481,11 @@ class ClaudeTranscript {
         val uuid = e.uuid ?: "u_${turns.size}"
         // files sent by path are listed in an <attached-files> block: show them as attachments, not text
         val (promptText, savedFiles) = ai.antigem.data.files.AttachedFiles.extract(joined, uuid)
-        val displayText = commandDisplay(promptText) ?: stripContextTags(promptText)
-        val attachments = blocks.mapIndexedNotNull { i, b -> b.toAttachment(uuid, i) } + savedFiles
+        val (restoredText, attachments) = ai.antigem.data.files.AttachedFiles.restoreMessage(
+            attachmentContext, conversationId, "claude", uuid, promptText,
+            blocks.mapIndexedNotNull { i, b -> b.toAttachment(uuid, i) } + savedFiles, inlineTextInPrompt = true
+        )
+        val displayText = commandDisplay(restoredText) ?: stripContextTags(restoredText)
         if (displayText.isBlank() && attachments.isEmpty()) return
         val createdAt = parseTime(e.timestamp) ?: System.currentTimeMillis()
         // a message sent while Claude was replying arrives inside that turn (at a tool boundary): the reply so far

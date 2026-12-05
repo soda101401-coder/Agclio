@@ -47,7 +47,7 @@ import kotlinx.serialization.json.put
  *
  * Not thread safe: the backend only touches it on its single worker.
  */
-class CodexTranscript(var threadId: String = "") {
+class CodexTranscript(var threadId: String = "", private val attachmentContext: android.content.Context? = null) {
 
     class Item(val id: String, var type: String, var json: JsonObject) {
         /** agentMessage / plan text (deltas while it streams). */
@@ -807,8 +807,11 @@ class CodexTranscript(var threadId: String = "") {
                 else -> null
             }
         }
+        val (display, attachments) = ai.antigem.data.files.AttachedFiles.restoreMessage(
+            attachmentContext, conversationId, "codex", item.json.str("clientId"), text, images + files, inlineTextInPrompt = true
+        )
         return ChatMessage(id = item.id, conversationId = conversationId, role = MessageRole.USER,
-            content = text + attachmentsSuffix(names), attachments = images + files, createdAt = item.startedAt ?: t.startedAt ?: 0L,
+            content = display + attachmentsSuffix(names), attachments = attachments, createdAt = item.startedAt ?: t.startedAt ?: 0L,
             checkpointKey = t.id, nativeTurnId = t.id, nativeEventId = item.id)
     }
 

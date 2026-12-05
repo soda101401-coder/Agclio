@@ -403,7 +403,7 @@ class CodexChatBackend(
 
     // ---- below: only touched on [worker]
     private val worker = Dispatchers.Default.limitedParallelism(1)
-    private var transcript = CodexTranscript()
+    private var transcript = CodexTranscript(attachmentContext = application)
     /**
      * Live copies of chats that are not on screen but in the middle of a reply (left while it ran, or a reply that
      * started after leaving): Codex saves the answer only when it is finished, so coming back merges this in.
@@ -1560,6 +1560,7 @@ class CodexChatBackend(
                 restoreBeforeSend("会话、权限或服务已切换，消息未发送。")
                 return@launch
             }
+            ai.antigem.data.files.AttachedFiles.rememberMessage(application, conv.id, "codex", clientId, atts)
             val promptText = (listOf(text) + notes).filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { "See the attached file." }
             // "/skill-name …": the skill goes along as Codex's own skill input
             val skill = Regex("^/([A-Za-z0-9_.:-]+)(\\s|$)").find(ai.antigem.data.remote.PromptExpansion.collapse(text).trim())?.groupValues?.get(1)?.let { n -> skillPaths[n]?.let { n to it } }
@@ -1737,7 +1738,7 @@ class CodexChatBackend(
             _goalLoaded.value = false
         }
         if (left != null && left != id && transcript.isTurnActive && !left.startsWith("codex-new-")) shadows[left] = transcript
-        transcript = id?.let { shadows.remove(it) } ?: CodexTranscript(id.orEmpty())
+        transcript = id?.let { shadows.remove(it) } ?: CodexTranscript(id.orEmpty(), application)
         transcript.threadId = id.orEmpty()
         attachedId = id
     }
@@ -2006,7 +2007,7 @@ class CodexChatBackend(
         val res = client.rpc("thread/turns/list", buildJsonObject {
             put("threadId", id); put("limit", 100); put("itemsView", "full"); put("sortDirection", "desc")
         }, binding = binding).getOrNull() ?: return emptyList()
-        val t = CodexTranscript(id)
+        val t = CodexTranscript(id, application)
         t.loadHistory(res.obj().a("data").orEmpty().mapNotNull { it.obj() }.asReversed(), active = false)
         client.turnsMeta(id, binding).getOrNull()?.let { t.applyMeta(it) }
         if (binding != null && !RustCodexRuntime.isActiveBinding(application, binding)) return emptyList()
@@ -3041,7 +3042,7 @@ class CodexChatBackend(
             if (pageIndex == 3) truncated = true
         }
         requireCurrentCodexThread(parentId)
-        val transcript = CodexTranscript(childId)
+        val transcript = CodexTranscript(childId, application)
         transcript.model = thread.str("model")
         transcript.loadHistory(turns.asReversed(), thread.o("status").str("type") == "active")
         NativeChildHistory(transcript.toChatMessages(childId, emptySet(), null), truncated,
@@ -3972,7 +3973,7 @@ class CodexChatBackend(
         }
         if (tid != null && tid != attachedId) {
             // a reply running in a chat that is not on screen: keep its live copy current
-            if (method == "turn/started" && tid in sentTo && shadows.size < MAX_SHADOWS) shadows.getOrPut(tid) { CodexTranscript(tid) }
+            if (method == "turn/started" && tid in sentTo && shadows.size < MAX_SHADOWS) shadows.getOrPut(tid) { CodexTranscript(tid, application) }
             shadows[tid]?.let { sh ->
                 sh.apply(method, p)
                 val idle = method == "thread/status/changed" && p.o("status").str("type") != "active"

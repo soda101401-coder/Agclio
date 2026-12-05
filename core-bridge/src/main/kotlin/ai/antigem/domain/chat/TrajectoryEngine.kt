@@ -58,7 +58,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * 1. Completed historical turns (immutable, zero re-parsing on live updates).
  * 2. Active turn steps (sparse stepIndex map, O(1) cumulative replacement).
  */
-class TrajectoryEngine {
+class TrajectoryEngine(private val attachmentContext: android.content.Context? = null) {
 
     companion object {
         const val CLIENT_MSG_TAG_PREFIX = "client_msg:"
@@ -2094,9 +2094,13 @@ class TrajectoryEngine {
         val isSupplement = stepIndex != 0 && ai.antigem.data.remote.services.AgyChatService.STEERING_TAG in tags
         // files sent by path are listed in the message's hidden text: shown as cards (the text keeps the list, hidden
         // on screen, so editing the message brings the files back)
-        val attachments = extractUserAttachments(step.user_input, stepIndex) +
-            ai.antigem.data.files.AttachedFiles.extract(userText, "att_$stepIndex").second
-        if (voice == null) return ChatTurn.User(stepIndex = stepIndex, text = userText, attachments = attachments, createdAt = createdAt, clientMessageId = clientMessageId, isSupplement = isSupplement)
+        val (displayText, attachments) = ai.antigem.data.files.AttachedFiles.restoreMessage(
+            attachmentContext, conversationId, "agy", clientMessageId, userText,
+            extractUserAttachments(step.user_input, stepIndex) +
+                ai.antigem.data.files.AttachedFiles.extract(userText, "att_$stepIndex").second,
+            inlineTextInPrompt = true
+        )
+        if (voice == null) return ChatTurn.User(stepIndex = stepIndex, text = displayText, attachments = attachments, createdAt = createdAt, clientMessageId = clientMessageId, isSupplement = isSupplement)
         return ChatTurn.User(
             stepIndex = stepIndex,
             text = voice.spoken.ifBlank { "Voice request" },

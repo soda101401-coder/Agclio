@@ -403,7 +403,7 @@ class ClaudeChatBackend(
 
     // ---- everything below is only touched on [worker]
     private val worker = Dispatchers.Default.limitedParallelism(1)
-    private val transcript = ClaudeTranscript().also { it.isCustomProvider = { providerOf(_selectedModelId.value).isNotEmpty() } }
+    private val transcript = ClaudeTranscript(application).also { it.isCustomProvider = { providerOf(_selectedModelId.value).isNotEmpty() } }
     private var attachedId: String? = null
     private var socket: ClaudeSocket? = null
     private var socketJob: Job? = null
@@ -581,6 +581,7 @@ class ClaudeChatBackend(
                 lastSeq = -1
                 processLive = false
             }
+            ai.antigem.data.files.AttachedFiles.rememberMessage(application, conv.id, "claude", uuid, atts)
             if (onAccepted != null) {
                 contextReceipts[uuid] = conv.id to onAccepted
                 while (contextReceipts.size > 128) contextReceipts.remove(contextReceipts.keys.first())
@@ -1249,7 +1250,7 @@ class ClaudeChatBackend(
      */
     suspend fun loadMessages(conversationId: String): List<ChatMessage> {
         val h = client.history(conversationId, full = true).getOrNull() ?: return emptyList()
-        val t = ClaudeTranscript().apply { reset(conversationId) }
+        val t = ClaudeTranscript(application).apply { reset(conversationId) }
         h.entries.forEach { t.applyHistory(it) }
         t.finishHistory()
         return t.toChatMessages()

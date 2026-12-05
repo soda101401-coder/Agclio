@@ -76,7 +76,7 @@ data class OpenCodeCompactionConfig(
  *
  * Not thread safe: the backend only touches it on its single worker.
  */
-class OpenCodeTranscript(var sessionId: String = "") {
+class OpenCodeTranscript(var sessionId: String = "", private val attachmentContext: android.content.Context? = null) {
 
     class Part(val key: String, val kind: Kind) {
         enum class Kind { TEXT, REASONING, TOOL }
@@ -277,10 +277,13 @@ class OpenCodeTranscript(var sessionId: String = "") {
                         path = "", isImage = mime.startsWith("image/"), mimeType = mime, base64 = data
                     )
                 }
-                msg.images = inline.map { it.second }
+                msg.images = ai.antigem.data.files.AttachedFiles.restoreMessage(
+                    attachmentContext, sessionId, "opencode", id, "", inline.map { it.second }
+                ).second
                 val restoredIndices = inline.map { it.first }.toSet()
                 msg.attachmentNames = files.mapIndexedNotNull { i, f ->
-                    if (i in restoredIndices) null else f.str("name") ?: f.str("uri")?.substringAfterLast('/')
+                    if (i in restoredIndices) null else (f.str("name") ?: f.str("uri")?.substringAfterLast('/'))
+                        ?.takeUnless { name -> msg.images.any { it.name == name } }
                 }
                 messages[id] = msg
             }
