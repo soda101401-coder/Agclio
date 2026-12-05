@@ -986,7 +986,9 @@ class OpenCodeChatBackend(
         cliObserver.refresh()
         settingsCatalogRevision.incrementAndGet()
         settingsCatalogJob?.cancel()
+        settingsCatalogLocation = null
         _isRefreshingModels.value = false
+        _modelsError.value = null
         _status.value = null
         _state.value = OpenCodeState.CHECKING
         _providers.value = emptyList()
@@ -1128,17 +1130,24 @@ class OpenCodeChatBackend(
     private val focusedCatalogRevision = java.util.concurrent.atomic.AtomicLong()
     private var settingsCatalogJob: Job? = null
     private var focusedCatalogJob: Job? = null
+    private var settingsCatalogOrigin: String? = null
+    private var focusedCatalogKey: Pair<String?, String>? = null
+    private var settingsCatalogLocation: OpenCodeBridgeClient.McpLocation? = null
+    @Synchronized
     private fun refreshModelCatalog(sessionId: String?) {
         val revisionCounter = if (sessionId == null) settingsCatalogRevision else focusedCatalogRevision
-        val revision = revisionCounter.incrementAndGet()
         val origin = if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
             else client.sessionRuntimeId(sessionId) ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
+        val key = sessionId to origin
+        if (sessionId == null && settingsCatalogJob?.isActive == true && settingsCatalogOrigin == origin ||
+            sessionId != null && focusedCatalogJob?.isActive == true && focusedCatalogKey == key) return
+        val revision = revisionCounter.incrementAndGet()
         fun current() = revisionCounter.get() == revision &&
             (if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
              else client.sessionRuntimeId(sessionId) ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id) == origin &&
             (sessionId == null || store.currentConversation.value?.id == sessionId)
         if (sessionId == null) settingsCatalogJob?.cancel() else focusedCatalogJob?.cancel()
-        val job = backendScope.launch {
+        val job = backendScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             if (!current()) return@launch
             if (sessionId == null) _isRefreshingModels.value = true else {
                 focusedCatalogLoading.value = sessionId
@@ -1156,10 +1165,16 @@ class OpenCodeChatBackend(
                 val location = client.catalogLocation(sessionId,
                     expectedRuntimeId = origin.takeUnless { it.startsWith("remote:") })
                 if (!current() || (location.native && location.runtimeId != origin)) return@launch
-                val (integrations, providers, defaultResponse, modelResponse, agentsResponse) = coroutineScope {
-                    val integrations = async { client.get("/integration", location).getOrNull() }
-                    val providers = async { client.get("/provider", location).getOrNull() }
-                    val defaultResponse = async { client.get("/model/default", location).getOrNull() }
+                coroutineScope {
+                    val oldFocus = focusedCatalog.value?.takeIf { it.sessionId == sessionId && client.sameServer(it.location, location) }
+                    val sameSettings = sessionId == null && client.sameServer(settingsCatalogLocation, location)
+                    val oldModels = if (sessionId == null && sameSettings) _allModels.value else oldFocus?.models.orEmpty()
+                    val cachedNames = if (sameSettings) _providers.value.associate { it.id to it.name } else oldModels.associate { providerOf(it.id) to it.baseName }
+                    val cachedDefault = if (sameSettings) defaultModelId else oldModels.firstOrNull { it.isDefault }?.id
+                    // Auxiliary reads cannot gate the model catalogue or erase its last known metadata on failure.
+                    val integrations = async { kotlinx.coroutines.withTimeoutOrNull(5000L) { client.get("/integration", location).getOrNull() } }
+                    val providers = async { kotlinx.coroutines.withTimeoutOrNull(5000L) { client.get("/provider", location).getOrNull() } }
+                    val defaultResponse = async { kotlinx.coroutines.withTimeoutOrNull(5000L) { client.get("/model/default", location).getOrNull() } }
                     val modelResponse = async {
                         val first = client.get("/model", location)
                         // Cold plugin activation may initially return an empty catalogue. Events remain authoritative.
@@ -1168,26 +1183,23 @@ class OpenCodeChatBackend(
                             client.get("/model", location)
                         } else first
                     }
-                    val agentsResponse = async { client.get("/agent", location).getOrNull() }
-                    CatalogResponses(integrations.await(), providers.await(), defaultResponse.await(), modelResponse.await(), agentsResponse.await())
-                }
-                if (!current()) return@launch
-                val connected = integrations.obj().a("data").orEmpty()
-                    .mapNotNull { it.obj() }.filter { it.a("connections").orEmpty().isNotEmpty() }
-                    .map { it.str("name") ?: it.str("id").orEmpty() }
-                val providerNames = providers.obj().a("data").orEmpty()
-                    .mapNotNull { p -> p.obj()?.let { OpenCodeProviderInfo(it.str("id") ?: return@mapNotNull null, it.str("name") ?: it.str("id")!!) } }
-                val names = providerNames.associate { it.id to it.name }
-                val default = defaultResponse.obj().o("data")
-                val defaultId = default?.let { "${it.str("providerID")}/${it.str("id")}" }
-                modelResponse
-                    .onSuccess { res ->
+                    val agentsResponse = async { kotlinx.coroutines.withTimeoutOrNull(5000L) { client.get("/agent", location).getOrNull() } }
+                    val result = modelResponse.await()
+                    if (!current()) return@coroutineScope
+                    result.onSuccess { res ->
+                        val names = cachedNames
+                        val defaultId = cachedDefault
                         val entries = res.obj().a("data") ?: error("OpenCode 模型目录返回格式异常。")
+                        if (entries.isEmpty() && oldModels.isNotEmpty()) {
+                            fail("OpenCode 暂未返回模型目录，保留上次目录；请稍后刷新。")
+                            return@onSuccess
+                        }
                         val list = entries.mapNotNull { it.obj() }
                             .filter { (it.str("type") ?: "chat") == "chat" && it.bool("enabled") != false && it.str("status") != "deprecated" }
-                            .map { m ->
-                                val provider = m.str("providerID").orEmpty()
-                                val id = "$provider/${m.str("id")}"
+                            .mapNotNull { m ->
+                                val provider = m.str("providerID")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                                val model = m.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                                val id = "$provider/$model"
                                 val free = m.a("cost").orEmpty().firstOrNull().obj()?.let { c -> (c.dbl("input") ?: 1.0) == 0.0 && (c.dbl("output") ?: 1.0) == 0.0 } == true
                                 AiModel(
                                     id = id,
@@ -1233,29 +1245,60 @@ class OpenCodeChatBackend(
                                 output = output
                             )
                         }.toMap()
-                        val availableAgents = agentsResponse.obj().a("data").orEmpty()
-                            .mapNotNull { it.obj() }.filter { it.bool("hidden") != true && it.str("mode") != "subagent" }
-                            .map { OpenCodeAgent(it.str("id").orEmpty(), it.str("name") ?: it.str("id").orEmpty(),
-                                it.str("description").orEmpty(), OpenCodeTranscript.modelRef(it.o("model")),
-                                it.o("model").str("variant")) }
                         client.verifyLocation(location)
                         if (!current()) return@onSuccess
+                        val connected = if (sameSettings) _connectedProviders.value else oldFocus?.connected.orEmpty()
+                        val availableAgents = if (sameSettings) _agents.value else oldFocus?.agents.orEmpty()
                         if (sessionId != null) {
                             focusedCatalog.value = FocusedCatalog(sessionId, location, connected, list, variants, speeds, limits, availableAgents)
+                            focusedCatalogError.value = if (list.isEmpty()) sessionId to "OpenCode 暂未返回可用模型。" else null
+                            focusedCatalogLoading.value = null
                             backendScope.launch(worker) { if (attachedId == sessionId) emitNow() }
                         } else {
-                            _connectedProviders.value = connected
-                            _providers.value = providerNames
+                            settingsCatalogLocation = location
+                            if (!sameSettings) { _providers.value = emptyList(); _connectedProviders.value = emptyList(); _agents.value = emptyList() }
                             _modelSpeeds.value = speeds
                             _modelVariants.value = variants
-                            _agents.value = availableAgents
                             modelLimits = limits
                             _allModels.value = list
                             defaultModelId = defaultId
                             publishModels()
+                            _isRefreshingModels.value = false
+                        }
+                        // Publish optional native metadata independently of the initial model result.
+                        val providerNames = providers.await().obj().a("data")?.mapNotNull { p -> p.obj()?.let { OpenCodeProviderInfo(it.str("id") ?: return@mapNotNull null, it.str("name") ?: it.str("id")!!) } }
+                        val actualDefault = defaultResponse.await().obj().o("data")?.let { d ->
+                            val provider = d.str("providerID") ?: return@let null
+                            val model = d.str("id") ?: return@let null
+                            "$provider/$model"
+                        } ?: defaultId
+                        val actualConnected = integrations.await().obj().a("data")?.mapNotNull { it.obj() }
+                            ?.filter { it.a("connections").orEmpty().isNotEmpty() }?.map { it.str("name") ?: it.str("id").orEmpty() }
+                        val actualAgents = agentsResponse.await().obj().a("data")?.mapNotNull { it.obj() }
+                            ?.filter { it.bool("hidden") != true && it.str("mode") != "subagent" }
+                            ?.map { OpenCodeAgent(it.str("id").orEmpty(), it.str("name") ?: it.str("id").orEmpty(),
+                                it.str("description").orEmpty(), OpenCodeTranscript.modelRef(it.o("model")), it.o("model").str("variant")) }
+                        client.verifyLocation(location)
+                        if (!current()) return@onSuccess
+                        val updatedNames = providerNames?.associate { it.id to it.name }.orEmpty()
+                        val updatedModels = list.map { model ->
+                            val name = updatedNames[providerOf(model.id)] ?: model.baseName
+                            model.copy(baseName = name, description = name + model.description.removePrefix(model.baseName), isDefault = model.id == actualDefault)
+                        }.sortedWith(compareBy({ !it.isDefault }, { it.baseName.lowercase() }, { it.displayName.lowercase() }))
+                        if (sessionId != null) {
+                            focusedCatalog.value = FocusedCatalog(sessionId, location, actualConnected ?: connected, updatedModels, variants, speeds, limits, actualAgents ?: availableAgents)
+                            backendScope.launch(worker) { if (attachedId == sessionId) emitNow() }
+                        } else {
+                            if (providerNames != null) _providers.value = providerNames
+                            if (actualConnected != null) _connectedProviders.value = actualConnected
+                            if (actualAgents != null) _agents.value = actualAgents
+                            _allModels.value = updatedModels
+                            defaultModelId = actualDefault
+                            publishModels()
                         }
                     }
                     .onFailure { fail(it.message) }
+                }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1266,13 +1309,10 @@ class OpenCodeChatBackend(
                 }
             }
         }
-        if (sessionId == null) settingsCatalogJob = job else focusedCatalogJob = job
+        if (sessionId == null) { settingsCatalogOrigin = origin; settingsCatalogJob = job }
+        else { focusedCatalogKey = key; focusedCatalogJob = job }
+        job.start()
     }
-
-    private data class CatalogResponses(
-        val integrations: JsonElement?, val providers: JsonElement?, val default: JsonElement?,
-        val models: Result<JsonElement>, val agents: JsonElement?
-    )
 
     /** The provider id of a "provider/model" id. */
     fun providerOf(modelId: String): String = modelId.substringBefore('/')
