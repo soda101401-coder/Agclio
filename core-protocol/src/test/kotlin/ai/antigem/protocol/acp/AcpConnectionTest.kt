@@ -490,12 +490,20 @@ class AcpConnectionTest {
             printf '%s\n' '{"jsonrpc":"2.0","id":102,"method":"elicitation/create","params":{"mode":"url","sessionId":"native","elicitationId":"tool","url":"https://example.com","message":"Authorize"}}'
             read -r response
             case "@response" in *'"id":102'*'"result":{"action":"accept"}'*) ;; *) exit 15 ;; esac
+            printf '%s\n' '{"jsonrpc":"2.0","method":"elicitation/complete","params":{"elicitationId":"unknown"}}'
+            printf '%s\n' '{"jsonrpc":"2.0","method":"elicitation/complete","params":{"elicitationId":"auth"}}'
+            printf '%s\n' '{"jsonrpc":"2.0","method":"elicitation/complete","params":{"elicitationId":"auth"}}'
+            printf '%s\n' '{"jsonrpc":"2.0","method":"elicitation/complete","params":{"elicitationId":"tool"}}'
             printf '%s\n' '{"jsonrpc":"2.0","method":"test/confirmed","params":{}}'
             read -r done
         """.replace('@', '$'))
         val confirmed = CompletableDeferred<Unit>()
         val received = java.util.concurrent.CopyOnWriteArrayList<JsonObject>()
+        val completions = java.util.concurrent.CopyOnWriteArrayList<JsonPrimitive>()
         connect(process, { envelope ->
+            if (envelope["method"] == JsonPrimitive("elicitation/complete")) {
+                completions += (envelope["params"] as JsonObject)["elicitationId"] as JsonPrimitive
+            }
             if (envelope["method"] == JsonPrimitive("test/confirmed")) confirmed.complete(Unit)
         }, { error("Unexpected permission request") }, {},
             onElicitation = { request ->
@@ -507,9 +515,47 @@ class AcpConnectionTest {
                 assertEquals(JsonPrimitive("native"), client.newSession("/tmp")["sessionId"])
                 confirmed.await()
             }
+            assertEquals(listOf(JsonPrimitive("auth"), JsonPrimitive("tool")), completions.toList())
             assertEquals(2, received.size)
             assertEquals(JsonPrimitive(2), received[0]["requestId"])
             assertEquals(JsonPrimitive("native"), received[1]["sessionId"])
+        }
+    }
+
+    @Test
+    fun requestScopedElicitationClosesWhenParentCompletes() = runBlocking {
+        val process = shell("""
+            read -r init
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+            read -r request
+            printf '%s\n' '{"jsonrpc":"2.0","id":100,"method":"elicitation/create","params":{"mode":"url","requestId":2,"elicitationId":"auth","url":"https://example.com","message":"Authorize"}}'
+            printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"native"}}'
+            read -r response
+            case "@response" in *'"id":100'*'"code":-32800'*) ;; *) exit 11 ;; esac
+            printf '%s\n' '{"jsonrpc":"2.0","method":"test/confirmed","params":{}}'
+            read -r done
+        """.replace('@', '$'))
+        val confirmed = CompletableDeferred<Unit>()
+        val withdrawn = CompletableDeferred<Unit>()
+        connect(process, { envelope ->
+            if (envelope["method"] == JsonPrimitive("test/confirmed")) confirmed.complete(Unit)
+        }, { error("Unexpected permission request") }, {},
+            onElicitation = { error("Expected ordered admission") },
+            urlElicitation = true,
+            onOrderedInteraction = { _, registered ->
+                registered()
+                try {
+                    kotlinx.coroutines.awaitCancellation()
+                } finally {
+                    withdrawn.complete(Unit)
+                }
+            }).use { connection ->
+            val client = AcpClient.initialize(connection)
+            kotlinx.coroutines.withTimeout(5_000) {
+                assertEquals(JsonPrimitive("native"), client.newSession("/tmp")["sessionId"])
+                withdrawn.await()
+                confirmed.await()
+            }
         }
     }
 
