@@ -126,12 +126,14 @@ object AttachedFiles {
         if (context == null || messageId.isNullOrBlank() || chatId.isBlank()) return text to native
         return try {
             val hash = messageHash(agent, messageId)
-            if (MESSAGE_PREFIX + hash !in index(context).getStringSet(chatId, emptySet()).orEmpty()) return text to native
-            val file = android.util.AtomicFile(messageFile(context, hash))
-            // Read through AtomicFile as well as writing through it: an interrupted replace can
-            // leave only the backup, and a concurrent read must never parse a partial record.
-            val copies = recordJson.decodeFromString(messageSerializer,
-                file.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() })
+            val copies = synchronized(this) {
+                if (MESSAGE_PREFIX + hash !in index(context).getStringSet(chatId, emptySet()).orEmpty())
+                    return text to native
+                // AtomicFile recovery and writes share the existing ownership lock.
+                val file = android.util.AtomicFile(messageFile(context, hash))
+                recordJson.decodeFromString(messageSerializer,
+                    file.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() })
+            }
             val remaining = native.toMutableList()
             var display = text
             val restored = copies.map { record ->
