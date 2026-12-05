@@ -59,8 +59,10 @@ class SiwcProtocolTest {
     }
 
     @Test fun catalogOnlyUsesExplicitCapabilities() {
-        val catalog = SiwcProtocol.parseModels(Json.parseToJsonElement("""{"models":[{"slug":"a","visibility":"list","supported_reasoning_efforts":[{"effort":"low"},"high","unknown"],"input_modalities":["text","image"],"supports_reasoning_summaries":true},{"slug":"b","visibility":"list"}]}""").jsonObject)
-        assertEquals(listOf("low", "high"), catalog[0].reasoningEfforts)
+        val catalog = SiwcProtocol.parseModels(Json.parseToJsonElement("""{"models":[{"slug":"a","visibility":"list","supported_reasoning_efforts":[{"effort":"low"},"high","future-effort","not an identifier"],"input_modalities":["text","image"],"supports_reasoning_summaries":true},{"slug":"b","visibility":"list"}]}""").jsonObject)
+        assertEquals(listOf("low", "high", "future-effort"), catalog[0].reasoningEfforts)
+        assertEquals("future-effort", SiwcProtocol.requestBody("a", listOf(SiwcMessage("user", "hi")), null,
+            SiwcReasoning("future-effort", false))["reasoning"]!!.jsonObject["effort"]!!.jsonPrimitive.content)
         assertEquals(true, catalog[0].supportsImages)
         assertTrue(catalog[0].supportsReasoningSummary)
         assertTrue(catalog[1].reasoningEfforts.isEmpty())
