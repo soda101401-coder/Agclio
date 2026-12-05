@@ -42,6 +42,7 @@ class AcpConnection(
     // or rejecting a request; never wait for user input before signalling.
     private val onOrderedInteraction: (suspend (JsonObject, () -> Unit) -> JsonObject)? = null,
     private val terminals: AcpV1TerminalHandler? = null,
+    private val urlElicitation: Boolean = false,
 ) : Closeable {
     interface Transport {
         val isOpen: Boolean
@@ -55,10 +56,13 @@ class AcpConnection(
     internal val canAdvertiseTerminals: Boolean get() = terminals != null
     internal fun enableNegotiatedTerminals() { if (terminals != null) terminalNegotiated.set(true) }
     val supportsFormElicitation: Boolean get() = onElicitation != null
+    val supportsUrlElicitation: Boolean get() = onElicitation != null && urlElicitation
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private data class PendingRequest(
         val reply: CompletableDeferred<JsonElement>,
         val beforeReply: (suspend (JsonElement) -> Unit)?,
+        val method: String,
+        val sessionId: String?,
     )
     private val pending = ConcurrentHashMap<Long, PendingRequest>()
     private val incoming = ConcurrentHashMap<JsonElement, Job>()
@@ -94,7 +98,8 @@ class AcpConnection(
         if (closed.get()) throw EOFException("ACP connection is closed")
         val id = nextId.incrementAndGet()
         val reply = CompletableDeferred<JsonElement>()
-        pending[id] = PendingRequest(reply, beforeReply)
+        pending[id] = PendingRequest(reply, beforeReply, method,
+            (params["sessionId"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
         val writeDeadline = scope.launch {
             delay(timeoutMillis ?: 30_000)
             shutdown(force = true)
@@ -212,6 +217,27 @@ class AcpConnection(
         }
     }
 
+    /** Resolve request-scoped interactions only against a live RPC on this connection. */
+    fun pendingRequestScope(id: JsonElement?): Pair<String, String?>? {
+        val numeric = (id as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull ?: return null
+        val request = pending[numeric]?.takeUnless { it.reply.isCompleted } ?: return null
+        return request.method to request.sessionId
+    }
+
+    private fun supportedElicitation(message: JsonObject): Boolean {
+        val params = message["params"] as? JsonObject ?: return false
+        val modeSupported = when (params["mode"]) {
+            JsonPrimitive("form") -> supportsFormElicitation
+            JsonPrimitive("url") -> supportsUrlElicitation
+            else -> false
+        }
+        if (!modeSupported) return false
+        val session = (params["sessionId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        return if (params.containsKey("requestId")) {
+            !params.containsKey("sessionId") && !params.containsKey("toolCallId") && pendingRequestScope(params["requestId"]) != null
+        } else !session.isNullOrBlank()
+    }
+
     private suspend fun answer(method: String, id: JsonElement, message: JsonObject,
         registered: CompletableDeferred<Unit>? = null) {
         val response = buildJsonObject {
@@ -225,11 +251,10 @@ class AcpConnection(
                 } else null
                 else -> null
             }
-            if (method == "elicitation/create" &&
-                (!supportsFormElicitation || (message["params"] as? JsonObject)?.get("mode") != JsonPrimitive("form"))) {
+            if (method == "elicitation/create" && !supportedElicitation(message)) {
                 put("error", buildJsonObject {
                     put("code", -32602)
-                    put("message", "Unsupported elicitation mode")
+                    put("message", "Unsupported elicitation mode or invalid scope")
                 })
             } else if (handler == null) {
                 put("error", buildJsonObject {
