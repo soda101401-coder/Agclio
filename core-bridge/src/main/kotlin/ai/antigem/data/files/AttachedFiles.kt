@@ -132,7 +132,7 @@ object AttachedFiles {
                 } else null
                 val result = attachment.copy(base64 = nativePayload ?: localPayload)
                 if (inlineTextInPrompt) decodeInlineText(result)?.let { body ->
-                    display = stripInlineBlock(display, "Attached file: ${attachment.name}\n$body")
+                    display = stripInlineBlock(display, "Attached file: ${attachment.name}\n$body", first = agent == "claude")
                 }
                 result
             }
@@ -144,8 +144,8 @@ object AttachedFiles {
     }
 
     /** Only remove the exact generated text block, at a message-block boundary. */
-    internal fun stripInlineBlock(text: String, block: String): String {
-        val start = text.lastIndexOf(block)
+    internal fun stripInlineBlock(text: String, block: String, first: Boolean = false): String {
+        val start = if (first) text.indexOf(block) else text.lastIndexOf(block)
         if (start < 0 || (start > 0 && text[start - 1] != '\n')) return text
         val end = start + block.length
         if (end < text.length && text[end] != '\n') return text

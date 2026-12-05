@@ -480,12 +480,13 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
 
         val uuid = e.uuid ?: "u_${turns.size}"
         // files sent by path are listed in an <attached-files> block: show them as attachments, not text
-        val (promptText, savedFiles) = ai.antigem.data.files.AttachedFiles.extract(joined, uuid)
-        val (restoredText, attachments) = ai.antigem.data.files.AttachedFiles.restoreMessage(
-            attachmentContext, conversationId, "claude", uuid, promptText,
-            blocks.mapIndexedNotNull { i, b -> b.toAttachment(uuid, i) } + savedFiles, inlineTextInPrompt = true
+        val (restoredText, nativeAttachments) = ai.antigem.data.files.AttachedFiles.restoreMessage(
+            attachmentContext, conversationId, "claude", uuid, joined,
+            blocks.mapIndexedNotNull { i, b -> b.toAttachment(uuid, i) }, inlineTextInPrompt = true
         )
-        val displayText = commandDisplay(restoredText) ?: stripContextTags(restoredText)
+        val (promptText, savedFiles) = ai.antigem.data.files.AttachedFiles.extract(restoredText, uuid)
+        val attachments = nativeAttachments + savedFiles
+        val displayText = commandDisplay(promptText) ?: stripContextTags(promptText)
         if (displayText.isBlank() && attachments.isEmpty()) return
         val createdAt = parseTime(e.timestamp) ?: System.currentTimeMillis()
         // a message sent while Claude was replying arrives inside that turn (at a tool boundary): the reply so far

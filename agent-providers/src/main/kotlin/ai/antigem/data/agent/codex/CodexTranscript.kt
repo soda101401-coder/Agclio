@@ -776,9 +776,7 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
     private fun userMessage(conversationId: String, item: Item, t: Turn): ChatMessage {
         val parts = item.json.a("content").orEmpty().mapNotNull { it.obj() }
         // files sent by path are listed in the message's hidden text: shown as cards
-        val (text, files) = ai.antigem.data.files.AttachedFiles.extract(
-            parts.filter { it.str("type") == "text" }.joinToString("\n") { it.str("text").orEmpty() }, item.id
-        )
+        val text = parts.filter { it.str("type") == "text" }.joinToString("\n") { it.str("text").orEmpty() }
         // images show as previews: a localImage is a file on the bridge machine, an image a data URL
         val images = parts.mapIndexedNotNull { i, p ->
             when (p.str("type")) {
@@ -808,10 +806,11 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
             }
         }
         val (display, attachments) = ai.antigem.data.files.AttachedFiles.restoreMessage(
-            attachmentContext, conversationId, "codex", item.json.str("clientId"), text, images + files, inlineTextInPrompt = true
+            attachmentContext, conversationId, "codex", item.json.str("clientId"), text, images, inlineTextInPrompt = true
         )
+        val (clean, files) = ai.antigem.data.files.AttachedFiles.extract(display, item.id)
         return ChatMessage(id = item.id, conversationId = conversationId, role = MessageRole.USER,
-            content = display + attachmentsSuffix(names), attachments = attachments, createdAt = item.startedAt ?: t.startedAt ?: 0L,
+            content = clean + attachmentsSuffix(names), attachments = attachments + files, createdAt = item.startedAt ?: t.startedAt ?: 0L,
             checkpointKey = t.id, nativeTurnId = t.id, nativeEventId = item.id)
     }
 

@@ -2094,12 +2094,11 @@ class TrajectoryEngine(private val attachmentContext: android.content.Context? =
         val isSupplement = stepIndex != 0 && ai.antigem.data.remote.services.AgyChatService.STEERING_TAG in tags
         // files sent by path are listed in the message's hidden text: shown as cards (the text keeps the list, hidden
         // on screen, so editing the message brings the files back)
-        val (displayText, attachments) = ai.antigem.data.files.AttachedFiles.restoreMessage(
+        val (displayText, directAttachments) = ai.antigem.data.files.AttachedFiles.restoreMessage(
             attachmentContext, conversationId, "agy", clientMessageId, userText,
-            extractUserAttachments(step.user_input, stepIndex) +
-                ai.antigem.data.files.AttachedFiles.extract(userText, "att_$stepIndex").second,
-            inlineTextInPrompt = true
+            extractUserAttachments(step.user_input, stepIndex), inlineTextInPrompt = true
         )
+        val attachments = directAttachments + ai.antigem.data.files.AttachedFiles.extract(displayText, "att_$stepIndex").second
         if (voice == null) return ChatTurn.User(stepIndex = stepIndex, text = displayText, attachments = attachments, createdAt = createdAt, clientMessageId = clientMessageId, isSupplement = isSupplement)
         return ChatTurn.User(
             stepIndex = stepIndex,

@@ -25,4 +25,13 @@ class InlineAttachmentTest {
         assertNotNull(AttachedFiles.readInlineText(ByteArrayInputStream(ByteArray(AttachedFiles.INLINE_TEXT_BYTES) { 65 })))
         assertNull(AttachedFiles.readInlineText(ByteArrayInputStream(ByteArray(AttachedFiles.INLINE_TEXT_BYTES + 1) { 65 })))
     }
+
+    @Test fun removeOnlyGeneratedInlineBlock() {
+        val block = "Attached file: notes.txt\n正文\n<attached-files>literal</attached-files>"
+        assertEquals("请分析", AttachedFiles.stripInlineBlock("请分析\n\n$block", block))
+        assertEquals("请分析", AttachedFiles.stripInlineBlock("$block\n\n请分析", block, first = true))
+        assertEquals("前缀$block", AttachedFiles.stripInlineBlock("前缀$block", block))
+        assertEquals("$block\n\n请分析", AttachedFiles.stripInlineBlock("$block\n\n请分析\n\n$block", block))
+        assertEquals("请分析\n\n$block", AttachedFiles.stripInlineBlock("$block\n\n请分析\n\n$block", block, first = true))
+    }
 }
