@@ -477,7 +477,7 @@ private fun ControlSelector(
             textStyle = textStyle
         ) { option, _, contentColor ->
             Box(
-                modifier = Modifier.width(with(density) { widthsById.getValue(option.value).toDp() }),
+                modifier = Modifier.width(with(density) { widthsById.getValue(requireNotNull(option.value)).toDp() }),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
