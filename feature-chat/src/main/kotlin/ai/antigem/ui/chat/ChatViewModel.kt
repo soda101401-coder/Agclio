@@ -997,8 +997,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             return
         }
         if (owner == AgentBackendRegistry.Owner.ACP) {
-            acpBackend.delete(id)
-        } else backendRegistry.backendOf(target.agent).deleteConversation(id)
+            acpBackend.delete(id) {
+                if (discardConversationDraft(id) && isAcpActive) startNewChat()
+            }
+            return
+        }
+        backendRegistry.backendOf(target.agent).deleteConversation(id)
         if (discardConversationDraft(id) && isAcpActive) startNewChat()
         // The owning backend releases saved copies after confirming native deletion.
     }
