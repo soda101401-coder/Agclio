@@ -216,6 +216,7 @@ class CodexChatBackend(
     private var nativeControlsRevision = 0L
     /** Reasoning effort of the chat on screen. */
     val effort: StateFlow<String> = _effort.asStateFlow()
+    private val permissionSelectionRevision = java.util.concurrent.atomic.AtomicLong()
     private val requestedPermission = MutableStateFlow("inherit")
     val permissionMode: StateFlow<String> = requestedPermission.asStateFlow()
     private val _effectivePermission = MutableStateFlow<CodexEffectivePermission?>(null)
@@ -335,7 +336,7 @@ class CodexChatBackend(
                             if (mode == "inherit") "inherit" else shortcuts.firstOrNull { it.selected }?.id,
                             listOf(AgentControlChoice("inherit", "默认")) + shortcuts.map { option ->
                                 AgentControlChoice(option.id, option.id, permissionKind = option.kind)
-                            }, category = "permission")
+                            }, category = "permission", confirmedWrite = optionId == "permission-profile")
                     }
                 })
             }
@@ -384,6 +385,34 @@ class CodexChatBackend(
                 }
         }
     }
+    override fun selectConfirmedChatOption(
+        conversationId: String?, modelId: String, optionId: String, choiceId: String,
+        onComplete: (Boolean) -> Unit,
+    ) {
+        val conv = currentConversation.value
+        if (optionId != "permission-profile" || conv == null || conv.id != conversationId ||
+            conv.agent != kind || conv.acpProvider != null || conv.paseo ||
+            selectedModelId.value != modelId) {
+            onComplete(false)
+            return
+        }
+        if (choiceId == "inherit") {
+            setPermissionMode(choiceId, conversationId)
+            onComplete(requestedPermission.value == choiceId)
+            return
+        }
+        backendScope.launch {
+            var accepted = false
+            try {
+                val result = setNativePermissionProfile(choiceId, conversationId)
+                accepted = result.isSuccess
+                result.onFailure { _toasts.tryEmit(it.message ?: "权限切换失败") }
+            } finally {
+                onComplete(accepted)
+            }
+        }
+    }
+
     private val _lastPlan = MutableStateFlow<String?>(null)
     /** The plan of the chat's newest finished turn (plan mode), offered for implementing. */
     val lastPlan: StateFlow<String?> = _lastPlan.asStateFlow()
@@ -2168,6 +2197,7 @@ class CodexChatBackend(
         if (mode == "inherit") sessionPermissionChoices.remove(conv.id)
         else if (mode in CodexPreferences.MODES) sessionPermissionChoices[conv.id] = ScopedNativePermission(mode, permissionScope(conv))
         else return
+        permissionSelectionRevision.incrementAndGet()
         requestedPermission.value = mode
     }
 
@@ -2177,6 +2207,7 @@ class CodexChatBackend(
         val conv = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
             ?: error("请先打开 Codex 会话。")
         check(expectedConversationId == null || conv.id == expectedConversationId) { "当前会话已切换，请重新选择权限。" }
+        val selectionRevision = permissionSelectionRevision.incrementAndGet()
         val binding = client.captureLocalBinding(conv.id.takeIf { it in created })
         val scope = permissionScope(conv)
         if (binding != null) check(scope.generation == binding.generation) { "Codex 服务已切换。" }
@@ -2186,6 +2217,7 @@ class CodexChatBackend(
             ?: error("当前会话已切换。")
         check(permissionScope(current) == scope) { "当前会话、工作区或服务已切换，请重新选择。" }
         check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { "请在当前轮次及队列结束后切换权限配置。" }
+        check(permissionSelectionRevision.get() == selectionRevision) { "已有更新的权限选择。" }
         val mode = CodexPreferences.nativeMode(profile.id)
         sessionPermissionChoices[conv.id] = ScopedNativePermission(mode, scope)
         requestedPermission.value = mode
