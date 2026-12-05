@@ -672,7 +672,9 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
 
     /** Replay the original native UserInput parts, not the text-only UI projection. */
     fun replayPrompt(turn: Turn): Pair<kotlinx.serialization.json.JsonArray, ChatMessage>? {
-        val item = turn.items.values.firstOrNull { it.type == "userMessage" } ?: return null
+        // A native revert removes the whole turn. There is no exact replay of the
+        // timing of later turn/steer inputs, so never return only the first prompt.
+        val item = turn.items.values.singleOrNull { it.type == "userMessage" } ?: return null
         val input = item.json.a("content")?.takeIf { it.isNotEmpty() } ?: return null
         return input to userMessage(threadId, item, turn)
     }
