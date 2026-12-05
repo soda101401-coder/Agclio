@@ -2962,11 +2962,11 @@ class OpenCodeChatBackend(
                     scope.runtimeId == ai.antigem.data.local.RuntimeEnvironments.current(application).id
                 else AuthPreferences.isRemoteEndpoint() &&
                     scope.base == AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
-                if (settingsOwner) refreshModels()
+                if (settingsOwner) refreshModelCatalog(null, nativeUpdate = true)
                 val conversation = store.currentConversation.value
                 if (requiresFocusedCatalog(conversation) && ownsFocusedSession(scope) &&
                     client.sessionRuntimeId(conversation?.id) == scope.runtimeId) {
-                    refreshChatModels()
+                    conversation?.id?.let { refreshModelCatalog(it, nativeUpdate = true) }
                 }
                 return
             }
