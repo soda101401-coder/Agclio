@@ -120,6 +120,36 @@ object AttachedFiles {
         }
     }
 
+    /** Release a confirmed withdrawn message for an owner that retains files only via rememberMessage.
+     * Other message records and other owners still protect shared originals. Never delete daemon files.
+     */
+    @Synchronized
+    fun releaseMessageCopies(context: Context, chatId: String, agent: String, messageId: String) {
+        if (chatId.isBlank() || messageId.isBlank()) return
+        val prefs = index(context)
+        val keys = prefs.getStringSet(chatId, emptySet()).orEmpty()
+        val messageKey = MESSAGE_PREFIX + messageHash(agent, messageId)
+        if (messageKey !in keys) return
+        fun records(key: String): List<MessageCopy> {
+            val hash = key.removePrefix(MESSAGE_PREFIX)
+            require(MESSAGE_HASH.matches(hash))
+            return android.util.AtomicFile(messageFile(context, hash)).openRead().bufferedReader(Charsets.UTF_8)
+                .use { recordJson.decodeFromString(messageSerializer, it.readText()) }
+        }
+        try {
+            val candidates = records(messageKey).mapNotNull { localKey(context, it.attachment) }.toSet()
+            val remaining = keys - messageKey
+            val stillUsed = remaining.filter { it.startsWith(MESSAGE_PREFIX) }
+                .flatMap { key -> records(key).map { LOCAL_PREFIX + it.attachment.id } }.toSet()
+            val released = candidates - stillUsed
+            prefs.edit().putStringSet(chatId, remaining - released).apply()
+            deleteLocalCopies(context, (released + messageKey).toList())
+        } catch (failure: Exception) {
+            // An unreadable record might still own the same file. Leave the originals intact.
+            android.util.Log.w("AttachedFiles", "Could not release withdrawn message attachments", failure)
+        }
+    }
+
     /** Reuse native data when it matches the sent payload; the original file stays available to the Android UI. */
     fun restoreMessage(context: Context?, chatId: String, agent: String, messageId: String?, text: String,
                        native: List<ChatAttachment>, inlineTextInPrompt: Boolean = false): Pair<String, List<ChatAttachment>> {
