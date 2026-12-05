@@ -23,7 +23,7 @@ class SiwcException(
     val admissionDetail: Boolean = false,
     val detailMessage: String? = null
 ) : Exception("SIWC: " + code) {
-    // Diagnostic identifiers only; never persist arbitrary error text or credentials.
+    // Display diagnostics to the signed-in user; keep arbitrary admission text out of Exception.message.
     val diagnostic: String get() = buildString {
         append(code)
         httpStatus?.let { append(" · HTTP ").append(it) }
@@ -201,6 +201,8 @@ internal object SiwcProtocol {
     fun models(accessToken: String): List<SiwcModel> = parseModels(readJson(Request.Builder()
         .url(RESOURCE + "/models").header("Authorization", "Bearer " + accessToken).build()))
 
+    private fun validEffort(value: String): Boolean = value.matches(Regex("[A-Za-z0-9_-]{1,64}"))
+
     internal fun parseModels(data: JsonObject): List<SiwcModel> {
         val entries = data["models"] as? JsonArray ?: throw SiwcException("invalid_model_catalog")
         return entries.mapNotNull { value ->
@@ -213,7 +215,7 @@ internal object SiwcProtocol {
                     is JsonPrimitive -> it.contentOrNull
                     else -> null
                 }
-            }.filter { it in setOf("none", "minimal", "low", "medium", "high", "xhigh", "max") }.distinct()
+            }.filter(::validEffort).distinct()
             val modalities = model["input_modalities"] as? JsonArray
             val vision = (model["supports_images"] as? JsonPrimitive)?.booleanOrNull
                 ?: modalities?.any { (it as? JsonPrimitive)?.contentOrNull == "image" }
@@ -241,7 +243,7 @@ internal object SiwcProtocol {
             reasoning?.takeIf { it.effort != null || it.summary }?.let { options ->
                 put("reasoning", buildJsonObject {
                     options.effort?.let { effort ->
-                        require(effort in setOf("none", "minimal", "low", "medium", "high", "xhigh", "max"))
+                        require(validEffort(effort))
                         put("effort", effort)
                     }
                     if (options.summary) put("summary", "auto")
