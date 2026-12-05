@@ -39,6 +39,21 @@ class AcpClient private constructor(
         }
     }
 
+    val canDeleteSession: Boolean
+        get() = (capabilities["sessionCapabilities"] as? JsonObject)?.get("delete") is JsonObject
+
+    /** Native history deletion, distinct from closing a session or removing a local transcript. */
+    suspend fun deleteSession(sessionId: String) {
+        require(canDeleteSession) { "ACP agent does not advertise session/delete" }
+        require(sessionId.isNotBlank())
+        try {
+            requestObject("session/delete", sessionParams(sessionId))
+        } catch (failure: AcpRpcException) {
+            // A missing session already satisfies the native deletion contract.
+            if ((failure.error as? JsonObject)?.get("code") != JsonPrimitive(-32002)) throw failure
+        }
+    }
+
     /** Only invoke the agent's advertised interactive authentication method. */
     suspend fun authenticate(methodId: String) {
         require((initialization["authMethods"] as? JsonArray)?.any { method ->
