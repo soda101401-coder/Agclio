@@ -217,6 +217,9 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
     fun userText(userUuid: String): String? =
         turns.filterIsInstance<UserTurn>().firstOrNull { it.uuid == userUuid }?.text
 
+    fun userAttachments(userUuid: String): List<ChatAttachment> =
+        turns.filterIsInstance<UserTurn>().firstOrNull { it.uuid == userUuid }?.attachments.orEmpty()
+
     /** The last user prompt before the assistant message [assistantMessageId]. */
     fun userBefore(assistantMessageId: String): String? {
         val idx = turns.indexOfFirst { it is AssistantTurn && it.id == assistantMessageId }

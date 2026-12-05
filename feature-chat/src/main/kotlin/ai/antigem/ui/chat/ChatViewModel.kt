@@ -29,6 +29,7 @@ import ai.antigem.domain.model.QuotaAgent
 import ai.antigem.domain.model.AgyQuotaGroups
 import ai.antigem.domain.model.groupModelsByBaseName
 import ai.antigem.data.agent.AgentChatOptionsBackend
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -1380,10 +1381,27 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val restored: (String) -> Unit = { text ->
             if (firstUser) ai.antigem.data.context.GlobalContext.forget(conversation.id)
             if (store.currentConversation.value?.id == conversation.id) {
-                restoreAttachedFiles(text)
-                val direct = targetMsg.attachments.filter { !it.reference && !it.base64.isNullOrBlank() }
-                _attachments.update { current -> (current + direct).distinctBy { it.id } }
-                onRestored(editableText(text))
+                val direct = targetMsg.attachments.filter { !it.reference &&
+                    (!it.base64.isNullOrBlank() || !it.localUri.isNullOrBlank()) }
+                val cleaned = ai.antigem.data.files.AttachedFiles.stripInlineText(text, direct, first = agent == AgentKind.CLAUDE)
+                restoreAttachedFiles(cleaned)
+                onRestored(editableText(cleaned))
+                if (direct.isNotEmpty()) {
+                    val focus = attachmentFocus()
+                    viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        prepareAttachments(focus) {
+                            val ready = withContext(Dispatchers.IO) {
+                                direct.mapNotNull { ai.antigem.data.files.AttachedFiles.prepareForSend(getApplication(), it) }
+                            }
+                            if (attachmentFocus() == focus) {
+                                val ids = direct.map { it.id }.toSet()
+                                _attachments.update { current -> current.filterNot { it.id in ids } + ready }
+                                if (ready.size != direct.size)
+                                    agentUiHooks.onErrorMessage("部分历史附件已不可读取，请重新选择。")
+                            }
+                        }
+                    }
+                }
             }
         }
         when (agent) {

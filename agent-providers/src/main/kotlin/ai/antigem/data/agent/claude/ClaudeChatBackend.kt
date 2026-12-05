@@ -1190,9 +1190,21 @@ class ClaudeChatBackend(
             if (attachedId != conv.id) return@launch
             val userUuid = transcript.userBefore(assistantMessageId) ?: return@launch
             val text = transcript.userText(userUuid).orEmpty()
+            val attachments = transcript.userAttachments(userUuid)
+            val direct = attachments.filterNot { it.reference }
+            val ready = withContext(Dispatchers.IO) {
+                direct.mapNotNull { ai.antigem.data.files.AttachedFiles.prepareForSend(application, it) }
+            }
+            if (ready.size != direct.size) {
+                _controlMessages.tryEmit("部分历史附件已不可读取，请编辑消息后重新选择。")
+                return@launch
+            }
+            val refs = ai.antigem.data.files.AttachedFiles.refsOf(attachments)
+            val prompt = if (refs.isEmpty()) text else listOf(text, ai.antigem.data.files.AttachedFiles.block(refs))
+                .filter { it.isNotBlank() }.joinToString("\n\n")
             if (rewindLocked(conv.id, userUuid)) {
                 withContext(Dispatchers.Main) {
-                    store.currentConversation.value?.takeIf { it.id == conv.id }?.let { sendPrompt(it, text, emptyList()) }
+                    store.currentConversation.value?.takeIf { it.id == conv.id }?.let { sendPrompt(it, prompt, ready) }
                 }
             }
         }

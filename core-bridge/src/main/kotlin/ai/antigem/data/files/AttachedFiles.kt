@@ -123,7 +123,7 @@ object AttachedFiles {
                 val attachment = record.attachment
                 val original = localFile(context, attachment) ?: return@mapNotNull null
                 val match = if (record.payloadHash == null) -1 else remaining.indexOfFirst {
-                    it.mimeType == attachment.mimeType && it.base64?.let(::digest) == record.payloadHash
+                    it.isImage == attachment.isImage && it.base64?.let(::digest) == record.payloadHash
                 }
                 val nativePayload = if (match >= 0) remaining.removeAt(match).base64 else null
                 val localPayload = if (nativePayload == null && isInlineTextMime(attachment.mimeType.orEmpty())) {
@@ -152,6 +152,29 @@ object AttachedFiles {
         return (text.substring(0, start).trimEnd('\n') + "\n" + text.substring(end).trimStart('\n')).trim('\n')
     }
 
+    /** Re-encode an original only when editing/resending needs the payload and native history omitted it. */
+    fun prepareForSend(context: Context, attachment: ChatAttachment): ChatAttachment? {
+        if (attachment.reference || !attachment.base64.isNullOrBlank()) return attachment
+        val file = localFile(context, attachment) ?: return null
+        if (attachment.isImage) {
+            val uri = android.net.Uri.parse(attachment.localUri)
+            val originalMime = context.contentResolver.getType(uri) ?: mimeOf(file.name)
+            val shrunk = ImageShrinker.fromUri(context, uri, originalMime, file.length()) ?: return null
+            return attachment.copy(name = ImageShrinker.nameFor(file.name, shrunk), mimeType = shrunk.mimeType,
+                size = shrunk.bytes.size.toLong(), base64 = java.util.Base64.getEncoder().encodeToString(shrunk.bytes))
+        }
+        if (!isInlineTextMime(attachment.mimeType.orEmpty())) return null
+        val bytes = file.inputStream().use(::readInlineText) ?: return null
+        return attachment.copy(size = bytes.size.toLong(), base64 = java.util.Base64.getEncoder().encodeToString(bytes))
+    }
+
+    fun stripInlineText(text: String, attachments: List<ChatAttachment>, first: Boolean = false): String =
+        attachments.fold(text) { display, attachment ->
+            decodeInlineText(attachment)?.let {
+                stripInlineBlock(display, "Attached file: ${attachment.name}\n$it", first)
+            } ?: display
+        }
+
     /** A draft can share a previously sent attachment when edited; never remove a retained copy. */
     @Synchronized
     fun discardLocal(context: Context, attachment: ChatAttachment) {
@@ -167,17 +190,24 @@ object AttachedFiles {
                 context.contentResolver.openInputStream(existing)?.use { true } == true
             }.getOrDefault(false)) return existing
         val encoded = attachment.base64?.takeIf { it.isNotBlank() } ?: return null
-        val bytes = java.util.Base64.getDecoder().decode(encoded)
-        val folder = java.io.File(context.cacheDir, "attachment-preview/${java.util.UUID.randomUUID()}")
-        check(folder.mkdirs())
+        val root = java.io.File(context.cacheDir, "attachment-preview")
+        val folder = java.io.File(root, digest(encoded))
         val file = java.io.File(folder, safeName(attachment.name))
-        try {
-            file.writeBytes(bytes)
-            return androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        } catch (failure: Throwable) {
-            folder.deleteRecursively()
-            throw failure
+        if (!file.isFile) {
+            check(folder.mkdirs() || folder.isDirectory)
+            val partial = java.io.File.createTempFile("attachment-", ".part", folder)
+            try {
+                java.util.Base64.getDecoder().wrap(encoded.byteInputStream(Charsets.US_ASCII)).use { input ->
+                    partial.outputStream().use { output -> input.copyTo(output) }
+                }
+                android.system.Os.rename(partial.absolutePath, file.absolutePath)
+            } finally {
+                partial.delete()
+            }
         }
+        CacheJanitor.touch(file)
+        CacheJanitor.trim(root)
+        return androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
 
     /** Local copies are deleted on the phone; compatibility copies still use the existing file service. */
