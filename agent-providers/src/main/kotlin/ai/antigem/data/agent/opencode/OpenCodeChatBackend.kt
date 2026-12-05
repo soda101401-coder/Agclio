@@ -927,6 +927,12 @@ class OpenCodeChatBackend(
     fun stop() {
         loopJob?.cancel(); loopJob = null
         eventsJob?.cancel(); eventsJob = null
+        settingsCatalogRevision.incrementAndGet()
+        focusedCatalogRevision.incrementAndGet()
+        settingsCatalogJob?.cancel()
+        focusedCatalogJob?.cancel()
+        _isRefreshingModels.value = false
+        focusedCatalogLoading.value = null
         historyPublisher.cancel()
         historyRefreshQueue.cancel()
         lastHistoryRead.clear()
@@ -979,6 +985,8 @@ class OpenCodeChatBackend(
     fun onDefaultRuntimeChanged() {
         cliObserver.refresh()
         settingsCatalogRevision.incrementAndGet()
+        settingsCatalogJob?.cancel()
+        _isRefreshingModels.value = false
         _status.value = null
         _state.value = OpenCodeState.CHECKING
         _providers.value = emptyList()
@@ -1106,6 +1114,7 @@ class OpenCodeChatBackend(
         if (requiresFocusedCatalog(conv)) {
             if (client.sessionRuntimeId(conv.id) == null) {
                 focusedCatalogRevision.incrementAndGet()
+                focusedCatalogJob?.cancel()
                 focusedCatalog.value = null
                 focusedCatalogLoading.value = null
                 focusedCatalogError.value = conv.id to "无法确认 OpenCode 会话所属环境，请刷新原生会话列表。"
@@ -1117,6 +1126,8 @@ class OpenCodeChatBackend(
 
     private val settingsCatalogRevision = java.util.concurrent.atomic.AtomicLong()
     private val focusedCatalogRevision = java.util.concurrent.atomic.AtomicLong()
+    private var settingsCatalogJob: Job? = null
+    private var focusedCatalogJob: Job? = null
     private fun refreshModelCatalog(sessionId: String?) {
         val revisionCounter = if (sessionId == null) settingsCatalogRevision else focusedCatalogRevision
         val revision = revisionCounter.incrementAndGet()
@@ -1126,7 +1137,9 @@ class OpenCodeChatBackend(
             (if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
              else client.sessionRuntimeId(sessionId) ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id) == origin &&
             (sessionId == null || store.currentConversation.value?.id == sessionId)
-        backendScope.launch {
+        if (sessionId == null) settingsCatalogJob?.cancel() else focusedCatalogJob?.cancel()
+        val job = backendScope.launch {
+            if (!current()) return@launch
             if (sessionId == null) _isRefreshingModels.value = true else {
                 focusedCatalogLoading.value = sessionId
                 focusedCatalogError.value = null
@@ -1135,7 +1148,7 @@ class OpenCodeChatBackend(
                 if (!current()) return
                 if (sessionId == null) _modelsError.value = message
                 else {
-                    focusedCatalog.value = null
+                    if (focusedCatalog.value?.let { it.sessionId == sessionId && it.location.runtimeId == origin } != true) focusedCatalog.value = null
                     focusedCatalogError.value = sessionId to (message ?: "无法查询会话模型。")
                 }
             }
@@ -1143,17 +1156,34 @@ class OpenCodeChatBackend(
                 val location = client.catalogLocation(sessionId,
                     expectedRuntimeId = origin.takeUnless { it.startsWith("remote:") })
                 if (!current() || (location.native && location.runtimeId != origin)) return@launch
-                val connected = client.get("/integration", location).getOrNull().obj().a("data").orEmpty()
+                val (integrations, providers, defaultResponse, modelResponse, agentsResponse) = coroutineScope {
+                    val integrations = async { client.get("/integration", location).getOrNull() }
+                    val providers = async { client.get("/provider", location).getOrNull() }
+                    val defaultResponse = async { client.get("/model/default", location).getOrNull() }
+                    val modelResponse = async {
+                        val first = client.get("/model", location)
+                        // Cold plugin activation may initially return an empty catalogue. Events remain authoritative.
+                        if (first.getOrNull().obj().a("data")?.isEmpty() == true) {
+                            delay(800)
+                            client.get("/model", location)
+                        } else first
+                    }
+                    val agentsResponse = async { client.get("/agent", location).getOrNull() }
+                    CatalogResponses(integrations.await(), providers.await(), defaultResponse.await(), modelResponse.await(), agentsResponse.await())
+                }
+                if (!current()) return@launch
+                val connected = integrations.obj().a("data").orEmpty()
                     .mapNotNull { it.obj() }.filter { it.a("connections").orEmpty().isNotEmpty() }
                     .map { it.str("name") ?: it.str("id").orEmpty() }
-                val providerNames = client.get("/provider", location).getOrThrow().obj().a("data").orEmpty()
+                val providerNames = providers.obj().a("data").orEmpty()
                     .mapNotNull { p -> p.obj()?.let { OpenCodeProviderInfo(it.str("id") ?: return@mapNotNull null, it.str("name") ?: it.str("id")!!) } }
                 val names = providerNames.associate { it.id to it.name }
-                val default = client.get("/model/default", location).getOrNull().obj().o("data")
+                val default = defaultResponse.obj().o("data")
                 val defaultId = default?.let { "${it.str("providerID")}/${it.str("id")}" }
-                client.get("/model", location)
+                modelResponse
                     .onSuccess { res ->
-                        val list = res.obj().a("data").orEmpty().mapNotNull { it.obj() }
+                        val entries = res.obj().a("data") ?: error("OpenCode 模型目录返回格式异常。")
+                        val list = entries.mapNotNull { it.obj() }
                             .filter { (it.str("type") ?: "chat") == "chat" && it.bool("enabled") != false && it.str("status") != "deprecated" }
                             .map { m ->
                                 val provider = m.str("providerID").orEmpty()
@@ -1203,7 +1233,7 @@ class OpenCodeChatBackend(
                                 output = output
                             )
                         }.toMap()
-                        val availableAgents = client.get("/agent", location).getOrNull().obj().a("data").orEmpty()
+                        val availableAgents = agentsResponse.obj().a("data").orEmpty()
                             .mapNotNull { it.obj() }.filter { it.bool("hidden") != true && it.str("mode") != "subagent" }
                             .map { OpenCodeAgent(it.str("id").orEmpty(), it.str("name") ?: it.str("id").orEmpty(),
                                 it.str("description").orEmpty(), OpenCodeTranscript.modelRef(it.o("model")),
@@ -1236,7 +1266,13 @@ class OpenCodeChatBackend(
                 }
             }
         }
+        if (sessionId == null) settingsCatalogJob = job else focusedCatalogJob = job
     }
+
+    private data class CatalogResponses(
+        val integrations: JsonElement?, val providers: JsonElement?, val default: JsonElement?,
+        val models: Result<JsonElement>, val agents: JsonElement?
+    )
 
     /** The provider id of a "provider/model" id. */
     fun providerOf(modelId: String): String = modelId.substringBefore('/')
@@ -1272,7 +1308,7 @@ class OpenCodeChatBackend(
         val list = all.filter { isModelVisible(it.id) }
         _availableModels.value = list
         _modelsError.value = when {
-            all.isEmpty() -> "没有可用模型：请到 设置 → OpenCode 连接提供商。"
+            all.isEmpty() -> "OpenCode 暂未返回可用模型，请刷新模型目录或检查提供商。"
             list.isEmpty() -> "所有模型都已关闭：请到 设置 → OpenCode → 提供商 里开启一些。"
             else -> null
         }
@@ -2844,7 +2880,7 @@ class OpenCodeChatBackend(
                 if (ownsSettingsOrFocusedSession(scope)) _nativePluginRevision.value += 1
                 return
             }
-            "agent.updated", "model.updated" -> {
+            "agent.updated", "model.updated", "provider.updated", "integration.updated" -> {
                 // These are location-wide inventory events, not session events.
                 val settingsOwner = if (scope.native)
                     scope.runtimeId == ai.antigem.data.local.RuntimeEnvironments.current(application).id
