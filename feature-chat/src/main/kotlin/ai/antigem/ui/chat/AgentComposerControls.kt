@@ -149,7 +149,7 @@ private fun acpInstallGuide(agent: AgentKind, missingBinary: String?): AcpInstal
 internal fun AgentApproval.toApprovalItem(agent: AgentKind, answer: (String, String?) -> Unit): ApprovalItem {
     val actions = choices.filterNot { it.id == denyId }
         .map { choice -> ApprovalChoice(choice.label, choice.description.ifBlank { null }) { answer(id, choice.id) } }
-    val nativeActions = if (choices.any { it.approvalKind != null }) buildList {
+    val nativeActions = if (choices.any { it.approvalKind != null }) buildList<Pair<ApprovalChoice, DsButtonKind>> {
         choices.forEach { choice ->
             val kind = when (choice.approvalKind) {
                 "allow_once" -> DsButtonKind.PRIMARY
