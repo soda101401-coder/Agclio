@@ -24,6 +24,10 @@ class SiwcProtocolTest {
         assertEquals("S256", url.queryParameter("code_challenge_method"))
         assertEquals(SiwcProtocol.RESOURCE, url.queryParameter("resource"))
         assertEquals("http://127.0.0.1:1234/auth/callback", url.queryParameter("redirect_uri"))
+        assertNull(url.queryParameter("prompt"))
+        val consent = SiwcProtocol.authorize("oaiapp_test", "urn:uuid:test", "http://127.0.0.1:1234/auth/callback",
+            "state", "nonce", verifier, requestConsent = true).toHttpUrl()
+        assertEquals("consent", consent.queryParameter("prompt"))
     }
 
     @Test fun modelCatalogAndStatelessRequest() {
@@ -80,13 +84,25 @@ class SiwcProtocolTest {
             Json.parseToJsonElement("""{"detail":"arbitrary text not retained"}""").jsonObject)
         assertEquals("http_403", admission.code)
         assertTrue(admission.admissionDetail)
-        assertFalse(admission.diagnostic.contains("arbitrary text"))
+        assertTrue(admission.diagnostic.contains("arbitrary text"))
+        assertFalse(admission.message.orEmpty().contains("arbitrary text"))
         val event = SiwcProtocol.eventError(Json.parseToJsonElement(
             """{"type":"response.failed","response":{"error":{"code":"invalid_request_error","param":"reasoning.effort"}}}"""
         ).jsonObject, null, "req_stream")
         assertEquals("invalid_request_error", event.code)
         assertEquals("reasoning.effort", event.parameter)
         assertEquals("req_stream", event.requestId)
+    }
+
+    @Test fun onlyTerminalRefreshFailuresInvalidateCredentials() {
+        for (code in listOf("invalid_grant", "invalid_refresh_token", "token_expired",
+            "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused")) {
+            assertTrue(code, SiwcProtocol.terminalRefreshError(code))
+        }
+        for (code in listOf("invalid_client", "http_503", "subscription_sharing_usage_limit_exceeded",
+            "subscription_sharing_invalid_user")) {
+            assertFalse(code, SiwcProtocol.terminalRefreshError(code))
+        }
     }
 
     @Test fun verifiesSignatureAudienceIssuerAndNonce() {
