@@ -100,7 +100,10 @@ class SiwcAccounts private constructor(context: Context) {
     suspend fun state(): SiwcAccountState = withContext(Dispatchers.IO) { lock.withLock { storage.load().summary() } }
 
     /** Pass a saved registration ID for reconnect; null starts a new registration. */
-    suspend fun signIn(id: String? = null, requestConsent: Boolean = false, openBrowser: (String) -> Unit): SiwcAccountState =
+    suspend fun signIn(id: String? = null, openBrowser: (String) -> Unit): SiwcAccountState =
+        signIn(id, false, openBrowser)
+
+    suspend fun signIn(id: String?, requestConsent: Boolean, openBrowser: (String) -> Unit): SiwcAccountState =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 var state = storage.load()
