@@ -41,7 +41,7 @@ object AttachedFiles {
             if (output.size() + count > INLINE_TEXT_BYTES) return null
             output.write(buffer, 0, count)
         }
-        return output.toByteArray().takeIf { decodeUtf8(it) != null }
+        return output.toByteArray().takeIf { it.isNotEmpty() && decodeUtf8(it) != null }
     }
 
     fun decodeInlineText(attachment: ChatAttachment): String? {

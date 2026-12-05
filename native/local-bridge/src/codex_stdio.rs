@@ -633,7 +633,7 @@ impl Codex {
 pub(crate) fn protocol_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         Router::new()
             .route("/api/codex/status", get(status))
-            .route("/api/codex/rpc", post(rpc))
+            .route("/api/codex/rpc", post(rpc).layer(DefaultBodyLimit::max(12 * 1024 * 1024)))
             .route("/api/codex/account/rpc", post(rpc))
             .route("/api/codex/turns-meta", get(turns_meta))
             .route(

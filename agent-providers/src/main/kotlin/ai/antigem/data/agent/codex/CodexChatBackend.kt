@@ -1779,7 +1779,10 @@ class CodexChatBackend(
             return
         }
         val mime = a.mimeType.orEmpty()
-        if (a.isImage || mime.startsWith("image/")) {
+        // Keep direct images within the RPC budget; larger batches retain the native localImage compatibility path.
+        val inlineLimit = if (binding != null) 4 * 1024 * 1024 else 1024 * 1024
+        val inlineUsed = inputs.sumOf { it.str("url")?.length ?: 0 }
+        if ((a.isImage || mime.startsWith("image/")) && b64.length <= inlineLimit - inlineUsed) {
             inputs.add(buildJsonObject {
                 put("type", "image")
                 put("url", "data:${mime.ifBlank { "image/png" }};base64,$b64")

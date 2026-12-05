@@ -1392,11 +1392,17 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val embedded = if (client.capabilities.obj("promptCapabilities")?.get("embeddedContext") == JsonPrimitive(true)) {
             withContext(Dispatchers.IO) {
                 var remaining = 1024 * 1024
-                prepared.map { attachment ->
-                    val block = nativeTextResource(runtime, attachment, remaining)
-                    if (block != null) remaining -= block.second
-                    block?.first
+                // Reserve the existing inline budget for pathless inputs first; referenced files
+                // can still be read by the CLI if the remaining embedded budget is exhausted.
+                val blocks = MutableList<JsonObject?>(prepared.size) { null }
+                for (index in prepared.indices.sortedBy { prepared[it].path.isNotBlank() }) {
+                    val block = nativeTextResource(runtime, prepared[index], remaining)
+                    if (block != null) {
+                        remaining -= block.second
+                        blocks[index] = block.first
+                    }
                 }
+                blocks
             }
         } else List(prepared.size) { null }
         require(text.isNotBlank() || prepared.isNotEmpty()) { "请输入消息或选择受支持的附件" }
@@ -1468,7 +1474,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         checkAccount(id)
         executionUnavailable(id)?.let { error(it) }
         val user = ChatMessage(conversationId = id, role = MessageRole.USER, content = text,
-            attachments = prepared.map { it.copy(base64 = null) })
+            attachments = prepared.map { if (it.path.isBlank()) it else it.copy(base64 = null) })
         val checkpointStorage = ProjectCheckpoints.storageScope(runtimeForSession(id)?.id ?: "unavailable")
         val checkpointEligible = !AuthPreferences.isRemoteEndpoint() &&
             ProjectCheckpoints.mayCheckpoint(current.conversation.workspaceUri, checkpointStorage)
