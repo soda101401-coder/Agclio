@@ -1133,20 +1133,28 @@ class OpenCodeChatBackend(
     private var settingsCatalogOrigin: String? = null
     private var focusedCatalogKey: Pair<String?, String>? = null
     private var settingsCatalogLocation: OpenCodeBridgeClient.McpLocation? = null
+    private var settingsCatalogPending = false
+    private var focusedCatalogPending = false
     @Synchronized
-    private fun refreshModelCatalog(sessionId: String?) {
+    private fun refreshModelCatalog(sessionId: String?, nativeUpdate: Boolean = false) {
         val revisionCounter = if (sessionId == null) settingsCatalogRevision else focusedCatalogRevision
         val origin = if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
             else client.sessionRuntimeId(sessionId) ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id
         val key = sessionId to origin
         if (sessionId == null && settingsCatalogJob?.isActive == true && settingsCatalogOrigin == origin ||
-            sessionId != null && focusedCatalogJob?.isActive == true && focusedCatalogKey == key) return
+            sessionId != null && focusedCatalogJob?.isActive == true && focusedCatalogKey == key) {
+            if (nativeUpdate) {
+                if (sessionId == null) settingsCatalogPending = true else focusedCatalogPending = true
+            }
+            return
+        }
         val revision = revisionCounter.incrementAndGet()
         fun current() = revisionCounter.get() == revision &&
             (if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
              else client.sessionRuntimeId(sessionId) ?: ai.antigem.data.local.RuntimeEnvironments.current(application).id) == origin &&
             (sessionId == null || store.currentConversation.value?.id == sessionId)
-        if (sessionId == null) settingsCatalogJob?.cancel() else focusedCatalogJob?.cancel()
+        if (sessionId == null) { settingsCatalogPending = false; settingsCatalogJob?.cancel() }
+        else { focusedCatalogPending = false; focusedCatalogJob?.cancel() }
         val job = backendScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             if (!current()) return@launch
             if (sessionId == null) _isRefreshingModels.value = true else {
@@ -1168,6 +1176,18 @@ class OpenCodeChatBackend(
                 coroutineScope {
                     val oldFocus = focusedCatalog.value?.takeIf { it.sessionId == sessionId && client.sameServer(it.location, location) }
                     val sameSettings = sessionId == null && client.sameServer(settingsCatalogLocation, location)
+                    if (sessionId == null && !sameSettings) {
+                        settingsCatalogLocation = null
+                        _allModels.value = emptyList()
+                        _availableModels.value = emptyList()
+                        _providers.value = emptyList()
+                        _connectedProviders.value = emptyList()
+                        _agents.value = emptyList()
+                        _modelSpeeds.value = emptyMap()
+                        _modelVariants.value = emptyMap()
+                        modelLimits = emptyMap()
+                        defaultModelId = null
+                    } else if (sessionId != null && oldFocus == null) focusedCatalog.value = null
                     val oldModels = if (sessionId == null && sameSettings) _allModels.value else oldFocus?.models.orEmpty()
                     val cachedNames = if (sameSettings) _providers.value.associate { it.id to it.name } else oldModels.associate { providerOf(it.id) to it.baseName }
                     val cachedDefault = if (sameSettings) defaultModelId else oldModels.firstOrNull { it.isDefault }?.id
@@ -1188,7 +1208,11 @@ class OpenCodeChatBackend(
                     if (!current()) return@coroutineScope
                     result.onSuccess { res ->
                         val names = cachedNames
-                        val defaultId = cachedDefault
+                        val defaultId = if (defaultResponse.isCompleted) defaultResponse.await().obj().o("data")?.let { d ->
+                            val provider = d.str("providerID") ?: return@let null
+                            val model = d.str("id") ?: return@let null
+                            "$provider/$model"
+                        } ?: cachedDefault else cachedDefault
                         val entries = res.obj().a("data") ?: error("OpenCode 模型目录返回格式异常。")
                         if (entries.isEmpty() && oldModels.isNotEmpty()) {
                             fail("OpenCode 暂未返回模型目录，保留上次目录；请稍后刷新。")
@@ -1311,6 +1335,18 @@ class OpenCodeChatBackend(
         }
         if (sessionId == null) { settingsCatalogOrigin = origin; settingsCatalogJob = job }
         else { focusedCatalogKey = key; focusedCatalogJob = job }
+        job.invokeOnCompletion { failure ->
+            val rerun = synchronized(this) {
+                val activeJob = if (sessionId == null) settingsCatalogJob else focusedCatalogJob
+                if (activeJob !== job) false else {
+                    val pending = if (sessionId == null) settingsCatalogPending else focusedCatalogPending
+                    if (sessionId == null) { settingsCatalogJob = null; settingsCatalogPending = false }
+                    else { focusedCatalogJob = null; focusedCatalogPending = false }
+                    pending && failure == null && current()
+                }
+            }
+            if (rerun) refreshModelCatalog(sessionId)
+        }
         job.start()
     }
 
