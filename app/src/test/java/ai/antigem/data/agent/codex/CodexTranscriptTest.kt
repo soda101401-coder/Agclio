@@ -426,6 +426,10 @@ class CodexTranscriptTest {
         assertEquals(listOf("u1", "u2", "u3"), prompts.map { it.id })
         assertEquals(listOf(false, true, false), prompts.map { it.isSupplement })
         assertEquals(listOf("t1", "t1", "t2"), prompts.map { it.nativeTurnId })
+        // The first turn contains a supplement; replay must never silently drop it.
+        assertEquals(null, t.replayPrompt(requireNotNull(t.turnOfItem("u1"))))
+        val replay = requireNotNull(t.replayPrompt(requireNotNull(t.turnOfItem("u3"))))
+        assertEquals("Next task", replay.first.single().obj().str("text"))
     }
 
 
