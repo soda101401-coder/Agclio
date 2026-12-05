@@ -66,6 +66,9 @@ class AcpConnection(
     )
     private val pending = ConcurrentHashMap<Long, PendingRequest>()
     private val incoming = ConcurrentHashMap<JsonElement, Job>()
+    private val incomingRequestScopes = ConcurrentHashMap<JsonElement, Long>()
+    // Completion IDs are opaque and local to this connection; never retain URLs.
+    private val acceptedUrlIds = linkedSetOf<String>()
     private val nextId = AtomicLong()
     private val closed = AtomicBoolean()
     val isOpen: Boolean get() = !closed.get() && transport.isOpen
@@ -118,6 +121,8 @@ class AcpConnection(
         } finally {
             writeDeadline.cancel()
             pending.remove(id)
+            // A request-scoped dialog cannot outlive the RPC that owns it.
+            incomingRequestScopes.entries.filter { it.value == id }.forEach { cancelIncoming(it.key) }
         }
     }
 
@@ -152,19 +157,13 @@ class AcpConnection(
         when {
             method == "$/cancel_request" && id == null -> {
                 val requestId = (message["params"] as? JsonObject)?.get("requestId")
-                val job = requestId?.let(incoming::remove)
-                if (job != null) {
-                    job.cancel()
-                    scope.launch {
-                        sendResponse(buildJsonObject {
-                            put("jsonrpc", "2.0")
-                            put("id", requestId)
-                            put("error", buildJsonObject {
-                                put("code", -32800)
-                                put("message", "Request cancelled")
-                            })
-                        })
-                    }
+                if (requestId != null) cancelIncoming(requestId)
+            }
+            method == "elicitation/complete" && id == null -> {
+                val completedId = (message["params"] as? JsonObject)?.get("elicitationId") as? JsonPrimitive
+                if (completedId?.isString == true &&
+                    synchronized(acceptedUrlIds) { acceptedUrlIds.remove(completedId.content) }) {
+                    onNotification(message)
                 }
             }
             method != null && id == null -> onNotification(message)
@@ -176,8 +175,14 @@ class AcpConnection(
                     answer(method, id, message, registered)
                 }
                 if (incoming.putIfAbsent(id, job) == null) {
+                    if (method == "elicitation/create") {
+                        val parent = ((message["params"] as? JsonObject)?.get("requestId") as? JsonPrimitive)
+                            ?.takeUnless { it.isString }?.longOrNull
+                        if (parent != null) incomingRequestScopes[id] = parent
+                    }
                     job.invokeOnCompletion {
                         incoming.remove(id, job)
+                        incomingRequestScopes.remove(id)
                         registered?.complete(Unit)
                     }
                     job.start()
@@ -214,6 +219,22 @@ class AcpConnection(
                     else -> reply.completeExceptionally(IOException("Missing JSON-RPC result"))
                 }
             }
+        }
+    }
+
+    private fun cancelIncoming(id: JsonElement) {
+        val job = incoming.remove(id) ?: return
+        incomingRequestScopes.remove(id)
+        job.cancel()
+        scope.launch {
+            sendResponse(buildJsonObject {
+                put("jsonrpc", "2.0")
+                put("id", id)
+                put("error", buildJsonObject {
+                    put("code", -32800)
+                    put("message", "Request cancelled")
+                })
+            })
         }
     }
 
@@ -285,6 +306,19 @@ class AcpConnection(
         }
         val job = currentCoroutineContext()[Job] ?: return
         if (!incoming.remove(id, job)) return
+        incomingRequestScopes.remove(id)
+        if (method == "elicitation/create" &&
+            (response["result"] as? JsonObject)?.get("action") == JsonPrimitive("accept")) {
+            val params = message["params"] as? JsonObject
+            val urlId = params?.get("elicitationId") as? JsonPrimitive
+            if (params?.get("mode") == JsonPrimitive("url") && urlId?.isString == true) {
+                synchronized(acceptedUrlIds) {
+                    // Completion is optional. Bound outstanding IDs on long-lived connections.
+                    if (acceptedUrlIds.size >= 256) acceptedUrlIds.firstOrNull()?.let { acceptedUrlIds.remove(it) }
+                    acceptedUrlIds.add(urlId.content)
+                }
+            }
+        }
         sendResponse(response)
     }
 
@@ -310,6 +344,8 @@ class AcpConnection(
         if (!closed.compareAndSet(false, true)) return
         pending.values.forEach { it.reply.completeExceptionally(EOFException(reason)) }
         scope.cancel()
+        synchronized(acceptedUrlIds) { acceptedUrlIds.clear() }
+        incomingRequestScopes.clear()
         runCatching { transport.close(force) }
         // A terminal handler owns its connection-scoped command references.
         // Close must initiate cleanup without waiting on protocol reader jobs.
