@@ -60,7 +60,9 @@ internal data class SiwcWorkSnapshot(
     fun withPreviewBytes(): List<ChatMessage> {
         val payloads = completed.flatMap { it.attachments }.associateBy { it.id }
         return messages.map { message -> message.copy(attachments = message.attachments.map { attachment ->
-            attachment.copy(base64 = payloads[attachment.id]?.base64)
+            // Completed requests own replay bytes; older snapshots may already contain
+            // display-only bytes. Preserve those without adding them to completed requests.
+            attachment.copy(base64 = payloads[attachment.id]?.base64 ?: attachment.base64)
         }) }
     }
 }
