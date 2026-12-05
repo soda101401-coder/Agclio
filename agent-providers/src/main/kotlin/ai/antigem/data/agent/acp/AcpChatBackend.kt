@@ -363,7 +363,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     process,
                     onNotification = { envelope -> withContext(Dispatchers.Main.immediate) {
                         if (agyTransports[key] !== transport) return@withContext
-                        if (envelope.str("method") == "auth/status_update") {
+                        if (envelope.str("method") == "elicitation/complete") {
+                            controlNotice("外部网页交互已完成。")
+                        } else if (envelope.str("method") == "auth/status_update") {
                             transport.authentication = envelope.obj("params")
                             transportMembers(transport).forEach { (id, member) -> update(id, member.first, envelope) }
                             transport.client?.let { publishTransportAccount(transport, it) }
@@ -2765,6 +2767,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     private fun update(id: String, executor: Executor, envelope: JsonObject) {
+        if (envelope.str("method") == "elicitation/complete") {
+            controlNotice("外部网页交互已完成。")
+            return
+        }
         if (envelope.str("method") == "auth/status_update") {
             executor.authRevision++
             envelope.obj("params")?.let { updateAuth(id, it) }
