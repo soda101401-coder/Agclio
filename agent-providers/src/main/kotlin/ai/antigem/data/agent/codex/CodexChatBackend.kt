@@ -217,6 +217,7 @@ class CodexChatBackend(
     /** Reasoning effort of the chat on screen. */
     val effort: StateFlow<String> = _effort.asStateFlow()
     private val permissionSelectionRevision = java.util.concurrent.atomic.AtomicLong()
+    @Volatile private var validatingPermission: Pair<String, Long>? = null
     private val requestedPermission = MutableStateFlow("inherit")
     val permissionMode: StateFlow<String> = requestedPermission.asStateFlow()
     private val _effectivePermission = MutableStateFlow<CodexEffectivePermission?>(null)
@@ -385,6 +386,10 @@ class CodexChatBackend(
                 }
         }
     }
+    override fun confirmedChatOptionsScope(): Any? =
+        currentConversation.value?.takeIf { it.agent == kind && it.acpProvider == null && !it.paseo }
+            ?.let { runCatching { permissionScope(it) }.getOrNull() }
+
     override fun selectConfirmedChatOption(
         conversationId: String?, modelId: String, optionId: String, choiceId: String,
         onComplete: (Boolean) -> Unit,
@@ -1503,14 +1508,18 @@ class CodexChatBackend(
             _toasts.tryEmit("Codex 不可用：${_state.value.label}。请检查设置 → Codex。")
             return false
         }
-        permissionScopeError(conv, requestedPermission.value)?.let {
+        if (validatingPermission == (conv.id to permissionSelectionRevision.get())) {
+            _toasts.tryEmit("权限正在确认，请确认完成后重新发送。")
+            return false
+        }
+        val selectedMode = requestedPermission.value
+        permissionScopeError(conv, selectedMode)?.let {
             _toasts.tryEmit(it)
             return false
         }
         val runtimeId = client.runtimeIdForThread(conv.id)
         val expectedLocal = RustCodexRuntime.managesLocal(application)
         val expectedHost = AuthPreferences.currentBridgeHttpUrl
-        val selectedMode = requestedPermission.value
         val selectedModel = _selectedModelId.value
         val selectedEffort = _effort.value
         val selectedPlanMode = _planMode.value
@@ -2208,19 +2217,25 @@ class CodexChatBackend(
             ?: error("请先打开 Codex 会话。")
         check(expectedConversationId == null || conv.id == expectedConversationId) { "当前会话已切换，请重新选择权限。" }
         val selectionRevision = permissionSelectionRevision.incrementAndGet()
-        val binding = client.captureLocalBinding(conv.id.takeIf { it in created })
-        val scope = permissionScope(conv)
-        if (binding != null) check(scope.generation == binding.generation) { "Codex 服务已切换。" }
-        val profile = nativePolicy(binding).getOrThrow().profiles?.singleOrNull { it.id == id && it.allowed }
-            ?: error("当前服务或工作区未允许此权限配置。")
-        val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
-            ?: error("当前会话已切换。")
-        check(permissionScope(current) == scope) { "当前会话、工作区或服务已切换，请重新选择。" }
-        check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { "请在当前轮次及队列结束后切换权限配置。" }
-        check(permissionSelectionRevision.get() == selectionRevision) { "已有更新的权限选择。" }
-        val mode = CodexPreferences.nativeMode(profile.id)
-        sessionPermissionChoices[conv.id] = ScopedNativePermission(mode, scope)
-        requestedPermission.value = mode
+        val validation = conv.id to selectionRevision
+        validatingPermission = validation
+        try {
+            val binding = client.captureLocalBinding(conv.id.takeIf { it in created })
+            val scope = permissionScope(conv)
+            if (binding != null) check(scope.generation == binding.generation) { "Codex 服务已切换。" }
+            val profile = nativePolicy(binding).getOrThrow().profiles?.singleOrNull { it.id == id && it.allowed }
+                ?: error("当前服务或工作区未允许此权限配置。")
+            val current = store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX }
+                ?: error("当前会话已切换。")
+            check(permissionScope(current) == scope) { "当前会话、工作区或服务已切换，请重新选择。" }
+            check(!_isStreaming.value && _queuedMessages.value.isEmpty()) { "请在当前轮次及队列结束后切换权限配置。" }
+            check(permissionSelectionRevision.get() == selectionRevision) { "已有更新的权限选择。" }
+            val mode = CodexPreferences.nativeMode(profile.id)
+            sessionPermissionChoices[conv.id] = ScopedNativePermission(mode, scope)
+            requestedPermission.value = mode
+        } finally {
+            if (validatingPermission == validation) validatingPermission = null
+        }
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     // ------------------------------------------------------------------ commands, skills

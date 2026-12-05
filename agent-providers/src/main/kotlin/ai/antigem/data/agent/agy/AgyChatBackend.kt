@@ -824,6 +824,12 @@ class AgyChatBackend(
         if (agyReasoningVariants(enabledModels.value, modelId).any { it.model.id == choiceId }) selectModel(choiceId)
     }
 
+    override fun confirmedChatOptionsScope(): Any? {
+        val conv = currentConversation.value
+        if (!canConfigureConversationSecurity(conv)) return null
+        return Triple(queueOrigin(), conv?.workspaceUri, conversationSecurityProject(conv)?.id)
+    }
+
     override fun selectConfirmedChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String,
                                            onComplete: (Boolean) -> Unit) {
         val conv = currentConversation.value

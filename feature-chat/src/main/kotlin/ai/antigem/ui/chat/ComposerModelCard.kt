@@ -83,7 +83,9 @@ internal data class ComposerControlOption(
     val id: String,
     val label: String,
     val selected: Boolean,
-    val onSelectWithResult: (((Boolean) -> Unit) -> Unit)? = null,
+    val requested: Boolean = false,
+    val confirmedWrite: Boolean = false,
+    val confirming: Boolean = false,
     val description: String = "",
     val onSelect: () -> Unit = {},
 )
@@ -367,52 +369,27 @@ private fun ControlSelector(
     if (options.isEmpty()) return
     val selectedId = options.firstOrNull { it.selected }?.id
     val optionIds = options.map { it.id }
-    // The latest release owns the indicator, independently of native confirmation.
-    // Keep only one pending choice, and serialize writes that require read-back.
-    var pendingOption by remember { mutableStateOf<ComposerControlOption?>(null) }
-    var inFlightId by remember { mutableStateOf<String?>(null) }
-    val pendingId = pendingOption?.id
+    val confirmedWrite = options.any { it.confirmedWrite }
+    val requestedId = options.firstOrNull { it.requested }?.id
+    var localPendingId by remember { mutableStateOf<String?>(null) }
+    val pendingId = if (confirmedWrite) requestedId else localPendingId
     val visualId = pendingId ?: selectedId
-    fun submit(option: ComposerControlOption) {
-        val confirm = option.onSelectWithResult
-        if (confirm == null) {
-            option.onSelect()
-            return
-        }
-        inFlightId = option.id
-        confirm { success ->
-            if (inFlightId == option.id) {
-                inFlightId = null
-                val latest = pendingOption
-                if (latest != null && latest.id != option.id) {
-                    // Even if the card has just closed, deliver the last release.
-                    // The existing conversation/model binding rejects obsolete actions.
-                    submit(latest)
-                } else if (!success) {
-                    pendingOption = null
-                }
-            }
-        }
+    LaunchedEffect(optionIds, selectedId, localPendingId) {
+        val local = localPendingId
+        if (local != null && (local == selectedId || local !in optionIds)) localPendingId = null
     }
-    LaunchedEffect(optionIds, pendingId) {
-        if (pendingId != null && pendingId !in optionIds) pendingOption = null
-    }
-    LaunchedEffect(selectedId, pendingId, inFlightId) {
-        if (pendingId != null && inFlightId == null && selectedId == pendingId) pendingOption = null
-    }
-    LaunchedEffect(pendingId, inFlightId) {
-        if (pendingId != null && inFlightId == null) {
-            // Fall back to authoritative state if an issued choice never appears.
+    // Only legacy fire-and-forget actions lack a result. Confirmed writes are reconciled by the chat owner.
+    LaunchedEffect(localPendingId) {
+        if (localPendingId != null) {
             delay(1000)
-            pendingOption = null
+            localPendingId = null
         }
     }
     fun select(id: String) {
-        if (id == (pendingOption?.id ?: selectedId)) return
+        if (id == (if (confirmedWrite) requestedId ?: selectedId else localPendingId ?: selectedId)) return
         val option = options.firstOrNull { it.id == id } ?: return
-        pendingOption = option
-        // Do not lock gestures during confirmation. New releases replace the waiting target.
-        if (inFlightId == null) submit(option)
+        if (!confirmedWrite) localPendingId = id
+        option.onSelect()
     }
     if (booleanToggle) {
         DsSwitch(checked = visualId == "true", enabled = true,
@@ -485,7 +462,7 @@ private fun ControlSelector(
             selected = visualId,
             onSelect = { id -> id?.let(::select) },
             modifier = (if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth())
-                .semantics { if (pendingId != null) stateDescription = "正在确认设置" },
+                .semantics { if (options.any { it.confirming } || localPendingId != null) stateDescription = "正在确认设置" },
             style = DsSlidingSelectorStyle.HighContrast,
             containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
             equalWidth = false,

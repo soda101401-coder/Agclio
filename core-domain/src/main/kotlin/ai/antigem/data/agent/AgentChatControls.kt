@@ -149,6 +149,8 @@ data class AgentChatControls(
 interface AgentChatOptionsBackend {
     fun observeChatOptions(modelId: String): kotlinx.coroutines.flow.Flow<List<AgentControl>>
     fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String)
+    /** Stable native owner of a confirmed write; null when there is no valid binding. */
+    fun confirmedChatOptionsScope(): Any? = null
     /** Confirmed controls report success after native read-back or validation and commitment of a next-turn override. */
     fun selectConfirmedChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String,
                                   onComplete: (Boolean) -> Unit) { onComplete(false) }

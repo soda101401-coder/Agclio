@@ -594,6 +594,82 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             nativeChatOptionsBackend(conversation, newChatAgent.value) === backend
     }
 
+    internal data class NativeComposerBinding(
+        val backend: AgentChatOptionsBackend,
+        val conversationId: String?,
+        val modelId: String,
+        val scope: Any,
+    )
+    internal data class NativeComposerKey(val binding: NativeComposerBinding, val optionId: String)
+
+    private val _confirmedComposerChoices = MutableStateFlow<Map<NativeComposerKey, ConfirmedComposerChoice>>(emptyMap())
+    internal val confirmedComposerChoices = _confirmedComposerChoices.asStateFlow()
+    private val visibleComposerBindings = mutableSetOf<NativeComposerBinding>()
+
+    internal fun attachConfirmedComposer(binding: NativeComposerBinding) {
+        visibleComposerBindings.add(binding)
+    }
+
+    internal fun detachConfirmedComposer(binding: NativeComposerBinding) {
+        visibleComposerBindings.remove(binding)
+        _confirmedComposerChoices.update { all ->
+            all.filterNot { (key, pending) -> key.binding == binding && pending.inFlight == null }
+        }
+    }
+
+    internal fun nativeComposerBinding(backend: AgentChatOptionsBackend, conversationId: String?, modelId: String): NativeComposerBinding? {
+        if (!isFocusedNativeOptionsBackend(backend, conversationId)) return null
+        if ((backend as? AgentChatBackend)?.selectedModelId?.value != modelId) return null
+        val scope = backend.confirmedChatOptionsScope() ?: return null
+        return NativeComposerBinding(backend, conversationId, modelId, scope)
+    }
+
+    // Owned by the chat, not a popover. All releases and completion callbacks are reduced on Main.
+    internal fun selectConfirmedComposerChoice(binding: NativeComposerBinding, optionId: String, choice: String) {
+        if (nativeComposerBinding(binding.backend, binding.conversationId, binding.modelId) != binding) return
+        val key = NativeComposerKey(binding, optionId)
+        val previous = _confirmedComposerChoices.value[key]
+        if (previous?.target == choice) return
+        val next = previous?.select(choice) ?: ConfirmedComposerChoice(choice, choice)
+        _confirmedComposerChoices.update { it + (key to next) }
+        if (previous?.inFlight == null) submitConfirmedComposerChoice(key, choice)
+    }
+
+    private fun submitConfirmedComposerChoice(key: NativeComposerKey, choice: String) {
+        val binding = key.binding
+        if (nativeComposerBinding(binding.backend, binding.conversationId, binding.modelId) != binding) {
+            _confirmedComposerChoices.update { it - key }
+            return
+        }
+        binding.backend.selectConfirmedChatOption(binding.conversationId, binding.modelId, key.optionId, choice) { accepted ->
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                val current = _confirmedComposerChoices.value[key] ?: return@launch
+                if (current.inFlight != choice) return@launch
+                val next = current.complete(choice, accepted)
+                if (nativeComposerBinding(binding.backend, binding.conversationId, binding.modelId) != binding) {
+                    _confirmedComposerChoices.update { it - key }
+                    return@launch
+                }
+                _confirmedComposerChoices.update {
+                    if (next == null || (next.inFlight == null && binding !in visibleComposerBindings)) it - key
+                    else it + (key to next)
+                }
+                if (next?.inFlight != null) submitConfirmedComposerChoice(key, next.inFlight)
+            }
+        }
+    }
+
+    internal fun observeConfirmedComposerChoices(binding: NativeComposerBinding, options: List<ai.antigem.data.agent.AgentControl>) {
+        _confirmedComposerChoices.update { all ->
+            all.filterNot { (key, pending) ->
+                (key.binding.backend === binding.backend && key.binding != binding && pending.inFlight == null) ||
+                    (key.binding == binding && options.any { option ->
+                        option.id == key.optionId && pending.observe(option.selectedId) == null
+                    })
+            }
+        }
+    }
+
     internal suspend fun refreshNativeComposerQuota(backend: AgentChatOptionsBackend, conversationId: String?, modelId: String) {
         if (!isFocusedNativeOptionsBackend(backend, conversationId)) return
         when (backend) {
@@ -1242,6 +1318,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     ): SendMessageResult {
         if (nativeTerminalOpen || !origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) {
             return SendMessageResult.CANCELLED_ORIGIN_CHANGED
+        }
+        // A pending downgrade must never send using the previous elevated permission.
+        if (origin.agent == AgentKind.CODEX && origin.acpProvider == null && !origin.paseo &&
+            _confirmedComposerChoices.value.any { (key, value) ->
+                key.binding.backend === codexBackend && key.binding.conversationId == origin.conversationId &&
+                    key.optionId == "permission-profile" && value.inFlight != null
+            }) {
+            agentUiHooks.onErrorMessage("权限正在确认，请确认完成后重新发送。")
+            return SendMessageResult.REJECTED
         }
         val batchAttachments = _attachments.value.filter { it.id in origin.attachmentIds }
         if (content.isBlank() && batchAttachments.isEmpty()) {

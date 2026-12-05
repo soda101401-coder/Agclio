@@ -672,12 +672,14 @@ private val ai.antigem.data.agent.codex.CodexState.isComposerOnline: Boolean
 
 private fun ai.antigem.data.agent.AgentControl.toComposerGroup(
     context: android.content.Context,
-    selectConfirmed: ((String, String, (Boolean) -> Unit) -> Unit)? = null,
+    pending: ConfirmedComposerChoice? = null,
     select: (String, String) -> Unit,
 ): ComposerOptionGroup = ComposerOptionGroup(semantic, label, choices.map { choice ->
     val label = choice.permissionKind?.let { quickPermissionLabel(context, it) } ?: choice.displayLabel
     ComposerControlOption(choice.id, label, choice.id == selectedId,
-        onSelectWithResult = if (confirmedWrite && selectConfirmed != null) { done -> selectConfirmed(id, choice.id, done) } else null,
+        requested = pending?.target == choice.id,
+        confirmedWrite = confirmedWrite,
+        confirming = pending?.inFlight != null,
         description = choice.description.ifBlank { description }) {
         select(id, choice.id)
     }
@@ -886,17 +888,40 @@ private fun nativeComposerSections(
         val quotaFlow = remember(viewModel, backend, currentModel) { viewModel.observeNativeComposerQuota(backend, currentModel) }
         quotaFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
     } else emptyList()
-    val controlGroups = remember(options, context, viewModel, backend, conversationId, selectedModelId) {
-        options.filter { it.isChatControl }.map { option ->
-            option.toComposerGroup(context,
-                selectConfirmed = { id, choice, done ->
-                    if (viewModel.isFocusedNativeOptionsBackend(backend, conversationId))
-                        backend.selectConfirmedChatOption(conversationId, selectedModelId, id, choice, done)
-                    else done(false)
-                }
-            ) { id, choice ->
-                if (viewModel.isFocusedNativeOptionsBackend(backend, conversationId))
+    val pending by viewModel.confirmedComposerChoices.collectAsStateWithLifecycle()
+    val binding = viewModel.nativeComposerBinding(backend, conversationId, selectedModelId)
+    androidx.compose.runtime.DisposableEffect(binding) {
+        if (binding != null) viewModel.attachConfirmedComposer(binding)
+        onDispose { if (binding != null) viewModel.detachConfirmedComposer(binding) }
+    }
+    LaunchedEffect(binding, options, pending) {
+        if (binding != null) viewModel.observeConfirmedComposerChoices(binding, options)
+    }
+    // A native settings refresh can temporarily omit a confirmed control. Preserve its
+    // measured row only while the same native owner still has a pending selection.
+    val lastOptions = remember(binding) { linkedMapOf<String, ai.antigem.data.agent.AgentControl>() }
+    androidx.compose.runtime.SideEffect {
+        options.forEach { lastOptions[it.id] = it }
+    }
+    val liveOptions = options.associateBy { it.id }
+    val waiting = lastOptions.values.filter { option ->
+        option.id !in liveOptions && binding != null &&
+            pending.containsKey(ChatViewModel.NativeComposerKey(binding, option.id))
+    }
+    val displayOptions = if (waiting.isEmpty()) options else {
+        val retained = waiting.associateBy { it.id }
+        lastOptions.keys.mapNotNull { liveOptions[it] ?: retained[it] } +
+            options.filter { it.id !in lastOptions }
+    }
+    val controlGroups = remember(displayOptions, pending, binding, context, viewModel, backend, conversationId, selectedModelId) {
+        displayOptions.filter { it.isChatControl }.map { option ->
+            val requested = binding?.let { pending[ChatViewModel.NativeComposerKey(it, option.id)] }
+            option.toComposerGroup(context, pending = requested) { id, choice ->
+                if (option.confirmedWrite) {
+                    if (binding != null) viewModel.selectConfirmedComposerChoice(binding, id, choice)
+                } else if (viewModel.isFocusedNativeOptionsBackend(backend, conversationId)) {
                     backend.selectChatOption(conversationId, selectedModelId, id, choice)
+                }
             }
         }
     }

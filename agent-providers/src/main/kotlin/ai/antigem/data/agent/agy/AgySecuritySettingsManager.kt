@@ -241,6 +241,8 @@ class AgySecuritySettingsManager(
             }
             if (project != null) patchProject(project, autoExec, fileAccess, onComplete = onComplete, pinned = pinned)
             else updateGlobal(autoExec = autoExec, fileAccess = fileAccess, targetHubUrl = targetHub, onComplete = onComplete, pinned = pinned)
+        }.invokeOnCompletion { cause ->
+            if (cause != null) onComplete?.invoke(false)
         }
     }
 
