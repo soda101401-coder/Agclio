@@ -73,11 +73,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
     val paseoBackend = ai.antigem.data.agent.paseo.PaseoChatBackend(application, viewModelScope, store,
         retainAttachments = { server, agent, message, attachments ->
-            ai.antigem.data.files.AttachedFiles.rememberMessage(application, "paseo:$server:$agent", "paseo:$server", message, attachments)
+            val owner = "paseo:$server:$agent"
+            ai.antigem.data.files.AttachedFiles.rememberMessage(application, owner, owner, message, attachments)
         },
         restoreAttachments = { server, agent, message ->
-            ai.antigem.data.files.AttachedFiles.restoreMessage(application, "paseo:$server:$agent", "paseo:$server",
-                message, "", emptyList()).second
+            val owner = "paseo:$server:$agent"
+            ai.antigem.data.files.AttachedFiles.restoreMessage(application, owner, owner,
+                message, "", emptyList()).second.ifEmpty {
+                // Read attachment records written before native message IDs were scoped to the agent.
+                ai.antigem.data.files.AttachedFiles.restoreMessage(application, owner, "paseo:$server",
+                    message, "", emptyList()).second
+            }
         },
         discardAttachments = { attachments ->
             attachments.forEach { ai.antigem.data.files.AttachedFiles.discardLocal(application, it) }
