@@ -157,7 +157,7 @@ object AttachedFiles {
         if (attachment.reference || !attachment.base64.isNullOrBlank()) return attachment
         val file = localFile(context, attachment) ?: return null
         if (attachment.isImage) {
-            val uri = android.net.Uri.parse(attachment.localUri)
+            val uri = android.net.Uri.parse(attachment.localUri ?: return null)
             val originalMime = context.contentResolver.getType(uri) ?: mimeOf(file.name)
             val shrunk = ImageShrinker.fromUri(context, uri, originalMime, file.length()) ?: return null
             return attachment.copy(name = ImageShrinker.nameFor(file.name, shrunk), mimeType = shrunk.mimeType,
