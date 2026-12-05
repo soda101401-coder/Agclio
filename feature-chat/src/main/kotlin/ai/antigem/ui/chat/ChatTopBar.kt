@@ -18,6 +18,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.SessionUsageSummary
@@ -232,8 +238,40 @@ internal fun ChatTopBar(
                     )
                     val capsuleMeasurer = rememberTextMeasurer()
                     val capsuleDensity = LocalDensity.current
+                    val canExpandCapsule = agentOptions.size > 1 || isSiwc && agentOptions.isNotEmpty()
+                    val latestTelemetry by rememberUpdatedState(onOpenChatTelemetry)
                     BoxWithConstraints(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().then(
+                            if (longPressOpensModel && canExpandCapsule) Modifier.pointerInput(Unit) {
+                                // Observe the stable parent across AnimatedContent replacement. The first
+                                // tap expands immediately; only a matching second tap opens telemetry.
+                                var previousUpTime = -1L
+                                var previousUpPosition = Offset.Zero
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    val elapsed = down.uptimeMillis - previousUpTime
+                                    val secondTap = capsuleExpanded && previousUpTime >= 0L &&
+                                        elapsed in viewConfiguration.doubleTapMinTimeMillis..viewConfiguration.doubleTapTimeoutMillis &&
+                                        (down.position - previousUpPosition).getDistance() <= viewConfiguration.touchSlop
+                                    previousUpTime = -1L
+                                    val wasCollapsed = !capsuleExpanded
+                                    if (secondTap) down.consume()
+                                    val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
+                                    if (up != null) {
+                                        if (secondTap) {
+                                            up.consume()
+                                            if ((up.position - down.position).getDistance() <= viewConfiguration.touchSlop) {
+                                                capsuleExpanded = false
+                                                latestTelemetry()
+                                            }
+                                        } else if (wasCollapsed) {
+                                            previousUpTime = up.uptimeMillis
+                                            previousUpPosition = up.position
+                                        }
+                                    }
+                                }
+                            } else Modifier
+                        ),
                         contentAlignment = Alignment.Center
                     ) {
                         // Measure each enabled label, rather than allocating four fixed-size cells.
@@ -266,7 +304,7 @@ internal fun ChatTopBar(
                             shadowElevation = 0.dp
                         ) {
                             AnimatedContent(
-                                targetState = capsuleExpanded && (agentOptions.size > 1 || isSiwc && agentOptions.isNotEmpty()),
+                                targetState = capsuleExpanded && canExpandCapsule,
                                 transitionSpec = {
                                     val contentTransition = AppMotion.Transitions.capsuleContent(reducedMotion)
                                     contentTransition using SizeTransform(clip = false) { _, _ ->
@@ -326,9 +364,9 @@ internal fun ChatTopBar(
                                                         onOpenChatTelemetry()
                                                     }
                                                 },
-                                                onDoubleClick = if (longPressOpensModel) onOpenChatTelemetry else null,
+                                                onDoubleClick = if (longPressOpensModel && !canExpandCapsule) onOpenChatTelemetry else null,
                                                 onClick = {
-                                                    if (orderedAgents.size > 1 || isSiwc && orderedAgents.isNotEmpty()) {
+                                                    if (canExpandCapsule) {
                                                         capsuleExpanded = true
                                                     } else if (showStatusDot) {
                                                         statusMenuOpen = true
