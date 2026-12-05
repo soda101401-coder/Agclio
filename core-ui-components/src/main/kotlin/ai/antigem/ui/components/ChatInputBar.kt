@@ -288,6 +288,7 @@ fun ChatInputBar(
                                         !att.localUri.isNullOrBlank() -> att.localUri
                                         !att.url.isNullOrBlank() -> att.url
                                         att.path.isNotBlank() -> if (att.path.startsWith("file://") || att.path.startsWith("http")) att.path else "file://${att.path}"
+                                        isImg && !att.base64.isNullOrBlank() -> "data:${att.mimeType ?: "image/jpeg"};base64,${att.base64}"
                                         else -> null
                                     }
                                 }

@@ -981,12 +981,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             acpBackend.delete(id)
         } else backendRegistry.backendOf(target.agent).deleteConversation(id)
         if (discardConversationDraft(id) && isAcpActive) startNewChat()
-        // files the app copied for this chat go with it (never the user's own files picked in Files)
-        val copies = ai.antigem.data.files.AttachedFiles.takeCopiesOf(getApplication(), id)
-        if (copies.isNotEmpty()) viewModelScope.launch(Dispatchers.IO) {
-            val remote = ai.antigem.data.files.AttachedFiles.deleteLocalCopies(getApplication(), copies)
-            if (remote.isNotEmpty()) ai.antigem.data.files.FileExplorerApi.delete(remote)
-        }
+        // The owning backend releases saved copies after confirming native deletion.
     }
     /** Clear local draft resources after the owning backend accepts deletion. */
     private fun discardConversationDraft(id: String): Boolean {

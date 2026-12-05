@@ -1925,6 +1925,7 @@ class OpenCodeChatBackend(
     }
 
     override fun deleteConversation(id: String) {
+        val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
         backendScope.launch {
             val existed = id in created
             val r = if (existed) client.api("DELETE", "/session/$id") else Result.success(JsonNull)
@@ -1939,6 +1940,7 @@ class OpenCodeChatBackend(
                 publishConversations()
             }
             if (store.currentConversation.value?.id == id) startNewChat()
+            ai.antigem.data.files.AttachedFiles.deleteChatCopies(application, id, connection)
         }
     }
 
@@ -1948,7 +1950,10 @@ class OpenCodeChatBackend(
                 .onSuccess { res ->
                     val newId = res.obj().o("data").str("id") ?: res.obj().str("id")
                     refreshSessions()
-                    if (newId != null) selectConversation(newId)
+                    if (newId != null) {
+                        ai.antigem.data.files.AttachedFiles.shareCopies(application, id, newId)
+                        selectConversation(newId)
+                    }
                 }
                 .onFailure { _toasts.tryEmit("无法复制聊天：${it.message}") }
         }

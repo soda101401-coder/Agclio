@@ -2007,6 +2007,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val transcript = Transcript(conversation, record.provider, accountIdentity = record.accountIdentity,
                 runtimeId = record.runtimeId, nativeSessionDirectory = directoryIdentity)
             transcriptStore.save(transcript)
+            ai.antigem.data.files.AttachedFiles.shareCopies(app, id, conversation.id)
             mutableSessions.value += conversation.id to SessionState(transcript)
             onCreated(conversation.id)
         }
@@ -2169,7 +2170,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         disconnect(id)
         mutableSessions.value -= id
         transcriptStore.delete(id)
-        scope.launch(Dispatchers.IO) { File(app.filesDir, "acp-attachments/$id").deleteRecursively() }
+        val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
+        scope.launch(Dispatchers.IO) {
+            File(app.filesDir, "acp-attachments/$id").deleteRecursively()
+            ai.antigem.data.files.AttachedFiles.deleteChatCopies(app, id, connection)
+        }
     }
 
     private fun run(

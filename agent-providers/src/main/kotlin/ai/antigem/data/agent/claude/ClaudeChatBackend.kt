@@ -708,11 +708,16 @@ class ClaudeChatBackend(
     }
 
     override fun deleteConversation(id: String) {
+        val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
         _conversations.value = _conversations.value.filter { it.id != id }
         synchronized(localConversations) { localConversations.remove(id) }
         backendScope.launch(worker) {
             if (attachedId == id) detachLocked()
-            client.delete(id).onFailure { Log.w(TAG, "delete $id failed: ${it.message}") }
+            client.delete(id).mapCatching {
+                check(it.success) { it.error ?: "原生会话删除未获确认" }
+            }.onSuccess {
+                ai.antigem.data.files.AttachedFiles.deleteChatCopies(application, id, connection)
+            }.onFailure { Log.w(TAG, "delete $id failed: ${it.message}") }
         }
         if (store.currentConversation.value?.id == id) startNewChat()
     }
@@ -728,6 +733,7 @@ class ClaudeChatBackend(
                 .onSuccess {
                     val now = System.currentTimeMillis()
                     upsertLocal(source.copy(id = newId, sessionId = newId, title = title, createdAt = now, updatedAt = now, isRunning = false))
+                    ai.antigem.data.files.AttachedFiles.shareCopies(application, id, newId)
                     withContext(Dispatchers.Main) { selectConversation(newId) }
                     refreshSessions()
                 }

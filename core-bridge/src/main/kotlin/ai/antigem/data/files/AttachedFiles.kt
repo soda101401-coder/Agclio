@@ -41,16 +41,18 @@ object AttachedFiles {
     /** Save a picked attachment for chat preview without giving the CLI an Android path. */
     fun saveLocal(context: Context, attachment: ChatAttachment, source: java.io.InputStream,
                   originalName: String = attachment.name): ChatAttachment {
-        val dir = localDirectory(context, attachment.id)
-        check(dir.mkdirs()) { "无法创建附件目录。" }
-        val file = java.io.File(dir, safeName(originalName))
-        try {
-            source.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
-            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            return attachment.copy(localUri = uri.toString())
-        } catch (failure: Throwable) {
-            dir.deleteRecursively()
-            throw failure
+        return source.use { input ->
+            val dir = localDirectory(context, attachment.id)
+            check(dir.mkdirs()) { "无法创建附件目录。" }
+            val file = java.io.File(dir, safeName(originalName))
+            try {
+                file.outputStream().use { output -> input.copyTo(output) }
+                val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                attachment.copy(localUri = uri.toString())
+            } catch (failure: Throwable) {
+                dir.deleteRecursively()
+                throw failure
+            }
         }
     }
 
@@ -92,7 +94,7 @@ object AttachedFiles {
     }
 
     /** Local copies are deleted on the phone; compatibility copies still use the existing file service. */
-    fun deleteLocalCopies(context: Context, copies: List<String>): List<String> = copies.filter { key ->
+    private fun deleteLocalCopies(context: Context, copies: List<String>): List<String> = copies.filter { key ->
         if (!key.startsWith(LOCAL_PREFIX)) true
         else {
             val id = key.removePrefix(LOCAL_PREFIX)
@@ -239,6 +241,22 @@ object AttachedFiles {
         val folders = prefs.getStringSet(fromId, null) ?: return
         prefs.edit().remove(fromId).putStringSet(toId, prefs.getStringSet(toId, emptySet()).orEmpty() + folders).apply()
     }
+
+    /** Copy the ownership index when a native fork inherits the message history. */
+    @Synchronized
+    fun shareCopies(context: Context, fromId: String, toId: String) {
+        if (fromId == toId) return
+        val prefs = index(context)
+        val folders = prefs.getStringSet(fromId, null) ?: return
+        prefs.edit().putStringSet(toId, prefs.getStringSet(toId, emptySet()).orEmpty() + folders).apply()
+    }
+
+    /** Run only after the owning backend has confirmed deletion. */
+    suspend fun deleteChatCopies(context: Context, chatId: String, connection: String) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val remote = deleteLocalCopies(context, takeCopiesOf(context, chatId))
+            if (remote.isNotEmpty()) FileExplorerApi.deleteScoped(remote, connection)
+        }
 
     /** Forgets chat [chatId] and returns its copies that no other chat still uses: the ones to delete. */
     @Synchronized

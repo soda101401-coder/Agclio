@@ -1834,6 +1834,7 @@ class AgyChatBackend(
 
     override fun deleteConversation(id: String) {
         val pinned = pinCascadeAction(id) ?: return
+        val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
         backendScope.launch(pinned) {
             val hubUrl = AuthPreferences.currentHubUrl
             val deleted = agyHubClient.deleteCascadeTrajectory(id, hubUrl)
@@ -1844,6 +1845,7 @@ class AgyChatBackend(
             _conversations.value = _conversations.value.filter { it.id != id }
             knownDaemonCascadeIds.remove(id)
             unstartedCascadeIds.remove(id)
+            ai.antigem.data.files.AttachedFiles.deleteChatCopies(application, id, connection)
             if (_currentConversation.value?.id == id) {
                 val remaining = _conversations.value
                 if (remaining.isNotEmpty()) {

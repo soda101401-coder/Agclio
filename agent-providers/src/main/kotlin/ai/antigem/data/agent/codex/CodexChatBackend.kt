@@ -1928,6 +1928,7 @@ class CodexChatBackend(
     }
 
     override fun deleteConversation(id: String) {
+        val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
         backendScope.launch {
             if (id in created) {
                 val r = client.rpc("thread/delete", buildJsonObject { put("threadId", id) })
@@ -1946,6 +1947,7 @@ class CodexChatBackend(
                 publishConversations()
             }
             if (store.currentConversation.value?.id == id) startNewChat()
+            ai.antigem.data.files.AttachedFiles.deleteChatCopies(application, id, connection)
         }
     }
 
@@ -1956,7 +1958,10 @@ class CodexChatBackend(
                 .onSuccess { res ->
                     val newId = res.obj().o("thread").str("id")
                     refreshThreads()
-                    if (newId != null) selectConversation(newId)
+                    if (newId != null) {
+                        ai.antigem.data.files.AttachedFiles.shareCopies(application, id, newId)
+                        selectConversation(newId)
+                    }
                 }
                 .onFailure { _toasts.tryEmit("无法复制聊天：${it.message}") }
         }
