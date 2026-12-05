@@ -288,6 +288,8 @@ private fun ControlOptions(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val optionStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+    val titleStyle = MaterialTheme.typography.titleMedium
+    val optionLabels = options.map { it.label }
     val booleanChoice = type.canRenderSwitch(options.firstOrNull { it.selected }?.id, options.map { it.id })
     if (booleanChoice) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -304,19 +306,23 @@ private fun ControlOptions(
     }
     Column(Modifier.fillMaxWidth()) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        val compactWidth = if (options.size <= 3) {
-            val textWidth = options.sumOf { option ->
-                textMeasurer.measure(
-                    AnnotatedString(option.label), style = optionStyle, maxLines = 1, softWrap = false
-                ).size.width
-            }
-            maxOf(144.dp, with(density) { textWidth.toDp() } + 12.dp * options.size + 8.dp)
-        } else 0.dp
+        val compactWidth = remember(optionLabels, optionStyle, density, textMeasurer) {
+            if (optionLabels.size <= 3) {
+                val textWidth = optionLabels.sumOf { label ->
+                    textMeasurer.measure(
+                        AnnotatedString(label), style = optionStyle, maxLines = 1, softWrap = false
+                    ).size.width
+                }
+                maxOf(144.dp, with(density) { textWidth.toDp() } + 12.dp * optionLabels.size + 8.dp)
+            } else 0.dp
+        }
         // Keep simple work modes inline; larger or longer model-specific sets get a full-width track.
-        val titleWidth = with(density) {
-            textMeasurer.measure(AnnotatedString(title), style = MaterialTheme.typography.titleMedium,
-                maxLines = 1, softWrap = false).size.width.toDp()
-        } + 28.dp
+        val titleWidth = remember(title, titleStyle, density, textMeasurer) {
+            with(density) {
+                textMeasurer.measure(AnnotatedString(title), style = titleStyle,
+                    maxLines = 1, softWrap = false).size.width.toDp()
+            } + 28.dp
+        }
         // Inline controls leave breathing room between the measured heading and the selector.
         // Preserve the content minimum on narrow screens; longer sets use two rows.
         val inlineAvailable = maxWidth - titleWidth - 16.dp
@@ -363,8 +369,8 @@ private fun ControlSelector(
     val optionIds = options.map { it.id }
     var pendingId by remember(optionIds) { mutableStateOf<String?>(null) }
     var writeConfirmed by remember(optionIds) { mutableStateOf(false) }
-    // Pending is an operation state, not a new native value.
-    val visualId = selectedId
+    // Animate the requested choice immediately; selectedId remains the native truth.
+    val visualId = pendingId ?: selectedId
     LaunchedEffect(selectedId, pendingId, writeConfirmed) {
         if (pendingId != null && selectedId == pendingId) {
             pendingId = null
@@ -399,7 +405,7 @@ private fun ControlSelector(
         }
     }
     if (booleanToggle) {
-        DsSwitch(checked = selectedId == "true", enabled = pendingId == null,
+        DsSwitch(checked = visualId == "true", enabled = pendingId == null,
             onCheckedChange = { select(it.toString()) })
         return
     }
@@ -408,7 +414,8 @@ private fun ControlSelector(
     }
     // If abbreviated labels collide, preserve their original, distinguishable labels.
     val labels = if (shortLabels.distinct().size == shortLabels.size) shortLabels else options.map { it.label }
-    val segmentOptions = remember(options, labels) {
+    val originalLabels = options.map { it.label }
+    val segmentOptions = remember(optionIds, labels, originalLabels) {
         options.mapIndexed { index, option ->
             DsSegmentOption<String?>(value = option.id, label = labels[index], contentDescription = option.label)
         }
@@ -419,10 +426,12 @@ private fun ControlSelector(
     BoxWithConstraints(modifier) {
         val inset = DsSlidingSelectorSize.Compact.inset
         val spacing = 1.dp
-        val textWidths = labels.map { label ->
-            textMeasurer.measure(
-                text = AnnotatedString(label), style = textStyle, maxLines = 1, softWrap = false
-            ).size.width
+        val textWidths = remember(labels, textStyle, density, textMeasurer) {
+            labels.map { label ->
+                textMeasurer.measure(
+                    text = AnnotatedString(label), style = textStyle, maxLines = 1, softWrap = false
+                ).size.width
+            }
         }
         // Allocate in pixels so measured labels, rounded padding and segment widths fit exactly.
         val available = with(density) {
@@ -444,7 +453,7 @@ private fun ControlSelector(
                 base + remaining / options.size + if (index < remaining % options.size) 1 else 0
             }
         }
-        val widthsById = options.mapIndexed { index, option -> option.id to widths[index] }.toMap()
+        val widthsById = remember(optionIds, widths) { optionIds.zip(widths).toMap() }
         val scrollState = rememberScrollState()
         val viewport = constraints.maxWidth
         LaunchedEffect(scroll, visualId, widths, viewport) {
