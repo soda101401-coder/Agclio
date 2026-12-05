@@ -2329,8 +2329,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                         if (executors[id] === executor && executor.connectionRevision == revision) update(id, executor, envelope)
                     } },
                     onPermission = { request -> requestApproval(id, executor, revision, request) },
+                    onElicitation = { request -> requestElicitation(id, executor, revision, request) },
                     onOrderedInteraction = { request, registered ->
-                        requestApproval(id, executor, revision, request, registered)
+                        if (request.str("method") == "elicitation/create")
+                            requestElicitation(id, executor, revision, request, registered)
+                        else requestApproval(id, executor, revision, request, registered)
                     },
                     onDiagnostic = {},
                     onClosed = { scope.launch {
@@ -2594,9 +2597,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val accepted = withContext(Dispatchers.Main.immediate) {
                 val current = stateOrNull(id)
                 val accepted = if (executors[id] !== executor || executor.connectionRevision != revision ||
-                    current == null || current.transcript.provider.id != "agy" ||
-                !ownsInteraction(executor, current, pending.nativeSessionId) ||
-                executionUnavailable(id) != null || agyAuthBusy(current.transcript.runtimeId) ||
+                    current == null ||
+                    !ownsInteraction(executor, current, pending.nativeSessionId) ||
+                    executionUnavailable(id) != null ||
+                    (current.transcript.provider.usesManagedAgyAccount && agyAuthBusy(current.transcript.runtimeId)) ||
                     current.elicitations.size >= 16) false
                 else {
                     change(id) { it.copy(elicitations = it.elicitations + pending) }
@@ -2616,7 +2620,8 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     fun answerElicitation(conversationId: String, requestId: String, action: String, content: JsonObject? = null): Boolean {
         val current = stateOrNull(conversationId) ?: return false
         val pending = current.elicitations.firstOrNull()?.takeIf { it.id == requestId } ?: return false
-        if (executionUnavailable(conversationId) != null || agyAuthBusy(current.transcript.runtimeId) ||
+        if (executionUnavailable(conversationId) != null ||
+            (current.transcript.provider.usesManagedAgyAccount && agyAuthBusy(current.transcript.runtimeId)) ||
             executors[conversationId]?.let { ownsInteraction(it, current, pending.nativeSessionId) } != true) {
             pending.reply.complete(elicitationResult("cancel"))
             return false
