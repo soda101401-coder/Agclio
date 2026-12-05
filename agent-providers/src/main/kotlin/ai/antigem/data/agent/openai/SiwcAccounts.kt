@@ -100,7 +100,7 @@ class SiwcAccounts private constructor(context: Context) {
     suspend fun state(): SiwcAccountState = withContext(Dispatchers.IO) { lock.withLock { storage.load().summary() } }
 
     /** Pass a saved registration ID for reconnect; null starts a new registration. */
-    suspend fun signIn(id: String? = null, openBrowser: (String) -> Unit): SiwcAccountState =
+    suspend fun signIn(id: String? = null, requestConsent: Boolean = false, openBrowser: (String) -> Unit): SiwcAccountState =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 var state = storage.load()
@@ -111,7 +111,7 @@ class SiwcAccounts private constructor(context: Context) {
                 val verifier = SiwcProtocol.randomValue()
                 val csrf = SiwcProtocol.randomValue()
                 SiwcCallback().use { callback ->
-                    val authorization = SiwcProtocol.authorize(client, state.hostId, callback.redirect, csrf, nonce, verifier)
+                    val authorization = SiwcProtocol.authorize(client, state.hostId, callback.redirect, csrf, nonce, verifier, requestConsent)
                     withContext(Dispatchers.Main.immediate) { openBrowser(authorization) }
                     val grant = callback.await(csrf, client)
                     if (saved == null) {
@@ -173,7 +173,7 @@ class SiwcAccounts private constructor(context: Context) {
             ?: throw SiwcException("invalid_token_expiry")
         val scope = data.string("scope")?.split(Regex("\\s+"))?.filter(String::isNotBlank)?.toSet()
             ?: base.scopes
-        val refresh = data.string("refresh_token")?.takeIf { it.isNotBlank() }
+        val refresh = data.string("refresh_token")?.takeIf { it.isNotBlank() } ?: base.refreshToken
         if ("offline_access" in scope) require(refresh != null) { "Missing refresh token" }
         return base.copy(accessToken = access, refreshToken = refresh, idToken = idToken,
             scopes = scope, expiresAt = System.currentTimeMillis() + expires * 1000)
@@ -183,12 +183,24 @@ class SiwcAccounts private constructor(context: Context) {
     private fun valid(id: String): SavedAccount {
         if (id in signingOut) throw SiwcException("sign_out_in_progress")
         val state = storage.load()
-        val profile = state.accounts.first { it.id == id }
+        val profile = state.accounts.firstOrNull { it.id == id } ?: throw SiwcException("signed_out")
+        if (profile.accessToken == null) throw SiwcException("reauthorization_required")
         if (!profile.sharing) throw SiwcException("plan_usage_not_enabled")
         if (profile.expiresAt > System.currentTimeMillis() + 60_000) return profile
-        val refresh = profile.refreshToken ?: throw SiwcException("reauthorization_required")
-        val data = SiwcProtocol.token(mapOf("grant_type" to "refresh_token", "client_id" to id,
-            "refresh_token" to refresh, "resource" to SiwcProtocol.RESOURCE))
+        fun invalidate(): Nothing {
+            // Keep the registered client and verified identity for reconnect, not unusable credentials.
+            storage.save(state.replace(profile.copy(accessToken = null, refreshToken = null, idToken = null,
+                scopes = emptySet(), expiresAt = 0)))
+            throw SiwcException("reauthorization_required")
+        }
+        val refresh = profile.refreshToken ?: invalidate()
+        val data = try {
+            SiwcProtocol.token(mapOf("grant_type" to "refresh_token", "client_id" to id,
+                "refresh_token" to refresh, "resource" to SiwcProtocol.RESOURCE))
+        } catch (failure: SiwcException) {
+            if (SiwcProtocol.terminalRefreshError(failure.code)) invalidate()
+            throw failure
+        }
         val idToken = data.string("id_token")
         if (idToken != null) require(SiwcProtocol.validateIdentity(idToken, id, null).subject == profile.subject)
         val updated = credentials(profile, data, idToken ?: checkNotNull(profile.idToken))
@@ -199,6 +211,15 @@ class SiwcAccounts private constructor(context: Context) {
 
     suspend fun models(id: String): List<SiwcModel> = withContext(Dispatchers.IO) {
         lock.withLock { SiwcProtocol.models(checkNotNull(valid(id).accessToken)) }
+    }
+
+    /** A rejected identity can be checked by renewal on the next explicit attempt; never replay inference. */
+    internal suspend fun renewOnNextRequest(id: String) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val state = storage.load()
+            val profile = state.accounts.firstOrNull { it.id == id } ?: return@withLock
+            if (profile.sharing) storage.save(state.replace(profile.copy(expiresAt = 0)))
+        }
     }
 
     /** Stateless cloud inference; caller supplies history and consumes raw Responses SSE events.
