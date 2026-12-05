@@ -1705,7 +1705,7 @@ fun ChatScreen(
     }
     val isReadOnlyChat = currentConv?.readOnly == true
     val selectedModelId = if (mode.isPaseo) {
-        if (currentConv?.id?.startsWith("paseo-draft:") == true) currentConv.modelId
+        if (currentConv?.id?.startsWith("paseo-draft:") == true) currentConv?.modelId.orEmpty()
         else viewModel.paseoBackend.sessionControls.collectAsStateWithLifecycle().value[currentConv?.id]?.model.orEmpty()
     } else providerSelectedModelId
     val quotaSummary = if (mode.isAgy) viewModel.quotaSummary.collectAsStateWithLifecycle().value else null
@@ -2343,7 +2343,7 @@ fun ChatScreen(
                                     if (chat.usagePaused.collectAsStateWithLifecycle().value) {
                                         Row(Modifier.padding(horizontal = 8.dp)) {
                                             androidx.compose.material3.TextButton(onClick = {
-                                                runCatching { currentUriHandler.openUri(ai.antigem.data.agent.openai.SiwcAccounts.USAGE_URL) }
+                                                runCatching { linkHandlers.safeUriHandler.openUri(ai.antigem.data.agent.openai.SiwcAccounts.USAGE_URL) }
                                             }) { Text(stringResource(R.string.siwc_usage)) }
                                             androidx.compose.material3.TextButton(onClick = chat::resumePlanUsage) { Text(stringResource(R.string.siwc_resume_usage)) }
                                         }
