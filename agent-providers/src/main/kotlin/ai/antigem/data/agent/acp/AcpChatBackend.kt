@@ -2137,7 +2137,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             .forEach { disconnect(it.transcript.conversation.id) }
     }
 
-    private fun disconnect(id: String) {
+    private fun disconnect(id: String, nativeDeleted: Boolean = false) {
         cancelApprovals(id)
         val executor = executors.remove(id) ?: return
         executor.feedbackJob?.cancel()
@@ -2156,7 +2156,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val client = executor.client
         val nativeId = stateOrNull(id)?.transcript?.conversation?.sessionId.orEmpty()
         if (shared == null) client?.close()
-        else if (client?.isOpen == true && nativeId.isNotBlank()) {
+        else if (!nativeDeleted && client?.isOpen == true && nativeId.isNotBlank()) {
             scope.launch {
                 if (wasRunning) runCatching { client.cancel(nativeId) }
                 if (client.canCloseSession) runCatching { client.closeSessionIfSupported(nativeId) }
@@ -2166,8 +2166,88 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         finishTurn(id, connected = false)
     }
 
-    fun delete(id: String) {
-        disconnect(id)
+    fun delete(id: String, onDeleted: () -> Unit = {}) {
+        val current = stateOrNull(id) ?: return
+        val record = current.transcript
+        val nativeId = record.conversation.sessionId
+        val existing = executors[id]?.client?.takeIf { it.isOpen }
+        val supported = existing?.canDeleteSession ?: record.initialization?.let {
+            it.obj("agentCapabilities")?.obj("sessionCapabilities")?.get("delete") is JsonObject
+        }
+        if (nativeId.isBlank() || supported == false) {
+            removeLocalTranscript(id)
+            if (nativeId.isNotBlank()) controlNotice("当前 Agent 不支持原生删除，仅删除本地记录。")
+            onDeleted()
+            return
+        }
+        val executor = executors.getOrPut(id) { Executor() }
+        if (current.busy || current.generating || current.runSnapshot().phase.isActive ||
+            current.approvals.isNotEmpty() || current.elicitations.isNotEmpty() ||
+            executor.turn?.isActive == true || executor.steering?.isActive == true ||
+            executor.cancel?.isActive == true) {
+            controlNotice("请先停止当前会话的运行，再删除。")
+            return
+        }
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            change(id) { it.copy(busy = true, error = null) }
+            try {
+                val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
+                fun verify() {
+                    val latest = stateOrNull(id)?.transcript
+                    check(executors[id] === executor && latest != null && latest.conversation.sessionId == nativeId &&
+                        latest.runtimeId == record.runtimeId && latest.accountIdentity == record.accountIdentity &&
+                        (!record.provider.usesManagedAgyAccount || !agyAuthBusy(record.runtimeId))) {
+                        "ACP 会话归属已变化，请重新操作。"
+                    }
+                    executionUnavailable(id)?.let { error(it) }
+                }
+                suspend fun deleteNative(client: AcpClient): Boolean {
+                    if (!client.canDeleteSession) return false
+                    val auth = if (record.provider.id == "agy") readAgyAuthStatus(client)
+                        else client.authenticationStatus()
+                    check(auth?.str("state") != "unauthenticated" &&
+                        (record.accountIdentity == null ||
+                            auth?.let { accountIdentity(it, record.provider.id == "agy") } == record.accountIdentity)) {
+                        "无法确认原生会话所属账号，未删除。"
+                    }
+                    if (record.provider.id == "agy") {
+                        check(record.accountIdentity != null) { "无法确认 AGY 历史所属账号，未删除。" }
+                    }
+                    verify()
+                    client.deleteSession(nativeId)
+                    return true
+                }
+                verify()
+                // Native deletion is history management, not session restoration.
+                val nativeDeleted = if (existing?.isOpen == true) deleteNative(existing) else {
+                    val transport = withContext(Dispatchers.IO) {
+                        launch(runtime, record.provider, selectedDirectory(record.conversation), applyPermissionMode = false)
+                    }
+                    AcpConnection(transport, onNotification = {}, onPermission = { permissionResult(null) },
+                        onDiagnostic = {}).use { connection ->
+                        deleteNative(AcpClient.initialize(connection))
+                    }
+                }
+                verify()
+                // Do not cancel this operation when disconnecting its own executor.
+                executor.turn = null
+                removeLocalTranscript(id, nativeDeleted)
+                if (!nativeDeleted) controlNotice("当前 Agent 不支持原生删除，仅删除本地记录。")
+                onDeleted()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                controlNotice(failure.message ?: "ACP 会话删除未获确认，已保留本地记录。")
+            } finally {
+                if (executors[id] === executor) change(id) { it.copy(busy = false) }
+            }
+        }
+        executor.turn = job
+        job.start()
+    }
+
+    private fun removeLocalTranscript(id: String, nativeDeleted: Boolean = false) {
+        disconnect(id, nativeDeleted)
         mutableSessions.value -= id
         transcriptStore.delete(id)
         val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
