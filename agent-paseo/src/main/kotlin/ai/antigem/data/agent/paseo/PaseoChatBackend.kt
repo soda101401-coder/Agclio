@@ -1905,21 +1905,36 @@ class PaseoChatBackend(
 
     private fun applyTimelineRow(id: String, messages: MutableList<ChatMessage>, row: PaseoTimelineRow, live: Boolean) {
         val attachments = if (row.item.optString("type") == "user_message") {
-            val clientId = row.item.optString("clientMessageId")
-            val messageId = row.item.optString("messageId")
-            val text = row.item.optString("text")
+            val clientId = (row.item.opt("clientMessageId") as? String).orEmpty()
+            val messageId = (row.item.opt("messageId") as? String).orEmpty()
+            val nativeIds = listOf(clientId, messageId).filter(String::isNotBlank).distinct()
             val server = client.serverId
-            val pending = _submissions.value.values.firstOrNull {
-                it.serverId == server && it.conversationId == id &&
-                    (it.id == clientId || (clientId.isBlank() && it.initial && it.text == text))
+            val pending = nativeIds.firstOrNull()?.let { _submissions.value[it] }
+                ?.takeIf { server != null && it.serverId == server && it.conversationId == id }
+            val cached = timelineReplicas[id]?.publishedMessages
+                ?.firstOrNull { it.role == MessageRole.USER && it.id in nativeIds }?.attachments.orEmpty()
+            if (server != null && pending != null) {
+                // Confirm native delivery before asynchronous storage so dismissing a failed RPC cannot remove its files.
+                _submissions.update { current ->
+                    val latest = current[pending.id] ?: return@update current
+                    if (latest.serverId != server || latest.conversationId != id) current
+                    else current + (pending.id to latest.copy(accepted = true, failed = false))
+                }
+                if (pending.attachments.isNotEmpty()) scope.launch(Dispatchers.IO) {
+                    nativeIds.forEach { retainAttachments(server, id, it, pending.attachments) }
+                }
             }
-            val cached = timelineReplicas[id]?.publishedMessages?.firstOrNull { it.id == clientId || it.id == messageId }?.attachments
-            if (server != null && pending != null && pending.id == clientId && pending.attachments.isNotEmpty()) {
-                // A real native echo also confirms delivery if the RPC response was lost.
-                scope.launch(Dispatchers.IO) { retainAttachments(server, id, clientId, pending.attachments) }
-            }
-            pending?.attachments ?: cached?.takeIf { it.isNotEmpty() }
-                ?: if (server != null && clientId.isNotBlank()) restoreAttachments(server, id, clientId) else emptyList()
+            val known = pending?.attachments?.takeIf { it.isNotEmpty() } ?: cached.takeIf { it.isNotEmpty() }
+                ?: if (server != null) nativeIds.asSequence().map { restoreAttachments(server, id, it) }
+                    .firstOrNull { it.isNotEmpty() } else null
+            // Only older initial echoes without a client ID need the existing text-based display fallback.
+            // Never persist that guess under a native ID.
+            known ?: if (clientId.isBlank() && messages.none { it.role == MessageRole.USER }) {
+                _submissions.value.values.firstOrNull {
+                    it.serverId == server && it.conversationId == id && it.initial &&
+                        it.text == row.item.optString("text")
+                }?.attachments.orEmpty()
+            } else emptyList()
         } else emptyList()
         projectPaseoRow(messages, id, row, live, attachments)
     }
@@ -1937,7 +1952,10 @@ class PaseoChatBackend(
                 val echoed = messages.asSequence().filter { it.role == MessageRole.USER }.map { it.id }.toSet()
                 val first = messages.firstOrNull { it.role == MessageRole.USER }?.content
                 _submissions.update { current ->
-                    current.filterValues { it.conversationId != id || (it.id !in echoed && !(it.initial && it.text == first)) }
+                    current.filterValues {
+                        it.serverId != client.serverId || it.conversationId != id ||
+                            (it.id !in echoed && !(it.initial && it.text == first))
+                    }
                 }
             }
         }
