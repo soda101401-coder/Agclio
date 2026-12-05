@@ -15,7 +15,22 @@ import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
-class SiwcException(val code: String) : Exception("SIWC: " + code)
+class SiwcException(
+    val code: String,
+    val httpStatus: Int? = null,
+    val parameter: String? = null,
+    val requestId: String? = null,
+    val admissionDetail: Boolean = false
+) : Exception("SIWC: " + code) {
+    // Diagnostic identifiers only; never persist arbitrary error text or credentials.
+    val diagnostic: String get() = buildString {
+        append(code)
+        httpStatus?.let { append(" · HTTP ").append(it) }
+        parameter?.let { append(" · ").append(it) }
+        requestId?.let { append(" · request ").append(it) }
+        if (admissionDetail) append(" · admission")
+    }
+}
 
 data class SiwcModel(val slug: String, val displayName: String,
     val reasoningEfforts: List<String> = emptyList(), val supportsImages: Boolean? = null,
@@ -97,10 +112,7 @@ internal object SiwcProtocol {
             val source = body.source()
             if (source.request(4L * 1024 * 1024 + 1)) throw SiwcException("response_too_large")
             val data = runCatching { Json.parseToJsonElement(source.readUtf8()) as? JsonObject }.getOrNull()
-            if (!response.isSuccessful) throw SiwcException(errorCode(
-                (data?.get("error") as? JsonObject)?.text("code")
-                    ?: (data?.get("error") as? JsonPrimitive)?.contentOrNull
-                    ?: "http_" + response.code))
+            if (!response.isSuccessful) throw httpError(response, data)
             return data ?: throw SiwcException("invalid_response")
         }
     }
@@ -144,10 +156,36 @@ internal object SiwcProtocol {
         return http.newCall(Request.Builder().url(url).post(body).build()).execute().use { it.code == 200 }
     }
 
-    fun streamError(response: Response?): String {
-        if (response == null) return "stream_interrupted"
+    private fun diagnosticIdentifier(value: String?): String? =
+        value?.takeIf { it.matches(Regex("[A-Za-z0-9_.:\\[\\]-]{1,160}")) }
+
+    internal fun httpError(response: Response, data: JsonObject?): SiwcException {
+        val error = data?.get("error") as? JsonObject
+        return SiwcException(
+            errorCode(error?.text("code") ?: (data?.get("error") as? JsonPrimitive)?.contentOrNull
+                ?: "http_" + response.code),
+            response.code,
+            diagnosticIdentifier(error?.text("param")),
+            diagnosticIdentifier(response.header("x-request-id")),
+            data?.containsKey("detail") == true
+        )
+    }
+
+    fun streamError(response: Response?): SiwcException {
+        if (response == null) return SiwcException("stream_interrupted")
         val data = runCatching { Json.parseToJsonElement(response.peekBody(64L * 1024).string()) as? JsonObject }.getOrNull()
-        return errorCode((data?.get("error") as? JsonObject)?.text("code") ?: "http_" + response.code)
+        return httpError(response, data)
+    }
+
+    internal fun eventError(event: JsonObject, type: String?, requestId: String?): SiwcException {
+        val response = event["response"] as? JsonObject
+        val error = response?.get("error") as? JsonObject ?: event["error"] as? JsonObject
+        val incomplete = response?.get("incomplete_details") as? JsonObject
+        return SiwcException(
+            errorCode(error?.text("code") ?: event.text("code") ?: incomplete?.text("reason") ?: event.text("type") ?: type),
+            parameter = diagnosticIdentifier(error?.text("param") ?: event.text("param")),
+            requestId = diagnosticIdentifier(requestId)
+        )
     }
 
     fun models(accessToken: String): List<SiwcModel> = parseModels(readJson(Request.Builder()
