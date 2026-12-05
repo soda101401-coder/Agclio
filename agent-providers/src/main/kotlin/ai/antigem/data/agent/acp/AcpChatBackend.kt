@@ -2188,6 +2188,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val supported = existing?.canDeleteSession ?: record.initialization?.let {
             it.obj("agentCapabilities")?.obj("sessionCapabilities")?.get("delete") is JsonObject
         }
+        val activeExecutor = executors[id]
+        if (current.busy || current.generating || current.runSnapshot().phase.isActive ||
+            current.approvals.isNotEmpty() || current.elicitations.isNotEmpty() ||
+            activeExecutor?.turn?.isActive == true || activeExecutor?.steering?.isActive == true ||
+            activeExecutor?.cancel?.isActive == true) {
+            controlNotice("请先停止当前会话的运行，再删除。")
+            return
+        }
         if (nativeId.isBlank() || supported == false) {
             removeLocalTranscript(id)
             if (nativeId.isNotBlank()) controlNotice("当前 Agent 不支持原生删除，仅删除本地记录。")
@@ -2195,13 +2203,6 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             return
         }
         val executor = executors.getOrPut(id) { Executor() }
-        if (current.busy || current.generating || current.runSnapshot().phase.isActive ||
-            current.approvals.isNotEmpty() || current.elicitations.isNotEmpty() ||
-            executor.turn?.isActive == true || executor.steering?.isActive == true ||
-            executor.cancel?.isActive == true) {
-            controlNotice("请先停止当前会话的运行，再删除。")
-            return
-        }
         val job = scope.launch(start = CoroutineStart.LAZY) {
             change(id) { it.copy(busy = true, error = null) }
             try {
