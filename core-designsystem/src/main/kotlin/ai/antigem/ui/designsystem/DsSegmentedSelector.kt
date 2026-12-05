@@ -173,6 +173,7 @@ fun <T> DsSlidingSelector(
 
     val currentOptions by rememberUpdatedState(options)
     val currentSelected by rememberUpdatedState(selected)
+    val measuredBounds by remember { derivedStateOf { currentOptions.mapNotNull { bounds[it.value] } } }
     val currentSelect by rememberUpdatedState(onSelect)
     val currentOnSettled by rememberUpdatedState(onSelectionSettled)
     val reducedMotion = LocalReducedMotion.current
@@ -191,7 +192,7 @@ fun <T> DsSlidingSelector(
     var dragX by remember { mutableFloatStateOf(Float.NaN) }
     var previewValue by remember { mutableStateOf<T?>(null) }
     val currentPreviewChange by rememberUpdatedState(onPreviewChange)
-    LaunchedEffect(previewValue) { currentPreviewChange?.invoke(previewValue) }
+    if (onPreviewChange != null) LaunchedEffect(previewValue) { currentPreviewChange?.invoke(previewValue) }
     var pendingSettleTarget by remember { mutableStateOf<T?>(null) }
     var commitNonce by remember { mutableIntStateOf(0) }
 
@@ -210,8 +211,7 @@ fun <T> DsSlidingSelector(
             return@LaunchedEffect
         }
         if (!dragX.isNaN()) {
-            val orderedBounds = currentOptions.mapNotNull { bounds[it.value] }
-            val startPos = segmentIndicatorAt(dragX, orderedBounds)
+            val startPos = segmentIndicatorAt(dragX, measuredBounds)
             if (startPos.y > 0f) {
                 indicator.snapTo(startPos)
             }
@@ -251,11 +251,12 @@ fun <T> DsSlidingSelector(
             .background(containerColor)
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
             .selectableGroup()
-            .pointerInput(enabled, interactionEnabled, optionKeys, startInset) {
-                if (!enabled || !interactionEnabled || optionKeys.isEmpty()) return@pointerInput
+            .pointerInput(enabled, interactionEnabled, startInset) {
+                if (!enabled || !interactionEnabled) return@pointerInput
                 val startInsetPx = startInset.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (currentOptions.isEmpty()) return@awaitEachGesture
                     isPressed = true
                     pendingSettleTarget = null
                     var lastPreview: T? = currentSelected
@@ -313,8 +314,6 @@ fun <T> DsSlidingSelector(
                             } else {
                                 null
                             }
-                            previewValue = null
-                            dragging = false
                             if (finalTarget != null) {
                                 pendingSettleTarget = finalTarget
                                 commitNonce++
@@ -335,7 +334,7 @@ fun <T> DsSlidingSelector(
                 // needs neighboring bounds for continuous width interpolation.
                 val x = dragX
                 val position = if (x.isNaN()) indicator.value
-                    else segmentIndicatorAt(x, currentOptions.mapNotNull { bounds[it.value] })
+                    else segmentIndicatorAt(x, measuredBounds)
                 val rect = slidingIndicatorRect(
                     this@drawBehind.size.width, this@drawBehind.size.height, position, startInset.toPx(), endInset.toPx(),
                     topInset.toPx(), bottomInset.toPx(), 2.dp.toPx() * morphProgress,
@@ -374,7 +373,7 @@ fun <T> DsSlidingSelector(
             key(option.value) {
                 val itemEnabled = enabled && option.enabled
                 val isSelected = option.value == selected
-                val isHighlighted by remember(option.value, selected, previewValue, indicator, bounds) {
+                val isHighlighted by remember(option.value, selected, indicator, bounds) {
                     derivedStateOf {
                         val activePreview = previewValue
                         if (activePreview != null) {
