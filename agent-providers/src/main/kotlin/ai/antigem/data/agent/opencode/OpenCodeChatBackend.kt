@@ -1718,8 +1718,12 @@ class OpenCodeChatBackend(
     }
 
     /** Everything that may have been missed while the event stream was down. */
-    override fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean {
-        val atts = store.attachments.value
+    override fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean =
+        submitMessage(content, onNotSent, onAccepted)
+
+    private fun submitMessage(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit,
+                              replayAttachments: List<ChatAttachment>? = null): Boolean {
+        val atts = replayAttachments ?: store.attachments.value
         if (content.isBlank() && atts.isEmpty()) return false
         val conv = store.currentConversation.value ?: return false
         if (conv.agent != AgentKind.OPENCODE) return false
@@ -1741,7 +1745,7 @@ class OpenCodeChatBackend(
             }
             return true
         }
-        store.attachments.value = emptyList()
+        if (replayAttachments == null) store.attachments.value = emptyList()
         val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
             val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { "Attachment" }).lines().firstOrNull { it.isNotBlank() } ?: "Chat"
             first.take(40) + if (first.length > 40) "..." else ""
@@ -1760,7 +1764,7 @@ class OpenCodeChatBackend(
                 onNotSent(conv.id)
                 _toasts.tryEmit("无法连接原生命令服务：" + failure.message)
                 if (store.currentConversation.value?.id == conv.id) {
-                    store.attachments.value = atts
+                    if (replayAttachments == null) store.attachments.value = atts
                     _isStreaming.value = false
                     _conversationError.value = failure.message
                 }
@@ -1778,7 +1782,7 @@ class OpenCodeChatBackend(
                 onNotSent(conv.id)
                 _toasts.tryEmit(failure.message ?: "原生命令不可用")
                 if (store.currentConversation.value?.id == conv.id) {
-                    store.attachments.value = atts
+                    if (replayAttachments == null) store.attachments.value = atts
                     _isStreaming.value = false
                     _conversationError.value = failure.message
                 }
@@ -2732,11 +2736,21 @@ class OpenCodeChatBackend(
             if (transcript.isTurnActive) { _toasts.tryEmit("请先停止回复"); return@launch }
             val prompt = transcript.promptBefore(assistantMessageId)
             if (prompt == null || prompt.local) { _toasts.tryEmit("此处没有可重试的内容"); return@launch }
+            val direct = prompt.images.filterNot { it.reference }
+            val ready = withContext(Dispatchers.IO) {
+                direct.mapNotNull { ai.antigem.data.files.AttachedFiles.prepareForSend(application, it) }
+            }
+            // Paths already present in the original prompt stay there. Native inline inputs must be replayable before reverting.
+            if (prompt.attachmentNames.isNotEmpty() || ready.size != direct.size ||
+                ready.any { !it.isImage && ai.antigem.data.files.AttachedFiles.decodeInlineText(it) == null }) {
+                _toasts.tryEmit("原生历史未返回完整可发送的附件，请编辑消息后重新选择附件。")
+                return@launch
+            }
             if (!revertTo(sid, prompt.id, restoreFiles = false)) return@launch
             reload(sid)
             withContextMain {
                 if (store.currentConversation.value?.id == sid && store.currentConversation.value?.agent == AgentKind.OPENCODE)
-                    sendMessage(prompt.text)
+                    submitMessage(prompt.text, {}, {}, replayAttachments = ready)
             }
         }
     }

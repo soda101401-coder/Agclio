@@ -1452,13 +1452,17 @@ class CodexChatBackend(
         return catalogUpdated
     }
 
-    override fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean {
-        val atts = store.attachments.value
-        if (content.isBlank() && atts.isEmpty()) return false
+    override fun sendMessageWithReceipt(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit): Boolean =
+        submitMessage(content, onNotSent, onAccepted)
+
+    private fun submitMessage(content: String, onNotSent: (String) -> Unit, onAccepted: (String) -> Unit,
+                              replayInput: JsonArray? = null, replayAttachments: List<ChatAttachment> = emptyList()): Boolean {
+        val atts = if (replayInput == null) store.attachments.value else replayAttachments
+        if (content.isBlank() && atts.isEmpty() && replayInput.isNullOrEmpty()) return false
         val conv = store.currentConversation.value ?: return false
         if (conv.agent != AgentKind.CODEX) return false
         // commands are read without the app's hidden notes (its global context goes in front of messages)
-        if (atts.isEmpty() && runCommand(conv, ai.antigem.data.remote.PromptExpansion.collapse(content).trim())) return true
+        if (replayInput == null && atts.isEmpty() && runCommand(conv, ai.antigem.data.remote.PromptExpansion.collapse(content).trim())) return true
         if (_state.value.isBlocking && client.runtimeIdForThread(conv.id) == null) {
             _toasts.tryEmit("Codex 不可用：${_state.value.label}。请检查设置 → Codex。")
             return false
@@ -1478,7 +1482,7 @@ class CodexChatBackend(
         val selectedTier = _nativeServiceTierChoice.value?.takeIf {
             it.conversationId == conv.id && it.modelId == selectedModel
         }
-        store.attachments.value = emptyList()
+        if (replayInput == null) store.attachments.value = emptyList()
         val text = content.trim()
         val title = if (conv.title == "New Chat" || conv.title.isBlank()) {
             val first = ai.antigem.data.remote.PromptExpansion.collapse(text.ifBlank { "Attachment" }).lines().firstOrNull { it.isNotBlank() } ?: "Chat"
@@ -1493,7 +1497,7 @@ class CodexChatBackend(
                 onNotSent(conv.id)
                 _toasts.tryEmit(message)
                 if (store.currentConversation.value?.id == conv.id) {
-                    if (store.attachments.value.isEmpty()) store.attachments.value = atts
+                    if (replayInput == null && store.attachments.value.isEmpty()) store.attachments.value = atts
                     _conversationError.value = message
                 }
             }
@@ -1548,7 +1552,7 @@ class CodexChatBackend(
             val notes = mutableListOf<String>()
             val inputs = mutableListOf<JsonObject>()
             try {
-                for (a in atts) attachmentInput(a, workspacePath(updated).orEmpty(), inputs, notes, binding)
+                if (replayInput == null) for (a in atts) attachmentInput(a, workspacePath(updated).orEmpty(), inputs, notes, binding)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1565,7 +1569,7 @@ class CodexChatBackend(
             // "/skill-name …": the skill goes along as Codex's own skill input
             val skill = Regex("^/([A-Za-z0-9_.:-]+)(\\s|$)").find(ai.antigem.data.remote.PromptExpansion.collapse(text).trim())?.groupValues?.get(1)?.let { n -> skillPaths[n]?.let { n to it } }
             val skillInput = skill?.let { (n, path) -> buildJsonObject { put("type", "skill"); put("name", n); put("path", path) } }
-            val input = JsonArray(listOf(textInput(promptText)) + listOfNotNull(skillInput) + inputs)
+            val input = replayInput ?: JsonArray(listOf(textInput(promptText)) + listOfNotNull(skillInput) + inputs)
             if (busy) {
                 // Queue input has no per-message controls. Reuse the same Rust mapping
                 // as turn/start to update the native settings inherited by future turns.
@@ -3355,12 +3359,30 @@ class CodexChatBackend(
             if (attachedId != sid || wantedId != sid) return@launch
             if (transcript.isTurnActive) { _toasts.tryEmit("请先停止回复"); return@launch }
             val turn = transcript.turnOfItem(assistantMessageId)
-            val prompt = turn?.let { transcript.promptOf(it) }
-            if (turn == null || prompt.isNullOrBlank()) { _toasts.tryEmit("此处没有可重试的内容"); return@launch }
+            val original = turn?.let { transcript.replayPrompt(it) }
+            if (turn == null || original == null) { _toasts.tryEmit("此处没有可重试的原生消息"); return@launch }
+            val (input, message) = original
+            // A history response may omit image payloads. Never roll back and then silently resend an incomplete prompt.
+            val imageInputs = input.count { it.obj()?.str("type") in setOf("image", "localImage") }
+            if (message.attachments.count { it.isImage && !it.reference } > imageInputs ||
+                input.any { part ->
+                    val obj = part.obj()
+                    when (obj.str("type")) {
+                        "image" -> obj.str("url").isNullOrBlank()
+                        "localImage" -> obj.str("path").isNullOrBlank()
+                        "audio" -> obj.str("url").isNullOrBlank() && obj.str("data").isNullOrBlank()
+                        "localAudio" -> obj.str("path").isNullOrBlank()
+                        else -> obj == null
+                    }
+                }) {
+                _toasts.tryEmit("原生历史未返回完整附件，请编辑消息后重新选择附件。")
+                return@launch
+            }
             if (!revertTo(sid, turn.id)) return@launch
             reload(sid)
             kotlinx.coroutines.withContext(Dispatchers.Main) {
-                if (store.currentConversation.value?.id == sid && attachedId == sid) sendMessage(prompt)
+                if (store.currentConversation.value?.id == sid && attachedId == sid)
+                    submitMessage(message.content, {}, {}, replayInput = input, replayAttachments = message.attachments)
             }
         }
     }

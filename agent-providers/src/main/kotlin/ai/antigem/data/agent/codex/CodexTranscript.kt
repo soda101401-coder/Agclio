@@ -670,6 +670,13 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
         item.json.a("content").orEmpty().mapNotNull { it.obj() }.filter { it.str("type") == "text" }.joinToString("\n") { it.str("text").orEmpty() }
     }
 
+    /** Replay the original native UserInput parts, not the text-only UI projection. */
+    fun replayPrompt(turn: Turn): Pair<kotlinx.serialization.json.JsonArray, ChatMessage>? {
+        val item = turn.items.values.firstOrNull { it.type == "userMessage" } ?: return null
+        val input = item.json.a("content")?.takeIf { it.isNotEmpty() } ?: return null
+        return input to userMessage(threadId, item, turn)
+    }
+
     /** The ids of the turns, oldest first. */
     fun turnIds(): List<String> = turns.keys.toList()
 
