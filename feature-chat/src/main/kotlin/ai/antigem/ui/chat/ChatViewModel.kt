@@ -1863,7 +1863,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val directText = !isPaseoActive && !origin.cloud &&
                 ai.antigem.data.files.AttachedFiles.isInlineTextMime(mimeType) &&
                 if (isAcpActive) acpBackend.supportsDirectAttachment(origin.conversationId, mimeType)
-                else origin.agent in setOf(AgentKind.CODEX, AgentKind.OPENCODE, AgentKind.CLAUDE)
+                else origin.agent in setOf(AgentKind.AGY, AgentKind.CODEX, AgentKind.OPENCODE, AgentKind.CLAUDE)
             if (directText && fileSize <= ai.antigem.data.files.AttachedFiles.INLINE_TEXT_BYTES) {
                 val bytes = withContext(Dispatchers.IO) {
                     contentResolver.openInputStream(uri)?.use { ai.antigem.data.files.AttachedFiles.readInlineText(it) }

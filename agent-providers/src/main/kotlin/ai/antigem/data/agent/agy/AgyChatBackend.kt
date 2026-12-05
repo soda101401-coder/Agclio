@@ -1999,6 +1999,11 @@ class AgyChatBackend(
         }
 
         val currentAtts = _attachments.value
+        val inlineText = currentAtts.mapNotNull { attachment ->
+            ai.antigem.data.files.AttachedFiles.decodeInlineText(attachment)?.let {
+                attachment.id to "Attached file: ${attachment.name}\n$it"
+            }
+        }.toMap()
         val finalPrompt = content.trim().ifBlank {
             if (currentAtts.any { it.isAudio }) "Voice note" else if (currentAtts.any { it.isImage }) "Image" else "Attachment"
         }
@@ -2059,6 +2064,7 @@ class AgyChatBackend(
             val hubUrl = AuthPreferences.currentHubUrl
 
             for (att in currentAtts) {
+                if (att.id in inlineText) continue
                 // A file by path is already listed in the message's text. Its own path is never sent as Media.uri:
                 // the hub MOVES a file given that way, so only an image's shrunk copy goes (saved as a hub artifact)
                 if (att.reference && att.base64.isNullOrBlank()) continue
@@ -2116,7 +2122,7 @@ class AgyChatBackend(
             executeStream(
                 updatedConv, updatedList,
                 mediaItems = mediaList,
-                promptText = finalPrompt,
+                promptText = (listOf(finalPrompt) + inlineText.values).joinToString("\n\n"),
                 queued = queued,
                 clientMessageId = clientMessageId,
                 onAccepted = onAccepted,
