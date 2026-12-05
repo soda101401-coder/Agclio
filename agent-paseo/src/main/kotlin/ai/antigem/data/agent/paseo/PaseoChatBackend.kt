@@ -1221,8 +1221,9 @@ class PaseoChatBackend(
     private fun finishSubmission(id: String, failed: Boolean) {
         _submissions.update { current ->
             val submission = current[id] ?: return@update current
-            if (failed && !submission.accepted) current + (id to submission.copy(failed = true))
-            else current - id
+            if (!failed) current - id
+            else if (submission.accepted && !submission.initial) current
+            else current + (id to submission.copy(failed = true))
         }
     }
 
