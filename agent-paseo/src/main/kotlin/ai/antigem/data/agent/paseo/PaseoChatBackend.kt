@@ -62,7 +62,8 @@ class PaseoChatBackend(
     // APP supplies its existing attachment storage; the Paseo module stays independent of core-bridge.
     private val retainAttachments: (String, String, String, List<ChatAttachment>) -> Unit = { _, _, _, _ -> },
     private val restoreAttachments: (String, String, String) -> List<ChatAttachment> = { _, _, _ -> emptyList() },
-    private val discardAttachments: (List<ChatAttachment>) -> Unit = {}
+    private val discardAttachments: (List<ChatAttachment>) -> Unit = {},
+    private val releaseAttachments: (String, String, String) -> Unit = { _, _, _ -> }
 ) : AgentChatOptionsBackend {
     private val client = PaseoDaemonClient(app)
     private val localDaemon = PaseoLocalDaemonAccess(app)
@@ -1197,7 +1198,12 @@ class PaseoChatBackend(
                 if (promote) _submissions.update { current ->
                     val latest = current[id] ?: return@update current
                     current + (id to latest.copy(queued = false, queueOperation = false))
-                } else finishSubmission(id, failed = false)
+                } else {
+                    finishSubmission(id, failed = false)
+                    item.serverId?.let { server ->
+                        withContext(Dispatchers.IO) { releaseAttachments(server, item.conversationId, item.id) }
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1215,7 +1221,8 @@ class PaseoChatBackend(
     private fun finishSubmission(id: String, failed: Boolean) {
         _submissions.update { current ->
             val submission = current[id] ?: return@update current
-            if (failed) current + (id to submission.copy(failed = true)) else current - id
+            if (failed && !submission.accepted) current + (id to submission.copy(failed = true))
+            else current - id
         }
     }
 
@@ -1909,8 +1916,9 @@ class PaseoChatBackend(
             val messageId = (row.item.opt("messageId") as? String).orEmpty()
             val nativeIds = listOf(clientId, messageId).filter(String::isNotBlank).distinct()
             val server = client.serverId
-            val pending = nativeIds.firstOrNull()?.let { _submissions.value[it] }
-                ?.takeIf { server != null && it.serverId == server && it.conversationId == id }
+            val submissions = _submissions.value
+            val pending = nativeIds.asSequence().mapNotNull { submissions[it] }
+                .firstOrNull { server != null && it.serverId == server && it.conversationId == id }
             val cached = timelineReplicas[id]?.publishedMessages
                 ?.firstOrNull { it.role == MessageRole.USER && it.id in nativeIds }?.attachments.orEmpty()
             if (server != null && pending != null) {
