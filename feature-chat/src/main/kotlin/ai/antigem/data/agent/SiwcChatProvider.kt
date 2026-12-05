@@ -127,6 +127,7 @@ class SiwcChatProvider(private val context: Context, private val scope: Coroutin
             chat.newConversation()
         } else if (fresh && chat.streaming.value) return null
         _active.value = chat
+        if (chat.models.value.isEmpty()) chat.refreshModels()
         return chat.currentConversation.value
     }
 
