@@ -98,6 +98,24 @@ class DesignSystemTest {
     }
 
     @Test
+    fun slidingSelector_roundTripDragTracksBothDirectionsAndFinalPosition() {
+        val options = (0..4).map { DsSegmentOption(it, "Tier $it") }
+        val bounds = options.associate { option ->
+            val left = option.value * 44f
+            option.value to Rect(left, 0f, left + 40f, 36f)
+        }
+        val forward = listOf(20f, 42f, 64f, 108f, 152f, 196f)
+        val roundTrip = forward + forward.dropLast(1).asReversed()
+        val positions = roundTrip.map { segmentIndicatorAt(it, bounds.values) }
+        assertEquals(Offset(0f, 40f), positions.first())
+        assertEquals(Offset(176f, 40f), positions[forward.lastIndex])
+        assertEquals(positions.first(), positions.last())
+        assertEquals(positions.take(forward.size), positions.takeLast(forward.size).asReversed())
+        assertEquals(0, nearestEnabledSegment(roundTrip.last(), options, bounds))
+        assertEquals(4, nearestEnabledSegment(forward.last(), options, bounds))
+    }
+
+    @Test
     fun slidingSelector_resolvesNearestEnabledAndDirectTapSkippingDisabled() {
         val options = listOf(
             DsSegmentOption("agy", "AGY", enabled = true),
