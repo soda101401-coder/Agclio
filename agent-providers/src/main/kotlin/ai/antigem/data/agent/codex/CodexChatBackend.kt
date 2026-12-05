@@ -1625,9 +1625,9 @@ class CodexChatBackend(
                 return@launch
             }
             // images show as previews, other files sent by the app by name; files by path come from the text's list
-            val images = atts.filter { it.isImage && !it.base64.isNullOrBlank() }
+            val inline = atts.filter { !it.base64.isNullOrBlank() }
             transcript.addLocalPrompt(
-                clientId, text, atts.filter { !it.reference && it !in images }.map { it.name }, startsTurn = true, images = images
+                clientId, text, atts.filter { !it.reference && it !in inline }.map { it.name }, startsTurn = true, images = inline
             )
             turnStartedAt = System.nanoTime()
             _isStreaming.value = true

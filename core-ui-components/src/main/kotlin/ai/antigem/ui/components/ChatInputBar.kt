@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 import ai.antigem.domain.model.AiModel
 import ai.antigem.domain.model.ChatAttachment
 import ai.antigem.domain.model.ModelQuota
@@ -255,6 +256,7 @@ fun ChatInputBar(
                         )
 
                     // 2. Attachments Preview (if any)
+                    val attachmentScope = rememberCoroutineScope()
                     if (attachments.isNotEmpty() || isUploadingAttachment) {
                         Row(
                             modifier = Modifier
@@ -306,6 +308,10 @@ fun ChatInputBar(
                                                         // a file on the agent's machine: opened like any file link (encoded, the handler decodes);
                                                         // still copying: nothing to open yet
                                                         if (att.path.isNotBlank()) fileLinkHandler.onOpenFile(java.net.URLEncoder.encode(att.path, "UTF-8"))
+                                                        return@clickable
+                                                    }
+                                                    if (!isImg && (!att.localUri.isNullOrBlank() || !att.base64.isNullOrBlank())) {
+                                                        attachmentScope.launch { openChatLocalAttachment(context, att) }
                                                         return@clickable
                                                     }
                                                     val ext = (att.name.ifBlank { att.path }).substringAfterLast('.', "").lowercase()

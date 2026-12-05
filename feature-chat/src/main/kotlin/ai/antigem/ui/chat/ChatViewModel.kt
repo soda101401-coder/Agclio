@@ -983,7 +983,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (discardConversationDraft(id) && isAcpActive) startNewChat()
         // files the app copied for this chat go with it (never the user's own files picked in Files)
         val copies = ai.antigem.data.files.AttachedFiles.takeCopiesOf(getApplication(), id)
-        if (copies.isNotEmpty()) viewModelScope.launch(Dispatchers.IO) { ai.antigem.data.files.FileExplorerApi.delete(copies) }
+        if (copies.isNotEmpty()) viewModelScope.launch(Dispatchers.IO) {
+            val remote = ai.antigem.data.files.AttachedFiles.deleteLocalCopies(getApplication(), copies)
+            if (remote.isNotEmpty()) ai.antigem.data.files.FileExplorerApi.delete(remote)
+        }
     }
     /** Clear local draft resources after the owning backend accepts deletion. */
     private fun discardConversationDraft(id: String): Boolean {
@@ -1258,7 +1261,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 acpBackend.sendPromptWithReceipt(id, prompt, batchAttachments, recoverUnsent)
             }.getOrDefault(false)
             if (!ok) return SendMessageResult.REJECTED
-            rememberCopies(id, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin)
+            rememberCopies(id, ai.antigem.data.files.AttachedFiles.refsOf(batchAttachments), origin, batchAttachments)
             return finishDirectSubmission(origin.attachmentIds)
         }
         if (origin.paseo) {
@@ -1312,7 +1315,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             }
         }.getOrDefault(false)
         if (!dispatched) return SendMessageResult.REJECTED
-        rememberCopies(chatId, refs, origin)
+        rememberCopies(chatId, refs, origin, batchAttachments)
         return SendMessageResult.SUBMITTED
     }
 
@@ -1326,14 +1329,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private fun rememberCopies(
         chatId: String?,
         refs: List<ai.antigem.data.files.AttachedFiles.Ref>,
-        origin: SendOrigin = currentSendOrigin()
+        origin: SendOrigin,
+        attachments: List<ChatAttachment>
     ) {
         // sent: these copies now belong to the chat, not to chips that could still be removed
         uploadFolders.keys.removeAll(origin.attachmentIds)
-        if (refs.none { ai.antigem.data.files.AttachedFiles.isUploadCopy(it.path) }) return
+        if (refs.none { ai.antigem.data.files.AttachedFiles.isUploadCopy(it.path) } &&
+            attachments.none { !it.localUri.isNullOrBlank() }) return
         val app = getApplication<Application>()
         if (!chatId.isNullOrBlank()) {
-            ai.antigem.data.files.AttachedFiles.rememberCopies(app, chatId, refs)
+            ai.antigem.data.files.AttachedFiles.rememberCopies(app, chatId, refs, attachments)
             return
         }
         viewModelScope.launch {
@@ -1341,7 +1346,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 currentConversation.first {
                     it != null && it.id.isNotBlank() && it.agent == origin.agent && it.paseo == origin.paseo
                 }
-            }?.id?.let { ai.antigem.data.files.AttachedFiles.rememberCopies(app, it, refs) }
+            }?.id?.let { ai.antigem.data.files.AttachedFiles.rememberCopies(app, it, refs, attachments) }
         }
     }
     fun retryMessage(target: ChatMessage) {
@@ -1845,7 +1850,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                         startCopy(uri, context, fileName, fileSize, mimeType, shrunk)
                         return
                     }
-                    _attachments.value = _attachments.value + ChatAttachment(
+                    val attachment = ChatAttachment(
                         id = newAttachmentId(),
                         name = ai.antigem.data.files.ImageShrinker.nameFor(fileName, shrunk),
                         path = "",
@@ -1855,6 +1860,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                         mimeType = shrunk.mimeType,
                         base64 = android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP)
                     )
+                    if (isPaseoActive) {
+                        _attachments.update { it + attachment }
+                    } else {
+                        val saved = withContext(Dispatchers.IO) {
+                            ai.antigem.data.files.AttachedFiles.saveLocal(context, attachment,
+                                contentResolver.openInputStream(uri) ?: error("无法读取原始图片。"), fileName)
+                        }
+                        if (attachmentFocus() == focus) _attachments.update { it + saved }
+                        else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
+                    }
                     return
                 }
                 // an image Android cannot decode (e.g. TIFF) goes to the agent as a file
@@ -1872,11 +1887,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 if (bytes != null && origin.snapshot().matchesDestination(currentSendOrigin().snapshot()) &&
                     _attachments.value.filter { !it.reference && ai.antigem.data.files.AttachedFiles.isInlineTextMime(it.mimeType.orEmpty()) }
                         .sumOf { it.size } + bytes.size <= 1024 * 1024) {
-                    _attachments.update { it + ChatAttachment(
-                        id = newAttachmentId(), name = fileName, path = "", localUri = uri.toString(),
+                    val attachment = ChatAttachment(
+                        id = newAttachmentId(), name = fileName, path = "",
                         size = bytes.size.toLong(), mimeType = mimeType,
                         base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-                    ) }
+                    )
+                    val saved = withContext(Dispatchers.IO) {
+                        ai.antigem.data.files.AttachedFiles.saveLocal(context, attachment, bytes.inputStream())
+                    }
+                    if (attachmentFocus() == focus) _attachments.update { it + saved }
+                    else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
                     return
                 }
                 if (!origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) return
@@ -2058,6 +2078,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     private fun discardAttachment(target: ChatAttachment) {
         val job = uploadJobs.remove(target.id)
         job?.cancel()
+        if (!target.localUri.isNullOrBlank()) viewModelScope.launch(Dispatchers.IO) {
+            ai.antigem.data.files.AttachedFiles.discardLocal(getApplication(), target)
+        }
         if (target.reference) {
             val (folder, connection) = uploadFolders.remove(target.id) ?: return
             val delete: () -> Unit = { viewModelScope.launch(Dispatchers.IO) {

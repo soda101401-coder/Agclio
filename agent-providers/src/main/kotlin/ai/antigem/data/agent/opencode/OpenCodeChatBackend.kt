@@ -1799,8 +1799,8 @@ class OpenCodeChatBackend(
             // OpenCode was still replying in this chat: the message waits in its queue (its checkpoint is mid-turn)
             val busy = transcript.isTurnActive
             // images show as previews, other files sent by the app by name; files by path come from the text's list
-            val images = atts.filter { it.isImage && !it.base64.isNullOrBlank() }
-            transcript.addLocalPrompt(msgId, text, atts.filter { !it.reference && it !in images }.map { it.name }, images)
+            val inline = atts.filter { !it.base64.isNullOrBlank() }
+            transcript.addLocalPrompt(msgId, text, atts.filter { !it.reference && it !in inline }.map { it.name }, inline)
             turnStartedAt = System.nanoTime()
             lastActivityAt = System.currentTimeMillis()
             startWatchdog()

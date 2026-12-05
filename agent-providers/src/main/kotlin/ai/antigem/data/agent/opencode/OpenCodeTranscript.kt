@@ -264,18 +264,24 @@ class OpenCodeTranscript(var sessionId: String = "") {
                 val msg = Msg(id, "user", created)
                 msg.text = m.str("text") ?: m.o("payload").str("text") ?: ""
                 val files = (m.a("files") ?: m.o("payload").a("files")).orEmpty().mapNotNull { it.obj() }
-                // a stored file is {data (base64), mime, source, name}: images become previews, the rest a name
-                val images = files.mapIndexedNotNull { i, f ->
-                    val mime = f.str("mime").orEmpty()
-                    val data = f.str("data").orEmpty()
-                    if (!mime.startsWith("image/") || data.isBlank()) null
-                    else ai.antigem.domain.model.ChatAttachment(
-                        id = "${id}_img_$i", name = f.str("name") ?: "image", path = "", isImage = true, mimeType = mime, base64 = data
+                // Native stored payloads are attachment cards, not just names.
+                val inline = files.mapIndexedNotNull { i, f ->
+                    val uri = f.str("uri").orEmpty()
+                    val mime = f.str("mime") ?: uri.takeIf { it.startsWith("data:") }?.substringAfter("data:")?.substringBefore(';')
+                        ?: "application/octet-stream"
+                    val data = f.str("data")?.takeIf { it.isNotBlank() }
+                        ?: uri.takeIf { it.startsWith("data:") && it.contains(";base64,") }?.substringAfter(";base64,")
+                    if (data.isNullOrBlank()) null
+                    else i to ai.antigem.domain.model.ChatAttachment(
+                        id = "${id}_file_$i", name = f.str("name") ?: if (mime.startsWith("image/")) "image" else "attachment",
+                        path = "", isImage = mime.startsWith("image/"), mimeType = mime, base64 = data
                     )
                 }
-                msg.images = images
-                msg.attachmentNames = files.filter { f -> !(f.str("mime").orEmpty().startsWith("image/") && !f.str("data").isNullOrBlank()) }
-                    .mapNotNull { it.str("name") ?: it.str("uri")?.substringAfterLast('/') }
+                msg.images = inline.map { it.second }
+                val restoredIndices = inline.map { it.first }.toSet()
+                msg.attachmentNames = files.mapIndexedNotNull { i, f ->
+                    if (i in restoredIndices) null else f.str("name") ?: f.str("uri")?.substringAfterLast('/')
+                }
                 messages[id] = msg
             }
             "assistant" -> {

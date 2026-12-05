@@ -25,6 +25,84 @@ object AttachedFiles {
     private const val UPLOADS_MARK = "/.antigem/uploads/"
     private const val OCTET = "application/octet-stream"
     private const val ORIGINAL_NOTE = "full-size original of an image attached above"
+    private const val LOCAL_ROOT = "chat_attachments"
+    private const val LOCAL_PREFIX = "app-attachment:"
+    private val LOCAL_ID = Regex("att_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+    private fun safeName(name: String): String =
+        name.map { if (it == '/' || it == '\\' || it.isISOControl()) '_' else it }
+            .joinToString("").trim().take(160).let { if (it.isBlank() || it == "." || it == "..") "attachment" else it }
+
+    private fun localDirectory(context: Context, id: String): java.io.File {
+        require(LOCAL_ID.matches(id))
+        return java.io.File(context.filesDir, "$LOCAL_ROOT/$id")
+    }
+
+    /** Save a picked attachment for chat preview without giving the CLI an Android path. */
+    fun saveLocal(context: Context, attachment: ChatAttachment, source: java.io.InputStream,
+                  originalName: String = attachment.name): ChatAttachment {
+        val dir = localDirectory(context, attachment.id)
+        check(dir.mkdirs()) { "无法创建附件目录。" }
+        val file = java.io.File(dir, safeName(originalName))
+        try {
+            source.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            return attachment.copy(localUri = uri.toString())
+        } catch (failure: Throwable) {
+            dir.deleteRecursively()
+            throw failure
+        }
+    }
+
+    private fun localKey(context: Context, attachment: ChatAttachment): String? {
+        if (!LOCAL_ID.matches(attachment.id)) return null
+        val uri = attachment.localUri ?: return null
+        val dir = localDirectory(context, attachment.id)
+        val file = dir.listFiles()?.singleOrNull { it.isFile } ?: return null
+        val ownedUri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        return (LOCAL_PREFIX + attachment.id).takeIf { ownedUri.toString() == uri }
+    }
+
+    /** A draft can share a previously sent attachment when edited; never remove a retained copy. */
+    @Synchronized
+    fun discardLocal(context: Context, attachment: ChatAttachment) {
+        val key = localKey(context, attachment) ?: return
+        if (index(context).all.values.any { key in (it as? Set<*>).orEmpty() }) return
+        localDirectory(context, attachment.id).deleteRecursively()
+    }
+
+    /** Historical native inline payloads need no second persistent copy; materialize only on preview. */
+    fun previewUri(context: Context, attachment: ChatAttachment): android.net.Uri? {
+        val existing = attachment.localUri?.takeIf { it.startsWith("content://") }?.let(android.net.Uri::parse)
+        if (existing != null && runCatching {
+                context.contentResolver.openInputStream(existing)?.use { true } == true
+            }.getOrDefault(false)) return existing
+        val encoded = attachment.base64?.takeIf { it.isNotBlank() } ?: return null
+        val bytes = java.util.Base64.getDecoder().decode(encoded)
+        val folder = java.io.File(context.cacheDir, "attachment-preview/${java.util.UUID.randomUUID()}")
+        check(folder.mkdirs())
+        val file = java.io.File(folder, safeName(attachment.name))
+        try {
+            file.writeBytes(bytes)
+            return androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        } catch (failure: Throwable) {
+            folder.deleteRecursively()
+            throw failure
+        }
+    }
+
+    /** Local copies are deleted on the phone; compatibility copies still use the existing file service. */
+    fun deleteLocalCopies(context: Context, copies: List<String>): List<String> = copies.filter { key ->
+        if (!key.startsWith(LOCAL_PREFIX)) true
+        else {
+            val id = key.removePrefix(LOCAL_PREFIX)
+            if (LOCAL_ID.matches(id)) synchronized(this) {
+                if (index(context).all.values.none { key in (it as? Set<*>).orEmpty() })
+                    localDirectory(context, id).deleteRecursively()
+            }
+            false
+        }
+    }
 
     // Inline text is a bounded message input, not a document parsing service.
     const val INLINE_TEXT_BYTES = 200_000
@@ -145,8 +223,9 @@ object AttachedFiles {
 
     /** Remembers the copies [refs] use under chat [chatId]. */
     @Synchronized
-    fun rememberCopies(context: Context, chatId: String, refs: List<Ref>) {
-        val folders = refs.mapNotNull { uploadFolderOf(it.path) }.toSet()
+    fun rememberCopies(context: Context, chatId: String, refs: List<Ref>, attachments: List<ChatAttachment> = emptyList()) {
+        val folders = (refs.mapNotNull { uploadFolderOf(it.path) } +
+            attachments.mapNotNull { localKey(context, it) }).toSet()
         if (folders.isEmpty() || chatId.isBlank()) return
         val prefs = index(context)
         prefs.edit().putStringSet(chatId, prefs.getStringSet(chatId, emptySet()).orEmpty() + folders).apply()
@@ -168,6 +247,6 @@ object AttachedFiles {
         val folders = prefs.getStringSet(chatId, null) ?: return emptyList()
         prefs.edit().remove(chatId).apply()
         val stillUsed = prefs.all.filterKeys { it != chatId }.values.flatMap { (it as? Set<*>).orEmpty() }.toSet()
-        return folders.filter { it !in stillUsed && isUploadCopy("$it/") }
+        return folders.filter { it !in stillUsed && (isUploadCopy("$it/") || it.startsWith(LOCAL_PREFIX)) }
     }
 }

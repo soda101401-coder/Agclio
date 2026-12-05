@@ -912,6 +912,12 @@ private fun UserMessageDocumentItem(
                     fileLinkHandler.onOpenFile(java.net.URLEncoder.encode(attachment.path, "UTF-8"))
                     return@clickable
                 }
+                if (!attachment.localUri.isNullOrBlank() || !attachment.base64.isNullOrBlank()) {
+                    scope.launch {
+                        openChatLocalAttachment(context, attachment)
+                    }
+                    return@clickable
+                }
                 val bridgeUrl = attachment.url?.takeIf { HubMediaResolver.isBridgeFileUrl(it) }
                 if (bridgeUrl != null && attachment.localUri.isNullOrBlank()) {
                     // saved on the bridge (Claude chat): fetch it, then open like a local file
@@ -940,9 +946,10 @@ private fun UserMessageDocumentItem(
                     val targetPath = when {
                         attachment.path.isNotBlank() -> attachment.path
                         !attachment.localUri.isNullOrBlank() -> attachment.localUri.orEmpty()
-                        else -> attachment.name
+                        else -> ""
                     }
-                    fileLinkHandler.onOpenFile(targetPath)
+                    if (targetPath.isNotBlank()) fileLinkHandler.onOpenFile(targetPath)
+                    else AppToastHelper.showToast(context.getString(R.string.message_bubble_attachment_unavailable, attachment.name), ChatToastType.ERROR)
                 } else {
                     try {
                         val uri = when {
@@ -1006,3 +1013,21 @@ private fun UserMessageDocumentItem(
     }
 }
 
+
+/** Shared draft/history preview for phone-owned attachments. Never route their URI through a guest runtime. */
+internal suspend fun openChatLocalAttachment(context: Context, attachment: ai.antigem.domain.model.ChatAttachment) {
+    try {
+        val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            ai.antigem.data.files.AttachedFiles.previewUri(context, attachment)
+        } ?: error(context.getString(R.string.message_bubble_attachment_unavailable, attachment.name))
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, context.contentResolver.getType(uri) ?: attachment.mimeType ?: "*/*")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, attachment.name))
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        AppToastHelper.showToast(context.getString(R.string.message_bubble_cannot_open, failure.message.orEmpty()), ChatToastType.ERROR)
+    }
+}
