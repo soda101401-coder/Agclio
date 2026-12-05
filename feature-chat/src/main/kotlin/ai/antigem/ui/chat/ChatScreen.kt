@@ -2338,6 +2338,18 @@ fun ChatScreen(
                                 Text(conversationError.orEmpty(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
+                            if (mode.isSiwc) {
+                                siwcChat?.let { chat ->
+                                    if (chat.usagePaused.collectAsStateWithLifecycle().value) {
+                                        Row(Modifier.padding(horizontal = 8.dp)) {
+                                            androidx.compose.material3.TextButton(onClick = {
+                                                runCatching { currentUriHandler.openUri(ai.antigem.data.agent.openai.SiwcAccounts.USAGE_URL) }
+                                            }) { Text("ChatGPT Usage") }
+                                            androidx.compose.material3.TextButton(onClick = chat::resumePlanUsage) { Text("Resume") }
+                                        }
+                                    }
+                                }
+                            }
                             val overlayStatus = visibleRunSnapshot?.takeIf {
                                 !statusInWorkspace && !isReadOnlyChat && draftState.slashTrigger == null && draftState.mentionTrigger == null
                             }
