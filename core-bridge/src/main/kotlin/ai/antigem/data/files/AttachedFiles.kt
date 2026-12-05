@@ -127,22 +127,26 @@ object AttachedFiles {
         return try {
             val hash = messageHash(agent, messageId)
             if (MESSAGE_PREFIX + hash !in index(context).getStringSet(chatId, emptySet()).orEmpty()) return text to native
-            val file = messageFile(context, hash)
-            if (!file.isFile) return text to native
-            val copies = recordJson.decodeFromString(messageSerializer, file.readText())
+            val file = android.util.AtomicFile(messageFile(context, hash))
+            // Read through AtomicFile as well as writing through it: an interrupted replace can
+            // leave only the backup, and a concurrent read must never parse a partial record.
+            val copies = recordJson.decodeFromString(messageSerializer,
+                file.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() })
             val remaining = native.toMutableList()
             var display = text
-            val restored = copies.mapNotNull { record ->
+            val restored = copies.map { record ->
                 val attachment = record.attachment
-                val original = localFile(context, attachment) ?: return@mapNotNull null
+                val original = localFile(context, attachment)
                 val match = if (record.payloadHash == null) -1 else remaining.indexOfFirst {
                     it.isImage == attachment.isImage && it.base64?.let(::digest) == record.payloadHash
                 }
                 val nativePayload = if (match >= 0) remaining.removeAt(match).base64 else null
-                val localPayload = if (nativePayload == null && isInlineTextMime(attachment.mimeType.orEmpty())) {
+                val localPayload = if (nativePayload == null && original != null && isInlineTextMime(attachment.mimeType.orEmpty())) {
                     original.inputStream().use(::readInlineText)?.let { java.util.Base64.getEncoder().encodeToString(it) }
                         ?.takeIf { digest(it) == record.payloadHash }
                 } else null
+                // Preserve the attachment identity even if the phone copy is gone. Replay can
+                // then reject incomplete input rather than silently dropping that attachment.
                 val result = attachment.copy(base64 = nativePayload ?: localPayload)
                 if (inlineTextInPrompt) decodeInlineText(result)?.let { body ->
                     display = stripInlineBlock(display, "Attached file: ${attachment.name}\n$body", first = agent == "claude")
