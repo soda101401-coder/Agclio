@@ -3364,7 +3364,7 @@ class CodexChatBackend(
             val (input, message) = original
             // A history response may omit image payloads. Never roll back and then silently resend an incomplete prompt.
             val imageInputs = input.count { it.obj()?.str("type") in setOf("image", "localImage") }
-            if (message.attachments.count { it.isImage && !it.reference } > imageInputs ||
+            if (message.attachments.count { it.isImage && !it.reference && !it.localUri.isNullOrBlank() } > imageInputs ||
                 input.any { part ->
                     val obj = part.obj()
                     when (obj.str("type")) {

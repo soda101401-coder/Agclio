@@ -58,7 +58,11 @@ enum class PaseoStartupPhase { IDLE, STARTING, CONNECTING, INITIALIZING, READY, 
 class PaseoChatBackend(
     private val app: Application,
     private val scope: CoroutineScope,
-    private val store: ChatSessionStore
+    private val store: ChatSessionStore,
+    // APP supplies its existing attachment storage; the Paseo module stays independent of core-bridge.
+    private val retainAttachments: (String, String, String, List<ChatAttachment>) -> Unit = { _, _, _, _ -> },
+    private val restoreAttachments: (String, String, String) -> List<ChatAttachment> = { _, _, _ -> emptyList() },
+    private val discardAttachments: (List<ChatAttachment>) -> Unit = {}
 ) : AgentChatOptionsBackend {
     private val client = PaseoDaemonClient(app)
     private val localDaemon = PaseoLocalDaemonAccess(app)
@@ -1084,12 +1088,18 @@ class PaseoChatBackend(
                             }
                         }
                     )
+                    if (attachments.isNotEmpty()) withContext(Dispatchers.IO) {
+                        retainAttachments(server, agentId, submission.id, attachments)
+                    }
                 } else {
                     requireOrigin()
                     val response = client.sendPrompt(agentId, wireText, messageId = submission.id, activeTurnBehavior = activeTurnBehavior, images = images, attachments = uploaded)
                     val payload = response.optJSONObject("payload") ?: response
                     check(payload.optBoolean("accepted", false)) {
                         payload.optString("error").ifBlank { "Paseo 未接受消息" }
+                    }
+                    if (attachments.isNotEmpty()) withContext(Dispatchers.IO) {
+                        retainAttachments(server, agentId, submission.id, attachments)
                     }
                     val isQueued = payload.optString("deliveryStatus") == "queued"
                     if (!isQueued) context?.second?.invoke(agentId)
@@ -1210,7 +1220,10 @@ class PaseoChatBackend(
     }
 
     fun dismissSubmission(id: String) {
+        val discarded = _submissions.value[id]
         _submissions.update { it - id }
+        if (discarded?.failed == true && !discarded.accepted)
+            scope.launch(Dispatchers.IO) { discardAttachments(discarded.attachments) }
     }
 
     fun stopCurrent() {
@@ -1895,9 +1908,18 @@ class PaseoChatBackend(
             val clientId = row.item.optString("clientMessageId")
             val messageId = row.item.optString("messageId")
             val text = row.item.optString("text")
-            _submissions.value.values.firstOrNull {
-                it.conversationId == id && (it.id == clientId || (clientId.isBlank() && it.initial && it.text == text))
-            }?.attachments ?: timelineReplicas[id]?.publishedMessages?.firstOrNull { it.id == clientId || it.id == messageId }?.attachments.orEmpty()
+            val server = client.serverId
+            val pending = _submissions.value.values.firstOrNull {
+                it.serverId == server && it.conversationId == id &&
+                    (it.id == clientId || (clientId.isBlank() && it.initial && it.text == text))
+            }
+            val cached = timelineReplicas[id]?.publishedMessages?.firstOrNull { it.id == clientId || it.id == messageId }?.attachments
+            if (server != null && pending != null && pending.id == clientId && pending.attachments.isNotEmpty()) {
+                // A real native echo also confirms delivery if the RPC response was lost.
+                scope.launch(Dispatchers.IO) { retainAttachments(server, id, clientId, pending.attachments) }
+            }
+            pending?.attachments ?: cached?.takeIf { it.isNotEmpty() }
+                ?: if (server != null && clientId.isNotBlank()) restoreAttachments(server, id, clientId) else emptyList()
         } else emptyList()
         projectPaseoRow(messages, id, row, live, attachments)
     }

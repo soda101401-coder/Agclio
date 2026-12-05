@@ -45,15 +45,28 @@ object AttachedFiles {
 
     /** Save a picked attachment for chat preview without giving the CLI an Android path. */
     fun saveLocal(context: Context, attachment: ChatAttachment, source: java.io.InputStream,
-                  originalName: String = attachment.name): ChatAttachment {
+                  originalName: String = attachment.name, maxBytes: Long = Long.MAX_VALUE): ChatAttachment {
         return source.use { input ->
             val dir = localDirectory(context, attachment.id)
             check(dir.mkdirs()) { "无法创建附件目录。" }
             val file = java.io.File(dir, safeName(originalName))
             try {
-                file.outputStream().use { output -> input.copyTo(output) }
+                file.outputStream().use { output ->
+                    if (maxBytes == Long.MAX_VALUE) input.copyTo(output)
+                    else {
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= maxBytes) { "附件超过允许的大小：${attachment.name}" }
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                }
                 val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                attachment.copy(localUri = uri.toString())
+                attachment.copy(localUri = uri.toString(), size = if (attachment.base64.isNullOrBlank()) file.length() else attachment.size)
             } catch (failure: Throwable) {
                 dir.deleteRecursively()
                 throw failure

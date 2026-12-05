@@ -71,7 +71,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             ai.antigem.ui.components.AppToastHelper.showToast(message, ai.antigem.ui.components.ChatToastType.ERROR)
         }
     }
-    val paseoBackend = ai.antigem.data.agent.paseo.PaseoChatBackend(application, viewModelScope, store)
+    val paseoBackend = ai.antigem.data.agent.paseo.PaseoChatBackend(application, viewModelScope, store,
+        retainAttachments = { server, agent, message, attachments ->
+            ai.antigem.data.files.AttachedFiles.rememberMessage(application, "paseo:$server:$agent", "paseo:$server", message, attachments)
+        },
+        restoreAttachments = { server, agent, message ->
+            ai.antigem.data.files.AttachedFiles.restoreMessage(application, "paseo:$server:$agent", "paseo:$server",
+                message, "", emptyList()).second
+        },
+        discardAttachments = { attachments ->
+            attachments.forEach { ai.antigem.data.files.AttachedFiles.discardLocal(application, it) }
+        })
     val agyBackend: ai.antigem.data.agent.agy.AgyChatBackend = ai.antigem.data.agent.agy.AgyChatBackend(
         application = application,
         backendScope = viewModelScope,
@@ -1879,22 +1889,31 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                         mimeType = shrunk.mimeType,
                         base64 = android.util.Base64.encodeToString(shrunk.bytes, android.util.Base64.NO_WRAP)
                     )
-                    if (isPaseoActive) {
-                        _attachments.update { it + attachment }
-                    } else {
-                        val saved = withContext(Dispatchers.IO) {
-                            ai.antigem.data.files.AttachedFiles.saveLocal(context, attachment,
-                                contentResolver.openInputStream(uri) ?: error("无法读取原始图片。"), fileName)
-                        }
-                        if (attachmentFocus() == focus) _attachments.update { it + saved }
-                        else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
+                    val saved = withContext(Dispatchers.IO) {
+                        ai.antigem.data.files.AttachedFiles.saveLocal(context, attachment,
+                            contentResolver.openInputStream(uri) ?: error("无法读取原始图片。"), fileName)
                     }
+                    if (attachmentFocus() == focus) _attachments.update { it + saved }
+                    else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
                     return
                 }
                 // an image Android cannot decode (e.g. TIFF) goes to the agent as a file
             }
+            if (isPaseoActive) {
+                val limit = 50L * 1024 * 1024
+                require(fileSize <= limit) { "Paseo 文件不能超过 50 MB：$fileName" }
+                val attachment = ChatAttachment(id = newAttachmentId(), name = fileName, path = "",
+                    size = fileSize, mimeType = mimeType)
+                val saved = withContext(Dispatchers.IO) {
+                    ai.antigem.data.files.AttachedFiles.saveLocal(context, attachment,
+                        contentResolver.openInputStream(uri) ?: error("无法读取附件。"), maxBytes = limit)
+                }
+                if (attachmentFocus() == focus) _attachments.update { it + saved }
+                else withContext(Dispatchers.IO) { ai.antigem.data.files.AttachedFiles.discardLocal(context, saved) }
+                return
+            }
             val origin = currentSendOrigin()
-            val directText = !isPaseoActive && !origin.cloud &&
+            val directText = !origin.cloud &&
                 ai.antigem.data.files.AttachedFiles.isInlineTextMime(mimeType) &&
                 if (isAcpActive) acpBackend.supportsDirectAttachment(origin.conversationId, mimeType)
                 else origin.agent in setOf(AgentKind.AGY, AgentKind.CODEX, AgentKind.OPENCODE, AgentKind.CLAUDE)
@@ -1934,13 +1953,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** Streams a picked file to [AttachedFiles.UPLOADS_DIR] on the bridge machine; its chip shows the progress. */
     private fun startCopy(uri: android.net.Uri, context: android.content.Context, fileName: String, fileSize: Long, mimeType: String,
         image: ai.antigem.data.files.ImageShrinker.Shrunk? = null) {
-        if (isPaseoActive) {
-            _attachments.update { it + ChatAttachment(
-                id = newAttachmentId(), name = fileName, path = "", localUri = uri.toString(),
-                size = fileSize, mimeType = mimeType
-            ) }
-            return
-        }
         val id = newAttachmentId()
         val connection = ai.antigem.data.local.RustPublicServices.editorConnectionScope()
         val folder = ai.antigem.data.files.AttachedFiles.newUploadFolder(
