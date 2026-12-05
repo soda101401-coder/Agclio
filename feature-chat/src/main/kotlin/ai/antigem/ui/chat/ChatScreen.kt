@@ -2344,8 +2344,8 @@ fun ChatScreen(
                                         Row(Modifier.padding(horizontal = 8.dp)) {
                                             androidx.compose.material3.TextButton(onClick = {
                                                 runCatching { currentUriHandler.openUri(ai.antigem.data.agent.openai.SiwcAccounts.USAGE_URL) }
-                                            }) { Text("ChatGPT Usage") }
-                                            androidx.compose.material3.TextButton(onClick = chat::resumePlanUsage) { Text("Resume") }
+                                            }) { Text(stringResource(R.string.siwc_usage)) }
+                                            androidx.compose.material3.TextButton(onClick = chat::resumePlanUsage) { Text(stringResource(R.string.siwc_resume_usage)) }
                                         }
                                     }
                                 }
