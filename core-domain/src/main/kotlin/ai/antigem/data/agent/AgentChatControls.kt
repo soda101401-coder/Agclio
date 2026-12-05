@@ -149,7 +149,7 @@ data class AgentChatControls(
 interface AgentChatOptionsBackend {
     fun observeChatOptions(modelId: String): kotlinx.coroutines.flow.Flow<List<AgentControl>>
     fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String)
-    /** Only controls marked confirmedWrite use this path. Success means native read-back confirmed it. */
+    /** Confirmed controls report success after native read-back or validation and commitment of a next-turn override. */
     fun selectConfirmedChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String,
                                   onComplete: (Boolean) -> Unit) { onComplete(false) }
 }
