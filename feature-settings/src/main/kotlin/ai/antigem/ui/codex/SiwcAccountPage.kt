@@ -51,15 +51,15 @@ fun SiwcAccountPage(onBack: () -> Unit, embedded: Boolean = false, onStartChat: 
         operation = scope.launch {
             try { action() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: SiwcException) { failure = error.code }
+            catch (error: SiwcException) { failure = error.diagnostic; state = runCatching { accounts.state() }.getOrDefault(state) }
             catch (_: Exception) { failure = "operation_failed" }
             finally { busy = false; signingIn = false }
         }
     }
 
-    fun signIn(id: String?) = run(login = true) {
+    fun signIn(id: String?, requestConsent: Boolean = false) = run(login = true) {
         try {
-            val next = accounts.signIn(id, ::open)
+            val next = accounts.signIn(id, requestConsent, ::open)
             state = next
             models = null
             val authorized = next.accounts.firstOrNull { it.id == next.activeId && it.connected && it.planUsage }
@@ -116,8 +116,8 @@ fun SiwcAccountPage(onBack: () -> Unit, embedded: Boolean = false, onStartChat: 
                     icon = DsRoundedIcons.Account, trailingText = if (selected) stringResource(R.string.siwc_selected) else null)
                 if (account.connected && !selected) DsSettingsRow(title = stringResource(R.string.siwc_select),
                     enabled = !busy, onClick = { run { state = accounts.select(account.id); models = null } })
-                if (!account.connected || !account.planUsage) DsSettingsRow(title = stringResource(R.string.siwc_reconnect), enabled = !busy,
-                    onClick = { signIn(account.id) })
+                DsSettingsRow(title = stringResource(R.string.siwc_reconnect), enabled = !busy,
+                    onClick = { signIn(account.id, requestConsent = account.connected && !account.planUsage) })
                 if (account.connected) DsSettingsRow(title = stringResource(R.string.accounts_ui_sign_out),
                     destructive = true, enabled = !busy, onClick = { confirmSignOut = account })
             }
