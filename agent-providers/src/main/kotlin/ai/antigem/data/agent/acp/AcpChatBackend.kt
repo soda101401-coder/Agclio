@@ -93,8 +93,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             get() = ((request["params"] as? JsonObject)?.get("sessionId") as? JsonPrimitive)
                 ?.takeIf { it.isString }?.content
     }
-    data class Elicitation(val form: AcpElicitationForm, val reply: CompletableDeferred<JsonObject>,
-        val id: String = UUID.randomUUID().toString(), val nativeSessionId: String? = null)
+    data class Elicitation(val form: AcpElicitationForm?, val reply: CompletableDeferred<JsonObject>,
+        val id: String = UUID.randomUUID().toString(), val nativeSessionId: String? = null,
+        val urlRequest: AcpUrlElicitation? = null, val agentName: String = "",
+        val requestScopeId: JsonElement? = null, val connectionRevision: Long = 0)
     data class SessionState(
         val transcript: Transcript,
         val busy: Boolean = false,
@@ -314,7 +316,18 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private suspend fun routeAgyInteraction(transport: AgyTransport, request: JsonObject,
         registered: () -> Unit = {}): JsonObject {
         val owner = withContext(Dispatchers.Main.immediate) {
-            if (agyTransports[transport.key] === transport) transportOwner(transport, request) else null
+            if (agyTransports[transport.key] !== transport) null
+            else if (request.str("method") == "elicitation/create" && request.obj("params")?.containsKey("requestId") == true) {
+                val requestScope = transport.client?.pendingRequestScope(request.obj("params")?.get("requestId"))
+                val nativeId = requestScope?.second
+                val members = transportMembers(transport)
+                if (nativeId != null) members.entries.singleOrNull { (id, member) ->
+                    member.first.subagents?.registry?.owns(nativeId) == true ||
+                        stateOrNull(id)?.transcript?.conversation?.sessionId == nativeId
+                } else if (requestScope?.first == "session/new") {
+                    members.entries.singleOrNull { it.key == transport.setupId }
+                } else null
+            } else transportOwner(transport, request)
         }
         val elicitation = request.str("method") == "elicitation/create"
         if (owner == null) {
@@ -2670,15 +2683,21 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private suspend fun requestElicitation(id: String, executor: Executor, revision: Long, request: JsonObject,
         registered: () -> Unit = {}): JsonObject {
         val params = request.obj("params") ?: return elicitationResult("cancel")
-        val form = AcpElicitationForm.parse(params) ?: return elicitationResult("decline")
+        val form = AcpElicitationForm.parse(params)
+        val urlRequest = AcpUrlElicitation.parse(params)
+        if (form == null && urlRequest == null) return elicitationResult("decline")
+        val requestScopeId = params["requestId"]
         val pending = Elicitation(form, CompletableDeferred(), nativeSessionId =
-            (params["sessionId"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            (params["sessionId"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
+            urlRequest = urlRequest, agentName = withContext(Dispatchers.Main.immediate) {
+                stateOrNull(id)?.transcript?.provider?.name.orEmpty()
+            }, requestScopeId = requestScopeId, connectionRevision = revision)
         return try {
             val accepted = withContext(Dispatchers.Main.immediate) {
                 val current = stateOrNull(id)
                 val accepted = if (executors[id] !== executor || executor.connectionRevision != revision ||
                     current == null ||
-                    !ownsInteraction(executor, current, pending.nativeSessionId) ||
+                    (pending.requestScopeId == null && !ownsInteraction(executor, current, pending.nativeSessionId)) ||
                     executionUnavailable(id) != null ||
                     (current.transcript.provider.usesManagedAgyAccount && agyAuthBusy(current.transcript.runtimeId)) ||
                     current.elicitations.size >= 16) false
@@ -2700,14 +2719,37 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     fun answerElicitation(conversationId: String, requestId: String, action: String, content: JsonObject? = null): Boolean {
         val current = stateOrNull(conversationId) ?: return false
         val pending = current.elicitations.firstOrNull()?.takeIf { it.id == requestId } ?: return false
+        val executor = executors[conversationId]
+        val ownsRequest = executor != null && executor.connectionRevision == pending.connectionRevision &&
+            if (pending.requestScopeId != null) {
+                // Before initialization has returned, the dedicated connection has
+                // already checked the RPC scope at admission.
+                executor.client?.let { it.pendingRequestScope(pending.requestScopeId) != null } ?: true
+            } else ownsInteraction(executor, current, pending.nativeSessionId)
         if (executionUnavailable(conversationId) != null ||
             (current.transcript.provider.usesManagedAgyAccount && agyAuthBusy(current.transcript.runtimeId)) ||
-            executors[conversationId]?.let { ownsInteraction(it, current, pending.nativeSessionId) } != true) {
+            !ownsRequest || pending.reply.isCompleted) {
             pending.reply.complete(elicitationResult("cancel"))
             return false
         }
-        if (action !in setOf("accept", "decline", "cancel") ||
-            (action == "accept" && (content == null || !pending.form.accepts(content)))) return false
+        if (action !in setOf("accept", "decline", "cancel")) return false
+        if (action == "accept") {
+            val url = pending.urlRequest
+            if (url != null) {
+                if (content != null) return false
+                try {
+                    // Only the user's explicit consent reaches this branch.
+                    // Never load authorization pages inside the app.
+                    app.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse(url.url))
+                        .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                    controlNotice("无法打开外部浏览器，请重试或取消。")
+                    return false
+                }
+            } else if (content == null || pending.form?.accepts(content) != true) return false
+        }
         return pending.reply.complete(elicitationResult(action, content))
     }
 
