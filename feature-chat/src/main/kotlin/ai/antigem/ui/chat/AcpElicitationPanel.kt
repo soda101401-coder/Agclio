@@ -24,8 +24,47 @@ internal fun AcpElicitationPanel(
     attributedSessionId: String? = null,
     onAnswer: (String, JsonObject?) -> Boolean,
 ) {
-    NativeElicitationFormPanel(request.id, request.form,
-        attribution = attributedSessionId?.let { "原生会话 $it" }, onAnswer = onAnswer)
+    val url = request.urlRequest
+    val attribution = listOfNotNull(request.agentName.takeIf { it.isNotBlank() },
+        attributedSessionId?.let { "原生会话 $it" }).joinToString(" · ")
+    if (url == null) {
+        request.form?.let {
+            NativeElicitationFormPanel(request.id, it, attribution = attribution, onAnswer = onAnswer)
+        }
+        return
+    }
+    var submitted by remember(request.id) { mutableStateOf(false) }
+    fun answer(action: String) {
+        if (!submitted && onAnswer(action, null)) submitted = true
+    }
+    AgentRequestFrame(
+        title = "外部网页授权",
+        subtitle = attribution,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        icon = DsRoundedIcons.Help,
+        actions = {
+            DsActionPair(
+                secondaryLabel = "拒绝",
+                primaryLabel = "同意并打开",
+                onSecondary = { answer("decline") },
+                onPrimary = { answer("accept") },
+                primaryEnabled = !submitted,
+                secondaryEnabled = !submitted,
+            )
+            DsButton(text = "取消", onClick = { answer("cancel") }, enabled = !submitted,
+                kind = DsButtonKind.TEXT, modifier = Modifier.align(Alignment.End))
+        }
+    ) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(url.message, style = MaterialTheme.typography.bodyMedium)
+            Text(url.host, style = MaterialTheme.typography.titleSmall)
+            Text(url.url, style = MaterialTheme.typography.bodySmall)
+            if (url.warning) Text("请仔细核对域名及连接安全性。", color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall)
+            Text("授权在外部浏览器完成，打开网页不代表授权成功。", style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
 /** Render standard MCP/ACP form fields without changing the native response contract. */
