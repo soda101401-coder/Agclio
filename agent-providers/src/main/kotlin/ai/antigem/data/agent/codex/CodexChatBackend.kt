@@ -1775,12 +1775,11 @@ class CodexChatBackend(
         binding: RustCodexRuntime.Binding?) {
         val b64 = a.base64
         // a file by path is already listed in the message's text; only an image's shrunk copy is sent itself
-        if (a.reference && b64.isNullOrBlank()) return
+        if (a.reference && b64.isNullOrBlank() && a.path.isNotBlank()) return
         if (b64.isNullOrBlank()) {
-            if (a.path.startsWith("/")) {
-                if (a.isImage) inputs.add(buildJsonObject { put("type", "localImage"); put("path", a.path) })
-                else notes.add("Attached file: ${a.path}")
-            }
+            require(a.path.startsWith("/")) { "无法读取附件：${a.name}" }
+            if (a.isImage) inputs.add(buildJsonObject { put("type", "localImage"); put("path", a.path) })
+            else notes.add("Attached file: ${a.path}")
             return
         }
         val mime = a.mimeType.orEmpty()
@@ -1799,16 +1798,9 @@ class CodexChatBackend(
             return
         }
         // Preserve the existing compatibility input for unsupported binary attachments.
-        client.upload(a.name, b64, project, binding)
-            .onSuccess { path ->
-                val mime = a.mimeType.orEmpty()
-                if (a.isImage || mime.startsWith("image/")) inputs.add(buildJsonObject { put("type", "localImage"); put("path", path) })
-                else notes.add("Attached file `${a.name}` (saved at $path)")
-            }
-            .onFailure {
-                if (it is kotlinx.coroutines.CancellationException || binding != null) throw it
-                notes.add("(The attachment ${a.name} could not be saved on the server: ${it.message})")
-            }
+        val path = client.upload(a.name, b64, project, binding).getOrThrow()
+        if (a.isImage || mime.startsWith("image/")) inputs.add(buildJsonObject { put("type", "localImage"); put("path", path) })
+        else notes.add("Attached file `${a.name}` (saved at $path)")
     }
 
     private fun fail(clientId: String, title: String, e: Throwable?) {
@@ -3359,6 +3351,12 @@ class CodexChatBackend(
             if (attachedId != sid || wantedId != sid) return@launch
             if (transcript.isTurnActive) { _toasts.tryEmit("请先停止回复"); return@launch }
             val turn = transcript.turnOfItem(assistantMessageId)
+            // Native revert removes the entire turn, including any user steering messages.
+            // Replaying only its initial prompt would silently discard those later inputs.
+            if (turn != null && turn.items.values.count { it.type == "userMessage" } > 1) {
+                _toasts.tryEmit("此轮包含多条用户输入，暂不能完整重新生成；原历史已保留。")
+                return@launch
+            }
             val original = turn?.let { transcript.replayPrompt(it) }
             if (turn == null || original == null) { _toasts.tryEmit("此处没有可重试的原生消息"); return@launch }
             val (input, message) = original
