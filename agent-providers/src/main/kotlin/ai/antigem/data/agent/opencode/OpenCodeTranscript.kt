@@ -281,9 +281,25 @@ class OpenCodeTranscript(var sessionId: String = "", private val attachmentConte
                     attachmentContext, sessionId, "opencode", id, "", inline.map { it.second }
                 ).second
                 val restoredIndices = inline.map { it.first }.toSet()
+                val fileNames = files.map { f ->
+                    f.str("name")?.takeIf { it.isNotBlank() }
+                        ?: f.str("uri")?.takeUnless { it.startsWith("data:") }
+                            ?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                }
                 msg.attachmentNames = files.mapIndexedNotNull { i, f ->
-                    if (i in restoredIndices) null else (f.str("name") ?: f.str("uri")?.substringAfterLast('/'))
-                        ?.takeUnless { name -> msg.images.any { it.name == name } }
+                    if (i in restoredIndices) return@mapIndexedNotNull null
+                    val name = fileNames[i]
+                    // A local original can recover one omitted payload, but a shared filename
+                    // cannot prove that two distinct native file parts are the same attachment.
+                    val recovered = name != null && fileNames.count { it == name } == 1 &&
+                        msg.images.count { original ->
+                            original.name == name && !original.localUri.isNullOrBlank() &&
+                                (f.str("mime") == null || f.str("mime") == original.mimeType) &&
+                                inline.none { (_, native) ->
+                                    !original.base64.isNullOrBlank() && original.base64 == native.base64
+                                }
+                        } == 1
+                    if (recovered) null else name ?: "attachment"
                 }
                 messages[id] = msg
             }
