@@ -214,6 +214,10 @@ class SiwcAccounts private constructor(context: Context) {
                         val token = checkNotNull(valid(id).accessToken)
                         val request = SiwcProtocol.responseRequest(token, model, history, instructions, reasoning, toolNamespaces)
                         EventSources.createFactory(SiwcProtocol.http).newEventSource(request, object : EventSourceListener() {
+                            private var requestId: String? = null
+                            override fun onOpen(eventSource: EventSource, response: Response) {
+                                requestId = response.header("x-request-id")
+                            }
                             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                                 val event = runCatching { Json.parseToJsonElement(data) as? JsonObject }.getOrNull()
                                 if (event == null) {
@@ -228,9 +232,7 @@ class SiwcAccounts private constructor(context: Context) {
                                         eventSource.cancel()
                                     }
                                     "response.failed", "response.incomplete", "error" -> {
-                                        val error = (event["response"] as? JsonObject)?.get("error") as? JsonObject
-                                        close(SiwcException(SiwcProtocol.errorCode(error?.string("code") ?: event.string("code")
-                                            ?: event.string("type") ?: type)))
+                                        close(SiwcProtocol.eventError(event, type, requestId))
                                         eventSource.cancel()
                                     }
                                     else -> if (trySendBlocking(event).isFailure) eventSource.cancel()
@@ -238,7 +240,7 @@ class SiwcAccounts private constructor(context: Context) {
                             }
                             override fun onClosed(eventSource: EventSource) { close(SiwcException("stream_ended_without_completion")) }
                             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                                close(SiwcException(SiwcProtocol.streamError(response)))
+                                close(SiwcProtocol.streamError(response))
                             }
                         }).also { running[streamId] = Running(id, it) { close(SiwcException("signed_out")) } }
                 }
