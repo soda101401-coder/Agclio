@@ -368,44 +368,41 @@ private fun ControlSelector(
     val selectedId = options.firstOrNull { it.selected }?.id
     val optionIds = options.map { it.id }
     var pendingId by remember(optionIds) { mutableStateOf<String?>(null) }
-    var writeConfirmed by remember(optionIds) { mutableStateOf(false) }
-    // Animate the requested choice immediately; selectedId remains the native truth.
+    var awaitingResult by remember(optionIds) { mutableStateOf(false) }
+    // Keep the release target visible while the authoritative selection catches up.
     val visualId = pendingId ?: selectedId
-    LaunchedEffect(selectedId, pendingId, writeConfirmed) {
-        if (pendingId != null && selectedId == pendingId) {
-            pendingId = null
-            writeConfirmed = false
-        } else if (pendingId != null && writeConfirmed) {
-            // A confirmed write may still be waiting for the Rust catalog projection.
-            // Never leave a speculative indicator in place if that projection fails.
+    fun clearPending() {
+        pendingId = null
+        awaitingResult = false
+    }
+    LaunchedEffect(selectedId, pendingId) {
+        if (pendingId != null && selectedId == pendingId) clearPending()
+    }
+    LaunchedEffect(pendingId, awaitingResult) {
+        if (pendingId != null && !awaitingResult) {
+            // No confirmation arrived: restore the actual selection instead of leaving a false value.
             delay(1000)
-            pendingId = null
-            writeConfirmed = false
+            clearPending()
         }
     }
     fun select(id: String) {
-        options.firstOrNull { it.id == id }?.let { option ->
-            if (!option.selected && pendingId == null) {
-                val submit = option.onSelectWithResult
-                if (submit == null) option.onSelect()
-                else {
-                    pendingId = id
-                    writeConfirmed = false
-                    submit { success ->
-                        if (pendingId == id) {
-                            if (success) writeConfirmed = true
-                            else {
-                                pendingId = null
-                                writeConfirmed = false
-                            }
-                        }
-                    }
+        val option = options.firstOrNull { it.id == id } ?: return
+        if (awaitingResult || id == (pendingId ?: selectedId)) return
+        val submit = option.onSelectWithResult
+        pendingId = id
+        awaitingResult = submit != null
+        if (submit == null) {
+            option.onSelect()
+        } else {
+            submit { success ->
+                if (pendingId == id && awaitingResult) {
+                    if (success) awaitingResult = false else clearPending()
                 }
             }
         }
     }
     if (booleanToggle) {
-        DsSwitch(checked = visualId == "true", enabled = pendingId == null,
+        DsSwitch(checked = visualId == "true", enabled = !awaitingResult,
             onCheckedChange = { select(it.toString()) })
         return
     }
@@ -474,7 +471,7 @@ private fun ControlSelector(
             options = segmentOptions,
             selected = visualId,
             onSelect = { id -> id?.let(::select) },
-            interactionEnabled = pendingId == null,
+            interactionEnabled = !awaitingResult,
             modifier = (if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth())
                 .semantics { if (pendingId != null) stateDescription = "正在确认设置" },
             style = DsSlidingSelectorStyle.HighContrast,
