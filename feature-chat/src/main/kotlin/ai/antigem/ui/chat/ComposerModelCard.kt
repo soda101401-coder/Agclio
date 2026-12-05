@@ -367,42 +367,55 @@ private fun ControlSelector(
     if (options.isEmpty()) return
     val selectedId = options.firstOrNull { it.selected }?.id
     val optionIds = options.map { it.id }
-    var pendingId by remember(optionIds) { mutableStateOf<String?>(null) }
-    var awaitingResult by remember(optionIds) { mutableStateOf(false) }
-    // Keep the release target visible while the authoritative selection catches up.
+    // The latest release owns the indicator, independently of native confirmation.
+    // Keep only one pending choice, and serialize writes that require read-back.
+    var pendingOption by remember { mutableStateOf<ComposerControlOption?>(null) }
+    var inFlightId by remember { mutableStateOf<String?>(null) }
+    val pendingId = pendingOption?.id
     val visualId = pendingId ?: selectedId
-    fun clearPending() {
-        pendingId = null
-        awaitingResult = false
-    }
-    LaunchedEffect(selectedId, pendingId) {
-        if (pendingId != null && selectedId == pendingId) clearPending()
-    }
-    LaunchedEffect(pendingId, awaitingResult) {
-        if (pendingId != null && !awaitingResult) {
-            // No confirmation arrived: restore the actual selection instead of leaving a false value.
-            delay(1000)
-            clearPending()
-        }
-    }
-    fun select(id: String) {
-        val option = options.firstOrNull { it.id == id } ?: return
-        if (awaitingResult || id == (pendingId ?: selectedId)) return
-        val submit = option.onSelectWithResult
-        pendingId = id
-        awaitingResult = submit != null
-        if (submit == null) {
+    fun submit(option: ComposerControlOption) {
+        val confirm = option.onSelectWithResult
+        if (confirm == null) {
             option.onSelect()
-        } else {
-            submit { success ->
-                if (pendingId == id && awaitingResult) {
-                    if (success) awaitingResult = false else clearPending()
+            return
+        }
+        inFlightId = option.id
+        confirm { success ->
+            if (inFlightId == option.id) {
+                inFlightId = null
+                val latest = pendingOption
+                if (latest != null && latest.id != option.id) {
+                    // Even if the card has just closed, deliver the last release.
+                    // The existing conversation/model binding rejects obsolete actions.
+                    submit(latest)
+                } else if (!success) {
+                    pendingOption = null
                 }
             }
         }
     }
+    LaunchedEffect(optionIds, pendingId) {
+        if (pendingId != null && pendingId !in optionIds) pendingOption = null
+    }
+    LaunchedEffect(selectedId, pendingId, inFlightId) {
+        if (pendingId != null && inFlightId == null && selectedId == pendingId) pendingOption = null
+    }
+    LaunchedEffect(pendingId, inFlightId) {
+        if (pendingId != null && inFlightId == null) {
+            // Fall back to authoritative state if an issued choice never appears.
+            delay(1000)
+            pendingOption = null
+        }
+    }
+    fun select(id: String) {
+        if (id == (pendingOption?.id ?: selectedId)) return
+        val option = options.firstOrNull { it.id == id } ?: return
+        pendingOption = option
+        // Do not lock gestures during confirmation. New releases replace the waiting target.
+        if (inFlightId == null) submit(option)
+    }
     if (booleanToggle) {
-        DsSwitch(checked = visualId == "true", enabled = !awaitingResult,
+        DsSwitch(checked = visualId == "true", enabled = true,
             onCheckedChange = { select(it.toString()) })
         return
     }
@@ -471,7 +484,6 @@ private fun ControlSelector(
             options = segmentOptions,
             selected = visualId,
             onSelect = { id -> id?.let(::select) },
-            interactionEnabled = !awaitingResult,
             modifier = (if (scroll) Modifier.fillMaxWidth().horizontalScroll(scrollState) else Modifier.fillMaxWidth())
                 .semantics { if (pendingId != null) stateDescription = "正在确认设置" },
             style = DsSlidingSelectorStyle.HighContrast,
