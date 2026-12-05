@@ -64,6 +64,31 @@ class SiwcProtocolTest {
         assertFalse(SiwcProtocol.requestBody("b", listOf(SiwcMessage("user", "hi")), null).containsKey("reasoning"))
     }
 
+    @Test fun directAdmissionAndResponseErrorsKeepSafeDiagnostics() {
+        val response = okhttp3.Response.Builder()
+            .request(okhttp3.Request.Builder().url("https://api.openai.com/v1/responses").build())
+            .protocol(okhttp3.Protocol.HTTP_1_1).code(400).message("Bad Request")
+            .header("x-request-id", "req_test").build()
+        val failure = SiwcProtocol.httpError(response, Json.parseToJsonElement(
+            """{"error":{"code":"subscription_sharing_unsupported_capability","param":"tools[0].type"}}"""
+        ).jsonObject)
+        assertEquals("subscription_sharing_unsupported_capability", failure.code)
+        assertEquals(400, failure.httpStatus)
+        assertEquals("tools[0].type", failure.parameter)
+        assertEquals("req_test", failure.requestId)
+        val admission = SiwcProtocol.httpError(response.newBuilder().code(403).build(),
+            Json.parseToJsonElement("""{"detail":"arbitrary text not retained"}""").jsonObject)
+        assertEquals("http_403", admission.code)
+        assertTrue(admission.admissionDetail)
+        assertFalse(admission.diagnostic.contains("arbitrary text"))
+        val event = SiwcProtocol.eventError(Json.parseToJsonElement(
+            """{"type":"response.failed","response":{"error":{"code":"invalid_request_error","param":"reasoning.effort"}}}"""
+        ).jsonObject, null, "req_stream")
+        assertEquals("invalid_request_error", event.code)
+        assertEquals("reasoning.effort", event.parameter)
+        assertEquals("req_stream", event.requestId)
+    }
+
     @Test fun verifiesSignatureAudienceIssuerAndNonce() {
         val key = RSAKeyGenerator(2048).keyID("test").generate()
         val now = System.currentTimeMillis()
