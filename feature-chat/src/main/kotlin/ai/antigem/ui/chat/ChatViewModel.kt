@@ -87,6 +87,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         },
         discardAttachments = { attachments ->
             attachments.forEach { ai.antigem.data.files.AttachedFiles.discardLocal(application, it) }
+        },
+        releaseAttachments = { server, agent, message ->
+            val owner = "paseo:$server:$agent"
+            ai.antigem.data.files.AttachedFiles.releaseMessageCopies(application, owner, owner, message)
+            ai.antigem.data.files.AttachedFiles.releaseMessageCopies(application, owner, "paseo:$server", message)
         })
     val agyBackend: ai.antigem.data.agent.agy.AgyChatBackend = ai.antigem.data.agent.agy.AgyChatBackend(
         application = application,
