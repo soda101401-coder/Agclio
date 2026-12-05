@@ -3,6 +3,7 @@ package ai.antigem.protocol.acp
 import java.io.Closeable
 import java.io.IOException
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -16,6 +17,8 @@ class AcpClient private constructor(
     val initialization: JsonObject,
 ) : Closeable {
     val isOpen: Boolean get() = connection.isOpen
+
+    fun pendingRequestScope(id: JsonElement?): Pair<String, String?>? = connection.pendingRequestScope(id)
 
     val capabilities: JsonObject
         get() = initialization["agentCapabilities"] as? JsonObject ?: JsonObject(emptyMap())
@@ -207,8 +210,9 @@ class AcpClient private constructor(
                         })
                         if (supportsSubagents) put("subagents", buildJsonObject {})
                         if (connection.canAdvertiseTerminals) put("terminal", true)
-                        if (connection.supportsFormElicitation) put("elicitation", buildJsonObject {
-                            put("form", buildJsonObject {})
+                        if (connection.supportsFormElicitation || connection.supportsUrlElicitation) put("elicitation", buildJsonObject {
+                            if (connection.supportsFormElicitation) put("form", buildJsonObject {})
+                            if (connection.supportsUrlElicitation) put("url", buildJsonObject {})
                         })
                     })
                 }, beforeReply = { response ->
