@@ -52,7 +52,7 @@ class SiwcChatProvider(private val context: Context, private val scope: Coroutin
         val connection = combine(chat.currentConversation, chat.ready, chat.loading, chat.historyBusy) { conv, ready, loading, history ->
             Triple(conv.id, ready, loading || history)
         }
-        combine(selection, connection) { selected, (id, ready, busy) ->
+        combine(selection, connection, chat.usagePaused) { selected, (id, ready, busy), paused ->
             val available = selected.models.any { it.id == selected.modelId }
             selected.copy(conversationId = id,
                 connection = when {
@@ -60,7 +60,7 @@ class SiwcChatProvider(private val context: Context, private val scope: Coroutin
                     available -> AgentConnection.READY
                     else -> AgentConnection.DISCONNECTED
                 },
-                canSend = ready && !busy && available)
+                canSend = ready && !busy && available && !paused)
         }
     }
 
