@@ -20,7 +20,8 @@ class SiwcException(
     val httpStatus: Int? = null,
     val parameter: String? = null,
     val requestId: String? = null,
-    val admissionDetail: Boolean = false
+    val admissionDetail: Boolean = false,
+    val detailMessage: String? = null
 ) : Exception("SIWC: " + code) {
     // Diagnostic identifiers only; never persist arbitrary error text or credentials.
     val diagnostic: String get() = buildString {
@@ -29,6 +30,8 @@ class SiwcException(
         parameter?.let { append(" · ").append(it) }
         requestId?.let { append(" · request ").append(it) }
         if (admissionDetail) append(" · admission")
+        detailMessage?.let { append(" · ").append(it) }
+        if (code == "subscription_sharing_usage_limit_exceeded") append(" · Check ChatGPT Settings → Usage")
     }
 }
 
@@ -74,7 +77,7 @@ internal object SiwcProtocol {
         .followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false)
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
         .build()
 
     fun randomValue(): String = Base64.getUrlEncoder().withoutPadding()
@@ -84,7 +87,7 @@ internal object SiwcProtocol {
         .encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII)))
 
     fun authorize(clientId: String, hostId: String, redirect: String, state: String, nonce: String,
-        verifier: String): String = (ISSUER + "/api/accounts/authorize").toHttpUrl().newBuilder().apply {
+        verifier: String, requestConsent: Boolean = false): String = (ISSUER + "/api/accounts/authorize").toHttpUrl().newBuilder().apply {
         addQueryParameter("client_id", clientId)
         if (clientId == DYNAMIC_CLIENT) addQueryParameter("agent_name_hint", "Agclio")
         addQueryParameter("ext_agent_host_id", hostId)
@@ -95,6 +98,7 @@ internal object SiwcProtocol {
         addQueryParameter("state", state)
         addQueryParameter("nonce", nonce)
         addQueryParameter("code_challenge_method", "S256")
+        if (requestConsent) addQueryParameter("prompt", "consent")
         addQueryParameter("code_challenge", challenge(verifier))
     }.build().toString()
 
@@ -159,6 +163,11 @@ internal object SiwcProtocol {
     private fun diagnosticIdentifier(value: String?): String? =
         value?.takeIf { it.matches(Regex("[A-Za-z0-9_.:\\[\\]-]{1,160}")) }
 
+    internal fun terminalRefreshError(code: String): Boolean = code in setOf(
+        "invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired",
+        "refresh_token_invalidated", "refresh_token_reused"
+    )
+
     internal fun httpError(response: Response, data: JsonObject?): SiwcException {
         val error = data?.get("error") as? JsonObject
         return SiwcException(
@@ -167,7 +176,8 @@ internal object SiwcProtocol {
             response.code,
             diagnosticIdentifier(error?.text("param")),
             diagnosticIdentifier(response.header("x-request-id")),
-            data?.containsKey("detail") == true
+            data?.containsKey("detail") == true,
+            data?.text("detail")?.take(240)?.map { if (it.isISOControl()) ' ' else it }?.joinToString("")
         )
     }
 
