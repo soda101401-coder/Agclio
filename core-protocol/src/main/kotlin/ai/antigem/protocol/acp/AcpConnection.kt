@@ -225,16 +225,16 @@ class AcpConnection(
                 } else null
                 else -> null
             }
-            if (handler == null) {
-                put("error", buildJsonObject {
-                    put("code", -32601)
-                    put("message", "Method not supported")
-                })
-            } else if (method == "elicitation/create" &&
-                (message["params"] as? JsonObject)?.get("mode") != JsonPrimitive("form")) {
+            if (method == "elicitation/create" &&
+                (!supportsFormElicitation || (message["params"] as? JsonObject)?.get("mode") != JsonPrimitive("form"))) {
                 put("error", buildJsonObject {
                     put("code", -32602)
                     put("message", "Unsupported elicitation mode")
+                })
+            } else if (handler == null) {
+                put("error", buildJsonObject {
+                    put("code", -32601)
+                    put("message", "Method not supported")
                 })
             } else {
                 try {
