@@ -305,7 +305,11 @@ fun <T> DsSlidingSelector(
                                 }
                             }
                             val finalTarget = if (completed) {
-                                nearestEnabledSegment(dragX, currentOptions, bounds)
+                                // Use the release coordinate, not merely the previous move sample.
+                                val releaseX = currentEvent.changes.firstOrNull { it.id == down.id && !it.pressed }
+                                    ?.position?.x?.minus(startInsetPx) ?: dragX
+                                dragX = releaseX
+                                nearestEnabledSegment(releaseX, currentOptions, bounds)
                             } else {
                                 null
                             }
