@@ -185,6 +185,25 @@ data class AcpElicitationForm(
     }
 }
 
+/** Out-of-band URL elicitation never carries form answers or credentials. */
+data class AcpUrlElicitation(val id: String, val url: String, val host: String, val message: String) {
+    val warning: Boolean get() = url.startsWith("http:", ignoreCase = true) ||
+        host.split('.').any { it.startsWith("xn--", ignoreCase = true) }
+
+    companion object {
+        fun parse(params: JsonObject): AcpUrlElicitation? {
+            if (params["mode"] != JsonPrimitive("url")) return null
+            val id = params["elicitationId"]?.stringValue()?.takeIf { it.isNotBlank() } ?: return null
+            val url = params["url"]?.stringValue() ?: return null
+            val message = params["message"]?.stringValue() ?: return null
+            val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+            if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.rawUserInfo != null ||
+                uri.host.isNullOrBlank() || uri.port !in -1..65535) return null
+            return AcpUrlElicitation(id, url, checkNotNull(uri.host), message)
+        }
+    }
+}
+
 internal fun elicitationResult(action: String, content: JsonObject? = null) = buildJsonObject {
     put("action", action)
     if (action == "accept" && content != null) put("content", content)
