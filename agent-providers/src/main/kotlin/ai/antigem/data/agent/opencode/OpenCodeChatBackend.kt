@@ -1850,7 +1850,7 @@ class OpenCodeChatBackend(
             }
             val files = mutableListOf<JsonObject>()
             val notes = mutableListOf<String>()
-            for (a in atts) attachmentPart(a, files, notes)
+            for (a in atts) attachmentPart(a, files, notes, replay = replayAttachments != null)
             val promptText = (listOf(text) + notes).filter { it.isNotBlank() }.joinToString("\n\n")
             // "/name …" picked from the "/" menu: one of OpenCode's commands runs through its command call (OpenCode
             // stores the command's own prompt as the message, so the typed one is dropped); a skill is attached
@@ -1881,7 +1881,7 @@ class OpenCodeChatBackend(
         return true
     }
 
-    private fun attachmentPart(a: ChatAttachment, files: MutableList<JsonObject>, notes: MutableList<String>) {
+    private fun attachmentPart(a: ChatAttachment, files: MutableList<JsonObject>, notes: MutableList<String>, replay: Boolean = false) {
         val b64 = a.base64
         // a file by path is already listed in the message's text; only an image's shrunk copy is sent itself
         if (a.reference && b64.isNullOrBlank()) return
@@ -1890,7 +1890,9 @@ class OpenCodeChatBackend(
             if (a.path.startsWith("/")) notes.add("Attached file: ${a.path}")
             return
         }
-        if (a.isImage || mime.startsWith("image/")) {
+        // A native historical payload already has its MIME and bytes. Let OpenCode resolve
+        // supported media (including PDFs) instead of narrowing replay to our picker formats.
+        if (replay || a.isImage || mime.startsWith("image/")) {
             files.add(buildJsonObject {
                 put("uri", "data:$mime;base64,$b64")
                 put("name", a.name)
@@ -2742,8 +2744,14 @@ class OpenCodeChatBackend(
             }
             // Paths already present in the original prompt stay there. Native inline inputs must be replayable before reverting.
             if (prompt.attachmentNames.isNotEmpty() || ready.size != direct.size ||
-                ready.any { !it.isImage && ai.antigem.data.files.AttachedFiles.decodeInlineText(it) == null }) {
+                ready.any { it.base64.isNullOrBlank() }) {
                 _toasts.tryEmit("原生历史未返回完整可发送的附件，请编辑消息后重新选择附件。")
+                return@launch
+            }
+            // Attachment preparation can suspend; do not revert a changed or newly running session.
+            if (attachedId != sid || store.currentConversation.value?.id != sid ||
+                transcript.isTurnActive || transcript.promptBefore(assistantMessageId)?.id != prompt.id) {
+                _toasts.tryEmit("会话状态已变化，未执行重新生成。")
                 return@launch
             }
             if (!revertTo(sid, prompt.id, restoreFiles = false)) return@launch
