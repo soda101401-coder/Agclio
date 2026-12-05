@@ -182,8 +182,10 @@ fun AgyCliCard(modifier: Modifier = Modifier) {
             if (installed) {
                 val updatedTo by BridgeInfo.agyUpdatedTo.collectAsState()
                 Spacer(Modifier.height(8.dp))
-                AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Download,
-                    enabled = !running, busy = running) { BridgeInfo.updateAgy(context) }
+                ai.antigem.ui.settings.AgentCliUpdateAction("agy", runtime, cli?.version,
+                    enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exitCode) {
+                    BridgeInfo.updateAgy(context)
+                }
                 // a newer agy was installed: the server was restarted so the hub runs it
                 updatedTo?.takeIf { remote }?.let {
                     Spacer(Modifier.height(6.dp))

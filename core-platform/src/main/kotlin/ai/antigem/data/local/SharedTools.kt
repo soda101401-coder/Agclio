@@ -192,9 +192,24 @@ object SharedTools {
         componentInventory(context, "--inventory-cli")
 
     /** Explicit update check: no download, activation, or runtime startup. */
-    suspend fun latestCliVersion(context: Context, agent: String): String {
+    suspend fun latestCliVersion(context: Context, agent: String,
+        runtimeId: String = RuntimeEnvironments.current(context).id): String {
         require(agent in cliToolIds && supported(context))
-        val output = componentCommand(context, agent, "--latest-version")
+        val env = withContext(Dispatchers.IO) { installedEnvironment(context, runtimeId) }
+            ?: throw IOException("目标运行环境未就绪")
+        val flag = if (env.abi == "arm64-v8a" && env.libc == RuntimeLibc.MUSL)
+            "--latest-version=linux-arm64-musl" else "--latest-version"
+        return readLatestVersion(context, agent, flag)
+    }
+
+    /** Publisher metadata for shared tools, including fixed SDK releases. No installation. */
+    suspend fun latestComponentVersion(context: Context, tool: SharedTool): String {
+        require(supported(context))
+        return readLatestVersion(context, tool.id, "--latest-version")
+    }
+
+    private suspend fun readLatestVersion(context: Context, tool: String, flag: String): String {
+        val output = componentCommand(context, tool, flag)
         return output.lineSequence().firstOrNull { it.startsWith("AGCLIO_TOOL_VERSION ") }
             ?.substringAfter(' ')?.trim()?.takeIf(segment::matches)
             ?: throw IOException("CLI publisher did not return a version")
@@ -203,8 +218,12 @@ object SharedTools {
     /** Compare release numbers, ignoring build metadata. Null means not comparable. */
     fun compareCliVersions(latest: String, installed: String): Int? {
         val pattern = Regex("""^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$""")
-        val a = pattern.matchEntire(latest) ?: return null
-        val b = pattern.matchEntire(installed) ?: return null
+        fun normalized(raw: String): String {
+            val tag = raw.trim().removePrefix("rust-v")
+            return parseCliVersionOutput(tag) ?: tag
+        }
+        val a = pattern.matchEntire(normalized(latest)) ?: return null
+        val b = pattern.matchEntire(normalized(installed)) ?: return null
         for (i in 1..3) {
             val x = a.groupValues[i].toLongOrNull() ?: return null
             val y = b.groupValues[i].toLongOrNull() ?: return null

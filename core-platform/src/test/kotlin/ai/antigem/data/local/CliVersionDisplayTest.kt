@@ -10,6 +10,9 @@ class CliVersionDisplayTest {
         assertTrue(SharedTools.compareCliVersions("1.5.17", "1.5.18")!! < 0)
         assertTrue(SharedTools.compareCliVersions("1.5.18", "1.5.18-beta.2")!! > 0)
         assertTrue(SharedTools.compareCliVersions("1.5.18-beta.10", "1.5.18-beta.2")!! > 0)
+        assertTrue(SharedTools.compareCliVersions("rust-v0.176.0", "codex-cli 0.175.0")!! > 0)
+        assertEquals(0, SharedTools.compareCliVersions("rust-v0.176.0", "0.176.0"))
+        assertTrue(SharedTools.compareCliVersions("rust-v0.176.0", "rust-v0.177.0")!! < 0)
         assertNull(SharedTools.compareCliVersions("1.5.18", "local-abcdef"))
     }
 

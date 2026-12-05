@@ -312,13 +312,19 @@ fun OpenCodeSettingsScreen(
             AgentCliPath(status?.binary)
             if (nativeJobsAvailable || state == OpenCodeState.NOT_INSTALLED || state == OpenCodeState.READY) {
                 Spacer(Modifier.height(10.dp))
-                val installed = status?.installed == true ||
-                    (nativeJobsAvailable && ai.antigem.ui.settings.managedCliVersion("opencode", settingsRuntime.id,
-                        nativeJob?.inventoryRevision ?: 0L) != null)
-                AgentSettingAction(stringResource(if (installed) R.string.bridge_ui_check_for_updates
-                    else R.string.open_code_settings_screen_install_opencode), DsRoundedIcons.Download,
-                    enabled = !jobRunning && !restarting && status?.starting != true, busy = jobRunning) {
-                    backend.startCliJob(if (installed) "update" else "install")
+                val managedVersion = if (nativeJobsAvailable) ai.antigem.ui.settings.managedCliVersion("opencode", settingsRuntime.id,
+                    nativeJob?.inventoryRevision ?: 0L) else null
+                val installed = status?.installed == true || managedVersion != null
+                if (installed) {
+                    ai.antigem.ui.settings.AgentCliUpdateAction("opencode", settingsRuntime, managedVersion?.takeUnless { it == "已安装" } ?: status?.version,
+                        enabled = !jobRunning && !restarting && status?.starting != true, busy = jobRunning, revision = nativeJob?.inventoryRevision ?: job?.exit_code) {
+                        backend.startCliJob("update")
+                    }
+                } else {
+                    AgentSettingAction(stringResource(R.string.open_code_settings_screen_install_opencode), DsRoundedIcons.Download,
+                        enabled = !jobRunning && !restarting && status?.starting != true, busy = jobRunning) {
+                        backend.startCliJob("install")
+                    }
                 }
             }
             ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, jobRunning, job?.exit_code, job?.log.orEmpty(), agent = "opencode", local = nativeJob)

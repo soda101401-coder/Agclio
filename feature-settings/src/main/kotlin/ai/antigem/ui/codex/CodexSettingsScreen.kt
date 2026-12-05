@@ -465,14 +465,20 @@ fun CodexSettingsScreen(
             }
             Spacer(Modifier.height(10.dp))
             var confirmRestart by remember { mutableStateOf(false) }
-            val installed = status?.installed == true ||
-                (nativeJobsAvailable && ai.antigem.ui.settings.managedCliVersion("codex", runtime.id,
-                    nativeJob?.inventoryRevision ?: 0L) != null)
+            val managedVersion = if (nativeJobsAvailable) ai.antigem.ui.settings.managedCliVersion("codex", runtime.id,
+                nativeJob?.inventoryRevision ?: 0L) else null
+            val installed = status?.installed == true || managedVersion != null
             if (nativeJobsAvailable || status?.installed == true || (!installed && state == CodexState.NOT_INSTALLED)) {
-                AgentSettingAction(stringResource(if (installed) R.string.bridge_ui_check_for_updates
-                    else R.string.codex_settings_screen_install_codex), DsRoundedIcons.Download,
-                    enabled = !jobRunning && (!installed || !restarting), busy = jobRunning) {
-                    backend.startCliJob(if (installed) "update" else "install")
+                if (installed) {
+                    ai.antigem.ui.settings.AgentCliUpdateAction("codex", runtime, managedVersion?.takeUnless { it == "已安装" } ?: status?.version,
+                        enabled = !jobRunning && !restarting, busy = jobRunning, revision = nativeJob?.inventoryRevision ?: job?.exit_code) {
+                        backend.startCliJob("update")
+                    }
+                } else {
+                    AgentSettingAction(stringResource(R.string.codex_settings_screen_install_codex), DsRoundedIcons.Download,
+                        enabled = !jobRunning && !restarting, busy = jobRunning) {
+                        backend.startCliJob("install")
+                    }
                 }
                 if (status?.installed == true) {
                     AgentSettingAction(stringResource(R.string.codex_settings_screen_restart), DsRoundedIcons.Refresh,

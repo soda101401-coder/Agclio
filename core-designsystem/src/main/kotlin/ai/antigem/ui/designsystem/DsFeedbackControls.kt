@@ -378,7 +378,11 @@ fun DsExpandableContent(
         modifier = modifier,
         enter = AppMotion.Transitions.expand(reduced),
         exit = AppMotion.Transitions.collapse(reduced)
-    ) { content() }
+    ) {
+        // AnimatedVisibility places multiple direct children at the same origin.
+        // A disclosure is a vertical content group, including during measurement/animation.
+        Column { content() }
+    }
 }
 
 @Composable

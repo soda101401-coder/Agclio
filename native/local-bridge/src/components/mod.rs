@@ -349,6 +349,21 @@ fn read_deployment_reply<T: serde::de::DeserializeOwned>(input: impl BufRead, li
     serde_json::from_slice(&encoded).map_err(io::Error::other)
 }
 
+// Version checks and installation must resolve the same publisher/target metadata.
+async fn current_component_releases(client: &Client, store: &Store, name: &str) -> Result<Vec<ToolRelease>, String> {
+    if name == "rust" {
+        rust_releases(client).await
+    } else if name == "android-build-tools" {
+        android_build_releases(client).await
+    } else if name == "android-ndk-28" {
+        ndk_releases(client).await
+    } else if is_sdk_package(name) {
+        Ok(vec![google_sdk_release(client, name).await?])
+    } else {
+        Ok(vec![latest_tool(client, name, store.target_for(name)).await?])
+    }
+}
+
 async fn install_with_workspace<L>(
     store: &Store,
     name: &str,
@@ -384,16 +399,8 @@ where
 
     let releases = if !requested.is_empty() {
         vec![resolve_tool_version(&client, name, requested).await?]
-    } else if name == "rust" {
-        rust_releases(&client).await?
-    } else if name == "android-build-tools" {
-        android_build_releases(&client).await?
-    } else if name == "android-ndk-28" {
-        ndk_releases(&client).await?
-    } else if is_sdk_package(name) {
-        vec![google_sdk_release(&client, name).await?]
     } else {
-        vec![latest_tool(&client, name, store.target_for(name)).await?]
+        current_component_releases(&client, store, name).await?
     };
     if releases.is_empty() {
         return Err("empty release".to_owned());
@@ -648,7 +655,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
     }
     let cli_flag = args.get(2).map(String::as_str);
     let musl = !server_managed && is_cli_tool(tool)
-        && cli_flag == Some("--target=linux-arm64-musl");
+        && matches!(cli_flag, Some("--target=linux-arm64-musl" | "--latest-version=linux-arm64-musl"));
     let store = if musl { Store::for_arm64_musl(args[0].as_str()) } else { make_store(&args[0]) };
 
     if args.get(2).is_some_and(|v| v == "--active-path") {
@@ -704,11 +711,7 @@ pub async fn tool_main(args: &[String]) -> i32 {
     }
 
     // Query the same publisher metadata used by installation, without downloading or changing the store.
-    if args.len() == 3 && args[2] == "--latest-version" {
-        if !is_cli_tool(tool) {
-            eprintln!("latest-version is only supported for Agent CLI components");
-            return 2;
-        }
+    if matches!(cli_flag, Some("--latest-version")) || (musl && cli_flag == Some("--latest-version=linux-arm64-musl")) {
         let client = match build_http_client() {
             Ok(client) => client,
             Err(error) => {
@@ -716,11 +719,14 @@ pub async fn tool_main(args: &[String]) -> i32 {
                 return 1;
             }
         };
-        return match latest_tool(&client, tool, store.target_for(tool)).await {
-            Ok(release) => {
-                println!("AGCLIO_TOOL_VERSION {}", release.version);
-                0
-            }
+        return match current_component_releases(&client, &store, tool).await {
+            Ok(releases) => match releases.first() {
+                Some(release) => {
+                    println!("AGCLIO_TOOL_VERSION {}", release.version);
+                    0
+                }
+                None => { eprintln!("empty release"); 1 }
+            },
             Err(error) => {
                 eprintln!("{error}");
                 1
@@ -840,6 +846,7 @@ impl ComponentsState {
         Router::new()
             .route("/api/components/inventory", get(http_inventory))
             .route("/api/components/versions", get(http_versions))
+            .route("/api/components/latest", get(http_latest))
             .route("/api/components/select", post(http_select))
             .route("/api/components/clear-cache", post(http_clear_cache))
             .route("/api/components/install", post(http_install))
@@ -863,6 +870,21 @@ async fn http_inventory(State(state): State<ComponentsState>) -> Json<serde_json
 #[derive(Deserialize)]
 struct VersionsQuery {
     tool: String,
+}
+
+async fn http_latest(State(state): State<ComponentsState>, Query(q): Query<VersionsQuery>) -> Response {
+    if !known_tool(&q.tool) {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"success": false, "error": "unknown tool"}))).into_response();
+    }
+    let result = async {
+        let client = build_http_client()?;
+        let releases = current_component_releases(&client, &state.store, &q.tool).await?;
+        releases.into_iter().next().map(|release| release.version).ok_or_else(|| "empty release".to_owned())
+    }.await;
+    match result {
+        Ok(version) => Json(serde_json::json!({"success": true, "tool": q.tool, "version": version})).into_response(),
+        Err(error) => (StatusCode::BAD_GATEWAY, Json(serde_json::json!({"success": false, "error": error}))).into_response(),
+    }
 }
 
 async fn http_versions(Query(q): Query<VersionsQuery>) -> Response {

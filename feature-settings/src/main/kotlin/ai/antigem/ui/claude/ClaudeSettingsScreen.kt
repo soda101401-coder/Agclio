@@ -357,14 +357,20 @@ private fun AccountPage(deps: ClaudeSettingsDeps) {
         val selectedJob by remember(runtime.id) { ai.antigem.data.local.LocalCliJobs.observeJob(runtime.id, "claude") }.collectAsState(initial = null)
         val nativeJob = selectedJob?.takeIf { it.runtimeId == runtime.id && managed }
         val running = nativeJob?.running ?: (job?.running == true)
-        val installed = status?.installed == true ||
-            (managed && ai.antigem.ui.settings.managedCliVersion("claude", runtime.id,
-                nativeJob?.inventoryRevision ?: 0L) != null)
+        val managedVersion = if (managed) ai.antigem.ui.settings.managedCliVersion("claude", runtime.id,
+            nativeJob?.inventoryRevision ?: 0L) else null
+        val installed = status?.installed == true || managedVersion != null
         if (managed || status?.installed == true || (!installed && state == ClaudeStatus.NOT_INSTALLED)) {
-            AgentSettingAction(stringResource(if (installed) R.string.bridge_ui_check_for_updates
-                else R.string.claude_settings_screen_install_claude_code), DsRoundedIcons.Download,
-                enabled = !running, busy = running) {
-                deps.config.startCliJob(if (installed) "update" else "install")
+            if (installed) {
+                ai.antigem.ui.settings.AgentCliUpdateAction("claude", runtime, managedVersion?.takeUnless { it == "已安装" } ?: status?.version,
+                    enabled = !running, busy = running, revision = nativeJob?.inventoryRevision ?: job?.exit_code) {
+                    deps.config.startCliJob("update")
+                }
+            } else {
+                AgentSettingAction(stringResource(R.string.claude_settings_screen_install_claude_code), DsRoundedIcons.Download,
+                    enabled = !running, busy = running) {
+                    deps.config.startCliJob("install")
+                }
             }
         }
         ai.antigem.ui.settings.AgentCliJobFeedback(job?.kind, running, job?.exit_code, job?.log.orEmpty(), agent = "claude", local = nativeJob)

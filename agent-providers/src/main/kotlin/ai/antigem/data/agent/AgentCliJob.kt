@@ -113,6 +113,36 @@ internal suspend fun remoteComponentJob(agent: String, action: String? = null,
         }
     }
 
+/** Read publisher metadata on the selected server; never start a component job. */
+suspend fun remoteLatestCliVersion(agent: String): String = withContext(Dispatchers.IO) {
+    require(agent in setOf("codex", "claude", "opencode", "agy"))
+    check(AuthPreferences.isRemoteEndpoint())
+    val endpoint = AuthPreferences.currentBridgeHttpUrl.trimEnd('/')
+    val header = AuthPreferences.currentFramedHeader
+    val edge = AuthPreferences.edgeHeader()
+    val url = "$endpoint/api/components/latest".toHttpUrl().newBuilder().addQueryParameter("tool", agent).build()
+    val call = componentWatchClient.newCall(Request.Builder().url(url).header(header, "true").apply {
+        edge?.let { (name, value) -> header(name, value) }
+    }.get().build())
+    coroutineScope {
+        val cancelWatch = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            try { awaitCancellation() } finally { call.cancel() }
+        }
+        try {
+            call.execute().use { response ->
+                check(AuthPreferences.isRemoteEndpoint() && endpoint == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
+                    header == AuthPreferences.currentFramedHeader && edge == AuthPreferences.edgeHeader()) { "远程连接已切换" }
+                check(response.code != 404) { "远程组件服务不支持独立更新检查，请更新服务器组件服务。" }
+                val payload = JSONObject(response.body?.string().orEmpty())
+                check(response.isSuccessful && payload.optBoolean("success") && payload.optString("tool") == agent) {
+                    payload.optString("error").ifBlank { "HTTP ${response.code}" }
+                }
+                payload.getString("version").takeIf { it.isNotBlank() } ?: error("发布源未返回版本")
+            }
+        } finally { cancelWatch.cancel() }
+    }
+}
+
 /** Observe task completion for the selected environment; only remote jobs need a UI projection. */
 internal class AgentCliJobObserver(
     private val scope: CoroutineScope,

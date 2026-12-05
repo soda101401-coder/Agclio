@@ -1041,4 +1041,8 @@
     <string name="agclio_chat_style_standard">Reading</string>
     <string name="agclio_chat_style_engineering">Engineering</string>
     <string name="agclio_chat_style_preview">## Build summary\nThe checks passed locally.\n\nReview the changes before merging.\n\n&gt; Reuse shared components first.\n\n| Check | Result |\n|---|---|\n| Build | Passed |\n| Tests | Passed |\n\n```bash\ncargo check\ncargo test\n```</string>
+    <string name="agclio_component_check_failed">Update check failed: %1$s</string>
+    <string name="agclio_component_up_to_date">Already up to date (%1$s)</string>
+    <string name="agclio_component_current_newer">Installed version is newer than %1$s</string>
+    <string name="agclio_component_version_unknown">Installed version cannot be compared. Available release: %1$s</string>
 </resources>

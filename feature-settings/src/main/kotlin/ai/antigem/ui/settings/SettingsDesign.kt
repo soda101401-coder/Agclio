@@ -76,6 +76,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import ai.antigem.data.local.LocalCliJobs
 import kotlinx.coroutines.Dispatchers
@@ -414,6 +416,120 @@ internal fun AgentMcpHeader(count: Int, loading: Boolean, onRefresh: () -> Unit,
         DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = onRefresh, loading = loading)
         DsIconButton(icon = DsRoundedIcons.Add, label = stringResource(R.string.browser_screen_add), onClick = onAdd)
     }
+}
+
+/** Shared explicit read-only check followed by a separate, user-initiated update. */
+@Composable
+internal fun ComponentUpdateActions(
+    owner: Any,
+    installedVersion: String?,
+    enabled: Boolean,
+    busy: Boolean,
+    revision: Any?,
+    isCurrent: () -> Boolean = { true },
+    queryLatest: suspend () -> String,
+    onUpdate: () -> Unit,
+) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // Keep each query's result in its original component/environment, independent of recomposition.
+    val check = rememberComponentUpdateCheck(owner, installedVersion, revision, busy)
+    AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Refresh,
+        enabled = enabled && !busy && !check.checking, busy = check.checking) {
+        if (isCurrent()) check.start(scope, queryLatest)
+    }
+    check.result?.exceptionOrNull()?.let {
+        DsHintBanner(text = stringResource(R.string.agclio_component_check_failed, it.message.orEmpty()), tone = DsStatusTone.DANGER)
+    }
+    check.result?.getOrNull()?.let { latest ->
+        val comparison = installedVersion?.let {
+            if (it == latest) 0 else ai.antigem.data.local.SharedTools.compareCliVersions(latest, it)
+        }
+        val message = when {
+            comparison == 0 -> stringResource(R.string.agclio_component_up_to_date, latest)
+            comparison != null && comparison < 0 -> stringResource(R.string.agclio_component_current_newer, latest)
+            comparison != null -> stringResource(R.string.plugin_repositories_tab_update_available, installedVersion.orEmpty(), latest)
+            else -> stringResource(R.string.agclio_component_version_unknown, latest)
+        }
+        Text(message, style = AntiGemDesign.typography.rowSubtitle,
+            modifier = Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xxs),
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (comparison == null || comparison > 0) {
+            AgentSettingAction(stringResource(R.string.agclio_cli_update), DsRoundedIcons.Download,
+                enabled = enabled && !busy && !check.checking) {
+                if (isCurrent()) {
+                    check.clear()
+                    onUpdate()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun rememberComponentUpdateCheck(owner: Any, installedVersion: String?, revision: Any?, busy: Boolean): ComponentUpdateCheck =
+    remember(owner, installedVersion, revision, busy) { ComponentUpdateCheck() }
+
+internal class ComponentUpdateCheck {
+    var checking by mutableStateOf(false)
+        private set
+    var result by mutableStateOf<Result<String>?>(null)
+        private set
+
+    fun clear() { result = null }
+
+    fun start(scope: kotlinx.coroutines.CoroutineScope, queryLatest: suspend () -> String) {
+        if (checking) return
+        checking = true
+        clear()
+        scope.launch {
+            try {
+                result = Result.success(queryLatest())
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                result = Result.failure(failure)
+            } finally {
+                checking = false
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AgentCliUpdateAction(
+    agent: String,
+    runtime: ai.antigem.data.local.RuntimeEnvironment,
+    installedVersion: String?,
+    enabled: Boolean,
+    busy: Boolean,
+    revision: Any?,
+    onUpdate: () -> Unit,
+) {
+    val context = LocalContext.current
+    val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
+    val remoteMode by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
+    val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
+    val hub by auth.agyHubUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
+    val remote = remember(remoteMode, endpoint, hub) { ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() }
+    val header = ai.antigem.data.preferences.AuthPreferences.currentFramedHeader
+    val edge = ai.antigem.data.preferences.AuthPreferences.edgeHeader()
+    val identity = runtime.identity
+    val owner = if (remote) listOf(agent, endpoint.trimEnd('/'), header, edge) else listOf(agent, identity)
+    fun isCurrent(): Boolean {
+        val currentRemote = ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
+        return currentRemote == remote && if (remote) {
+            endpoint.trimEnd('/') == ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
+                header == ai.antigem.data.preferences.AuthPreferences.currentFramedHeader &&
+                edge == ai.antigem.data.preferences.AuthPreferences.edgeHeader()
+        } else ai.antigem.data.local.RuntimeEnvironments.current(context).identity == identity
+    }
+    ComponentUpdateActions(owner, installedVersion, enabled, busy, revision,
+        isCurrent = ::isCurrent,
+        queryLatest = {
+            check(isCurrent()) { "组件目标已切换" }
+            if (remote) ai.antigem.data.agent.remoteLatestCliVersion(agent)
+            else ai.antigem.data.local.SharedTools.latestCliVersion(context, agent, runtime.id)
+        }, onUpdate = onUpdate)
 }
 
 /** CLI presentation only; native jobs own execution and log state. */
