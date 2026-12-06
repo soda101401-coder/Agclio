@@ -1203,22 +1203,39 @@ fun AgentErrorCard(
     val context = LocalContext.current
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
     var expanded by remember(error, detailed) { mutableStateOf(detailed) }
-    val errorColor = chatContentColors().error
     val summary = error.userMessage.takeIf { it.isNotBlank() && it != error.title }
         ?: error.shortError.takeIf { it.isNotBlank() && it != error.title }
+    val isCoreFailure = (error.errorCode != null && error.errorCode != 0) ||
+        !error.action.isNullOrBlank() ||
+        listOf(error.title, error.userMessage, error.shortError).any { text ->
+            text.contains("auth", ignoreCase = true) ||
+                text.contains("unauthorized", ignoreCase = true) ||
+                text.contains("登录", ignoreCase = true) ||
+                text.contains("认证", ignoreCase = true) ||
+                text.contains("quota", ignoreCase = true) ||
+                text.contains("额度", ignoreCase = true) ||
+                text.contains("disconnected", ignoreCase = true) ||
+                text.contains("crashed", ignoreCase = true) ||
+                text.contains("exited", ignoreCase = true) ||
+                text.contains("连接失败", ignoreCase = true) ||
+                text.contains("不可用", ignoreCase = true)
+        }
+    val accentColor = if (isCoreFailure) chatContentColors().error else MaterialTheme.colorScheme.onSurfaceVariant
+    val titleColor = if (isCoreFailure) chatContentColors().error else MaterialTheme.colorScheme.onSurface
     AgentExecutionSurface(active = false, modifier = modifier) {
         Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.sm),
             verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
             Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-                Icon(DsRoundedIcons.Error, stringResource(R.string.markdown_content_error),
-                    tint = errorColor, modifier = Modifier.size(16.dp))
+                Icon(if (isCoreFailure) DsRoundedIcons.Error else DsRoundedIcons.Warning,
+                    stringResource(R.string.markdown_content_error),
+                    tint = accentColor, modifier = Modifier.size(16.dp))
                 Text(error.title.ifBlank { "智能体执行出错" },
-                    style = AntiGemDesign.typography.rowTitle, color = errorColor,
+                    style = AntiGemDesign.typography.rowTitle, color = titleColor,
                     modifier = Modifier.weight(1f))
                 error.errorCode?.takeIf { it != 0 }?.let {
                     Text(stringResource(R.string.markdown_content_code, it.toString()),
-                        style = AntiGemDesign.typography.rowSubtitle, color = errorColor)
+                        style = AntiGemDesign.typography.rowSubtitle, color = accentColor)
                 }
                 DsIconButton(icon = DsIconKind.Copy.vector,
                     label = stringResource(R.string.markdown_content_copy_error_details),
@@ -1237,7 +1254,12 @@ fun AgentErrorCard(
                         AppToastHelper.showToast(context.getString(R.string.markdown_content_error_details_copied), ChatToastType.SUCCESS)
                     }, tint = MaterialTheme.colorScheme.onSurfaceVariant, iconSize = DsRoundedIcons.messageSize)
             }
-            summary?.let { SelectionContainer { Text(it, style = AntiGemDesign.typography.rowSubtitle) } }
+            summary?.let {
+                SelectionContainer {
+                    Text(it, style = AntiGemDesign.typography.rowSubtitle,
+                        color = if (isCoreFailure) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             if (error.action == ai.antigem.ui.opencode.OpenCodeUiEvents.ACTION_PROVIDERS) {
                 DsButton(text = stringResource(R.string.markdown_content_reconnect_in_settings),
                     onClick = { ai.antigem.ui.opencode.OpenCodeUiEvents.requestProviders() },
