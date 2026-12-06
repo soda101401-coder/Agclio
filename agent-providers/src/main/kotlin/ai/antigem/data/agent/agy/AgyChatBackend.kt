@@ -1502,10 +1502,15 @@ class AgyChatBackend(
                 val owner = nativeRuntimeId(id)
                 if (owner != null) {
                     val manager = ai.antigem.data.local.LocalServerManager
-                    manager.ensureAgyHubStarted(application, owner)?.join()
-                    withTimeoutOrNull(45_000L) {
-                        manager.agyHubPreviewStatus.first { it.runtimeId == owner && it.phase !=
-                            ai.antigem.data.local.LocalServerManager.AgyHubPreviewPhase.STARTING }
+                    // A verified binding is already usable; do not queue behind startup or
+                    // wait for the foreground environment when opening another runtime's history.
+                    if (manager.currentAgyHubRpcBinding(owner) == null) {
+                        manager.ensureAgyHubStarted(application, owner)?.join()
+                        withTimeoutOrNull(45_000L) {
+                            manager.agyHubStatuses.first { statuses ->
+                                statuses[owner]?.phase != LocalServerManager.AgyHubPreviewPhase.STARTING
+                            }
+                        }
                     }
                 }
             } else if (conv.isCloud) {

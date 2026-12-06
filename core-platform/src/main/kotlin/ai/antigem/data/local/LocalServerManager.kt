@@ -57,6 +57,7 @@ object LocalServerManager {
         @Volatile var pending: PendingHubBind? = null
         var observer: Job? = null
         var launchElapsedMs: Long = 0L
+        var boundElapsedMs: Long = 0L
         var startupMetrics: AgyHubStartupMetrics? = null
         @Volatile var rpc: AgyHubRpcBinding? = null
         var observedAccount: String? = null
@@ -89,6 +90,7 @@ object LocalServerManager {
         val bindTotalMs: Long = 0L,
         val readyMs: Long? = null,
         val totalMs: Long? = null,
+        val hostWaitMs: Long = 0L,
     )
 
     enum class AgyHubPreviewPhase { STOPPED, STARTING, READY, UNREACHABLE, EXITED, FAILED }
@@ -1014,6 +1016,7 @@ object LocalServerManager {
                 agyHubContext = context.applicationContext
                 fun projectStarting() {
                     instance.launchElapsedMs = launchStart
+                    instance.boundElapsedMs = 0L
                     instance.startupMetrics = null
                     publishAgyHubPreview(AgyHubPreviewPhase.STARTING, instance = instance)
                 }
@@ -1026,6 +1029,8 @@ object LocalServerManager {
                 }
                 val cliName = RustAgyHubRuntime.cliName(context, runtime)
                 val plan = RustAgyHubRuntime.plan(context, runtime, cliName, uri.port)
+                val hostWaitStart = android.os.SystemClock.elapsedRealtime()
+                val prepareMs = hostWaitStart - launchStart
                 val host = try {
                     warmupHost?.invoke() ?: checkNotNull(pendingHost).await().getOrThrow()
                 } catch (failure: Throwable) {
@@ -1033,35 +1038,40 @@ object LocalServerManager {
                     throw failure
                 }
                 val bindStart = android.os.SystemClock.elapsedRealtime()
+                val hostWaitMs = bindStart - hostWaitStart
                 RustAgyHubRuntime.bind(host, plan, restart = restart) {
                     if (warmupHost != null) projectStarting()
                     instance.pending = PendingHubBind(host, plan)
                 }.also { binding ->
-                    // Native admission has retired any replaced process. Consume
-                    // its original execution receipt before replacing the projection.
-                    previousPlans.forEach { old ->
-                        runCatching { old.finishFromRecord() }
-                            .onFailure { Log.w(TAG, "Hub execution receipt unavailable", it) }
-                    }
+                    // Native admission already reaped the replaced process. The old
+                    // receipt can be consumed independently of the new RPC connection.
+                    instance.boundElapsedMs = android.os.SystemClock.elapsedRealtime()
                     instance.pending = null
                     instance.port = binding.port
-                    val bindTotalMs = android.os.SystemClock.elapsedRealtime() - bindStart
+                    val bindTotalMs = instance.boundElapsedMs - bindStart
                     instance.startupMetrics = AgyHubStartupMetrics(
-                        cliResolveMs = plan.cliResolveMs,
+                        cliResolveMs = prepareMs,
                         imagePrepareMs = binding.bindMetrics.imagePrepareMs,
                         imageCacheHit = binding.bindMetrics.imageCacheHit,
                         coreHandshakeMs = binding.bindMetrics.coreHandshakeMs,
                         bindTotalMs = bindTotalMs,
+                        hostWaitMs = hostWaitMs,
                     )
                     instance.binding = binding
                     Log.i(
                         TAG,
                         "[AgyHubTiming] bound runtime=${plan.runtimeLabel} exec=${plan.executor} " +
-                            "cli=${plan.cliPath} cliResolveMs=${plan.cliResolveMs} " +
+                            "cli=${plan.cliPath} cliResolveMs=$prepareMs " +
                             "imagePrepMs=${binding.bindMetrics.imagePrepareMs}(cache=${binding.bindMetrics.imageCacheHit}) " +
-                            "handshakeMs=${binding.bindMetrics.coreHandshakeMs} bindMs=$bindTotalMs"
+                            "hostWaitMs=$hostWaitMs handshakeMs=${binding.bindMetrics.coreHandshakeMs} bindMs=$bindTotalMs"
                     )
                     observeAgyHubPreview(binding)
+                    if (previousPlans.isNotEmpty()) managerScope.launch {
+                        previousPlans.forEach { old ->
+                            runCatching { old.finishFromRecord() }
+                                .onFailure { Log.w(TAG, "Hub execution receipt unavailable", it) }
+                        }
+                    }
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -1134,9 +1144,10 @@ object LocalServerManager {
                                 publishAgyHubPreview(terminal, initial, error = observedError, instance = instance, observation = status)
                             } else if (rpc != null) {
                                 if (instance.startupMetrics?.totalMs == null) {
-                                    val totalMs = (android.os.SystemClock.elapsedRealtime() - instance.launchElapsedMs).coerceAtLeast(0L)
+                                    val now = android.os.SystemClock.elapsedRealtime()
+                                    val totalMs = (now - instance.launchElapsedMs).coerceAtLeast(0L)
                                     instance.startupMetrics = instance.startupMetrics?.let { m ->
-                                        m.copy(readyMs = (totalMs - m.cliResolveMs - m.digestMs - m.bindTotalMs).coerceAtLeast(0L), totalMs = totalMs)
+                                        m.copy(readyMs = (now - instance.boundElapsedMs).coerceAtLeast(0L), totalMs = totalMs)
                                     }?.also { m ->
                                         Log.i(TAG, "[AgyHubTiming] ready runtime=${initial.plan.runtimeLabel} totalMs=${m.totalMs} readyMs=${m.readyMs}")
                                     }

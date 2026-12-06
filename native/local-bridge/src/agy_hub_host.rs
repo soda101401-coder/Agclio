@@ -212,6 +212,13 @@ impl Host {
             self.manager.start(plan, lease, image, None, native_record.as_deref(), account_home).await?
         };
         *self.account_scope.lock().await = Some((status.generation, account_scope, framed));
+        // The native process is admitted. Start the existing shared observation
+        // now, overlapping the bind response and Android's receipt bookkeeping.
+        // A bounded initial receiver keeps it alive until the first real result
+        // even if the WebSocket has not subscribed yet.
+        if let Some(snapshots) = self.observe(status.generation).await {
+            tokio::spawn(retain_startup_observation(snapshots));
+        }
         Ok((status, image_prepare_ms, source_sha256))
     }
 }
@@ -378,6 +385,15 @@ impl Host {
         tokio::spawn(observe_hub(self.clone(), generation, completion, publisher));
         Some(snapshots)
     }
+}
+
+async fn retain_startup_observation(mut snapshots: watch::Receiver<Option<Value>>) {
+    let _ = tokio::time::timeout(Duration::from_secs(45), snapshots.wait_for(|snapshot| {
+        snapshot.as_ref().is_some_and(|value| {
+            value["rpcReady"].as_bool() == Some(true)
+                || matches!(value["phase"].as_str(), Some("stopped" | "exited" | "failed"))
+        })
+    })).await;
 }
 
 async fn serve_watch(host: Host, generation: u64, socket: WebSocket) {
@@ -1050,6 +1066,19 @@ mod observation_tests {
         assert_eq!(observation_health_phase(&ready, &mut last, &mut failures, true), "ready");
         let changed = json!({"rpcReady": false, "csrfCandidate": "two"});
         assert_eq!(observation_health_phase(&changed, &mut last, &mut failures, true), "unreachable");
+    }
+
+    #[tokio::test]
+    async fn startup_observation_is_retained_until_a_native_result() {
+        let (publisher, snapshots) = watch::channel(None);
+        let startup = tokio::spawn(retain_startup_observation(snapshots));
+        publisher.send_replace(Some(json!({"phase":"starting","rpcReady":false})));
+        tokio::task::yield_now().await;
+        assert!(!startup.is_finished());
+        assert_eq!(publisher.receiver_count(), 1);
+        publisher.send_replace(Some(json!({"phase":"starting","rpcReady":true})));
+        tokio::time::timeout(Duration::from_secs(1), startup).await.unwrap().unwrap();
+        assert_eq!(publisher.receiver_count(), 0);
     }
 
     #[tokio::test]
