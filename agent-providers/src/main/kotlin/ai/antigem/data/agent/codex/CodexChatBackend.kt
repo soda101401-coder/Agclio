@@ -301,12 +301,13 @@ class CodexChatBackend(
         }
         val reasoning = combine(efforts, effort, selectedModelId) { choices, selected, activeModel ->
             val advertised = choices.takeIf { activeModel == modelId }.orEmpty()
+            val descriptions = modelEffortDescriptions[modelId].orEmpty()
             AgentControl("reasoning", "推理", selected.takeIf { it in advertised }, advertised.map { e ->
                 AgentControlChoice(e, when {
                     e.equals("medium", true) -> "Med"
                     e.equals("xhigh", true) -> "XHigh"
                     else -> e.replaceFirstChar { it.uppercase() }
-                })
+                }, description = descriptions[e].orEmpty())
             }, category = "thought_level")
         }
         val speed = combine(focused, nativeServiceTiers, nativeServiceTierChoice) { target, tiers, selected ->
@@ -482,6 +483,7 @@ class CodexChatBackend(
     private val historyPublisher = AgentCoalescingTask(backendScope, kotlin.coroutines.EmptyCoroutineContext, 700) { refreshThreads() }
     // reasoning efforts per model id, and each model's default
     @Volatile private var modelEfforts: Map<String, List<String>> = emptyMap()
+    @Volatile private var modelEffortDescriptions: Map<String, Map<String, String>> = emptyMap()
     @Volatile private var modelDefaultEffort: Map<String, String> = emptyMap()
 
     // ------------------------------------------------------------------ lifecycle
@@ -1039,9 +1041,22 @@ class CodexChatBackend(
                             m.str("id").orEmpty() to m.a("supportedReasoningEfforts").orEmpty()
                                 .mapNotNull { it.obj().str("reasoningEffort")?.takeIf(String::isNotBlank) }.distinct()
                         }
+                        val nextEffortDescriptions = raw.associate { m ->
+                            m.str("id").orEmpty() to m.a("supportedReasoningEfforts").orEmpty()
+                                .mapNotNull { entry ->
+                                    val obj = entry.obj()
+                                    val key = obj.str("reasoningEffort")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                                    val desc = obj.str("description")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                                    key to desc
+                                }.toMap()
+                        }
                         val nextDefaults = raw.associate { m -> m.str("id").orEmpty() to m.str("defaultReasoningEffort").orEmpty() }
                         val list = raw.map { m ->
                             val id = m.str("id").orEmpty()
+                            val modalities = m.a("inputModalities")
+                            val supportsImages = modalities?.let { arr ->
+                                arr.any { el -> (el as? JsonPrimitive)?.contentOrNull?.equals("image", ignoreCase = true) == true }
+                            }
                             AiModel(
                                 id = id,
                                 displayName = m.str("displayName")?.ifBlank { null } ?: id,
@@ -1050,12 +1065,14 @@ class CodexChatBackend(
                                 description = m.str("description").orEmpty(),
                                 isDefault = m.str("isDefault") == "true",
                                 key = id,
-                                baseName = "OpenAI"
+                                baseName = "OpenAI",
+                                supportsImages = supportsImages
                             )
                         }
                         val tiers = readNativeServiceTiers(raw, binding)
                         if (!current()) return@onSuccess
                         modelEfforts = nextEfforts
+                        modelEffortDescriptions = nextEffortDescriptions
                         modelDefaultEffort = nextDefaults
                         _availableModels.value = list
                         publishNativeServiceTiers(tiers)
