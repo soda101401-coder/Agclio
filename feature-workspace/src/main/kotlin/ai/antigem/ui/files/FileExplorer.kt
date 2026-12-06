@@ -173,9 +173,25 @@ private fun nextTabId() = ++tabIds
 /** The side the explorer on screen shows (thumbnails and dialogs read files from it). */
 val LocalExplorerSide = staticCompositionLocalOf { ExplorerSide.BRIDGE }
 
-/** The bridge's machine as the tab names it: the server. */
+/** The bridge's machine as the tab names it: server in remote mode, app-internal in local mode. */
 private fun bridgeTabName(context: Context): String =
-    context.getString(R.string.git_hub_screen_server)
+    if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+        context.getString(R.string.git_hub_screen_server)
+    } else {
+        context.getString(R.string.workspace_storage_internal)
+    }
+
+private fun phoneTabName(context: Context): String =
+    if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+        context.getString(R.string.workspace_file_this_phone)
+    } else {
+        context.getString(R.string.workspace_storage_external)
+    }
+
+private fun localStorageHint(context: Context, side: ExplorerSide): String? =
+    if (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) null
+    else if (side == ExplorerSide.BRIDGE) context.getString(R.string.workspace_storage_internal_hint)
+    else context.getString(R.string.workspace_storage_external_hint)
 
 private data class PendingConflict(val names: List<String>, val move: Boolean, val run: (ConflictPolicy) -> Unit)
 
@@ -217,9 +233,9 @@ fun FileExplorer(
 ) {
     val context = LocalContext.current
     remember { ExplorerPrefs.init(context); PhoneSource.init(context) }
-    // Explicit phone-side pickers also work when the Agent runs locally.
-    val phoneTab = allowPhoneTab && (ai.antigem.data.preferences.AuthPreferences.currentRemoteMode ||
-        inDialog && initialSide == ExplorerSide.PHONE)
+    // Explicit phone-side pickers and local folder dialogs can switch between app-internal and external storage.
+    val isRemote = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
+    val phoneTab = allowPhoneTab && (isRemote || inDialog)
 
     // ----- tabs (the Files screen): each its own folder. Server / PC: always, starting with the bridge's machine and this
     // phone. Phone-only: turned on with the toolbar button. Pickers (dialogs) show the two sides as plain tabs instead.
@@ -1019,7 +1035,13 @@ fun FileExplorer(
                             onAdd = ::addTab
                         )
                     } else if (phoneTab && !multiTab && !selecting && !searching) {
-                        SideTabs(side, bridgeTabName(context), enabled = busy == null) { switchSide(it) }
+                        SideTabs(
+                            side = side,
+                            bridgeName = bridgeTabName(context),
+                            phoneName = phoneTabName(context),
+                            bridgeIcon = if (isRemote) DsRoundedIcons.Monitor else DsRoundedIcons.Folder,
+                            enabled = busy == null
+                        ) { switchSide(it) }
                     }
                     if (!searching) {
                         BreadcrumbBar(
@@ -1113,7 +1135,13 @@ fun FileExplorer(
                         }
                     )
                 } else if (onConfirmFolder != null && !selecting) {
-                    ConfirmFolderBar(folderName = folderName, path = path, label = confirmLabel, enabled = loaded && busy == null) {
+                    ConfirmFolderBar(
+                        folderName = folderName,
+                        path = path,
+                        label = confirmLabel,
+                        storageHint = localStorageHint(context, side),
+                        enabled = loaded && busy == null
+                    ) {
                         if (checkListing()) {
                             if (onConfirmFolderAt != null) onConfirmFolderAt(path, side) else onConfirmFolder(path)
                         }
@@ -1322,7 +1350,11 @@ fun FileExplorer(
             confirmLabel = stringResource(R.string.workspace_file_create),
             selectStem = false,
             existingNames = existingNames,
-            helper = if (isDir) stringResource(R.string.workspace_file_created_in_folder, folderName) else stringResource(R.string.workspace_file_needs_extension),
+            helper = if (isDir) {
+                val scopeHint = localStorageHint(context, side)
+                if (scopeHint != null) stringResource(R.string.workspace_file_created_in_folder_scoped, folderName, scopeHint)
+                else stringResource(R.string.workspace_file_created_in_folder, folderName)
+            } else stringResource(R.string.workspace_file_needs_extension),
             onConfirm = { name ->
                 val r = if (checkListing()) src().create(path, name, isDir) else FsResult(false, error = "目录已切换")
                 if (r.ok) {
@@ -1345,6 +1377,7 @@ fun FileExplorer(
 
     if (newProjectOpen && onProjectCreated != null) {
         NewProjectDialog(
+            locationHint = localStorageHint(context, side),
             onCreate = { name, template ->
                 val created = IdeApiClient.createProject(name = name, template = template, path = path)
                 if (created != null) {
@@ -1816,7 +1849,14 @@ private fun ClipboardBar(count: Int, firstName: String, move: Boolean, enabled: 
 }
 
 @Composable
-private fun ConfirmFolderBar(folderName: String, path: String, label: String, enabled: Boolean, onConfirm: () -> Unit) {
+private fun ConfirmFolderBar(
+    folderName: String,
+    path: String,
+    label: String,
+    storageHint: String? = null,
+    enabled: Boolean,
+    onConfirm: () -> Unit
+) {
     Surface(color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {
         Column {
             DsHairlineDivider()
@@ -1826,6 +1866,15 @@ private fun ConfirmFolderBar(folderName: String, path: String, label: String, en
                 Column(Modifier.weight(1f)) {
                     Text(folderName, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(path, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                    if (!storageHint.isNullOrBlank()) {
+                        Text(
+                            storageHint,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Spacer(Modifier.width(10.dp))
                 DsPrimaryPillButton(
@@ -1885,7 +1934,14 @@ private fun SummaryFooter(text: String) {
 
 /** The two tabs while the bridge is on another machine: its files, and this phone's. */
 @Composable
-private fun SideTabs(side: ExplorerSide, bridgeName: String, enabled: Boolean, onSide: (ExplorerSide) -> Unit) {
+private fun SideTabs(
+    side: ExplorerSide,
+    bridgeName: String,
+    phoneName: String,
+    bridgeIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    enabled: Boolean,
+    onSide: (ExplorerSide) -> Unit
+) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         @Composable
         fun Tab(s: ExplorerSide, label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
@@ -1909,8 +1965,8 @@ private fun SideTabs(side: ExplorerSide, bridgeName: String, enabled: Boolean, o
                 }
             }
         }
-        Tab(ExplorerSide.BRIDGE, bridgeName, DsRoundedIcons.Monitor, Modifier.weight(1f))
-        Tab(ExplorerSide.PHONE, stringResource(R.string.workspace_file_this_phone), DsRoundedIcons.Device, Modifier.weight(1f))
+        Tab(ExplorerSide.BRIDGE, bridgeName, bridgeIcon, Modifier.weight(1f))
+        Tab(ExplorerSide.PHONE, phoneName, DsRoundedIcons.Device, Modifier.weight(1f))
     }
 }
 

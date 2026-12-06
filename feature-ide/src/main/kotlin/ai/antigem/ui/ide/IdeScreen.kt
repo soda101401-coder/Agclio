@@ -1428,11 +1428,18 @@ fun IdeScreen(
                         p
                     } else ai.antigem.data.local.LocalEnvironmentManager.localProjectsBrowsePath(context) ?: "~"
                 }
+                val initialBrowseSide = remember(initialBrowsePath) {
+                    if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
+                        (initialBrowsePath.startsWith("/storage/") || initialBrowsePath == "/sdcard" || initialBrowsePath.startsWith("/sdcard/"))
+                    ) ai.antigem.data.files.ExplorerSide.PHONE else ai.antigem.data.files.ExplorerSide.BRIDGE
+                }
                 ai.antigem.ui.files.FileExplorerDialog(
                     stateKey = "ide_projects",
                     initialPath = initialBrowsePath,
                     title = stringResource(R.string.workspace_ide_open_project_or_file),
                     confirmLabel = "作为项目打开",
+                    allowPhoneTab = true,
+                    initialSide = initialBrowseSide,
                     onConfirmFolder = { folder ->
                         showFileManager = false
                         val proj = ProjectItem(java.io.File(folder).name.ifBlank { folder }, folder)

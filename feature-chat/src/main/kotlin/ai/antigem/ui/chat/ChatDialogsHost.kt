@@ -433,13 +433,20 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     }
 
     if (showWorkspaceFolderBrowserDialog) {
+        val initialWorkspacePath = currentConv?.workspaceUri?.removePrefix("file://")?.takeIf { it.startsWith("/") }
+            ?: IdeDaemonManager.activeProject.value?.path
+            ?: ai.antigem.data.local.LocalEnvironmentManager.localProjectsBrowsePath(context)
+        val initialWorkspaceSide = if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode &&
+            initialWorkspacePath != null &&
+            (initialWorkspacePath.startsWith("/storage/") || initialWorkspacePath == "/sdcard" || initialWorkspacePath.startsWith("/sdcard/"))
+        ) ai.antigem.data.files.ExplorerSide.PHONE else ai.antigem.data.files.ExplorerSide.BRIDGE
         ai.antigem.ui.files.FileExplorerDialog(
             stateKey = "chat_workspace",
-            initialPath = currentConv?.workspaceUri?.removePrefix("file://")?.takeIf { it.startsWith("/") }
-                ?: IdeDaemonManager.activeProject.value?.path
-                ?: ai.antigem.data.local.LocalEnvironmentManager.localProjectsBrowsePath(context),
+            initialPath = initialWorkspacePath,
             title = stringResource(R.string.main_ui_choose_the_chat_s_project_folder),
             confirmLabel = stringResource(R.string.main_ui_use_this_folder),
+            allowPhoneTab = true,
+            initialSide = initialWorkspaceSide,
             onConfirmFolder = { folder ->
                 val selectedProj = ProjectItem(File(folder).name.ifBlank { folder }, folder)
                 if (viewModel.selectChatWorkspace(selectedProj)) onDismissWorkspaceFolderBrowser()

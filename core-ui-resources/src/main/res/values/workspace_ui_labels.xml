@@ -148,4 +148,9 @@
     <string name="workspace_git_untracked">"UNTRACKED"</string>
     <string name="workspace_ide_open_project_or_file">"Open a project or file"</string>
     <string name="workspace_ide_save_as">"Save \"%1$s\" as"</string>
+    <string name="workspace_storage_internal">"App internal"</string>
+    <string name="workspace_storage_external">"External storage"</string>
+    <string name="workspace_storage_internal_hint">"Internal · App-private, hidden from system Recents"</string>
+    <string name="workspace_storage_external_hint">"External · Shared storage, visible in system Files"</string>
+    <string name="workspace_file_created_in_folder_scoped">"Created in %1$s (%2$s)"</string>
 </resources>

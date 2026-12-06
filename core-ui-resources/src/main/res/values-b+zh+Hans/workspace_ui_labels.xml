@@ -148,4 +148,9 @@
     <string name="workspace_git_untracked">"未跟踪"</string>
     <string name="workspace_ide_open_project_or_file">"打开项目或文件"</string>
     <string name="workspace_ide_save_as">"将“%1$s”另存为"</string>
+    <string name="workspace_storage_internal">"应用内部"</string>
+    <string name="workspace_storage_external">"外部存储"</string>
+    <string name="workspace_storage_internal_hint">"内部 · 应用私有，不进系统「最近」"</string>
+    <string name="workspace_storage_external_hint">"外部 · 手机共享，系统文件管理器可见"</string>
+    <string name="workspace_file_created_in_folder_scoped">"在 %1$s 中创建（%2$s）"</string>
 </resources>

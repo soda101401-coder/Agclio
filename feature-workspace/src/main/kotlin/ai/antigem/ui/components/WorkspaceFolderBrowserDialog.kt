@@ -23,7 +23,9 @@ import androidx.compose.ui.unit.dp
 import ai.antigem.ui.designsystem.DsModalDialog
 import ai.antigem.data.daemon.IdeApiClient
 import ai.antigem.data.daemon.ProjectItem
+import ai.antigem.data.files.PhoneSource
 import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
@@ -35,6 +37,7 @@ import ai.antigem.ui.designsystem.DsIcon
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsIconKind
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.material.icons.outlined.FolderOpen
 import kotlinx.coroutines.launch
@@ -48,9 +51,13 @@ fun WorkspaceFolderBrowserDialog(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val startPath = initialPath?.takeIf { it.isNotBlank() }
-        ?: LocalEnvironmentManager.localProjectsBrowsePath(context)
-    var currentPath by remember { mutableStateOf(startPath ?: "~") }
+    val isLocalMode = !AuthPreferences.currentRemoteMode
+    remember { PhoneSource.init(context) }
+    val defaultInternalPath = remember { LocalEnvironmentManager.localProjectsBrowsePath(context) ?: "~" }
+    val startPath = initialPath?.takeIf { it.isNotBlank() } ?: defaultInternalPath
+    val startsExternal = isLocalMode && (startPath.startsWith("/storage/") || startPath == "/sdcard" || startPath.startsWith("/sdcard/"))
+    var useExternalStorage by remember { mutableStateOf(startsExternal) }
+    var currentPath by remember { mutableStateOf(startPath) }
     var parentPath by remember { mutableStateOf("") }
     var directories by remember { mutableStateOf<List<ProjectItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
@@ -59,24 +66,39 @@ fun WorkspaceFolderBrowserDialog(
     var newFolderName by remember { mutableStateOf("") }
     var isCreatingFolder by remember { mutableStateOf(false) }
 
-    fun loadDir(targetPath: String?) {
+    fun loadDir(targetPath: String?, external: Boolean = useExternalStorage) {
         scope.launch {
             isLoading = true
             errorMessage = null
-            val res = IdeApiClient.browseDirectory(targetPath)
-            if (res != null) {
-                currentPath = res.currentPath
-                parentPath = res.parentPath
-                directories = res.directories
+            if (external) {
+                PhoneSource.list(targetPath ?: "~")
+                    .onSuccess { listing ->
+                        currentPath = listing.path
+                        parentPath = if (listing.path == listing.home) "" else listing.parent
+                        directories = listing.entries
+                            .filter { it.isDir }
+                            .sortedBy { it.name.lowercase() }
+                            .map { ProjectItem(name = it.name, path = it.path) }
+                    }
+                    .onFailure {
+                        errorMessage = it.message ?: context.getString(R.string.workspace_picker_folder_read_error)
+                    }
             } else {
-                errorMessage = context.getString(R.string.workspace_picker_folder_read_error)
+                val res = IdeApiClient.browseDirectory(targetPath)
+                if (res != null) {
+                    currentPath = res.currentPath
+                    parentPath = res.parentPath
+                    directories = res.directories
+                } else {
+                    errorMessage = context.getString(R.string.workspace_picker_folder_read_error)
+                }
             }
             isLoading = false
         }
     }
 
     LaunchedEffect(Unit) {
-        loadDir(startPath)
+        loadDir(startPath, startsExternal)
     }
 
     DsModalDialog(
@@ -145,6 +167,47 @@ fun WorkspaceFolderBrowserDialog(
                     enabled = !isLoading,
                     tint = MaterialTheme.colorScheme.onSurface,
                     iconSize = DsRoundedIcons.toolbarSize
+                )
+            }
+
+            if (isLocalMode) {
+                Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DsPresetChip(
+                        label = stringResource(R.string.workspace_storage_internal),
+                        selected = !useExternalStorage,
+                        onClick = {
+                            if (useExternalStorage) {
+                                useExternalStorage = false
+                                loadDir(defaultInternalPath, external = false)
+                            }
+                        }
+                    )
+                    DsPresetChip(
+                        label = stringResource(R.string.workspace_storage_external),
+                        selected = useExternalStorage,
+                        onClick = {
+                            if (!useExternalStorage) {
+                                useExternalStorage = true
+                                loadDir(PhoneSource.home, external = true)
+                            }
+                        }
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = stringResource(
+                        if (useExternalStorage) R.string.workspace_storage_external_hint
+                        else R.string.workspace_storage_internal_hint
+                    ),
+                    style = AntiGemDesign.typography.rowSubtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -238,6 +301,12 @@ fun WorkspaceFolderBrowserDialog(
     }
 
     if (showNewFolderDialog) {
+        val scopeHint = if (isLocalMode) {
+            stringResource(
+                if (useExternalStorage) R.string.workspace_storage_external_hint
+                else R.string.workspace_storage_internal_hint
+            )
+        } else null
         DsConfirmDialog(
             title = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
             message = stringResource(R.string.workspace_folder_browser_dialog_create_folder_inside, currentPath.toString()),
@@ -250,11 +319,15 @@ fun WorkspaceFolderBrowserDialog(
                     isCreatingFolder = true
                     val target = File(currentPath, trimmed).absolutePath
                     scope.launch {
-                        val ok = IdeApiClient.createDirectory(target)
+                        val ok = if (useExternalStorage) {
+                            PhoneSource.create(currentPath, trimmed, isDir = true).ok
+                        } else {
+                            IdeApiClient.createDirectory(target)
+                        }
                         isCreatingFolder = false
                         if (ok) {
                             showNewFolderDialog = false
-                            loadDir(target)
+                            loadDir(target, useExternalStorage)
                         }
                     }
                 }
@@ -265,6 +338,7 @@ fun WorkspaceFolderBrowserDialog(
                 value = newFolderName,
                 onValueChange = { newFolderName = it },
                 placeholder = stringResource(R.string.workspace_picker_folder_name),
+                supportingText = scopeHint,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

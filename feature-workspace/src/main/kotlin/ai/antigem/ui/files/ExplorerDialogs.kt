@@ -473,7 +473,11 @@ internal fun CreateSheet(allowProject: Boolean, onFolder: () -> Unit, onFile: ()
 }
 
 @Composable
-internal fun NewProjectDialog(onCreate: suspend (name: String, template: String) -> String?, onDismiss: () -> Unit) {
+internal fun NewProjectDialog(
+    locationHint: String? = null,
+    onCreate: suspend (name: String, template: String) -> String?,
+    onDismiss: () -> Unit
+) {
     var name by remember { mutableStateOf("") }
     var template by remember { mutableStateOf("python") }
     var busy by remember { mutableStateOf(false) }
@@ -494,7 +498,7 @@ internal fun NewProjectDialog(onCreate: suspend (name: String, template: String)
             label = stringResource(R.string.agy_cloud_ui_project_name),
             singleLine = true,
             isError = error != null,
-            supportingText = error,
+            supportingText = error ?: locationHint,
             modifier = Modifier.fillMaxWidth()
         )
         @OptIn(ExperimentalLayoutApi::class)
