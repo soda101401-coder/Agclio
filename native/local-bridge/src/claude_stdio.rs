@@ -30,8 +30,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    process::{Child, ChildStdin},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt},
+    process::ChildStdin,
     sync::{watch, Mutex},
     time::timeout,
 };
@@ -972,6 +972,7 @@ fn read_transcript_cut(file:std::fs::File,limit:Option<u64>,sidechain:bool,cut:O
 #[cfg(test)]
 fn transcript_chain(bytes:&[u8])->io::Result<Vec<Value>> { transcript_chain_mode(bytes,false) }
 
+#[cfg(test)]
 fn transcript_chain_mode(bytes:&[u8],sidechain:bool)->io::Result<Vec<Value>> {
     transcript_chain_cut(bytes,sidechain,None)
 }

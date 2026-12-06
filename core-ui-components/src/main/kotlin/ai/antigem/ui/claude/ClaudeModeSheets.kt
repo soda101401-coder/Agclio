@@ -40,26 +40,6 @@ import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsChoiceSurface
 import ai.antigem.ui.designsystem.DsChoiceSurfaceKind
 
-/** Color of a permission mode (chip, picker icon). */
-@Composable
-fun permissionModeColor(mode: String): Color = when (mode) {
-    "plan" -> ai.antigem.theme.AppColors.accentTeal
-    "acceptEdits" -> ai.antigem.theme.AppColors.success
-    "auto" -> ai.antigem.theme.AppColors.accentAlt
-    "bypassPermissions" -> ai.antigem.theme.AppColors.danger
-    "dontAsk" -> ai.antigem.theme.AppColors.warning
-    else -> MaterialTheme.colorScheme.onSurfaceVariant
-}
-
-fun permissionModeIcon(mode: String): ImageVector = when (mode) {
-    "plan" -> DsRoundedIcons.Plan
-    "acceptEdits" -> DsRoundedIcons.Edit
-    "auto" -> DsRoundedIcons.Bolt
-    "bypassPermissions" -> DsRoundedIcons.Warning
-    "dontAsk" -> DsRoundedIcons.CircleMinus
-    else -> DsRoundedIcons.Hand
-}
-
 /** Bottom sheet shell shared by the chat pickers (Claude Code's, and OpenCode's with [agent]). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -117,104 +97,6 @@ fun PickerOption(
                     modifier = Modifier.size(20.dp)
                 )
             }
-        }
-    }
-}
-
-/** How Claude asks before acting in this chat. */
-@Composable
-fun ClaudePermissionModeSheet(
-    current: String,
-    modes: List<Pair<String, String>>,
-    note: String?,
-    onSelect: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    ClaudePickerSheet(
-        stringResource(R.string.claude_mode_sheets_permission_mode),
-        stringResource(R.string.claude_mode_sheets_permission_mode_detail),
-        onDismiss
-    ) {
-        modes.forEach { (value, _) ->
-            PickerOption(
-                title = permissionModeLabel(value),
-                description = permissionModeDescription(value),
-                color = permissionModeColor(value).takeIf { value != "default" } ?: AppColors.primary,
-                selected = value == current,
-                icon = permissionModeIcon(value),
-                onClick = {
-                    onSelect(value)
-                    onDismiss()
-                }
-            )
-        }
-        note?.let {
-            Row(Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp), verticalAlignment = Alignment.Top) {
-                Icon(DsRoundedIcons.About, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-@Composable
-private fun effortDescription(level: String?): String = when (level) {
-    null -> stringResource(R.string.claude_mode_sheets_effort_default)
-    "minimal" -> "最少推理，响应最快"
-    "low" -> stringResource(R.string.claude_mode_sheets_effort_low)
-    "medium" -> stringResource(R.string.claude_mode_sheets_effort_medium)
-    "high" -> stringResource(R.string.claude_mode_sheets_effort_high)
-    "xhigh" -> stringResource(R.string.claude_mode_sheets_effort_xhigh)
-    "max" -> stringResource(R.string.claude_mode_sheets_effort_max)
-    else -> ""
-}
-
-/** Signal-style meter: [filled] of [total] bars. */
-@Composable
-private fun EffortBars(filled: Int, total: Int, color: Color) {
-    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        for (i in 1..total) {
-            Box(
-                Modifier
-                    .width(3.dp)
-                    .height((5 + i * 13 / total).dp)
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(if (i <= filled) color else color.copy(alpha = 0.22f))
-            )
-        }
-    }
-}
-
-/** How much work Claude puts into each reply. */
-@Composable
-fun ClaudeEffortSheet(
-    levels: List<String>,
-    current: String?,
-    onSelect: (String?) -> Unit,
-    onDismiss: () -> Unit,
-    // other agents (OpenCode) show the same sheet in their own colour and words
-    agent: AgentKind = AgentKind.CLAUDE,
-    color: Color = AppColors.primary,
-    detail: String? = null
-) {
-    ClaudePickerSheet(stringResource(R.string.claude_mode_sheets_effort),
-        detail ?: stringResource(R.string.claude_mode_sheets_effort_detail), onDismiss, agent = agent) {
-        (listOf<String?>(null) + levels).forEachIndexed { index, level ->
-            PickerOption(
-                title = effortLabel(level),
-                description = effortDescription(level),
-                color = color,
-                selected = level == current,
-                leading = {
-                    if (level == null) Icon(DsRoundedIcons.Bolt, null, tint = color, modifier = Modifier.size(18.dp))
-                    else EffortBars(index, levels.size, color)
-                },
-                onClick = {
-                    onSelect(level)
-                    onDismiss()
-                }
-            )
         }
     }
 }

@@ -320,7 +320,7 @@ fn atomic_save_under(root: &Path, path: &Path, content: &[u8], expected_hash: Op
     let target = OsStr::from_bytes(name.as_bytes());
     let existing = super::fs_stream::open_at(&parent, target, libc::O_RDONLY | libc::O_NONBLOCK, 0);
     let mode = match existing {
-        Ok(mut file) => {
+        Ok(file) => {
             let meta = file.metadata()?;
             if !meta.is_file() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "target is not a regular file")); }
             let mode = meta.permissions().mode() & 0o777;

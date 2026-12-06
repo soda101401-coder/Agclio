@@ -220,43 +220,6 @@ fun ClaudeModelSheet(
     }
 }
 
-/** Context window usage of the open chat (the `/context` command). */
-@Composable
-fun ClaudeContextDialog(backend: ClaudeChatBackend, onDismiss: () -> Unit) {
-    val ctx by backend.contextUsage.collectAsState()
-    LaunchedEffect(Unit) { backend.refreshContextUsage() }
-    DsConfirmDialog(
-        title = stringResource(R.string.claude_chat_controls_context_window),
-        confirmLabel = stringResource(R.string.agent_sheet_ui_refresh),
-        dismissLabel = stringResource(R.string.accounts_ui_close),
-        onConfirm = { backend.refreshContextUsage() },
-        onDismiss = onDismiss
-    ) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val c = ctx
-            if (c == null) {
-                Text(stringResource(R.string.claude_chat_controls_context_usage_shows_once_this_chat_has), fontSize = 13.sp)
-            } else {
-                Text(stringResource(R.string.claude_chat_controls_of_tokens_used, (compactTokens(c.totalTokens)).toString(), (compactTokens(c.maxTokens)).toString(), (c.percentage.toInt()).toString()), fontSize = 13.sp)
-                UsageBar(stringResource(R.string.claude_chat_controls_used), c.percentage / 100.0, null)
-                DsHairlineDivider(Modifier.padding(vertical = 4.dp))
-                c.categories.forEach { cat ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(cat.name, fontSize = 12.5.sp)
-                        Text(compactTokens(cat.tokens), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-                    }
-                }
-                Text(
-                    stringResource(R.string.claude_chat_controls_send_compact_to_summarize_the_conversation_and),
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                    modifier = Modifier.padding(top = 6.dp)
-                )
-            }
-        }
-    }
-}
-
 /** Plan limits and this chat's cost (the `/usage` command). */
 @Composable
 fun ClaudeUsageDialog(account: ClaudeAccountManager, backend: ClaudeChatBackend, onDismiss: () -> Unit) {

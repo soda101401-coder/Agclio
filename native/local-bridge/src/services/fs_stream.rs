@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::{
     ffi::{CString, OsStr},
-    fs::{self, File, OpenOptions},
+    fs::{File, OpenOptions},
     io,
     os::{fd::{AsRawFd, FromRawFd}, unix::{ffi::OsStrExt, fs::OpenOptionsExt}},
     path::{Component, Path, PathBuf},
