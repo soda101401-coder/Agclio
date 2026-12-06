@@ -166,17 +166,16 @@ fun Modifier.appPredictiveBackForeground(progress: AppPredictiveBackState): Modi
         val scale = AppMotion.predictiveBackScale(fraction)
         val edgeMarginPx = AppMotion.PredictiveBackEdgeMarginDp.dp.toPx()
         // Android Predictive Back spec: scale to 90% and shift horizontally by at most (width / 20 - 8dp).
-        val maxPreviewX = (size.width * AppMotion.PredictiveBackTravel - edgeMarginPx).coerceAtLeast(0f)
-        val previewX = maxPreviewX * eased
-        val exitX = size.width * AppMotion.PredictiveBackExitTravel
         // Limit vertical follow so the scaled surface never crosses the 8dp top/bottom screen margin.
         val maxVerticalY = minOf(
             AppMotion.PredictiveBackVerticalLimitDp.dp.toPx(),
-            (size.height * AppMotion.PredictiveBackTravel - edgeMarginPx).coerceAtLeast(0f)
+            AppMotion.predictiveBackPreviewOffset(size.height, edgeMarginPx)
         )
         scaleX = scale
         scaleY = scale
-        translationX = progress.direction.floatValue * (previewX + (exitX - previewX) * completion)
+        translationX = progress.direction.floatValue * AppMotion.predictiveBackTranslationX(
+            size.width, edgeMarginPx, fraction, completion
+        )
         // No automatic sinking: vertical movement is driven solely by the touch delta.
         translationY = maxVerticalY * eased * (1f - completion) *
             tanh(progress.verticalDelta.floatValue / AppMotion.PredictiveBackVerticalResponseDp.dp.toPx().coerceAtLeast(1f))

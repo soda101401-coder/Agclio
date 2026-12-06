@@ -11,6 +11,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 
@@ -29,6 +31,7 @@ fun <T : Any> AppPageNavDisplay(
     val reducedMotion = LocalReducedMotion.current
     val latestContent by rememberUpdatedState(content)
     val pageShape = rememberDevicePageShape()
+    val edgeMarginPx = with(LocalDensity.current) { AppMotion.PredictiveBackEdgeMarginDp.dp.toPx() }
     NavDisplay(
         backStack = backStack,
         modifier = modifier,
@@ -36,7 +39,11 @@ fun <T : Any> AppPageNavDisplay(
         transitionSpec = { AppMotion.Transitions.horizontalPush(forward = true, reducedMotion = reducedMotion) },
         popTransitionSpec = { AppMotion.Transitions.horizontalPush(forward = false, reducedMotion = reducedMotion) },
         predictivePopTransitionSpec = { edge ->
-            AppMotion.Transitions.predictivePop(reducedMotion, if (edge == BackEventCompat.EDGE_RIGHT) -1 else 1)
+            AppMotion.Transitions.predictivePop(
+                reducedMotion,
+                if (edge == BackEventCompat.EDGE_RIGHT) -1 else 1,
+                edgeMarginPx
+            )
         },
         entryProvider = { route ->
             NavEntry(route) {

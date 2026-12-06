@@ -50,6 +50,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import kotlin.math.roundToInt
 
 /**
  * AntiGem CN 统一原生 Compose 动效规范：
@@ -98,18 +99,7 @@ object AppMotion {
         // Android / Material 3 predictive back decelerate curve (BackProgressInterpolator).
         val PredictiveBackScale: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
 
-        // NavDisplay 1.0 exposes a single seekable transition. Match Android's decelerated
-        // 5% preview shift during drag, then slide the opaque card off-screen on commit.
-        val PredictiveBackNavTravel: Easing = Easing { fraction ->
-            val p = fraction.coerceIn(0f, 1f)
-            val previewEnd = 0.85f
-            if (p <= previewEnd) {
-                PredictiveBackTravel * PredictiveBackScale.transform(p / previewEnd)
-            } else {
-                val t = (p - previewEnd) / (1f - previewEnd)
-                PredictiveBackTravel + (1f - PredictiveBackTravel) * t * t * (3f - 2f * t)
-            }
-        }
+
     }
 
     object Springs {
@@ -200,9 +190,14 @@ object AppMotion {
     fun predictiveBackScale(progress: Float): Float =
         1f + (PredictiveBackTargetScale - 1f) * predictiveBackProgress(progress)
 
-    fun predictiveBackTravel(progress: Float, completion: Float = 0f): Float {
-        val preview = PredictiveBackTravel * predictiveBackProgress(progress)
-        return preview + (PredictiveBackExitTravel - preview) * completion.coerceIn(0f, 1f)
+    /** A fully previewed surface leaves the physical edge margin on the opposite side. */
+    fun predictiveBackPreviewOffset(sizePx: Float, edgeMarginPx: Float): Float =
+        (sizePx * PredictiveBackTravel - edgeMarginPx).coerceAtLeast(0f)
+
+    /** Full exit travel is driven solely by committed back completion, never by gesture progress. */
+    fun predictiveBackTranslationX(widthPx: Float, edgeMarginPx: Float, progress: Float, completion: Float): Float {
+        val preview = predictiveBackPreviewOffset(widthPx, edgeMarginPx) * predictiveBackProgress(progress)
+        return preview + (widthPx * PredictiveBackExitTravel - preview) * completion.coerceIn(0f, 1f)
     }
 
     object Transitions {
@@ -269,14 +264,16 @@ object AppMotion {
                     fadeOut(tween(Durations.MICRO)))
         }
 
-        /** A gesture-seekable page retreat. Navigation owns progress, commit and cancellation. */
-        fun predictivePop(reducedMotion: Boolean = false, direction: Int = 1): ContentTransform {
+        /** NavDisplay seeks the entire animation during a held gesture; keep its endpoint a preview.
+         * The navigation framework removes the outgoing destination only when the pop commits.
+         */
+        fun predictivePop(reducedMotion: Boolean = false, direction: Int = 1, edgeMarginPx: Float = 0f): ContentTransform {
             if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
             val motion = tween<Float>(Durations.EMPHASIZED, easing = Easings.PredictiveBackScale)
             return EnterTransition.None togetherWith (
                 scaleOut(targetScale = PredictiveBackTargetScale, animationSpec = motion) +
-                    slideOutHorizontally(tween(Durations.EMPHASIZED, easing = Easings.PredictiveBackNavTravel)) { width ->
-                        width * direction
+                    slideOutHorizontally(tween(Durations.EMPHASIZED, easing = Easings.PredictiveBackScale)) { width ->
+                        predictiveBackPreviewOffset(width.toFloat(), edgeMarginPx).roundToInt() * direction
                     }
                 )
         }

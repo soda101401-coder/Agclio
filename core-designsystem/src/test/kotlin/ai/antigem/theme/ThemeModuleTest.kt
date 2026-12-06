@@ -38,18 +38,29 @@ class ThemeModuleTest {
         assertEquals(0.90f, AppMotion.predictiveBackScale(1f), 0.0001f)
         // Decelerated progress should already pass the linear midpoint (0.95f) at 0.5 gesture progress.
         assertTrue(AppMotion.predictiveBackScale(0.5f) < 0.95f)
-        assertEquals(0f, AppMotion.predictiveBackTravel(0f), 0.0001f)
-        assertEquals(0.05f, AppMotion.predictiveBackTravel(1f), 0.0001f)
-        assertEquals(1.12f, AppMotion.predictiveBackTravel(0.6f, 1f), 0.0001f)
-        val travel = AppMotion.Easings.PredictiveBackNavTravel
-        assertEquals(0f, travel.transform(0f), 0.0001f)
-        assertEquals(1f, travel.transform(1f), 0.0001f)
+        val width = 360f
+        val margin = 8f
+        val maxPreview = AppMotion.predictiveBackPreviewOffset(width, margin)
+        assertEquals(10f, maxPreview, 0.0001f)
+        assertEquals(0f, AppMotion.predictiveBackPreviewOffset(100f, margin), 0.0001f)
+        assertEquals(0f, AppMotion.predictiveBackTranslationX(width, margin, 0f, 0f), 0.0001f)
+        assertEquals(maxPreview, AppMotion.predictiveBackTranslationX(width, margin, 1f, 0f), 0.0001f)
+        assertEquals(width * 1.12f, AppMotion.predictiveBackTranslationX(width, margin, 0.6f, 1f), 0.0001f)
+
+        // The entire seek range (including 85–100%) stays inside the preview margin.
         var previous = 0f
         for (sample in 0..100) {
-            val current = travel.transform(sample / 100f)
-            assertTrue(current + 0.0001f >= previous && current in 0f..1f)
+            val current = AppMotion.predictiveBackTranslationX(width, margin, sample / 100f, 0f)
+            assertTrue(current + 0.0001f >= previous && current in 0f..maxPreview)
             previous = current
         }
+        // Reversing an uncommitted gesture restores the same geometric state.
+        for (sample in 100 downTo 0) {
+            val current = AppMotion.predictiveBackTranslationX(width, margin, sample / 100f, 0f)
+            assertTrue(current <= previous + 0.0001f)
+            previous = current
+        }
+        assertEquals(0f, previous, 0.0001f)
     }
 
     @Test
