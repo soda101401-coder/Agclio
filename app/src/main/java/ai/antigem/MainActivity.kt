@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
             val firstPreDrawMs = android.os.SystemClock.elapsedRealtime() - createStartMs
             android.util.Log.i("MainActivity", "[AppStartupTiming] firstPreDrawMs=$firstPreDrawMs")
             view.post {
+                runStartupStep("ChatCompletionMonitor") { ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel) }
                 lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                     kotlinx.coroutines.delay(5_000L)
                     runStartupStep("CacheJanitor") { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext) }
@@ -111,7 +112,6 @@ class MainActivity : ComponentActivity() {
         }
         runStartupStep("resetTerminalLauncherOnce") { resetTerminalLauncherOnce() }
         runStartupStep("AndroidLocalBridgeServer") { ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this) }
-        runStartupStep("ChatCompletionMonitor") { ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel) }
         if (!openChatRunIntent(intent)) handleIncomingFileIntent(intent)
         android.util.Log.i("MainActivity", "[AppStartupTiming] onCreateBeforeSetContentMs=${android.os.SystemClock.elapsedRealtime() - createStartMs}")
 

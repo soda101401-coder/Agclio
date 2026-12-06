@@ -303,7 +303,6 @@ internal fun ChatHistoryDrawerHost(
                 onRetry = { viewModel.retryConnections() },
                 isOpen = drawerState.isOpen || drawerState.targetValue == DrawerValue.Open,
                 onSelectConversation = { id ->
-                    Log.d("CHAT_OPEN_DEBUG", "🎯 [ChatScreen] User selected conversation: id=$id")
                     prepareHistoryNavigation()
                     viewModel.selectConversation(id)
                     scope.launch { drawerState.close() }

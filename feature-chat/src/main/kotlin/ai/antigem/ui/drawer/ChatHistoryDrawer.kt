@@ -420,10 +420,6 @@ fun ChatHistoryDrawer(
                 }
             } else null,
             onSelectConversation = {
-                Log.d(
-                    "CHAT_OPEN_DEBUG",
-                    "📂 [Drawer] User clicked conversation: id=${conv.id}, title='${conv.title}'"
-                )
                 onSelectConversation(conv.id)
             },
             onForkConversation = onForkConversation,
@@ -1882,10 +1878,6 @@ fun SearchChatsDialog(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable {
-                                        Log.d(
-                                            "CHAT_OPEN_DEBUG",
-                                            "📂 [Drawer Dialog] User clicked: id=${conv.id}, title='${conv.title}'"
-                                        )
                                         onSelectConversation(conv.id)
                                         onDismiss()
                                     }

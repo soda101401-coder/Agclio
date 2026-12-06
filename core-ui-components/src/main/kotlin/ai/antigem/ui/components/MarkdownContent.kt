@@ -492,20 +492,8 @@ fun MarkdownContent(
     onSubmitChoices: ((ai.antigem.domain.model.ToolCall, List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, String) -> Unit)? = null,
     onSkipChoices: ((ai.antigem.domain.model.ToolCall, List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>) -> Unit)? = null
 ) {
-    val t0 = System.nanoTime()
     val blocks = remember(content, toolCalls) {
-        val bStart = System.nanoTime()
-        val parsed = parseMarkdownBlocks(content, toolCalls)
-        val bDt = (System.nanoTime() - bStart) / 1_000_000.0
-        Log.d("PERF_TRACE", "  🔨 [Markdown Parse] len=${content.length}, blocks=${parsed.size}, took=${"%.2f".format(bDt)}ms")
-        parsed
-    }
-
-    SideEffect {
-        val dt = (System.nanoTime() - t0) / 1_000_000.0
-        if (dt > 1.0) {
-            Log.w("PERF_TRACE", "  📦 [MarkdownContent Comp] len=${content.length}, blocks=${blocks.size}, took=${"%.2f".format(dt)}ms")
-        }
+        parseMarkdownBlocks(content, toolCalls)
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -1739,7 +1727,6 @@ fun MarkdownTableView(
     table: MarkdownBlock.Table,
     modifier: Modifier = Modifier
 ) {
-    val t0 = System.nanoTime()
     val isDark = isAppInDarkTheme()
     val density = LocalDensity.current
     val style = LocalChatVisualStyle.current.tokens()
@@ -1796,11 +1783,6 @@ fun MarkdownTableView(
             // Average character width ~8.5dp at 13sp + padding (24dp) + safety buffer
             (maxLen * 8.5f + 28f).coerceIn(80f, 280f)
         }
-    }
-
-    SideEffect {
-        val dt = (System.nanoTime() - t0) / 1_000_000.0
-        Log.d("PERF_TRACE", "📊 [Table Comp] rows=${table.rows.size}, cols=$numCols, took=${"%.2f".format(dt)}ms")
     }
 
     BoxWithConstraints(
