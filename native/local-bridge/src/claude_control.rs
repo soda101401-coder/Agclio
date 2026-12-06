@@ -101,6 +101,12 @@ struct ControlHost {
     query_gate:Arc<Semaphore>,
     login:Arc<Mutex<Option<Login>>>,
 }
+impl ControlHost {
+    fn fail_closed(&self) {
+        self.gate.close();
+        self.query_gate.close();
+    }
+}
 
 struct Login {
     id:u64,
@@ -157,7 +163,7 @@ async fn query(host:ControlHost,plan:Plan,kind:&str)->io::Result<Value> {
             _=>Err(invalid("Unsupported Claude management query")),
         }
     }.await;
-    if let Err(error)=proc.stop().await {host.query_gate.close();return Err(error);}
+    if let Err(error)=proc.stop().await {host.fail_closed();return Err(error);}
     result
 }
 
@@ -187,7 +193,7 @@ async fn start_login(host:ControlHost,req:LoginStart)->io::Result<Value> {
         Ok::<_,io::Error>((manual,automatic))
     }.await;
     let (manual,automatic)=match result {Ok(v)=>v,Err(e)=>{
-        if proc.stop().await.is_err() {host.gate.close();}
+        if proc.stop().await.is_err() {host.fail_closed();}
         return Err(e)
     }};
     let id=generation();
@@ -207,7 +213,7 @@ async fn start_login(host:ControlHost,req:LoginStart)->io::Result<Value> {
             login.automatic.clear();
             login.proc.take();
         }
-        if cleanup.is_err() { host.gate.close(); }
+        if cleanup.is_err() { host.fail_closed(); }
         drop(permit);
     });
     Ok(json!({"success":true,"login":value}))
@@ -304,7 +310,7 @@ async fn cli_with_input(host:&ControlHost,plan:&Plan,args:&[&str],stdin:Option<V
     };
     drop(bounded);
     if result.is_err() {
-        if let Err(error)=terminate(&mut child).await {host.gate.close();drain.abort();return Err(error);}
+        if let Err(error)=terminate(&mut child).await {host.fail_closed();drain.abort();return Err(error);}
     }
     drain.abort();
     result.map(|code|(code,bytes))

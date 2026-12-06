@@ -2468,7 +2468,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             if ((record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) && record.accountIdentity != null &&
                 state(id).transcript.authentication?.let { accountIdentity(it, record.provider.id == "agy") } == null
             ) {
-                withTimeoutOrNull(500) { sessions.first { sessions ->
+                withTimeoutOrNull(3_000) { sessions.first { sessions ->
                     val observed = sessions[id]?.transcript?.authentication
                     observed == null && id !in sessions || observed?.str("state") == "unauthenticated" ||
                         observed?.let { accountIdentity(it, record.provider.id == "agy") } != null
