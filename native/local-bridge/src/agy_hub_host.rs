@@ -295,7 +295,8 @@ async fn stop(State(host): State<Host>, Json(request): Json<StopRequest>) -> Res
 }
 
 impl Host {
-    async fn probe_once(&self, generation: u64, include_account_identity: bool) -> Result<Value, ()> {
+    async fn probe_once(&self, generation: u64, include_account_identity: bool,
+        early: Option<&watch::Sender<Option<Value>>>) -> Result<Value, ()> {
         let (candidate, probe_error) = match self.manager.probe(generation).await {
             Ok(found) => (found, None),
             Err(err) => (None, Some(err.to_string())),
@@ -308,9 +309,43 @@ impl Host {
         let framed = self.account_scope.lock().await.as_ref()
             .filter(|(id, _, _)| *id == generation)
             .map(|(_, _, framed)| framed.clone());
+        let mut local_ready = false;
         let auth = match (framed, token.as_deref()) {
             (Some(framed), Some(csrf)) => {
-                let auth = agy_hub_rpc::auth(current.port, framed, csrf, include_account_identity).await.ok();
+                let port = current.port;
+                let auth = if let Some(publisher) = early {
+                    let auth = agy_hub_rpc::auth(port, framed.clone(), csrf, include_account_identity);
+                    let local = agy_hub_rpc::local_ready(port, framed, csrf);
+                    tokio::pin!(auth, local);
+                    tokio::select! {
+                        verified = &mut local => {
+                            local_ready = verified;
+                            if verified {
+                                if let Some(status) = self.manager.status().await.filter(|s|
+                                    s.generation == generation && matches!(s.phase, HubPhase::Starting)) {
+                                    let mut ready = snapshot(status);
+                                    ready["csrfCandidate"] = json!(token);
+                                    ready["lsVersion"] = json!(version);
+                                    ready["rpcReady"] = json!(true);
+                                    ready["healthPhase"] = json!("ready");
+                                    publisher.send_replace(Some(ready));
+                                }
+                            }
+                            auth.await.ok()
+                        }
+                        result = &mut auth => {
+                            if result.is_err() { local_ready = local.await; }
+                            result.ok()
+                        }
+                    }
+                } else {
+                    let result = agy_hub_rpc::auth(port, framed.clone(), csrf, include_account_identity).await;
+                    // Account lookup failure is not necessarily a transport failure.
+                    if result.is_err() {
+                        local_ready = agy_hub_rpc::local_ready(port, framed, csrf).await;
+                    }
+                    result.ok()
+                };
                 let Some(observed) = self.manager.status().await.filter(|s| s.generation == generation) else {
                     return Err(());
                 };
@@ -331,10 +366,11 @@ impl Host {
         }
         value["csrfCandidate"] = json!(token);
         value["lsVersion"] = json!(version);
-        value["rpcReady"] = json!(auth.is_some());
-        if let Some((logged_in, identity)) = auth {
+        value["rpcReady"] = json!(!terminal && (local_ready || auth.is_some()));
+        if let Some((logged_in, identity, scopes)) = auth {
             value["loggedIn"] = json!(logged_in);
             value["accountIdentity"] = json!(identity);
+            value["grantedScopes"] = json!(scopes);
         }
         if let Some(err) = probe_error {
             value["probeError"] = json!(err);
@@ -347,7 +383,7 @@ async fn probe(State(host): State<Host>, Json(request): Json<Generation>) -> Res
     // A pending discovery record is normal during CLI startup. Return the
     // actual process state in the same response rather than requiring a
     // second status request or treating not-yet-ready as a transport error.
-    match host.probe_once(request.generation, request.include_account_identity.unwrap_or(true)).await {
+    match host.probe_once(request.generation, request.include_account_identity.unwrap_or(true), None).await {
         Ok(value) => reply(StatusCode::OK, value),
         Err(()) => failure(StatusCode::CONFLICT, "Hub generation changed"),
     }
@@ -390,7 +426,7 @@ impl Host {
 async fn retain_startup_observation(mut snapshots: watch::Receiver<Option<Value>>) {
     let _ = tokio::time::timeout(Duration::from_secs(45), snapshots.wait_for(|snapshot| {
         snapshot.as_ref().is_some_and(|value| {
-            value["rpcReady"].as_bool() == Some(true)
+            (value["rpcReady"].as_bool() == Some(true) && value["loggedIn"].is_boolean())
                 || matches!(value["phase"].as_str(), Some("stopped" | "exited" | "failed"))
         })
     })).await;
@@ -459,10 +495,11 @@ async fn observe_hub(
         if !was_ready {
             last_stamp = scope.as_ref().and_then(AccountScope::live_token_stamp);
         }
-        let Ok(mut value) = host.probe_once(generation, was_ready).await else { break; };
+        let Ok(mut value) = host.probe_once(generation, was_ready, (!was_ready).then_some(&publisher)).await else { break; };
         let phase = value["phase"].as_str().unwrap_or("");
         let terminal = matches!(phase, "stopped" | "exited" | "failed");
         let rpc_ready = value["rpcReady"].as_bool().unwrap_or(false);
+        let auth_known = value["loggedIn"].is_boolean();
         let refresh_identity = !was_ready && rpc_ready && value["loggedIn"].as_bool() == Some(true);
         if !terminal {
             let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
@@ -505,6 +542,8 @@ async fn observe_hub(
             Duration::from_millis(250)
         } else if !rpc_ready {
             Duration::from_secs(1)
+        } else if !auth_known {
+            Duration::from_secs(5)
         } else {
             Duration::from_secs(30)
         };
@@ -1077,6 +1116,9 @@ mod observation_tests {
         assert!(!startup.is_finished());
         assert_eq!(publisher.receiver_count(), 1);
         publisher.send_replace(Some(json!({"phase":"starting","rpcReady":true})));
+        tokio::task::yield_now().await;
+        assert!(!startup.is_finished());
+        publisher.send_replace(Some(json!({"phase":"starting","rpcReady":true,"loggedIn":true})));
         tokio::time::timeout(Duration::from_secs(1), startup).await.unwrap().unwrap();
         assert_eq!(publisher.receiver_count(), 0);
     }

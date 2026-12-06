@@ -627,6 +627,7 @@ class AgyBridgeService(
                     var previousRuntime: String? = null
                     var previousGeneration: Pair<String?, Long?>? = null
                     var previousStatus: AgyHubStatus? = null
+                    var previousLoggedIn: Boolean? = null
                     var previousBridgeOnline: Boolean? = null
                     combine(LocalServerManager.agyHubPreviewStatus, LocalServerManager.rustHostStatus) { state, _ ->
                         state
@@ -634,7 +635,8 @@ class AgyBridgeService(
                         if (!LocalServerManager.ownsAgyHub()) return@collect
                         val current = rustHubStatus() ?: return@collect
                         currentAuthState = state.loggedIn == true
-                        if (state.loggedIn != null) currentAuthChecking = false
+                        currentAuthChecking = state.loggedIn == null &&
+                            (current.status == "starting" || current.status == "online")
                         applyHubStatus(current)
                         val bridgeOnline = _systemConnectionState.value.isBridgeOnline
                         if (bridgeOnline && previousBridgeOnline != true) {
@@ -660,7 +662,9 @@ class AgyBridgeService(
                         previousRuntime = state.runtimeId
                         previousGeneration = generation
                         previousRevision = state.accountRevision
-                        if (scopeChanged || previousStatus != current || previousBridgeOnline != bridgeOnline) {
+                        val authChanged = previousLoggedIn != state.loggedIn
+                        previousLoggedIn = state.loggedIn
+                        if (scopeChanged || authChanged || previousStatus != current || previousBridgeOnline != bridgeOnline) {
                             previousStatus = current
                             previousBridgeOnline = bridgeOnline
                             emit(current)

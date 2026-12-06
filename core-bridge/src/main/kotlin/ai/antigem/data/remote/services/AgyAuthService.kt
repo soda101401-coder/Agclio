@@ -109,19 +109,28 @@ class AgyAuthService {
     }
 
     suspend fun fetchDetailedAuthInfo(
-        hubUrl: String = AuthPreferences.currentHubUrl
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        refreshAuth: Boolean = true,
     ): Result<AgyAuthInfo> = withAgyHubAccount(hubUrl) { client ->
-            val authResult = checkNotNull(client.GetAuthStatus().execute(GetAuthStatusRequest()).auth_result) {
-                "Hub authentication not confirmed"
-            }
-            if (!authResult.has_valid_auth) {
+            // Automatic UI refresh consumes the native result pinned to this Hub.
+            // Explicit checks and remote endpoints still read the native RPC.
+            val observed = if (!refreshAuth)
+                kotlinx.coroutines.currentCoroutineContext()[AgyHubPinnedOperation]?.binding
+            else null
+            check(observed == null || observed.loggedIn != null) { "Hub authentication not confirmed" }
+            val authResult = if (observed == null)
+                checkNotNull(client.GetAuthStatus().execute(GetAuthStatusRequest()).auth_result) {
+                    "Hub authentication not confirmed"
+                }
+            else null
+            if ((observed?.loggedIn ?: authResult?.has_valid_auth) != true) {
                 return@withAgyHubAccount AgyAuthInfo(
                     status = AgyAuthStatus.UNAUTHENTICATED,
                     isLoggedIn = false
                 )
             }
 
-            val scopesList = authResult.granted_scopes
+            val scopesList = authResult?.granted_scopes ?: observed?.grantedScopes.orEmpty()
 
             var fullName = ""
             var email = ""

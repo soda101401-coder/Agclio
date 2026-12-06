@@ -330,7 +330,8 @@ class AgyChatBackend(
         if (_isAuthBusy.value) return
         val local = LocalServerManager.ownsAgyHub()
         val origin = queueOrigin()
-        if (local && LocalServerManager.currentAgyHubRpcBinding(origin.runtimeId) == null) return
+        val observed = if (local) LocalServerManager.currentAgyHubRpcBinding(origin.runtimeId) else null
+        if (local && (observed == null || (!userInitiated && observed.loggedIn == null))) return
         projectAccount(origin)
         val revision = authReadRevision.incrementAndGet()
         val pinned = runCatching { AgyHubPinnedOperation.capture(origin.runtimeId) }.getOrNull() ?: return
@@ -367,7 +368,7 @@ class AgyChatBackend(
             }
             var res = if (!userInitiated && nativeAuth == false) {
                 Result.success(AgyHubClient.AgyAuthInfo(status = AgyHubClient.AgyAuthStatus.UNAUTHENTICATED))
-            } else agyHubClient.fetchDetailedAuthInfo(hubUrl)
+            } else agyHubClient.fetchDetailedAuthInfo(hubUrl, refreshAuth = userInitiated || !local)
 
             // Old remote bridges have no native readiness observation.
             if (res.isFailure && !userInitiated && !local && !RemoteServerManager.usesManagedRustAgy()) {
@@ -950,6 +951,10 @@ class AgyChatBackend(
                                 _isServerOnline.value = true
                                 if (!native) _isBridgeOnline.value = true
                                 _conversationError.value = null
+                                // Transport readiness alone is not an account confirmation.
+                                // Let the native account event resume scoped history and streams.
+                                if (native && LocalServerManager.currentAgyHubRpcBinding()?.loggedIn == null)
+                                    return@collect
                                 syncAgyConversations(force = true)
                                 val curConv = _currentConversation.value
                                 val curId = curConv?.id
@@ -961,7 +966,9 @@ class AgyChatBackend(
                                     startPersistentStream(curId)
                                 }
                                 checkAgyAuthStatus(userInitiated = false)
-                                refreshQuotas()
+                                // Local auth completion refreshes models/quotas once;
+                                // don't race it with another startup request.
+                                if (!native) refreshQuotas()
                                 onHubOnline()
                             }
                             "starting" -> {
@@ -1212,6 +1219,8 @@ class AgyChatBackend(
     }
 
     fun syncAgyConversations(force: Boolean = false) {
+        if (LocalServerManager.ownsAgyHub() &&
+            LocalServerManager.currentAgyHubRpcBinding()?.let { it.loggedIn == null } == true) return
         syncCloudConversations(force)
         if (!force && syncJob?.isActive == true) return
         syncJob?.cancel()
@@ -2741,6 +2750,8 @@ class AgyChatBackend(
 
     fun refreshQuotas(force: Boolean = true, showToastFeedback: Boolean = false) {
         val origin = queueOrigin()
+        if (LocalServerManager.ownsAgyHub() &&
+            LocalServerManager.currentAgyHubRpcBinding(origin.runtimeId)?.loggedIn != true) return
         projectAccount(origin)
         val revision = quotaReadRevision.incrementAndGet()
         val pinned = runCatching { AgyHubPinnedOperation.capture(origin.runtimeId) }.getOrNull() ?: return

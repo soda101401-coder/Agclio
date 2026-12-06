@@ -11,14 +11,22 @@ pub(crate) fn header(token: &str) -> io::Result<HeaderName> {
 }
 
 pub(crate) async fn auth(port: u16, framed: HeaderName, csrf: &str, include_identity: bool)
-    -> Result<(Option<bool>, Option<String>), ()> {
+    -> Result<(Option<bool>, Option<String>, Vec<String>), ()> {
     let status = unary(port, framed.clone(), csrf, "GetAuthStatus", b"{}", Duration::from_secs(5)).await?;
     let logged_in = status.get("authResult")
         .and_then(|result| result["hasValidAuth"].as_bool());
     let identity = if logged_in == Some(true) && include_identity {
         account_identity(port, framed, csrf).await
     } else { None };
-    Ok((logged_in, identity))
+    let scopes = status["authResult"]["grantedScopes"].as_array().into_iter().flatten()
+        .filter_map(Value::as_str).map(str::to_owned).collect();
+    Ok((logged_in, identity, scopes))
+}
+
+/// A successful native local-info RPC proves the transport is usable without
+/// waiting for OAuth/keyring restoration or network authentication.
+pub(crate) async fn local_ready(port: u16, framed: HeaderName, csrf: &str) -> bool {
+    unary(port, framed, csrf, "GetLocalUserInfo", b"{}", Duration::from_secs(5)).await.is_ok()
 }
 
 pub(crate) async fn account_identity(port: u16, framed: HeaderName, csrf: &str) -> Option<String> {
@@ -100,6 +108,8 @@ mod tests {
                 let payload: &[u8] = match method.as_str() {
                     "Login" => br#"{"authResult":{"hasValidAuth":false,"verificationRequired":{"verificationUrl":"https://example.invalid"}}}"#,
                     "AuthLogout" => b"{}",
+                    "GetLocalUserInfo" => br#"{"username":"fixture"}"#,
+                    "GetAuthStatus" => br#"{"authResult":{"hasValidAuth":true,"grantedScopes":["scope-a"]}}"#,
                     _ => panic!("Unexpected native method"),
                 };
                 let mut frame = vec![0];
@@ -111,6 +121,9 @@ mod tests {
         ));
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let framed = header("abcdefghijkl").unwrap();
+        assert!(local_ready(port, framed.clone(), "fixture-csrf").await);
+        assert_eq!(auth(port, framed.clone(), "fixture-csrf", false).await.unwrap(),
+            (Some(true), None, vec!["scope-a".to_owned()]));
         let response = login(port, framed.clone(), "fixture-csrf").await.unwrap();
         assert_eq!(response["authResult"]["hasValidAuth"], false);
         assert_eq!(response["authResult"]["verificationRequired"]["verificationUrl"], "https://example.invalid");

@@ -106,9 +106,10 @@ class AgyHubClient {
         authService.getLocalUserInfo(hubUrl)
 
     suspend fun fetchDetailedAuthInfo(
-        hubUrl: String = AuthPreferences.currentHubUrl
+        hubUrl: String = AuthPreferences.currentHubUrl,
+        refreshAuth: Boolean = true,
     ): Result<AgyAuthInfo> =
-        authService.fetchDetailedAuthInfo(hubUrl)
+        authService.fetchDetailedAuthInfo(hubUrl, refreshAuth)
 
     // ==================== CONVERSATION MANAGEMENT ====================
 

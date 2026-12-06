@@ -121,6 +121,7 @@ object LocalServerManager {
         val framedHeader: String, val csrf: String, val loggedIn: Boolean?,
         internal val accountIdentity: String?,
         val runtimeId: String,
+        val grantedScopes: List<String> = emptyList(),
     )
 
     fun ownsAgyHub(): Boolean = !AuthPreferences.isRemoteEndpoint()
