@@ -35,9 +35,11 @@ class ThemeModuleTest {
     @Test
     fun predictiveBackCard_preservesSolidPreviewAndSeparatesCompletionTravel() {
         assertEquals(1f, AppMotion.predictiveBackScale(0f), 0.0001f)
-        assertEquals(0.84f, AppMotion.predictiveBackScale(1f), 0.0001f)
+        assertEquals(0.90f, AppMotion.predictiveBackScale(1f), 0.0001f)
+        // Decelerated progress should already pass the linear midpoint (0.95f) at 0.5 gesture progress.
+        assertTrue(AppMotion.predictiveBackScale(0.5f) < 0.95f)
         assertEquals(0f, AppMotion.predictiveBackTravel(0f), 0.0001f)
-        assertEquals(0.33f, AppMotion.predictiveBackTravel(1f), 0.0001f)
+        assertEquals(0.05f, AppMotion.predictiveBackTravel(1f), 0.0001f)
         assertEquals(1.12f, AppMotion.predictiveBackTravel(0.6f, 1f), 0.0001f)
         val travel = AppMotion.Easings.PredictiveBackNavTravel
         assertEquals(0f, travel.transform(0f), 0.0001f)

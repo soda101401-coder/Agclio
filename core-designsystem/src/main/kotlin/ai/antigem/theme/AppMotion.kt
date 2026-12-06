@@ -95,16 +95,16 @@ object AppMotion {
         val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
         val RunArcBreathing: Easing = CubicBezierEasing(0.45f, 0f, 0.3f, 1f)
         val RunCompletionPop: Easing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
-        // The system supplies gesture progress; the card follows without a second easing.
-        val PredictiveBackScale: Easing = LinearEasing
+        // Android / Material 3 predictive back decelerate curve (BackProgressInterpolator).
+        val PredictiveBackScale: Easing = CubicBezierEasing(0.1f, 0.1f, 0f, 1f)
 
-        // NavDisplay 1.0 exposes a single seekable transition. Reserve its final
-        // segment for sliding the opaque card off-screen rather than fading it away.
+        // NavDisplay 1.0 exposes a single seekable transition. Match Android's decelerated
+        // 5% preview shift during drag, then slide the opaque card off-screen on commit.
         val PredictiveBackNavTravel: Easing = Easing { fraction ->
             val p = fraction.coerceIn(0f, 1f)
             val previewEnd = 0.85f
             if (p <= previewEnd) {
-                PredictiveBackTravel * p / previewEnd
+                PredictiveBackTravel * PredictiveBackScale.transform(p / previewEnd)
             } else {
                 val t = (p - previewEnd) / (1f - previewEnd)
                 PredictiveBackTravel + (1f - PredictiveBackTravel) * t * t * (3f - 2f * t)
@@ -123,7 +123,7 @@ object AppMotion {
 
         /** Predictive Back settles without overshoot. */
         fun <T> predictiveBackSettle(): SpringSpec<T> =
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 350f)
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f)
 
         /** Preserve the existing critically damped edge-return physics. */
         fun <T> overscrollReturn(): SpringSpec<T> =
@@ -185,18 +185,23 @@ object AppMotion {
         standardTween(if (open) Durations.FAST else Durations.MICRO, reducedMotion)
 
     // Shared by NavDisplay and retained full-screen surfaces driven by system Back progress.
-    const val PredictiveBackTargetScale = 0.84f
-    const val PredictiveBackTravel = 0.33f
+    // Follows Android Predictive Back guidelines: 90% min scale, 8dp opposite-edge gap, decelerated progress.
+    const val PredictiveBackTargetScale = 0.90f
+    const val PredictiveBackTravel = 0.05f
+    const val PredictiveBackEdgeMarginDp = 8
     const val PredictiveBackExitTravel = 1.12f
-    const val PredictiveBackVerticalLimitDp = 26
+    const val PredictiveBackVerticalLimitDp = 24
     const val PredictiveBackVerticalResponseDp = 110
     const val PredictiveBackMaxVelocity = 1.6f
 
+    fun predictiveBackProgress(progress: Float): Float =
+        Easings.PredictiveBackScale.transform(progress.coerceIn(0f, 1f))
+
     fun predictiveBackScale(progress: Float): Float =
-        1f + (PredictiveBackTargetScale - 1f) * progress.coerceIn(0f, 1f)
+        1f + (PredictiveBackTargetScale - 1f) * predictiveBackProgress(progress)
 
     fun predictiveBackTravel(progress: Float, completion: Float = 0f): Float {
-        val preview = PredictiveBackTravel * progress.coerceIn(0f, 1f)
+        val preview = PredictiveBackTravel * predictiveBackProgress(progress)
         return preview + (PredictiveBackExitTravel - preview) * completion.coerceIn(0f, 1f)
     }
 
@@ -267,10 +272,10 @@ object AppMotion {
         /** A gesture-seekable page retreat. Navigation owns progress, commit and cancellation. */
         fun predictivePop(reducedMotion: Boolean = false, direction: Int = 1): ContentTransform {
             if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
-            val motion = tween<Float>(Durations.SLOW, easing = Easings.PredictiveBackScale)
+            val motion = tween<Float>(Durations.EMPHASIZED, easing = Easings.PredictiveBackScale)
             return EnterTransition.None togetherWith (
                 scaleOut(targetScale = PredictiveBackTargetScale, animationSpec = motion) +
-                    slideOutHorizontally(tween(Durations.SLOW, easing = Easings.PredictiveBackNavTravel)) { width ->
+                    slideOutHorizontally(tween(Durations.EMPHASIZED, easing = Easings.PredictiveBackNavTravel)) { width ->
                         width * direction
                     }
                 )

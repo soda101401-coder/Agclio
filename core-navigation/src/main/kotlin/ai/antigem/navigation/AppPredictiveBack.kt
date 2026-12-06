@@ -161,14 +161,24 @@ fun Modifier.appPredictiveBackForeground(progress: AppPredictiveBackState): Modi
     val pageShape = rememberDevicePageShape()
     graphicsLayer {
         val fraction = progress.value
-        val completion = progress.completion.floatValue
+        val eased = AppMotion.predictiveBackProgress(fraction)
+        val completion = progress.completion.floatValue.coerceIn(0f, 1f)
         val scale = AppMotion.predictiveBackScale(fraction)
+        val edgeMarginPx = AppMotion.PredictiveBackEdgeMarginDp.dp.toPx()
+        // Android Predictive Back spec: scale to 90% and shift horizontally by at most (width / 20 - 8dp).
+        val maxPreviewX = (size.width * AppMotion.PredictiveBackTravel - edgeMarginPx).coerceAtLeast(0f)
+        val previewX = maxPreviewX * eased
+        val exitX = size.width * AppMotion.PredictiveBackExitTravel
+        // Limit vertical follow so the scaled surface never crosses the 8dp top/bottom screen margin.
+        val maxVerticalY = minOf(
+            AppMotion.PredictiveBackVerticalLimitDp.dp.toPx(),
+            (size.height * AppMotion.PredictiveBackTravel - edgeMarginPx).coerceAtLeast(0f)
+        )
         scaleX = scale
         scaleY = scale
-        translationX = size.width * progress.direction.floatValue *
-            AppMotion.predictiveBackTravel(fraction, completion)
+        translationX = progress.direction.floatValue * (previewX + (exitX - previewX) * completion)
         // No automatic sinking: vertical movement is driven solely by the touch delta.
-        translationY = AppMotion.PredictiveBackVerticalLimitDp.dp.toPx() * fraction * (1f - completion) *
+        translationY = maxVerticalY * eased * (1f - completion) *
             tanh(progress.verticalDelta.floatValue / AppMotion.PredictiveBackVerticalResponseDp.dp.toPx().coerceAtLeast(1f))
         shape = pageShape
         clip = fraction > 0f
