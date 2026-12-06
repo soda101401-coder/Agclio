@@ -532,6 +532,33 @@ impl Store {
         self.activate(key)
     }
 
+    /// Remove older release directories for the same `(name, target)` after activating `key`,
+    /// keeping only the active version so updates do not accumulate stale releases on disk.
+    pub fn prune_other_versions(&self, key: &Key) -> io::Result<usize> {
+        let keep = self.release_dir(key)?;
+        let parent = keep
+            .parent()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid store path"))?;
+        checked_dir(&self.root)?;
+        checked_dir(&self.root.join(&key.name))?;
+        checked_dir(parent)?;
+        let mut removed = 0usize;
+        for entry in fs::read_dir(parent)? {
+            let Ok(entry) = entry else { continue; };
+            let name = entry.file_name();
+            let Some(name_str) = name.to_str() else { continue; };
+            if name_str == key.version || name_str == "active" || !is_valid_segment(name_str) {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else { continue; };
+            if meta.file_type().is_dir() && fs::remove_dir_all(&path).is_ok() {
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
     pub fn inventory_target(&self, tool: &str, target: &str) -> ComponentTargetInventory {
         let target_dir = self.root.join(tool).join(target);
         if !is_valid_segment(target)
@@ -750,5 +777,33 @@ mod cli_inventory_tests {
         assert!(store.activate(&key("2.0.0")).is_err());
         store.activate(&key("1.0.0")).unwrap();
         assert_eq!(store.active("codex", TOOL_TARGET).unwrap(), target.join("1.0.0/codex"));
+    }
+
+    #[test]
+    fn prune_other_versions_keeps_only_active_release() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::new(temp.path().canonicalize().unwrap());
+        let target = store.root.join("opencode").join(TOOL_TARGET);
+        let mut elf = [0u8; 64];
+        elf[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        elf[16..18].copy_from_slice(&3u16.to_le_bytes());
+        elf[18..20].copy_from_slice(&183u16.to_le_bytes());
+        elf[54..56].copy_from_slice(&56u16.to_le_bytes());
+        for ver in ["1.0.0", "1.1.0", "1.2.0"] {
+            let dir = target.join(ver);
+            fs::create_dir_all(&dir).unwrap();
+            let bin = dir.join("opencode");
+            fs::write(&bin, elf).unwrap();
+            fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::write(dir.join(".agclio-source-sha256"), format!("{}\n", "a".repeat(64))).unwrap();
+        }
+        let latest = Key { name: "opencode".into(), target: TOOL_TARGET.into(), version: "1.2.0".into() };
+        store.activate(&latest).unwrap();
+        let removed = store.prune_other_versions(&latest).unwrap();
+        assert_eq!(removed, 2);
+        assert!(target.join("1.2.0").is_dir());
+        assert!(!target.join("1.0.0").exists());
+        assert!(!target.join("1.1.0").exists());
+        assert_eq!(store.active("opencode", TOOL_TARGET).unwrap(), target.join("1.2.0/opencode"));
     }
 }

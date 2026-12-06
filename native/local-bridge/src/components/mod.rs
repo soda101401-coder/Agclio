@@ -440,6 +440,11 @@ where
         {
             log(&format!("Reusing {name} {}", key.version));
             store.activate(&key).map_err(|e| e.to_string())?;
+            if let Ok(removed) = store.prune_other_versions(&key) {
+                if removed > 0 {
+                    log(&format!("Cleaned {removed} older {name} release(s)"));
+                }
+            }
             if let Err(e) = work.clear_archives() {
                 log(&format!("Cache cleanup: {e}"));
             }
@@ -530,6 +535,11 @@ where
     }
 
     log(&format!("Installed {name} {}", key.version));
+    if let Ok(removed) = store.prune_other_versions(&key) {
+        if removed > 0 {
+            log(&format!("Cleaned {removed} older {name} release(s)"));
+        }
+    }
     if let Err(e) = work.clear_archives() {
         log(&format!("Cache cleanup: {e}"));
     }
