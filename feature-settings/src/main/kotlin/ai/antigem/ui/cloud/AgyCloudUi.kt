@@ -666,7 +666,7 @@ private fun StripChip(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
     DsButton(
         text = label,
         onClick = onClick,
-        kind = DsButtonKind.TONAL,
+        kind = DsButtonKind.SECONDARY,
         leadingIcon = icon,
         minHeight = 32.dp
     )
@@ -700,7 +700,7 @@ fun CloudRunCommandDialog(onRun: (String) -> Unit, onDismiss: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 examples.take(3).forEach { e ->
-                    DsButton(text = e, onClick = { cmd = e }, kind = DsButtonKind.TONAL, minHeight = 32.dp)
+                    DsButton(text = e, onClick = { cmd = e }, kind = DsButtonKind.SECONDARY, minHeight = 32.dp)
                 }
             }
             Spacer(Modifier.height(8.dp))
