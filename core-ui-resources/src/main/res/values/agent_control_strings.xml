@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_control_permissions">Permissions</string>
+    <string name="agent_control_mode">Mode</string>
+    <string name="agent_control_reasoning">Reasoning</string>
+    <string name="agent_control_variant">Model variant</string>
+    <string name="agent_control_speed">Speed</string>
+    <string name="agent_control_fast">Fast</string>
+    <string name="agent_control_auto_accept">Auto accept</string>
+    <string name="agent_control_approval_policy">Approval policy</string>
+    <string name="agent_control_sandbox">Sandbox</string>
+    <string name="agent_control_network">Network access</string>
+    <string name="agent_control_web_search">Web search</string>
+    <string name="agent_control_minimal">Minimal</string>
+    <string name="agent_control_standard">Standard</string>
+    <string name="agent_control_desc_codex_default">Edit files and run commands with default Codex approvals.</string>
+    <string name="agent_control_desc_codex_review">Keep default workspace access and automatically review eligible approval requests.</string>
+    <string name="agent_control_desc_codex_full">Edit files, run commands, and access the network without additional prompts.</string>
+    <string name="agent_control_desc_claude_plan">Analyze the codebase without executing tools or edits.</string>
+    <string name="agent_control_desc_claude_ask">Ask the first time a tool is used.</string>
+    <string name="agent_control_desc_claude_edit">Automatically approve edit-focused tools.</string>
+    <string name="agent_control_desc_claude_auto">Use a model to review permission requests automatically.</string>
+    <string name="agent_control_desc_claude_bypass">Skip permission prompts; use with caution.</string>
+    <string name="agent_control_desc_build">Allow edits and tool execution for implementation.</string>
+    <string name="agent_control_desc_plan">Plan without editing files.</string>
+    <string name="agent_control_desc_auto_accept">Automatically approve tool permission prompts.</string>
+    <string name="agent_control_desc_speed">Faster processing tiers increase usage.</string>
+    <string name="agent_control_desc_codex_plan">Switch to planning-only mode.</string>
+    <string name="agent_control_desc_fast">Lower latency at higher token cost.</string>
+    <string name="agent_control_desc_ultracode">Let Claude plan workflows for substantive tasks.</string>
+    <string name="agent_control_desc_flex">Slower processing, reduced usage.</string>
+    <string name="agent_control_profile">Agent profile</string>
+    <string name="agent_control_select_provider_model">Select a model from this provider first.</string>
+    <string name="agent_control_provider_options">Native provider options</string>
+    <string name="agent_control_provider_options_hint">Select a Paseo workspace to read native provider options.</string>
+    <string name="agent_control_provider_options_failed">Could not read native provider options.</string>
+    <string name="agent_control_provider_options_empty">This provider has not advertised additional options.</string>
+</resources>

@@ -299,9 +299,16 @@ class PaseoChatBackend(
                 AgentControlChoice(it.id, it.label, it.description.orEmpty())
             } else native?.modeChoices.orEmpty()
             buildList {
-                add(AgentControl("reasoning", "推理", thinking,
-                    model?.thinkingOptions.orEmpty().map { AgentControlChoice(it.id, it.label, it.description.orEmpty()) }, category = "thought_level"))
-                add(AgentControl("mode", "权限", mode, modes, category = "permission"))
+                // OpenCode's native variants can contain settings other than reasoning effort.
+                val agentKind = paseoAgentKind(providerId)
+                val modelVariant = agentKind == AgentKind.OPENCODE
+                add(AgentControl("reasoning", if (modelVariant) "模型变体" else "推理", thinking,
+                    model?.thinkingOptions.orEmpty().map { AgentControlChoice(it.id, it.label, it.description.orEmpty()) },
+                    category = if (modelVariant) "model_config" else "thought_level",
+                    placement = ai.antigem.data.agent.AgentControlPlacement.QUICK))
+                val permissionMode = agentKind in setOf(AgentKind.CLAUDE, AgentKind.CODEX, AgentKind.AGY)
+                add(AgentControl("mode", if (permissionMode) "权限" else "模式", mode, modes,
+                    category = if (permissionMode) "permission" else "mode"))
                 val optionControls = if (draft) draftOptions?.takeIf { it.first == draftControlsKey(conv, config) }?.second.orEmpty()
                     else native?.options.orEmpty()
                 optionControls.forEach { control ->

@@ -24,7 +24,9 @@ fun AgentCapabilitySettings(
     controls: List<AgentControl>,
     onSelect: (String, String) -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val settings = controls.filter { it.placement == AgentControlPlacement.SETTINGS && it.choices.isNotEmpty() }
+        .map { AgentControlText.localize(context, it) }
     if (settings.isEmpty()) return
     DsGroupedCard {
         settings.forEachIndexed { index, control ->

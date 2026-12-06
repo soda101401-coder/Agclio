@@ -677,16 +677,18 @@ private fun ai.antigem.data.agent.AgentControl.toComposerGroup(
     context: android.content.Context,
     pending: ConfirmedComposerChoice? = null,
     select: (String, String) -> Unit,
-): ComposerOptionGroup = ComposerOptionGroup(semantic, label, composerChoices(pending?.target, pending?.inFlight).map { choice ->
-    val label = choice.permissionKind?.let { quickPermissionLabel(context, it) } ?: choice.displayLabel
-    ComposerControlOption(choice.id, label, choice.id == selectedId,
-        requested = pending?.target == choice.id,
-        confirmedWrite = confirmedWrite,
-        confirming = pending?.inFlight != null,
-        description = choice.description.ifBlank { description }) {
-        select(id, choice.id)
-    }
-}, advanced = placement == ai.antigem.data.agent.AgentControlPlacement.MORE, id = id, type = type)
+): ComposerOptionGroup {
+    val display = ai.antigem.ui.components.AgentControlText.localize(context, this)
+    return ComposerOptionGroup(semantic, display.label, display.composerChoices(pending?.target, pending?.inFlight).map { choice ->
+        ComposerControlOption(choice.id, choice.displayLabel, choice.id == selectedId,
+            requested = pending?.target == choice.id,
+            confirmedWrite = confirmedWrite,
+            confirming = pending?.inFlight != null,
+            description = choice.description.ifBlank { display.description }) {
+            select(id, choice.id)
+        }
+    }, advanced = placement == ai.antigem.data.agent.AgentControlPlacement.MORE, id = id, type = type)
+}
 
 private enum class ComposerControlSource {
     UNAVAILABLE, ROUTED, NATIVE_OPTIONS, AGY_ACP_DRAFT

@@ -114,7 +114,7 @@ fun PaseoModelSelectorSheet(
             val firstGroup = first
             first = false
             item("profiles") {
-                ai.antigem.ui.models.ModelChoiceGroupLabel("Agent Profile", profiles.size, firstGroup)
+                ai.antigem.ui.models.ModelChoiceGroupLabel(stringResource(R.string.agent_control_profile), profiles.size, firstGroup)
             }
             items(profiles.size, key = { index -> "profile:${profiles[index].id}" }) { index ->
                 val profile = profiles[index]
@@ -124,7 +124,7 @@ fun PaseoModelSelectorSheet(
                 val model = provider?.models?.firstOrNull { it.id == modelId }
                 val unavailable = when {
                     provider?.available != true -> "Provider 暂不可用"
-                    explicitModel == null && model == null -> "请先选择此 Provider 的模型"
+                    explicitModel == null && model == null -> stringResource(R.string.agent_control_select_provider_model)
                     model == null -> "模型未在当前目录中返回"
                     !model.isSelectable -> "模型不可选择"
                     else -> null

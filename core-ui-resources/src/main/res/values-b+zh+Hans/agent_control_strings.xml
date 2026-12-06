@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_control_permissions">权限</string>
+    <string name="agent_control_mode">模式</string>
+    <string name="agent_control_reasoning">推理</string>
+    <string name="agent_control_variant">模型变体</string>
+    <string name="agent_control_speed">速度</string>
+    <string name="agent_control_fast">快速</string>
+    <string name="agent_control_auto_accept">自动批准</string>
+    <string name="agent_control_approval_policy">审批策略</string>
+    <string name="agent_control_sandbox">沙箱</string>
+    <string name="agent_control_network">网络访问</string>
+    <string name="agent_control_web_search">网页搜索</string>
+    <string name="agent_control_minimal">极低</string>
+    <string name="agent_control_standard">标准</string>
+    <string name="agent_control_desc_codex_default">按照 Codex 默认审批流程编辑文件和执行命令。</string>
+    <string name="agent_control_desc_codex_review">保持默认工作区权限，由智能审阅器处理符合条件的审批请求。</string>
+    <string name="agent_control_desc_codex_full">编辑文件、执行命令和访问网络，无需额外确认。</string>
+    <string name="agent_control_desc_claude_plan">分析代码库，不执行工具或修改文件。</string>
+    <string name="agent_control_desc_claude_ask">首次使用工具时请求确认。</string>
+    <string name="agent_control_desc_claude_edit">自动批准文件编辑类工具。</string>
+    <string name="agent_control_desc_claude_auto">由模型智能判断权限审批。</string>
+    <string name="agent_control_desc_claude_bypass">跳过权限确认，请谨慎使用。</string>
+    <string name="agent_control_desc_build">允许编辑文件及执行工具。</string>
+    <string name="agent_control_desc_plan">仅制定计划，不修改文件。</string>
+    <string name="agent_control_desc_auto_accept">自动批准工具权限请求。</string>
+    <string name="agent_control_desc_speed">更快的处理档位会增加用量。</string>
+    <string name="agent_control_desc_codex_plan">切换为仅制定计划的模式。</string>
+    <string name="agent_control_desc_fast">响应更快，但 Token 成本更高。</string>
+    <string name="agent_control_desc_ultracode">让 Claude 为复杂任务规划工作流程。</string>
+    <string name="agent_control_desc_flex">处理速度较慢，用量较低。</string>
+    <string name="agent_control_profile">Agent 配置</string>
+    <string name="agent_control_select_provider_model">请先选择此提供方的模型</string>
+    <string name="agent_control_provider_options">原生提供方选项</string>
+    <string name="agent_control_provider_options_hint">选择 Paseo 工作区后可读取该提供方的原生选项。</string>
+    <string name="agent_control_provider_options_failed">无法读取提供方的原生选项。</string>
+    <string name="agent_control_provider_options_empty">当前提供方未返回额外选项。</string>
+</resources>

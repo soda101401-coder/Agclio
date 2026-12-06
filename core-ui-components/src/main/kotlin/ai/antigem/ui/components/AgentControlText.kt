@@ -1,0 +1,133 @@
+package ai.antigem.ui.components
+
+import android.content.Context
+import ai.antigem.core.resources.R
+import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlCategory
+import ai.antigem.data.agent.AgentControlChoice
+import java.util.Locale
+
+/** Shared display-only localization for native chat controls and settings.
+ * Match known semantics and advertised labels, never rewrite native operation IDs.
+ * Unknown labels and descriptions remain visible exactly as the provider returned them. */
+object AgentControlText {
+    fun permissionLabel(context: Context, kind: String): String? =
+        permissionRes(kind)?.let { context.getString(it) }
+
+    fun localize(context: Context, control: AgentControl): AgentControl = control.copy(
+        label = titleRes(control.label)?.let { context.getString(it) } ?: control.label,
+        description = description(context, control.description),
+        choices = control.choices.map { choice ->
+            choice.copy(
+                label = choiceRes(control, choice)?.let { context.getString(it) } ?: choice.label,
+                description = description(context, choice.description)
+            )
+        }
+    )
+
+    private fun normalized(value: String): String = value.trim().lowercase(Locale.ROOT)
+
+    internal fun permissionRes(kind: String): Int? = when (kind) {
+        "read_only" -> R.string.quick_permission_read_only
+        "manual" -> R.string.quick_permission_manual
+        "auto" -> R.string.quick_permission_auto
+        "edit" -> R.string.quick_permission_edit
+        "smart" -> R.string.quick_permission_smart
+        "full_access" -> R.string.quick_permission_full_access
+        "full_authority" -> R.string.quick_permission_full_authority
+        "default" -> R.string.quick_permission_default
+        "inherit" -> R.string.quick_permission_inherit
+        "plan" -> R.string.quick_permission_plan
+        "build" -> R.string.quick_permission_build
+        else -> null
+    }
+
+    internal fun titleRes(label: String): Int? = when (normalized(label)) {
+        "permission", "permissions", "permission mode" -> R.string.agent_control_permissions
+        "mode", "execution mode", "agent mode" -> R.string.agent_control_mode
+        "reasoning", "reasoning effort", "thinking level", "thinking", "effort" -> R.string.agent_control_reasoning
+        "model variant", "variant" -> R.string.agent_control_variant
+        "speed", "service tier" -> R.string.agent_control_speed
+        "fast", "fast mode" -> R.string.agent_control_fast
+        "auto accept" -> R.string.agent_control_auto_accept
+        "plan", "plan mode" -> R.string.quick_permission_plan
+        "approval policy" -> R.string.agent_control_approval_policy
+        "sandbox mode" -> R.string.agent_control_sandbox
+        "network access" -> R.string.agent_control_network
+        "web search" -> R.string.agent_control_web_search
+        else -> null
+    }
+
+    internal fun choiceRes(control: AgentControl, choice: AgentControlChoice): Int? {
+        choice.permissionKind?.let { permissionRes(it) }?.let { return it }
+        val label = normalized(choice.label)
+        if (control.semantic == AgentControlCategory.REASONING) return when (label) {
+            "default" -> R.string.claude_ui_kit_effort_default
+            "none", "off" -> R.string.agclio_ui_off
+            "minimal" -> R.string.agent_control_minimal
+            "low" -> R.string.claude_ui_kit_effort_low
+            "medium", "med" -> R.string.claude_ui_kit_effort_medium
+            "high" -> R.string.claude_ui_kit_effort_high
+            "xhigh", "x-high", "extra high", "very high" -> R.string.claude_ui_kit_effort_xhigh
+            "max", "maximum" -> R.string.claude_ui_kit_effort_max
+            "standard" -> R.string.agent_control_standard
+            "extended" -> R.string.quick_permission_extended
+            else -> null
+        }
+        if (control.semantic in setOf(AgentControlCategory.MODE, AgentControlCategory.PERMISSION)) {
+            // Paseo Codex's "auto" is Default Permissions; Claude's "auto" is a classifier.
+            // The advertised label (not the ambiguous ID) distinguishes these policies.
+            return when (label) {
+                "default", "default permissions" -> R.string.quick_permission_default
+                "always ask", "manual", "request review" -> R.string.quick_permission_manual
+                "auto-review", "auto review", "auto mode" -> R.string.quick_permission_smart
+                "accept file edits", "accept edits" -> R.string.quick_permission_edit
+                "bypass", "bypass permissions" -> R.string.quick_permission_full_authority
+                "full access" -> R.string.quick_permission_complete
+                "plan", "plan mode" -> R.string.quick_permission_plan
+                "build" -> R.string.quick_permission_build
+                "read only", "read-only" -> R.string.quick_permission_read_only
+                "inherit", "use global settings" -> R.string.quick_permission_inherit
+                else -> null
+            }
+        }
+        if (control.semantic == AgentControlCategory.MODEL_CONFIG && label == "default") {
+            return R.string.quick_permission_default
+        }
+        if (control.semantic == AgentControlCategory.SPEED || control.id.removePrefix("feature:") == "service_tier") {
+            return when (label) {
+                "normal", "standard", "default" -> R.string.agent_control_standard
+                "fast" -> R.string.agent_control_fast
+                else -> null
+            }
+        }
+        return when {
+            choice.id == "true" && label in setOf("true", "on", "enabled") -> R.string.agclio_composer_on
+            choice.id == "false" && label in setOf("false", "off", "disabled") -> R.string.agclio_ui_off
+            else -> null
+        }
+    }
+
+    private fun description(context: Context, value: String): String =
+        descriptionRes(value.trim())?.let { context.getString(it) } ?: value
+
+    internal fun descriptionRes(value: String): Int? = when (value) {
+        "Edit files and run commands with Codex's default approval flow." -> R.string.agent_control_desc_codex_default
+        "Same workspace-write permissions as Default, but eligible `on-request` approvals are routed through the auto-reviewer subagent." -> R.string.agent_control_desc_codex_review
+        "Edit files, run commands, and access the network without additional prompts." -> R.string.agent_control_desc_codex_full
+        "Analyze the codebase without executing tools or edits" -> R.string.agent_control_desc_claude_plan
+        "Prompts for permission the first time a tool is used" -> R.string.agent_control_desc_claude_ask
+        "Automatically approves edit-focused tools without prompting" -> R.string.agent_control_desc_claude_edit
+        "Uses a model classifier to review permission prompts automatically" -> R.string.agent_control_desc_claude_auto
+        "Skip all permission prompts (use with caution)" -> R.string.agent_control_desc_claude_bypass
+        "Allows edits and tool execution for implementation work" -> R.string.agent_control_desc_build
+        "Read-only planning mode that avoids file edits" -> R.string.agent_control_desc_plan
+        "Automatically approves OpenCode tool permission prompts.", "Auto accept permission prompts" -> R.string.agent_control_desc_auto_accept
+        "Choose processing speed. Faster tiers increase usage." -> R.string.agent_control_desc_speed
+        "Switch Codex into planning-only collaboration mode" -> R.string.agent_control_desc_codex_plan
+        "Lower latency responses at higher token cost" -> R.string.agent_control_desc_fast
+        "Let Claude plan workflows for substantive tasks" -> R.string.agent_control_desc_ultracode
+        "Slower processing, reduced usage" -> R.string.agent_control_desc_flex
+        else -> null
+    }
+}

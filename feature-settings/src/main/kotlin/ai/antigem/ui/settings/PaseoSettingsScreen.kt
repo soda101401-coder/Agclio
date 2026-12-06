@@ -435,7 +435,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                         providers.any { it.id == candidate.provider && it.available }
                     }.distinctBy { it.id }
                     DsAnchoredChoiceRow(
-                        title = "Agent Profile",
+                        title = stringResource(R.string.agent_control_profile),
                         options = availableProfiles.map { DsSegmentOption(value = it.id, label = it.name) },
                         selected = profile?.id.orEmpty(),
                         onSelect = { id ->
@@ -457,7 +457,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                             model.ifBlank { profile?.model.orEmpty() }.takeIf(String::isNotBlank),
                             cwd, selection, diagnostic?.endpoint)
                     } else {
-                        DsHintBanner(text = "选择 Paseo 工作区后可读取该 Provider 的原生选项。")
+                        DsHintBanner(text = stringResource(R.string.agent_control_provider_options_hint))
                     }
                 }
             }
@@ -651,17 +651,17 @@ private fun PaseoNativeProviderOptions(
             Result.failure(failure)
         }
     }
-    DsSectionHeader("原生 Provider 选项", subtitle = cwd)
+    DsSectionHeader(stringResource(R.string.agent_control_provider_options), subtitle = cwd)
     val response = result?.getOrNull()
     if (result == null) {
         DsLoadingRow("读取原生选项…")
         return
     }
     result?.exceptionOrNull()?.let {
-        DsHintBanner(text = it.message ?: "无法读取 Provider 原生选项。", tone = DsStatusTone.WARNING)
+        DsHintBanner(text = it.message ?: stringResource(R.string.agent_control_provider_options_failed), tone = DsStatusTone.WARNING)
     }
     if (response != null && response.isEmpty()) {
-        Text("当前 Provider 未返回额外选项。", style = AntiGemDesign.typography.rowSubtitle)
+        Text(stringResource(R.string.agent_control_provider_options_empty), style = AntiGemDesign.typography.rowSubtitle)
     }
     if (!response.isNullOrEmpty()) {
         val nativeById = response.associateBy { it.key }

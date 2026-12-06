@@ -1,30 +1,14 @@
 package ai.antigem.ui.chat
 
 import android.content.Context
-import ai.antigem.core.resources.R
 import ai.antigem.data.local.LocalServerManager
 import ai.antigem.data.local.RustPermissionManager
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 
-internal fun quickPermissionLabel(context: Context, kind: String): String? {
-    val label = when (kind) {
-        "read_only" -> R.string.quick_permission_read_only
-        "manual" -> R.string.quick_permission_manual
-        "auto" -> R.string.quick_permission_auto
-        "edit" -> R.string.quick_permission_edit
-        "smart" -> R.string.quick_permission_smart
-        "full_access" -> R.string.quick_permission_full_access
-        "full_authority" -> R.string.quick_permission_full_authority
-        "default" -> R.string.quick_permission_default
-        "inherit" -> R.string.quick_permission_inherit
-        "plan" -> R.string.quick_permission_plan
-        "build" -> R.string.quick_permission_build
-        else -> return null
-    }
-    return context.getString(label)
-}
+internal fun quickPermissionLabel(context: Context, kind: String): String? =
+    ai.antigem.ui.components.AgentControlText.permissionLabel(context, kind)
 
 /**
  * Rust selects the quick presets from capabilities already negotiated by the native adapters
