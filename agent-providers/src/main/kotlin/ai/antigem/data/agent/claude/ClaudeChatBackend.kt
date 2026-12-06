@@ -224,7 +224,7 @@ class ClaudeChatBackend(
                         AgentControlChoice(level ?: "default", effortLabel(level) +
                             if (level == null && applied != null) " (${effortLabel(applied)})" else "")
                     }, category = "thought_level")
-                info != null && !custom -> AgentControl("thinking",
+                info != null && !custom && info.supportsThinkingOff != false -> AgentControl("thinking",
                     application.getString(R.string.claude_chat_controls_thinking), thinking.toString(),
                     listOf(AgentControlChoice("true", application.getString(R.string.agclio_composer_on)),
                         AgentControlChoice("false", application.getString(R.string.agclio_ui_off))), category = "thought_level",
@@ -1414,7 +1414,7 @@ class ClaudeChatBackend(
                 SlashCommandItem(
                     name = c.name,
                     command = "/${c.name}",
-                    description = appDescription ?: c.description,
+                    description = appDescription ?: c.menuDescription.ifBlank { c.description },
                     argumentHint = if (appDescription != null) "" else c.argumentHint,
                     type = when {
                         appDescription != null -> "app"

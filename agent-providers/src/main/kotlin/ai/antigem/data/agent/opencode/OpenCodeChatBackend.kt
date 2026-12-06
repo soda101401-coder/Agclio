@@ -1227,9 +1227,16 @@ class OpenCodeChatBackend(
                                 val model = m.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                                 val id = "$provider/$model"
                                 val free = m.a("cost").orEmpty().firstOrNull().obj()?.let { c -> (c.dbl("input") ?: 1.0) == 0.0 && (c.dbl("output") ?: 1.0) == 0.0 } == true
+                                val display = m.str("name") ?: m.str("id").orEmpty()
+                                val family = when {
+                                    id.contains("claude", ignoreCase = true) || display.contains("claude", ignoreCase = true) -> ai.antigem.domain.model.ModelFamily.CLAUDE
+                                    id.contains("gemini", ignoreCase = true) || display.contains("gemini", ignoreCase = true) -> ai.antigem.domain.model.ModelFamily.GEMINI
+                                    else -> ai.antigem.domain.model.ModelFamily.OTHER
+                                }
                                 AiModel(
                                     id = id,
-                                    displayName = m.str("name") ?: m.str("id").orEmpty(),
+                                    displayName = display,
+                                    family = family,
                                     description = buildString {
                                         append(names[provider] ?: provider)
                                         m.o("limit").long("context")?.takeIf { it > 0 }?.let { append(" · ${it / 1000}K context") }

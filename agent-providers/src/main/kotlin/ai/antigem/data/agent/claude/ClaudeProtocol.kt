@@ -337,6 +337,7 @@ data class ClaudeModelInfo(
     val supportsAdaptiveThinking: Boolean = false,
     val supportsFastMode: Boolean = false,
     val supportsAutoMode: Boolean = false,
+    val supportsThinkingOff: Boolean? = null,
     val disabled: Boolean = false
 )
 
@@ -344,7 +345,11 @@ data class ClaudeModelInfo(
 internal fun ClaudeModelInfo.presentationName(): String {
     val name = displayName.ifBlank { value }
     if (value != "default") return name
-    val resolved = description.substringBefore(" · ", "").takeIf { it.isNotBlank() }
+    val prefix = description.substringBefore(" · ", "").trim()
+    val currently = Regex("""\(currently\s+([^)]+)\)""", RegexOption.IGNORE_CASE)
+        .find(prefix)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() }
+    val resolved = currently
+        ?: prefix.takeIf { it.isNotBlank() && !it.startsWith("Use the default", ignoreCase = true) }
         ?: resolvedModel?.takeIf { it.isNotBlank() && it != value }
     return resolved?.let { "Default ($it)" } ?: name
 }
@@ -353,6 +358,7 @@ internal fun ClaudeModelInfo.presentationName(): String {
 data class ClaudeCommandInfo(
     val name: String,
     val description: String = "",
+    val menuDescription: String = "",
     val argumentHint: String = "",
     val builtin: Boolean = false
 )
