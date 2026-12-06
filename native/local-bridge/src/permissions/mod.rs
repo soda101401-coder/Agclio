@@ -418,7 +418,11 @@ mod tests {
         assert_eq!(wide["autoExecutionPolicy"], agy_hub::CMD_OFF);
         assert_eq!(wide["nonWorkspaceFileAccessPolicy"], agy_hub::FILE_ALLOW);
         assert_eq!(wide["inheritGlobal"], false);
-        for preset in ["inherit", "manual", "wide", "auto"] {
+        let smart = agy_hub::build_preset_params("smart").unwrap();
+        assert_eq!(smart["autoExecutionPolicy"], agy_hub::CMD_AUTO);
+        assert_eq!(smart["nonWorkspaceFileAccessPolicy"], agy_hub::FILE_ASK);
+        assert_eq!(smart["inheritGlobal"], false);
+        for preset in ["inherit", "manual", "smart", "wide", "auto"] {
             assert!(agy_hub::build_preset_params(preset).unwrap().get("artifactReviewMode").is_none());
         }
 
@@ -430,7 +434,7 @@ mod tests {
             file_access_policy: Some(agy_hub::FILE_ASK.to_owned()),
         };
         let (shortcuts, _, custom_preset, inherited) = agy_hub::resolve_catalog(&[], Some(&ctx));
-        assert_eq!(shortcuts.len(), 4);
+        assert_eq!(shortcuts.len(), 5);
         assert!(custom_preset);
         assert!(!inherited);
 

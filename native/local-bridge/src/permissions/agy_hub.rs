@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use super::PermissionOption;
 
 pub(crate) const CMD_OFF: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_OFF";
+pub(crate) const CMD_AUTO: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO";
 pub(crate) const CMD_EAGER: &str = "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER";
 pub(crate) const FILE_ASK: &str = "AGENT_SETTING_POLICY_ASK";
 pub(crate) const FILE_ALLOW: &str = "AGENT_SETTING_POLICY_ALLOW";
@@ -57,6 +58,7 @@ pub(crate) fn shortcut_mapping() -> &'static [(&'static str, &'static str)] {
     &[
         ("inherit", "inherit"),
         ("manual", "manual"),
+        ("smart", "smart"),
         ("wide", "full_access"),
         ("auto", "auto"),
     ]
@@ -66,6 +68,8 @@ fn preset_policies(preset: &str) -> Option<(Option<&'static str>, Option<&'stati
     match preset {
         "inherit" => Some((None, None, true)),
         "manual" => Some((Some(CMD_OFF), Some(FILE_ASK), false)),
+        // Native AGY smart command execution inside workspace boundary (AUTO + ASK).
+        "smart" => Some((Some(CMD_AUTO), Some(FILE_ASK), false)),
         // Wide file access still requires manual command approval (OFF + ALLOW).
         "wide" => Some((Some(CMD_OFF), Some(FILE_ALLOW), false)),
         "auto" => Some((Some(CMD_EAGER), Some(FILE_ALLOW), false)),
@@ -182,6 +186,7 @@ pub(crate) fn resolve_catalog(
 
         let presets = [
             ("manual", "manual", CMD_OFF, FILE_ASK, "ask", "workspace"),
+            ("smart", "smart", CMD_AUTO, FILE_ASK, "smart", "workspace"),
             ("wide", "full_access", CMD_OFF, FILE_ALLOW, "ask", "full_disk"),
             ("auto", "auto", CMD_EAGER, FILE_ALLOW, "auto", "full_disk"),
         ];
@@ -212,6 +217,7 @@ pub(crate) fn resolve_catalog(
             let (approval, scope) = match *id {
                 "inherit" => ("inherit", "inherit"),
                 "manual" => ("ask", "workspace"),
+                "smart" => ("smart", "workspace"),
                 "wide" => ("ask", "full_disk"),
                 "auto" => ("auto", "full_disk"),
                 _ => ("custom", "custom"),

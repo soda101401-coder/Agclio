@@ -781,18 +781,31 @@ class AgyChatBackend(
                 }.distinctUntilChanged()
                 val permissions = settings.map { pair ->
                     pair?.let { (project, global) ->
-                        Triple(project?.id, project?.autoExecutionPolicy ?: global.autoExecutionPolicy,
-                            project?.fileAccessPolicy ?: global.nonWorkspaceFileAccessPolicy)
+                        val inherited = project != null &&
+                            project.autoExecutionPolicy == null &&
+                            project.fileAccessPolicy == null
+                        listOf(
+                            project?.id,
+                            inherited,
+                            project?.autoExecutionPolicy ?: global.autoExecutionPolicy,
+                            project?.fileAccessPolicy ?: global.nonWorkspaceFileAccessPolicy
+                        )
                     }
                 }.distinctUntilChanged().flatMapLatest { effective -> flow {
                     // Do not combine the new project's review state with the old project's permission catalog.
                     emit(null as AgentControl?)
                     if (effective == null) return@flow
-                    val (projectId, command, fileAccess) = effective
+                    val projectId = effective[0] as String?
+                    val inherited = effective[1] as Boolean
+                    val command = effective[2] as String?
+                    val fileAccess = effective[3] as String?
                     val catalog = try {
                         RustPermissionManager.catalog(source = "agy-hub", agyHubContext = org.json.JSONObject()
-                            .put("hasGlobal", true).put("hasProject", false)
-                            .put("autoExecutionPolicy", command).put("fileAccessPolicy", fileAccess))
+                            .put("hasGlobal", true)
+                            .put("hasProject", projectId != null)
+                            .put("inherited", inherited)
+                            .put("autoExecutionPolicy", command)
+                            .put("fileAccessPolicy", fileAccess))
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (_: Exception) { null } ?: return@flow
@@ -850,7 +863,7 @@ class AgyChatBackend(
         }
         val project = conversationSecurityProject(conv)
         when (optionId) {
-            "permission" -> if (choiceId in setOf("manual", "wide", "auto"))
+            "permission" -> if (choiceId in setOf("inherit", "manual", "smart", "wide", "auto"))
                 securityManager.applySecurityPreset(project, choiceId, onComplete) else onComplete(false)
             "review" -> if (choiceId in setOf("ARTIFACT_REVIEW_MODE_ALWAYS", "ARTIFACT_REVIEW_MODE_AUTO", "ARTIFACT_REVIEW_MODE_TURBO")) {
                 if (project != null) securityManager.updateProjectReview(project, choiceId, onComplete)
