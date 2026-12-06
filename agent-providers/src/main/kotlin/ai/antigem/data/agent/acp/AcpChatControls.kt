@@ -56,10 +56,21 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
     val dynamicModels = model?.let { choices(it) }.orEmpty()
     val modelOption = model?.text("id").takeIf { dynamicModels.isNotEmpty() }
     val legacyModels = setup?.obj("models")
-    fun nativeModel(id: String, label: String?, description: String?, group: String? = null): AiModel =
-        AiModel(id = id, displayName = label ?: id, family = ModelFamily.OTHER,
-            supportsThinking = false, description = listOfNotNull(group, description?.takeIf { it.isNotBlank() }).joinToString(" · "),
-            key = id, baseName = label ?: id)
+    fun nativeModel(id: String, label: String?, description: String?, group: String? = null): AiModel {
+        val display = label ?: id
+        val family = when {
+            id.contains("claude", ignoreCase = true) || display.contains("claude", ignoreCase = true) -> ModelFamily.CLAUDE
+            id.contains("gemini", ignoreCase = true) || display.contains("gemini", ignoreCase = true) ||
+                id.contains("orchestrator", ignoreCase = true) || display.contains("orchestrator", ignoreCase = true) -> ModelFamily.GEMINI
+            else -> ModelFamily.OTHER
+        }
+        val thinking = id.contains("thinking", ignoreCase = true) || id.contains("high", ignoreCase = true) ||
+            id.contains("xhigh", ignoreCase = true) || id.contains("medium", ignoreCase = true) ||
+            id.contains("low", ignoreCase = true) || id.contains("max", ignoreCase = true)
+        return AiModel(id = id, displayName = display, family = family,
+            supportsThinking = thinking, description = listOfNotNull(group, description?.takeIf { it.isNotBlank() }).joinToString(" · "),
+            key = id, baseName = display)
+    }
     val models = if (dynamicModels.isNotEmpty()) dynamicModels.map {
         nativeModel(it.id, it.label, it.description, it.groupLabel)
     } else (legacyModels?.get("availableModels") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
@@ -193,9 +204,13 @@ internal fun AcpChatBackend.QuotaState.toChatQuota(): ai.antigem.data.agent.Agen
         (group["buckets"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().map { bucket ->
             val id = bucket.text("id").orEmpty()
             val name = bucket.text("name") ?: id.ifBlank { "未命名额度窗口" }
+            val window = bucket.text("window")?.lowercase(java.util.Locale.ROOT)
+            val lowerName = name.lowercase(java.util.Locale.ROOT)
             val label = when {
-                id.endsWith("-5h") -> name + " · 5h"
-                id.endsWith("-weekly") -> name + " · 7d"
+                (window == "5h" || id.endsWith("-5h")) &&
+                    !lowerName.contains("5h") && !lowerName.contains("five hour") && !lowerName.contains("5 hour") -> "$name · 5h"
+                (window == "weekly" || id.endsWith("-weekly")) &&
+                    !lowerName.contains("weekly") && !lowerName.contains("7d") && !lowerName.contains("week") -> "$name · 7d"
                 else -> name
             }
             // Unused native quota windows may report the Unix epoch as a sentinel, not an expired reset.

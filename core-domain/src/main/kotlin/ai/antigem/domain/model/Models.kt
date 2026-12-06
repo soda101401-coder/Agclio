@@ -225,7 +225,7 @@ data class AiModel(
         id.contains("claude", ignoreCase = true) || displayName.contains("claude", ignoreCase = true) -> ModelFamily.CLAUDE
         else -> ModelFamily.GEMINI
     },
-    val supportsThinking: Boolean = id.contains("thinking", ignoreCase = true) || id.contains("flash", ignoreCase = true) || id.contains("pro", ignoreCase = true) || id.contains("high", ignoreCase = true) || id.contains("medium", ignoreCase = true) || id.contains("low", ignoreCase = true),
+    val supportsThinking: Boolean = id.contains("thinking", ignoreCase = true) || id.contains("flash", ignoreCase = true) || id.contains("pro", ignoreCase = true) || id.contains("high", ignoreCase = true) || id.contains("xhigh", ignoreCase = true) || id.contains("medium", ignoreCase = true) || id.contains("low", ignoreCase = true) || id.contains("max", ignoreCase = true),
     val description: String = "",
     val isDefault: Boolean = false,
     val key: String = "",
@@ -247,7 +247,7 @@ data class AiModel(
                 id.contains("claude", ignoreCase = true) || name.contains("claude", ignoreCase = true) -> ModelFamily.CLAUDE
                 else -> ModelFamily.GEMINI
             }
-            val thinking = id.contains("thinking", ignoreCase = true) || id.contains("flash", ignoreCase = true) || id.contains("pro", ignoreCase = true) || id.contains("high", ignoreCase = true) || id.contains("medium", ignoreCase = true) || id.contains("low", ignoreCase = true)
+            val thinking = id.contains("thinking", ignoreCase = true) || id.contains("flash", ignoreCase = true) || id.contains("pro", ignoreCase = true) || id.contains("high", ignoreCase = true) || id.contains("xhigh", ignoreCase = true) || id.contains("medium", ignoreCase = true) || id.contains("low", ignoreCase = true) || id.contains("max", ignoreCase = true)
             val desc = description ?: when (family) {
                 ModelFamily.CLAUDE -> "通过 Antigravity 使用 Anthropic Claude"
                 ModelFamily.GEMINI -> "通过 Antigravity 使用 Google Gemini"
@@ -255,10 +255,18 @@ data class AiModel(
             }
             var baseName = name
             var tier: String? = null
-            val tierMatch = Regex("^(.*?)\\s*\\((High|Medium|Low|Med|Thinking)\\)$", RegexOption.IGNORE_CASE).find(name)
+            val tierMatch = PAREN_TIER.find(name)
             if (tierMatch != null) {
-                baseName = tierMatch.groupValues[1].trim()
-                tier = tierMatch.groupValues[2].replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                baseName = name.substring(0, tierMatch.range.first).trim()
+                tier = when (tierMatch.groupValues[1].lowercase(java.util.Locale.ROOT)) {
+                    "extra low" -> "Extra Low"
+                    "low" -> "Low"
+                    "medium", "med" -> "Medium"
+                    "high" -> "High"
+                    "xhigh", "extra", "extra high" -> "XHigh"
+                    "max" -> "Max"
+                    else -> tierMatch.groupValues[1].replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                }
             }
             return AiModel(
                 id = id,

@@ -27,11 +27,39 @@ class AcpChatControlsTest {
     @Test
     fun agyUnusedQuotaWindowDoesNotAppearExpired() {
         val quota = AcpChatBackend.QuotaState(data = objectOf("""
-            {"groups":[{"name":"Gemini","buckets":[{"id":"gemini-5h","name":"Five hour","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z","reset_in_seconds":0}]}]}
+            {"groups":[{"name":"Gemini","buckets":[
+              {"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z","reset_in_seconds":0},
+              {"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.9,"reset_time":"2026-12-13T18:24:53Z"}
+            ]}]}
         """), observedAtMs = 1796000000000L).toChatQuota()
-        assertEquals(1f, quota.nativeBuckets.single().remainingFraction)
-        assertNull(quota.nativeBuckets.single().resetIso)
-        assertEquals(1, quota.groups.single().windows.size)
+        assertEquals(1f, quota.nativeBuckets.first().remainingFraction)
+        assertNull(quota.nativeBuckets.first().resetIso)
+        assertEquals("Five Hour Limit Remaining", quota.nativeBuckets[0].label)
+        assertEquals("Weekly Limit Remaining", quota.nativeBuckets[1].label)
+        assertEquals(2, quota.groups.single().windows.size)
+    }
+
+    @Test
+    fun agyAcpModelsClassifyGeminiAndClaudeFamilies() {
+        val mapped = state("""
+            {"configOptions":[
+              {"id":"model","category":"model","currentValue":"gemini-4-neon","options":[
+                {"value":"gemini-4-neon","name":"Gemini 4 Neon"},
+                {"value":"gemini-pro-orchestrator-neon","name":"Orchestrator (Neon)"},
+                {"value":"claude-opus-5-5","name":"Claude Opus 5.5"},
+                {"value":"custom-model","name":"Custom"}
+              ]}
+            ]}
+        """).mapControls(true).controls
+        assertEquals(
+            listOf(
+                ai.antigem.domain.model.ModelFamily.GEMINI,
+                ai.antigem.domain.model.ModelFamily.GEMINI,
+                ai.antigem.domain.model.ModelFamily.CLAUDE,
+                ai.antigem.domain.model.ModelFamily.OTHER,
+            ),
+            mapped.models.map { it.family }
+        )
     }
 
     @Test

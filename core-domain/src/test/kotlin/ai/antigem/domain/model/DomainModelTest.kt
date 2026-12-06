@@ -56,6 +56,21 @@ class DomainModelTest {
     }
 
     @Test
+    fun fromApiParsesXHighAndMaxTiers() {
+        val xhigh = AiModel.fromApi("gemini-4-neon-xhigh", "Gemini 4 Neon (XHigh)")
+        assertEquals("Gemini 4 Neon", xhigh.baseName)
+        assertEquals("XHigh", xhigh.tier)
+        assertTrue(xhigh.supportsThinking)
+        assertEquals(ModelFamily.GEMINI, xhigh.family)
+
+        val max = AiModel.fromApi("claude-opus-5-5-max", "Claude Opus 5.5 (Max)")
+        assertEquals("Claude Opus 5.5", max.baseName)
+        assertEquals("Max", max.tier)
+        assertTrue(max.supportsThinking)
+        assertEquals(ModelFamily.CLAUDE, max.family)
+    }
+
+    @Test
     fun agentKind_containsAllExpectedProviders() {
         val names = AgentKind.entries.map { it.name }.toSet()
         assertTrue(setOf("AGY", "CLAUDE", "CODEX", "OPENCODE").all { it in names })
