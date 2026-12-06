@@ -29,7 +29,7 @@ fun claudeApprovalItems(context: Context, pending: List<ClaudeTranscript.Pending
             ApprovalItem(
                 key = p.toolUseId,
                 agent = AgentKind.CLAUDE,
-                icon = Icons.Outlined.Checklist,
+                icon = DsRoundedIcons.Plan,
                 title = context.getString(R.string.claude_permission_panel_review_plan),
                 subtitle = context.getString(R.string.claude_permission_panel_plan_mode),
                 markdown = (p.input["plan"] as? JsonPrimitive)?.contentOrNull.orEmpty().ifBlank { context.getString(R.string.claude_permission_panel_empty_plan) },

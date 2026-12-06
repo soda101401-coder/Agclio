@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import ai.antigem.ui.designsystem.DsModalDialog
+import ai.antigem.ui.designsystem.DsPresetChip
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.data.agent.agy.AgyCloud
 import ai.antigem.domain.model.ChatMessage
@@ -126,19 +127,11 @@ fun CloudPreviewChooser(
             Spacer(Modifier.height(10.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(ports) { p ->
-                    val on = p == port
-                    Surface(
-                        onClick = { portText = p.toString() },
-                        shape = RoundedCornerShape(50),
-                        color = if (on) AppColors.info else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-                    ) {
-                        Text(
-                            ":$p" + if (p in suggestedPorts) " ·" else "",
-                            fontSize = 12.5.sp, fontFamily = FontFamily.Monospace,
-                            color = if (on) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
+                    DsPresetChip(
+                        label = ":$p" + if (p in suggestedPorts) " ·" else "",
+                        selected = p == port,
+                        onClick = { portText = p.toString() }
+                    )
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -225,19 +218,11 @@ fun CloudPreviewDialog(conversationId: String, suggestedPorts: List<Int>, initia
                 }
                 LazyRow(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(ports) { p ->
-                        val on = p == port
-                        Surface(
-                            onClick = { port = p; portText = p.toString(); client.port = p; open() },
-                            shape = RoundedCornerShape(50),
-                            color = if (on) AppColors.info else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-                        ) {
-                            Text(
-                                ":$p" + if (p in suggestedPorts) " ·" else "",
-                                fontSize = 12.sp, fontFamily = FontFamily.Monospace,
-                                color = if (on) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
+                        DsPresetChip(
+                            label = ":$p" + if (p in suggestedPorts) " ·" else "",
+                            selected = p == port,
+                            onClick = { port = p; portText = p.toString(); client.port = p; open() }
+                        )
                     }
                 }
                 Box(Modifier.height(2.dp).fillMaxWidth()) { if (loading) DsIndeterminateTrack(Modifier.fillMaxWidth(), color = AppColors.info) }

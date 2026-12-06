@@ -175,9 +175,9 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                         description = { it.third },
                         icon = {
                             when (it.first) {
-                                CheckpointSettings.MODE_OFF -> Icons.Outlined.PowerSettingsNew
-                                CheckpointSettings.MODE_SELECTED -> Icons.AutoMirrored.Outlined.PlaylistAddCheck
-                                else -> Icons.Outlined.AllInclusive
+                                CheckpointSettings.MODE_OFF -> DsRoundedIcons.Power
+                                CheckpointSettings.MODE_SELECTED -> DsRoundedIcons.Plan
+                                else -> DsRoundedIcons.BackupRestore
                             }
                         },
                         enabled = s != null
@@ -393,7 +393,7 @@ private fun ProjectCard(
         if (p.hasData) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 DsButton(text = stringResource(R.string.project_checkpoints_screen_history), onClick = onHistory, kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.History)
-                DsButton(text = stringResource(R.string.project_checkpoints_screen_clean_old), onClick = onClean, kind = DsButtonKind.TEXT, leadingIcon = Icons.Outlined.CleaningServices)
+                DsButton(text = stringResource(R.string.project_checkpoints_screen_clean_old), onClick = onClean, kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.ClearList)
                 DsButton(text = stringResource(R.string.browser_screen_delete_all), onClick = onDeleteAll, kind = DsButtonKind.TEXT, leadingIcon = DsRoundedIcons.Delete, contentColor = AppColors.danger)
             }
         } else Spacer(Modifier.height(6.dp))
@@ -443,7 +443,7 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, storage: String, o
                 Text(project.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(R.string.project_checkpoints_screen_checkpoints, (items?.size ?: project.count).toString(), (formatBytes(project.sizeBytes)).toString()), fontSize = 12.sp, color = muted)
             }
-            DsIconButton(icon = Icons.Outlined.CleaningServices, label = stringResource(R.string.project_checkpoints_screen_clean_old), onClick = onClean)
+            DsIconButton(icon = DsRoundedIcons.ClearList, label = stringResource(R.string.project_checkpoints_screen_clean_old), onClick = onClean)
             DsIconButton(icon = DsRoundedIcons.Delete, label = stringResource(R.string.browser_screen_delete_all), tint = AppColors.danger, onClick = onDeleteAll)
         }
         error?.let { Box(Modifier.padding(16.dp)) { Notice(DsRoundedIcons.Warning, AppColors.danger, it) } }

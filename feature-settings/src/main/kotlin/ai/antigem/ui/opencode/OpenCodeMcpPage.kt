@@ -224,7 +224,7 @@ private fun OpenCodeMcpPageContent(backend: OpenCodeChatBackend, conversation: a
         OpenCodeMcpPreset("终端", "在终端里执行命令", DsRoundedIcons.Terminal, local("terminal_mcp", "/terminal")),
         OpenCodeMcpPreset("Android", "点按、输入并读取这台手机", DsRoundedIcons.Device, local(bridge.ANDROID_AUTOMATION_MCP_NAME, "/android")),
         OpenCodeMcpPreset("主题", "创建并切换应用主题", DsRoundedIcons.Theme, local(bridge.THEME_MCP_NAME, "/theme")),
-        OpenCodeMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", Icons.Outlined.Palette,
+        OpenCodeMcpPreset("Stitch", "Google Stitch UI 设计 · API 密钥", DsRoundedIcons.Palette,
             McpDraft(name = "stitch", url = "https://stitch.googleapis.com/mcp", headers = "X-Goog-Api-Key: "))
     )
 

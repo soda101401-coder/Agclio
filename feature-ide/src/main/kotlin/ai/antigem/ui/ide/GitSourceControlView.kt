@@ -12,6 +12,7 @@ import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -860,9 +861,14 @@ private fun GitSourceControlContent(
                     Text(stringResource(R.string.git_source_control_view_pull_rebase_strategy_pull_rebase), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(3.dp))
                     Box {
-                        OutlinedCard(
+                        Surface(
                             onClick = { pullRebaseMenuOpen = true },
                             shape = RoundedCornerShape(AntiGemDesign.radii.md),
+                            color = dsGroupedCardColor(),
+                            border = BorderStroke(
+                                AntiGemDesign.borders.hairline,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -1420,11 +1426,9 @@ private fun CommitLogRow(
     onToggle: () -> Unit = {},
     onOpenFileDiff: (filePath: String) -> Unit = {}
 ) {
-    Card(
+    Surface(
         shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isExpanded) dsSoftSelectedFill() else Color.Transparent
-        ),
+        color = if (isExpanded) dsSoftSelectedFill() else Color.Transparent,
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onToggle() }

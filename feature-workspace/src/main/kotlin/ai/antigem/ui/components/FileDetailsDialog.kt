@@ -146,7 +146,7 @@ fun FileDetailsDialog(
 
                 DsGroupedCard(containerColor = dsGroupedCanvasColor()) {
                     DetailRow(
-                        icon = Icons.Outlined.Category,
+                        icon = DsRoundedIcons.Extensions,
                         label = stringResource(R.string.file_details_dialog_type),
                         value = typeName
                     )

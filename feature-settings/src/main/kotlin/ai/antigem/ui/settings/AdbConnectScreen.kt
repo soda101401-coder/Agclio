@@ -437,7 +437,7 @@ private fun ManualPairing(enabled: Boolean) {
 internal fun CheckRow(label: String, on: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
-            if (on) DsRoundedIcons.Success else Icons.Outlined.RadioButtonUnchecked, null,
+            if (on) DsRoundedIcons.Success else DsRoundedIcons.CircleMinus, null,
             tint = if (on) QuotaGreen else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f), modifier = Modifier.size(18.dp)
         )
         Spacer(Modifier.width(AntiGemDesign.spacing.sm))

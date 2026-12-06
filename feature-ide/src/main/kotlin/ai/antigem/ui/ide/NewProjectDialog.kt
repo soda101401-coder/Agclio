@@ -28,8 +28,8 @@ data class ProjectTemplate(
 
 val PROJECT_TEMPLATES = listOf(
     ProjectTemplate("python", "Python 项目", "Main.py 和示例代码", DsRoundedIcons.Code),
-    ProjectTemplate("node", "Node.js 项目", "Index.js 和 package.json", Icons.Default.Javascript),
-    ProjectTemplate("web", "Web 应用（HTML/CSS/JS）", "Index.html、style.css、app.js", Icons.Default.Html),
+    ProjectTemplate("node", "Node.js 项目", "Index.js 和 package.json", DsRoundedIcons.Code),
+    ProjectTemplate("web", "Web 应用（HTML/CSS/JS）", "Index.html、style.css、app.js", DsRoundedIcons.Globe),
     ProjectTemplate("cpp", "C++ 项目", "Main.cpp（含 iostream）", DsRoundedIcons.Terminal),
     ProjectTemplate("blank", "空白项目", "只含 README.md 的空目录", DsRoundedIcons.FolderOpen)
 )

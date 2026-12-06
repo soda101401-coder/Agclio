@@ -190,7 +190,7 @@ fun ChatTelemetryContent(
 
                     // Section 2: Active / Latest Turn
                     if (resolvedTurnUsage != null) {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = dividerColor)
+                        DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
                         TelemetryGroupHeader(
                             title = if (resolvedTurnUsage.isLive) "当前轮次（实时）" else "最近轮次",
                             badgeSource = resolvedTurnUsage.source.takeIf { it != MetricSource.EXACT }
@@ -224,7 +224,7 @@ fun ChatTelemetryContent(
                     }
 
                     // Section 3: Session Cumulative
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = dividerColor)
+                    DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
                     if (reportedUsage != null) {
                         TelemetryGroupHeader(title = "Agent 报告用量")
                         listOf("输入" to reportedUsage.inputTokens, "输出" to reportedUsage.outputTokens, "缓存读取" to reportedUsage.cacheReadTokens).forEach { (label, count) ->
@@ -261,7 +261,7 @@ fun ChatTelemetryContent(
                     }
 
                     if (sessionUsage.modelRecords.isNotEmpty()) {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = dividerColor)
+                        DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
                         TelemetryGroupHeader(title = "模型记录")
                         sessionUsage.modelRecords.forEach { rec ->
                             val costPart = rec.costUsd?.takeIf { it > 0.0 }?.let { String.format(Locale.US, " · $%.4f", it) }.orEmpty()
@@ -273,7 +273,7 @@ fun ChatTelemetryContent(
                     }
 
                     if (sessionUsage.compactionRecords.isNotEmpty()) {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = dividerColor)
+                        DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
                         TelemetryGroupHeader(title = "压缩记录")
                         sessionUsage.compactionRecords.forEach { rec ->
                             val before = rec.beforeTokens
@@ -294,7 +294,7 @@ fun ChatTelemetryContent(
                     }
 
                     // Section 4: Session Metadata
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = dividerColor)
+                    DsHairlineDivider(modifier = Modifier.padding(vertical = 10.dp))
                     TelemetryGroupHeader(title = "执行记录")
                     TelemetryKeyValueRow("当前模型", conversation?.modelId?.takeIf { it.isNotBlank() }?.let(::shortModelName) ?: "默认")
                     TelemetryKeyValueRow("用户轮次", "$userMessagesCount")

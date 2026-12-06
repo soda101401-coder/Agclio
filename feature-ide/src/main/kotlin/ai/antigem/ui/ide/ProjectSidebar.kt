@@ -781,15 +781,11 @@ fun FileTreeNodeItem(
 fun getFileIcon(filename: String): ImageVector {
     val ext = filename.substringAfterLast('.', "").lowercase()
     return when (ext) {
-        "py" -> DsRoundedIcons.Code
-        "js", "ts", "jsx", "tsx" -> Icons.Default.Javascript
-        "html", "htm" -> Icons.Default.Html
-        "css", "scss" -> Icons.Default.Style
-        "kt", "java" -> Icons.Default.IntegrationInstructions
-        "json" -> Icons.Default.DataObject
-        "md" -> DsRoundedIcons.File
+        "py", "js", "ts", "jsx", "tsx", "kt", "java", "json", "cpp", "c", "h" -> DsRoundedIcons.Code
+        "html", "htm" -> DsRoundedIcons.Globe
+        "css", "scss" -> DsRoundedIcons.Palette
+        "md" -> DsRoundedIcons.Context
         "sh", "bash" -> DsRoundedIcons.Terminal
-        "cpp", "c", "h" -> Icons.Default.Memory
         "png", "jpg", "jpeg", "svg" -> DsRoundedIcons.Image
         else -> DsRoundedIcons.File
     }

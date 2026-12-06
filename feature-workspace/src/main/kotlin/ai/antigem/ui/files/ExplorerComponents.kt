@@ -91,7 +91,7 @@ internal fun entrySubtitle(e: ExplorerEntry): String = if (e.isDir) {
 @Composable
 internal fun ExplorerFolderIcon(size: Dp, modifier: Modifier = Modifier) {
     Icon(DsIconKind.Folder.vector, contentDescription = null,
-        tint = if (isAppInDarkTheme()) Color.White else Color.Black,
+        tint = DsRoundedIcons.foreground(),
         modifier = modifier.size(size))
 }
 
@@ -461,20 +461,20 @@ internal fun fileKindIcon(kind: FileKind, name: String = ""): ImageVector = when
     FileKind.FOLDER -> DsRoundedIcons.Folder
     FileKind.CODE -> when (FileKinds.extOf(name)) {
         "sh", "bash", "zsh", "fish", "bat", "ps1" -> DsRoundedIcons.Terminal
-        "html", "htm", "css", "scss", "vue", "svelte" -> Icons.Outlined.Html
-        "js", "mjs", "cjs", "jsx", "ts", "tsx" -> Icons.Outlined.Javascript
+        "html", "htm", "css", "scss", "vue", "svelte" -> DsRoundedIcons.Globe
+        "js", "mjs", "cjs", "jsx", "ts", "tsx" -> DsRoundedIcons.Code
         else -> DsRoundedIcons.Code
     }
-    FileKind.TEXT -> Icons.Outlined.Article
-    FileKind.MARKDOWN -> Icons.Outlined.Description
-    FileKind.DATA -> Icons.Outlined.DataObject
+    FileKind.TEXT -> DsRoundedIcons.File
+    FileKind.MARKDOWN -> DsRoundedIcons.Context
+    FileKind.DATA -> DsRoundedIcons.Code
     FileKind.IMAGE -> DsRoundedIcons.Image
-    FileKind.VIDEO -> Icons.Outlined.Movie
-    FileKind.AUDIO -> Icons.Outlined.MusicNote
-    FileKind.ARCHIVE -> Icons.Outlined.FolderZip
-    FileKind.PDF -> Icons.Outlined.PictureAsPdf
-    FileKind.DOCUMENT -> Icons.Outlined.TextSnippet
-    FileKind.APK -> Icons.Outlined.Android
+    FileKind.VIDEO -> DsRoundedIcons.Play
+    FileKind.AUDIO -> DsRoundedIcons.AudioWave
+    FileKind.ARCHIVE -> DsRoundedIcons.Archive
+    FileKind.PDF -> DsRoundedIcons.File
+    FileKind.DOCUMENT -> DsRoundedIcons.File
+    FileKind.APK -> DsRoundedIcons.Package
     FileKind.FONT -> Icons.Outlined.FontDownload
     FileKind.BINARY -> DsRoundedIcons.File
 }
