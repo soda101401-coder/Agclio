@@ -5,4 +5,19 @@
     <plurals name="agent_live_update_count">
         <item quantity="other">%1$d 个 Agent 任务正在运行</item>
     </plurals>
+    <string name="agent_live_update_steps">%1$d/%2$d 步</string>
+    <string name="agent_live_update_elapsed">耗时 %1$s</string>
+    <string name="agent_live_update_read">读取 %1$d</string>
+    <string name="agent_live_update_edit">修改 %1$d</string>
+    <string name="agent_live_update_command">命令 %1$d</string>
+    <string name="agent_live_update_search">搜索 %1$d</string>
+    <string name="agent_live_update_test">测试 %1$d</string>
+    <string name="agent_live_update_mcp">MCP %1$d</string>
+    <string name="agent_live_update_subagent">子任务 %1$d</string>
+    <string name="agent_live_update_plan">计划 %1$d</string>
+    <string name="agent_live_update_interaction">交互 %1$d</string>
+    <string name="agent_live_update_image">图像 %1$d</string>
+    <string name="agent_live_update_tool">工具 %1$d</string>
+    <string name="agent_live_update_web">联网 %1$d</string>
+    <string name="agent_live_update_chip_count">%1$d 个任务</string>
 </resources>

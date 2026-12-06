@@ -6,4 +6,19 @@
         <item quantity="one">%1$d agent task running</item>
         <item quantity="other">%1$d agent tasks running</item>
     </plurals>
+    <string name="agent_live_update_steps">%1$d/%2$d steps</string>
+    <string name="agent_live_update_elapsed">Elapsed %1$s</string>
+    <string name="agent_live_update_read">Read %1$d</string>
+    <string name="agent_live_update_edit">Edit %1$d</string>
+    <string name="agent_live_update_command">Cmd %1$d</string>
+    <string name="agent_live_update_search">Search %1$d</string>
+    <string name="agent_live_update_test">Test %1$d</string>
+    <string name="agent_live_update_mcp">MCP %1$d</string>
+    <string name="agent_live_update_subagent">Agents %1$d</string>
+    <string name="agent_live_update_plan">Plan %1$d</string>
+    <string name="agent_live_update_interaction">Input %1$d</string>
+    <string name="agent_live_update_image">Image %1$d</string>
+    <string name="agent_live_update_tool">Tools %1$d</string>
+    <string name="agent_live_update_web">Web %1$d</string>
+    <string name="agent_live_update_chip_count">%1$d tasks</string>
 </resources>
