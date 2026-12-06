@@ -618,10 +618,10 @@ class ClaudeChatBackend(
                 }
             }
             emitNow()
-            // project checkpoint (when on): the files right before Claude gets the message. The worker waits for it
-            // (Claude is not replying in this chat now) so nothing, such as a chat switch, runs between it and the send.
+            // project checkpoint (when on): the files right before Claude gets the message. Suspend on IO
+            // instead of runBlocking so the single-threaded worker stays responsive for events/cancel.
             if (checkpointStorage != null && ai.antigem.data.checkpoint.ProjectCheckpoints.mayCheckpoint(conv.workspaceUri, checkpointStorage)) {
-                kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     ai.antigem.data.checkpoint.ProjectCheckpoints.beforeTurn(AgentKind.CLAUDE, conv.id, conv.workspaceUri, uuid, displayText, storage = checkpointStorage)
                 }
             }

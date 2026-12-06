@@ -778,8 +778,10 @@ object LocalServerManager {
      * Native admission still waits for the same authenticated host generation. */
     private suspend fun startHostAndEnabledLocalServices(
         app: Context, runtime: RuntimeEnvironment, restart: Boolean = false
-    ) = coroutineScope {
-        val host = async(Dispatchers.IO) {
+    ) {
+        // Host startup runs on managerScope so a subsequent scheduleLocalOperation()
+        // cancellation does not abort in-flight concurrent Agent warmups awaiting it.
+        val host = managerScope.async(Dispatchers.IO) {
             rustHostLock.withLock {
                 rustHostPaused = false
                 startRustHostLocked(app, runtime.id)
@@ -787,7 +789,6 @@ object LocalServerManager {
         }
         startEnabledLocalServices(app, runtime, restart, pendingHost = host)
         host.await()
-        Unit
     }
 
     /** Restore only persistent services previously bound in each runtime. */

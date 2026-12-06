@@ -7,7 +7,7 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 
 #[derive(Clone)]
 pub struct WsHub {
@@ -16,7 +16,7 @@ pub struct WsHub {
 
 impl WsHub {
     pub fn new() -> Self {
-        let (tx, _) = broadcast::channel(256);
+        let (tx, _) = broadcast::channel(512);
         Self { tx }
     }
 
@@ -35,6 +35,7 @@ pub async fn serve_ws(State(hub): State<WsHub>, ws: WebSocketUpgrade) -> impl In
 async fn handle_socket(hub: WsHub, socket: WebSocket) {
     let (mut sender, mut receiver) = socket.split();
     let mut rx = hub.tx.subscribe();
+    let (direct_tx, mut direct_rx) = mpsc::channel::<Utf8Bytes>(16);
 
     let hello = json!({
         "type": "connected",
@@ -45,9 +46,22 @@ async fn handle_socket(hub: WsHub, socket: WebSocket) {
     let _ = sender.send(Message::Text(hello.into())).await;
 
     let send = async move {
-        while let Ok(msg) = rx.recv().await {
-            if sender.send(Message::Text(msg)).await.is_err() {
-                break;
+        loop {
+            tokio::select! {
+                Some(direct) = direct_rx.recv() => {
+                    if sender.send(Message::Text(direct)).await.is_err() {
+                        break;
+                    }
+                }
+                event = rx.recv() => match event {
+                    Ok(msg) => {
+                        if sender.send(Message::Text(msg)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
             }
         }
     };
@@ -58,10 +72,12 @@ async fn handle_socket(hub: WsHub, socket: WebSocket) {
                 Message::Text(text) => {
                     if let Ok(val) = serde_json::from_str::<Value>(&text) {
                         if val.get("type").and_then(Value::as_str) == Some("ping") {
-                            hub.broadcast(&json!({
+                            let pong = json!({
                                 "type": "pong",
                                 "timestamp": crate::timestamp(),
-                            }));
+                            })
+                            .to_string();
+                            let _ = direct_tx.try_send(pong.into());
                         }
                     }
                 }

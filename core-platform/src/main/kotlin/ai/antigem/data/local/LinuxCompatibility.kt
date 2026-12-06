@@ -146,12 +146,33 @@ internal object LinuxCompatibility {
         else -> HardLinks.UNKNOWN
     }
 
+    private val processPageSize: Long? by lazy {
+        runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) }.getOrNull()
+    }
+    private val processSecurityContext: String? by lazy {
+        runCatching { File("/proc/self/attr/current").readText().trim() }.getOrNull()
+    }
+    @Volatile
+    private var cachedApkKey: Pair<String, List<String>>? = null
+    @Volatile
+    private var cachedApkStamps: List<Stamp>? = null
+
+    private fun apkStamps(context: Context): List<Stamp> {
+        val paths = listOf(context.applicationInfo.sourceDir) + context.applicationInfo.splitSourceDirs.orEmpty()
+        val key = context.packageName to paths
+        if (cachedApkKey == key) cachedApkStamps?.let { return it }
+        return paths.map { stamp(File(it)) }.also {
+            cachedApkStamps = it
+            cachedApkKey = key
+        }
+    }
+
     private fun key(context: Context, vararg files: File) = Key(
         Build.FINGERPRINT, System.getProperty("os.version"), Build.SUPPORTED_ABIS.toList(),
-        runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) }.getOrNull(),
+        processPageSize,
         context.packageName, context.applicationInfo.targetSdkVersion, android.os.Process.myUid(),
-        runCatching { File("/proc/self/attr/current").readText().trim() }.getOrNull(),
-        (listOf(context.applicationInfo.sourceDir) + context.applicationInfo.splitSourceDirs.orEmpty()).map { stamp(File(it)) },
+        processSecurityContext,
+        apkStamps(context),
         files.map(::stamp)
     )
 
@@ -228,13 +249,21 @@ internal object LinuxCompatibility {
         val binaries = LinuxEnvironmentManager.executorFiles(context, executor)
         return if (executor == LinuxExecutor.PROOT) {
             val key = prootKey(context, root, binaries[0], binaries[1])
-            val observed = environmentModes[key] ?: readResult(context, distro, "proot", key)?.let(::decodeProotResult)
+            val observed = environmentModes[key] ?: readResult(context, distro, "proot", key)
+                ?.let(::decodeProotResult)
+                ?.also { environmentModes.putIfAbsent(key, it) }
             if (observed?.compatibilityMode == false) LinuxExecutorMode.PROOT_NORMAL else LinuxExecutorMode.PROOT_COMPATIBLE
         } else {
             val binary = binaries[0]
             val key = key(context, *rootFiles(root), binary, File(binary.parentFile, "libagclio_runtime_core.so"))
-            crestModes[key] ?: if (readResult(context, distro, "crest", key)?.toBooleanStrictOrNull() == false)
-                LinuxExecutorMode.CREST_NORMAL else LinuxExecutorMode.CREST_FILE_BACKED
+            crestModes[key] ?: readResult(context, distro, "crest", key)
+                ?.toBooleanStrictOrNull()
+                ?.let { backed ->
+                    val mode = if (backed) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.CREST_NORMAL
+                    crestModes.putIfAbsent(key, mode)
+                    mode
+                }
+                ?: LinuxExecutorMode.CREST_FILE_BACKED
         }
     }
 

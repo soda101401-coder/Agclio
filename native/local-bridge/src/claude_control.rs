@@ -94,8 +94,11 @@ async fn managed_request(proc:&Instance,shutdown:watch::Receiver<bool>,body:Valu
 struct ControlHost {
     core:Arc<PathBuf>,
     shutdown:watch::Receiver<bool>,
-    // At most one account mutation and no concurrent info/status queries during it.
+    // Account mutations (login/logout) serialize on `gate`.
     gate:Arc<Semaphore>,
+    // Read-only management queries (info/usage/mcp/status) use a separate gate
+    // so a pending OAuth login (up to 15m) does not block read-only probes.
+    query_gate:Arc<Semaphore>,
     login:Arc<Mutex<Option<Login>>>,
 }
 
@@ -133,7 +136,7 @@ fn oauth_url(v:&Value)->io::Result<String> {
 }
 
 async fn query(host:ControlHost,plan:Plan,kind:&str)->io::Result<Value> {
-    let _permit=host.gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
+    let _permit=host.query_gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
     if *host.shutdown.borrow() { return Err(invalid("Bridge stopping")); }
     let proc=plan.control(&host.core).await?;
     let result=async {
@@ -154,7 +157,7 @@ async fn query(host:ControlHost,plan:Plan,kind:&str)->io::Result<Value> {
             _=>Err(invalid("Unsupported Claude management query")),
         }
     }.await;
-    if let Err(error)=proc.stop().await {host.gate.close();return Err(error);}
+    if let Err(error)=proc.stop().await {host.query_gate.close();return Err(error);}
     result
 }
 
@@ -308,7 +311,7 @@ async fn cli_with_input(host:&ControlHost,plan:&Plan,args:&[&str],stdin:Option<V
 }
 
 async fn status_query(host:ControlHost,plan:Plan)->io::Result<Value> {
-    let _permit=host.gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
+    let _permit=host.query_gate.clone().try_acquire_owned().map_err(|_|invalid("Claude management busy"))?;
     if *host.shutdown.borrow() {return Err(invalid("Bridge stopping"));}
     if plan.execution_id.is_some(){return Err(invalid("Use separate supervised status commands for Linux"));}
     let (version,auth)=tokio::join!(
@@ -424,7 +427,7 @@ async fn remote_login_start(State(host):State<ControlHost>, axum::Extension(conf
 
 pub(super) fn remote_routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:watch::Receiver<bool>,config:super::remote::Config)
     -> (Router<S>, Arc<Semaphore>) {
-    let host=ControlHost{core:Arc::new(core),shutdown,gate:Arc::new(Semaphore::new(1)),login:Arc::new(Mutex::new(None))};
+    let host=ControlHost{core:Arc::new(core),shutdown,gate:Arc::new(Semaphore::new(1)),query_gate:Arc::new(Semaphore::new(2)),login:Arc::new(Mutex::new(None))};
     let gate = host.gate.clone();
     let router = Router::new()
         .route("/api/claude/status",get(remote_status))
@@ -441,7 +444,7 @@ pub(super) fn remote_routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:wat
 }
 
 pub(super) fn routes<S:Clone+Send+Sync+'static>(core:PathBuf,shutdown:watch::Receiver<bool>)->Router<S> {
-    let host=ControlHost{core:Arc::new(core),shutdown,gate:Arc::new(Semaphore::new(1)),login:Arc::new(Mutex::new(None))};
+    let host=ControlHost{core:Arc::new(core),shutdown,gate:Arc::new(Semaphore::new(1)),query_gate:Arc::new(Semaphore::new(2)),login:Arc::new(Mutex::new(None))};
     Router::new()
         .route("/api/local/claude/control/query/{kind}",post(query_route))
         .route("/api/local/claude/control/abandon-record",post(abandon_record))

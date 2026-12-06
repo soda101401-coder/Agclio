@@ -393,7 +393,9 @@ object RustOpenCodeRuntime {
                     }
                 }
                 RuntimeEnvironments.withUse(runtime) {
+                    val startMs = android.os.SystemClock.elapsedRealtime()
                     val executable = resolve(runtime) ?: error("当前运行环境未找到 OpenCode CLI。")
+                    val resolveMs = android.os.SystemClock.elapsedRealtime() - startMs
                     val configPath = "${runtime.homePath}/.antigem_bridge/opencode/opencode.json"
                     // The runtime adapts the argv/env to Android or the guest;
                     // Rust materializes its own private endpoint at admission.
@@ -403,8 +405,12 @@ object RustOpenCodeRuntime {
                         "OPENCODE_DISABLE_AUTOUPDATE" to "1", "OPENCODE_CONFIG" to configPath
                     )
                     val argv = listOf(executable, "serve", "--hostname", "127.0.0.1", "--port", "__AGCLIO_OPENCODE_PORT__")
+                    val planStartMs = android.os.SystemClock.elapsedRealtime()
                     val launch = runtime.buildLaunchPlan(RuntimeLaunchRequest(argv, runtime.homePath, env))
+                    val planMs = android.os.SystemClock.elapsedRealtime() - planStartMs
+                    val hostWaitStartMs = android.os.SystemClock.elapsedRealtime()
                     val host = warmupHost?.invoke() ?: capturedHost ?: LocalServerManager.ensureRustHost(app)
+                    val hostWaitMs = android.os.SystemClock.elapsedRealtime() - hostWaitStartMs
                     val ticket = RuntimeEnvironments.acquireTicket(app, runtime)
                     val exited = AtomicBoolean()
                     val observationEnded = AtomicBoolean()
@@ -418,10 +424,14 @@ object RustOpenCodeRuntime {
                         body.put("config_directory", configDirectory(runtime))
                         warmupHost?.invoke()
                         ticket.arm()
+                        val bindStartMs = android.os.SystemClock.elapsedRealtime()
                         val result = host.replayBind({ currentCoroutineContext().ensureActive() }) {
                             host.call("/api/local/opencode/bind", body, timeoutSeconds = 65)
                         }
+                        val bindMs = android.os.SystemClock.elapsedRealtime() - bindStartMs
                         reused = result.getString("execution_id") != ticket.executionId
+                        android.util.Log.i("RustOpenCodeRuntime",
+                            "[OpenCodeTiming] runtime=${runtime.id} resolveMs=$resolveMs planMs=$planMs hostWaitMs=$hostWaitMs bindMs=$bindMs reused=$reused totalMs=${android.os.SystemClock.elapsedRealtime() - startMs}")
                         if (reused) {
                             ticket.finishSealedUnused()
                             observationEnded.set(true)

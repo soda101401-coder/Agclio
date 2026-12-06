@@ -7,11 +7,16 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.util.concurrent.ConcurrentHashMap
 
 /** PRoot system bindings, separate from user files and shared component projections. */
 internal object LinuxSystemBindings {
     private val devices = listOf("null", "zero", "random", "urandom", "tty", "ptmx", "pts")
     private val lock = Any()
+    private val preparedScratchDirs = ConcurrentHashMap<String, Boolean>()
+    private data class CachedPasswdIdentity(val length: Long, val modified: Long, val home: String, val shell: String)
+    private val passwdIdentityCache = ConcurrentHashMap<String, CachedPasswdIdentity>()
+    private val preparedProcFallbackCache = ConcurrentHashMap<String, List<Pair<java.nio.file.Path, Long>>>()
 
     val bootTimeSeconds: Long by lazy {
         (System.currentTimeMillis() - SystemClock.elapsedRealtime()) / 1000L
@@ -31,38 +36,65 @@ internal object LinuxSystemBindings {
     }
 
     /** Host scratch directories are scoped to the installed environment. */
-    fun executorScratch(cache: File, environment: String): File = synchronized(lock) {
+    fun executorScratch(cache: File, environment: String): File {
         require(environment.matches(Regex("[a-zA-Z0-9_-]+")))
         val base = File(cache, "lx")
         val dir = File(base, environment)
-        for (entry in listOf(base, dir)) {
-            if (!Files.exists(entry.toPath(), NOFOLLOW_LINKS)) {
-                try { Files.createDirectory(entry.toPath()) }
-                catch (_: java.nio.file.FileAlreadyExistsException) { }
-            }
-            require(Files.isDirectory(entry.toPath(), NOFOLLOW_LINKS)) {
-                "Unsafe Linux executor scratch directory"
-            }
-            Files.setPosixFilePermissions(entry.toPath(),
-                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
+        val cacheKey = dir.absolutePath
+        if (preparedScratchDirs.containsKey(cacheKey) &&
+            Files.isDirectory(base.toPath(), NOFOLLOW_LINKS) &&
+            Files.isDirectory(dir.toPath(), NOFOLLOW_LINKS)) {
+            return dir
         }
-        dir
+        return synchronized(lock) {
+            for (entry in listOf(base, dir)) {
+                if (!Files.exists(entry.toPath(), NOFOLLOW_LINKS)) {
+                    try { Files.createDirectory(entry.toPath()) }
+                    catch (_: java.nio.file.FileAlreadyExistsException) { }
+                }
+                require(Files.isDirectory(entry.toPath(), NOFOLLOW_LINKS)) {
+                    "Unsafe Linux executor scratch directory"
+                }
+                Files.setPosixFilePermissions(entry.toPath(),
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
+            }
+            preparedScratchDirs[cacheKey] = true
+            dir
+        }
     }
 
     /** Default identity for guest root, with explicit request overrides. */
     internal fun guestIdentity(root: File, overrides: Map<String, String>): Map<String, String> {
-        val etc = File(root, "etc")
-        val passwd = File(etc, "passwd")
-        val entry = if (Files.isDirectory(etc.toPath(), NOFOLLOW_LINKS) &&
-            Files.isRegularFile(passwd.toPath(), NOFOLLOW_LINKS) && passwd.length() <= 1024 * 1024)
-            runCatching { passwd.useLines { lines -> lines.map { it.split(':') }
-                .firstOrNull { it.size == 7 && it[0] == "root" && it[2] == "0" && it[3] == "0" } } }.getOrNull()
-        else null
         fun guestPath(value: String?, fallback: String): String =
             value?.takeIf { it.startsWith("/") && it.none { c -> c == '\u0000' || c == '\n' || c == '\r' } } ?: fallback
-        val home = overrides["HOME"] ?: guestPath(entry?.get(5), "/root")
+        val etc = File(root, "etc")
+        val passwd = File(etc, "passwd")
+        val passwdPath = passwd.absolutePath
+        var resolvedHome = "/root"
+        var resolvedShell = "/bin/sh"
+        if (Files.isDirectory(etc.toPath(), NOFOLLOW_LINKS) &&
+            Files.isRegularFile(passwd.toPath(), NOFOLLOW_LINKS)) {
+            val length = passwd.length()
+            val modified = passwd.lastModified()
+            val cached = passwdIdentityCache[passwdPath]
+            if (cached != null && cached.length == length && cached.modified == modified) {
+                resolvedHome = cached.home
+                resolvedShell = cached.shell
+            } else if (length <= 1024 * 1024) {
+                val entry = runCatching {
+                    passwd.useLines { lines ->
+                        lines.map { it.split(':') }
+                            .firstOrNull { it.size == 7 && it[0] == "root" && it[2] == "0" && it[3] == "0" }
+                    }
+                }.getOrNull()
+                resolvedHome = guestPath(entry?.get(5), "/root")
+                resolvedShell = guestPath(entry?.get(6), "/bin/sh")
+                passwdIdentityCache[passwdPath] = CachedPasswdIdentity(length, modified, resolvedHome, resolvedShell)
+            }
+        }
+        val home = overrides["HOME"] ?: resolvedHome
         return mapOf("HOME" to home, "USER" to "root", "LOGNAME" to "root",
-            "SHELL" to guestPath(entry?.get(6), "/bin/sh"), "LANG" to "C.UTF-8",
+            "SHELL" to resolvedShell, "LANG" to "C.UTF-8",
             "XDG_CONFIG_HOME" to "$home/.config", "XDG_DATA_HOME" to "$home/.local/share",
             "XDG_CACHE_HOME" to "$home/.cache") + overrides
     }
@@ -176,40 +208,56 @@ internal object LinuxSystemBindings {
     // Android's proc readability is a host-process capability, not a guest check.
     private val hostProcFallbacks by lazy { procFallbacks(File("/proc"), bootTimeSeconds) }
 
-    fun prepareProcFallbacks(root: File, hostProc: File, bootSeconds: Long): List<String> = synchronized(lock) {
+    fun prepareProcFallbacks(root: File, hostProc: File, bootSeconds: Long): List<String> {
         val fallbacks = if (hostProc.path == "/proc" && bootSeconds == bootTimeSeconds)
             hostProcFallbacks else procFallbacks(hostProc, bootSeconds)
-        if (fallbacks.isEmpty()) return@synchronized emptyList()
+        if (fallbacks.isEmpty()) return emptyList()
         val parent = requireNotNull(root.parentFile).absoluteFile
-        // Android may spell app data through /data/user/0 or /data/data.
-        // Check the environment directory itself and its private parent, not
-        // string equality of the framework-supplied absolute and canonical paths.
-        require(Files.isDirectory(parent.toPath(), NOFOLLOW_LINKS) &&
-            Files.isDirectory(requireNotNull(parent.parentFile).toPath(), NOFOLLOW_LINKS) &&
-            Files.isDirectory(root.toPath(), NOFOLLOW_LINKS)) {
-            "Linux compatibility directory has an unsafe parent"
-        }
-        val dir = File(parent, "proc-compat").toPath()
-        if (!Files.exists(dir, NOFOLLOW_LINKS)) {
-            try { Files.createDirectory(dir) } catch (_: java.nio.file.FileAlreadyExistsException) { }
-        }
-        require(Files.isDirectory(dir, NOFOLLOW_LINKS)) { "Linux proc compatibility path is not a directory" }
-        fallbacks.map { (name, content) ->
-            val destination = dir.resolve(name)
-            require(!Files.exists(destination, NOFOLLOW_LINKS) ||
-                Files.isRegularFile(destination, NOFOLLOW_LINKS)) { "Unsafe proc compatibility file: $name" }
-            if (!Files.isRegularFile(destination, NOFOLLOW_LINKS) ||
-                Files.size(destination) != content.toByteArray().size.toLong() ||
-                Files.readString(destination) != content) {
-                val temp = Files.createTempFile(dir, ".$name-", ".tmp")
-                try {
-                    Files.writeString(temp, content)
-                    Files.move(temp, destination, ATOMIC_MOVE, REPLACE_EXISTING)
-                } finally {
-                    Files.deleteIfExists(temp)
-                }
+        val cacheKey = "${parent.absolutePath}|${hostProc.path}|$bootSeconds"
+        preparedProcFallbackCache[cacheKey]?.let { entries ->
+            val valid = entries.size == fallbacks.size && entries.all { (dest, size) ->
+                Files.isRegularFile(dest, NOFOLLOW_LINKS) && runCatching { Files.size(dest) == size }.getOrDefault(false)
             }
-            "${destination.toAbsolutePath()}:/proc/$name"
+            if (valid) {
+                return entries.map { (dest, _) -> "${dest.toAbsolutePath()}:/proc/${dest.fileName}" }
+            }
+        }
+        return synchronized(lock) {
+            // Android may spell app data through /data/user/0 or /data/data.
+            // Check the environment directory itself and its private parent, not
+            // string equality of the framework-supplied absolute and canonical paths.
+            require(Files.isDirectory(parent.toPath(), NOFOLLOW_LINKS) &&
+                Files.isDirectory(requireNotNull(parent.parentFile).toPath(), NOFOLLOW_LINKS) &&
+                Files.isDirectory(root.toPath(), NOFOLLOW_LINKS)) {
+                "Linux compatibility directory has an unsafe parent"
+            }
+            val dir = File(parent, "proc-compat").toPath()
+            if (!Files.exists(dir, NOFOLLOW_LINKS)) {
+                try { Files.createDirectory(dir) } catch (_: java.nio.file.FileAlreadyExistsException) { }
+            }
+            require(Files.isDirectory(dir, NOFOLLOW_LINKS)) { "Linux proc compatibility path is not a directory" }
+            val verified = mutableListOf<Pair<java.nio.file.Path, Long>>()
+            val binds = fallbacks.map { (name, content) ->
+                val destination = dir.resolve(name)
+                val expectedSize = content.toByteArray().size.toLong()
+                require(!Files.exists(destination, NOFOLLOW_LINKS) ||
+                    Files.isRegularFile(destination, NOFOLLOW_LINKS)) { "Unsafe proc compatibility file: $name" }
+                if (!Files.isRegularFile(destination, NOFOLLOW_LINKS) ||
+                    Files.size(destination) != expectedSize ||
+                    Files.readString(destination) != content) {
+                    val temp = Files.createTempFile(dir, ".$name-", ".tmp")
+                    try {
+                        Files.writeString(temp, content)
+                        Files.move(temp, destination, ATOMIC_MOVE, REPLACE_EXISTING)
+                    } finally {
+                        Files.deleteIfExists(temp)
+                    }
+                }
+                verified.add(destination to expectedSize)
+                "${destination.toAbsolutePath()}:/proc/$name"
+            }
+            preparedProcFallbackCache[cacheKey] = verified
+            binds
         }
     }
 }

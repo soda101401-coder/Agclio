@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     io,
-    sync::{Arc, atomic::{AtomicU64, Ordering}},
+    sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
@@ -42,6 +42,7 @@ fn next_generation() -> u64 {
 #[derive(Clone)]
 pub(crate) struct Codex {
     inner: Arc<Mutex<Session>>,
+    running: Arc<AtomicBool>,
     writer: Arc<Mutex<Option<ChildStdin>>>,
     events: broadcast::Sender<Utf8Bytes>,
     binding: Arc<Binding>,
@@ -288,13 +289,14 @@ impl Codex {
             std::path::Path::new(core), std::path::Path::new(&plan.cwd), &launch, record.as_deref()
         ).await?;
 
-        let (events, _) = broadcast::channel(64);
+        let (events, _) = broadcast::channel(512);
         let (reaped_tx, reaped) = watch::channel(false);
         let server = Self {
             inner: Arc::new(Mutex::new(Session {
                 running: true,
                 ..Session::default()
             })),
+            running: Arc::new(AtomicBool::new(true)),
             writer: Arc::new(Mutex::new(Some(writer))),
             events,
             binding: Arc::new(Binding {
@@ -337,6 +339,7 @@ impl Codex {
             {
                 let mut session = receiver.inner.lock().await;
                 session.running = false;
+                receiver.running.store(false, Ordering::Release);
                 session.exit_reason = reason;
                 session.calls.clear();
                 session.pending.clear();
@@ -798,7 +801,7 @@ async fn websocket(
         for frame in frames {
             if !matches!(timeout(EVENT_SEND_TIMEOUT, socket.send(Message::Text(frame))).await, Ok(Ok(()))) { return; }
         }
-        if !codex.inner.lock().await.running { return; }
+        if !codex.running.load(Ordering::Acquire) { return; }
         loop {
             tokio::select! {
                 incoming = socket.recv() => match incoming {
@@ -808,7 +811,7 @@ async fn websocket(
                 frame = live.recv() => {
                     let Ok(frame) = frame else { return; };
                     if !matches!(timeout(EVENT_SEND_TIMEOUT, socket.send(Message::Text(frame))).await, Ok(Ok(()))) { return; }
-                    if !codex.inner.lock().await.running { return; }
+                    if !codex.running.load(Ordering::Acquire) { return; }
                 }
             }
         }
@@ -879,6 +882,7 @@ mod subscription_tests {
         let (_, reaped) = watch::channel(false);
         Codex {
             inner: Arc::new(Mutex::new(Session { running: true, ..Session::default() })),
+            running: Arc::new(AtomicBool::new(true)),
             writer: Arc::new(Mutex::new(None)),
             events,
             binding: Arc::new(Binding {

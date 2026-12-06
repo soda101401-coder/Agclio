@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap
 object RustClaudeRuntime {
     @Volatile private var app: Context? = null
     private val gate = Mutex()
+    private val controlGate = Mutex()
     private val bindings = ConcurrentHashMap<String, RustClaudeSessionBinding>()
     private val revisions = mutableMapOf<String, Pair<String, JSONObject>>()
     private var nativeLogin: Triple<String, String, String>? = null
@@ -740,7 +741,7 @@ object RustClaudeRuntime {
         check(targetRuntimeId == null || origin.id == targetRuntimeId) {
             "Claude 会话归属与指定运行环境不一致。"
         }
-        gate.withLock {
+        controlGate.withLock {
             val runtime = selected(context, origin.id) ?: error("Claude 运行环境不可用。")
             fun stillRuntime(): Boolean =
                 selected(context, if (sessionId != null || targetRuntimeId != null) origin.id else null)?.identity == runtime.identity

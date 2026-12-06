@@ -527,6 +527,7 @@ impl Instance {
 pub(crate) struct Host {
     core: Arc<PathBuf>,
     sessions: Arc<Mutex<BTreeMap<String, Instance>>>,
+    starting: Arc<Mutex<std::collections::BTreeSet<String>>>,
     sealed: Arc<AtomicBool>,
     cleanup_unknown: Arc<AtomicBool>,
     shutdown: watch::Receiver<bool>,
@@ -553,35 +554,81 @@ fn fail(status: StatusCode, message: &str) -> Response {
 }
 impl Host {
     fn new(core: PathBuf, shutdown: watch::Receiver<bool>) -> Self {
-        Self { core:Arc::new(core), sessions:Arc::new(Mutex::new(BTreeMap::new())), sealed:Arc::new(AtomicBool::new(false)), cleanup_unknown:Arc::new(AtomicBool::new(false)), shutdown }
+        Self {
+            core: Arc::new(core),
+            sessions: Arc::new(Mutex::new(BTreeMap::new())),
+            starting: Arc::new(Mutex::new(std::collections::BTreeSet::new())),
+            sealed: Arc::new(AtomicBool::new(false)),
+            cleanup_unknown: Arc::new(AtomicBool::new(false)),
+            shutdown,
+        }
     }
 
     async fn instance(&self, id: &str, generation: u64) -> Option<Instance> {
         self.sessions.lock().await.get(id).filter(|i| i.generation == generation).cloned()
     }
     async fn bind(&self, id: String, plan: Launch) -> io::Result<Value> {
-        let mut sessions = self.sessions.lock().await;
-        if *self.shutdown.borrow() || self.sealed.load(Ordering::Acquire) { return Err(invalid("Claude host stopping")); }
-        if let Some(old) = sessions.get(&id) {
-            if !*old.reaped.borrow() { return Err(invalid("Previous Claude generation not reaped")); }
-        } else if sessions.len() >= MAX_SESSIONS {
-            // Only evict completed generations whose native transcript is present.
-            let candidate=sessions.iter().find(|(_,i)| *i.reaped.borrow() && i.history.as_ref().is_some_and(|h|h.open().is_ok())).map(|(id,_)|id.clone());
-            if let Some(id)=candidate {sessions.remove(&id);} else {return Err(invalid("Claude active session capacity reached"));}
-        }
-        if let Some(source)=plan.fork_from.as_ref() {
-            if sessions.get(source).is_some_and(|i| !*i.reaped.borrow()) {
-                return Err(invalid("Stop the source Claude session before forking"));
+        // Reserve the session slot under short locks so Instance::start() (process spawn
+        // + 3s handshake) never blocks other Claude sessions' send/events/history/inventory.
+        {
+            let mut sessions = self.sessions.lock().await;
+            let mut starting = self.starting.lock().await;
+            if *self.shutdown.borrow() || self.sealed.load(Ordering::Acquire) {
+                return Err(invalid("Claude host stopping"));
             }
+            if starting.contains(&id) {
+                return Err(invalid("Claude session is already starting"));
+            }
+            if let Some(old) = sessions.get(&id) {
+                if !*old.reaped.borrow() { return Err(invalid("Previous Claude generation not reaped")); }
+            } else if sessions.len() + starting.len() >= MAX_SESSIONS {
+                // Only evict completed generations whose native transcript is present.
+                let candidate = sessions.iter()
+                    .find(|(_, i)| *i.reaped.borrow() && i.history.as_ref().is_some_and(|h| h.open().is_ok()))
+                    .map(|(id, _)| id.clone());
+                if let Some(evict_id) = candidate {
+                    sessions.remove(&evict_id);
+                } else {
+                    return Err(invalid("Claude active session capacity reached"));
+                }
+            }
+            if let Some(source) = plan.fork_from.as_ref() {
+                if starting.contains(source) || sessions.get(source).is_some_and(|i| !*i.reaped.borrow()) {
+                    return Err(invalid("Stop the source Claude session before forking"));
+                }
+            }
+            starting.insert(id.clone());
         }
-        let instance = match Instance::start(&self.core,&id,plan).await {
-            Ok(instance)=>instance,
-            Err(error)=>{self.cleanup_unknown.store(true,Ordering::Release);return Err(error);}
+        let started = Instance::start(&self.core, &id, plan).await;
+        let instance = match started {
+            Ok(instance) => instance,
+            Err(error) => {
+                self.starting.lock().await.remove(&id);
+                self.cleanup_unknown.store(true, Ordering::Release);
+                return Err(error);
+            }
         };
-        let mut snapshot = instance.stream.lock().await.snapshot(instance.generation,*instance.reaped.borrow());
-        snapshot["success"]=json!(true);
-        snapshot["historyOffset"]=json!(instance.history_offset());
-        sessions.insert(id,instance);
+        let mut snapshot = instance.stream.lock().await.snapshot(instance.generation, *instance.reaped.borrow());
+        snapshot["success"] = json!(true);
+        snapshot["historyOffset"] = json!(instance.history_offset());
+        let stopped_mid_bind = {
+            let mut sessions = self.sessions.lock().await;
+            let mut starting = self.starting.lock().await;
+            starting.remove(&id);
+            if *self.shutdown.borrow() || self.sealed.load(Ordering::Acquire) {
+                true
+            } else {
+                sessions.insert(id, instance.clone());
+                false
+            }
+        };
+        if stopped_mid_bind {
+            instance.stop.send_replace(true);
+            if instance.stop().await.is_err() {
+                self.cleanup_unknown.store(true, Ordering::Release);
+            }
+            return Err(invalid("Claude host stopping"));
+        }
         Ok(snapshot)
     }
 }

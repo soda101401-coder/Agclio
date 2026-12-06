@@ -4,6 +4,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
 
 /** The Android launchers in this project support little-endian 64-bit ELF. */
 internal data class RuntimeElf(val abi: String, val interpreter: String?,
@@ -19,7 +20,24 @@ internal data class RuntimeElf(val abi: String, val interpreter: String?,
     }
 
     companion object {
-        fun read(file: File): RuntimeElf? = RandomAccessFile(file, "r").use { input ->
+        private data class CachedElf(val length: Long, val modified: Long, val elf: RuntimeElf?)
+        private val cache = ConcurrentHashMap<String, CachedElf>()
+        private const val MAX_CACHE_ENTRIES = 256
+
+        fun read(file: File): RuntimeElf? {
+            val path = file.absolutePath
+            val length = file.length()
+            val modified = file.lastModified()
+            cache[path]?.let { cached ->
+                if (cached.length == length && cached.modified == modified) return cached.elf
+            }
+            val parsed = parse(file)
+            if (cache.size >= MAX_CACHE_ENTRIES) cache.clear()
+            cache[path] = CachedElf(length, modified, parsed)
+            return parsed
+        }
+
+        private fun parse(file: File): RuntimeElf? = RandomAccessFile(file, "r").use { input ->
             if (input.length() < 4 || input.readInt() != 0x7f454c46) return null
             require(input.length() >= 64)
             input.seek(0)

@@ -1,8 +1,12 @@
 package ai.antigem.data.local
 
 import android.content.Context
+import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.IOException
@@ -13,6 +17,8 @@ import java.io.File
 
 /** Android supplies the selected environment's launch plan and lease for the Rust owned daemon. */
 object RustPaseoRuntime {
+    private const val TAG = "RustPaseoRuntime"
+
     suspend fun <T> start(
         context: Context,
         runtime: RuntimeEnvironment,
@@ -23,11 +29,16 @@ object RustPaseoRuntime {
         defaultPort: Int = 6799,
         ready: () -> T,
     ): T = withContext(Dispatchers.IO) {
-        val host = LocalServerManager.ensureRustHost(context)
-        val plan = runtime.buildLaunchPlan(RuntimeLaunchRequest(
-            argv, runtime.homePath, environment = mapOf("PASEO_HOME" to guestHome)
-        ))
-        val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
+        val startMs = SystemClock.elapsedRealtime()
+        val (host, plan, ticket) = coroutineScope {
+            val pendingHost = async { LocalServerManager.ensureRustHost(context) }
+            val builtPlan = runtime.buildLaunchPlan(RuntimeLaunchRequest(
+                argv, runtime.homePath, environment = mapOf("PASEO_HOME" to guestHome)
+            ))
+            val acquiredTicket = RuntimeEnvironments.acquireTicket(context, runtime)
+            Triple(pendingHost.await(), builtPlan, acquiredTicket)
+        }
+        val prepMs = SystemClock.elapsedRealtime() - startMs
         val key = JSONObject().put("runtime_id", runtime.id).put("execution_id", ticket.executionId)
         val launch = JSONObject().put("runtime_id", runtime.id).put("execution_id", ticket.executionId)
             .put("argv", JSONArray(plan.execArgv))
@@ -38,6 +49,7 @@ object RustPaseoRuntime {
             .put("default_port", defaultPort)
         try {
             ticket.arm()
+            val bindStartMs = SystemClock.elapsedRealtime()
             try {
                 host.call("/api/local/paseo/bind", launch, timeoutSeconds = 110)
             } catch (failure: IOException) {
@@ -47,6 +59,8 @@ object RustPaseoRuntime {
                 // whose successful bind response was lost.
                 host.call("/api/local/paseo/bind", launch, timeoutSeconds = 110)
             }
+            val bindMs = SystemClock.elapsedRealtime() - bindStartMs
+            Log.i(TAG, "[PaseoTiming] runtime=${runtime.id} prepMs=$prepMs bindMs=$bindMs totalMs=${SystemClock.elapsedRealtime() - startMs}")
             ready()
         } catch (failure: Throwable) {
             withContext(NonCancellable) {

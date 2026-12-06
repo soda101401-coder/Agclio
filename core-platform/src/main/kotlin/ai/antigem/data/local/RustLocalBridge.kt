@@ -3,10 +3,12 @@ package ai.antigem.data.local
 import ai.antigem.data.preferences.AuthPreferences
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
@@ -19,9 +21,13 @@ import java.net.Proxy
 
 /** Explicit local probe for the Rust bridge before switching any existing server routes. */
 object RustLocalBridge {
+    private const val TAG = "RustLocalBridge"
     private const val LIBRARY = "libagclio_local_bridge.so"
     private const val PROTOCOL = "agclio-bridge-v1"
     private const val READY_LIMIT = 16 * 1024
+    private val readyTimer = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "rust-bridge-ready-timer").apply { isDaemon = true }
+    }
 
     internal data class CodexBindResult(
         val generation: Long, val executionId: String?, val executable: String,
@@ -278,6 +284,7 @@ object RustLocalBridge {
         val components = SharedTools.root(app)
         val token = AuthPreferences.generateRandomToken()
         val nonce = UUID.randomUUID().toString().replace("-", "")
+        val startMs = SystemClock.elapsedRealtime()
         val tokenFile = File.createTempFile("rust-bridge-", ".token", app.cacheDir)
         try {
             tokenFile.writeText(token)
@@ -298,6 +305,7 @@ object RustLocalBridge {
                 "--token-file", tokenFile.absolutePath, "--home-dir", home.absolutePath,
                 "--components-dir", components.absolutePath, "--workspace-dir", projects.absolutePath,
                 "--projects-dir", projects.absolutePath)
+            val spawnStartMs = SystemClock.elapsedRealtime()
             val handle = RuntimeExecutions.start(runtimeId = "app:android",
                 owner = RuntimeExecutionOwner(RuntimeExecutionRole.SHARED_BRIDGE)) {
                 RustProcessRuntime.start(
@@ -306,6 +314,7 @@ object RustLocalBridge {
                     app.filesDir, env, redirectErrorStream = false, ownedTree = true
                 )
             }
+            val spawnMs = SystemClock.elapsedRealtime() - spawnStartMs
             val process = handle.process
             Thread({
                 runCatching { process.errorStream.use { input ->
@@ -314,7 +323,11 @@ object RustLocalBridge {
                 } }
             }, "rust-bridge-stderr").apply { isDaemon = true }.start()
             try {
+                val readyStartMs = SystemClock.elapsedRealtime()
                 val ready = readReady(handle.process, nonce, 5_000)
+                val readyMs = SystemClock.elapsedRealtime() - readyStartMs
+                val totalMs = SystemClock.elapsedRealtime() - startMs
+                Log.i(TAG, "[RustHostTiming] spawnMs=$spawnMs readyMs=$readyMs totalMs=$totalMs port=${ready.getInt("port")}")
                 val header = AuthPreferences.buildFramedHeader(token)
                 val mode = ready.optString("mode")
                 check(mode == "standalone") { "Rust local bridge must use standalone mode" }
@@ -338,30 +351,39 @@ object RustLocalBridge {
     private fun executable(context: Context): File = File(context.applicationInfo.nativeLibraryDir, LIBRARY)
 
     private fun readReady(process: Process, nonce: String, timeoutMs: Long): JSONObject {
-        val deadline = SystemClock.elapsedRealtime() + timeoutMs
         val stream = process.inputStream
         val line = ByteArrayOutputStream()
-        while (line.size() < READY_LIMIT) {
-            if (SystemClock.elapsedRealtime() >= deadline || !process.isAlive) {
-                throw IOException("Rust local bridge did not become ready")
+        val timedOut = AtomicBoolean(false)
+        val timeoutTask = readyTimer.schedule({
+            if (timedOut.compareAndSet(false, true)) {
+                runCatching { process.destroy() }
+                runCatching { stream.close() }
             }
-            if (stream.available() == 0) {
-                Thread.sleep(10)
-                continue
-            }
-            when (val byte = stream.read()) {
-                -1 -> throw IOException("Rust local bridge closed its readiness pipe")
-                '\n'.code -> {
-                    val ready = JSONObject(line.toString(Charsets.UTF_8.name()))
-                    val port = ready.optInt("port")
-                    if (ready.optString("protocol") != PROTOCOL || ready.optString("nonce") != nonce ||
-                        ready.optLong("pid") <= 1 || port !in 1..65535) {
-                        throw IOException("Invalid Rust local bridge readiness message")
+        }, timeoutMs, TimeUnit.MILLISECONDS)
+        try {
+            while (line.size() < READY_LIMIT) {
+                when (val byte = stream.read()) {
+                    -1 -> throw IOException(
+                        if (timedOut.get()) "Rust local bridge did not become ready"
+                        else "Rust local bridge closed its readiness pipe"
+                    )
+                    '\n'.code -> {
+                        val ready = JSONObject(line.toString(Charsets.UTF_8.name()))
+                        val port = ready.optInt("port")
+                        if (ready.optString("protocol") != PROTOCOL || ready.optString("nonce") != nonce ||
+                            ready.optLong("pid") <= 1 || port !in 1..65535) {
+                            throw IOException("Invalid Rust local bridge readiness message")
+                        }
+                        return ready
                     }
-                    return ready
+                    else -> line.write(byte)
                 }
-                else -> line.write(byte)
             }
+        } catch (failure: IOException) {
+            if (timedOut.get()) throw IOException("Rust local bridge did not become ready", failure)
+            throw failure
+        } finally {
+            timeoutTask.cancel(false)
         }
         throw IOException("Rust local bridge readiness message exceeded its limit")
     }

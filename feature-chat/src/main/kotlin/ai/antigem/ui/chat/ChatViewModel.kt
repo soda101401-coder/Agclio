@@ -1844,8 +1844,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 ai.antigem.data.checkpoint.ProjectCheckpoints.storageScope()
             }.distinctUntilChanged()
             combine(selection, server.status, server.rustHostStatus) { storage, legacy, rust ->
-                Triple(storage, legacy, rust)
-            }.distinctUntilChanged().collectLatest { (storage, _, _) ->
+                Triple(
+                    storage,
+                    legacy is ai.antigem.data.local.LocalServerStatus.Running,
+                    rust is ai.antigem.data.local.LocalServerStatus.Running
+                )
+            }.distinctUntilChanged().collectLatest { (storage, legacyRunning, rustRunning) ->
+                if (!legacyRunning && !rustRunning) return@collectLatest
                 // Startup/retirement can finish without changing the HOME identity.
                 // Re-read settings instead of leaving automatic snapshots disabled after an early failure.
                 ai.antigem.data.checkpoint.ProjectCheckpoints.refreshSettings(storage)
@@ -2374,7 +2379,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             claudeAccount.refreshStatus()
             claudeBackend.refreshInfo(force = true)
         }
-        if (isClaudeEnabled) claudeAccount.refreshStatus()
+        if (isClaudeEnabled && focusedClaudeId(store.currentConversation.value) != null) claudeAccount.refreshStatus()
         // Remote Agents still share the legacy bridge. Local Agents recover from
         // the authenticated Rust host, independently of AGY Hub availability.
         val remoteConnection = endpointChanges.distinctUntilChanged()

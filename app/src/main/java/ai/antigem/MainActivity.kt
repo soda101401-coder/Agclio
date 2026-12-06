@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private var serviceStartupJob: kotlinx.coroutines.Job? = null
+    private var skipInitialResumeRefresh = false
 
     private fun startLocalServices() {
         // Keep the foreground-service request on the activity lifecycle.
@@ -80,9 +81,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val createStartMs = android.os.SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         instanceRef = java.lang.ref.WeakReference(this)
+        skipInitialResumeRefresh = true
         runStartupStep("GlobalContext") { ai.antigem.data.context.GlobalContext.init(this) }
         runStartupStep("AgentMemory") { ai.antigem.data.memory.AgentMemory.init(this) }
 
@@ -95,10 +98,13 @@ class MainActivity : ComponentActivity() {
         runStartupStep("IdeDaemonManager") { ai.antigem.data.daemon.IdeDaemonManager.init(this) }
         runStartupStep("LocalTerminalBridge") { ai.antigem.data.local.LocalTerminalBridge.instance.init(this) }
         // ExplorerPrefs initializes on demand in FileExplorer.
-        // Temporary-file maintenance does not compete with first-frame work.
+        // Temporary-file maintenance does not compete with first-frame or CLI startup I/O.
         window.decorView.doOnPreDraw { view ->
+            val firstPreDrawMs = android.os.SystemClock.elapsedRealtime() - createStartMs
+            android.util.Log.i("MainActivity", "[AppStartupTiming] firstPreDrawMs=$firstPreDrawMs")
             view.post {
                 lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    kotlinx.coroutines.delay(5_000L)
                     runStartupStep("CacheJanitor") { ai.antigem.data.files.CacheJanitor.trimAll(applicationContext) }
                 }
             }
@@ -107,6 +113,7 @@ class MainActivity : ComponentActivity() {
         runStartupStep("AndroidLocalBridgeServer") { ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this) }
         runStartupStep("ChatCompletionMonitor") { ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel) }
         if (!openChatRunIntent(intent)) handleIncomingFileIntent(intent)
+        android.util.Log.i("MainActivity", "[AppStartupTiming] onCreateBeforeSetContentMs=${android.os.SystemClock.elapsedRealtime() - createStartMs}")
 
         // Register the task-level fallback before Compose registers its screen handlers.
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
@@ -518,11 +525,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        instanceRef = java.lang.ref.WeakReference(this)
+        if (skipInitialResumeRefresh) {
+            skipInitialResumeRefresh = false
+            return
+        }
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             ai.antigem.data.local.TermuxStorageSetupManager.refreshStorageMappings(applicationContext)
         }
-        instanceRef = java.lang.ref.WeakReference(this)
-        startLocalServices()
+        val hostStatus = ai.antigem.data.local.LocalServerManager.rustHostStatus.value
+        if (hostStatus !is ai.antigem.data.local.LocalServerStatus.Running &&
+            hostStatus !is ai.antigem.data.local.LocalServerStatus.Starting) {
+            startLocalServices()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

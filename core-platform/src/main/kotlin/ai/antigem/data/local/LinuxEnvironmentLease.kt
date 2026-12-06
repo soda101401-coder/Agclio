@@ -134,6 +134,7 @@ internal object LinuxEnvironmentLease {
     }
 
     class Use internal constructor(private val directory: File, internal val ticket: String) : Closeable {
+        private val useLock = Any()
         private var armed = false
         private var ticketLock: HeldLock? = null
         private var closed = false
@@ -142,17 +143,25 @@ internal object LinuxEnvironmentLease {
             File(directory, "use.lock").canonicalFile
         }
         /** Record before the supervisor startup handoff. Do not erase on uncertainty. */
-        fun arm(transport: String, recordId: String, executor: String) = synchronized(lock) {
-            check(!closed && !armed)
+        fun arm(transport: String, recordId: String, executor: String) = synchronized(useLock) {
+            synchronized(lock) {
+                check(!closed && !armed)
+            }
             require(transport == "stdio" || transport == "pty")
             require(recordId.matches(Regex("[0-9a-f]{32}")))
             require(executor in setOf("proot", "crest", "termux", "android"))
             val path = File(directory, ticket).toPath()
             val stage = File(directory, ".pending-$ticket").toPath()
+            // Perform file creation, locking, fsync and atomic publish outside the
+            // global lease lock so concurrent Agent launches do not serialize on
+            // flash fsync. This Use instance already holds a shared environment
+            // lease, so maintenance cannot interfere until close().
             val channel = FileChannel.open(stage, setOf(CREATE_NEW, READ, WRITE, NOFOLLOW_LINKS))
+            var localLock: HeldLock? = null
+            var published = false
             try {
                 val held = channel.tryLock() ?: throw IOException("Cannot claim execution ticket")
-                ticketLock = HeldLock(channel, held)
+                localLock = HeldLock(channel, held)
                 val data = java.nio.ByteBuffer.wrap("$transport\n$recordId\n$executor\n".toByteArray())
                 while (data.hasRemaining()) channel.write(data)
                 channel.force(true)
@@ -163,33 +172,42 @@ internal object LinuxEnvironmentLease {
                 // holding that reservation. Rename preserves the locked inode.
                 if (!Files.notExists(path, NOFOLLOW_LINKS)) throw FileAlreadyExistsException(path.toString())
                 Files.move(stage, path, ATOMIC_MOVE)
-                liveTickets[path] = Ticket(transport, recordId, executor)
-                armed = true
+                synchronized(lock) {
+                    check(!closed && !armed)
+                    ticketLock = localLock
+                    liveTickets[path] = Ticket(transport, recordId, executor)
+                    armed = true
+                }
+                published = true
             } catch (failure: Exception) {
                 // arm has not returned; no supervisor may have been launched.
                 // A published ticket, if any, stays protected conservatively.
-                try { ticketLock?.close() ?: channel.close() } finally { ticketLock = null }
+                try { localLock?.close() ?: channel.close() } finally {
+                    synchronized(lock) { if (ticketLock === localLock) ticketLock = null }
+                }
                 throw failure
             } finally {
                 // Crash leftovers are removed under exclusive maintenance.
-                if (!armed) runCatching { Files.deleteIfExists(stage) }
+                if (!published) runCatching { Files.deleteIfExists(stage) }
             }
         }
         /** The Claude control host sealed this exact unused record while holding
          * its admission gate. No native supervisor was started or may start.
          * This is distinct from a supervisor cleanup receipt. */
-        internal fun abandonClaudeBeforeLaunch(recordId: String) = synchronized(lock) {
-            check(!closed && armed)
-            val owned = liveTickets[File(directory, ticket).toPath()]
-            require(owned != null && owned.transport == "stdio" && owned.id == recordId)
-            val app = checkNotNull(directory.parentFile?.parentFile?.parentFile)
-            val record = File(app, "files/runtime-stdio/$recordId")
-            val seal = File(record, "claude-unstarted")
-            require(record.canonicalFile == record && Files.isRegularFile(seal.toPath(), NOFOLLOW_LINKS) &&
-                Files.size(seal.toPath()) == recordId.length.toLong() && seal.readText() == recordId &&
-                record.list()?.toSet() == setOf("environment-use", "claude-unstarted"))
-            Files.delete(File(directory, ticket).toPath())
-            close()
+        internal fun abandonClaudeBeforeLaunch(recordId: String) = synchronized(useLock) {
+            synchronized(lock) {
+                check(!closed && armed)
+                val owned = liveTickets[File(directory, ticket).toPath()]
+                require(owned != null && owned.transport == "stdio" && owned.id == recordId)
+                val app = checkNotNull(directory.parentFile?.parentFile?.parentFile)
+                val record = File(app, "files/runtime-stdio/$recordId")
+                val seal = File(record, "claude-unstarted")
+                require(record.canonicalFile == record && Files.isRegularFile(seal.toPath(), NOFOLLOW_LINKS) &&
+                    Files.size(seal.toPath()) == recordId.length.toLong() && seal.readText() == recordId &&
+                    record.list()?.toSet() == setOf("environment-use", "claude-unstarted"))
+                Files.delete(File(directory, ticket).toPath())
+                closeLocked()
+            }
         }
 
         /** Failed launch or disconnected collector: release only against
@@ -200,26 +218,37 @@ internal object LinuxEnvironmentLease {
                 if (stdio) RustTerminalRuntime.inspectStdio(context, recordId)
                 else RustTerminalRuntime.inspect(context, recordId)
             }.getOrNull()
-            return synchronized(lock) {
-                if (closed) return@synchronized false
-                val owned = liveTickets[File(directory, ticket).toPath()]
-                val confirmed = owned != null && owned.id == recordId && owned.transport == (if (stdio) "stdio" else "pty") &&
-                    receipt?.let { it.confirmsCleanup(recordId, it.exitCode, stdio) } == true
-                complete(confirmed)
-                confirmed
+            return synchronized(useLock) {
+                synchronized(lock) {
+                    if (closed) return@synchronized false
+                    val owned = liveTickets[File(directory, ticket).toPath()]
+                    val confirmed = owned != null && owned.id == recordId && owned.transport == (if (stdio) "stdio" else "pty") &&
+                        receipt?.let { it.confirmsCleanup(recordId, it.exitCode, stdio) } == true
+                    completeLocked(confirmed)
+                    confirmed
+                }
             }
         }
 
         /** Only call after the Rust supervisor has exited and its terminal
          * status matches. A 125 exit is reserved/ambiguous and not proof. */
-        fun complete(confirmed: Boolean) = synchronized(lock) {
-            if (closed) return@synchronized
+        fun complete(confirmed: Boolean) = synchronized(useLock) {
+            synchronized(lock) { completeLocked(confirmed) }
+        }
+
+        private fun completeLocked(confirmed: Boolean) {
+            if (closed) return
             try {
                 if (confirmed && armed) Files.delete(File(directory, ticket).toPath())
-            } finally { close() }
+            } finally { closeLocked() }
         }
-        override fun close() = synchronized(lock) {
-            if (closed) return@synchronized
+
+        override fun close() = synchronized(useLock) {
+            synchronized(lock) { closeLocked() }
+        }
+
+        private fun closeLocked() {
+            if (closed) return
             closed = true
             val holder = checkNotNull(holders[directory])
             holder.tickets.remove(ticket)

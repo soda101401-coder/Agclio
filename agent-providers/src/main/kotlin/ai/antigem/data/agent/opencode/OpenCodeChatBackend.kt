@@ -798,9 +798,11 @@ class OpenCodeChatBackend(
                 combine(ai.antigem.data.local.RustOpenCodeRuntime.bindingRevision,
                     ai.antigem.data.local.LocalServerManager.rustHostStatus,
                     store.currentConversation.map { isFocusedNativeChat(it) }.distinctUntilChanged()
-                ) { _, _, _ -> Unit }.collectLatest {
-                    if (client.usesRustRuntime()) refreshStatus()
-                }
+                ) { rev, hostStatus, focused -> Triple(rev, hostStatus is ai.antigem.data.local.LocalServerStatus.Running, focused) }
+                    .distinctUntilChanged()
+                    .collectLatest { (_, hostRunning, focused) ->
+                        if (client.usesRustRuntime() && hostRunning && focused) refreshStatus()
+                    }
             }
             if (!client.usesRustRuntime()) {
                 refreshStatus()

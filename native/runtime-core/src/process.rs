@@ -113,11 +113,13 @@ impl SupervisedChild {
             }
         }
         let deadline = Instant::now() + Duration::from_secs(1);
+        let mut attempt: u32 = 0;
         let status = loop {
             if let Some(status) = self.child.try_wait()? {
                 break status;
             }
-            wait_for_cleanup(deadline)?;
+            wait_for_cleanup(deadline, attempt)?;
+            attempt = attempt.saturating_add(1);
         };
         self.reap_descendants(deadline)?;
         Ok(status
@@ -199,13 +201,33 @@ pub fn supervise_owned(
 }
 
 fn reap_descendants(target: libc::pid_t, deadline: Instant) -> io::Result<()> {
+    let mut attempt: u32 = 0;
     loop {
+        // Reap ready zombies or confirm no children remain before scanning /proc.
+        // In the common case where no orphaned descendants exist, waitpid returns
+        // ECHILD immediately without walking /proc.
+        let result = unsafe { libc::waitpid(target, std::ptr::null_mut(), libc::WNOHANG) };
+        if result > 0 {
+            continue;
+        }
+        if result < 0 {
+            let error = io::Error::last_os_error();
+            match error.raw_os_error() {
+                Some(libc::ECHILD) => return Ok(()),
+                Some(libc::EINTR) => {
+                    wait_for_cleanup(deadline, attempt)?;
+                    attempt = attempt.saturating_add(1);
+                    continue;
+                }
+                _ => return Err(error),
+            }
+        }
         if target == -1 {
             // Only the single-threaded supervisor reaps these direct children.
             // A live child or zombie pins its PID until our own waitpid.
             for child in adopted_children()? {
                 let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-                let result = unsafe {
+                let wait_result = unsafe {
                     libc::waitid(
                         libc::P_PID,
                         child as libc::id_t,
@@ -213,7 +235,7 @@ fn reap_descendants(target: libc::pid_t, deadline: Instant) -> io::Result<()> {
                         libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
                     )
                 };
-                if result == 0 && unsafe { libc::kill(child, libc::SIGKILL) } < 0 {
+                if wait_result == 0 && unsafe { libc::kill(child, libc::SIGKILL) } < 0 {
                     let error = io::Error::last_os_error();
                     if error.raw_os_error() != Some(libc::ESRCH) {
                         return Err(error);
@@ -221,17 +243,8 @@ fn reap_descendants(target: libc::pid_t, deadline: Instant) -> io::Result<()> {
                 }
             }
         }
-        let result = unsafe { libc::waitpid(target, std::ptr::null_mut(), libc::WNOHANG) };
-        if result == 0 {
-            wait_for_cleanup(deadline)?;
-        } else if result < 0 {
-            let error = io::Error::last_os_error();
-            match error.raw_os_error() {
-                Some(libc::ECHILD) => return Ok(()),
-                Some(libc::EINTR) => wait_for_cleanup(deadline)?,
-                _ => return Err(error),
-            }
-        }
+        wait_for_cleanup(deadline, attempt)?;
+        attempt = attempt.saturating_add(1);
     }
 }
 fn adopted_children() -> io::Result<Vec<libc::pid_t>> {
@@ -276,14 +289,20 @@ fn adopted_children() -> io::Result<Vec<libc::pid_t>> {
     Ok(children)
 }
 
-fn wait_for_cleanup(deadline: Instant) -> io::Result<()> {
+fn wait_for_cleanup(deadline: Instant, attempt: u32) -> io::Result<()> {
     if Instant::now() >= deadline {
         return Err(io::Error::new(
             io::ErrorKind::TimedOut,
             "process group cleanup timed out",
         ));
     }
-    std::thread::sleep(Duration::from_millis(10));
+    let sleep_ms = match attempt {
+        0 => 1,
+        1 => 2,
+        2 => 5,
+        _ => 10,
+    };
+    std::thread::sleep(Duration::from_millis(sleep_ms));
     Ok(())
 }
 

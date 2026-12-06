@@ -539,19 +539,24 @@ async fn observe_hub(
             }
         }
         let interval = if last_ready_csrf.is_none() {
-            Duration::from_millis(250)
+            Duration::from_millis(100)
         } else if !rpc_ready {
-            Duration::from_secs(1)
+            Duration::from_millis(500)
         } else if !auth_known {
             Duration::from_secs(5)
         } else {
             Duration::from_secs(30)
         };
+        let step_cap = if interval >= Duration::from_secs(5) {
+            Duration::from_secs(5)
+        } else {
+            interval
+        };
         let deadline = tokio::time::Instant::now() + interval;
         loop {
             let now = tokio::time::Instant::now();
             if now >= deadline { break; }
-            let step = (deadline - now).min(Duration::from_millis(700));
+            let step = (deadline - now).min(step_cap);
             tokio::select! {
                 _ = async { let _ = completion.wait_for(Option::is_some).await; } => break,
                 _ = tokio::time::sleep(step) => {

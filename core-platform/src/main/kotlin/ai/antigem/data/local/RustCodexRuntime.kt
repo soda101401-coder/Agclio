@@ -271,12 +271,14 @@ object RustCodexRuntime {
                 if (!restart && capturedHost != null) nativeBinding(instance, runtime, capturedHost)?.let { return@start it }
                 val environment = runtime.processEnvironmentDefaults()
                 RuntimeEnvironments.withUse(runtime) {
+                    val startMs = android.os.SystemClock.elapsedRealtime()
                     val home = runtime.homePath
                     val executable = try {
                         RuntimeEnvironments.resolveManagedCli(runtime, "codex") ?: runtime.resolveExecutable("codex", home, environment)
                     } catch (_: RuntimeExecutableNotFound) {
                         throw CliNotInstalled()
                     }
+                    val resolveMs = android.os.SystemClock.elapsedRealtime() - startMs
                     val componentVersion = SharedTools.versionForResolvedCli(runtime, "codex", executable)
                     val shared = sharedTuiRequested(context)
                     val sharedSocket = if (shared) {
@@ -307,9 +309,11 @@ object RustCodexRuntime {
                             if (runtime is RuntimeEnvironment.IndependentLinux) "/bin/sh" else "/system/bin/sh",
                             executable, sharedSocket
                         )
+                    val planStartMs = android.os.SystemClock.elapsedRealtime()
                     val plan = runtime.buildLaunchPlan(RuntimeLaunchRequest(
                         argv = argv, workingDirectory = home, environment = environment
                     ))
+                    val planMs = android.os.SystemClock.elapsedRealtime() - planStartMs
                     val codexHome = "$home/.codex"
                     val hostCodexHome = when (runtime) {
                         is RuntimeEnvironment.IndependentLinux ->
@@ -317,7 +321,9 @@ object RustCodexRuntime {
                         is RuntimeEnvironment.Native, is RuntimeEnvironment.Termux -> java.io.File(codexHome)
                         else -> error("Unsupported Codex runtime")
                     }
+                    val hostWaitStartMs = android.os.SystemClock.elapsedRealtime()
                     val session = warmupHost?.invoke() ?: capturedHost ?: LocalServerManager.ensureRustHost(context)
+                    val hostWaitMs = android.os.SystemClock.elapsedRealtime() - hostWaitStartMs
                     val ticket = RuntimeEnvironments.acquireTicket(context, runtime)
                     val terminal = java.util.concurrent.atomic.AtomicBoolean()
                     val observationEnded = java.util.concurrent.atomic.AtomicBoolean()
@@ -325,12 +331,16 @@ object RustCodexRuntime {
                     val native = try {
                         warmupHost?.invoke()
                         ticket.arm()
+                        val bindStartMs = android.os.SystemClock.elapsedRealtime()
                         val result = session.replayBind({ currentCoroutineContext().ensureActive() }) {
                             session.bindCodex(plan, executable, codexHome, hostCodexHome,
                                 id, ticket.executionId, restart,
                                 sharedSocket?.let { "unix://$it" }, componentVersion)
                         }
+                        val bindMs = android.os.SystemClock.elapsedRealtime() - bindStartMs
                         reused = result.executionId != ticket.executionId
+                        android.util.Log.i("RustCodexRuntime",
+                            "[CodexTiming] runtime=$id resolveMs=$resolveMs planMs=$planMs hostWaitMs=$hostWaitMs bindMs=$bindMs reused=$reused totalMs=${android.os.SystemClock.elapsedRealtime() - startMs}")
                         if (reused) {
                             // Rust sealed the unused ticket. The existing process
                             // retains its original execution receipt and observer.

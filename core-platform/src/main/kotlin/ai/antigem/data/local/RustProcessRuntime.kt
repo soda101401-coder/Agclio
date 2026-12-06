@@ -9,6 +9,7 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -16,6 +17,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object RustProcessRuntime {
     private const val STARTUP_TIMEOUT_MS = 3_000L
     private const val MAX_REQUEST_BYTES = 256 * 1024
+    private val handshakeTimer = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "runtime-core-handshake-timer").apply { isDaemon = true }
+    }
 
     fun executable(context: Context): File? =
         if (Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a") {
@@ -107,24 +111,36 @@ internal object RustProcessRuntime {
         if (mode == "pty-v1") builder.redirectError(File("/dev/null"))
         builder.environment().clear()
         val process = builder.start()
+        val timedOut = AtomicBoolean(false)
+        val timeoutTask = handshakeTimer.schedule({
+            if (timedOut.compareAndSet(false, true)) {
+                runCatching { process.destroy() }
+                runCatching { process.inputStream.close() }
+            }
+        }, STARTUP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         try {
             val expected = "AGCLIO/1 $nonce $parentPid\n".toByteArray(Charsets.US_ASCII)
-            val deadline = SystemClock.elapsedRealtime() + STARTUP_TIMEOUT_MS
-            for (byte in expected) {
-                while (process.inputStream.available() == 0) {
-                    if (!process.isAlive || SystemClock.elapsedRealtime() >= deadline) {
-                        throw IOException("Rust runtime core did not complete the startup handshake")
-                    }
-                    Thread.sleep(10)
+            val actual = ByteArray(expected.size)
+            var offset = 0
+            while (offset < expected.size) {
+                val n = process.inputStream.read(actual, offset, expected.size - offset)
+                if (n <= 0) {
+                    throw IOException("Rust runtime core did not complete the startup handshake")
                 }
-                if (process.inputStream.read() != (byte.toInt() and 0xff)) {
-                    throw IOException("Rust runtime core startup identity did not match")
-                }
+                offset += n
+            }
+            if (!actual.contentEquals(expected)) {
+                throw IOException("Rust runtime core startup identity did not match")
             }
             return process
         } catch (failure: Exception) {
             process.destroy()
+            if (timedOut.get()) {
+                throw IOException("Rust runtime core did not complete the startup handshake", failure)
+            }
             throw failure
+        } finally {
+            timeoutTask.cancel(false)
         }
     }
 }

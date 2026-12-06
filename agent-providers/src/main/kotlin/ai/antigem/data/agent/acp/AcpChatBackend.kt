@@ -2309,7 +2309,11 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" })
                 val existing = executor.client?.takeIf { it.isOpen }
                 val client = existing ?: connect(id, executor)
-                if (existing != null && executor.sharedAgy == null && !state(id).transcript.provider.usesManagedAgyAccount) refreshAgentAccount(id, executor, client)
+                if (existing != null && executor.sharedAgy == null &&
+                    !state(id).transcript.provider.usesManagedAgyAccount &&
+                    state(id).transcript.authentication == null) {
+                    refreshAgentAccount(id, executor, client)
+                }
                 checkAccount(id)
                 executionUnavailable(id)?.let { error(it) }
                 block(executor, client) { retained = true }
@@ -2464,7 +2468,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             if ((record.provider.id == "agy" || !record.provider.usesManagedAgyAccount) && record.accountIdentity != null &&
                 state(id).transcript.authentication?.let { accountIdentity(it, record.provider.id == "agy") } == null
             ) {
-                withTimeoutOrNull(3_000) { sessions.first { sessions ->
+                withTimeoutOrNull(500) { sessions.first { sessions ->
                     val observed = sessions[id]?.transcript?.authentication
                     observed == null && id !in sessions || observed?.str("state") == "unauthenticated" ||
                         observed?.let { accountIdentity(it, record.provider.id == "agy") } != null
