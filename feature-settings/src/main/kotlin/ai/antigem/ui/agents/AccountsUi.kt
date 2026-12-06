@@ -86,8 +86,7 @@ fun AccountsDialog(
                     DsGroupedCard {
                         Column {
                             items.forEachIndexed { index, item ->
-                                if (index > 0) HorizontalDivider(Modifier.padding(start = 60.dp, end = 12.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                if (index > 0) ai.antigem.ui.designsystem.DsHairlineDivider(Modifier.padding(start = 60.dp, end = 12.dp))
                                 AccountOverviewRow(item) {
                                     onDismiss()
                                     item.onManage()

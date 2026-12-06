@@ -8,8 +8,8 @@
     <string name="git_source_control_view_pull">"Pull"</string>
     <string name="git_source_control_view_push">"Push"</string>
     <string name="git_source_control_view_stash">"Stash"</string>
-    <string name="git_source_control_view_stash_changes">"📦 Stash Changes..."</string>
-    <string name="git_source_control_view_pop_stash_apply_drop">"📤 Pop Stash (Apply &amp; Drop)"</string>
+    <string name="git_source_control_view_stash_changes">"Stash Changes..."</string>
+    <string name="git_source_control_view_pop_stash_apply_drop">"Pop Stash (Apply &amp; Drop)"</string>
     <string name="git_source_control_view_git_config">"Git Config"</string>
     <string name="git_source_control_view_not_a_git_repository">"Not a Git Repository"</string>
     <string name="git_source_control_view_initialize_this_workspace_to_track_changes_create">"Initialize this workspace to track changes, create commits, and sync with remote repositories."</string>

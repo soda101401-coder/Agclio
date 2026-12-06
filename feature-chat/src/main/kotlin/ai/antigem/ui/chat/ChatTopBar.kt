@@ -159,7 +159,7 @@ internal fun ChatTopBar(
                     val convUri = currentConv?.workspaceUri
                     if (currentConv?.isCloud == true) {
                         // an Antigravity cloud chat: its cloud project
-                        "☁ " + (ai.antigem.data.agent.agy.AgyCloud.projectName(currentConv?.cloudProjectId) ?: cloudLabel)
+                        ai.antigem.data.agent.agy.AgyCloud.projectName(currentConv?.cloudProjectId) ?: cloudLabel
                     } else if (!convUri.isNullOrBlank()) {
                         val clean = convUri.removePrefix("file://").trimEnd('/')
                         File(clean).name.ifBlank { workspaceLabel }

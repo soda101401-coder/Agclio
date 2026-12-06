@@ -134,7 +134,7 @@
     <string name="main_ui_select_model">"选择模型"</string>
     <string name="main_ui_send_the_cloud_agent_a_message_first">"请先给云端智能体发送一条消息。虚拟机会在聊天开始时启动。"</string>
     <string name="main_ui_sending_to_the_server">"正在发送到服务器…"</string>
-    <string name="main_ui_sent_finishing_sign_in">"✓ 已发送，正在完成登录…"</string>
+    <string name="main_ui_sent_finishing_sign_in">"已发送，正在完成登录…"</string>
     <string name="main_ui_server_is_offline_start_the_server_to">"服务器已离线。请启动服务器后再发送消息。"</string>
     <string name="main_ui_server_offline">"服务器已离线"</string>
     <string name="main_ui_server_update_needed">"需要更新服务器"</string>

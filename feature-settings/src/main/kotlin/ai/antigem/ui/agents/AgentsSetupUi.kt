@@ -11,6 +11,7 @@ import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.bouncyVerticalScroll
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSwitch
@@ -107,21 +108,19 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AGENT_OPTIONS.forEach { option ->
             val isOn = option.agent in selected
-            Surface(
-                onClick = {
+            DsGroupedCard(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.md)).clickable {
                     val next = if (isOn) selected - option.agent else selected + option.agent
                     if (allowEmpty || next.isNotEmpty()) onSelect(next)
                 },
-                shape = RoundedCornerShape(16.dp),
-                color = if (isOn) dsSoftSelectedFill() else dsGroupedCardColor(),
-                modifier = Modifier.fillMaxWidth()
+                containerColor = if (isOn) dsSoftSelectedFill() else dsGroupedCardColor()
             ) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     AgentMark(option.agent, size = 40.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(option.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text(stringResource(option.description), fontSize = 12.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f))
+                        Text(option.title, style = AntiGemDesign.typography.rowTitle)
+                        Text(stringResource(option.description), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(10.dp))
                     DsCheckbox(checked = isOn, onCheckedChange = null)
@@ -131,8 +130,8 @@ fun AgentSelector(selected: Set<AgentKind>, onSelect: (Set<AgentKind>) -> Unit, 
         if (selected.size > 1) {
             Text(
                 stringResource(R.string.agents_setup_ui_with_several_agents_on_pick_the_agent),
-                fontSize = 11.5.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
         }
@@ -266,8 +265,8 @@ fun AgentsApplyingDialog() {
                 DsActivityIndicator(diameter = 20.dp)
                 Spacer(Modifier.width(14.dp))
                 Column {
-                    Text(stringResource(R.string.agents_setup_ui_applying_agents), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                    Text(stringResource(R.string.agents_setup_ui_stopping_the_local_server_then_restarting_the), fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                    Text(stringResource(R.string.agents_setup_ui_applying_agents), style = AntiGemDesign.typography.rowTitle)
+                    Text(stringResource(R.string.agents_setup_ui_stopping_the_local_server_then_restarting_the), style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
     }

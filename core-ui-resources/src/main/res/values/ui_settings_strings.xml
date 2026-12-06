@@ -494,7 +494,7 @@
     <string name="settings_dialog_embedded_linux_rootfs">"Embedded Linux Rootfs"</string>
     <string name="settings_dialog_installed_and_ready">"Installed and ready"</string>
     <string name="settings_dialog_not_installed_30mb_download">"Not installed (&gt;30MB download)"</string>
-    <string name="settings_dialog_installed">"Installed ✓"</string>
+    <string name="settings_dialog_installed">"Installed"</string>
     <string name="settings_dialog_not_installed">"Not Installed"</string>
     <string name="settings_dialog_delete_all_factory_reset">"Delete All &amp; Factory Reset"</string>
     <string name="settings_dialog_download_install_local_tools">"Download &amp; Install Local Tools"</string>

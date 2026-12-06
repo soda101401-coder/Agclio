@@ -69,6 +69,7 @@ import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -260,8 +261,8 @@ fun CloudProjectsDialog(
                     Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.agy_cloud_ui_cloud_agents), fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text(stringResource(R.string.agy_cloud_ui_antigravity_remote_agents_google_ai_pro_ultra), fontSize = 11.5.sp, color = subtle())
+                        Text(stringResource(R.string.agy_cloud_ui_cloud_agents), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.agy_cloud_ui_antigravity_remote_agents_google_ai_pro_ultra), style = AntiGemDesign.typography.rowSubtitle, color = subtle())
                     }
                     DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.accounts_ui_close), onClick = onDismiss)
                 }
@@ -384,12 +385,12 @@ private fun ProjectCard(
     onDelete: () -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(16.dp), color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {
+    DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(p.name, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.name, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box {
                     DsIconButton(icon = DsRoundedIcons.More, label = stringResource(R.string.text_selection_more), iconSize = 18.dp, modifier = Modifier.size(32.dp), onClick = { menu = true })
                     DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
@@ -399,12 +400,12 @@ private fun ProjectCard(
                 }
             }
             Spacer(Modifier.height(4.dp))
-            if (p.repos.isEmpty()) Text(stringResource(R.string.agy_cloud_ui_no_repos_the_agent_starts_in_an), fontSize = 12.sp, color = subtle())
+            if (p.repos.isEmpty()) Text(stringResource(R.string.agy_cloud_ui_no_repos_the_agent_starts_in_an), style = AntiGemDesign.typography.rowSubtitle, color = subtle())
             p.repos.forEach { r ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 1.dp)) {
                     if (r.is_private) Icon(DsRoundedIcons.Lock, stringResource(R.string.agy_cloud_ui_private), tint = subtle(), modifier = Modifier.size(12.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(r.display_name.ifBlank { r.resource_id }, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace)
+                    Text(r.display_name.ifBlank { r.resource_id }, style = AntiGemDesign.typography.codeInline)
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -484,14 +485,14 @@ private fun CloudProjectEditor(
                 DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.agy_cloud_ui_project_name), modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
             }
-            Text("已选择 "+picked.size+" 项资源 · 可跨资源来源选择", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("已选择 "+picked.size+" 项资源 · 可跨资源来源选择", style = AntiGemDesign.typography.rowTitle)
             if (picked.isNotEmpty()) {
                 LazyColumn(Modifier.heightIn(max = 132.dp)) {
                     items(picked.values.toList(), key = { AgyCloud.resourceKey(it).let { k -> k.type+":"+k.id } }) { r ->
                         val k = AgyCloud.resourceKey(r)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             DsCheckbox(checked = true, onCheckedChange = { if (!saving) picked = picked - k })
-                            Text(r.display_name.ifBlank { r.resource_id }+" · "+r.type, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                            Text(r.display_name.ifBlank { r.resource_id }+" · "+r.type, modifier = Modifier.weight(1f), style = AntiGemDesign.typography.rowSubtitle)
                         }
                     }
                 }
@@ -518,7 +519,7 @@ private fun CloudProjectEditor(
             DsTextField(value = search, onValueChange = { search = it }, label = "搜索当前资源", singleLine = true)
             val shown = available.orEmpty().filter { search.isBlank() ||
                 it.display_name.contains(search, true) || it.resource_id.contains(search, true) }
-            if (available != null && shown.isEmpty()) Text("未返回匹配资源。", fontSize = 12.sp)
+            if (available != null && shown.isEmpty()) Text("未返回匹配资源。", style = AntiGemDesign.typography.rowSubtitle)
             LazyColumn(Modifier.heightIn(max = 230.dp)) {
                 items(shown, key = { AgyCloud.resourceKey(it).let { k -> k.type+":"+k.id } }) { r ->
                     val k = AgyCloud.resourceKey(r)
@@ -530,8 +531,8 @@ private fun CloudProjectEditor(
                             if (!saving) picked = if (on) picked + (k to r) else picked - k
                         })
                         Column(Modifier.weight(1f)) {
-                            Text(r.display_name.ifBlank { r.resource_id }, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(r.type + if (r.is_private) " · 私有" else "", fontSize = 10.5.sp, color = subtle())
+                            Text(r.display_name.ifBlank { r.resource_id }, style = AntiGemDesign.typography.rowTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(r.type + if (r.is_private) " · 私有" else "", style = AntiGemDesign.typography.rowSubtitle, color = subtle())
                         }
                     }
                 }
@@ -567,7 +568,7 @@ private fun ConnectionsTab(modifier: Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(R.string.agy_cloud_ui_connect_opens_antigravity_s_page_for_it),
-                fontSize = 12.sp, color = subtle(), lineHeight = 16.sp, modifier = Modifier.weight(1f)
+                style = AntiGemDesign.typography.rowSubtitle, color = subtle(), modifier = Modifier.weight(1f)
             )
             DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { reload++ })
         }
@@ -575,20 +576,20 @@ private fun ConnectionsTab(modifier: Modifier) {
         if (plugins == null && error == null) DsLoadingRow(label = "正在读取连接…")
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
             items(plugins.orEmpty(), key = { it.id }) { p ->
-                Surface(shape = RoundedCornerShape(14.dp), color = dsGroupedCardColor(), modifier = Modifier.fillMaxWidth()) {
+                DsGroupedCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(p.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        if (p.description.isNotBlank()) Text(p.description, fontSize = 12.sp, color = subtle())
-                        if (p.connections.isEmpty()) Text("未返回可确认的账户连接", fontSize = 12.sp, color = subtle())
+                        Text(p.name, style = AntiGemDesign.typography.rowTitle)
+                        if (p.description.isNotBlank()) Text(p.description, style = AntiGemDesign.typography.rowSubtitle, color = subtle())
+                        if (p.connections.isEmpty()) Text("未返回可确认的账户连接", style = AntiGemDesign.typography.rowSubtitle, color = subtle())
                         p.connections.forEach { connection ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(connection.account.ifBlank { "账户未提供" }, fontSize = 13.sp)
+                                    Text(connection.account.ifBlank { "账户未提供" }, style = AntiGemDesign.typography.rowTitle)
                                     Text(when {
                                         connection.connected -> "已连接"
                                         connection.expired -> "授权已过期"
                                         else -> "原生状态："+connection.state
-                                    }, fontSize = 12.sp,
+                                    }, style = AntiGemDesign.typography.rowSubtitle,
                                         color = if (connection.connected) ai.antigem.theme.AppColors.success else subtle())
                                 }
                                 if (connection.canDisconnect) DsButton(
@@ -653,7 +654,7 @@ fun CloudChatStrip(projectName: String?, onProject: () -> Unit, onPreview: () ->
         ) {
             Icon(DsRoundedIcons.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(5.dp))
-            Text(projectName ?: stringResource(R.string.agy_cloud_ui_cloud), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(projectName ?: stringResource(R.string.agy_cloud_ui_cloud), style = AntiGemDesign.typography.rowSubtitle, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         StripChip(DsRoundedIcons.Eye, "预览", onPreview)
         StripChip(DsRoundedIcons.Terminal, "运行", onRunCommand)
@@ -662,13 +663,13 @@ fun CloudChatStrip(projectName: String?, onProject: () -> Unit, onPreview: () ->
 
 @Composable
 private fun StripChip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
-            Spacer(Modifier.width(4.dp))
-            Text(label, fontSize = 12.sp)
-        }
-    }
+    DsButton(
+        text = label,
+        onClick = onClick,
+        kind = DsButtonKind.TONAL,
+        leadingIcon = icon,
+        minHeight = 32.dp
+    )
 }
 
 /**
@@ -699,13 +700,11 @@ fun CloudRunCommandDialog(onRun: (String) -> Unit, onDismiss: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 examples.take(3).forEach { e ->
-                    Surface(onClick = { cmd = e }, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)) {
-                        Text(e, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                    }
+                    DsButton(text = e, onClick = { cmd = e }, kind = DsButtonKind.TONAL, minHeight = 32.dp)
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text(stringResource(R.string.agy_cloud_ui_the_agent_runs_it_and_the_output), fontSize = 11.5.sp, color = subtle())
+            Text(stringResource(R.string.agy_cloud_ui_the_agent_runs_it_and_the_output), style = AntiGemDesign.typography.rowSubtitle, color = subtle())
         }
     }
 }

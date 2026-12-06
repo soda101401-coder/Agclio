@@ -147,11 +147,11 @@ object ConversationExportHelper {
         for (msg in messages) {
             when (msg.role) {
                 MessageRole.USER -> {
-                    sb.append("### 👤 用户\n\n")
+                    sb.append("### 用户\n\n")
                     if (msg.attachments.isNotEmpty()) {
                         sb.append("**附件：**\n")
                         for (att in msg.attachments) {
-                            sb.append("- 📎 ").append(att.name).append("\n")
+                            sb.append("- ").append(att.name).append("\n")
                         }
                         sb.append("\n")
                     }
@@ -159,12 +159,12 @@ object ConversationExportHelper {
                     sb.append("---\n\n")
                 }
                 MessageRole.ASSISTANT -> {
-                    sb.append("### 🤖 助手\n\n")
+                    sb.append("### 助手\n\n")
 
                     // Thinking
                     val thoughtMd = msg.thoughtText
                     if (!thoughtMd.isNullOrBlank()) {
-                        sb.append("<details><summary>💭 <i>思考过程</i></summary>\n\n")
+                        sb.append("<details><summary><i>思考过程</i></summary>\n\n")
                         sb.append(thoughtMd.trim()).append("\n\n")
                         sb.append("</details>\n\n")
                     }
@@ -173,7 +173,7 @@ object ConversationExportHelper {
                     if (msg.toolCalls.isNotEmpty()) {
                         for (tc in msg.toolCalls) {
                             val statusBadge = if (tc.exitCode != null) " (exit ${tc.exitCode})" else ""
-                            sb.append("<details><summary>🔧 <b>${tc.name}</b>: <code>${escapeMdInline(tc.command)}</code>$statusBadge</summary>\n\n")
+                            sb.append("<details><summary><b>${tc.name}</b>: <code>${escapeMdInline(tc.command)}</code>$statusBadge</summary>\n\n")
                             if (tc.output.isNotBlank()) {
                                 sb.append("```\n").append(tc.output.trim()).append("\n```\n\n")
                             }
@@ -188,7 +188,7 @@ object ConversationExportHelper {
                     sb.append("---\n\n")
                 }
                 MessageRole.SYSTEM -> {
-                    sb.append("> ⚙️ **System:** ").append(msg.content.trim()).append("\n\n---\n\n")
+                    sb.append("> **System:** ").append(msg.content.trim()).append("\n\n---\n\n")
                 }
                 else -> {
                     if (msg.content.isNotBlank()) {
@@ -466,7 +466,7 @@ object ConversationExportHelper {
     <header>
       <h1>$htmlTitle</h1>
       <div class="meta-bar">
-        <span>📅 Exported: <b>$dateStr</b></span>
+        <span>Exported: <b>$dateStr</b></span>
         <span class="meta-tag">ID: $conversationId</span>
       </div>
     </header>
@@ -478,11 +478,11 @@ object ConversationExportHelper {
             when (msg.role) {
                 MessageRole.USER -> {
                     sb.append("      <div class=\"turn turn-user\">\n")
-                    sb.append("        <div class=\"role-badge user-badge\">👤 用户</div>\n")
+                    sb.append("        <div class=\"role-badge user-badge\">用户</div>\n")
                     sb.append("        <div class=\"bubble-user\">\n")
                     if (msg.attachments.isNotEmpty()) {
                         for (att in msg.attachments) {
-                            sb.append("          <div class=\"attachment-pill\">📎 ").append(escapeHtml(att.name)).append("</div>\n")
+                            sb.append("          <div class=\"attachment-pill\">").append(escapeHtml(att.name)).append("</div>\n")
                         }
                     }
                     sb.append("          ").append(escapeHtml(msg.content.trim())).append("\n")
@@ -491,14 +491,14 @@ object ConversationExportHelper {
                 }
                 MessageRole.ASSISTANT -> {
                     sb.append("      <div class=\"turn turn-assistant\">\n")
-                    sb.append("        <div class=\"role-badge assistant-badge\">🤖 助手</div>\n")
+                    sb.append("        <div class=\"role-badge assistant-badge\">助手</div>\n")
                     sb.append("        <div class=\"bubble-assistant\">\n")
 
                     // Thinking
                     val thoughtHtml = msg.thoughtText
                     if (!thoughtHtml.isNullOrBlank()) {
                         sb.append("          <details class=\"thinking-box\">\n")
-                        sb.append("            <summary>💭 Model Thinking</summary>\n")
+                        sb.append("            <summary>Model Thinking</summary>\n")
                         sb.append("            <div class=\"thinking-content\">").append(escapeHtml(thoughtHtml.trim())).append("</div>\n")
                         sb.append("          </details>\n")
                     }
@@ -520,7 +520,7 @@ object ConversationExportHelper {
                 }
                 MessageRole.SYSTEM -> {
                     sb.append("      <div class=\"turn\">\n")
-                    sb.append("        <div class=\"role-badge\">⚙️ System</div>\n")
+                    sb.append("        <div class=\"role-badge\">System</div>\n")
                     sb.append("        <div class=\"bubble-assistant\" style=\"border-left: 3px solid #F59E0B;\">\n")
                     sb.append("          <div class=\"rendered-content\">").append(escapeHtml(msg.content.trim())).append("</div>\n")
                     sb.append("        </div>\n")
@@ -553,7 +553,7 @@ object ConversationExportHelper {
         sb.append("          <details class=\"tool-card\">\n")
         sb.append("            <summary>\n")
         sb.append("              <div class=\"tool-header-left\">\n")
-        sb.append("                <span>🔧</span>\n")
+        sb.append("                <span>Tool</span>\n")
         sb.append("                <span class=\"tool-name\">").append(escapeHtml(tc.name)).append("</span>\n")
         sb.append("                <span class=\"tool-cmd\">").append(escapeHtml(tc.command)).append("</span>\n")
         sb.append("              </div>\n")

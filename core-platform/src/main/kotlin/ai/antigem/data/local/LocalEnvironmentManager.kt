@@ -1821,7 +1821,7 @@ $builtInCase            |    *)
                 totalDiskUsageFormatted = getFormattedDiskSpace(appContext)
             )
             updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_installed), appContext.getString(R.string.notification_rootfs_installed_description), 100, ongoing = false, force = true)
-            log("✅ Local environment ready and verified! Total space: ${getFormattedDiskSpace(appContext)}")
+            log("Local environment ready and verified. Total space: ${getFormattedDiskSpace(appContext)}")
             if (!AuthPreferences.isRemoteEndpoint()) {
                 if (!switchingLocalRuntime) LocalServerManager.autoStartOnAppLaunch(appContext)
             }

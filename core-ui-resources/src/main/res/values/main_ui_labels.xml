@@ -134,7 +134,7 @@
     <string name="main_ui_select_model">"Select model"</string>
     <string name="main_ui_send_the_cloud_agent_a_message_first">"Send the cloud agent a message first: its VM starts with the chat."</string>
     <string name="main_ui_sending_to_the_server">"Sending to the server…"</string>
-    <string name="main_ui_sent_finishing_sign_in">"✓ Sent. Finishing sign-in…"</string>
+    <string name="main_ui_sent_finishing_sign_in">"Sent. Finishing sign-in…"</string>
     <string name="main_ui_server_is_offline_start_the_server_to">"Server is offline. Start the server to send messages."</string>
     <string name="main_ui_server_offline">"Server offline"</string>
     <string name="main_ui_server_update_needed">"Server update needed"</string>

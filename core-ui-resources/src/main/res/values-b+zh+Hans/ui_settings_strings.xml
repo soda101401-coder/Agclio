@@ -494,7 +494,7 @@
     <string name="settings_dialog_embedded_linux_rootfs">"嵌入式 Linux Rootfs"</string>
     <string name="settings_dialog_installed_and_ready">"安装并准备就绪"</string>
     <string name="settings_dialog_not_installed_30mb_download">"未安装（&gt;30MB 下载）"</string>
-    <string name="settings_dialog_installed">"已安装 ✓"</string>
+    <string name="settings_dialog_installed">"已安装"</string>
     <string name="settings_dialog_not_installed">"未安装"</string>
     <string name="settings_dialog_delete_all_factory_reset">"全部删除并恢复出厂设置"</string>
     <string name="settings_dialog_download_install_local_tools">"下载并安装本地工具"</string>

@@ -548,7 +548,7 @@ private fun RepoRow(repo: GitHubManager.Repo, ownLogin: String?, onClone: () -> 
                 if (repo.isArchived) Pill(stringResource(R.string.git_hub_screen_archived), dim)
             }
             repo.description?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            val meta = listOfNotNull(repo.language, if (repo.stars > 0) "★ ${repo.stars}" else null, repo.pushedAt?.take(10)?.let { "更新于 $it" })
+            val meta = listOfNotNull(repo.language, if (repo.stars > 0) "${repo.stars} stars" else null, repo.pushedAt?.take(10)?.let { "更新于 $it" })
             if (meta.isNotEmpty()) Text(meta.joinToString("  ·  "), style = AntiGemDesign.typography.rowSubtitle, color = dim)
         }
         DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {

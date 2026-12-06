@@ -8,8 +8,8 @@
     <string name="git_source_control_view_pull">"拉取"</string>
     <string name="git_source_control_view_push">"推送"</string>
     <string name="git_source_control_view_stash">"贮藏"</string>
-    <string name="git_source_control_view_stash_changes">"📦 贮藏更改…"</string>
-    <string name="git_source_control_view_pop_stash_apply_drop">"📤 Pop Stash（应用并丢弃）"</string>
+    <string name="git_source_control_view_stash_changes">"贮藏更改…"</string>
+    <string name="git_source_control_view_pop_stash_apply_drop">"Pop Stash（应用并丢弃）"</string>
     <string name="git_source_control_view_git_config">"Git 配置"</string>
     <string name="git_source_control_view_not_a_git_repository">"不是 Git 仓库"</string>
     <string name="git_source_control_view_initialize_this_workspace_to_track_changes_create">"初始化此工作区以跟踪更改、创建提交并与远程仓库同步。"</string>

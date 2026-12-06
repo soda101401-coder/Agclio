@@ -2341,11 +2341,21 @@ fun ChatScreen(
                             if (mode.isSiwc) {
                                 siwcChat?.let { chat ->
                                     if (chat.usagePaused.collectAsStateWithLifecycle().value) {
-                                        Row(Modifier.padding(horizontal = 8.dp)) {
-                                            androidx.compose.material3.TextButton(onClick = {
-                                                runCatching { linkHandlers.safeUriHandler.openUri(ai.antigem.data.agent.openai.SiwcAccounts.USAGE_URL) }
-                                            }) { Text(stringResource(R.string.siwc_usage)) }
-                                            androidx.compose.material3.TextButton(onClick = chat::resumePlanUsage) { Text(stringResource(R.string.siwc_resume_usage)) }
+                                        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            ai.antigem.ui.designsystem.DsButton(
+                                                text = stringResource(R.string.siwc_usage),
+                                                kind = ai.antigem.ui.designsystem.DsButtonKind.TEXT,
+                                                minHeight = 36.dp,
+                                                onClick = {
+                                                    runCatching { linkHandlers.safeUriHandler.openUri(ai.antigem.data.agent.openai.SiwcAccounts.USAGE_URL) }
+                                                }
+                                            )
+                                            ai.antigem.ui.designsystem.DsButton(
+                                                text = stringResource(R.string.siwc_resume_usage),
+                                                kind = ai.antigem.ui.designsystem.DsButtonKind.TEXT,
+                                                minHeight = 36.dp,
+                                                onClick = chat::resumePlanUsage
+                                            )
                                         }
                                     }
                                 }
