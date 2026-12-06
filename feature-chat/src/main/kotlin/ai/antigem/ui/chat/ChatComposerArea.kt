@@ -1,10 +1,13 @@
 @file:OptIn(
     androidx.compose.material3.ExperimentalMaterial3Api::class,
-    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+    kotlinx.coroutines.ExperimentalCoroutinesApi::class
 )
 
 package ai.antigem.ui.chat
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
 import ai.antigem.ui.designsystem.DsAnchoredPopupMotion
@@ -806,7 +809,10 @@ private fun ChatComposerModelControls(
         })
     }
 
-    androidx.compose.runtime.key(state.activeConversationKey, source, nativeOptionsBackend, selectedModelId) {
+    // Keep selectedModelId out of the popover key so switching reasoning tiers
+    // (including AGY Hub model-variant tiers) preserves DsSlidingSelector spring
+    // animations instead of tearing down and recreating the popup on every slide.
+    androidx.compose.runtime.key(state.activeConversationKey, source, nativeOptionsBackend) {
     ComposerModelCardPopover(
         currentModel = currentModel,
         composerWidth = with(LocalDensity.current) { composerWidthPx.toDp() },
@@ -880,9 +886,15 @@ private fun nativeComposerSections(
     LaunchedEffect(backend, conversationId, selectedModelId, showQuota) {
         if (showQuota) viewModel.refreshNativeComposerQuota(backend, conversationId, selectedModelId)
     }
-    return key(backend, conversationId, selectedModelId) {
+    return key(backend, conversationId) {
     val context = LocalContext.current
-    val optionsFlow = remember { backend.observeChatOptions(selectedModelId) }
+    val modelIdFlow = remember { MutableStateFlow(selectedModelId) }
+    androidx.compose.runtime.SideEffect {
+        if (modelIdFlow.value != selectedModelId) modelIdFlow.value = selectedModelId
+    }
+    val optionsFlow = remember {
+        modelIdFlow.flatMapLatest { id -> backend.observeChatOptions(id) }
+    }
     val options by optionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val windows = if (showQuota) {
         val quotaFlow = remember(viewModel, backend, currentModel) { viewModel.observeNativeComposerQuota(backend, currentModel) }

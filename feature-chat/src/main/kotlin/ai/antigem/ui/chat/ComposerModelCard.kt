@@ -381,7 +381,7 @@ private fun ControlSelector(
     // Only legacy fire-and-forget actions lack a result. Confirmed writes are reconciled by the chat owner.
     LaunchedEffect(localPendingId) {
         if (localPendingId != null) {
-            delay(1000)
+            delay(3000)
             localPendingId = null
         }
     }

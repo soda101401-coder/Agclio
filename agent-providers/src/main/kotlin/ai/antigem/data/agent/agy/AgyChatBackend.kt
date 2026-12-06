@@ -760,12 +760,21 @@ class AgyChatBackend(
         ) { url, remote, status, host -> listOf(url, remote, status, host) }.distinctUntilChanged()
         val security = hubTarget.flatMapLatest {
             flow<List<AgentControl>> {
-                emit(emptyList())
                 val url = AuthPreferences.currentHubUrl
                 if (LocalServerManager.ownsAgyHub() &&
-                    LocalServerManager.agyHubPreviewStatus.value.phase != LocalServerManager.AgyHubPreviewPhase.READY) return@flow
-                // Join the existing native settings read; do not expose an old account snapshot.
-                securityManager.loadSecurityAndProjectSettings(url).join()
+                    LocalServerManager.agyHubPreviewStatus.value.phase != LocalServerManager.AgyHubPreviewPhase.READY) {
+                    emit(emptyList())
+                    return@flow
+                }
+                // Join the initial settings read so we never expose an old account snapshot,
+                // but avoid clearing and blocking when settings for the active Hub are already loaded
+                // (e.g. while sliding between AGY model reasoning tiers).
+                if (securityManager.globalSecuritySettings.value == null) {
+                    emit(emptyList())
+                    securityManager.loadSecurityAndProjectSettings(url).join()
+                } else {
+                    securityManager.loadSecurityAndProjectSettings(url)
+                }
                 val settings = combine(currentConversation, securityManager.globalSecuritySettings, securityManager.projectsList) { conv, global, _ ->
                     if (AuthPreferences.currentHubUrl != url || !canConfigureConversationSecurity(conv)) null
                     else global?.let { conversationSecurityProject(conv) to it }
