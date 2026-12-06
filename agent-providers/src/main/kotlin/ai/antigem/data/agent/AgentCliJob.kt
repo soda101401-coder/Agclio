@@ -133,11 +133,13 @@ suspend fun remoteLatestCliVersion(agent: String): String = withContext(Dispatch
                 check(AuthPreferences.isRemoteEndpoint() && endpoint == AuthPreferences.currentBridgeHttpUrl.trimEnd('/') &&
                     header == AuthPreferences.currentFramedHeader && edge == AuthPreferences.edgeHeader()) { "远程连接已切换" }
                 check(response.code != 404) { "远程组件服务不支持独立更新检查，请更新服务器组件服务。" }
-                val payload = JSONObject(response.body?.string().orEmpty())
-                check(response.isSuccessful && payload.optBoolean("success") && payload.optString("tool") == agent) {
-                    payload.optString("error").ifBlank { "HTTP ${response.code}" }
+                val rawBody = response.body?.string().orEmpty()
+                val payload = runCatching { JSONObject(rawBody) }.getOrNull()
+                check(response.isSuccessful && payload != null && payload.optBoolean("success") && payload.optString("tool") == agent) {
+                    payload?.optString("error")?.takeIf { it.isNotBlank() }
+                        ?: if (!response.isSuccessful) "HTTP ${response.code}" else "远程组件服务返回格式异常"
                 }
-                payload.getString("version").takeIf { it.isNotBlank() } ?: error("发布源未返回版本")
+                (payload.opt("version") as? String)?.takeIf { it.isNotBlank() } ?: error("发布源未返回版本")
             }
         } finally { cancelWatch.cancel() }
     }

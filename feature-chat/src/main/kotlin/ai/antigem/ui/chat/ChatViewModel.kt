@@ -625,12 +625,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     }
 
     // Owned by the chat, not a popover. All releases and completion callbacks are reduced on Main.
-    internal fun selectConfirmedComposerChoice(binding: NativeComposerBinding, optionId: String, choice: String) {
+    internal fun selectConfirmedComposerChoice(binding: NativeComposerBinding, option: ai.antigem.data.agent.AgentControl, choice: String) {
         if (nativeComposerBinding(binding.backend, binding.conversationId, binding.modelId) != binding) return
-        val key = NativeComposerKey(binding, optionId)
+        val key = NativeComposerKey(binding, option.id)
         val previous = _confirmedComposerChoices.value[key]
         if (previous?.target == choice) return
-        val next = previous?.select(choice) ?: ConfirmedComposerChoice(choice, choice)
+        val securityScope = when (option.semantic) {
+            ai.antigem.data.agent.AgentControlCategory.PERMISSION,
+            ai.antigem.data.agent.AgentControlCategory.REVIEW -> option.scope
+            else -> null
+        }
+        val next = previous?.select(choice) ?: ConfirmedComposerChoice(choice, choice, securityScope)
         _confirmedComposerChoices.update { it + (key to next) }
         if (previous?.inFlight == null) submitConfirmedComposerChoice(key, choice)
     }
@@ -1319,11 +1324,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         if (nativeTerminalOpen || !origin.snapshot().matchesDestination(currentSendOrigin().snapshot())) {
             return SendMessageResult.CANCELLED_ORIGIN_CHANGED
         }
-        // A pending downgrade must never send using the previous elevated permission.
-        if (origin.agent == AgentKind.CODEX && origin.acpProvider == null && !origin.paseo &&
-            _confirmedComposerChoices.value.any { (key, value) ->
-                key.binding.backend === codexBackend && key.binding.conversationId == origin.conversationId &&
-                    key.optionId == "permission-profile" && value.inFlight != null
+        // A pending native security change must never send with the previous permission.
+        val sendBackend = nativeChatOptionsBackend(store.currentConversation.value, newChatAgent.value)
+        val pendingSecurity = _confirmedComposerChoices.value.filter { (key, value) ->
+            key.binding.backend === sendBackend && value.inFlight != null && value.securityScope != null
+        }
+        if (pendingSecurity.isNotEmpty() && pendingSecurity.any { (key, value) ->
+                key.binding.conversationId == origin.conversationId ||
+                    (value.securityScope != ai.antigem.data.agent.AgentControlScope.SESSION &&
+                        key.binding.scope == sendBackend?.confirmedChatOptionsScope())
             }) {
             agentUiHooks.onErrorMessage("权限正在确认，请确认完成后重新发送。")
             return SendMessageResult.REJECTED

@@ -435,7 +435,7 @@ internal fun ComponentUpdateActions(
     val check = rememberComponentUpdateCheck(owner, installedVersion, revision, busy)
     AgentSettingAction(stringResource(R.string.bridge_ui_check_for_updates), DsRoundedIcons.Refresh,
         enabled = enabled && !busy && !check.checking, busy = check.checking) {
-        if (isCurrent()) check.start(scope, queryLatest)
+        if (isCurrent()) check.start(scope, queryLatest) else check.targetChanged()
     }
     check.result?.exceptionOrNull()?.let {
         DsHintBanner(text = stringResource(R.string.agclio_component_check_failed, it.message.orEmpty()), tone = DsStatusTone.DANGER)
@@ -459,17 +459,23 @@ internal fun ComponentUpdateActions(
                 if (isCurrent()) {
                     check.clear()
                     onUpdate()
-                }
+                } else check.targetChanged()
             }
         }
     }
 }
 
 @Composable
-internal fun rememberComponentUpdateCheck(owner: Any, installedVersion: String?, revision: Any?, busy: Boolean): ComponentUpdateCheck =
-    remember(owner, installedVersion, revision, busy) { ComponentUpdateCheck() }
+internal fun rememberComponentUpdateCheck(owner: Any, installedVersion: String?, revision: Any?, busy: Boolean): ComponentUpdateCheck {
+    val check = remember(owner, installedVersion, revision, busy) { ComponentUpdateCheck() }
+    androidx.compose.runtime.DisposableEffect(check) {
+        onDispose { check.cancel() }
+    }
+    return check
+}
 
 internal class ComponentUpdateCheck {
+    private var activeJob: kotlinx.coroutines.Job? = null
     var checking by mutableStateOf(false)
         private set
     var result by mutableStateOf<Result<String>?>(null)
@@ -477,21 +483,39 @@ internal class ComponentUpdateCheck {
 
     fun clear() { result = null }
 
+    fun targetChanged() {
+        result = Result.failure(IllegalStateException("组件目标已切换"))
+    }
+
+    fun cancel() {
+        val job = activeJob
+        activeJob = null
+        job?.cancel()
+        checking = false
+    }
+
     fun start(scope: kotlinx.coroutines.CoroutineScope, queryLatest: suspend () -> String) {
         if (checking) return
         checking = true
         clear()
-        scope.launch {
+        lateinit var job: kotlinx.coroutines.Job
+        job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                result = Result.success(queryLatest())
+                val latest = queryLatest()
+                if (activeJob === job) result = Result.success(latest)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                result = Result.failure(failure)
+                if (activeJob === job) result = Result.failure(failure)
             } finally {
-                checking = false
+                if (activeJob === job) {
+                    activeJob = null
+                    checking = false
+                }
             }
         }
+        activeJob = job
+        job.start()
     }
 }
 
@@ -511,8 +535,10 @@ internal fun AgentCliUpdateAction(
     val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     val hub by auth.agyHubUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentHubUrl)
     val remote = remember(remoteMode, endpoint, hub) { ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() }
-    val header = ai.antigem.data.preferences.AuthPreferences.currentFramedHeader
-    val edge = ai.antigem.data.preferences.AuthPreferences.edgeHeader()
+    val headers by remember(auth) { auth.observeRemoteRequestHeaders() }.collectAsState(
+        initial = ai.antigem.data.preferences.AuthPreferences.currentFramedHeader to
+            ai.antigem.data.preferences.AuthPreferences.edgeHeader())
+    val (header, edge) = headers
     val identity = runtime.identity
     val owner = if (remote) listOf(agent, endpoint.trimEnd('/'), header, edge) else listOf(agent, identity)
     fun isCurrent(): Boolean {

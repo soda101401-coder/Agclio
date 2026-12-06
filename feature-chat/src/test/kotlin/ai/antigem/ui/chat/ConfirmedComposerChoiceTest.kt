@@ -21,6 +21,16 @@ class ConfirmedComposerChoiceTest {
         assertEquals(ConfirmedComposerChoice("left", null), roundTrip.complete("left", true))
     }
 
+    @Test fun securityScopeSurvivesQueuedChoiceAndConfirmation() {
+        val scope = ai.antigem.data.agent.AgentControlScope.WORKSPACE
+        val first = ConfirmedComposerChoice("wide", "wide", scope)
+        val next = first.select("manual").complete("wide", true)!!
+        assertEquals(scope, next.securityScope)
+        assertEquals("manual", next.inFlight)
+        assertEquals(scope, next.complete("manual", true)?.securityScope)
+        assertNull(ConfirmedComposerChoice("model", "model").securityScope)
+    }
+
     @Test fun successfulWriteWaitsForReadbackWithoutTimer() {
         val confirmed = ConfirmedComposerChoice("safe", "safe").complete("safe", true)!!
         assertEquals(confirmed, confirmed.observe("wide"))

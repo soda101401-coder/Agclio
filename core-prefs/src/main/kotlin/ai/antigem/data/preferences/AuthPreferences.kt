@@ -670,9 +670,14 @@ class AuthPreferences(context: Context) {
 
     fun observeChrootMode(): Flow<Boolean> = observeSyncPreference("environment_type", ::isChrootModeSync)
 
-    private fun <T> observeSyncPreference(name: String, read: () -> T): Flow<T> = callbackFlow {
+    /** Observe the effective headers for the selected remote connection. */
+    fun observeRemoteRequestHeaders(): Flow<Pair<String, Pair<String, String>?>> =
+        observeSyncPreference("security_token", { currentFramedHeader to edgeHeader() },
+            "edge_header_name", "edge_header_value", "remote_mode", "remote_tunnel")
+
+    private fun <T> observeSyncPreference(name: String, read: () -> T, vararg additionalNames: String): Flow<T> = callbackFlow {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null || key == name) trySend(read())
+            if (key == null || key == name || key in additionalNames) trySend(read())
         }
         syncPrefs.registerOnSharedPreferenceChangeListener(listener)
         trySend(read())

@@ -918,7 +918,7 @@ private fun nativeComposerSections(
             val requested = binding?.let { pending[ChatViewModel.NativeComposerKey(it, option.id)] }
             option.toComposerGroup(context, pending = requested) { id, choice ->
                 if (option.confirmedWrite) {
-                    if (binding != null) viewModel.selectConfirmedComposerChoice(binding, id, choice)
+                    if (binding != null) viewModel.selectConfirmedComposerChoice(binding, option, choice)
                 } else if (viewModel.isFocusedNativeOptionsBackend(backend, conversationId)) {
                     backend.selectChatOption(conversationId, selectedModelId, id, choice)
                 }

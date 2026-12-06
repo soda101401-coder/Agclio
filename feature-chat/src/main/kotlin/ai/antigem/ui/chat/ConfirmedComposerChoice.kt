@@ -4,6 +4,7 @@ package ai.antigem.ui.chat
 internal data class ConfirmedComposerChoice(
     val target: String,
     val inFlight: String?,
+    val securityScope: ai.antigem.data.agent.AgentControlScope? = null,
 ) {
     fun select(choice: String): ConfirmedComposerChoice =
         copy(target = choice, inFlight = inFlight ?: choice)
