@@ -58,12 +58,23 @@ data class AgentControl(
     // Scope determines what is changed; placement determines where it is edited.
     val placement: AgentControlPlacement = when {
         scope != AgentControlScope.SESSION -> AgentControlPlacement.SETTINGS
-        AgentControlCategory.fromWire(category) in setOf(AgentControlCategory.OTHER, AgentControlCategory.MODEL) -> AgentControlPlacement.MORE
-        else -> AgentControlPlacement.QUICK
+        AgentControlCategory.fromWire(category) in setOf(
+            AgentControlCategory.MODE, AgentControlCategory.REASONING, AgentControlCategory.PERMISSION
+        ) -> AgentControlPlacement.QUICK
+        else -> AgentControlPlacement.MORE
     },
+    /** Presentation preference only: retain the full native catalog and current/pending choices. */
+    val quickChoiceIds: Set<String>? = null,
 ) {
     val semantic: AgentControlCategory get() = AgentControlCategory.fromWire(category)
     val isChatControl: Boolean get() = placement != AgentControlPlacement.SETTINGS && choices.isNotEmpty()
+
+    fun composerChoices(vararg pendingIds: String?): List<AgentControlChoice> {
+        val preferred = quickChoiceIds ?: return choices
+        if (placement != AgentControlPlacement.QUICK) return choices
+        return choices.filter { it.id in preferred || it.id == selectedId || it.id in pendingIds }
+            .ifEmpty { choices }
+    }
 }
 
 data class AgentContextUsage(val used: Long, val limit: Long)

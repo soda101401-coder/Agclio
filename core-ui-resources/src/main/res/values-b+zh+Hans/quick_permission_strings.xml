@@ -11,4 +11,8 @@
     <string name="quick_permission_inherit">继承</string>
     <string name="quick_permission_plan">计划</string>
     <string name="quick_permission_build">构建</string>
+    <string name="quick_permission_extended">扩展</string>
+    <string name="quick_permission_extended_description">允许访问工作区外文件，命令仍需手动确认</string>
+    <string name="quick_permission_complete">完整</string>
+    <string name="quick_permission_complete_description">命令自动执行，允许访问工作区外文件</string>
 </resources>

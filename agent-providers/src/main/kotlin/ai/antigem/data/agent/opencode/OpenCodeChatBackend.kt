@@ -345,7 +345,8 @@ class OpenCodeChatBackend(
                     (if (draft) listOf(AgentControlChoice("inherit-model-variant", "继承配置")) else emptyList()) +
                     listOf(AgentControlChoice("default-model-variant", "默认")) + levels.map { level ->
                         AgentControlChoice(level, level)
-                    }, category = "model_config"))
+                    }, category = "model_config",
+                    placement = ai.antigem.data.agent.AgentControlPlacement.QUICK))
                 add(permissions)
             }.filter { it.choices.isNotEmpty() }
         }

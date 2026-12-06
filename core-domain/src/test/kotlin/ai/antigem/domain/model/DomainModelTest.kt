@@ -7,6 +7,31 @@ import org.junit.Test
 
 class DomainModelTest {
     @Test
+    fun composerKeepsHighFrequencyControlsAndRetainsNativeChoices() {
+        val choices = listOf("inherit", "manual", "smart", "wide", "auto").map {
+            ai.antigem.data.agent.AgentControlChoice(it, it)
+        }
+        val control = ai.antigem.data.agent.AgentControl("permission", "Permissions", "wide", choices,
+            category = "permission", quickChoiceIds = setOf("manual", "smart", "auto"))
+        assertEquals(ai.antigem.data.agent.AgentControlPlacement.QUICK, control.placement)
+        assertEquals(listOf("manual", "smart", "wide", "auto"), control.composerChoices().map { it.id })
+        assertEquals(listOf("inherit", "manual", "smart", "wide", "auto"),
+            control.composerChoices("inherit").map { it.id })
+        assertEquals(listOf("manual", "smart", "auto"), control.copy(selectedId = "smart").composerChoices().map { it.id })
+        assertEquals(choices, control.choices)
+        for (category in listOf("mode", "reasoning", "permission")) {
+            assertEquals(ai.antigem.data.agent.AgentControlPlacement.QUICK,
+                ai.antigem.data.agent.AgentControl("id", "Label", null, choices, category = category).placement)
+        }
+        for (category in listOf("review", "speed", "model_config", "unknown")) {
+            val optional = ai.antigem.data.agent.AgentControl("id", "Label", null, choices, category = category)
+            assertEquals(ai.antigem.data.agent.AgentControlPlacement.MORE, optional.placement)
+            assertTrue(optional.isChatControl)
+        }
+        assertFalse(control.copy(placement = ai.antigem.data.agent.AgentControlPlacement.SETTINGS).isChatControl)
+    }
+
+    @Test
     fun queuedMessage_defaultsAndPaseoFlags() {
         val queued = QueuedMessage(
             id = "msg-1",

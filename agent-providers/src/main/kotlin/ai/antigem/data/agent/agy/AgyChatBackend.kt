@@ -815,10 +815,18 @@ class AgyChatBackend(
                     } else if (catalog.customPreset) "权限 · 全局自定义" else "权限 · 全局"
                     emit(AgentControl("permission", title, options.firstOrNull { it.selected }?.id,
                         options.map { option ->
-                            if (option.id == "wide") AgentControlChoice(option.id, "手动·全盘")
-                            else AgentControlChoice(option.id, option.id, permissionKind = option.kind)
+                            when (option.id) {
+                                "wide" -> AgentControlChoice(option.id,
+                                    application.getString(R.string.quick_permission_extended),
+                                    application.getString(R.string.quick_permission_extended_description))
+                                "auto" -> AgentControlChoice(option.id,
+                                    application.getString(R.string.quick_permission_complete),
+                                    application.getString(R.string.quick_permission_complete_description))
+                                else -> AgentControlChoice(option.id, option.id, permissionKind = option.kind)
+                            }
                         }, category = "permission", scope = if (projectId == null) AgentControlScope.GLOBAL else AgentControlScope.WORKSPACE,
-                        confirmedWrite = true, placement = AgentControlPlacement.QUICK))
+                        confirmedWrite = true, placement = AgentControlPlacement.QUICK,
+                        quickChoiceIds = setOf("manual", "smart", "auto")))
                 } }
                 val reviews = settings.map { pair ->
                     pair?.let { (project, global) ->
@@ -829,7 +837,7 @@ class AgyChatBackend(
                                 AgentControlChoice("ARTIFACT_REVIEW_MODE_AUTO", "智能", "由 AGY 决定是否请求审阅"),
                                 AgentControlChoice("ARTIFACT_REVIEW_MODE_TURBO", "自动")),
                             category = "review", scope = if (project == null) AgentControlScope.GLOBAL else AgentControlScope.WORKSPACE,
-                            confirmedWrite = true, placement = AgentControlPlacement.QUICK)
+                            confirmedWrite = true, placement = AgentControlPlacement.SETTINGS)
                     }
                 }.distinctUntilChanged()
                 emitAll(combine(permissions, reviews) { permission, review ->
