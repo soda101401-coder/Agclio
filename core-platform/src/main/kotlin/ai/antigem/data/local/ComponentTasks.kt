@@ -57,9 +57,17 @@ object ComponentTasks {
 
     internal class CommandFailed(val exitCode: Int, message: String) : java.io.IOException(message)
 
-    internal fun downloadedBytes(line: String): Long? =
-        line.takeIf { it.startsWith("AGCLIO_DOWNLOAD_BYTES ") }
-            ?.substringAfter(' ')?.toLongOrNull()?.takeIf { it >= 0 }
+    internal data class DownloadProgress(val downloadedBytes: Long, val totalBytes: Long? = null)
+
+    internal fun downloadProgress(line: String): DownloadProgress? {
+        if (!line.startsWith("AGCLIO_DOWNLOAD_BYTES ")) return null
+        val parts = line.substringAfter(' ').trim().split(Regex("\\s+"))
+        val downloaded = parts.getOrNull(0)?.toLongOrNull()?.takeIf { it >= 0L } ?: return null
+        val total = parts.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }
+        return DownloadProgress(downloaded, total)
+    }
+
+    internal fun downloadedBytes(line: String): Long? = downloadProgress(line)?.downloadedBytes
 
     internal suspend fun execute(
         context: Context, args: List<String>, timeoutSeconds: Long,

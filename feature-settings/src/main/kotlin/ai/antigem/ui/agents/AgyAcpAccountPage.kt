@@ -210,7 +210,25 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             }
         }
         if (installing) {
-            DsLoadingRow(label = installJob?.downloadedBytes?.let { "已下载 ${it / (1024 * 1024)} MB" } ?: "正在安装 AGY CLI")
+            val downloaded = installJob?.downloadedBytes
+            val total = installJob?.totalBytes
+            val extracting = installJob?.extracting == true
+            val fraction = if (downloaded != null && total != null && total > 0L && !extracting) {
+                (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+            } else null
+            when {
+                extracting -> DsIndeterminateProgress("正在校验并解压 AGY CLI…", modifier = Modifier.fillMaxWidth())
+                fraction != null && downloaded != null && total != null -> DsProgress(
+                    progress = fraction,
+                    label = "正在下载 AGY CLI · ${(fraction * 100).toInt()}%（${android.text.format.Formatter.formatFileSize(context, downloaded)} / ${android.text.format.Formatter.formatFileSize(context, total)}）",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                downloaded != null -> DsIndeterminateProgress(
+                    "已下载 ${android.text.format.Formatter.formatFileSize(context, downloaded)}",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                else -> DsIndeterminateProgress("正在安装 AGY CLI…", modifier = Modifier.fillMaxWidth())
+            }
         }
         installJob?.let { job ->
             if (!job.running && job.exitCode != 0 && job.exitCode != 130) {

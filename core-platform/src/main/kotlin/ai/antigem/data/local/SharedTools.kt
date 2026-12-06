@@ -40,8 +40,8 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
 }
 
 data class SharedToolState(val running: Boolean = false, val message: String = "", val failed: Boolean = false,
-    val downloadedBytes: Long? = null, val inventoryRevision: Long = 0,
-    val retryInstall: Boolean = false, val requestedVersion: String? = null)
+    val downloadedBytes: Long? = null, val totalBytes: Long? = null, val extracting: Boolean = false,
+    val inventoryRevision: Long = 0, val retryInstall: Boolean = false, val requestedVersion: String? = null)
 
 data class SharedToolRelease(val version: String, val bytes: Long)
 data class SharedToolInventory(val active: String?, val releases: List<SharedToolRelease>, val cacheBytes: Long = 0) {
@@ -310,9 +310,17 @@ object SharedTools {
             }
             var progress = SharedToolState(running = true)
             val result = ComponentTasks.execute(app, args, 1800) { line ->
-                val bytes = ComponentTasks.downloadedBytes(line)
-                progress = if (bytes != null) progress.copy(downloadedBytes = bytes)
-                    else progress.copy(message = line.take(512))
+                val dl = ComponentTasks.downloadProgress(line)
+                progress = when {
+                    dl != null -> progress.copy(
+                        downloadedBytes = dl.downloadedBytes,
+                        totalBytes = dl.totalBytes ?: progress.totalBytes,
+                        extracting = false
+                    )
+                    line.contains("extracting", ignoreCase = true) ->
+                        progress.copy(extracting = true, message = line.take(512))
+                    else -> progress.copy(message = line.take(512))
+                }
                 update(tool, progress)
             }
             // The worker returns success only after validating and activating the requested release.

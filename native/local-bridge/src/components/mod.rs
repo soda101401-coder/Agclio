@@ -194,9 +194,14 @@ where
         if !resp.status().is_success() {
             return Err(format!("HTTP {}: {}", resp.status().as_u16(), rel.url));
         }
+        let total_bytes = resp.content_length().filter(|&n| n > 0);
         let (mut hasher, expected) = HasherKind::from_spec(&rel.sha)?;
         let mut downloaded: u64 = 0;
         let mut last_report = Instant::now() - Duration::from_secs(2);
+        let format_progress = |done: u64| match total_bytes {
+            Some(total) => format!("AGCLIO_DOWNLOAD_BYTES {done} {total}"),
+            None => format!("AGCLIO_DOWNLOAD_BYTES {done}"),
+        };
 
         while let Some(chunk) = resp
             .chunk()
@@ -209,8 +214,8 @@ where
             }
             file.write_all(&chunk).map_err(|e| e.to_string())?;
             hasher.update(&chunk);
-            if last_report.elapsed() >= Duration::from_secs(1) {
-                log(&format!("AGCLIO_DOWNLOAD_BYTES {downloaded}"));
+            if last_report.elapsed() >= Duration::from_millis(250) {
+                log(&format_progress(downloaded));
                 last_report = Instant::now();
             }
         }
@@ -221,7 +226,7 @@ where
             return Err("publisher archive checksum mismatch".to_owned());
         }
         fs::rename(&partial, &cache).map_err(|e| e.to_string())?;
-        log(&format!("AGCLIO_DOWNLOAD_BYTES {downloaded}"));
+        log(&format_progress(downloaded));
         log("Verified; extracting");
         Ok(())
     }
@@ -821,6 +826,7 @@ pub struct ComponentJob {
     pub running: bool,
     pub exit_code: Option<i32>,
     pub downloaded_bytes: Option<u64>,
+    pub total_bytes: Option<u64>,
     pub version: Option<String>,
     pub log: String,
 }
@@ -1085,6 +1091,7 @@ async fn http_install(
             running: true,
             exit_code: None,
             downloaded_bytes: None,
+            total_bytes: None,
             version: req.version.clone(),
             log: String::new(),
         };
@@ -1101,8 +1108,12 @@ async fn http_install(
         let result = install_tool_version(&store, &tool, &requested, |line| {
             job_state.send_modify(|job| {
                 if let Some(bytes_str) = line.strip_prefix("AGCLIO_DOWNLOAD_BYTES ") {
-                    if let Ok(b) = bytes_str.trim().parse::<u64>() {
+                    let mut parts = bytes_str.split_whitespace();
+                    if let Some(b) = parts.next().and_then(|s| s.parse::<u64>().ok()) {
                         job.downloaded_bytes = Some(b);
+                        if let Some(total) = parts.next().and_then(|s| s.parse::<u64>().ok()).filter(|&n| n > 0) {
+                            job.total_bytes = Some(total);
+                        }
                         return;
                     }
                 }
@@ -1266,7 +1277,7 @@ mod cli_worker_tests {
         let state = ComponentsState::new(temp.path().to_path_buf(), true);
         let initial = ComponentJob {
             id: "original".into(), tool: "codex".into(), action: "install".into(),
-            running: true, exit_code: None, downloaded_bytes: None,
+            running: true, exit_code: None, downloaded_bytes: None, total_bytes: None,
             version: None, log: String::new(),
         };
         let (sender, _) = tokio::sync::watch::channel(initial.clone());

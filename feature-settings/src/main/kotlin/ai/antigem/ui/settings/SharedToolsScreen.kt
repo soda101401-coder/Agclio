@@ -4,7 +4,9 @@ import ai.antigem.ui.designsystem.DsEmptyState
 
 import ai.antigem.ui.designsystem.DsExpandableContent
 
+import ai.antigem.ui.designsystem.DsIndeterminateProgress
 import ai.antigem.ui.designsystem.DsLoadingRow
+import ai.antigem.ui.designsystem.DsProgress
 
 import ai.antigem.ui.designsystem.DsStatusTone
 
@@ -35,6 +37,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import ai.antigem.ui.components.bouncyVerticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -212,9 +215,16 @@ internal fun SharedToolsScreen(cardBg: Color) {
                 val version = info?.active
                 val busy = state?.running == true
                 val downloadedBytes = state?.downloadedBytes
+                val totalBytes = state?.totalBytes
+                val extracting = state?.extracting == true
+                val downloadFraction = if (downloadedBytes != null && totalBytes != null && totalBytes > 0L && !extracting) {
+                    (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                } else null
                 val opened = expanded == tool
                 val envTool = currentEnvDevTools[tool]
                 val status = when {
+                    busy && extracting -> "解压中"
+                    busy && downloadFraction != null -> "${(downloadFraction * 100).toInt()}%"
                     busy && downloadedBytes != null -> stringResource(R.string.shared_tools_downloaded,
                         Formatter.formatFileSize(context, downloadedBytes))
                     busy -> stringResource(R.string.shared_tools_working)
@@ -236,8 +246,22 @@ internal fun SharedToolsScreen(cardBg: Color) {
                     DsSettingsRow(title = tool.title, subtitle = rowSubtitle,
                         trailingText = status, expanded = opened,
                         onClick = { expanded = if (opened) null else tool })
+                    if (busy) {
+                        val barModifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = SettingsDesign.PageGutter)
+                            .padding(bottom = AntiGemDesign.spacing.sm)
+                        when {
+                            extracting -> DsIndeterminateProgress("正在校验并解压…", modifier = barModifier)
+                            downloadFraction != null && downloadedBytes != null && totalBytes != null ->
+                                DsProgress(
+                                    progress = downloadFraction,
+                                    label = "${Formatter.formatFileSize(context, downloadedBytes)} / ${Formatter.formatFileSize(context, totalBytes)}",
+                                    modifier = barModifier
+                                )
+                            else -> DsIndeterminateProgress(status, modifier = barModifier)
+                        }
+                    }
                     DsExpandableContent(expanded = opened) {
-                        if (busy) DsLoadingRow(status, modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
                         if (info != null && info.releases.isNotEmpty()) {
                             DsSectionHeader(stringResource(R.string.shared_tools_versions,
                                 Formatter.formatFileSize(context, info.bytes)))
@@ -390,6 +414,11 @@ private fun CliRepositoryImportSection(
         val running = job?.running == true
         val cachedVersions = inv?.releases?.map { it.version }.orEmpty()
         val downloaded = job?.downloadedBytes
+        val total = job?.totalBytes
+        val extracting = job?.extracting == true
+        val cliFraction = if (downloaded != null && total != null && total > 0L && !extracting) {
+            (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+        } else null
         val installed = currentStatuses[tool.id]
         val check = rememberComponentUpdateCheck(runtime.identity to tool.id, installed?.version,
             Triple(job?.inventoryRevision, refreshTick, refreshRevision), running)
@@ -407,6 +436,9 @@ private fun CliRepositoryImportSection(
             else -> "未安装"
         }
         val subtitle = when {
+            running && extracting -> "正在校验并解压…"
+            running && cliFraction != null && downloaded != null && total != null ->
+                "正在下载 · ${(cliFraction * 100).toInt()}%（${Formatter.formatFileSize(context, downloaded)} / ${Formatter.formatFileSize(context, total)}）"
             running && downloaded != null ->
                 "正在下载：${Formatter.formatFileSize(context, downloaded)}"
             running -> if (job?.kind == "install") "正在安装…" else "正在更新…"
@@ -428,34 +460,46 @@ private fun CliRepositoryImportSection(
             else -> "检查更新"
         }
         val mark = ai.antigem.ui.components.BrandMarks.forProvider(tool.id, tool.title)
-        DsSettingsRow(
-            title = tool.title,
-            subtitle = subtitle,
-            leading = {
-                if (mark != null) ai.antigem.ui.components.BrandLogo(mark, size = 24.dp)
-                else androidx.compose.material3.Icon(DsRoundedIcons.Terminal, contentDescription = null,
-                    modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            },
-            trailing = {
-                DsButton(
-                    text = actionLabel,
-                    kind = if (hasUpdate || installed?.installed == false) DsButtonKind.PRIMARY else DsButtonKind.TEXT,
-                    loading = isChecking || running,
-                    enabled = installed != null && runtime.isInstalled && LocalCliJobs.available(context) &&
-                        !jobBusy && !isChecking,
-                    onClick = {
-                        if (installed == null || ai.antigem.data.local.RuntimeEnvironments.current(context).identity != runtime.identity)
-                            return@DsButton
-                        if (!installed.installed || !installed.compatible || hasUpdate) {
-                            if (LocalCliJobs.start(context, tool.id, if (installed.installed) "update" else "install", runtime.identity) != null)
-                                check.clear()
-                        } else {
-                            check.start(scope) { SharedTools.latestCliVersion(context, tool.id, runtime.id) }
+        Column {
+            DsSettingsRow(
+                title = tool.title,
+                subtitle = subtitle,
+                leading = {
+                    if (mark != null) ai.antigem.ui.components.BrandLogo(mark, size = 24.dp)
+                    else androidx.compose.material3.Icon(DsRoundedIcons.Terminal, contentDescription = null,
+                        modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                trailing = {
+                    DsButton(
+                        text = actionLabel,
+                        kind = if (hasUpdate || installed?.installed == false) DsButtonKind.PRIMARY else DsButtonKind.TEXT,
+                        loading = isChecking || running,
+                        enabled = installed != null && runtime.isInstalled && LocalCliJobs.available(context) &&
+                            !jobBusy && !isChecking,
+                        onClick = {
+                            if (installed == null || ai.antigem.data.local.RuntimeEnvironments.current(context).identity != runtime.identity)
+                                return@DsButton
+                            if (!installed.installed || !installed.compatible || hasUpdate) {
+                                if (LocalCliJobs.start(context, tool.id, if (installed.installed) "update" else "install", runtime.identity) != null)
+                                    check.clear()
+                            } else {
+                                check.start(scope) { SharedTools.latestCliVersion(context, tool.id, runtime.id) }
+                            }
                         }
-                    }
-                )
-            },
-        )
+                    )
+                },
+            )
+            if (running) {
+                val barModifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = SettingsDesign.PageGutter)
+                    .padding(bottom = AntiGemDesign.spacing.sm)
+                if (cliFraction != null) {
+                    DsProgress(progress = cliFraction, modifier = barModifier)
+                } else {
+                    DsIndeterminateProgress(subtitle, modifier = barModifier)
+                }
+            }
+        }
     }
 
     if (environments.isNotEmpty()) {

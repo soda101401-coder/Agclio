@@ -31,6 +31,8 @@ object LocalCliJobs {
         val exitCode: Int? = null,
         val log: String = "",
         val downloadedBytes: Long? = null,
+        val totalBytes: Long? = null,
+        val extracting: Boolean = false,
         val activationPending: Boolean = false,
         val repositoryVersion: String? = null,
         val importedVersion: String? = null,
@@ -152,9 +154,19 @@ object LocalCliJobs {
 
     private fun append(key: Pair<String, String>, text: String) = synchronized(lock) {
         val job = jobs.getValue(key)
-        val bytes = ComponentTasks.downloadedBytes(text)
-        _states.value = jobs + (key to if (bytes != null) job.copy(downloadedBytes = bytes)
-            else job.copy(log = (job.log + text + "\n").takeLast(64 * 1024)))
+        val dl = ComponentTasks.downloadProgress(text)
+        _states.value = jobs + (key to when {
+            dl != null -> job.copy(
+                downloadedBytes = dl.downloadedBytes,
+                totalBytes = dl.totalBytes ?: job.totalBytes,
+                extracting = false
+            )
+            text.contains("extracting", ignoreCase = true) -> job.copy(
+                extracting = true,
+                log = (job.log + text + "\n").takeLast(64 * 1024)
+            )
+            else -> job.copy(log = (job.log + text + "\n").takeLast(64 * 1024))
+        })
     }
 
     private fun finish(key: Pair<String, String>, code: Int) = synchronized(lock) {
