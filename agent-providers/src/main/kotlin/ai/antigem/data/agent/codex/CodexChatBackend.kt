@@ -1055,7 +1055,7 @@ class CodexChatBackend(
                             val id = m.str("id").orEmpty()
                             val modalities = m.a("inputModalities")
                             val supportsImages = modalities?.let { arr ->
-                                arr.any { el -> (el as? JsonPrimitive)?.contentOrNull?.equals("image", ignoreCase = true) == true }
+                                arr.any { el -> (el as? JsonPrimitive)?.takeIf { it.isString }?.content?.equals("image", ignoreCase = true) == true }
                             }
                             AiModel(
                                 id = id,
