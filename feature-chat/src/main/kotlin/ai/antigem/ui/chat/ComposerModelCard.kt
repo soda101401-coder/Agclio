@@ -438,7 +438,7 @@ private fun ControlSelector(
         }
     }
     fun select(id: String) {
-        if (id == (if (confirmedWrite) requestedId ?: selectedId else localPendingId ?: selectedId)) return
+        if (id == (if (confirmedWrite) requestedId ?: selectedId else selectedId)) return
         val option = options.firstOrNull { it.id == id } ?: return
         if (!confirmedWrite) localPendingId = id
         option.onSelect()

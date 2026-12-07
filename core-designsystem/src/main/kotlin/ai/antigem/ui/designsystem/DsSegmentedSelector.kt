@@ -66,7 +66,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInParent
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -160,14 +160,9 @@ fun <T> DsSlidingSelector(
     interactionEnabled: Boolean = enabled,
     itemContent: (@Composable (option: DsSegmentOption<T>, isHighlighted: Boolean, contentColor: Color) -> Unit)? = null
 ) {
-    val optionKeys = remember(options) { options.map { it.value } }
+    // Readers filter by currentOptions/selected, so never prune bounds asynchronously in a LaunchedEffect
+    // (which can race with layout and leave an option unmeasured until the selector is recreated).
     val bounds = remember { mutableStateMapOf<T, Rect>() }
-    LaunchedEffect(optionKeys) {
-        val activeKeys = optionKeys.toSet()
-        bounds.keys.toList().forEach { key ->
-            if (key !in activeKeys) bounds.remove(key)
-        }
-    }
 
     val currentOptions by rememberUpdatedState(options)
     val currentSelected by rememberUpdatedState(selected)
@@ -481,7 +476,7 @@ fun <T> DsSlidingSelector(
 
                 Box(
                     modifier = (if (equalWidth) Modifier.weight(1f) else Modifier)
-                        .onGloballyPositioned { bounds[option.value] = it.boundsInParent() }
+                        .onPlaced { bounds[option.value] = it.boundsInParent() }
                         .then(if (minItemHeight > 0.dp) Modifier.heightIn(min = minItemHeight) else Modifier)
                         .semantics(mergeDescendants = true) {
                             this.selected = isSelected
