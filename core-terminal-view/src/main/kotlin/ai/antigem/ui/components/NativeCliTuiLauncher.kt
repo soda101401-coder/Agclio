@@ -217,6 +217,7 @@ object NativeCliTuiLauncher {
                         File(requested).takeIf { it.isAbsolute && it.isDirectory && it.canExecute() } else null
                     val runtime = RuntimeEnvironments.withWorkspace(selected, workspace)
                     check(runtime.isInstalled && runtime.supportsStdio) { "AGY runtime is unavailable." }
+                    ai.antigem.data.local.AgyLocalSandbox.disable(context, runtime)
                     val cwd = if (workspace != null) runtime.projectsPath else translated
                     val executable = runtime.resolveExecutable(
                         binaryOverride ?: RuntimeEnvironments.resolveManagedCli(runtime, "agy") ?: "agy",

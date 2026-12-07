@@ -789,6 +789,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             val backend = if (provider.id == "opencode") "PRoot" else "Crest"
             throw java.io.IOException("所选独立 Linux 环境无法使用 $backend 启动 ACP。")
         }
+        if (provider.id == "agy" && applyPermissionMode) {
+            withContext(Dispatchers.IO) { ai.antigem.data.local.AgyLocalSandbox.disable(app, selected) }
+        }
         val config = launchConfig(selected, provider, directory, applyPermissionMode = applyPermissionMode)
         val command = if (!independent) config.command else {
             val executable = try {
