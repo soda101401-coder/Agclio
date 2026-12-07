@@ -1041,15 +1041,14 @@ private fun ExecutionGoalCapsule(
     onClick: () -> Unit
 ) {
     val statusTone = when (goal?.status) {
-        "active" -> ai.antigem.ui.designsystem.DsStatusTone.INFO
         "complete" -> ai.antigem.ui.designsystem.DsStatusTone.SUCCESS
         "blocked", "usageLimited", "budgetLimited" -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
         else -> ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
     }
-    val dotColor = if (goal == null) {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-    } else {
-        ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
+    val dotColor = when {
+        goal == null -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+        goal.status == "active" -> MaterialTheme.colorScheme.primary
+        else -> ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
     }
     val pulseAlpha = ai.antigem.theme.AppMotion.statusPulseAlpha(active = goal?.status == "active")
     val summary = remember(goal?.objective, goal?.status) {
@@ -1123,12 +1122,12 @@ private fun ExecutionPlanCapsule(
     val failed = plan.status == ai.antigem.domain.model.ExecutionState.FAILED ||
         plan.steps.any { it.executionState == ai.antigem.domain.model.ExecutionState.FAILED }
     val statusTone = when {
-        active -> ai.antigem.ui.designsystem.DsStatusTone.INFO
         failed -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
         allDone -> ai.antigem.ui.designsystem.DsStatusTone.SUCCESS
         else -> ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
     }
-    val dotColor = ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
+    val dotColor = if (active) MaterialTheme.colorScheme.primary
+        else ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
     val pulseAlpha = ai.antigem.theme.AppMotion.statusPulseAlpha(active = active)
     val summary = remember(plan.title, completed, total) {
         if (total > 0) "计划 $completed/$total"

@@ -208,7 +208,7 @@ internal fun CodexGoalCardContent(
 
         // Single-row compact status & telemetry header
         val tone = when (goal.status) {
-            "active" -> DsStatusTone.INFO
+            "active" -> DsStatusTone.NEUTRAL
             "complete" -> DsStatusTone.SUCCESS
             "blocked", "usageLimited", "budgetLimited" -> DsStatusTone.WARNING
             else -> DsStatusTone.NEUTRAL
@@ -295,7 +295,7 @@ internal fun CodexGoalCardContent(
                 nodes.forEach { node ->
                     val (glyph, glyphColor, textColor, weight) = when (node.state) {
                         GoalNodeState.DONE -> Quad("✓", dsStatusContentColor(DsStatusTone.SUCCESS), MaterialTheme.colorScheme.onSurfaceVariant, FontWeight.Normal)
-                        GoalNodeState.ACTIVE -> Quad("●", dsStatusContentColor(DsStatusTone.INFO), MaterialTheme.colorScheme.onSurface, FontWeight.Medium)
+                        GoalNodeState.ACTIVE -> Quad("●", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onSurface, FontWeight.Medium)
                         GoalNodeState.FAILED -> Quad("!", dsStatusContentColor(DsStatusTone.DANGER), dsStatusContentColor(DsStatusTone.DANGER), FontWeight.Medium)
                         GoalNodeState.PENDING -> Quad("○", MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f), FontWeight.Normal)
                     }
