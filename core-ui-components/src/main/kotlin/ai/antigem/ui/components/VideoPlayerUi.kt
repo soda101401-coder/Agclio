@@ -80,6 +80,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
+import ai.antigem.ui.designsystem.DsProgressRing
 
 private val PLAYBACK_SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 private const val SKIP_MS = 10_000
@@ -427,7 +428,7 @@ private fun VideoOverlay(
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(big).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
                     val p = c.taskProgress
-                    if (p != null) CircularProgressIndicator(progress = { p }, color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(big * 0.5f))
+                    if (p != null) DsProgressRing(progress = p, diameter = big * 0.5f, strokeWidth = 2.5.dp, color = Color.White)
                     else DsActivityIndicator(color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(big * 0.5f))
                 }
                 c.task?.let { label ->

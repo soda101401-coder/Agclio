@@ -148,13 +148,13 @@ fun AgentThinkingDisclosure(
     isStreaming: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val foreground = chatContentColors().activity
+    val foreground = agentThinkingForeground(isStreaming)
     AgentExecutionGroup(
         title = title,
         expanded = expanded,
         onToggle = onToggle,
         modifier = modifier,
-        leading = { AgentWorkingGlyph(active = isStreaming, runPhase = AgentRunPhase.THINKING) },
+        leading = { AgentWorkingGlyph(active = isStreaming, runPhase = if (isStreaming) AgentRunPhase.THINKING else null) },
         compact = true,
         headerContentColor = foreground,
         active = isStreaming,

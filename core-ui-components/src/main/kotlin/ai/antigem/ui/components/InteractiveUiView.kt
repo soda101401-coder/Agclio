@@ -292,6 +292,7 @@ fun InteractiveUiView(
 
     // Fullscreen Immersive Dialog for Games & Large Apps
     if (isFullscreen) {
+        // ui-native: full-screen immersive interactive app modal window
         Dialog(
             onDismissRequest = { isFullscreen = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)

@@ -40,10 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.ZoomIn
@@ -94,6 +91,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
 import java.util.regex.Pattern
+import ai.antigem.ui.designsystem.DsCard
+import androidx.compose.foundation.layout.PaddingValues
 
 enum class TableAlignment { LEFT, CENTER, RIGHT }
 
@@ -315,7 +314,7 @@ fun MarkdownBlockView(
                 verticalAlignment = Alignment.Top
             ) {
                 Icon(
-                    imageVector = if (block.isChecked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                    imageVector = if (block.isChecked) DsRoundedIcons.Success else DsRoundedIcons.CircleMinus,
                     contentDescription = if (block.isChecked) stringResource(R.string.markdown_content_completed) else stringResource(R.string.markdown_content_incomplete),
                     tint = if (block.isChecked) chatContentColors().success else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                     modifier = Modifier
@@ -1506,18 +1505,11 @@ fun YouTubeVideoView(
         }
     }
 
-    Card(
-        shape = RoundedCornerShape(AntiGemDesign.radii.cardGroup),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-        ),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-        ),
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp)
+    DsCard(
+        modifier = modifier.padding(vertical = 6.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+        contentPadding = PaddingValues(0.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Header Bar

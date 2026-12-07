@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import ai.antigem.ui.designsystem.DsProgress
 
 private class InMemoryMediaDataSource(private val data: ByteArray) : android.media.MediaDataSource() {
     override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
@@ -309,14 +310,11 @@ fun ChatAudioPlayer(
 
                 // Progress Indicator
                 val progress = if (durationMs > 0) (currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    color = AppColors.primary,
-                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                DsProgress(
+                    progress = progress,
+                    modifier = Modifier.fillMaxWidth(),
+                    trackHeight = 4.dp,
+                    color = AppColors.primary
                 )
             }
 

@@ -29,7 +29,7 @@ import kotlin.math.cos
 /** Shared foreground for the compact working glyph and its label. */
 @Composable
 private fun workingForeground(active: Boolean, phase: AgentRunPhase?) =
-    if (active || phase != null) chatContentColors().runIndicator(phase, agentThinkingForeground()) else agentThinkingForeground()
+    if (active) chatContentColors().runIndicator(phase, agentThinkingForeground(true)) else agentThinkingForeground(false)
 
 /** A-style slender four-point star: 180-degree rotation and alternating arm lengths.
  * Fixed 16dp drawing area; animation state is read only in the drawing phase.

@@ -34,12 +34,23 @@ import androidx.compose.ui.unit.sp
 fun DrawerEngineWarmingUpView(
     modifier: Modifier = Modifier
 ) {
-    ai.antigem.ui.designsystem.DsEmptyState(
-        icon = DsRoundedIcons.Agent,
-        title = stringResource(R.string.conversation_loading_skeleton_waking_up_antigravity),
-        subtitle = stringResource(R.string.conversation_loading_skeleton_your_chats_will_appear_as_soon_as),
+    Column(
         modifier = modifier
-    )
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        ai.antigem.ui.designsystem.DsLoadingRow(
+            label = stringResource(R.string.conversation_loading_skeleton_waking_up_antigravity)
+        )
+        androidx.compose.material3.Text(
+            text = stringResource(R.string.conversation_loading_skeleton_your_chats_will_appear_as_soon_as),
+            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+    }
 }
 
 @Composable

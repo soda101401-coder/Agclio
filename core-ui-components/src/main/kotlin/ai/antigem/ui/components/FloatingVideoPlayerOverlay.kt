@@ -37,6 +37,7 @@ import coil.compose.AsyncImage
 import ai.antigem.data.media.YouTubeMediaSessionManager
 import ai.antigem.theme.isAppInDarkTheme
 import kotlin.math.roundToInt
+import ai.antigem.ui.designsystem.DsCircleIconButton
 
 /**
  * Floating in-app controller for active YouTube playback across Chat, IDE, Browser, and Terminal.
@@ -260,7 +261,9 @@ fun FloatingVideoPlayerOverlay(
                             Spacer(modifier = Modifier.width(10.dp))
 
                             // Play / Pause Toggle
-                            FilledIconButton(
+                            DsCircleIconButton(
+                                icon = if (activeState.isPlaying) DsRoundedIcons.Pause else DsRoundedIcons.Play,
+                                contentDescription = if (activeState.isPlaying) stringResource(R.string.chat_audio_player_pause) else stringResource(R.string.chat_audio_player_play),
                                 onClick = {
                                     if (activeState.isPlaying) {
                                         YouTubeMediaSessionManager.pause()
@@ -268,18 +271,12 @@ fun FloatingVideoPlayerOverlay(
                                         YouTubeMediaSessionManager.play()
                                     }
                                 },
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = if (activeState.isPlaying) Color(0xFFFF0000) else AppColors.primary
-                                ),
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (activeState.isPlaying) DsRoundedIcons.Pause else DsRoundedIcons.Play,
-                                    contentDescription = if (activeState.isPlaying) stringResource(R.string.chat_audio_player_pause) else stringResource(R.string.chat_audio_player_play),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                                size = 34.dp,
+                                iconSize = 18.dp,
+                                containerColor = if (activeState.isPlaying) AppColors.danger else AppColors.primary,
+                                contentColor = Color.White,
+                                border = null
+                            )
 
                             Spacer(modifier = Modifier.width(10.dp))
 
