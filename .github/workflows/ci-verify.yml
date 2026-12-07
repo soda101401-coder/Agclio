@@ -1,0 +1,169 @@
+name: CI Verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Verification profile
+        type: choice
+        default: normal
+        options:
+          - normal
+          - release-compile
+          - debug-check
+          - runtime-only
+          - chat-previews
+          - rust-only
+          - rust-edition-audit
+          - ui-only
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agclio-ci-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kotlin-check:
+    if: ${{ !contains(fromJSON('["rust-only","rust-edition-audit","ui-only"]'), inputs.profile || 'normal') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Verify integrated checkout & submodules
+        run: |
+          set -euo pipefail
+          test -f native/Cargo.toml
+          test -f native/Cargo.lock
+          test ! -e agy_ide_bridge
+          git submodule update --init --depth 1 termux-am
+          python3 -m py_compile scripts/verify-proot-bundle.py
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Prepare Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'platforms;android-37.1' 'build-tools;36.0.0'
+
+      - name: Compile all Release sources
+        id: compile
+        if: ${{ inputs.profile == 'normal' || inputs.profile == 'release-compile' || !inputs.profile }}
+        run: |
+          ./gradlew --continue --parallel --max-workers=2 --console=plain \
+            compileReleaseKotlin compileReleaseJavaWithJavac compileKotlin compileJava
+
+      - name: Compile all Debug sources
+        id: debug_compile
+        if: ${{ inputs.profile == 'debug-check' }}
+        run: |
+          ./gradlew --continue --parallel --max-workers=2 --console=plain \
+            compileDebugKotlin compileDebugJavaWithJavac compileKotlin compileJava
+
+      - name: Compile runtime consumers and test runtime
+        if: ${{ inputs.profile == 'runtime-only' }}
+        run: >-
+          ./gradlew :core-terminal-view:compileDebugKotlin :feature-settings:compileDebugKotlin
+          :core-platform:testDebugUnitTest :core-bridge:testDebugUnitTest :core-prefs:testDebugUnitTest :agent-paseo:testDebugUnitTest
+          --no-parallel --max-workers=2 --console=plain
+
+      - name: Run Release module regression tests
+        if: ${{ (inputs.profile == 'normal' || !inputs.profile) && steps.compile.outcome == 'success' }}
+        run: >-
+          ./gradlew --continue testReleaseUnitTest -x :app:testReleaseUnitTest :core-domain:test :core-protocol:test
+          -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false
+          --parallel --max-workers=2 --console=plain
+
+      - name: Run Debug module regression tests
+        if: ${{ steps.debug_compile.outcome == 'success' }}
+        run: >-
+          ./gradlew --continue testDebugUnitTest :core-domain:test :core-protocol:test
+          --parallel --max-workers=2 --console=plain
+
+      - name: Render chat style previews
+        id: chat-previews
+        if: ${{ inputs.profile == 'chat-previews' }}
+        run: >-
+          ./gradlew :core-ui-components:updateDebugChatStylesDefaultTestSuite
+          -Pandroid.experimental.enableScreenshotTest=true
+          -Pandroid.experimental.testSuiteSupport=true
+          --no-parallel --max-workers=2 --console=plain --info
+
+      - name: Upload chat style previews
+        if: ${{ steps.chat-previews.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-style-previews
+          path: |
+            src/chatStylesDefaultDebug/reference/**/*.png
+            core-ui-components/src/chatStylesDefaultDebug/reference/**/*.png
+          if-no-files-found: error
+
+  rust-check:
+    if: ${{ contains(fromJSON('["normal","runtime-only","rust-only","rust-edition-audit"]'), inputs.profile || 'normal') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Restore Rust cache
+        id: rust-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: ${{ runner.os }}-${{ runner.arch }}-ci-verify-v3-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', '.cargo/**', 'native/.cargo/**') }}-${{ hashFiles('native/runtime-core/src/**', 'native/local-bridge/src/**', 'native/xtask/src/**', 'native/**/tests/**', 'native/**/build.rs') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-ci-verify-v3-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/**/Cargo.toml', '.cargo/**', 'native/.cargo/**') }}-
+
+      - name: Run Rust workspace validation & smoke tests
+        if: ${{ inputs.profile != 'rust-edition-audit' }}
+        run: CARGO_BUILD_JOBS=4 cargo xtask rust-validate
+
+      - name: Run Rust workspace + Android NDK validation
+        if: ${{ inputs.profile == 'rust-edition-audit' }}
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
+          CARGO_BUILD_JOBS=4 cargo xtask rust-validate --ndk "$ANDROID_HOME/ndk/28.2.13676358"
+
+      - name: Save Rust cache
+        if: ${{ steps.rust-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+
+  ui-check:
+    if: ${{ contains(fromJSON('["normal","ui-only"]'), inputs.profile || 'normal') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify UI design system checks
+        run: |
+          set -euo pipefail
+          python3 scripts/check_ui_design_system.py --self-test
+          python3 scripts/check_ui_design_system.py --base "$(git rev-parse HEAD^)"

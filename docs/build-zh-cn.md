@@ -26,23 +26,25 @@ git fetch upstream --tags
 构建直接使用 `ANTIGEM_KEYSTORE` 指向的密钥文件；未设置时兼容仓库忽略的 `app/release.jks`。密钥别名默认 `antigem`，可用 `RELEASE_KEY_ALIAS` 指定，口令取自 `RELEASE_KEYSTORE_PASSWORD` / `RELEASE_KEY_PASSWORD`。
 请保留同一签名密钥以供后续构建，并妥善备份。Android 只允许同包名、同证书的 APK 原地升级；本地与 CI 构建须共享同一密钥，换一次密钥就意味着所有用户卸载重装。严禁将密钥文件、Base64 内容或口令提交到 Git、Issue 或发布附件。完整规则见 [`SIGNING.md`](SIGNING.md)。
 
-云端日常验证使用现有增量检查工作流，集中编译、测试和打包；不为每组迁移单独触发 APK。完整 APK 使用 `Build zh-CN ARM64 APK` 或正式发布工作流，下载 Actions Artifact 后在手机安装验证。
+云端日常验证使用 `CI Verification`（`.github/workflows/ci-verify.yml`），完整 APK 使用 `Android ARM64 APK Build & Release`（`.github/workflows/android-apk.yml`），低频原生组件（PRoot、Crest、Termux JNI）由 `Native Executors & Rust JNI`（`.github/workflows/native-executors.yml`）独立构建与版本化锁定。
 
-ARM64 正式本地打包前，先准备与当前提交一致的 Rust Runtime、Rust Local Bridge 两个 ELF，并放到同一个 `jniLibs/arm64-v8a/`；Crest 放到 `app/build/crest`，Termux JNI 放到 `app/build/termux-jni`。两个自研 Rust 组件均继承根目录 Rust 1.99.1；Runtime Core 和 Local Bridge 强制共享 `native/Cargo.lock` 和 `native/target`，不再支持旧独立工程回退。两个 build-android.sh 委托 scripts/build-rust-android.sh。云端任务复用已安装的 Codex CLI。PRoot 正式使用当前锁定 c0b2d09 + enhanced（含 0011），本地脚本未指定 bundle 时按源码锁、补丁、构建器、校验器和 minSdk 摘要复用仓库外缓存（默认 `$XDG_CACHE_HOME/agclio/native` 或 `$HOME/.cache/agclio/native`），缺失时加锁构建并记录独立 provenance 摘要；缓存命中仍完整校验。可用 `AGCLIO_NATIVE_CACHE_DIR` 自定义缓存，`AGCLIO_NATIVE_JOBS` 控制 PRoot 编译并发，或用 `--proot-dir` / `AGCLIO_PROOT_DIR` 指定已验证产物。缓存校验失败时停止，检查或移走该条缓存后重建；如本机不是锁定的 Linux x86_64 NDK 构建宿主，先在匹配宿主准备并传入 `--proot-dir=/absolute/source-bundle`。不使用旧 deb 回退，不要求隔离预览，不关闭 release variant。可以用云端工作流的原生编译步骤准备这些输入，然后在本地运行：
+ARM64 正式本地打包统一通过 `cargo xtask` 编排（源码位于 `native/xtask`）。两个自研 Rust 组件均继承根目录 `rust-toolchain.toml`（Rust 1.99.1），共享 `native/Cargo.lock` 和 `native/target`。低频原生组件（Crest、Termux JNI、PRoot）通过 `native/native-executors-lock.json` 与内容寻址指纹锁定，日常构建直接复用已校验的预编译包或缓存，仅在源码、补丁、ABI、`minSdk` 或工具链变化时重新构建。
 
-```bash
-bash scripts/build_all_apks.sh --rust-jni-dir=/absolute/path/to/jniLibs
-```
-
-在支持锁定 NDK 的 Linux x86_64 宿主上，原生准备入口为：
+在支持锁定 NDK 的 Linux x86_64 宿主上，统一构建入口为：
 
 ```bash
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
 rustup target add aarch64-linux-android
-bash scripts/build-rust-android.sh core /absolute/path/to/jniLibs
-bash scripts/build-crest-executor.sh --fetch "$PWD/app/build/crest"
-bash scripts/build-termux-jni.sh "$ANDROID_NDK_HOME" "$PWD/app/build/termux-jni"
+cargo xtask rust-android --component core --out-dir /absolute/path/to/jniLibs
+cargo xtask native-executors build --component all --proot-dir /absolute/path/to/agclio-proot-source
+cargo xtask apk --mode release-fast --rust-jni-dir /absolute/path/to/jniLibs --proot-dir /absolute/path/to/agclio-proot-source
 ```
+
+常用构建模式：
+- `--mode debug`：调试包（`ai.antidev`，无 R8）
+- `--mode isolated-preview`：隔离预览包（`ai.antexec`，无 R8）
+- `--mode release-fast`（CI `signed-fast`）：日常签名测试包（`ai.antigcn`，保留正式签名、16KB 对齐和全部 ELF/原生资产校验，跳过 R8 混淆以缩短日常测试耗时）
+- `--mode release`（CI `signed-release`）：正式发布包（完整 R8 优化、`mapping.txt`、NDK 符号审计、16KB 对齐及 PRoot 对应源码归档）
 
 自研 core 一次 Cargo 调用构建两个 Workspace 包；Cargo 自身管理增量产物，不要在普通构建前执行 clean。Cloud 无需单独编译；预制输入在独立 Linux 构建宿主可使用原有参数显式传入。不要把手机的 ARM64 宿主与 NDK 的 Android ARM64 目标混为一谈。
 
@@ -141,9 +143,13 @@ CI 使用现有 `Incremental build configuration and compilation check` 进行�
 
 ## CI 与正式发布
 
-日常提交和 Pull Request 不自动触发云端检查或 Linux 服务构建。需要时手动运行 `Incremental build configuration and compilation check`（`rust_only` 仅 Rust、`runtime_only` 运行环境相关验证、`chat_previews` 聊天样式预览，默认完整验证）；单独 UI 规范、Rust Edition 专项和 Linux 服务产物均为手动入口。正式发布仍保留原有测试与签名、原生产物审计。Rust 工作区单测和两个进程 smoke 共用 `bash scripts/test-rust-workspace.sh`，可直接在 Linux 本地运行，使用 Cargo 自身配置（可选 `CARGO_BUILD_JOBS` 控制并发）。
+GitHub Actions 收敛为 4 个工作流：
+1. `android-apk.yml`：ARM64 APK 构建与正式发布（支持 `signed-fast`、`signed-release`、`debug`、`isolated-preview` 与按需 `publish`）。
+2. `native-executors.yml`：Rust JNI 及解耦原生组件（PRoot、Crest、Termux JNI）独立构建、缓存与版本化预编译 Release 发布。
+3. `linux-server.yml`：Linux x86_64 / aarch64 服务端产物构建与打包（调用 `cargo xtask linux-server`）。
+4. `ci-verify.yml`：工程验证（Kotlin 编译/单测、Rust Workspace 边界/单测/Android check、UI 设计系统回归）。
 
-正式发布、调试预览与本地 APK 均调用 `scripts/build_all_apks.sh`。CI 仅准备签名及原生输入、调用共用打包入口、按原发布约定命名并上传产物。正式发布额外指定 `--audit-ndk` 运行原有 NDK 符号审计；预览使用 `--isolated-preview`。发布工作流默认只上传验签后的 Actions Artifact，公开发布需显式启用 `publish`。复现早于共用入口的历史提交时，使用该提交对应的工作流版本。
+日常提交和 Pull Request 不自动触发云端检查或 Linux 服务构建。Rust 工作区单测与进程 smoke 统一通过 `cargo xtask rust-test` / `cargo xtask rust-validate` 运行。正式发布仍保留完整 R8 优化、单元测试、签名验签、16KB 对齐、NDK 符号审计与 PRoot 对应源码归档。
 
 完整 Termux 运行环境通过 `runtime.json` 独立发布。自动下载要求兼容的 ABI、APK 版本、Android SDK 和 SHA-256。更新 APK 时无需同步发布运行环境。
 

@@ -1,5 +1,5 @@
 [workspace]
-members = ["runtime-core", "local-bridge"]
+members = ["runtime-core", "local-bridge", "xtask"]
 resolver = "3"
 
 [workspace.package]

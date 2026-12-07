@@ -1,0 +1,231 @@
+name: Android ARM64 APK Build & Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: APK build profile (signed-fast skips R8 for fast device testing; signed-release enables full R8 + audit)
+        type: choice
+        default: signed-fast
+        options:
+          - signed-fast
+          - signed-release
+          - debug
+          - isolated-preview
+      source_sha:
+        description: Optional exact ancestor commit SHA to build
+        type: string
+      publish:
+        description: Publish verified signed-release APK as a public GitHub Release
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: agclio-android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-inputs:
+    uses: ./.github/workflows/native-executors.yml
+    with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+      release_validation: ${{ inputs.build_type == 'signed-release' }}
+      include_rust_jni: true
+
+  build-apk:
+    name: Assemble & Verify ARM64 APK
+    needs: native-inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.source_sha || github.sha }}
+
+      - name: Validate release ancestry and publish rules
+        env:
+          BUILD_TYPE: ${{ inputs.build_type || 'signed-fast' }}
+          SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          if [[ "$PUBLISH" == true && "$BUILD_TYPE" != signed-release ]]; then
+            echo "::error::Only signed-release builds may be published"
+            exit 1
+          fi
+          if [[ "$BUILD_TYPE" == signed-release ]]; then
+            [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+            [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+            if [[ "$PUBLISH" == true ]]; then
+              [[ "$SOURCE_SHA" == "$GITHUB_SHA" ]]
+            fi
+            git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"
+            git fetch --no-tags origin refs/heads/main
+            git merge-base --is-ancestor FETCH_HEAD "$SOURCE_SHA"
+          fi
+
+      - name: Restore xtask build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: xtask-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/xtask/**') }}
+          restore-keys: |
+            xtask-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Read and validate APK version metadata
+        id: version
+        env:
+          BUILD_TYPE: ${{ inputs.build_type || 'signed-fast' }}
+        run: |
+          set -euo pipefail
+          args=(--github-output --notes-file "$RUNNER_TEMP/apk-release-notes.md")
+          if [[ "$BUILD_TYPE" == signed-release ]]; then
+            args+=(--check-ancestor FETCH_HEAD)
+          fi
+          cargo xtask version "${args[@]}"
+
+      - name: Fetch termux-am submodule
+        run: git submodule update --init --depth 1 termux-am
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK platforms
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "platforms;android-37.1" "build-tools;36.0.0"
+
+      - name: Install pinned NDK for release symbol audit
+        if: ${{ inputs.build_type == 'signed-release' }}
+        run: "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+          cache-encryption-key: ${{ (inputs.build_type == 'debug' || inputs.build_type == 'isolated-preview') && secrets.GRADLE_ENCRYPTION_KEY || '' }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-runtime-jni
+          path: ${{ runner.temp }}/agclio-rust-jni/
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-executors-bundle
+          path: ${{ runner.temp }}/native-bundle/
+
+      - name: Prepare locked native executors
+        run: |
+          cargo xtask native-executors prepare \
+            --bundle-dir "$RUNNER_TEMP/native-bundle" \
+            --proot-parent "$RUNNER_TEMP" \
+            --github-env
+
+      - name: Build and verify ARM64 APK
+        env:
+          BUILD_TYPE: ${{ inputs.build_type || 'signed-fast' }}
+          APK_VERSION: ${{ steps.version.outputs.name }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_KEYSTORE_BASE64: ${{ (inputs.build_type == 'signed-release' || inputs.build_type == 'signed-fast') && secrets.RELEASE_KEYSTORE_BASE64 || '' }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ (inputs.build_type == 'signed-release' || inputs.build_type == 'signed-fast') && secrets.RELEASE_KEYSTORE_PASSWORD || '' }}
+          RELEASE_KEY_PASSWORD: ${{ (inputs.build_type == 'signed-release' || inputs.build_type == 'signed-fast') && (secrets.RELEASE_KEY_PASSWORD || secrets.RELEASE_KEYSTORE_PASSWORD) || '' }}
+          RELEASE_KEY_ALIAS: ${{ vars.RELEASE_KEY_ALIAS || 'antigem' }}
+        run: |
+          set -euo pipefail
+          args=(
+            --mode "$BUILD_TYPE"
+            --rust-jni-dir "$RUNNER_TEMP/agclio-rust-jni"
+            --max-workers=2
+          )
+          case "$BUILD_TYPE" in
+            signed-release)
+              args+=(--audit-ndk "$ANDROID_HOME/ndk/28.2.13676358" --output-name "AntiGem-v$APK_VERSION-zh-CN-arm64.apk")
+              ;;
+            signed-fast)
+              args+=(--output-name "Agclio-arm64-signed-fast.apk")
+              ;;
+            debug|isolated-preview)
+              args+=(--output-name "Agclio-arm64-$BUILD_TYPE.apk")
+              ;;
+            *) exit 2 ;;
+          esac
+          cargo xtask apk "${args[@]}"
+          if [[ "$BUILD_TYPE" == signed-release && -f app/build/outputs/mapping/release/mapping.txt ]]; then
+            zip -j "output/Agclio-$RELEASE_TAG-mapping.zip" app/build/outputs/mapping/release/mapping.txt
+          fi
+
+      - name: Retain failed APK verification evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-verification-failure
+          path: |
+            output/
+            app/build/outputs/apk/release/antiGem-release.apk
+          if-no-files-found: ignore
+
+      - name: Record build provenance
+        env:
+          APK_CODE: ${{ steps.version.outputs.code }}
+          BUILD_TYPE: ${{ inputs.build_type || 'signed-fast' }}
+        run: |
+          printf 'commit=%s\nbranch=%s\nversionCode=%s\nbuildType=%s\n' \
+            "$(git rev-parse HEAD)" "$GITHUB_REF_NAME" "$APK_CODE" "$BUILD_TYPE" > output/build-info.txt
+          git status --porcelain >> output/build-info.txt
+
+      - name: Upload ARM64 APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: agclio-arm64-apk-${{ inputs.build_type || 'signed-fast' }}
+          path: output/
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Run release unit tests
+        if: ${{ inputs.build_type == 'signed-release' }}
+        run: |
+          ./gradlew --continue --max-workers=2 -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
+            testReleaseUnitTest :core-domain:test :core-protocol:test \
+            -PrustRuntimeJniDir="$RUNNER_TEMP/agclio-rust-jni" \
+            -PprootProfile=enhanced \
+            -PprootCandidateDir="$AGCLIO_PROOT_DIR" \
+            -PprootProvenanceSha256="$AGCLIO_PROOT_SHA256"
+
+      - name: Retain unit test reports
+        if: ${{ always() && inputs.build_type == 'signed-release' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-unit-tests
+          path: |
+            **/build/test-results/testReleaseUnitTest/
+            **/build/test-results/test/
+          if-no-files-found: ignore
+
+      - name: Publish formal APK release
+        if: ${{ success() && inputs.publish && inputs.build_type == 'signed-release' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK_VERSION: ${{ steps.version.outputs.name }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          existing_tag=$(git ls-remote --refs origin "refs/tags/$RELEASE_TAG")
+          if [[ -n "$existing_tag" ]]; then
+            echo "::error::Release tag already exists: $RELEASE_TAG"
+            exit 1
+          fi
+          apk="output/AntiGem-v$APK_VERSION-zh-CN-arm64.apk"
+          proot_src="output/Agclio-$RELEASE_TAG-proot-source.tar.gz"
+          gh release create "$RELEASE_TAG" "$apk" "output/Agclio-$RELEASE_TAG-mapping.zip" "$proot_src" \
+            --target "$GITHUB_SHA" --draft --title "$RELEASE_TAG" --notes-file "$RUNNER_TEMP/apk-release-notes.md"
+          gh release edit "$RELEASE_TAG" --draft=false --latest

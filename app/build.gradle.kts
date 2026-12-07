@@ -115,6 +115,8 @@ val releaseKeystorePath = System.getenv("ANTIGEM_KEYSTORE")?.trim()?.takeIf { it
 
 val chrootProp = (findProperty("chroot") as String?)?.trim()?.lowercase()?.ifEmpty { null }
 require(chrootProp == null || chrootProp == "true" || chrootProp == "false") { "-Pchroot must be true or false, not $chrootProp" }
+// Optional fast signed-release testing flag (never enabled for formal published releases).
+val disableR8ForTesting = providers.gradleProperty("agclioDisableR8").orNull == "true"
 // the APK's name suffix in a release: the in-app updater downloads the file of its own kind
 val apkSuffix = if (chrootProp == "true") "-chroot" else ""
 android {
@@ -175,8 +177,8 @@ android {
             buildConfigField("int", "BROWSER_MCP_PORT", "8769")
             buildConfigField("boolean", "HAS_CHROOT", "true")
             buildConfigField("boolean", "RUST_CODEX_PACKAGED", rustCodexPackaged.toString())
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = !disableR8ForTesting
+            isShrinkResources = !disableR8ForTesting
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

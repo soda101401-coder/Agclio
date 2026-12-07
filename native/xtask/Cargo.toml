@@ -1,0 +1,20 @@
+[package]
+name = "agclio-xtask"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "agclio-xtask"
+path = "src/main.rs"
+
+[dependencies]
+base64.workspace = true
+flate2.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+zip.workspace = true

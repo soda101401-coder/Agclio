@@ -1,0 +1,213 @@
+name: Native Executors & Rust JNI
+
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+      release_validation:
+        type: boolean
+        default: false
+      include_rust_jni:
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish verified native executors bundle as a versioned GitHub pre-release
+        type: boolean
+        default: false
+      force_rebuild:
+        description: Ignore cached or published prebuilt bundle and rebuild from source
+        type: boolean
+        default: false
+      include_rust_jni:
+        description: Also build Rust ARM64 JNI libraries
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: agclio-native-executors-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  rust-jni:
+    name: Build Rust ARM64 JNI
+    if: ${{ inputs.include_rust_jni }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          fetch-depth: 1
+
+      - name: Restore prebuilt Rust ARM64 JNI output
+        id: rust-jni-out
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/agclio-rust-jni
+          key: rust-jni-out-v3-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'version.json', '.cargo/**', 'native/.cargo/**', 'native/proot/source-lock.json', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/local-bridge/build.rs', 'native/xtask/**') }}${{ inputs.release_validation && '-release-validated' || '' }}
+
+      - name: Restore Rust cargo build cache
+        id: rust-cargo-cache
+        if: inputs.release_validation || steps.rust-jni-out.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: core-rust-workspace-v3-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'native/.cargo/**') }}-${{ hashFiles('native/Cargo.toml', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/xtask/**', 'native/runtime-core/build.rs', 'native/local-bridge/build.rs') }}${{ inputs.release_validation && format('-validated-{0}', hashFiles('native/**/tests/**', 'native/runtime-core/smoke.py', 'native/local-bridge/smoke.py')) || '' }}
+          restore-keys: |
+            core-rust-workspace-v3-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', '.cargo/**', 'native/.cargo/**') }}-
+
+      - name: Run release Rust workspace and process tests
+        if: inputs.release_validation
+        run: cargo xtask rust-test
+
+      - name: Build Rust ARM64 JNI libraries
+        if: steps.rust-jni-out.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          cargo xtask rust-android --component core --out-dir "$RUNNER_TEMP/agclio-rust-jni"
+
+      - name: Save Rust cargo build cache
+        if: success() && steps.rust-cargo-cache.outcome == 'success' && steps.rust-cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: ${{ steps.rust-cargo-cache.outputs.cache-primary-key }}
+
+      - name: Verify Rust ARM64 JNI libraries
+        run: |
+          set -euo pipefail
+          cargo xtask verify-elf "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_runtime_core.so"
+          cargo xtask verify-elf "$RUNNER_TEMP/agclio-rust-jni/arm64-v8a/libagclio_local_bridge.so"
+
+      - name: Upload Rust ARM64 JNI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-runtime-jni
+          path: ${{ runner.temp }}/agclio-rust-jni/
+          retention-days: 1
+          if-no-files-found: error
+
+  native-executors:
+    name: Prepare or Build Native Executors (PRoot, Crest, Termux JNI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
+          fetch-depth: 1
+
+      - name: Restore xtask build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: xtask-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/xtask/**') }}
+          restore-keys: |
+            xtask-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Compute locked native executors fingerprint
+        id: fp
+        run: cargo xtask native-executors fingerprint --github-output
+
+      - name: Try downloading locked prebuilt release
+        id: prebuilt
+        if: ${{ !inputs.force_rebuild }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.fp.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/native-bundle"
+          if gh release download "$TAG" \
+            -p "agclio-native-executors-arm64.tar.gz" \
+            -p "native-executors-manifest.json" \
+            -p "SHA256SUMS" \
+            -D "$RUNNER_TEMP/native-bundle" 2>/dev/null; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "Reusing published locked native executors release: $TAG"
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore native executors Actions cache
+        id: bundle-cache
+        if: ${{ !inputs.force_rebuild && steps.prebuilt.outputs.hit != 'true' }}
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/native-bundle
+          key: native-executors-bundle-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.fp.outputs.fingerprint }}
+
+      - name: Build native executors from source on cache miss
+        if: ${{ inputs.force_rebuild || (steps.prebuilt.outputs.hit != 'true' && steps.bundle-cache.outputs.cache-hit != 'true') }}
+        env:
+          NDK_VERSION: ${{ steps.fp.outputs.ndk }}
+        run: |
+          set -euo pipefail
+          if ! command -v aarch64-linux-gnu-gcc >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y gcc-aarch64-linux-gnu
+          fi
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          cargo xtask native-executors build --component all \
+            --proot-dir "$RUNNER_TEMP/agclio-proot-source"
+          cargo xtask native-executors package \
+            --proot-dir "$RUNNER_TEMP/agclio-proot-source" \
+            --out-dir "$RUNNER_TEMP/native-bundle"
+
+      - name: Verify native executors bundle integrity
+        run: |
+          cargo xtask native-executors prepare \
+            --bundle-dir "$RUNNER_TEMP/native-bundle" \
+            --proot-parent "$RUNNER_TEMP/verify-proot"
+
+      - name: Publish versioned native executors release
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.fp.outputs.release_tag }}
+          FP: ${{ steps.fp.outputs.fingerprint }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Locked native executors release already exists: $TAG"
+          else
+            gh release create "$TAG" \
+              "$RUNNER_TEMP/native-bundle/agclio-native-executors-arm64.tar.gz" \
+              "$RUNNER_TEMP/native-bundle/native-executors-manifest.json" \
+              "$RUNNER_TEMP/native-bundle/SHA256SUMS" \
+              --target "$GITHUB_SHA" \
+              --prerelease \
+              --title "Native Executors ($TAG)" \
+              --notes "Locked ARM64 native executors (PRoot enhanced, Crest-Chroot, Termux JNI 16KB).\n\nInputs fingerprint: \`$FP\`"
+          fi
+
+      - name: Upload native executors artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-executors-bundle
+          path: |
+            ${{ runner.temp }}/native-bundle/agclio-native-executors-arm64.tar.gz
+            ${{ runner.temp }}/native-bundle/native-executors-manifest.json
+            ${{ runner.temp }}/native-bundle/SHA256SUMS
+          retention-days: 1
+          if-no-files-found: error

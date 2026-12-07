@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "abi": "arm64-v8a",
+  "ndk": "28.2.13676358",
+  "crest": {
+    "repository": "https://github.com/Crest-IDE/Crest-Chroot.git",
+    "revision": "1ccad611c9c5156e3cdefcb3e2a569a01672fe47",
+    "binary_name": "libcrest_chroot.so"
+  },
+  "termux_jni": {
+    "source": "native/termux-jni/termux.c",
+    "source_sha256": "af9485e2f170eb91b5c5594063190727fd5d4b7932a30e32349c6fdea0b7eee5",
+    "api": 24,
+    "soname": "libtermux.so"
+  },
+  "proot": {
+    "profile": "enhanced",
+    "source_lock": "native/proot/source-lock.json"
+  },
+  "release_tag_prefix": "native-executors-arm64-"
+}
