@@ -286,6 +286,55 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
     private val agyTransports = mutableMapOf<AgyTransportKey, AgyTransport>()
     private val agyTransportLocks = mutableMapOf<AgyTransportKey, Mutex>()
+    private var foregroundAcpActive = false
+    private var idlePauseJob: Job? = null
+
+    private fun isSessionIdle(state: SessionState): Boolean =
+        !state.busy && !state.connecting && !state.generating &&
+            state.approvals.isEmpty() && state.elicitations.isEmpty() &&
+            !state.runSnapshot().phase.isActive && state.runSnapshot().allTasksIdle != false
+
+    /** Pause idle ACP processes shortly after the user switches away, preserving persisted sessions. */
+    fun updateForegroundFocus(active: Boolean) {
+        scope.launch {
+            foregroundAcpActive = active
+            if (active) {
+                idlePauseJob?.cancel()
+                idlePauseJob = null
+            } else {
+                scheduleIdlePause()
+            }
+        }
+    }
+
+    private fun scheduleIdlePause(delayMs: Long = 15_000L) {
+        if (foregroundAcpActive || idlePauseJob?.isActive == true) return
+        if (executors.isEmpty() && agyTransports.isEmpty()) return
+        idlePauseJob = scope.launch {
+            delay(delayMs)
+            idlePauseJob = null
+            pauseIdleTransports()
+        }
+    }
+
+    private fun pauseIdleTransports() {
+        if (foregroundAcpActive || agyAuthBusy()) return
+        executors.keys.toList().forEach { id ->
+            val state = stateOrNull(id)
+            if (state == null || isSessionIdle(state)) {
+                disconnect(id)
+            }
+        }
+        agyTransports.values.toList().forEach { transport ->
+            if (transport.setupId == null && transportMembers(transport).isEmpty() &&
+                agyTransports[transport.key] === transport
+            ) {
+                agyTransports.remove(transport.key)
+                transport.feedback?.close()
+                transport.client?.close()
+            }
+        }
+    }
 
     private fun agyTransportKey(runtime: RuntimeEnvironment, selection: String): AgyTransportKey {
         val mount = if (RuntimeEnvironments.independentDistro(runtime) != null &&
@@ -2397,21 +2446,24 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return true
     }
 
-    private fun finishTurn(id: String, connected: Boolean, preserveNativeWork: Boolean = false) = change(id, persist = true) { state ->
-        val retainedChildren = if (connected && state.transcript.provider.id == "agy")
-            state.nativeChildren.map { it.sessionId }.toSet() else emptySet()
-        state.copy(
-            busy = false, generating = false, connecting = false, connected = connected, canSteer = false,
-            openCodeRetry = null, openCodeCompactionId = null,
-            nativeRootTools = if (connected) state.nativeRootTools else emptyMap(),
-            nativeHooksLive = connected && state.nativeHooksLive,
-            approvals = if (preserveNativeWork) state.approvals else state.approvals.filter { it.nativeSessionId?.let { nativeId -> nativeId in retainedChildren } == true },
-            elicitations = if (preserveNativeWork) state.elicitations else state.elicitations.filter { it.nativeSessionId?.let { nativeId -> nativeId in retainedChildren } == true },
-            turnPhase = if (!preserveNativeWork && state.turnPhase.isActive) AgentRunPhase.INTERRUPTED else state.turnPhase,
-            transcript = state.transcript.copy(messages = state.transcript.messages.replaceLast { message ->
-                if (message.isStreaming) finishAcpMessage(message, terminateUnfinishedWork = !preserveNativeWork) else message
-            }),
-        )
+    private fun finishTurn(id: String, connected: Boolean, preserveNativeWork: Boolean = false) {
+        change(id, persist = true) { state ->
+            val retainedChildren = if (connected && state.transcript.provider.id == "agy")
+                state.nativeChildren.map { it.sessionId }.toSet() else emptySet()
+            state.copy(
+                busy = false, generating = false, connecting = false, connected = connected, canSteer = false,
+                openCodeRetry = null, openCodeCompactionId = null,
+                nativeRootTools = if (connected) state.nativeRootTools else emptyMap(),
+                nativeHooksLive = connected && state.nativeHooksLive,
+                approvals = if (preserveNativeWork) state.approvals else state.approvals.filter { it.nativeSessionId?.let { nativeId -> nativeId in retainedChildren } == true },
+                elicitations = if (preserveNativeWork) state.elicitations else state.elicitations.filter { it.nativeSessionId?.let { nativeId -> nativeId in retainedChildren } == true },
+                turnPhase = if (!preserveNativeWork && state.turnPhase.isActive) AgentRunPhase.INTERRUPTED else state.turnPhase,
+                transcript = state.transcript.copy(messages = state.transcript.messages.replaceLast { message ->
+                    if (message.isStreaming) finishAcpMessage(message, terminateUnfinishedWork = !preserveNativeWork) else message
+                }),
+            )
+        }
+        if (!foregroundAcpActive && connected) scheduleIdlePause()
     }
 
     private suspend fun connect(id: String, executor: Executor): AcpClient {

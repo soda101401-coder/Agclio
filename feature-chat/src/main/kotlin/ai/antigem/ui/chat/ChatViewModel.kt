@@ -212,6 +212,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 }
             }
         }
+        viewModelScope.launch {
+            combine(displayRoute, claudePrefs.newChatAgent) { (owner, _, _), draftAgent ->
+                val acpDraft = store.currentConversation.value == null &&
+                    draftAgent == AgentKind.AGY &&
+                    ai.antigem.data.agent.acp.AcpPreferences.get(application).selection(AgentKind.AGY) == "acp"
+                owner == AgentBackendRegistry.Owner.ACP || acpDraft
+            }.distinctUntilChanged().collect { acpActive ->
+                acpBackend.updateForegroundFocus(acpActive)
+            }
+        }
     }
 
     private val isPaseoActive get() = backendRegistry.ownerOf(store.currentConversation.value) == AgentBackendRegistry.Owner.PASEO
