@@ -269,6 +269,54 @@ internal fun SettingsSectionTitle(title: String) {
 }
 
 @Composable
+internal fun SettingsSectionFooter(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = text,
+        style = AntiGemDesign.typography.rowSubtitle,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = SettingsDesign.PageGutter, vertical = AntiGemDesign.spacing.xs)
+    )
+}
+
+@Composable
+internal fun SettingsSection(
+    title: String? = null,
+    footer: String? = null,
+    action: (@Composable RowScope.() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+    ) {
+        if (!title.isNullOrBlank() || action != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                if (!title.isNullOrBlank()) {
+                    DsSectionHeader(title = title, modifier = Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                action?.invoke(this)
+            }
+        }
+        content()
+        if (!footer.isNullOrBlank()) {
+            SettingsSectionFooter(footer)
+        }
+    }
+}
+
+@Composable
 internal fun SettingsDetailRow(
     title: String,
     value: String? = null,

@@ -313,6 +313,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
             }
 
             Spacer(Modifier.height(10.dp))
+            DsHairlineDivider()
+            Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -321,6 +323,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                 DsButton(
                     text = if (checking) "检测中…" else "发现已安装 Agent",
                     kind = DsButtonKind.SECONDARY,
+                    minHeight = 36.dp,
+                    modifier = Modifier.weight(1f),
                     enabled = !checking,
                     loading = checking,
                     onClick = {
@@ -336,7 +340,9 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                 )
                 DsButton(
                     text = "ACP 官方目录",
-                    kind = DsButtonKind.TEXT,
+                    kind = DsButtonKind.OUTLINE,
+                    minHeight = 36.dp,
+                    modifier = Modifier.weight(1f),
                     leadingIcon = DsRoundedIcons.External,
                     onClick = { runCatching { uriHandler.openUri("https://agentclientprotocol.com") } }
                 )
@@ -351,13 +357,22 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                 )
             }
 
-            discovered.filterNot { found -> found.id == "agy" || found.usesAgyAccount ||
-                providers.any { it.command == found.command } }.forEach { candidate ->
-                DsButton(
-                    text = "添加 ${candidate.name} · ${candidate.command.first()}",
-                    kind = DsButtonKind.TEXT,
-                    onClick = { editing = candidate.copy(id = AcpPreferences.newId()) }
-                )
+            val newCandidates = discovered.filterNot { found ->
+                found.id == "agy" || found.usesAgyAccount || providers.any { it.command == found.command }
+            }
+            if (newCandidates.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                DsHairlineDivider()
+                newCandidates.forEachIndexed { idx, candidate ->
+                    if (idx > 0) DsHairlineDivider()
+                    ai.antigem.ui.designsystem.DsSettingsRow(
+                        title = candidate.name,
+                        subtitle = candidate.command.first(),
+                        trailingText = "添加",
+                        showChevron = true,
+                        onClick = { editing = candidate.copy(id = AcpPreferences.newId()) }
+                    )
+                }
             }
         }
     }

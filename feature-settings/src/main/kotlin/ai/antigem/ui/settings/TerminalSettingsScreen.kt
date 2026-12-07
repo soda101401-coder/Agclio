@@ -389,22 +389,27 @@ private fun TerminalShellSettings() {
         }
     }
 
-    SettingsContentCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.settings_terminal_default_shell), style = AntiGemDesign.typography.rowTitle)
-                Text("仅用于当前环境的新建交互式终端", style = AntiGemDesign.typography.rowSubtitle)
-            }
-            DsButton(text = stringResource(R.string.agent_sheet_ui_refresh), kind = DsButtonKind.TEXT,
-                enabled = !busy && !saving, onClick = { refresh++ })
+    SettingsSection(
+        title = stringResource(R.string.settings_terminal_default_shell),
+        footer = "仅用于当前环境的新建交互式终端",
+        action = {
+            DsButton(
+                text = stringResource(R.string.agent_sheet_ui_refresh),
+                kind = DsButtonKind.TEXT,
+                minHeight = 32.dp,
+                enabled = !busy && !saving,
+                onClick = { refresh++ }
+            )
         }
+    ) {
+        SettingsGroupCard {
         val current = snapshot
         if (current != null) {
-            ai.antigem.data.local.TerminalShells.Choice.entries.forEach { choice ->
+            ai.antigem.data.local.TerminalShells.Choice.entries.forEachIndexed { idx, choice ->
                 val auto = choice == ai.antigem.data.local.TerminalShells.Choice.AUTO
                 val available = auto || choice in current.installed
                 val selected = current.selected == choice
-                DsHairlineDivider()
+                if (idx > 0) DsHairlineDivider()
                 SettingsDetailRow(
                     title = if (auto) stringResource(R.string.settings_terminal_shell_auto) else choice.title,
                     description = if (auto) "使用环境原有默认值" else if (available) "已安装" else "未安装",
@@ -438,8 +443,8 @@ private fun TerminalShellSettings() {
                 )
             }
         }
-        if (busy) Text(install?.message?.ifBlank { "正在安装 Shell…" } ?: "正在安装 Shell…",
-            style = AntiGemDesign.typography.rowSubtitle)
+        }
+        if (busy) SettingsSectionFooter(install?.message?.ifBlank { "正在安装 Shell…" } ?: "正在安装 Shell…")
         val failure = error ?: install?.takeIf { it.failed }?.message
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
     }

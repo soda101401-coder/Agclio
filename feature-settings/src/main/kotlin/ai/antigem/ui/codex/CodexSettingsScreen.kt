@@ -433,12 +433,26 @@ fun CodexSettingsScreen(
             if (managedLocal) {
                 var sharedRequested by remember { mutableStateOf(RustCodexRuntime.sharedTuiRequested(context)) }
                 var confirmShared by remember { mutableStateOf(false) }
-                Text("共享 App Server（实验）", style = AntiGemDesign.typography.rowTitle)
-                Text("官方 TUI 与图形界面连接同一服务。当前为可选模式，修改后须手动重启 Codex；仍保留停止当前轮次后接管的保护。",
-                    style = AntiGemDesign.typography.rowSubtitle)
-                DsButton(text = if (sharedRequested) "关闭共享模式" else "启用共享模式",
-                    kind = DsButtonKind.OUTLINE, enabled = !restarting && !jobRunning,
-                    onClick = { confirmShared = true })
+                ai.antigem.ui.designsystem.DsHairlineDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("共享 App Server（实验）", style = AntiGemDesign.typography.rowTitle)
+                        Text(
+                            "官方 TUI 与图形界面连接同一服务，修改后须手动重启 Codex。",
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    ai.antigem.ui.designsystem.DsSwitch(
+                        checked = sharedRequested,
+                        enabled = !restarting && !jobRunning,
+                        onCheckedChange = { confirmShared = true }
+                    )
+                }
                 if (confirmShared) DsConfirmDialog(
                     title = if (sharedRequested) "关闭共享模式" else "启用共享模式",
                     message = "仅保存下次启动的配置，不会立即重启或终止任务。若当前 CLI 不支持官方 Socket / Proxy，请关闭此模式。",
@@ -640,83 +654,185 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        DsHintBanner(text = "记忆由 Codex 自己生成。通过官方配置接口管理生成与使用，不启动额外模型、不改写原生记忆文件。旧版 CLI 可能不支持。", tone = DsStatusTone.NEUTRAL)
-        SettingsContentCard {
-            Text("原生记忆设置", style = AntiGemDesign.typography.rowTitle)
-            DsButton(text = "读取原生设置", kind = DsButtonKind.TEXT, enabled = !loading, onClick = {
-                loading = true
-                settingsNotice = null
-                settings = null
-                scope.launch {
-                    try {
-                        backend.nativeMemorySettings().onSuccess { settings = it }
-                            .onFailure { settingsNotice = it.message ?: "无法读取原生记忆设置。" }
-                    } finally { loading = false }
+        ai.antigem.ui.settings.SettingsSection(
+            title = "原生记忆接口",
+            footer = "记忆由 Codex 自己生成。通过官方配置接口管理生成与使用，不启动额外模型、不改写原生记忆文件。旧版 CLI 可能不支持。"
+        ) {
+            SettingsContentCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("原生记忆设置", style = AntiGemDesign.typography.rowTitle)
+                        Text(
+                            settings?.let { st ->
+                                "功能：${when (st.featureEnabled) { true -> "已启用"; false -> "已停用"; null -> "未声明" }}"
+                            } ?: "管理记忆使用与新会话生成",
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DsButton(
+                        text = "读取",
+                        kind = DsButtonKind.OUTLINE,
+                        minHeight = 36.dp,
+                        enabled = !loading,
+                        onClick = {
+                            loading = true
+                            settingsNotice = null
+                            settings = null
+                            scope.launch {
+                                try {
+                                    backend.nativeMemorySettings().onSuccess { settings = it }
+                                        .onFailure { settingsNotice = it.message ?: "无法读取原生记忆设置。" }
+                                } finally { loading = false }
+                            }
+                        }
+                    )
                 }
-            })
-            settings?.let { state ->
-                Text("记忆功能：${when (state.featureEnabled) { true -> "已启用"; false -> "已停用"; null -> "服务未声明" }}")
-                Text("使用已有记忆：${when (state.useMemories) { true -> "开启"; false -> "关闭"; null -> "原生默认" }}")
-                DsButton(text = if (state.useMemories == true) "关闭记忆使用" else "开启记忆使用",
-                    kind = DsButtonKind.TEXT, enabled = !loading, onClick = { pendingSetting = false to (state.useMemories != true) })
-                if (state.useMemories == null) DsButton(text = "关闭记忆使用", kind = DsButtonKind.TEXT,
-                    enabled = !loading, onClick = { pendingSetting = false to false })
-                Text("新会话生成记忆：${when (state.generateMemories) { true -> "开启"; false -> "关闭"; null -> "原生默认" }}")
-                DsButton(text = if (state.generateMemories == true) "关闭记忆生成" else "开启记忆生成",
-                    kind = DsButtonKind.TEXT, enabled = !loading, onClick = { pendingSetting = true to (state.generateMemories != true) })
-                if (state.generateMemories == null) DsButton(text = "关闭记忆生成", kind = DsButtonKind.TEXT,
-                    enabled = !loading, onClick = { pendingSetting = true to false })
-                Text("配置为用户级设置；当前已加载会话的行为仍由 Codex 决定。", style = AntiGemDesign.typography.rowSubtitle)
+                settings?.let { state ->
+                    ai.antigem.ui.designsystem.DsHairlineDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("使用已有记忆", style = AntiGemDesign.typography.rowTitle)
+                            Text(
+                                when (state.useMemories) { true -> "开启"; false -> "关闭"; null -> "原生默认" },
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        ai.antigem.ui.designsystem.DsSwitch(
+                            checked = state.useMemories == true,
+                            enabled = !loading,
+                            onCheckedChange = { pendingSetting = false to it }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("新会话生成记忆", style = AntiGemDesign.typography.rowTitle)
+                            Text(
+                                when (state.generateMemories) { true -> "开启"; false -> "关闭"; null -> "原生默认" },
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        ai.antigem.ui.designsystem.DsSwitch(
+                            checked = state.generateMemories == true,
+                            enabled = !loading,
+                            onCheckedChange = { pendingSetting = true to it }
+                        )
+                    }
+                    Text(
+                        "配置为用户级设置；当前已加载会话的行为仍由 Codex 决定。",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                settingsNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+
+                ai.antigem.ui.designsystem.DsHairlineDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("原生记忆状态", style = AntiGemDesign.typography.rowTitle)
+                        Text(
+                            status?.let {
+                                "已归纳 ${it.consolidatedThreads} 个会话 · ${if (it.ready) "V2 已就绪" else "V2 未就绪"}"
+                            } ?: "查询归纳会话数与 V2 就绪状态",
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DsButton(
+                        text = "查询",
+                        kind = DsButtonKind.OUTLINE,
+                        minHeight = 36.dp,
+                        enabled = !loading,
+                        onClick = {
+                            loading = true
+                            status = null
+                            statusError = null
+                            scope.launch {
+                                try {
+                                    backend.nativeMemoryStatus().onSuccess { status = it }
+                                        .onFailure { statusError = it.message ?: "原生记忆状态不可用。" }
+                                } finally { loading = false }
+                            }
+                        }
+                    )
+                }
+                statusError?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+
+                ai.antigem.ui.designsystem.DsHairlineDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("当前会话记忆摘要", style = AntiGemDesign.typography.rowTitle)
+                        Text(
+                            "仅查询已连接会话；不会自动创建或恢复会话。",
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DsButton(
+                        text = "读取",
+                        kind = DsButtonKind.OUTLINE,
+                        minHeight = 36.dp,
+                        enabled = !loading,
+                        onClick = {
+                            loading = true
+                            summary = null
+                            summaryError = null
+                            scope.launch {
+                                try {
+                                    backend.nativeMemorySummary().onSuccess { summary = it }
+                                        .onFailure { summaryError = it.message ?: "原生记忆摘要不可用。" }
+                                } finally { loading = false }
+                            }
+                        }
+                    )
+                }
+                summaryError?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+                summary?.let {
+                    Text("会话：${it.threadId}", style = AntiGemDesign.typography.rowSubtitle)
+                    SelectionContainer {
+                        Text(it.summary ?: "未返回摘要：可能已关闭记忆，或摘要尚未生成。")
+                    }
+                    if (!it.summary.isNullOrBlank()) {
+                        DsButton(
+                            text = "提取公共记忆片段",
+                            kind = DsButtonKind.OUTLINE,
+                            minHeight = 36.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !loading,
+                            onClick = {
+                                shareSource = it
+                                excerpt = ""
+                                shareNotice = null
+                            }
+                        )
+                    }
+                }
+                shareNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
             }
-            settingsNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
-        }
-        SettingsContentCard {
-            Text("原生记忆状态", style = AntiGemDesign.typography.rowTitle)
-            DsButton(text = "查询状态", kind = DsButtonKind.TEXT, enabled = !loading, onClick = {
-                loading = true
-                status = null
-                statusError = null
-                scope.launch {
-                    try {
-                        backend.nativeMemoryStatus().onSuccess { status = it }
-                            .onFailure { statusError = it.message ?: "原生记忆状态不可用。" }
-                    } finally { loading = false }
-                }
-            })
-            status?.let {
-                Text("已归纳会话：${it.consolidatedThreads}")
-                Text(if (it.ready) "V2 记忆已就绪" else "V2 尚未达到就绪条件")
-            }
-            statusError?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
-        }
-        SettingsContentCard {
-            Text("当前会话记忆摘要", style = AntiGemDesign.typography.rowTitle)
-            Text("仅查询已连接会话；不会为查看记忆而创建或恢复会话。", style = AntiGemDesign.typography.rowSubtitle)
-            DsButton(text = "读取原生摘要", kind = DsButtonKind.TEXT, enabled = !loading, onClick = {
-                loading = true
-                summary = null
-                summaryError = null
-                scope.launch {
-                    try {
-                        backend.nativeMemorySummary().onSuccess { summary = it }
-                            .onFailure { summaryError = it.message ?: "原生记忆摘要不可用。" }
-                    } finally { loading = false }
-                }
-            })
-            summaryError?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
-            summary?.let {
-                Text("会话：${it.threadId}", style = AntiGemDesign.typography.rowSubtitle)
-                SelectionContainer {
-                    Text(it.summary ?: "未返回摘要：可能已关闭记忆，或摘要尚未生成。")
-                }
-                if (!it.summary.isNullOrBlank()) DsButton(text = "提取公共记忆片段",
-                    kind = DsButtonKind.TEXT, enabled = !loading, onClick = {
-                        shareSource = it
-                        excerpt = ""
-                        shareNotice = null
-                    })
-            }
-            shareNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
         }
     }
     pendingSetting?.let { (generate, enabled) ->

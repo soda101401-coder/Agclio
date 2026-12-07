@@ -356,15 +356,25 @@ private fun AppearanceSubScreen(
                         valueRange = 0.75f..1.60f,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         DsButton(
                             text = stringResource(R.string.settings_dialog_live_preview),
                             onClick = { toggle("fontPreview") },
-                            kind = DsButtonKind.TEXT,
+                            kind = DsButtonKind.OUTLINE,
+                            minHeight = 36.dp,
                             modifier = Modifier.weight(1f)
                         )
-                        if (chatFontScale != 1.0f) DsButton(stringResource(R.string.agclio_ui_reset),
-                            { onSetChatFontScale(1.0f) }, kind = DsButtonKind.TEXT)
+                        if (chatFontScale != 1.0f) DsButton(
+                            text = stringResource(R.string.agclio_ui_reset),
+                            onClick = { onSetChatFontScale(1.0f) },
+                            kind = DsButtonKind.OUTLINE,
+                            minHeight = 36.dp,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                     DsExpandableContent(opened == "fontPreview") {
                         Column(Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.sm),
@@ -414,18 +424,20 @@ private fun AppearanceSubScreen(
 @Composable
 internal fun ChatMessageDisplaySettings(cardBg: Color) {
     val displayPolicy by ChatDisplayPrefs.policy.collectAsStateWithLifecycle()
-    DsSettingsGroup(1, containerColor = cardBg) {
-        AppearanceInlineControl(stringResource(R.string.agclio_ui_message_display)) {
-            val displayModeOptions = listOf(
+    DsSettingsGroup(5, containerColor = cardBg) { index ->
+        when (index) {
+            0 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_message_display)) {
+                val displayModeOptions = listOf(
                     ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.CONCISE, stringResource(R.string.agclio_ui_display_concise)),
                     ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.STANDARD, stringResource(R.string.agclio_ui_display_standard)),
                     ai.antigem.ui.designsystem.DsSegmentOption(ai.antigem.domain.model.ChatDisplayMode.DETAILED, stringResource(R.string.agclio_ui_display_detailed))
                 )
-            SettingsSegments(displayModeOptions.map { it.value to it.label }, displayPolicy.mode, { mode -> ChatDisplayPrefs.setMode(mode) })
-            DsSettingsRow(stringResource(R.string.agclio_display_thinking), trailing = { DsSwitch(displayPolicy.showThinking, ChatDisplayPrefs::setShowThinking) })
-            DsSettingsRow(stringResource(R.string.agclio_display_tool_calls), trailing = { DsSwitch(displayPolicy.showToolCalls, ChatDisplayPrefs::setShowToolCalls) })
-            DsSettingsRow(stringResource(R.string.agclio_display_tool_results), trailing = { DsSwitch(displayPolicy.showToolResults, ChatDisplayPrefs::setShowToolResults) })
-            DsSettingsRow(stringResource(R.string.agclio_display_intermediate), trailing = { DsSwitch(displayPolicy.showIntermediateText, ChatDisplayPrefs::setShowIntermediateText) })
+                SettingsSegments(displayModeOptions.map { it.value to it.label }, displayPolicy.mode, { mode -> ChatDisplayPrefs.setMode(mode) })
+            }
+            1 -> DsSettingsRow(stringResource(R.string.agclio_display_thinking), trailing = { DsSwitch(displayPolicy.showThinking, ChatDisplayPrefs::setShowThinking) })
+            2 -> DsSettingsRow(stringResource(R.string.agclio_display_tool_calls), trailing = { DsSwitch(displayPolicy.showToolCalls, ChatDisplayPrefs::setShowToolCalls) })
+            3 -> DsSettingsRow(stringResource(R.string.agclio_display_tool_results), trailing = { DsSwitch(displayPolicy.showToolResults, ChatDisplayPrefs::setShowToolResults) })
+            else -> DsSettingsRow(stringResource(R.string.agclio_display_intermediate), trailing = { DsSwitch(displayPolicy.showIntermediateText, ChatDisplayPrefs::setShowIntermediateText) })
         }
     }
 }
