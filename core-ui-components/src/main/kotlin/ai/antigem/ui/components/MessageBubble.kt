@@ -678,8 +678,7 @@ fun AssistantMessageFooter(
         }
         if (message.nativeReportedTokens != null || usage != null) {
             Spacer(Modifier.weight(1f))
-            if (message.nativeReportedTokens != null) NativeReportedUsageLink(message, viewPayload)
-            else if (usage != null) ReplyUsageLink(message, usage, viewPayload)
+            ReplyUsageLink(message, usage, viewPayload)
         }
     }
 }

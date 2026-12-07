@@ -56,12 +56,15 @@ import ai.antigem.ui.designsystem.DsContentDialog
 @Composable
 internal fun ReplyUsageLink(
     message: ChatMessage,
-    usage: TokenUsage,
+    usage: TokenUsage?,
     onViewPayload: (() -> Unit)?
 ) {
+    val nativeCounters = message.nativeReportedTokens
+    if (nativeCounters == null && usage == null) return
     var showDetails by remember(message.id) { mutableStateOf(false) }
-    val duration = remember(usage.durationMs) {
-        if (usage.durationMs > 0L) formatTelemetryDuration(usage.durationMs) else ""
+    val duration = remember(usage?.durationMs) {
+        val ms = usage?.durationMs ?: 0L
+        if (ms > 0L) formatTelemetryDuration(ms) else ""
     }
     Text(
         text = duration.ifBlank { stringResource(R.string.reply_usage_short) },
@@ -82,39 +85,9 @@ internal fun ReplyUsageLink(
             usage = usage,
             onViewPayload = onViewPayload,
             onDismiss = { showDetails = false },
-            stepCount = usage.stepCount ?: 0
+            stepCount = usage?.stepCount ?: 0,
+            nativeCounters = nativeCounters
         )
-    }
-}
-
-/** Raw counters are intentionally displayed independently of normalized legacy totals. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun NativeReportedUsageLink(message: ChatMessage, onViewPayload: (() -> Unit)?) {
-    val counters = message.nativeReportedTokens ?: return
-    var show by remember(message.id) { mutableStateOf(false) }
-    Text(text = stringResource(R.string.reply_usage_short),
-        modifier = Modifier.clickable(role = Role.Button, onClick = { show = true })
-            .sizeIn(minWidth = AntiGemDesign.sizes.touchTarget, minHeight = AntiGemDesign.sizes.touchTarget)
-            .wrapContentSize(Alignment.CenterEnd).padding(horizontal = AntiGemDesign.spacing.xs),
-        color = MaterialTheme.colorScheme.onSurfaceVariant, style = AntiGemDesign.typography.rowSubtitle)
-    if (show) DsContentDialog(onDismiss = { show = false }) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
-            Text("AGY 原生回合统计", style = MaterialTheme.typography.titleMedium)
-            Text("以下为本次 prompt 返回的原生口径；缓存与思考可能已计入其他字段，不重复相加。不是上下文占用或订阅额度。",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DsGroupedCard {
-                Column(Modifier.padding(AntiGemDesign.spacing.md)) {
-                    listOf("inputTokens" to "输入", "outputTokens" to "输出", "cachedReadTokens" to "缓存读取",
-                        "cachedWriteTokens" to "缓存写入", "thoughtTokens" to "思考", "totalTokens" to "原生总量").forEach { (key, label) ->
-                        CleanStatRow(label, counters[key]?.let { String.format(Locale.US, "%,d", it) + " tokens" } ?: "未知")
-                    }
-                    CleanStatRow("独立模型请求数", "未知")
-                }
-            }
-            onViewPayload?.let { DsButton(text = "查看原生返回", onClick = it, kind = DsButtonKind.SECONDARY) }
-        }
     }
 }
 
@@ -166,17 +139,16 @@ private fun CleanStatRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TokenUsageDetailsSheet(
-    usage: TokenUsage,
+    usage: TokenUsage?,
     onViewPayload: (() -> Unit)?,
     onDismiss: () -> Unit,
-    stepCount: Int = 0
+    stepCount: Int = 0,
+    nativeCounters: Map<String, out Number>? = null
 ) {
     val context = LocalContext.current
-    val effectiveSource = if (usage.isEstimated && usage.source == MetricSource.EXACT) {
-        MetricSource.ESTIMATED
-    } else {
-        usage.source
-    }
+    val effectiveSource = usage?.let {
+        if (it.isEstimated && it.source == MetricSource.EXACT) MetricSource.ESTIMATED else it.source
+    } ?: MetricSource.EXACT
 
     DsContentDialog(onDismiss = onDismiss) {
         Column(
@@ -197,11 +169,55 @@ fun TokenUsageDetailsSheet(
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
-                if (effectiveSource != MetricSource.EXACT) {
+                if (nativeCounters == null && effectiveSource != MetricSource.EXACT) {
                     MetricSourceBadge(effectiveSource)
                 }
             }
 
+            if (nativeCounters != null) {
+                val inputVal = nativeCounters["inputTokens"]?.let { String.format(Locale.US, "%,d", it.toLong()) } ?: "—"
+                val outputVal = nativeCounters["outputTokens"]?.let { String.format(Locale.US, "%,d", it.toLong()) } ?: "—"
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                ) {
+                    DsMetricTile(
+                        label = stringResource(R.string.reply_usage_input),
+                        value = inputVal,
+                        detail = "tokens",
+                        modifier = Modifier.weight(1f)
+                    )
+                    DsMetricTile(
+                        label = stringResource(R.string.reply_usage_output),
+                        value = outputVal,
+                        detail = "tokens",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                DsGroupedCard {
+                    Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs)) {
+                        listOf(
+                            "cachedReadTokens" to stringResource(R.string.reply_usage_cache_read),
+                            "cachedWriteTokens" to stringResource(R.string.reply_usage_cache_write),
+                            "thoughtTokens" to stringResource(R.string.reply_usage_reasoning),
+                            "totalTokens" to "原生总量"
+                        ).forEach { (key, label) ->
+                            val raw = nativeCounters[key]
+                            if (raw != null) {
+                                CleanStatRow(label, String.format(Locale.US, "%,d", raw.toLong()) + " tokens")
+                            }
+                        }
+                        usage?.durationMs?.takeIf { it > 0L }?.let { ms ->
+                            CleanStatRow(stringResource(R.string.reply_usage_elapsed), formatTelemetryDuration(ms))
+                        }
+                    }
+                }
+                Text(
+                    text = "原生协议口径：缓存与思考计数可能已包含在输入/输出内，不重复相加。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else if (usage != null) {
             // Summary metric tiles
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -299,6 +315,7 @@ fun TokenUsageDetailsSheet(
                         }
                     }
                 }
+            }
             }
 
             if (onViewPayload != null) {
