@@ -54,7 +54,7 @@ fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
     DsSettingsGroup(1, modifier = modifier.fillMaxWidth()) {
         DsSettingsRow(
             title = stringResource(R.string.agent_memory_screen_agent_memory_history),
-            subtitle = "旧版自动同步已停用 · 保留历史记忆与对话记录",
+            subtitle = "原生记忆、公共知识分发与历史记录",
             icon = DsRoundedIcons.Memory, showChevron = true, onClick = onClick
         )
     }
@@ -62,7 +62,7 @@ fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
 
 /**
  * Settings → Chat → Agent memory & history: read/manage preserved historical memories and saved chats
- * while legacy auto-injection and auto-sync are paused pending the new Memory Core.
+ * Native Agents own learning; explicitly distributed shared notes are read on demand.
  */
 @Composable
 fun AgentMemoryScreen(onOpenHistory: (() -> Unit)? = null, onOpenClaudeMemory: (() -> Unit)? = null, onOpenCodexMemory: (() -> Unit)? = null) {
@@ -148,7 +148,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
 
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal)) {
         ai.antigem.ui.designsystem.DsHintBanner(
-            text = "公共记忆通过原生索引按需使用。旧版自动注入与自动同步保持停用；原有记忆及历史继续支持查看、编辑和管理。",
+            text = "Agent 原生记忆由各 CLI 管理。选中的公共记忆可通过全局或项目原生索引按需读取，不会自动发送完整记忆与聊天记录。",
             tone = ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
         )
         Spacer(Modifier.height(AntiGemDesign.spacing.md))
@@ -187,7 +187,16 @@ private fun AgentMemoryScopedScreen(storageScope: String,
             }
         }
 
-        if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() && !loading && loadError == null && knownProjects.isNotEmpty()) {
+        if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
+            !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode && !loading && loadError == null) {
+            Spacer(Modifier.height(AntiGemDesign.spacing.md))
+            DsSettingsGroup(1) {
+                DsSettingsRow(title = "全局知识分发", subtitle = "选择记忆，按 Agent 发布原生索引",
+                    icon = DsRoundedIcons.Memory, showChevron = true, onClick = { publishProject = "" })
+            }
+        }
+        if (!ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
+            !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode && !loading && loadError == null && knownProjects.isNotEmpty()) {
             Spacer(Modifier.height(AntiGemDesign.spacing.md))
             GroupHeader("项目知识分发", "公共及各 Agent 原生索引")
             DsSettingsGroup(knownProjects.size) { index ->
@@ -300,9 +309,10 @@ private fun AgentMemoryScopedScreen(storageScope: String,
             memory = m,
             knownProjects = knownProjects,
             onDone = { editing = null },
-            onOpenDistribution = if (m.isProject && !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
+            onOpenDistribution = if (m.id.isNotBlank() && (!m.isProject || m.project.isNotBlank()) &&
+                !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint() &&
                 !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-                { editing = null; publishProject = m.project }
+                { editing = null; publishProject = if (m.isProject) m.project else "" }
             } else null,
             onDismiss = { editing = null }
         )
@@ -512,7 +522,7 @@ private fun MemoryEditor(
                 Spacer(Modifier.height(8.dp))
                 if (onOpenDistribution != null) {
                     DsHintBanner(text = "原生索引按文件路径引用记忆。修改正文保留原路径；删除、改名或迁移前需要先撤销现有分配。")
-                    DsButton(text = "查看项目知识分配", kind = DsButtonKind.TEXT,
+                    DsButton(text = "查看知识分配", kind = DsButtonKind.TEXT,
                         enabled = !saving, onClick = onOpenDistribution)
                 }
                 DsButton(
@@ -582,8 +592,11 @@ private fun ProjectMemoryIndexPanel(
     val context = androidx.compose.ui.platform.LocalContext.current
     val distributor = remember(context) { ai.antigem.data.memory.ProjectMemoryDistributor(context) }
     val scope = rememberCoroutineScope()
-    val entries = memories.filter { it.isProject && it.project == project && it.id.isNotBlank() }
-    var destination by remember(project, storageScope) { mutableStateOf(ai.antigem.data.memory.ProjectMemoryTarget.SHARED) }
+    val global = project.isEmpty()
+    val entries = memories.filter { it.id.isNotBlank() &&
+        (if (global) it.scope == "global" else it.isProject && it.project == project) }
+    val targets = ai.antigem.data.memory.ProjectMemoryTarget.forScope(project)
+    var destination by remember(project, storageScope) { mutableStateOf(targets.first()) }
     var selected by remember(project, storageScope, destination) { mutableStateOf<Set<String>>(emptySet()) }
     var loaded by remember(project, storageScope, destination, memories) { mutableStateOf(false) }
     var missingRefs by remember(project, storageScope, destination, memories) { mutableStateOf(0) }
@@ -604,7 +617,7 @@ private fun ProjectMemoryIndexPanel(
                 ensureActive()
                 inventory = result
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (failure: Exception) { inventoryError = failure.message ?: "无法核验项目索引。" }
+            catch (failure: Exception) { inventoryError = failure.message ?: "无法核验知识索引。" }
         }
     }
     LaunchedEffect(project, storageScope, destination, revision, memories) {
@@ -614,7 +627,7 @@ private fun ProjectMemoryIndexPanel(
         error = null
         try {
             val snapshot = distributor.inspect(project, storageScope, destination)
-            val refs = ai.antigem.data.memory.ProjectMemoryIndex.references(snapshot.text)
+            val refs = ai.antigem.data.memory.ProjectMemoryIndex.references(snapshot.text, global)
             ensureActive()
             selected = entries.filter {
                 runCatching { ai.antigem.data.memory.ProjectMemoryIndex.reference(it, project) in refs }.getOrDefault(false)
@@ -632,16 +645,17 @@ private fun ProjectMemoryIndexPanel(
         DsSettingsGroup(1) {
             DsSettingsRow(title = "返回公共记忆", enabled = !busy, onClick = onClose)
         }
-        Text(project, style = AntiGemDesign.typography.rowSubtitle)
-        DsHintBanner(text = "仅更新目标原生文件的 Agclio 管理区块，不复制正文。公共：AGENTS.md；AGY：GEMINI.md；Claude：.claude/rules/agclio-project-memory.md；OpenCode：原生 instructions。专属索引与公共索引避免重复分配；分配不是文件访问权限。文件名可能随 Git 公开。")
-        if (destination == ai.antigem.data.memory.ProjectMemoryTarget.CLAUDE) {
+        Text(if (global) "全局知识" else project, style = AntiGemDesign.typography.rowSubtitle)
+        DsHintBanner(text = if (global) "仅将选中的全局记忆路径发布到当前环境的 Agent 原生全局指令；正文按需读取，不包含项目记忆。可为多个 Agent 独立发布或撤销。"
+            else "仅更新目标原生文件的 Agclio 管理区块，不复制正文。公共：AGENTS.md；AGY：GEMINI.md；Claude：.claude/rules/agclio-project-memory.md；OpenCode：原生 instructions。专属索引与公共索引避免重复分配；分配不是文件访问权限。文件名可能随 Git 公开。")
+        if (!global && destination == ai.antigem.data.memory.ProjectMemoryTarget.CLAUDE) {
             DsHintBanner(text = "Claude 专属规则不会替换 CLAUDE.md。公共 AGENTS.md 是否加载取决于 CLI 版本和原生设置；旧版可在现有 CLAUDE.md 中使用 @AGENTS.md 引用。")
         }
-        if (destination == ai.antigem.data.memory.ProjectMemoryTarget.OPENCODE) {
+        if (!global && destination == ai.antigem.data.memory.ProjectMemoryTarget.OPENCODE) {
             DsHintBanner(text = "仅追加专属索引路径到官方 instructions。保留用户原有条目；撤销时清空索引，保留路径注册。CLI 的配置发现和实际加载仍由原生服务决定。")
         }
         ai.antigem.ui.designsystem.DsSlidingSelector(
-            options = ai.antigem.data.memory.ProjectMemoryTarget.entries.map {
+            options = targets.map {
                 ai.antigem.ui.designsystem.DsSegmentOption(it, it.label, enabled = !busy)
             },
             selected = destination,
@@ -693,7 +707,7 @@ private fun ProjectMemoryIndexPanel(
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    error = failure.message ?: "无法预览项目指令。"
+                    error = failure.message ?: "无法预览知识索引。"
                 } finally { busy = false }
             }
         })
@@ -713,13 +727,13 @@ private fun ProjectMemoryIndexPanel(
             }
             DsButton(text = "确认发布", enabled = !busy && p.hasChanges, onClick = { confirm = true })
         }
-        if (busy) DsLoadingRow("正在核对项目及记忆文件…")
+        if (busy) DsLoadingRow("正在核对原生索引及记忆文件…")
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         saved?.let { DsHintBanner(text = it, tone = DsStatusTone.SUCCESS) }
     }
     if (confirm) {
         DsConfirmDialog(
-            title = "更新项目知识索引",
+            title = if (global) "更新全局知识索引" else "更新项目知识索引",
             message = "以本次选中的引用替换 Agclio 管理区块。原有用户指令和记忆正文不变。空选择将移除已发布的引用；不会自动提交 Git。",
             confirmLabel = "发布",
             dismissLabel = "取消", confirmEnabled = !busy && loaded && preview?.hasChanges == true,

@@ -108,9 +108,10 @@ class NativeGlobalContextPublisher(context: Context) {
         }
     }
 
-    private suspend fun preflight(destination: NativeGlobalContextTarget, snapshot: AgyNativeConfigSnapshot, text: String) {
+    internal suspend fun preflight(destination: NativeGlobalContextTarget, snapshot: AgyNativeConfigSnapshot, text: String,
+        hasManagedContent: Boolean = NativeGlobalContextBlock.block(text) != null) {
         verify(snapshot.runtimeId)
-        if (NativeGlobalContextBlock.block(text) == null) return // allow cleanup even with an active override
+        if (!hasManagedContent) return // allow cleanup even with an active override
         when (destination) {
             NativeGlobalContextTarget.CODEX -> {
                 val override = manager.inspect(Kind.CODEX_USER_OVERRIDE)

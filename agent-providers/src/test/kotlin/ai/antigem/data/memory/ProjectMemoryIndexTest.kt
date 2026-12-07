@@ -50,6 +50,28 @@ class ProjectMemoryIndexTest {
         assertEquals(emptySet<String>(), ProjectMemoryIndex.unresolved(published, setOf(a, b)))
     }
 
+    @Test fun globalIndexPreservesNativeInstructionsAndRejectsProjectNotes() {
+        val globalNote = MemoryBridgeClient.Memory(id = "global/lesson.md", file = "lesson.md", text = "private body")
+        val original = NativeGlobalContextBlock.START + "\nUser instructions\n" + NativeGlobalContextBlock.END + "\n"
+        val ref = ProjectMemoryIndex.reference(globalNote, "")
+        assertEquals("~/.antigem/memory/global/lesson.md", ref)
+        val published = ProjectMemoryIndex.render(original, listOf(ref, ref), global = true)
+        assertTrue(published.startsWith(original))
+        assertFalse(published.contains(globalNote.text))
+        assertEquals(setOf(ref), ProjectMemoryIndex.references(published, global = true))
+        assertTrue(ProjectMemoryIndex.references(published).isEmpty())
+        assertEquals(published, ProjectMemoryIndex.render(published, listOf(ref), global = true))
+        assertNull(ProjectMemoryIndex.managedBlock(ProjectMemoryIndex.render(published, emptyList(), global = true), global = true))
+        assertEquals(NativeGlobalContextBlock.block(original), NativeGlobalContextBlock.block(published))
+        assertTrue(runCatching { ProjectMemoryIndex.reference(note(), "") }.isFailure)
+        assertTrue(runCatching { ProjectMemoryIndex.reference(globalNote, project) }.isFailure)
+        assertTrue(runCatching { ProjectMemoryIndex.render(original, listOf(ProjectMemoryIndex.reference(note(), project)), global = true) }.isFailure)
+        assertTrue(runCatching { ProjectMemoryIndex.render(original, listOf("~/.antigem/memory/global/INDEX.md"), global = true) }.isFailure)
+        assertEquals(setOf(ProjectMemoryTarget.CODEX, ProjectMemoryTarget.AGY, ProjectMemoryTarget.CLAUDE,
+            ProjectMemoryTarget.OPENCODE), ProjectMemoryTarget.forScope("").toSet())
+        assertFalse(ProjectMemoryTarget.CODEX in ProjectMemoryTarget.forScope(project))
+    }
+
     @Test fun rejectsCrossProjectAndMalformedReferences() {
         assertTrue(runCatching { ProjectMemoryIndex.reference(note(), "/other") }.isFailure)
         assertTrue(runCatching { ProjectMemoryIndex.reference(note("../bad.md"), project) }.isFailure)

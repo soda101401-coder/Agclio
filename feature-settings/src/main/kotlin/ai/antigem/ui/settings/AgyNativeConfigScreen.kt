@@ -189,9 +189,9 @@ internal fun AgyNativeConfigScreen(
             }
             snapshot?.let { state ->
                 if (ai.antigem.data.memory.AgyLearningExcerpt.eligible(state) &&
-                    !AuthPreferences.isRemoteEndpoint() && draft == state.text) {
+                    !historical && !AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint() && draft == state.text) {
                     DsSettingsGroup(1) {
-                        DsSettingsRow(title = "提取公共项目记忆",
+                        DsSettingsRow(title = if (state.target.workspace == null) "提取公共全局记忆" else "提取公共项目记忆",
                             subtitle = "复制已保存的规则或 Skill 中的知识，保留原文件",
                             icon = DsRoundedIcons.Memory, enabled = !busy, onClick = {
                                 importScope = ai.antigem.data.memory.MemoryBridgeClient.storageScope()
@@ -262,7 +262,7 @@ internal fun AgyNativeConfigScreen(
             }
             DsConfirmDialog(
                 title = "提取 AGY 原生知识",
-                message = "将已保存文件中的原文片段复制为项目被动记忆，不自动分发或执行规则。\n${original.path}",
+                message = "将已保存文件中的原文片段复制为${if (original.target.workspace == null) "全局" else "项目"}被动记忆，不自动分发或执行规则。\n${original.path}",
                 confirmLabel = "保存知识", dismissLabel = "取消", confirmEnabled = valid && review.ready && !busy,
                 onDismiss = { importSnapshot = null },
                 onConfirm = {
@@ -274,7 +274,7 @@ internal fun AgyNativeConfigScreen(
                     scope.launch {
                         try {
                             val created = importer.importExcerpt(original, excerpt, capturedScope)
-                            importNotice = if (created) "已复制到公共项目记忆" else "已有相同内容或已编辑的原生副本，保留现有记忆"
+                            importNotice = if (created) "已复制到公共${if (original.target.workspace == null) "全局" else "项目"}记忆" else "已有相同内容或已编辑的原生副本，保留现有记忆"
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (failure: Exception) { error = failure.message ?: "原生知识导入失败。" }
                         finally { busy = false }

@@ -10,29 +10,32 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
 
-/** Imports user-reviewed excerpts of saved project customizations, never /learn proposals. */
+/** Imports user-reviewed excerpts of saved native customizations, never /learn proposals. */
 object AgyLearningExcerpt {
     fun eligible(snapshot: AgyNativeConfigSnapshot): Boolean =
-        snapshot.exists && snapshot.kind in setOf(AgyNativeConfigKind.RULE, AgyNativeConfigKind.SKILL,
-            AgyNativeConfigKind.AGENTS_MD, AgyNativeConfigKind.GEMINI_MD) &&
-            snapshot.target.workspace?.let { it.startsWith("/") && it != "/" &&
-                it.split('/').none { part -> part == ".." } && it.none { ch -> ch.isISOControl() } } == true
+        snapshot.exists && (snapshot.kind.skill || snapshot.kind in setOf(AgyNativeConfigKind.RULE,
+            AgyNativeConfigKind.CLI_RULE, AgyNativeConfigKind.AGENTS_MD, AgyNativeConfigKind.GEMINI_MD,
+            AgyNativeConfigKind.CONFIG_AGENTS_MD, AgyNativeConfigKind.CONFIG_GEMINI_MD)) &&
+            (snapshot.target.workspace?.let { it.startsWith("/") && it != "/" &&
+                it.split('/').none { part -> part == ".." } && it.none { ch -> ch.isISOControl() } } ?: true)
 
     fun validate(source: String, excerpt: String): String {
         val text = excerpt.trim()
         require(text.isNotBlank() && text.toByteArray(Charsets.UTF_8).size <= 32 * 1024) { "请选择 32 KiB 以内的非空原文。" }
-        val block = ProjectMemoryIndex.managedBlock(source)
-        // Check either side separately: never join text across a removed managed block.
-        val originalParts = if (block == null) listOf(source) else listOf(source.substringBefore(block), source.substringAfter(block))
+        val managed = listOfNotNull(ProjectMemoryIndex.managedBlock(source),
+            ProjectMemoryIndex.managedBlock(source, global = true), NativeGlobalContextBlock.block(source))
+        // Never join text across a managed block or import our own published knowledge.
+        val originalParts = managed.fold(listOf(source)) { parts, block -> parts.flatMap { it.split(block) } }
         require(originalParts.any { it.contains(text) } && !text.contains("<!-- agclio:project-memory:") &&
+            !text.contains("<!-- agclio:global-memory:") && !text.contains("<!-- agclio:global-context:") &&
             !text.contains("~/.antigem/memory/")) { "只能复制已保存的原文，不导入 Agclio 已分发的知识索引。" }
         return text
     }
 
     fun origin(snapshot: AgyNativeConfigSnapshot, excerpt: String): NativeMemoryOrigin {
-        val kind = when (snapshot.kind) {
-            AgyNativeConfigKind.RULE -> "rule"
-            AgyNativeConfigKind.SKILL -> "skill"
+        val kind = when {
+            snapshot.kind.skill -> "skill"
+            snapshot.kind in setOf(AgyNativeConfigKind.RULE, AgyNativeConfigKind.CLI_RULE) -> "rule"
             else -> "instructions"
         }
         return NativeMemoryOrigin.capture("agy", kind, snapshot.path, snapshot.text, excerpt)
@@ -51,8 +54,8 @@ class AgyLearningImporter(context: Context) {
 
     suspend fun importExcerpt(snapshot: AgyNativeConfigSnapshot, excerpt: String, storageScope: String): Boolean =
         gate.withLock {
-            require(AgyLearningExcerpt.eligible(snapshot)) { "请先打开已保存的项目规则或 Skill。" }
-            val project = requireNotNull(snapshot.target.workspace).trimEnd('/')
+            require(AgyLearningExcerpt.eligible(snapshot)) { "请先打开已保存的原生指令、规则或 Skill。" }
+            val project = snapshot.target.workspace?.trimEnd('/')
             fun verify() {
                 check(!AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode &&
                     RuntimeEnvironments.current(app).id == snapshot.runtimeId &&
@@ -69,10 +72,10 @@ class AgyLearningImporter(context: Context) {
             val origin = AgyLearningExcerpt.origin(snapshot, text)
             if (origin.alreadyImported(existing, project)) return@withLock false
             val saved = MemoryBridgeClient.save(id = null, file = AgyLearningExcerpt.fileName(snapshot.path, text),
-                scope = "project", project = project, mode = "passive",
+                scope = if (project == null) "global" else "project", project = project, mode = "passive",
                 description = "AGY 原生知识 · ${snapshot.kind.title} · ${snapshot.target.name.orEmpty()}",
                 text = text, storageScope = storageScope, origin = origin).getOrThrow()
-            check(saved.isProject && saved.text.trim() == text && !saved.isAlways) { "公共记忆保存结果异常，请刷新核对。" }
+            check(origin.sameScope(saved, project) && saved.text.trim() == text && !saved.isAlways) { "公共记忆保存结果异常，请刷新核对。" }
             AgentMemory.changed()
             true
         }
