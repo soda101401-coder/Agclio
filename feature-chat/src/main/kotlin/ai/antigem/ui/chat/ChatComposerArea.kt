@@ -410,6 +410,8 @@ internal fun ChatComposerArea(
                 val panelHeight = (configuration.screenHeightDp.dp * 0.55f).coerceAtMost(420.dp)
                 val panelWidth = (configuration.screenWidthDp.dp - 24.dp).coerceIn(1.dp, 400.dp)
 
+                val availability = resolveComposerAvailability(state, activeControls, hasBackendControls)
+
                 // Chat Input Bar with Bottom Model & Thinking Selector Pills (Claude Android Style)
                 if (!isReadOnlyChat) ChatInputBar(
                     onComposerWidthChanged = onComposerWidthChanged,
@@ -419,23 +421,9 @@ internal fun ChatComposerArea(
                     contextState = if (state.showContextUsage) state.activeContextState else null,
                     contextAtTop = state.contextAtComposerTop,
                     onOpenContextDetails = { callbacks.onOpenChatTelemetry() },
-                    isOnline = if (hasBackendControls) activeControls?.canSend == true else if (isPaseoChat) state.paseoConnected else if (isCodexChat) codexState.isComposerOnline
-                        else if (isOpenCodeChat) !openCodeState.isBlocking else if (isClaudeChat) !claudeState.isBlocking else systemConnectionState.canSend,
-                    isAuth = if (hasBackendControls || isPaseoChat) true else if (isCodexChat) codexState != ai.antigem.data.agent.codex.CodexState.SIGNED_OUT else if (isOpenCodeChat) true else if (isClaudeChat) claudeChatState != ai.antigem.data.agent.claude.ClaudeStatus.SIGNED_OUT && claudeChatState != ai.antigem.data.agent.claude.ClaudeStatus.SIGNING_IN else systemConnectionState.isAuth,
-                    offlineMessage = if (hasBackendControls) "Agent 尚未连接，请稍后重试。" else if (isCodexChat) when (codexState) {
-                        ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED -> stringResource(R.string.chat_screen_codex_is_not_installed_on_the_server)
-                        ai.antigem.data.agent.codex.CodexState.DISABLED, ai.antigem.data.agent.codex.CodexState.OUTDATED -> stringResource(R.string.chat_screen_restart_the_server_to_use_codex)
-                        else -> stringResource(R.string.chat_screen_the_server_is_offline_start_it_to)
-                    } else if (isOpenCodeChat) when (openCodeState) {
-                        ai.antigem.data.agent.opencode.OpenCodeState.NOT_INSTALLED -> stringResource(R.string.chat_screen_opencode_is_not_installed_on_the_server)
-                        ai.antigem.data.agent.opencode.OpenCodeState.DISABLED, ai.antigem.data.agent.opencode.OpenCodeState.OUTDATED -> stringResource(R.string.chat_screen_restart_the_server_to_use_opencode)
-                        else -> stringResource(R.string.chat_screen_the_server_is_offline_start_it_to)
-                    } else if (isClaudeChat) when (claudeState) {
-                        ai.antigem.data.agent.claude.ClaudeStatus.NOT_INSTALLED -> stringResource(R.string.chat_screen_claude_code_is_not_installed_set_it)
-                        ai.antigem.data.agent.claude.ClaudeStatus.BRIDGE_OUTDATED -> stringResource(R.string.chat_screen_restart_the_local_server_to_use_claude)
-                        else -> stringResource(R.string.chat_screen_the_local_server_is_offline_start_it)
-                    } else if (state.agyNotInstalled) stringResource(R.string.upgrade_201_chat_antigravity_not_installed)
-                    else stringResource(R.string.chat_screen_server_is_offline_start_the_server_to),
+                    isOnline = availability.isOnline,
+                    isAuth = availability.isAuth,
+                    offlineMessage = availability.offlineMessage(context),
                     selectedModel = state.currentModel,
                     quota = if (state.showModelQuota) state.currentQuota else null,
                     showModelSelector = true,
@@ -788,35 +776,6 @@ internal fun ChatComposerArea(
     )
 }
 
-private val ai.antigem.data.agent.codex.CodexState.isComposerOnline: Boolean
-    get() = this != ai.antigem.data.agent.codex.CodexState.OFFLINE &&
-        this != ai.antigem.data.agent.codex.CodexState.NOT_INSTALLED &&
-        this != ai.antigem.data.agent.codex.CodexState.DISABLED &&
-        this != ai.antigem.data.agent.codex.CodexState.OUTDATED
-
-private fun ai.antigem.data.agent.AgentControl.toComposerGroup(
-    context: android.content.Context,
-    pending: ConfirmedComposerChoice? = null,
-    select: (String, String) -> Unit,
-): ComposerOptionGroup {
-    val display = ai.antigem.ui.components.AgentControlText.localize(context, this)
-    return ComposerOptionGroup(semantic, display.label, display.composerChoices(pending?.target, pending?.inFlight).map { choice ->
-        ComposerControlOption(choice.id, choice.displayLabel, choice.id == selectedId,
-            requested = pending?.target == choice.id,
-            confirmedWrite = confirmedWrite,
-            confirming = pending?.inFlight != null,
-            description = choice.description.ifBlank { display.description }) {
-            select(id, choice.id)
-        }
-    }, advanced = placement == ai.antigem.data.agent.AgentControlPlacement.MORE ||
-        semantic !in setOf(
-            ai.antigem.data.agent.AgentControlCategory.MODE,
-            ai.antigem.data.agent.AgentControlCategory.REASONING,
-            ai.antigem.data.agent.AgentControlCategory.PERMISSION,
-            ai.antigem.data.agent.AgentControlCategory.SPEED,
-        ), id = id, type = type)
-}
-
 private enum class ComposerControlSource {
     UNAVAILABLE, ROUTED, NATIVE_OPTIONS, AGY_ACP_DRAFT
 }
@@ -857,17 +816,8 @@ private fun ChatComposerModelControls(
     val selectedModelId = state.selectedModelId
     val currentModel = state.currentModel
     val isPaseoChat = state.isPaseoChat
-    val codexState = state.codexState
     fun showToast(message: String, type: ChatToastType? = null) = callbacks.showToast(message, type)
-    val modelControlsReady = !state.serverRestarting && when {
-        hasBackendControls -> activeControls?.connection == ai.antigem.data.agent.AgentConnection.READY
-        isPaseoChat -> state.paseoConnected
-        state.isClaudeChat -> state.claudeChatState == ai.antigem.data.agent.claude.ClaudeStatus.READY
-        state.isCodexChat -> codexState.isComposerOnline &&
-            codexState != ai.antigem.data.agent.codex.CodexState.SIGNED_OUT
-        state.isOpenCodeChat -> !state.openCodeState.isBlocking
-        else -> !state.agyNotInstalled && state.systemConnectionState.canSend
-    }
+    val modelControlsReady = resolveComposerAvailability(state, activeControls, hasBackendControls).controlsReady
     val primaryAgent = when {
         isPaseoChat -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
         else -> currentConv?.agent ?: draftAgent
@@ -976,10 +926,8 @@ private fun routedComposerSections(
     }
     val context = LocalContext.current
     val controlGroups = remember(controls.options, controls.conversationId, context, viewModel) {
-        controls.options.filter { it.isChatControl }.map { option ->
-            option.toComposerGroup(context) { id, choice ->
-                viewModel.selectChatOption(id, choice, controls.conversationId)
-            }
+        projectComposerControlGroups(context, controls.options) { option, choice ->
+            viewModel.selectChatOption(option.id, choice, controls.conversationId)
         }
     }
     LaunchedEffect(controls.conversationId, state.showModelQuota) {
@@ -1040,14 +988,15 @@ private fun nativeComposerSections(
             options.filter { it.id !in lastOptions }
     }
     val controlGroups = remember(displayOptions, pending, binding, context, viewModel, backend, conversationId, selectedModelId) {
-        displayOptions.filter { it.isChatControl }.map { option ->
-            val requested = binding?.let { pending[ChatViewModel.NativeComposerKey(it, option.id)] }
-            option.toComposerGroup(context, pending = requested) { id, choice ->
-                if (option.confirmedWrite) {
-                    if (binding != null) viewModel.selectConfirmedComposerChoice(binding, option, choice)
-                } else if (viewModel.isFocusedNativeOptionsBackend(backend, conversationId)) {
-                    backend.selectChatOption(conversationId, selectedModelId, id, choice)
-                }
+        projectComposerControlGroups(
+            context = context,
+            controls = displayOptions,
+            pendingOf = { option -> binding?.let { pending[ChatViewModel.NativeComposerKey(it, option.id)] } },
+        ) { option, choice ->
+            if (option.confirmedWrite) {
+                if (binding != null) viewModel.selectConfirmedComposerChoice(binding, option, choice)
+            } else if (viewModel.isFocusedNativeOptionsBackend(backend, conversationId)) {
+                backend.selectChatOption(conversationId, selectedModelId, option.id, choice)
             }
         }
     }

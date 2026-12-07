@@ -1,0 +1,152 @@
+package ai.antigem.ui.chat
+
+import ai.antigem.core.resources.R
+import ai.antigem.data.agent.AgentChatControls
+import ai.antigem.data.agent.AgentConnection
+import ai.antigem.data.agent.AgentControl
+import ai.antigem.data.agent.AgentControlCategory
+import ai.antigem.data.agent.AgentControlPlacement
+import ai.antigem.data.agent.claude.ClaudeStatus
+import ai.antigem.data.agent.codex.CodexState
+import ai.antigem.data.agent.opencode.OpenCodeState
+import ai.antigem.ui.components.AgentControlText
+import android.content.Context
+
+/**
+ * Single presentation-side resolver for composer availability and control-group projection.
+ *
+ * Strictly preserves backend authority: never invents, mutates, or overrides native
+ * `selectedId`, `confirmedWrite`, or pending confirmation state.
+ */
+internal data class ComposerAvailability(
+    val isOnline: Boolean,
+    val isAuth: Boolean,
+    val controlsReady: Boolean,
+    val offlineMessageRes: Int? = null,
+    val offlineMessageOverride: String? = null,
+) {
+    fun offlineMessage(context: Context): String =
+        offlineMessageOverride ?: context.getString(offlineMessageRes ?: R.string.chat_screen_server_is_offline_start_the_server_to)
+}
+
+internal val CodexState.isComposerOnline: Boolean
+    get() = this != CodexState.OFFLINE &&
+        this != CodexState.NOT_INSTALLED &&
+        this != CodexState.DISABLED &&
+        this != CodexState.OUTDATED
+
+internal fun resolveComposerAvailability(
+    state: ChatComposerUiState,
+    activeControls: AgentChatControls?,
+    hasBackendControls: Boolean,
+): ComposerAvailability {
+    val codexState = state.codexState
+    val openCodeState = state.openCodeState
+    val claudeState = state.claudeState
+    val claudeChatState = state.claudeChatState
+    val systemState = state.systemConnectionState
+
+    val isOnline = when {
+        hasBackendControls -> activeControls?.canSend == true
+        state.isPaseoChat -> state.paseoConnected
+        state.isCodexChat -> codexState.isComposerOnline
+        state.isOpenCodeChat -> !openCodeState.isBlocking
+        state.isClaudeChat -> !claudeState.isBlocking
+        else -> systemState.canSend
+    }
+    val isAuth = when {
+        hasBackendControls || state.isPaseoChat -> true
+        state.isCodexChat -> codexState != CodexState.SIGNED_OUT
+        state.isOpenCodeChat -> true
+        state.isClaudeChat -> claudeChatState != ClaudeStatus.SIGNED_OUT && claudeChatState != ClaudeStatus.SIGNING_IN
+        else -> systemState.isAuth
+    }
+    val controlsReady = !state.serverRestarting && when {
+        hasBackendControls -> activeControls?.connection == AgentConnection.READY
+        state.isPaseoChat -> state.paseoConnected
+        state.isClaudeChat -> claudeChatState == ClaudeStatus.READY
+        state.isCodexChat -> codexState.isComposerOnline && codexState != CodexState.SIGNED_OUT
+        state.isOpenCodeChat -> !openCodeState.isBlocking
+        else -> !state.agyNotInstalled && systemState.canSend
+    }
+    val offlineOverride = if (hasBackendControls) "Agent 尚未连接，请稍后重试。" else null
+    val offlineRes = when {
+        hasBackendControls -> null
+        state.isCodexChat -> when (codexState) {
+            CodexState.NOT_INSTALLED -> R.string.chat_screen_codex_is_not_installed_on_the_server
+            CodexState.DISABLED, CodexState.OUTDATED -> R.string.chat_screen_restart_the_server_to_use_codex
+            else -> R.string.chat_screen_the_server_is_offline_start_it_to
+        }
+        state.isOpenCodeChat -> when (openCodeState) {
+            OpenCodeState.NOT_INSTALLED -> R.string.chat_screen_opencode_is_not_installed_on_the_server
+            OpenCodeState.DISABLED, OpenCodeState.OUTDATED -> R.string.chat_screen_restart_the_server_to_use_opencode
+            else -> R.string.chat_screen_the_server_is_offline_start_it_to
+        }
+        state.isClaudeChat -> when (claudeState) {
+            ClaudeStatus.NOT_INSTALLED -> R.string.chat_screen_claude_code_is_not_installed_set_it
+            ClaudeStatus.BRIDGE_OUTDATED -> R.string.chat_screen_restart_the_local_server_to_use_claude
+            else -> R.string.chat_screen_the_local_server_is_offline_start_it
+        }
+        state.agyNotInstalled -> R.string.upgrade_201_chat_antigravity_not_installed
+        else -> R.string.chat_screen_server_is_offline_start_the_server_to
+    }
+    return ComposerAvailability(
+        isOnline = isOnline,
+        isAuth = isAuth,
+        controlsReady = controlsReady,
+        offlineMessageRes = offlineRes,
+        offlineMessageOverride = offlineOverride,
+    )
+}
+
+internal val CORE_COMPOSER_CATEGORIES: Set<AgentControlCategory> = setOf(
+    AgentControlCategory.MODE,
+    AgentControlCategory.REASONING,
+    AgentControlCategory.PERMISSION,
+    AgentControlCategory.SPEED,
+)
+
+/**
+ * Projects raw backend [AgentControl]s into [ComposerOptionGroup]s using one shared rule
+ * across both routed (ACP/Paseo) and native-options (AGY Hub/Codex/Claude/OpenCode) paths.
+ */
+internal fun projectComposerControlGroups(
+    controls: List<AgentControl>,
+    localize: (AgentControl) -> AgentControl,
+    pendingOf: (AgentControl) -> ConfirmedComposerChoice? = { null },
+    onSelect: (AgentControl, String) -> Unit,
+): List<ComposerOptionGroup> = controls.filter { it.isChatControl }.map { raw ->
+    val display = localize(raw)
+    val pending = pendingOf(raw)
+    ComposerOptionGroup(
+        category = raw.semantic,
+        title = display.label,
+        options = display.composerChoices(pending?.target, pending?.inFlight).map { choice ->
+            ComposerControlOption(
+                id = choice.id,
+                label = choice.displayLabel,
+                selected = choice.id == raw.selectedId,
+                requested = pending?.target == choice.id,
+                confirmedWrite = raw.confirmedWrite,
+                confirming = pending?.inFlight != null,
+                description = choice.description.ifBlank { display.description },
+                onSelect = { onSelect(raw, choice.id) },
+            )
+        },
+        advanced = raw.placement == AgentControlPlacement.MORE || raw.semantic !in CORE_COMPOSER_CATEGORIES,
+        id = raw.id,
+        type = raw.type,
+    )
+}
+
+internal fun projectComposerControlGroups(
+    context: Context,
+    controls: List<AgentControl>,
+    pendingOf: (AgentControl) -> ConfirmedComposerChoice? = { null },
+    onSelect: (AgentControl, String) -> Unit,
+): List<ComposerOptionGroup> = projectComposerControlGroups(
+    controls = controls,
+    localize = { AgentControlText.localize(context, it) },
+    pendingOf = pendingOf,
+    onSelect = onSelect,
+)
