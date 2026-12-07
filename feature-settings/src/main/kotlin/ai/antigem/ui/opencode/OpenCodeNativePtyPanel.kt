@@ -191,6 +191,7 @@ private fun OpenCodeAttachedTerminal(session: LocalPtySession, onDetach: () -> U
         val title by session.title.collectAsState()
         val exited by session.isExited.collectAsState()
         val exitCode by session.exitCode.collectAsState()
+        // ui-native: full-screen PTY terminal modal window
         Dialog(onDismissRequest = onDetach, properties = DialogProperties(
             usePlatformDefaultWidth = false, decorFitsSystemWindows = false
         )) {

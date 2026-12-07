@@ -392,7 +392,7 @@ private fun ProjectCard(
                 Spacer(Modifier.width(8.dp))
                 Text(p.name, style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Box {
-                    DsIconButton(icon = DsRoundedIcons.More, label = stringResource(R.string.text_selection_more), iconSize = 18.dp, modifier = Modifier.size(32.dp), onClick = { menu = true })
+                    DsIconButton(icon = DsRoundedIcons.More, label = stringResource(R.string.text_selection_more), iconSize = 18.dp, onClick = { menu = true })
                     DsAnchoredPopup(expanded = menu, onDismissRequest = { menu = false }) {
                         DsActionItem(text = { Text(stringResource(R.string.agy_cloud_ui_rename)) }, onClick = { menu = false; onRename() })
                         DsActionItem(text = { Text(stringResource(R.string.browser_screen_delete)) }, destructive = true, onClick = { menu = false; onDelete() })
@@ -524,7 +524,7 @@ private fun CloudProjectEditor(
                 items(shown, key = { AgyCloud.resourceKey(it).let { k -> k.type+":"+k.id } }) { r ->
                     val k = AgyCloud.resourceKey(r)
                     val checked = k in picked
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(enabled = !saving) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable(enabled = !saving) {
                         picked = if (checked) picked - k else picked + (k to r)
                     }, verticalAlignment = Alignment.CenterVertically) {
                         DsCheckbox(checked = checked, onCheckedChange = { on ->
@@ -668,7 +668,7 @@ private fun StripChip(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
         onClick = onClick,
         kind = DsButtonKind.SECONDARY,
         leadingIcon = icon,
-        minHeight = 32.dp
+        minHeight = 36.dp
     )
 }
 
@@ -702,7 +702,7 @@ fun CloudRunCommandDialog(onRun: (String) -> Unit, onDismiss: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 examples.take(3).forEach { e ->
-                    DsButton(text = e, onClick = { cmd = e }, kind = DsButtonKind.SECONDARY, minHeight = 32.dp)
+                    DsButton(text = e, onClick = { cmd = e }, kind = DsButtonKind.SECONDARY, minHeight = 36.dp)
                 }
             }
             Spacer(Modifier.height(8.dp))

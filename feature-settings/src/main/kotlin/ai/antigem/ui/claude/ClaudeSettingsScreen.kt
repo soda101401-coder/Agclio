@@ -1297,7 +1297,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                     val open = openNote == f.name
                     DsHairlineDivider(Modifier.padding(vertical = 6.dp))
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { openNote = if (open) null else f.name },
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.xs)).clickable { openNote = if (open) null else f.name },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {

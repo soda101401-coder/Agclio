@@ -343,7 +343,7 @@ private fun ModelsCard(backend: OpenCodeChatBackend) {
             val open = expanded[providerId] == true
             DsHairlineDivider(Modifier.padding(vertical = 6.dp))
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { expanded[providerId] = !open }.padding(vertical = 2.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable { expanded[providerId] = !open }.padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -422,7 +422,7 @@ private fun AllProvidersSheet(list: List<OpenCodeAuth.Integration>, onDismiss: (
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
                 items(shown, key = { it.id }) { integ ->
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onPick(integ) }.padding(horizontal = 8.dp, vertical = 11.dp),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm)).clickable { onPick(integ) }.padding(horizontal = 8.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {

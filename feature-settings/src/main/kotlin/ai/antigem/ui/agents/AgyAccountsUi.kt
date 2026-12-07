@@ -220,7 +220,6 @@ fun AgyAccountsCard(
                                 enabled = !busy,
                                 tint = subtle,
                                 iconSize = 18.dp,
-                                modifier = Modifier.size(34.dp),
                                 onClick = {
                                     ask = AccountsAsk(
                                         title = context.getString(R.string.upgrade_201_delete_saved_copy, acc.name),

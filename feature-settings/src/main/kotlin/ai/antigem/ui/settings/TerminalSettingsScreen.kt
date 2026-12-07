@@ -396,7 +396,7 @@ private fun TerminalShellSettings() {
             DsButton(
                 text = stringResource(R.string.agent_sheet_ui_refresh),
                 kind = DsButtonKind.TEXT,
-                minHeight = 32.dp,
+                minHeight = 36.dp,
                 enabled = !busy && !saving,
                 onClick = { refresh++ }
             )

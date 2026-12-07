@@ -706,8 +706,8 @@ private fun ProviderEditor(
                                     kind = DsButtonKind.TEXT,
                                     enabled = !testing
                                 )
-                                DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.claude_providers_page_edit_model), iconSize = 16.dp, modifier = Modifier.size(32.dp), onClick = { editingModel = m })
-                                DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.claude_providers_page_remove_model), iconSize = 16.dp, modifier = Modifier.size(32.dp), onClick = { models = models - m })
+                                DsIconButton(icon = DsRoundedIcons.Edit, label = stringResource(R.string.claude_providers_page_edit_model), iconSize = 16.dp, onClick = { editingModel = m })
+                                DsIconButton(icon = DsRoundedIcons.Close, label = stringResource(R.string.claude_providers_page_remove_model), iconSize = 16.dp, onClick = { models = models - m })
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -989,7 +989,7 @@ private fun FetchedModelsDialog(
                 items(shown, key = { it.id }) { m ->
                     val added = m.id in existing
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.sm))
                             .clickable(enabled = !added) { picked = if (m.id in picked) picked - m.id else picked + m.id },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1101,7 +1101,7 @@ private fun RawResponseDialog(raw: ClaudeFetchRaw, onDismiss: () -> Unit) {
             }
             if (raw.paging_error.isNotBlank()) Text(stringResource(R.string.claude_providers_page_stopped_early, raw.paging_error.toString()), style = AntiGemDesign.typography.rowSubtitle, color = QuotaAmber)
             Text(stringResource(R.string.claude_providers_page_the_body_below_is_the_first_page), style = AntiGemDesign.typography.rowSubtitle, color = muted)
-            Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+            Surface(shape = RoundedCornerShape(AntiGemDesign.radii.sm), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
                 Column(Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(8.dp)) {
                     Text(raw.body.ifBlank { "（空响应体）" } + if (raw.truncated) "\n…（已截断）" else "", style = AntiGemDesign.typography.codeInline)
                 }

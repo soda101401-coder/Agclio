@@ -103,6 +103,7 @@ import org.json.JSONArray
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.daemon.IdeApiClient
+import ai.antigem.theme.AntiGemDesign
 
 
 /** Settings root: summaries describe the actual selected runtime and app preferences. */
@@ -292,7 +293,7 @@ private fun MainSettingsMenu(
                     DsIconKind.About.vector, c.accentAlt, resources.getString(SettingsSection.ABOUT.titleRes),
                     "v${ai.antigem.data.preferences.AppBuildConfig.versionName}",
                     leading = { ai.antigem.ui.components.AppIconImage(contentDescription = null,
-                        modifier = Modifier.size(24.dp).clip(RoundedCornerShape(6.dp))) }
+                        modifier = Modifier.size(24.dp).clip(RoundedCornerShape(AntiGemDesign.radii.xs))) }
                 ) { onNavigate(SettingsSection.ABOUT) }
             )
         )

@@ -530,9 +530,9 @@ private fun ComposerGlowSettingsSection(config: ai.antigem.data.preferences.Comp
         Surface(
             modifier = Modifier.fillMaxWidth().composerActiveBorderGlow(
                 active = previewConfig.isEnabled, config = previewConfig,
-                cornerRadius = 16.dp, isDark = isDark
+                cornerRadius = AntiGemDesign.radii.md, isDark = isDark
             ),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(AntiGemDesign.radii.md),
             color = MaterialTheme.colorScheme.background,
             border = if (previewConfig.isEnabled) null else BorderStroke(
                 AntiGemDesign.borders.hairline,

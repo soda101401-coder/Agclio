@@ -371,7 +371,6 @@ private fun InstalledPluginsTabView(
                 icon = DsRoundedIcons.Refresh,
                 label = stringResource(R.string.agent_sheet_ui_refresh),
                 onClick = onRefresh,
-                modifier = Modifier.size(32.dp),
                 iconSize = 18.dp,
                 loading = isLoading,
                 loadingIndicatorSize = 16.dp
@@ -485,7 +484,7 @@ private fun InstalledPluginCard(
                                 onClick = { onSkillClick(s.name) },
                                 label = { Text("/${s.name}", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
                                 leadingIcon = { Icon(DsRoundedIcons.Skills, contentDescription = null, modifier = Modifier.size(12.dp)) },
-                                shape = RoundedCornerShape(6.dp)
+                                shape = RoundedCornerShape(AntiGemDesign.radii.xs)
                             )
                         }
                     }
@@ -527,7 +526,6 @@ private fun GooglePluginsStoreTabView(
                 icon = DsRoundedIcons.Refresh,
                 label = stringResource(R.string.agent_sheet_ui_refresh),
                 onClick = onRefresh,
-                modifier = Modifier.size(32.dp),
                 iconSize = 18.dp,
                 loading = isLoading,
                 loadingIndicatorSize = 16.dp
@@ -593,7 +591,7 @@ private fun GoogleCatalogPluginCard(
                     ) else DsButton(
                         text = stringResource(R.string.claude_settings_screen_install),
                         onClick = onInstall, kind = DsButtonKind.PRIMARY,
-                        enabled = !isInstalling, loading = isInstalling, minHeight = 32.dp
+                        enabled = !isInstalling, loading = isInstalling, minHeight = 36.dp
                     )
                 }
             )

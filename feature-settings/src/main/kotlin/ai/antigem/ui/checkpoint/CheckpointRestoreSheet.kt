@@ -236,7 +236,7 @@ private fun SheetHeader(cp: CheckpointSummary, fromChat: Boolean) {
     val agent = agentOf(cp.agent)
     val color = MaterialTheme.colorScheme.primary
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(AntiGemDesign.radii.md)).background(color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
             Icon(DsRoundedIcons.History, null, tint = color, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.width(12.dp))
@@ -297,7 +297,7 @@ private fun PreviewBody(projectPath: String, cp: CheckpointSummary, pv: Checkpoi
             if (pv.deleted > 0) CountChip(DsRoundedIcons.Remove, AppColors.danger, "${pv.deleted} 个被删除")
         }
         Spacer(Modifier.height(10.dp))
-        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = RoundedCornerShape(AntiGemDesign.radii.md), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
                 pv.files.forEachIndexed { i, f ->
                     if (i > 0) DsHairlineDivider()

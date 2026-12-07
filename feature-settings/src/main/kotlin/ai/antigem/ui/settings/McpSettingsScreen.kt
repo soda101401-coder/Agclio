@@ -520,14 +520,14 @@ private fun McpSubScreen(
                                 enabled = !isRefreshing && !isLoading,
                                 loading = isThisRefreshing,
                                 leadingIcon = DsRoundedIcons.Refresh,
-                                minHeight = 34.dp,
+                                minHeight = 36.dp,
                                 onClick = { onRefreshServer(server.name) }
                             )
                             DsButton(
                                 text = stringResource(R.string.chat_screen_edit),
                                 kind = DsButtonKind.TEXT,
                                 leadingIcon = DsRoundedIcons.Edit,
-                                minHeight = 34.dp,
+                                minHeight = 36.dp,
                                 onClick = {
                                     serverToEdit = server.spec ?: ai.antigem.domain.model.McpServerSpec(serverName = server.name)
                                     showDialog = true
@@ -538,7 +538,7 @@ private fun McpSubScreen(
                                 kind = DsButtonKind.TEXT,
                                 contentColor = MaterialTheme.colorScheme.error,
                                 leadingIcon = DsRoundedIcons.Delete,
-                                minHeight = 34.dp,
+                                minHeight = 36.dp,
                                 onClick = { serverToDelete = server.name }
                             )
                         }
@@ -994,7 +994,7 @@ private fun AddEditMcpServerDialog(
                     DsButton(
                         text = stringResource(R.string.settings_dialog_format),
                         kind = DsButtonKind.TEXT,
-                        minHeight = 32.dp,
+                        minHeight = 36.dp,
                         onClick = {
                             try {
                                 val parsed = org.json.JSONObject(rawJsonText)

@@ -78,6 +78,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import ai.antigem.theme.AntiGemDesign
 
 class ManageSpaceActivity : ComponentActivity() {
 
@@ -331,7 +332,7 @@ internal fun ManageSpaceScreen(
         ) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(6.dp)
+                shape = RoundedCornerShape(AntiGemDesign.radii.xs)
             ) {
                 Text(
                     text = "iknowwhatiamdoing",

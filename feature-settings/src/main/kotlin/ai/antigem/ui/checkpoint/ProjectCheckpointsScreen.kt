@@ -68,6 +68,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import ai.antigem.ui.designsystem.DsEmptyState
 import ai.antigem.ui.designsystem.DsEmptyStateKind
+import ai.antigem.theme.AntiGemDesign
 
 /**
  * Settings → Project checkpoints: on / off / per project, how long checkpoints are kept, and every project's
@@ -154,7 +155,7 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)) {
+                        Surface(shape = RoundedCornerShape(AntiGemDesign.radii.lg), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)) {
                             Icon(DsRoundedIcons.History, null, Modifier.padding(14.dp).size(28.dp))
                         }
                         Text(stringResource(R.string.settings_checkpoint_restore_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -261,7 +262,7 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
 
                 if (!managing && !storageLimits) {
                     SectionLabel(stringResource(R.string.workspace_checkpoint_good_to_know))
-                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = RoundedCornerShape(AntiGemDesign.radii.md), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(
                                 "只还原项目内的文件。智能体安装的软件包、项目外的文件、它启动的服务或发送的内容都不会被撤销。",
@@ -362,7 +363,7 @@ private fun ProjectCard(
     }
     Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(36.dp).clip(RoundedCornerShape(AntiGemDesign.radii.sm)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
                 Icon(DsRoundedIcons.Folder, null, tint = color, modifier = Modifier.size(19.dp))
             }
             Spacer(Modifier.width(12.dp))
@@ -479,9 +480,9 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, storage: String, o
 private fun HistoryRow(cp: CheckpointSummary, onClick: () -> Unit) {
     val agent = agentOf(cp.agent)
     val color = if (cp.isPreRestore) AppColors.info else MaterialTheme.colorScheme.primary
-    Surface(onClick = onClick, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(AntiGemDesign.radii.md), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(AntiGemDesign.radii.sm)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
                 Icon(if (cp.isPreRestore) DsRoundedIcons.Undo else DsRoundedIcons.History, null, tint = color, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(12.dp))

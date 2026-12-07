@@ -198,8 +198,7 @@ private fun StemGuideDialog(onDismiss: () -> Unit) {
                     DsIconButton(
                         icon = DsRoundedIcons.Close,
                         label = stringResource(R.string.accounts_ui_close),
-                        onClick = onDismiss,
-                        modifier = Modifier.size(36.dp)
+                        onClick = onDismiss
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.stem_rendering_screen_stem_diagrams_guide), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

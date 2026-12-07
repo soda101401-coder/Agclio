@@ -92,6 +92,7 @@ import org.json.JSONObject
 import org.json.JSONArray
 import ai.antigem.data.daemon.ProjectItem
 import ai.antigem.data.daemon.IdeDaemonManager
+import ai.antigem.theme.AntiGemDesign
 
 
  
@@ -150,7 +151,7 @@ internal fun FactoryResetDialogs(show: Boolean, onShown: () -> Unit) {
         ) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(6.dp)
+                shape = RoundedCornerShape(AntiGemDesign.radii.xs)
             ) {
                 Text(
                     text = "iknowwhatiamdoing",
@@ -920,14 +921,14 @@ private fun ProjectsBackupRestorePage(
                                         selectedProjectKeys = availableKeys
                                     },
                                     kind = DsButtonKind.TEXT,
-                                    minHeight = 32.dp
+                                    minHeight = 36.dp
                                 )
                                 DsButton(
                                     text = stringResource(R.string.settings_dialog_deselect_all),
                                     onClick = { selectedProjectKeys = emptySet() },
                                     kind = DsButtonKind.TEXT,
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    minHeight = 32.dp
+                                    minHeight = 36.dp
                                 )
                             }
                         }
@@ -1065,9 +1066,9 @@ private fun ProjectsBackupRestorePage(
 
                         if (manifestProjects.isNotEmpty()) {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(AntiGemDesign.radii.sm),
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)),
+                                border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

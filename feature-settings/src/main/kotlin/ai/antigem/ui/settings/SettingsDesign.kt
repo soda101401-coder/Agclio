@@ -176,6 +176,7 @@ internal fun SettingsSubPage(
     titleLeading: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // ui-native: full-screen settings page modal host
     Dialog(
         onDismissRequest = onBack,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)

@@ -821,7 +821,7 @@ private fun CommandsSubScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Surface(
-                                        shape = RoundedCornerShape(6.dp),
+                                        shape = RoundedCornerShape(AntiGemDesign.radii.xs),
                                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                                     ) {
                                         Text(
@@ -846,7 +846,6 @@ private fun CommandsSubScreen(
                                     icon = DsRoundedIcons.Delete,
                                     label = stringResource(R.string.settings_dialog_delete_rule),
                                     onClick = { onRemovePermissionRule(rule.rawString) },
-                                    modifier = Modifier.size(28.dp),
                                     tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
                                     iconSize = 18.dp
                                 )
@@ -1005,7 +1004,7 @@ private fun CommandsSubScreen(
                                         },
                                         modifier = Modifier.weight(1f),
                                         kind = DsButtonKind.OUTLINE,
-                                        minHeight = 34.dp
+                                        minHeight = 36.dp
                                     )
                                     DsButton(
                                         text = stringResource(R.string.settings_dialog_machine),
@@ -1015,7 +1014,7 @@ private fun CommandsSubScreen(
                                         },
                                         modifier = Modifier.weight(1f),
                                         kind = DsButtonKind.OUTLINE,
-                                        minHeight = 34.dp
+                                        minHeight = 36.dp
                                     )
                                     DsButton(
                                         text = stringResource(R.string.settings_dialog_turbo),
@@ -1025,7 +1024,7 @@ private fun CommandsSubScreen(
                                         },
                                         modifier = Modifier.weight(1f),
                                         kind = DsButtonKind.OUTLINE,
-                                        minHeight = 34.dp
+                                        minHeight = 36.dp
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -1094,12 +1093,12 @@ private fun CommandsSubScreen(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
                         .clickable { onSetDefaultApprovalScope(scopeKey) },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(AntiGemDesign.radii.sm),
                     color = if (isSelected) dsSoftSelectedFill() else cardBg,
                     border = BorderStroke(
-                        1.5.dp,
+                        AntiGemDesign.borders.focus,
                         if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                     )
                 ) {
@@ -1261,7 +1260,7 @@ private fun AddPermissionRuleDialog(
             // Preview
             if (patternText.isNotBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(AntiGemDesign.radii.sm),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1307,7 +1306,6 @@ private fun PermissionRefreshAction(loading: Boolean, onRefresh: () -> Unit) {
         icon = DsRoundedIcons.Refresh,
         label = stringResource(R.string.agent_sheet_ui_refresh),
         onClick = onRefresh,
-        modifier = Modifier.size(36.dp),
         tint = MaterialTheme.colorScheme.onSurface,
         iconSize = 20.dp,
         loading = loading,
