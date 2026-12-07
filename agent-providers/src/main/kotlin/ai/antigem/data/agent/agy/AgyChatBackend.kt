@@ -738,9 +738,7 @@ class AgyChatBackend(
         securityManager.projectFor(conversation, unstarted = conversation?.id in unstartedCascadeIds)
 
     fun canConfigureConversationSecurity(conversation: Conversation?): Boolean =
-        securityManager.settingsMatchConversation(conversation, unstarted = conversation?.id in unstartedCascadeIds) &&
-            (conversation == null || (conversation.workspaceUri.isNullOrBlank() && conversation.cloudProjectId == null) ||
-                conversationSecurityProject(conversation) != null)
+        securityManager.settingsMatchConversation(conversation, unstarted = conversation?.id in unstartedCascadeIds)
 
     /** Read-only projection of model variants and the currently bound Hub security settings. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -837,7 +835,7 @@ class AgyChatBackend(
                                 AgentControlChoice("ARTIFACT_REVIEW_MODE_AUTO", "智能", "由 AGY 决定是否请求审阅"),
                                 AgentControlChoice("ARTIFACT_REVIEW_MODE_TURBO", "自动")),
                             category = "review", scope = if (project == null) AgentControlScope.GLOBAL else AgentControlScope.WORKSPACE,
-                            confirmedWrite = true, placement = AgentControlPlacement.SETTINGS)
+                            confirmedWrite = true, placement = AgentControlPlacement.MORE)
                     }
                 }.distinctUntilChanged()
                 emitAll(combine(permissions, reviews) { permission, review ->

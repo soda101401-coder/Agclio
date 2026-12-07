@@ -17,7 +17,10 @@ internal data class AcpChatControlMapping(
     val values: Map<String, Map<String, JsonPrimitive>>,
 )
 
-internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpChatControlMapping {
+internal fun AcpChatBackend.SessionState.mapControls(
+    connected: Boolean,
+    allowAgySandboxMode: Boolean = false,
+): AcpChatControlMapping {
     val setup = transcript.setup
     val options = (setup?.get("configOptions") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         .filter { it.text("type") in listOf(null, "select", "boolean") }
@@ -41,7 +44,7 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
             )
         } else entries.mapNotNull { (entry, group) ->
             val value = (entry["value"] as? JsonPrimitive)?.takeIf { it.isString } ?: return@mapNotNull null
-            if (transcript.provider.id == "agy" && option.isAcpModeOption() && value.content == "auto") return@mapNotNull null
+            if (!allowAgySandboxMode && transcript.provider.id == "agy" && option.isAcpModeOption() && value.content == "auto") return@mapNotNull null
             AgentControlChoice(value.content, entry.text("name") ?: value.content,
                 description = entry.text("description").orEmpty(), groupLabel = group) to value
         }
@@ -102,9 +105,9 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
     if (options.none { it.isAcpModeOption() }) {
         setup?.obj("modes")?.let { modes ->
             val choices = (modes["availableModes"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-                .mapNotNull { item -> item.text("id")?.takeUnless { transcript.provider.id == "agy" && it == "auto" }
+                .mapNotNull { item -> item.text("id")?.takeUnless { !allowAgySandboxMode && transcript.provider.id == "agy" && it == "auto" }
                     ?.let { AgentControlChoice(it, item.text("name") ?: it, description = item.text("description").orEmpty()) } }
-            if (choices.isNotEmpty()) controls += AgentControl(LEGACY_MODE, "执行模式", modes.text("currentModeId")?.takeUnless { transcript.provider.id == "agy" && it == "auto" }, choices,
+            if (choices.isNotEmpty()) controls += AgentControl(LEGACY_MODE, "执行模式", modes.text("currentModeId")?.takeUnless { !allowAgySandboxMode && transcript.provider.id == "agy" && it == "auto" }, choices,
                 category = "mode")
         }
     }

@@ -217,7 +217,7 @@ object NativeCliTuiLauncher {
                         File(requested).takeIf { it.isAbsolute && it.isDirectory && it.canExecute() } else null
                     val runtime = RuntimeEnvironments.withWorkspace(selected, workspace)
                     check(runtime.isInstalled && runtime.supportsStdio) { "AGY runtime is unavailable." }
-                    ai.antigem.data.local.AgyLocalSandbox.disable(context, runtime)
+                    ai.antigem.data.local.AgyLocalSandbox.apply(context, runtime)
                     val cwd = if (workspace != null) runtime.projectsPath else translated
                     val executable = runtime.resolveExecutable(
                         binaryOverride ?: RuntimeEnvironments.resolveManagedCli(runtime, "agy") ?: "agy",
@@ -246,7 +246,9 @@ object NativeCliTuiLauncher {
                     val directory = targetDir?.let { "cd ${shellQuote(it)} && " }.orEmpty()
                     CLI_EXTRA_PATH + directory + "{ $command; }"
                 } else if (claudeTarget != null) {
-                    val args = listOf("--settings", """{"sandbox":{"enabled":false}}""") +
+                    val sandboxArgs = if (ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(context)) emptyList()
+                        else listOf("--settings", """{"sandbox":{"enabled":false}}""")
+                    val args = sandboxArgs +
                         effectiveSessionId?.trim()?.takeIf { isResumableSessionId(it) }
                             ?.let { listOf("--resume", it) }.orEmpty()
                     val command = RuntimeEnvironments.nativeCliPtyCommand(claudeTarget.runtime, claudeTarget.executable, args)
@@ -272,7 +274,8 @@ object NativeCliTuiLauncher {
                     serverUrl = codex?.sharedServerUrl ?: target?.serverUrl,
                     binaryOverride = codex?.executable ?: target?.executable ?: claudeTarget?.executable ?: agyTarget?.second ?: feedback?.executable ?: binaryOverride,
                     agySettings = feedback?.settingsJson,
-                    localCodex = agent == AgentKind.CODEX && !AuthPreferences.isRemoteEndpoint()
+                    localCodex = agent == AgentKind.CODEX && !AuthPreferences.isRemoteEndpoint() &&
+                        !ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(context)
                 )
                 return LocalTerminalManager.openDedicatedSession(
                     context = context,

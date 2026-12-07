@@ -83,7 +83,8 @@ struct Launch {
 
 impl Launch {
     fn android_local(&self) -> bool {
-        self.execution_id.is_some() || self.host_execution_id.is_some()
+        (self.execution_id.is_some() || self.host_execution_id.is_some())
+            && !self.env.get("AGCLIO_LOCAL_CLI_SANDBOX").is_some_and(|v| v == "1")
     }
 
     fn frame(&self, id: &str, settings:Option<&str>) -> io::Result<Vec<u8>> {

@@ -12,7 +12,20 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
  * No subprocess, capability probe or secondary settings store. */
 object AgyLocalSandbox {
     @Synchronized
+    fun apply(context: Context, runtime: RuntimeEnvironment) {
+        if (LocalCliSandboxPrefs.isEnabled(context)) {
+            setTerminalSandbox(context, runtime, enabled = true)
+        } else {
+            disable(context, runtime)
+        }
+    }
+
+    @Synchronized
     fun disable(context: Context, runtime: RuntimeEnvironment) {
+        setTerminalSandbox(context, runtime, enabled = false)
+    }
+
+    private fun setTerminalSandbox(context: Context, runtime: RuntimeEnvironment, enabled: Boolean) {
         val home = when (runtime) {
             is RuntimeEnvironment.IndependentLinux ->
                 checkNotNull(LinuxRootfsIdentity.resolve(
@@ -32,20 +45,22 @@ object AgyLocalSandbox {
         } else null
         val settings = JSONObject(original?.decodeToString() ?: "{}")
         var changed = false
-        if (settings.opt("enableTerminalSandbox") != false) {
-            settings.put("enableTerminalSandbox", false)
+        if (settings.opt("enableTerminalSandbox") != enabled) {
+            settings.put("enableTerminalSandbox", enabled)
             changed = true
         }
-        // Auto mode requires the native terminal sandbox. Use standard mode only
-        // when auto was configured or would be the CLI's current default.
-        if (!settings.has("agentMode") || settings.optString("agentMode") == "auto") {
-            settings.put("agentMode", "")
-            changed = true
-        }
-        // With containment off, use the native review preset, not an auto-approval.
-        if (settings.optString("toolPermission") == "proceed-in-sandbox") {
-            settings.put("toolPermission", "request-review")
-            changed = true
+        if (!enabled) {
+            // Auto mode requires the native terminal sandbox. Use standard mode only
+            // when auto was configured or would be the CLI's current default.
+            if (!settings.has("agentMode") || settings.optString("agentMode") == "auto") {
+                settings.put("agentMode", "")
+                changed = true
+            }
+            // With containment off, use the native review preset, not an auto-approval.
+            if (settings.optString("toolPermission") == "proceed-in-sandbox") {
+                settings.put("toolPermission", "request-review")
+                changed = true
+            }
         }
         if (!changed) return
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create AGY settings directory." }

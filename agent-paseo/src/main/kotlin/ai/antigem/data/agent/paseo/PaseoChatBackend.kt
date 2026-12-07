@@ -901,7 +901,8 @@ class PaseoChatBackend(
             labels["paseo.parent-agent-id"] = parentId
             labels["paseo.parent-server-id"] = serverId
         }
-        val launchSettings = if (connection.discoveredLocally) localProviderSettings(settings) else settings
+        val launchSettings = if (connection.discoveredLocally && !ai.antigem.data.local.LocalCliSandboxPrefs.isEnabled(application))
+            localProviderSettings(settings) else settings
         val response = client.createAgent(
             PaseoAgentCreate(
                 title = title,

@@ -304,14 +304,16 @@ object RustCodexRuntime {
                         CodexSharedTransport.requireSocketPath(hostSocket)
                         socket
                     } else null
-                    val argv = if (sharedSocket == null) CodexSharedTransport.localAppServerArgv(executable)
+                    val sandboxEnabled = LocalCliSandboxPrefs.isEnabled(context)
+                    val argv = if (sharedSocket == null) CodexSharedTransport.localAppServerArgv(executable, disableSandbox = !sandboxEnabled)
                         else CodexSharedTransport.argv(
                             if (runtime is RuntimeEnvironment.IndependentLinux) "/bin/sh" else "/system/bin/sh",
-                            executable, sharedSocket
+                            executable, sharedSocket, disableSandbox = !sandboxEnabled
                         )
                     val planStartMs = android.os.SystemClock.elapsedRealtime()
                     val plan = runtime.buildLaunchPlan(RuntimeLaunchRequest(
-                        argv = argv, workingDirectory = home, environment = environment
+                        argv = argv, workingDirectory = home,
+                        environment = environment + ("AGCLIO_LOCAL_CLI_SANDBOX" to if (sandboxEnabled) "1" else "0")
                     ))
                     val planMs = android.os.SystemClock.elapsedRealtime() - planStartMs
                     val codexHome = "$home/.codex"

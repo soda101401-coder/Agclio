@@ -168,6 +168,7 @@ struct Binding {
     component_version: Option<String>,
     rollout: Option<RolloutPaths>,
     execution_id: Option<String>,
+    local_sandbox_enabled: bool,
 }
 
 #[derive(Deserialize)]
@@ -329,6 +330,7 @@ impl Codex {
                 component_version: plan.component_version,
                 rollout: plan.rollout,
                 execution_id: plan.execution_id,
+                local_sandbox_enabled: plan.env.get("AGCLIO_LOCAL_CLI_SANDBOX").is_some_and(|v| v == "1"),
             }),
             generation: next_generation(),
             subscription_gate: Arc::new(Mutex::new(())),
@@ -505,7 +507,7 @@ impl Codex {
     }
 
     async fn call_subscribed(&self, method: &str, mut params: Value, deadline: Instant) -> Value {
-        let android_local = cfg!(target_os = "android") && self.execution_id().is_some();
+        let android_local = cfg!(target_os = "android") && self.execution_id().is_some() && !self.binding.local_sandbox_enabled;
         // An explicitly restricted turn must not be temporarily widened by the
         // prerequisite resume. Default only the operation that does not specify scope.
         let explicit_scope = ["permissions", "sandbox", "sandboxPolicy"].iter()
@@ -945,6 +947,7 @@ mod subscription_tests {
             binding: Arc::new(Binding {
                 label: "test-codex".into(), rollout: None, execution_id: None,
                 shared_server_url: None, component_version: None,
+                local_sandbox_enabled: false,
             }),
             generation: next_generation(),
             subscription_gate: Arc::new(Mutex::new(())),

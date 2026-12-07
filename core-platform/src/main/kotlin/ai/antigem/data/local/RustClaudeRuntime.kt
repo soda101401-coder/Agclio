@@ -280,6 +280,10 @@ object RustClaudeRuntime {
         val plan = if (linux != null) RustClaudeLinux.launch(linux, cwd)
         else RustClaudeLinux.protocolPlan(runtime.buildLaunchPlan(RuntimeLaunchRequest(
             listOf(termuxClaudeExecutable(context)), directory.absolutePath)))
+        plan.optJSONObject("env")?.put(
+            "AGCLIO_LOCAL_CLI_SANDBOX",
+            if (LocalCliSandboxPrefs.isEnabled(context)) "1" else "0"
+        )
         val guestHome = if (linux != null) runtime.homePath else home.absolutePath
         plan.put("resume", nativeFile.isFile).put("transcript_dir", transcriptDir.absolutePath)
             .put("provider_config", JSONObject().put("host_config", config.absolutePath).put("guest_config", "$guestHome/.claude"))

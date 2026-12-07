@@ -308,7 +308,7 @@ class AgySecuritySettingsManager(
         if (!local.ownsAgyHub()) return true
         val owner = local.agyHubCascadeRuntimeId(context, conversation.id)
         val binding = local.currentAgyHubRpcBinding() ?: return false
-        return (owner == binding.runtimeId || (owner == null && unstarted)) &&
+        return (owner == null || owner == binding.runtimeId) &&
             settingsHub == "http://127.0.0.1:${binding.port}"
     }
 

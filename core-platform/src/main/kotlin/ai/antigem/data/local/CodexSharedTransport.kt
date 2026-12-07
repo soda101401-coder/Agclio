@@ -29,11 +29,13 @@ internal object CodexSharedTransport {
     // remain authoritative; do not override approval_policy or write config.toml.
     private val localDefaults = listOf("-c", "default_permissions=\":danger-full-access\"")
 
-    fun localAppServerArgv(executable: String): List<String> =
-        listOf(executable) + localDefaults + "app-server"
+    fun localAppServerArgv(executable: String, disableSandbox: Boolean = true): List<String> =
+        if (disableSandbox) listOf(executable) + localDefaults + "app-server"
+        else listOf(executable, "app-server")
 
-    fun argv(shell: String, executable: String, socket: String): List<String> =
-        listOf(shell, "-c", SCRIPT, "agclio-codex", executable, socket) + localDefaults
+    fun argv(shell: String, executable: String, socket: String, disableSandbox: Boolean = true): List<String> =
+        if (disableSandbox) listOf(shell, "-c", SCRIPT, "agclio-codex", executable, socket) + localDefaults
+        else listOf(shell, "-c", SCRIPT, "agclio-codex", executable, socket)
 
     // Positional arguments keep all runtime paths out of shell source.
     // Stdout belongs exclusively to the official proxy's JSON-RPC stream.

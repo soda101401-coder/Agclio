@@ -183,7 +183,7 @@ internal object RustAgyHubRuntime {
             val resolveStart = SystemClock.elapsedRealtime()
             val (source, sourceElf) = executableWithElf(runtime, name)
             val home = File(runtime.homePath).canonicalFile
-            AgyLocalSandbox.disable(context, runtime)
+            AgyLocalSandbox.apply(context, runtime)
             val defaults = runtime.hubEnvironmentDefaults()
             val env = defaults + mapOf(
                 "HOME" to home.absolutePath, "USERPROFILE" to home.absolutePath,
@@ -270,7 +270,7 @@ internal object RustAgyHubRuntime {
             check(elf.abi in Build.SUPPORTED_ABIS && (elf.interpreter == null || elf.libc == runtime.distro.libc))
             val home = runtime.homePath
             check(home == "/root") { "Unsupported Hub guest HOME" }
-            AgyLocalSandbox.disable(context, runtime)
+            AgyLocalSandbox.apply(context, runtime)
             privateDirectory(root, "root/.antigem/agy-hub-preview")
             privateDirectory(root, "root/.antigem/uploads")
             privateDirectory(root, "root/.antigem/memory")
