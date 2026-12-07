@@ -1048,9 +1048,10 @@ object LinuxEnvironmentManager {
                     val loader = binaries[1]
                     LinuxSystemBindings.prepareGuestDevices(root)
                     val identity = LinuxSystemBindings.guestIdentity(root, mapOf("PATH" to GUEST_PATH, "TERM" to "xterm-256color"))
-                    val compatible = LinuxCompatibility.prootMode(context, root, binary, loader, distro = distro) { mode, _, probe ->
+                    val compatible = LinuxCompatibility.prootMode(context, root, binary, loader, distro = distro,
+                        probeSimulatedHardlinks = diagnostics) { mode, backing, probe ->
                         prootPlan(context, root, probe, "", "", "/", identity, mode, distro.libc,
-                            isolatedProbe = true)
+                            isolatedProbe = true, hardlinkProbeBacking = backing)
                     }
                     val observed = LinuxCompatibility.prootCapabilities(context, root, binary, loader)
                     val hardlinks = LinuxCompatibility.hardlinkState(LinuxSystemBindings.hardlinkMetadata(root), observed)
@@ -1092,8 +1093,10 @@ object LinuxEnvironmentManager {
         context: Context, root: File, argv: List<String>, workspace: String, projects: String,
         guestCwd: String, guestEnv: Map<String, String>, compatibility: Boolean, libc: RuntimeLibc,
         isolatedProbe: Boolean = false,
-        browserDirectory: File? = null
+        browserDirectory: File? = null,
+        hardlinkProbeBacking: File? = null
     ): LocalPtyLaunch {
+        require(hardlinkProbeBacking == null || isolatedProbe) { "Hardlink probe requires an isolated launch" }
         val native = File(context.applicationInfo.nativeLibraryDir)
         val executable = checkNotNull(prootExecutable(context)) { "This command requires the packaged kernel-exec backend" }
         val loader = File(native, "libagclio_proot_loader.so")
@@ -1108,6 +1111,11 @@ object LinuxEnvironmentManager {
             // Fake UID/GID is guest-only; Android still runs as the app UID.
             addAll(listOf("proot", "-0", "-r", root.absolutePath))
             add("--sysvipc")
+            hardlinkProbeBacking?.let {
+                val backing = it.canonicalPath
+                add("--link2symlink")
+                addAll(listOf("-b", "$backing:$backing", "-b", "$backing:/tmp"))
+            }
             LinuxSystemBindings.deviceBinds(File("/dev")).forEach { addAll(listOf("-b", it)) }
             // Preserve live process directories; overlay only unreadable global entries.
             addAll(listOf("-b", "/proc"))
@@ -1126,7 +1134,8 @@ object LinuxEnvironmentManager {
             "PROOT_LOADER" to loader.absolutePath,
             "PROOT_TMP_DIR" to scratch.absolutePath,
             "LD_LIBRARY_PATH" to native.absolutePath
-        ) + (if (compatibility) mapOf("PROOT_NO_SECCOMP" to "1") else emptyMap())
+        ) + (if (compatibility) mapOf("PROOT_NO_SECCOMP" to "1") else emptyMap()) +
+            (hardlinkProbeBacking?.let { mapOf("PROOT_L2S_DIR" to it.canonicalPath) } ?: emptyMap())
         return LocalPtyLaunch(executable.absolutePath, context.filesDir.absolutePath,
             args.toTypedArray(), environment.map { "${it.key}=${it.value}" }.toTypedArray())
     }

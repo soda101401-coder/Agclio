@@ -112,6 +112,32 @@ New manual `guest-proc-probe.c` (guest cc -pthread, pass absolute guest executab
 
 All ten original patches and hashes remain in source-lock-legacy.json. Rebased candidates target c0b2d09; they have not been compiled or executed. The enhanced-hardlink profile is an explicit combined source experiment, not approval of scoped emulation, and the retired deb build can only be reproduced from its historical checkout; the current formal ARM64 release selects enhanced. No sandbox isolation claim. Use distinct new external output directories for all profiles and compare provenance and device results.
 
+## Rootless Debian/Ubuntu package transaction acceptance
+
+The native executor must handle dpkg's status database checkpoint and package
+payload hardlinks, not merely execute `dpkg --version`. Run the same offline
+fixture (`native/proot/guest-package-transaction.sh`) inside a disposable
+Debian/Ubuntu guest using the packaged PRoot with its guest root identity.
+It builds two small local .deb files, installs, configures, upgrades and
+purges them using an isolated `dpkg --root` directory. No network, system
+package database, project or installed user package is modified. The marker
+`agclio-dpkg=ready` requires the entire transaction and hardlink inode/count
+checks to pass. A host-only execution exercises the fixture, not Android
+compatibility.
+
+Compare the formal enhanced executor with upstream hardlink emulation in
+isolated test storage; record the actual Android build, ABI, executor profile
+and logs. Explicit executor diagnostics may probe simulated links in a fresh
+private /tmp bind when real links fail; this does not authorize managed
+backing on a live environment. The scoped candidate currently holds an
+exclusive writer lease per tracer (not per package transaction); launching
+two independent tracers against one backing is a required negative/acceptance
+test. Before live activation, require concurrent terminal/CLI execution,
+persistent reads after restart, no project bind mutation, and a lossless
+backup/restore path. Do not remove the existing metadata admission guards
+or force-enable the experimental profile merely because the isolated dpkg
+fixture succeeds.
+
 ## Formal ARM64 source integration
 
 The user selected the locked enhanced source profile for the formal APK. The build

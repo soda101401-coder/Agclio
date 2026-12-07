@@ -290,9 +290,10 @@ internal object LinuxCompatibility {
 
     fun prootMode(context: Context, root: File, executor: File, loader: File,
         distro: LinuxTerminalRuntime? = null,
+        probeSimulatedHardlinks: Boolean = false,
         plan: (Boolean, File?, List<String>) -> LocalPtyLaunch): Boolean {
         val key = prootKey(context, root, executor, loader)
-        return environmentModes.computeIfAbsent(key) {
+        val observed = environmentModes.computeIfAbsent(key) {
             readResult(context, distro, "proot", key)?.let(::decodeProotResult)?.let {
                 return@computeIfAbsent it
             }
@@ -312,7 +313,35 @@ internal object LinuxCompatibility {
             ProotCapabilities(compatible, native, HardLinks.UNKNOWN, result(output, "identity"),
                 result(output, "permissions"), result(output, "flock"), result(output, "package-prerequisites"))
                 .also { saveResult(context, distro, "proot", key, encodeProotResult(it)) }
-        }.compatibilityMode
+        }
+        // Do not run on ordinary terminal/Agent startup. Explicit diagnostics
+        // can compare the packaged upstream extension against native links in
+        // a private, disposable /tmp, without adopting an emulated rootfs.
+        if (!probeSimulatedHardlinks || observed.hardLinks != HardLinks.UNAVAILABLE ||
+            observed.simulatedHardLinks != HardLinks.UNKNOWN) return observed.compatibilityMode
+        return environmentModes.compute(key) { _, previous ->
+            val current = previous ?: observed
+            if (current.simulatedHardLinks != HardLinks.UNKNOWN) return@compute current
+            val backing = LinuxSystemBindings.hardlinkProbeDirectory(root)
+            val simulated = try {
+                val result = probe(context, plan(current.compatibilityMode, backing,
+                    listOf("/bin/sh", "-ec", filesystemProbe)), distro, LinuxExecutor.PROOT)
+                if (result.marker("agclio-filesystem=ready")) hardLinkResult(result.output) else HardLinks.UNAVAILABLE
+            } catch (failure: ProbeCleanupUncertain) {
+                throw failure
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                HardLinks.UNKNOWN
+            } finally {
+                // A nonempty backing may contain residual link chains. Never
+                // recursively delete it or use it for a later probe.
+                backing.delete()
+            }
+            current.copy(simulatedHardLinks = simulated).also {
+                saveResult(context, distro, "proot", key, encodeProotResult(it))
+            }
+        }!!.compatibilityMode
     }
 
     /** Guest probes are real executions, not read-only health metadata. Hold
