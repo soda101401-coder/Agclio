@@ -219,8 +219,7 @@ fun ChatHistoryDrawer(
     onOpenPaseoSettings: () -> Unit = {},
     onNewTeamChat: () -> Unit = {},
     showExitConfirmDialog: Boolean = false,
-    onDismissExit: () -> Unit = {},
-    onImportOpenCode: (() -> Unit)? = null
+    onDismissExit: () -> Unit = {}
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var advancedQuery by remember { mutableStateOf<String?>(null) }
@@ -682,10 +681,6 @@ fun ChatHistoryDrawer(
                                     manualOpenGroups = emptySet()
                                     expandedGroups = emptySet()
                                 })
-                            }
-                            if (!teamsOnly && !showArchived &&
-                                agentFilter == ai.antigem.domain.model.AgentKind.OPENCODE && onImportOpenCode != null) {
-                                DsIconButton(DsRoundedIcons.Add, "导入 OpenCode 会话", onClick = onImportOpenCode)
                             }
                             if (teamsOnly) {
                                 DsIconButton(DsRoundedIcons.Refresh, stringResource(R.string.agclio_team_refresh), onClick = onRefreshTeams)

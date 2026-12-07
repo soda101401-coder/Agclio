@@ -94,7 +94,13 @@ import ai.antigem.data.agent.opencode.obj
 import ai.antigem.data.agent.opencode.str
 import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -361,6 +367,7 @@ fun OpenCodeSettingsScreen(
         if (page == OpenCodeSettingsPage.SERVER) {
             OpenCodeDefaultShellPanel(backend.client)
             OpenCodeNativePtyPanel(backend.client)
+            OpenCodeNativeImportPanel(backend)
         }
 
         // ---- defaults
@@ -844,6 +851,95 @@ private fun OpenCodeDefaultShellPanel(client: ai.antigem.data.agent.opencode.Ope
         if (settings == null && failure == null && !busy) {
             Text("读取当前服务实际支持的 Shell，不改变 Agclio 终端或其他 Agent 的配置。",
                 style = AntiGemDesign.typography.rowSubtitle)
+        }
+    }
+}
+
+@Composable
+private fun OpenCodeNativeImportPanel(backend: OpenCodeChatBackend) {
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var nativeImportReview by remember(backend) {
+        mutableStateOf<OpenCodeChatBackend.NativeImportReview?>(null)
+    }
+    var nativeImportBusy by remember(backend) { mutableStateOf(false) }
+    val nativeImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !nativeImportBusy) {
+            nativeImportBusy = true
+            scope.launch {
+                try {
+                    val text = withContext(Dispatchers.IO) {
+                        val limit = 16 * 1024 * 1024
+                        val stream = context.contentResolver.openInputStream(uri) ?: error("无法打开归档文件。")
+                        stream.use { input ->
+                            val output = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                require(output.size() + count <= limit) { "归档超过 16 MiB 上限。" }
+                                output.write(buffer, 0, count)
+                            }
+                            output.toByteArray().toString(Charsets.UTF_8)
+                        }
+                    }
+                    nativeImportReview = backend.prepareNativeImport(text).getOrThrow()
+                } catch (failure: Exception) {
+                    if (failure is kotlinx.coroutines.CancellationException) throw failure
+                    toast(failure.message ?: "无法读取 OpenCode 归档。", ok = false)
+                } finally {
+                    nativeImportBusy = false
+                }
+            }
+        }
+    }
+
+    nativeImportReview?.let { review ->
+        DsConfirmDialog(
+            title = "导入 OpenCode 原生会话",
+            message = "目标项目：${review.directory}\n会话：${review.title.ifBlank { review.id }}\n消息记录：${review.messageCount}" +
+                (review.parentId?.let { "\n需要先导入父会话：$it" } ?: "") +
+                (if (review.carriesPermissions) "\n归档含会话权限配置，仅导入可信来源。" else "") +
+                "\n脱敏文本无法还原，工作区文件及快照不随会话恢复。已有同 ID 会话不会覆盖。",
+            confirmLabel = "导入",
+            dismissLabel = "取消",
+            confirmEnabled = !nativeImportBusy,
+            onDismiss = { nativeImportReview = null },
+            onConfirm = {
+                nativeImportReview = null
+                if (!nativeImportBusy) {
+                    nativeImportBusy = true
+                    scope.launch {
+                        try {
+                            backend.confirmNativeImport(review).getOrThrow()
+                            toast("原生会话已导入，正在刷新历史。")
+                        } catch (failure: Exception) {
+                            if (failure is kotlinx.coroutines.CancellationException) throw failure
+                            toast("导入未确认：${failure.message}。请检查历史，不会自动重试。", ok = false)
+                        } finally {
+                            nativeImportBusy = false
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    SettingsContentCard {
+        Text("导入原生会话", style = AntiGemDesign.typography.rowTitle)
+        Text(
+            "从 OpenCode 导出的 JSON 归档文件导入历史会话，不覆盖已有同 ID 会话。",
+            style = AntiGemDesign.typography.rowSubtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        AgentSettingAction(
+            title = "导入 OpenCode 会话",
+            icon = DsRoundedIcons.Upload,
+            enabled = !nativeImportBusy && nativeImportReview == null,
+            busy = nativeImportBusy
+        ) {
+            nativeImportPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
         }
     }
 }
