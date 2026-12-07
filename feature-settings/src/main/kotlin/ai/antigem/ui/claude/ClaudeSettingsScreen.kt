@@ -1,5 +1,9 @@
 package ai.antigem.ui.claude
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import ai.antigem.ui.designsystem.DsSectionHeader
 
 import ai.antigem.ui.components.AppToastHelper
@@ -221,7 +225,7 @@ fun ClaudeSettingsScreen(
         return
     }
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         androidx.compose.runtime.key(runtime.id, remote, endpoint) {
@@ -969,7 +973,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
         androidx.compose.foundation.lazy.LazyColumn(
             Modifier.fillMaxSize().then(bounce.modifier),
             state = listState,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             userScrollEnabled = bounce.userScrollEnabled,
             overscrollEffect = bounce.overscrollEffect

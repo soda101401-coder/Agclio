@@ -138,7 +138,7 @@ private fun ProjectCheckpointsScopedScreen(storage: String, onBack: () -> Unit) 
                     storageLimits -> storageScroll
                     else -> overviewScroll
                 }
-            ).padding(SettingsDesign.PageGutter)) {
+            ).navigationBarsPadding().padding(SettingsDesign.PageGutter)) {
                 val mode = s?.mode ?: CheckpointSettings.MODE_OFF
                 if (!managing && !storageLimits) {
                     Column(
@@ -448,7 +448,8 @@ private fun CheckpointHistory(project: CheckpointProjectInfo, storage: String, o
         } else if (list != null && list.isEmpty()) {
             Text(stringResource(R.string.project_checkpoints_screen_no_checkpoints_left), fontSize = 13.sp, color = muted, modifier = Modifier.padding(20.dp))
         } else if (list != null) {
-            LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp + navBottom), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(list, key = { it.id }) { cp -> HistoryRow(cp) { open = cp } }
             }
         }

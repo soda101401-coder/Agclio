@@ -111,7 +111,7 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
     val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
 
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal),
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
     ) {
         Text(stringResource(R.string.agclio_chat_global_scope),
@@ -546,7 +546,7 @@ private fun NativeGlobalContextRuntimePage(
             finally { busy = false }
         }
     }
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal),
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)) {
         DsSettingsGroup(1) {
             DsSettingsRow(title = "返回全局上下文", enabled = !busy, onClick = onBack)

@@ -1,5 +1,6 @@
 package ai.antigem.ui.agents
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsActivityIndicator
@@ -190,7 +191,7 @@ fun AgentsSettingsPage(
         if (paseoRow != null) add(paseoRow)
     }
     Column(modifier.fillMaxSize()
-        .bouncyVerticalScroll(rememberScrollState())
+        .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
         .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         ai.antigem.ui.designsystem.DsSectionHeader(stringResource(R.string.settings_section_agents_title))

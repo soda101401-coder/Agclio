@@ -193,7 +193,7 @@ internal fun AgyCliSettingsRoute(
         if (!acpMode) ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(context)
     }
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
     ) {
         if (!acpMode) ai.antigem.ui.agents.AgyCliCard()
@@ -484,7 +484,7 @@ internal fun TermuxApiSubScreen(cardBg: Color, cardBorder: BorderStroke) {
         scope.launch(Dispatchers.IO) { env.setTermuxApiProvider(context, newMode) }
     }
 
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsGroupCard(color = cardBg) {
             Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {

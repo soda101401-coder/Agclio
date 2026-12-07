@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import ai.antigem.ui.designsystem.SettingsRowItem
@@ -102,7 +103,7 @@ internal fun ChatSettingsScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
+            .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
             .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
@@ -232,7 +233,7 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
 @Composable
 internal fun NotificationsSettingsScreen(cardBg: Color) {
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState())
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
             .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
@@ -257,7 +258,7 @@ internal fun ExtensionsMenuScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
+            .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
             .padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
     ) {

@@ -311,7 +311,7 @@ internal fun BackupsSettingsScreen(
 
     Column(
         modifier = Modifier.fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
+            .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
             .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = AntiGemDesign.spacing.md),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
     ) {

@@ -87,7 +87,7 @@ private fun AgyNativeCustomizationsScreen() {
                 Box(Modifier.weight(1f)) { AgyNativeConfigScreen(target.kind, target) }
             }
         } else {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
                 verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
                 DsSlidingSelector(
                     options = listOf(DsSegmentOption(false, "全局"), DsSegmentOption(true, "当前工作区", enabled = projectPath != null)),
@@ -171,7 +171,7 @@ private fun AgyNativeAgentDefinitionsScreen() {
                 busy = false
             }
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
             DsSlidingSelector(
                 options = listOf(DsSegmentOption(false, "主目录"), DsSegmentOption(true, "当前工作区", enabled = projectPath != null)),

@@ -43,7 +43,7 @@ fun CustomSlashCommandsScreen() {
     var creating by remember { mutableStateOf(false) }
     var confirmRestore by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal),
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)) {
         DsSettingsGroup(1) {
             DsSettingsRow(

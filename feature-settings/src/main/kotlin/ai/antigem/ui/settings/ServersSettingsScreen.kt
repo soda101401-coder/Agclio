@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsTextLogPanel
@@ -586,7 +587,7 @@ internal fun ServersSubScreen(
         previousInstallerState = installerState
     }
     Column(
-        modifier = Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        modifier = Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         DsSectionHeader(stringResource(R.string.linux_guide_mode_title))

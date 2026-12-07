@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings.chroot
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.MaterialTheme
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -136,7 +137,7 @@ fun ChrootBuildScreen(onClose: () -> Unit) {
         }
     ) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(scrollState).padding(16.dp),
+            Modifier.fillMaxSize().verticalScroll(scrollState).navigationBarsPadding().padding(16.dp),
             verticalArrangement = chrootColumnSpacing
         ) {
             ChrootSection("chroot 版本", "当前是 Agclio 的普通版本，需要 chroot 版本", DsRoundedIcons.Runtime, AppColors.success) {

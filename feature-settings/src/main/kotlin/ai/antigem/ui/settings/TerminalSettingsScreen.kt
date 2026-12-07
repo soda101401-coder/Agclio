@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.core.resources.R
@@ -126,7 +127,7 @@ internal fun TerminalSettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
+            .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
             .padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {

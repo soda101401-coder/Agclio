@@ -279,8 +279,7 @@ fun SettingsDialog(
                         .fillMaxSize()
                         .background(canvasBg)
                         .statusBarsPadding()
-                        // The main menu draws through the gesture area; its scroll content owns the safe end inset.
-                        .then(if (section == SettingsSection.MAIN) Modifier else Modifier.navigationBarsPadding())
+                        // All settings pages draw through the gesture area; each scroll container owns the safe bottom inset.
                         .windowInsetsPadding(WindowInsets.imeAnimationTarget)
                 ) {
                     val isRoot = section == SettingsSection.MAIN
@@ -492,6 +491,7 @@ fun SettingsDialog(
                             Modifier
                                 .fillMaxSize()
                                 .bouncyVerticalScroll(rememberScrollState())
+                                .navigationBarsPadding()
                                 .padding(SettingsDesign.PageGutter)
                         ) {
                             ai.antigem.ui.agents.AcpSettings(enabledAgents)
@@ -525,7 +525,7 @@ fun SettingsDialog(
                         )
 
                         SettingsSection.AGY_CLOUD -> Column(
-                            Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter)
+                            Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
                         ) {
                             ai.antigem.ui.cloud.AgyCloudSettingsCard()
                         }

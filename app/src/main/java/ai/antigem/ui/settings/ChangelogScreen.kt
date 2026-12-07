@@ -92,7 +92,7 @@ fun ChangelogScreen(cardBg: Color, cardBorder: BorderStroke) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 40.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 40.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
     ) {
         item(key = "hero") {
             HeroCard(versions.size, totalChanges, since, versions.firstOrNull())

@@ -1,5 +1,6 @@
 package ai.antigem.ui.codex
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.components.openAgentSignInBrowser
 import ai.antigem.ui.settings.AutoOpenAgentSignIn
 
@@ -186,7 +187,7 @@ fun CodexSettingsScreen(
     }
     if (page == CodexSettingsPage.SKILLS) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             var inventoryRevision by remember { mutableStateOf(0) }
@@ -250,7 +251,7 @@ fun CodexSettingsScreen(
     AutoOpenAgentSignIn(login?.loginId, login?.url, enabled = page == CodexSettingsPage.ACCOUNT)
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         // ---- account
@@ -639,7 +640,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
         shareNotice = null
     }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         ai.antigem.ui.settings.SettingsSection(

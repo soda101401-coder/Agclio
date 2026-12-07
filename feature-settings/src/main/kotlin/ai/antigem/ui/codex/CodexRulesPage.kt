@@ -39,7 +39,7 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
             .onFailure { inventory = null; error = it.message ?: "规则发现失败" }
     }
     LaunchedEffect(backend) { pageOperation.run { error = null; refresh() } }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {

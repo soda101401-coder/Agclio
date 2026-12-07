@@ -150,7 +150,7 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
             .sortedByDescending { it.first().updated }
     }
 
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal)) {
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal)) {
         DsHintBanner(
             text = "旧版对话历史自动同步已停用，以下仅展示已保留的历史记录，可供查看、编辑或后续迁移。",
             tone = DsStatusTone.NEUTRAL

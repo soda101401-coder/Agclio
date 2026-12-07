@@ -1,5 +1,6 @@
 package ai.antigem.ui.opencode
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsSectionHeader
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -241,7 +242,7 @@ fun OpenCodeSettingsScreen(
     if (page == OpenCodeSettingsPage.SKILLS) {
         var skillRevision by remember(backend) { mutableStateOf(0) }
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OpenCodeNativePluginsPanel(backend)
@@ -299,7 +300,7 @@ fun OpenCodeSettingsScreen(
     val jobRunning = nativeJob?.running ?: (job?.running == true)
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         // ---- server

@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsActionSheet
 import ai.antigem.ui.designsystem.DsActionItem
@@ -178,7 +179,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
     var page by rememberSaveable { mutableStateOf<PaseoSettingsPage?>(null) }
     var expandedHosts by remember { mutableStateOf(emptySet<String>()) }
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         DsSectionHeader(stringResource(R.string.settings_group_service))

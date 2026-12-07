@@ -177,7 +177,7 @@ internal fun DataProtectionSubScreen(
         }
     }
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         DsGroupedCard(containerColor = cardBg) {
@@ -403,7 +403,7 @@ private fun CommandsSubScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
+            .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {

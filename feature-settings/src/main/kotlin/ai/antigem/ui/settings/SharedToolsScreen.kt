@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsEmptyState
 
 import ai.antigem.ui.designsystem.DsExpandableContent
@@ -226,7 +227,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                 onClick = launch {})
         }
     }
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         Text(stringResource(R.string.shared_tools_description), style = AntiGemDesign.typography.rowSubtitle,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (inventoryResult == null) DsLoadingRow(stringResource(R.string.shared_tools_loading))

@@ -82,7 +82,7 @@ internal fun AgyNativeConfigScreen(
             }
         }
         LaunchedEffect(Unit) { perform(false) }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
             if (kind.markdown) {
                 DsHintBanner(text = "由 AGY 直接加载的 Markdown 指令文件。")

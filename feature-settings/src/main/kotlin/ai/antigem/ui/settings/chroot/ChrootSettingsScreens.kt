@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings.chroot
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsSectionHeader
 
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -369,7 +370,7 @@ fun ChrootManageScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = chrootColumnSpacing) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp), verticalArrangement = chrootColumnSpacing) {
         // ---------------- overview
         val procs = s?.processCount ?: 0
         val mounted = s != null && s.error == null && (s.holderPid != null || s.mounts.isNotEmpty())

@@ -90,7 +90,7 @@ fun AdbConnectScreen(cardBg: Color) {
     var page by remember { mutableStateOf<String?>(null) }
 
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         StatusCard(state, cardBg)
@@ -546,7 +546,7 @@ internal fun FeatureGuideDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .bouncyVerticalScroll(scrollState)
+                    .bouncyVerticalScroll(scrollState).navigationBarsPadding()
                     .padding(SettingsDesign.PageGutter),
                 verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md),
                 content = content

@@ -1,5 +1,6 @@
 package ai.antigem.ui.codex
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -136,7 +137,7 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
     )
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         val targetLabel = if (threadId != null && !remote) backend.nativeRuntimeId(threadId) ?: "会话所属环境" else target

@@ -327,7 +327,7 @@ private fun McpSubScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .bouncyVerticalScroll(rememberScrollState())
+                .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {

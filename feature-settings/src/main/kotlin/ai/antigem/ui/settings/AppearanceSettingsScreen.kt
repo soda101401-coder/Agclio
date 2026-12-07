@@ -178,7 +178,7 @@ private fun ThemesSubScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState())
+            .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
             .padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
     ) {
@@ -236,7 +236,7 @@ private fun AppearanceSubScreen(
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     fun toggle(id: String) { opened = if (opened == id) null else id }
     Column(
-        modifier = Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState())
+        modifier = Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
             .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = AntiGemDesign.spacing.md),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
     ) {

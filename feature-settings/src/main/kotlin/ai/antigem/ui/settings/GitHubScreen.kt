@@ -90,6 +90,7 @@ fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem)
         Column(
             Modifier.weight(1f).fillMaxWidth()
                 .bouncyVerticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
         ) {

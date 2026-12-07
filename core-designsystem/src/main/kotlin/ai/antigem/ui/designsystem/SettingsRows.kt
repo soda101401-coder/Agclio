@@ -50,7 +50,7 @@ fun SettingsRowList(
     horizontalPadding: Dp = AntiGemDesign.spacing.lg,
     verticalPadding: Dp = AntiGemDesign.spacing.lg,
     groupSpacing: Dp = AntiGemDesign.spacing.xxl,
-    edgeToEdgeBottom: Boolean = false,
+    edgeToEdgeBottom: Boolean = true,
     groupLabels: List<String?> = emptyList(),
     collapsibleLabel: String? = null,
     collapsibleItems: List<SettingsRowItem> = emptyList()

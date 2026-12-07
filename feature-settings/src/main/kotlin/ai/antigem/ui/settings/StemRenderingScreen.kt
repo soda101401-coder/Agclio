@@ -74,7 +74,7 @@ fun StemRenderingScreen() {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal),
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
     ) {
         DsSettingsGroup(1) {
@@ -204,7 +204,7 @@ private fun StemGuideDialog(onDismiss: () -> Unit) {
                     Text(stringResource(R.string.stem_rendering_screen_stem_diagrams_guide), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 DsHairlineDivider()
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
                     items(blocks) { block -> MarkdownBlockView(block = block) }
                 }
             }

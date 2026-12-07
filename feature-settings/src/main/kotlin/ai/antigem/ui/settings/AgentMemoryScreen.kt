@@ -134,7 +134,7 @@ private fun AgentMemoryScopedScreen(storageScope: String,
         return
     }
 
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal)) {
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal)) {
         ai.antigem.ui.designsystem.DsHintBanner(
             text = "Agent 原生记忆由各 CLI 管理。选中的公共记忆可通过全局或项目原生索引按需读取，不会自动发送完整记忆与聊天记录。",
             tone = ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
@@ -645,7 +645,7 @@ private fun ProjectMemoryIndexPanel(
             error = failure.message ?: "无法读取现有索引。"
         } finally { busy = false }
     }
-    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal),
+    Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DsSettingsGroup(1) {
             DsSettingsRow(title = "返回公共记忆", enabled = !busy, onClick = onClose)

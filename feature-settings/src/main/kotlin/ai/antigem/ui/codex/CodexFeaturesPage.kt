@@ -40,7 +40,7 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
         }
     }
     LaunchedEffect(backend) { reload() }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {

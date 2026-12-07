@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings.chroot
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsGroupedCard
 
 import androidx.compose.material3.MaterialTheme
@@ -325,7 +326,7 @@ fun ChrootSetupScreen(
         }
     ) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(scrollState).padding(16.dp),
+            Modifier.fillMaxSize().verticalScroll(scrollState).navigationBarsPadding().padding(16.dp),
             verticalArrangement = chrootColumnSpacing
         ) {
             if (installing) {

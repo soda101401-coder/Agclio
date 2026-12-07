@@ -1,5 +1,8 @@
 package ai.antigem.ui.codex
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import ai.antigem.theme.AntiGemDesign
@@ -443,7 +446,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
         }
         LazyColumn(
             Modifier.fillMaxSize(), state = listState,
-            contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (error != null) item(key = "error") {
                 Text(error, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.error)
