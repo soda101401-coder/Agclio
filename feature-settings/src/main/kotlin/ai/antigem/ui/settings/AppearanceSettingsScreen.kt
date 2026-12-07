@@ -269,6 +269,30 @@ private fun AppearanceSubScreen(
                 2 -> AppearanceInlineControl(stringResource(R.string.agclio_material_title)) {
                     val manager = ai.antigem.theme.ThemeManager
                     val blur = if (manager.frostedGlassEnabled) manager.glassBlurRadius else 0
+                    val materialStyleOptions = remember {
+                        listOf(
+                            DsSegmentOption(ai.antigem.theme.GlassMaterialStyle.FROSTED, "标准磨砂"),
+                            DsSegmentOption(ai.antigem.theme.GlassMaterialStyle.LIQUID_GLASS, "液态玻璃")
+                        )
+                    }
+                    ai.antigem.ui.designsystem.DsSlidingSelector(
+                        options = materialStyleOptions,
+                        selected = manager.glassMaterialStyle,
+                        onSelect = { manager.updateGlassMaterialStyle(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
+                        equalWidth = true,
+                        size = DsSlidingSelectorSize.Standard
+                    )
+                    Text(
+                        text = if (manager.glassMaterialStyle == ai.antigem.theme.GlassMaterialStyle.LIQUID_GLASS) {
+                            "启用边缘折射与顶部渐进模糊，对 GPU 性能要求较高。"
+                        } else {
+                            "轻量均匀磨砂模糊，兼容性与帧率更稳。"
+                        },
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.agclio_material_blur),
                             style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))

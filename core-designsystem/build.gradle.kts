@@ -30,6 +30,7 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.haze.core)
     implementation(libs.haze.blur)
+    implementation(libs.haze.glass)
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.core)
     implementation("io.coil-kt:coil-compose:2.7.0")

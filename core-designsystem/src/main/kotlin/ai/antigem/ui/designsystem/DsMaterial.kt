@@ -1,23 +1,30 @@
 package ai.antigem.ui.designsystem
 
+import ai.antigem.theme.GlassMaterialStyle
 import ai.antigem.theme.ThemeManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeSourceRetention
+import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
+import dev.chrisbanes.haze.glass.GlassOptics
+import dev.chrisbanes.haze.glass.GlassStyle
+import dev.chrisbanes.haze.glass.OpticalSizeValue
+import dev.chrisbanes.haze.glass.hazeGlass
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -53,6 +60,28 @@ fun Modifier.dsMaterialBackdrop(shape: Shape, base: Color): Modifier {
     if (!ThemeManager.frostedGlassEnabled || state == null) return this
     val radius = ThemeManager.glassBlurRadius.dp
     val tintAlpha = dsMaterialCardColor(base).alpha
+    if (ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS) {
+        val glassShape = (shape as? RoundedCornerShape) ?: RoundedCornerShape(16.dp)
+        val glassStyle = remember(base, radius, tintAlpha, glassShape) {
+            GlassStyle.regular.then {
+                backgroundColor(base.copy(alpha = 1f))
+                tint(base.copy(alpha = tintAlpha))
+                optics(
+                    GlassOptics.regular.copy(
+                        blurRadius = OpticalSizeValue.Fixed(radius),
+                    )
+                )
+                shape(glassShape)
+            }
+        }
+        return clip(shape).hazeGlass(
+            input = HazeInput.Sources(
+                state = state,
+                retention = HazeSourceRetention.ClearWhenUnavailable
+            ),
+            style = glassStyle
+        )
+    }
     val style = remember(base, radius, tintAlpha) {
         HazeBlurStyle {
             backgroundColor(base.copy(alpha = 1f))
@@ -84,12 +113,21 @@ fun Modifier.dsTopEdgeMaterial(base: Color, backdrop: Boolean): Modifier {
     if (!glass || state == null) return background(fade)
     val radius = ThemeManager.glassBlurRadius.dp
     val tintAlpha = dsMaterialCardColor(base).alpha
-    val style = remember(base, radius, tintAlpha) {
+    val useProgressive = ThemeManager.glassMaterialStyle == GlassMaterialStyle.LIQUID_GLASS
+    val style = remember(base, radius, tintAlpha, useProgressive) {
         HazeBlurStyle {
             backgroundColor(base.copy(alpha = 1f))
             colorEffects(listOf(HazeColorEffect.tint(base.copy(alpha = tintAlpha))))
             blurRadius(radius)
             noiseFactor(0f)
+            if (useProgressive) {
+                progressive(
+                    HazeProgressive.verticalGradient(
+                        startIntensity = 1f,
+                        endIntensity = 0f,
+                    )
+                )
+            }
             mask(Brush.verticalGradient(0f to Color.Black, 0.72f to Color.Black, 1f to Color.Transparent))
             fallbackColorEffect(HazeColorEffect.tint(base.copy(alpha = 1f)))
         }

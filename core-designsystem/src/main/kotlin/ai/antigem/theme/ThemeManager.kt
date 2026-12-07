@@ -24,6 +24,13 @@ import java.util.UUID
  * Light / Dark / Auto is still the app's theme mode setting (Settings → Themes); this decides which light theme
  * and which dark theme those mean. Everything here is Compose snapshot state: reading it in the UI recomposes on change.
  */
+enum class GlassMaterialStyle {
+    /** Standard uniform frosted blur (lower GPU cost, default). */
+    FROSTED,
+    /** Haze 2.1 Liquid Glass refraction + progressive edge blur (opt-in for higher-end GPUs). */
+    LIQUID_GLASS
+}
+
 object ThemeManager {
     private var prefs: SharedPreferences? = null
     private var appContext: Context? = null
@@ -49,6 +56,18 @@ object ThemeManager {
         private set
     var cardTransparency by mutableStateOf(0)
         private set
+    var glassMaterialStyle by mutableStateOf(GlassMaterialStyle.FROSTED)
+        private set
+
+    fun updateGlassMaterialStyle(style: GlassMaterialStyle) {
+        if (glassMaterialStyle != style) {
+            glassMaterialStyle = style
+            prefs?.edit()?.putString("glass_material_style", style.name)?.apply()
+        }
+        if (style == GlassMaterialStyle.LIQUID_GLASS && !frostedGlassEnabled) {
+            updateMaterialBlur(glassBlurRadius.coerceAtLeast(20))
+        }
+    }
 
     /** Percentage of the underlying surface visible through the card, not content opacity. */
     fun updateCardTransparency(percent: Int) {
@@ -60,7 +79,7 @@ object ThemeManager {
 
     /** Zero disables backdrop capture; transparency remains independent. */
     fun updateMaterialBlur(radius: Int) {
-        val value = radius.coerceIn(0, 32)
+        val value = radius.coerceIn(0, 64)
         if (value == 0) {
             if (frostedGlassEnabled) selectFrostedGlass(false)
         } else {
@@ -92,6 +111,9 @@ object ThemeManager {
         ChatPaletteSettings.init(p)
         frostedGlassEnabled = p.getBoolean("frosted_glass", false)
         glassBlurRadius = p.getInt("glass_blur_radius", 20).coerceIn(1, 64)
+        glassMaterialStyle = runCatching {
+            p.getString("glass_material_style", null)?.let { GlassMaterialStyle.valueOf(it) }
+        }.getOrNull() ?: GlassMaterialStyle.FROSTED
         cardTransparency = p.getInt("card_transparency", if (frostedGlassEnabled) 12 else 0).coerceIn(0, 60)
         if (!p.contains("card_transparency")) p.edit().putInt("card_transparency", cardTransparency).apply()
         customThemes = runCatching { parseList(p.getString("custom", null)) }.getOrDefault(emptyList())
