@@ -48,6 +48,7 @@ class AppPredictiveBackState internal constructor() : State<Float> {
     internal val direction = mutableFloatStateOf(1f)
     internal val verticalDelta = mutableFloatStateOf(0f)
     internal val completion = mutableFloatStateOf(0f)
+    internal val releaseTravel = mutableFloatStateOf(-1f)
     override val value: Float get() = progress.floatValue
 
     // Keep the same preview even when the held gesture returns to the starting edge.
@@ -65,6 +66,7 @@ class AppPredictiveBackState internal constructor() : State<Float> {
         direction.floatValue = 1f
         verticalDelta.floatValue = 0f
         completion.floatValue = 0f
+        releaseTravel.floatValue = -1f
     }
 }
 
@@ -117,21 +119,28 @@ fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Uni
             }
             if (!ownsGesture()) return@PredictiveBackHandler
             val previewed = state.isPreviewActive
-            if (previewed && !reducedMotion) {
-                val start = state.value
+            if (!reducedMotion) {
+                val startTravel = if (previewed) {
+                    (AppMotion.predictiveBackProgress(state.value) * 0.42f).coerceIn(0f, 1f)
+                } else 0f
                 val startVelocity = recentVelocity().coerceAtLeast(0f)
-                animate(0f, 1f, initialVelocity = startVelocity,
-                    animationSpec = AppMotion.Springs.predictiveBackSettle()) { value, _ ->
+                state.releaseTravel.floatValue = startTravel
+                animate(
+                    initialValue = startTravel,
+                    targetValue = 1f,
+                    initialVelocity = startVelocity,
+                    animationSpec = AppMotion.Springs.predictiveBackSettle()
+                ) { value, _ ->
                     if (!ownsGesture()) throw CancellationException("Back host changed")
                     if (!reducedMotion) {
-                        val completion = value.coerceIn(0f, 1f)
-                        state.seek(start + (1f - start) * completion)
-                        state.completion.floatValue = completion
+                        val clamped = value.coerceIn(0f, 1f)
+                        state.releaseTravel.floatValue = clamped
+                        state.completion.floatValue = clamped
                     }
                 }
             }
             if (ownsGesture()) {
-                latestBack(previewed && !reducedMotion && state.isPreviewActive)
+                latestBack(!reducedMotion)
                 state.reset()
             }
         } catch (cancelled: CancellationException) {
@@ -165,9 +174,12 @@ fun Modifier.appPredictiveBackForeground(progress: AppPredictiveBackState): Modi
     val pageShape = rememberDevicePageShape()
     graphicsLayer {
         val fraction = progress.value
-        val eased = AppMotion.predictiveBackProgress(fraction)
-        val completion = progress.completion.floatValue.coerceIn(0f, 1f)
-        val travel = (eased * 0.45f + completion * 0.55f).coerceIn(0f, 1f)
+        val released = progress.releaseTravel.floatValue
+        val travel = if (released >= 0f) {
+            released.coerceIn(0f, 1f)
+        } else {
+            (AppMotion.predictiveBackProgress(fraction) * 0.42f).coerceIn(0f, 1f)
+        }
         scaleX = 1f
         scaleY = 1f
         if (backStyle == ai.antigem.theme.BackTransitionStyle.VERTICAL_SHEET) {
@@ -178,6 +190,6 @@ fun Modifier.appPredictiveBackForeground(progress: AppPredictiveBackState): Modi
             translationY = 0f
         }
         shape = pageShape
-        clip = fraction > 0f
+        clip = travel > 0f
     }
 }

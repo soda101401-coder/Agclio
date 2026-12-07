@@ -143,9 +143,9 @@ object AppMotion {
             if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
             else spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
 
-        /** Predictive Back settles without overshoot. */
+        /** Predictive Back settles crisply without overshoot. */
         fun <T> predictiveBackSettle(): SpringSpec<T> =
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 500f)
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f)
 
         /** Preserve the existing critically damped edge-return physics. */
         fun <T> overscrollReturn(): SpringSpec<T> =
@@ -304,31 +304,49 @@ object AppMotion {
             reducedMotion: Boolean = false
         ): ContentTransform {
             if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
-            val enterSpec = tween<androidx.compose.ui.unit.IntOffset>(Durations.EMPHASIZED, easing = Easings.EmphasizedDecelerate)
-            val exitSpec = tween<androidx.compose.ui.unit.IntOffset>(Durations.NORMAL, easing = Easings.Standard)
-            val floatEnter = tween<Float>(Durations.EMPHASIZED, easing = Easings.EmphasizedDecelerate)
-            val floatExit = tween<Float>(Durations.NORMAL, easing = Easings.Standard)
+            val pageCurve = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+            val offsetSpec = tween<androidx.compose.ui.unit.IntOffset>(Durations.EMPHASIZED, easing = pageCurve)
+            val floatSpec = tween<Float>(Durations.EMPHASIZED, easing = pageCurve)
+            val zIndex = if (forward) 1f else -1f
             return when (style) {
                 BackTransitionStyle.IOS_PARALLAX -> if (forward) {
-                    slideInHorizontally(enterSpec) { it } togetherWith
-                        (slideOutHorizontally(exitSpec) { -(it * 0.28f).roundToInt() } + fadeOut(floatExit, targetAlpha = 0.85f))
+                    ContentTransform(
+                        targetContentEnter = slideInHorizontally(offsetSpec) { it },
+                        initialContentExit = slideOutHorizontally(offsetSpec) { -(it * 0.28f).roundToInt() } + fadeOut(floatSpec, targetAlpha = 0.85f),
+                        targetContentZIndex = zIndex
+                    )
                 } else {
-                    (slideInHorizontally(enterSpec) { -(it * 0.28f).roundToInt() } + fadeIn(floatEnter, initialAlpha = 0.85f)) togetherWith
-                        slideOutHorizontally(exitSpec) { it }
+                    ContentTransform(
+                        targetContentEnter = slideInHorizontally(offsetSpec) { -(it * 0.28f).roundToInt() } + fadeIn(floatSpec, initialAlpha = 0.85f),
+                        initialContentExit = slideOutHorizontally(offsetSpec) { it },
+                        targetContentZIndex = zIndex
+                    )
                 }
                 BackTransitionStyle.RECEDE_CARD -> if (forward) {
-                    slideInHorizontally(enterSpec) { it } togetherWith
-                        (scaleOut(floatExit, targetScale = 0.965f) + fadeOut(floatExit, targetAlpha = 0.78f))
+                    ContentTransform(
+                        targetContentEnter = slideInHorizontally(offsetSpec) { it },
+                        initialContentExit = scaleOut(floatSpec, targetScale = 0.965f) + fadeOut(floatSpec, targetAlpha = 0.78f),
+                        targetContentZIndex = zIndex
+                    )
                 } else {
-                    (scaleIn(floatEnter, initialScale = 0.965f) + fadeIn(floatEnter, initialAlpha = 0.78f)) togetherWith
-                        slideOutHorizontally(exitSpec) { it }
+                    ContentTransform(
+                        targetContentEnter = scaleIn(floatSpec, initialScale = 0.965f) + fadeIn(floatSpec, initialAlpha = 0.78f),
+                        initialContentExit = slideOutHorizontally(offsetSpec) { it },
+                        targetContentZIndex = zIndex
+                    )
                 }
                 BackTransitionStyle.VERTICAL_SHEET -> if (forward) {
-                    slideInVertically(enterSpec) { it } togetherWith
-                        (scaleOut(floatExit, targetScale = 0.975f) + fadeOut(floatExit, targetAlpha = 0.78f))
+                    ContentTransform(
+                        targetContentEnter = slideInVertically(offsetSpec) { it },
+                        initialContentExit = scaleOut(floatSpec, targetScale = 0.975f) + fadeOut(floatSpec, targetAlpha = 0.78f),
+                        targetContentZIndex = zIndex
+                    )
                 } else {
-                    (scaleIn(floatEnter, initialScale = 0.975f) + fadeIn(floatEnter, initialAlpha = 0.78f)) togetherWith
-                        slideOutVertically(exitSpec) { it }
+                    ContentTransform(
+                        targetContentEnter = scaleIn(floatSpec, initialScale = 0.975f) + fadeIn(floatSpec, initialAlpha = 0.78f),
+                        initialContentExit = slideOutVertically(offsetSpec) { it },
+                        targetContentZIndex = zIndex
+                    )
                 }
             }
         }
@@ -339,18 +357,24 @@ object AppMotion {
             direction: Int = 1
         ): ContentTransform {
             if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
-            val offsetSpec = tween<androidx.compose.ui.unit.IntOffset>(Durations.EMPHASIZED, easing = Easings.Standard)
-            val floatSpec = tween<Float>(Durations.EMPHASIZED, easing = Easings.Standard)
+            val offsetSpec = tween<androidx.compose.ui.unit.IntOffset>(Durations.EMPHASIZED, easing = LinearEasing)
+            val floatSpec = tween<Float>(Durations.EMPHASIZED, easing = LinearEasing)
             return when (style) {
-                BackTransitionStyle.IOS_PARALLAX ->
-                    (slideInHorizontally(offsetSpec) { -(it * 0.28f).roundToInt() * direction } + fadeIn(floatSpec, initialAlpha = 0.85f)) togetherWith
-                        slideOutHorizontally(offsetSpec) { it * direction }
-                BackTransitionStyle.RECEDE_CARD ->
-                    (scaleIn(floatSpec, initialScale = 0.965f) + fadeIn(floatSpec, initialAlpha = 0.78f)) togetherWith
-                        slideOutHorizontally(offsetSpec) { it * direction }
-                BackTransitionStyle.VERTICAL_SHEET ->
-                    (scaleIn(floatSpec, initialScale = 0.975f) + fadeIn(floatSpec, initialAlpha = 0.78f)) togetherWith
-                        slideOutVertically(offsetSpec) { it }
+                BackTransitionStyle.IOS_PARALLAX -> ContentTransform(
+                    targetContentEnter = slideInHorizontally(offsetSpec) { -(it * 0.28f).roundToInt() * direction } + fadeIn(floatSpec, initialAlpha = 0.85f),
+                    initialContentExit = slideOutHorizontally(offsetSpec) { it * direction },
+                    targetContentZIndex = -1f
+                )
+                BackTransitionStyle.RECEDE_CARD -> ContentTransform(
+                    targetContentEnter = scaleIn(floatSpec, initialScale = 0.965f) + fadeIn(floatSpec, initialAlpha = 0.78f),
+                    initialContentExit = slideOutHorizontally(offsetSpec) { it * direction },
+                    targetContentZIndex = -1f
+                )
+                BackTransitionStyle.VERTICAL_SHEET -> ContentTransform(
+                    targetContentEnter = scaleIn(floatSpec, initialScale = 0.975f) + fadeIn(floatSpec, initialAlpha = 0.78f),
+                    initialContentExit = slideOutVertically(offsetSpec) { it },
+                    targetContentZIndex = -1f
+                )
             }
         }
 
