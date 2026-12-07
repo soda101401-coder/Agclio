@@ -1766,7 +1766,7 @@ fun ChatScreen(
     var visibleRunSnapshot by remember(currentConv?.id) { mutableStateOf<ai.antigem.domain.model.AgentRunSnapshot?>(null) }
     var statusInWorkspace by remember(currentConv?.id) { mutableStateOf(false) }
     var dockedQuestionId by remember(currentConv?.id) { mutableStateOf<String?>(null) }
-    var floatingStatusHeight by remember { mutableIntStateOf(0) }
+    var bottomDockHeight by remember { mutableIntStateOf(0) }
     var pendingMessageAction by remember(currentConv?.id) { mutableStateOf<PendingMessageAction?>(null) }
     var restoreSheetFor by remember(currentConv?.id, currentConv?.workspaceUri, currentConv?.agent) {
         mutableStateOf<Pair<ChatMessage, ai.antigem.data.checkpoint.CheckpointSummary>?>(null)
@@ -2401,24 +2401,26 @@ fun ChatScreen(
                             val overlayStatus = visibleRunSnapshot?.takeIf {
                                 !statusInWorkspace && !isReadOnlyChat && draftState.slashTrigger == null && draftState.mentionTrigger == null
                             }
-                            val overlayPadding = if (overlayStatus != null) with(density) { floatingStatusHeight.toDp() } else 0.dp
+                            val overlayPadding = with(density) { bottomDockHeight.toDp() }
                             val capsuleDragFraction = (abs(smoothTopCapsuleDragPx) / with(density) { 84.dp.toPx() }).coerceIn(0f, 1f)
                             Box(
                                 Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                                    .graphicsLayer {
-                                        if (smoothTopCapsuleDragPx != 0f) {
-                                            translationX = smoothTopCapsuleDragPx * 0.42f
-                                            alpha = 1f - capsuleDragFraction * 0.22f
-                                            val s = 1f - capsuleDragFraction * 0.015f
-                                            scaleX = s
-                                            scaleY = s
-                                        }
-                                    }
                             ) {
                                 ChatTimeline(
-                                    modifier = Modifier.matchParentSize().dsMaterialSource(isVisible && (overlayHeader || overlayStatus != null)),
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .graphicsLayer {
+                                            if (smoothTopCapsuleDragPx != 0f) {
+                                                translationX = smoothTopCapsuleDragPx * 0.42f
+                                                alpha = 1f - capsuleDragFraction * 0.22f
+                                                val s = 1f - capsuleDragFraction * 0.015f
+                                                scaleX = s
+                                                scaleY = s
+                                            }
+                                        }
+                                        .dsMaterialSource(isVisible),
                                     viewModel = viewModel,
                                     listState = scrollState.listState,
                                     emptyScrollState = scrollState.emptyScrollState,
@@ -2428,44 +2430,49 @@ fun ChatScreen(
                                     bottomOverlayPadding = overlayPadding,
                                     topOverlayPadding = if (overlayHeader) paddingValues.calculateTopPadding() else 0.dp
                                 )
-                                overlayStatus?.let { snapshot ->
-                                    ai.antigem.ui.components.TurnStatusPill(
-                                        snapshot = snapshot,
-                                        modifier = Modifier.align(Alignment.BottomStart)
-                                            .onSizeChanged { floatingStatusHeight = it.height }
-                                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                                        onClick = composerCallbacks.onOpenChatTelemetry,
-                                        floatingBackdrop = true
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .onSizeChanged { bottomDockHeight = it.height }
+                                ) {
+                                    overlayStatus?.let { snapshot ->
+                                        ai.antigem.ui.components.TurnStatusPill(
+                                            snapshot = snapshot,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                            onClick = composerCallbacks.onOpenChatTelemetry,
+                                            floatingBackdrop = true
+                                        )
+                                    }
+                                    ChatComposerArea(
+                                        viewModel = viewModel,
+                                        inputState = draftState.inputState,
+                                        chatInputFocusRequester = scrollState.chatInputFocusRequester,
+                                        fileLinkHandler = linkHandlers.fileLinkHandler,
+                                        state = composerUiState,
+                                        callbacks = composerCallbacks,
+                                        composerWidthPx = composerWidthPx,
+                                        onComposerWidthChanged = { composerWidthPx = it },
+                                        onAttachmentAnchorChanged = { attachmentAnchor = it },
+                                        onDockedQuestionChanged = { dockedQuestionId = it },
+                                        onTurnStatusChanged = { snapshot, inWorkspace ->
+                                            visibleRunSnapshot = snapshot
+                                            statusInWorkspace = inWorkspace
+                                        },
+                                        workspacePicker = { close ->
+                                            ChatWorkspacePicker(
+                                                viewModel, currentConv, conversations, mode.isAgy, mode.isPaseo, cloudEnabled,
+                                                cloudProjects, usedProjects, close,
+                                                onOpenWorkspaceFolderBrowser = { showWorkspaceFolderBrowserDialog = true },
+                                                onOpenGitClone = { showGitCloneDialog = true },
+                                                onOpenCloudCreate = { showCloudCreate = true },
+                                                onOpenCloudProjects = { showCloudProjects = true },
+                                                inline = true
+                                            )
+                                        }
                                     )
                                 }
                             }
-                            ChatComposerArea(
-                                viewModel = viewModel,
-                                inputState = draftState.inputState,
-                                chatInputFocusRequester = scrollState.chatInputFocusRequester,
-                                fileLinkHandler = linkHandlers.fileLinkHandler,
-                                state = composerUiState,
-                                callbacks = composerCallbacks,
-                                composerWidthPx = composerWidthPx,
-                                onComposerWidthChanged = { composerWidthPx = it },
-                                onAttachmentAnchorChanged = { attachmentAnchor = it },
-                                onDockedQuestionChanged = { dockedQuestionId = it },
-                                onTurnStatusChanged = { snapshot, inWorkspace ->
-                                    visibleRunSnapshot = snapshot
-                                    statusInWorkspace = inWorkspace
-                                },
-                                workspacePicker = { close ->
-                                    ChatWorkspacePicker(
-                                        viewModel, currentConv, conversations, mode.isAgy, mode.isPaseo, cloudEnabled,
-                                        cloudProjects, usedProjects, close,
-                                        onOpenWorkspaceFolderBrowser = { showWorkspaceFolderBrowserDialog = true },
-                                        onOpenGitClone = { showGitCloneDialog = true },
-                                        onOpenCloudCreate = { showCloudCreate = true },
-                                        onOpenCloudProjects = { showCloudProjects = true },
-                                        inline = true
-                                    )
-                                }
-                            )
                         }
                     }
                     }

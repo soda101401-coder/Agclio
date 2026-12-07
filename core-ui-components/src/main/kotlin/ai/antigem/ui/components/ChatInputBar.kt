@@ -164,12 +164,15 @@ fun ChatInputBar(
 
             if (separateWorkspace && workspaceAction != null) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 2.dp),
+                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { workspaceAction() }
-                    workspaceStatus?.invoke()
+                    Box(Modifier.weight(1f, fill = false), contentAlignment = Alignment.CenterStart) { workspaceAction() }
+                    workspaceStatus?.let { status ->
+                        Spacer(Modifier.width(8.dp))
+                        status()
+                    }
                 }
             }
 
