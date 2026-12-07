@@ -236,21 +236,6 @@ class CodexBridgeClient(
     private fun post(path: String, body: JsonElement) =
         Request.Builder().url(url(path)).post(CodexJson.encodeToString(JsonElement.serializer(), body).toRequestBody(jsonType)).build()
 
-    // Cloud uses the same server-side CLI account, without automatic retries of submissions.
-    private val cloudHttp by lazy { client.newBuilder().retryOnConnectionFailure(false)
-        .callTimeout(110, TimeUnit.SECONDS).build() }
-
-    suspend fun cloud(body: JsonObject): CodexCloudResult {
-        context?.let { RustCodexRuntime.binding(it) }?.let { binding ->
-            return LocalCodexCloud.execute(binding, body)
-        }
-        check(!usesRustRuntime()) { "Codex 本地运行绑定不可用。" }
-        val reply = CodexJson.parseToJsonElement(execute(post("/cloud", body), cloudHttp)).obj()
-            ?: error("Invalid Codex Cloud response")
-        if (reply.bool("success") != true) error(reply.str("error") ?: "Codex Cloud unavailable")
-        return CodexJson.decodeFromJsonElement(CodexCloudResult.serializer(), checkNotNull(reply["result"]))
-    }
-
     // ---- Codex protocol (relayed)
 
     private val accountHttp by lazy { client.newBuilder().retryOnConnectionFailure(false).build() }

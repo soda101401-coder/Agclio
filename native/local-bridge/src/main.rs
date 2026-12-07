@@ -2,7 +2,6 @@ mod auth;
 mod auth_callback;
 mod acp_host;
 mod codex_attachment;
-mod codex_cloud;
 mod runtime_stdio;
 mod codex_stdio;
 mod codex_host;
@@ -309,8 +308,6 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
         (None, None, None) => None,
         _ => return Err("invalid OpenCode upstream arguments".into()),
     };
-    // Only the explicitly configured server binary may run Cloud commands.
-    let cloud_direct = if server_managed { codex_stdio_arg.clone() } else { None };
     let direct_codex = match (codex_stdio_arg, codex_plan_arg) {
         (Some((core, exe)), None) => Some((core, codex_stdio::LaunchPlan::direct(&exe))),
         (None, Some((core, plan))) => Some((core, codex_stdio::LaunchPlan::read(&plan))),
@@ -459,7 +456,6 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let mut local_codex_cleanup = None;
     let mut local_claude_cleanup = None;
     let mut remote_claude_cleanup = None;
-    let mut cloud_cleanup = None;
     let mut agy_hub_cleanup = None;
     let mut local_opencode_cleanup = None;
     let mut paseo_cleanup = None;
@@ -520,12 +516,6 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
                     capabilities.push("codex-stdio");
                     direct_codex_cleanup = Some(codex.clone());
                     protected = protected.merge(codex.routes());
-                    if let Some((core, binary)) = cloud_direct {
-                        let cloud = codex_cloud::Cloud::new(core, binary, shutdown.clone())?;
-                        protected = protected.merge(cloud.clone().routes());
-                        cloud_cleanup = Some(cloud);
-                        capabilities.push("codex-cloud-cli-v1");
-                    }
                     let stop_bridge = shutdown_requested.clone();
                     let bridge_exited = shutdown.clone();
                     tokio::spawn(async move {
@@ -627,9 +617,8 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
     shutdown_requested.send_replace(true);
     // Every native owner finishes its existing cleanup concurrently. Wait for
     // all results even if one fails; exiting early drops other reapers.
-    let (cloud, direct_codex, codex, claude, open_code, paseo, acp, remote_open_code,
+    let (direct_codex, codex, claude, open_code, paseo, acp, remote_open_code,
         remote_claude, hub) = tokio::join!(
-        async { if let Some(cloud) = cloud_cleanup { cloud.wait_idle().await; } },
         async { if let Some(codex) = direct_codex_cleanup { codex.stop().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = local_codex_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
         async { if let Some(host) = local_claude_cleanup { host.stop_all().await?; } Ok::<(), io::Error>(()) },
@@ -664,7 +653,6 @@ async fn run_bridge(args: Vec<String>) -> Result<(), Box<dyn Error>> {
             Ok(())
         },
     );
-    let _ = cloud;
     for result in [direct_codex, codex, claude, open_code, paseo, acp, remote_open_code, remote_claude, hub] {
         result?;
     }

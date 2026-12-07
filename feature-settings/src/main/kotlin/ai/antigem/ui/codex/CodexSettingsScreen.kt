@@ -81,7 +81,6 @@ import kotlinx.coroutines.launch
 enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     ACCOUNT(R.string.claude_settings_screen_account, R.string.agent_settings_sign_in_with_chatgpt_or_sign_out),
     USAGE(R.string.codex_settings_screen_usage_limits, R.string.agent_settings_how_much_of_your_plan_s_limits_is_used_and_when_they_reset),
-    CLOUD(R.string.codex_cloud_title, R.string.codex_cloud_scope),
     PERMISSIONS(R.string.app_permissions_dialog_permissions, R.string.agent_settings_what_codex_asks_before_acting_in_new_chats),
     MCP(R.string.agent_settings_mcp_servers, R.string.agent_settings_tools_codex_can_call_presets_and_your_own_servers),
     PLUGINS(R.string.android_dev_screen_plugins, R.string.agent_settings_install_plugins_from_codex_catalog_or_any_github_marketplace),
@@ -127,8 +126,7 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
                 row(CodexSettingsPage.USAGE, DsRoundedIcons.Usage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" }),
                 row(CodexSettingsPage.SERVER, DsRoundedIcons.Server,
                     if (state == CodexState.NOT_INSTALLED) state.label else status?.version ?: state.label,
-                    agentStatusColor(state)),
-                row(CodexSettingsPage.CLOUD, DsRoundedIcons.Cloud)
+                    agentStatusColor(state))
             ),
             listOf(
                 row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Security),
@@ -157,10 +155,6 @@ fun CodexSettingsScreen(
 ) {
     if (page == CodexSettingsPage.REMOTE_CONTROL) {
         CodexRemoteControlPage(backend)
-        return
-    }
-    if (page == CodexSettingsPage.CLOUD) {
-        CodexCloudSettings(backend)
         return
     }
     if (page == CodexSettingsPage.MCP) {
