@@ -346,7 +346,7 @@ object LinuxEnvironmentManager {
         block: suspend (okhttp3.Response) -> T): T {
         val job = checkNotNull(currentCoroutineContext()[Job])
         val call = http.newCall(request)
-        if (metadata) call.timeout().timeout(45, TimeUnit.SECONDS)
+        if (metadata) call.timeout().timeout(15, TimeUnit.SECONDS)
         synchronized(lock) {
             job.ensureActive()
             check(job !in activeCalls)
@@ -366,25 +366,66 @@ object LinuxEnvironmentManager {
         }
     }
 
+    private data class RegistrySource(val label: String, val registryBase: String, val tokenUrl: String?)
+
+    private fun registrySources(repo: String): List<RegistrySource> = listOf(
+        RegistrySource("Docker Hub", "https://registry-1.docker.io",
+            "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull"),
+        RegistrySource("DaoCloud Mirror", "https://docker.m.daocloud.io",
+            "https://m.daocloud.io/auth/token?service=docker.m.daocloud.io&scope=repository:$repo:pull"),
+        RegistrySource("1ms Mirror", "https://docker.1ms.run",
+            "https://docker.1ms.run/openapi/v1/auth/token?service=docker.1ms.run&scope=repository:$repo:pull"),
+        RegistrySource("GCR Mirror", "https://mirror.gcr.io", null),
+    )
+
+    private suspend fun fetchToken(source: RegistrySource): String? {
+        val url = source.tokenUrl ?: return null
+        return JSONObject(String(readSmall(url), Charsets.UTF_8)).getString("token")
+    }
+
     private suspend fun provision(context: Context, distro: LinuxTerminalRuntime, stage: Path) {
         require(Files.isDirectory(stage, NOFOLLOW_LINKS))
         run {
             val repo = "library/" + distro.image.substringBefore(':')
             val digest = distro.image.substringAfter('@')
             require(repo.matches(Regex("library/[a-z]+")) && validDigest(digest))
-            val tokenUrl = "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull"
             fun stage(detail: String, percent: Int = 0) =
                 update(distro, LinuxInstallStatus(LinuxInstallPhase.DOWNLOADING, percent, detail = detail))
-            stage("Docker Hub · authentication (auth.docker.io)")
-            val token = JSONObject(String(readSmall(tokenUrl), Charsets.UTF_8)).getString("token")
-            val registry = "https://registry-1.docker.io/v2/$repo"
-            stage("Docker Hub · image manifest")
-            val manifest = verifiedJson("$registry/manifests/$digest", token, digest, true)
-            val layer = singleGzipLayer(manifest)
-            val configDigest = manifest.getJSONObject("config").getString("digest")
-            stage("Docker Hub · image configuration")
-            val config = verifiedJson("$registry/blobs/$configDigest", token, configDigest)
-            require(config.getString("architecture") == "arm64" && config.getString("os") == "linux") {
+            val sources = registrySources(repo)
+            var activeSource: RegistrySource? = null
+            var token: String? = null
+            var manifest: JSONObject? = null
+            var config: JSONObject? = null
+            var lastMetadataError: IOException? = null
+            for (source in sources) {
+                currentCoroutineContext().ensureActive()
+                try {
+                    val tok = if (source.tokenUrl != null) {
+                        stage("${source.label} · authentication")
+                        fetchToken(source)
+                    } else null
+                    val registry = "${source.registryBase}/v2/$repo"
+                    stage("${source.label} · image manifest")
+                    val m = verifiedJson("$registry/manifests/$digest", tok, digest, true)
+                    val cfgDigest = m.getJSONObject("config").getString("digest")
+                    stage("${source.label} · image configuration")
+                    val c = verifiedJson("$registry/blobs/$cfgDigest", tok, cfgDigest)
+                    activeSource = source
+                    token = tok
+                    manifest = m
+                    config = c
+                    break
+                } catch (failure: IOException) {
+                    currentCoroutineContext().ensureActive()
+                    lastMetadataError = failure
+                    android.util.Log.w("LinuxEnvironmentManager", "Registry ${source.label} failed: ${failure.message}")
+                }
+            }
+            val chosen = activeSource ?: throw (lastMetadataError ?: IOException("All image registries failed"))
+            val resolvedManifest = checkNotNull(manifest)
+            val resolvedConfig = checkNotNull(config)
+            val layer = singleGzipLayer(resolvedManifest)
+            require(resolvedConfig.getString("architecture") == "arm64" && resolvedConfig.getString("os") == "linux") {
                 "Image is not Linux ARM64"
             }
             val cache = imageCache(context, distro)
@@ -399,23 +440,46 @@ object LinuxEnvironmentManager {
                 cache.usableSpace >= remaining + headroom) {
                 "Insufficient storage for verified layer and bounded extraction"
             }
-            val layerUrl = "$registry/blobs/${layer.first}"
-            stage("Docker Hub · connecting to layer storage", (retained * 100 / layer.second).toInt())
-            var resumed = false
-            while (true) {
+            val downloadOrder = listOf(chosen) + sources.filter { it != chosen }
+            var lastLayerError: IOException? = null
+            var downloaded = false
+            for (source in downloadOrder) {
+                currentCoroutineContext().ensureActive()
+                val partial = File(cache, archive.name + ".partial")
+                val initialPct = (partial.length().coerceIn(0L, layer.second) * 100 / layer.second).toInt()
+                stage("${source.label} · connecting to layer storage", initialPct)
+                val sourceToken = try {
+                    if (source == chosen) token else fetchToken(source)
+                } catch (failure: IOException) {
+                    lastLayerError = failure
+                    continue
+                }
+                val layerUrl = "${source.registryBase}/v2/$repo/blobs/${layer.first}"
+                var resumed = false
                 try {
-                    downloadVerified(layerUrl, token, layer.first, layer.second, archive) { percent ->
-                        stage(if (resumed) "Docker Hub · resuming layer" else "Docker Hub · image layer", percent)
+                    while (true) {
+                        try {
+                            downloadVerified(layerUrl, sourceToken, layer.first, layer.second, archive) { percent ->
+                                stage(if (resumed) "${source.label} · resuming layer" else "${source.label} · image layer", percent)
+                            }
+                            downloaded = true
+                            break
+                        } catch (failure: RegistryTransportFailure) {
+                            currentCoroutineContext().ensureActive()
+                            if (resumed) throw failure
+                            resumed = true
+                            val pct = (partial.length().coerceIn(0L, layer.second) * 100 / layer.second).toInt()
+                            stage("${source.label} · reconnecting", pct)
+                        }
                     }
-                    break
-                } catch (failure: RegistryTransportFailure) {
+                    if (downloaded) break
+                } catch (failure: IOException) {
                     currentCoroutineContext().ensureActive()
-                    if (resumed) throw failure
-                    resumed = true
-                    val partial = File(cache, archive.name + ".partial")
-                    stage("Docker Hub · reconnecting", (partial.length().coerceIn(0L, layer.second) * 100 / layer.second).toInt())
+                    lastLayerError = failure
+                    android.util.Log.w("LinuxEnvironmentManager", "Layer download from ${source.label} failed: ${failure.message}")
                 }
             }
+            if (!downloaded) throw (lastLayerError ?: IOException("Image layer download failed"))
             update(distro, LinuxInstallStatus(LinuxInstallPhase.EXTRACTING))
             val root = Files.createDirectory(stage.resolve("rootfs"))
             extract(archive, root)
@@ -594,7 +658,7 @@ object LinuxEnvironmentManager {
             bytes
         }
 
-    private suspend fun verifiedJson(url: String, token: String, expected: String, manifest: Boolean = false): JSONObject {
+    private suspend fun verifiedJson(url: String, token: String?, expected: String, manifest: Boolean = false): JSONObject {
         require(validDigest(expected))
         val bytes = readSmall(url, token, manifest)
         require(digest(bytes) == expected) { "Registry metadata SHA-256 mismatch" }
