@@ -23,8 +23,17 @@ internal object CodexSharedTransport {
         }
     }
 
+    // Android's app UID is the outer boundary. Avoid the incompatible nested Codex
+    // Linux sandbox by default for the managed local server only. Explicit native
+    // permission selections, legacy user sandbox settings and managed requirements
+    // remain authoritative; do not override approval_policy or write config.toml.
+    private val localDefaults = listOf("-c", "default_permissions=\":danger-full-access\"")
+
+    fun localAppServerArgv(executable: String): List<String> =
+        listOf(executable) + localDefaults + "app-server"
+
     fun argv(shell: String, executable: String, socket: String): List<String> =
-        listOf(shell, "-c", SCRIPT, "agclio-codex", executable, socket)
+        listOf(shell, "-c", SCRIPT, "agclio-codex", executable, socket) + localDefaults
 
     // Positional arguments keep all runtime paths out of shell source.
     // Stdout belongs exclusively to the official proxy's JSON-RPC stream.
@@ -32,6 +41,7 @@ internal object CodexSharedTransport {
         set -eu
         cli="${'$'}1"
         sock="${'$'}2"
+        shift 2
         dir="${'$'}{sock%/*}"
         umask 077
         mkdir -m 700 "${'$'}dir"
@@ -48,7 +58,7 @@ internal object CodexSharedTransport {
         trap 'exit 143' TERM
         trap 'exit 130' INT
         trap 'exit 129' HUP
-        "${'$'}cli" app-server --listen "unix://${'$'}sock" </dev/null >&2 &
+        "${'$'}cli" "${'$'}@" app-server --listen "unix://${'$'}sock" </dev/null >&2 &
         server=${'$'}!
         i=0
         while [ ! -S "${'$'}sock" ]; do

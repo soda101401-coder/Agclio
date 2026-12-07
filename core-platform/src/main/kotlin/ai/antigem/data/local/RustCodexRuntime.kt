@@ -304,7 +304,7 @@ object RustCodexRuntime {
                         CodexSharedTransport.requireSocketPath(hostSocket)
                         socket
                     } else null
-                    val argv = if (sharedSocket == null) listOf(executable, "app-server")
+                    val argv = if (sharedSocket == null) CodexSharedTransport.localAppServerArgv(executable)
                         else CodexSharedTransport.argv(
                             if (runtime is RuntimeEnvironment.IndependentLinux) "/bin/sh" else "/system/bin/sh",
                             executable, sharedSocket
