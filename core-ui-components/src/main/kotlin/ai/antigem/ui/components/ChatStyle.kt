@@ -2,7 +2,7 @@ package ai.antigem.ui.components
 
 import ai.antigem.data.preferences.ChatVisualStyle
 import ai.antigem.domain.model.ChatDisplayMode
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -30,8 +30,8 @@ internal enum class ChatStyle(
     val tableCellPadding = tableCellPadding.dp
 }
 
-val LocalChatVisualStyle = staticCompositionLocalOf<ChatVisualStyle?> { null }
-val LocalChatDisplayMode = staticCompositionLocalOf { ChatDisplayMode.STANDARD }
+val LocalChatVisualStyle = compositionLocalOf<ChatVisualStyle?> { null }
+val LocalChatDisplayMode = compositionLocalOf { ChatDisplayMode.STANDARD }
 
 internal fun ChatVisualStyle?.tokens(): ChatStyle? = when (this) {
     ChatVisualStyle.MINIMAL -> ChatStyle.MINIMAL

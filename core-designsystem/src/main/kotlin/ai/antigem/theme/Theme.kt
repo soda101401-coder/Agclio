@@ -8,7 +8,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
@@ -28,10 +28,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.LocalIndication
-val LocalIsDarkTheme = staticCompositionLocalOf { false }
+val LocalIsDarkTheme = compositionLocalOf { false }
 
 /** Fixed dark workspace chrome, without changing global theme state or system bars. */
-val LocalDarkWorkspaceUi = staticCompositionLocalOf { false }
+val LocalDarkWorkspaceUi = compositionLocalOf { false }
 
 @Composable
 fun DarkWorkspaceTheme(content: @Composable () -> Unit) {

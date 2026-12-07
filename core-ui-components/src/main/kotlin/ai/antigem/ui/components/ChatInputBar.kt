@@ -177,7 +177,7 @@ fun ChatInputBar(
             }
 
             // Claude-style unified rounded input card (dynamic border glow active only while running)
-            LaunchedEffect(context) {
+            remember(context) {
                 ai.antigem.data.preferences.ComposerGlowPrefs.init(context)
             }
             val glowConfig by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()

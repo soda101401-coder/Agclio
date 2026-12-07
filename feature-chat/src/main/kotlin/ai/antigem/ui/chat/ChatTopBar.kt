@@ -184,7 +184,7 @@ internal fun ChatTopBar(
                     systemConnectionState.status != ai.antigem.data.remote.SystemStatus.OFFLINE
                 var statusMenuOpen by remember { mutableStateOf(false) }
 
-                LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
+                remember(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
                 val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsState()
                 val activeAgent = if (isPaseoChat) ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) ?: newChatAgent else currentConv?.agent ?: newChatAgent
                 val orderedAgents = remember(enabledAgents) {
