@@ -306,13 +306,14 @@ fun <T> DsSlidingSelector(
                     val horizontalSlop = if (pressedIndicator) touchSlop * 0.5f else touchSlop
                     var tapAllowed = !down.isConsumed
                     var lastPreview: T? = currentSelected
+                    var committed = false
                     try {
                         while (true) {
                             // Resolve direction before ancestor scrollables consume the Main pass.
                             // Once horizontal ownership is acquired, keep it until release.
                             val change = awaitPointerEvent(PointerEventPass.Initial).changes
                                 .firstOrNull { it.id == down.id } ?: break
-                            if (change.isConsumed) break
+                            if (change.isConsumed && (dragging || !pressedIndicator)) break
                             if (!change.pressed) {
                                 val target = if (dragging) {
                                     change.consume()
@@ -339,6 +340,7 @@ fun <T> DsSlidingSelector(
                                     } else null
                                 }
                                 if (target != null) {
+                                    committed = true
                                     pendingSettleTarget = target
                                     commitNonce++
                                     if (target != currentSelected) currentSelect(target)
@@ -349,8 +351,18 @@ fun <T> DsSlidingSelector(
                                 val delta = change.position - down.position
                                 val dx = abs(delta.x)
                                 val dy = abs(delta.y)
-                                if (dy >= touchSlop && dy > dx) break
-                                if (dx >= horizontalSlop && dx >= dy) {
+                                val yieldToVertical = if (pressedIndicator) {
+                                    dy >= touchSlop * 1.5f && dy > dx * 1.5f
+                                } else {
+                                    dy >= touchSlop && dy > dx
+                                }
+                                if (yieldToVertical) break
+                                val claimHorizontal = if (pressedIndicator) {
+                                    dx >= horizontalSlop && dx >= dy * 0.7f
+                                } else {
+                                    dx >= horizontalSlop && dx >= dy
+                                }
+                                if (claimHorizontal) {
                                     dragging = true
                                 } else {
                                     if (delta.getDistance() > touchSlop) tapAllowed = false
@@ -380,6 +392,7 @@ fun <T> DsSlidingSelector(
                         isPressed = false
                         dragging = false
                         previewValue = null
+                        if (!committed) dragX = Float.NaN
                     }
                 }
             }
