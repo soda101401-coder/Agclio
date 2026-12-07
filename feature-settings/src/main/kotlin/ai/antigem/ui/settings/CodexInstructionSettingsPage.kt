@@ -93,15 +93,16 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
             DsSectionHeader("原生配置", subtitle = state.configFile)
             DsSettingsGroup(state.fields.size) { index ->
                 val field = state.fields[index]
+                val effective = field.effective
                 val value = when {
                     !field.reported -> "CLI 未返回该项"
-                    field.flag -> when (field.effective) {
+                    field.flag -> when (effective) {
                         "true" -> "原生有效值：开启"
                         "false" -> "原生有效值：关闭"
                         else -> "原生有效值未知"
                     }
-                    field.effective == null -> "未返回具体值"
-                    else -> field.effective.take(80)
+                    effective == null -> "未返回具体值"
+                    else -> effective.take(80)
                 }
                 DsSettingsRow(title = instructionTitles[field.key] ?: field.key,
                     subtitle = value, showChevron = true, enabled = !busy && !dirty,

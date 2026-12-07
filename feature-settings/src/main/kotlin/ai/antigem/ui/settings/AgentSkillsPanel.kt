@@ -105,7 +105,7 @@ fun AgentSkillsPanel(agent: AgentKind, accent: Color, onChanged: () -> Unit = {}
 }
 
 @Composable
-private fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, onChanged: () -> Unit = {}) {
+internal fun AgentSkillsContent(agent: AgentKind?, accent: Color, showAdd: Boolean, showInstalled: Boolean, onChanged: () -> Unit = {}) {
     val context = LocalContext.current
     val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
         .collectAsState(initial = RuntimeEnvironments.current(context))
