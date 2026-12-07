@@ -3,16 +3,22 @@ package ai.antigem.data.local
 import ai.antigem.data.local.chroot.ChrootManager
 import android.content.Context
 import android.os.Build
+import android.system.Os
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.json.JSONObject
 
 /** Native packages belong to the target's package database, not the launch PATH. */
 internal object NativeToolPackages {
@@ -239,7 +245,122 @@ internal object NativeToolPackages {
     internal suspend fun installGitHubCli(context: Context, origin: RuntimeEnvironment,
         onLine: (String) -> Unit): String {
         check(supportsRuntime(origin)) { "目标环境不支持 GitHub CLI 安装：" + origin.id }
+        if (origin is RuntimeEnvironment.IndependentLinux) {
+            return installIndependentLinuxGitHubCli(context, origin, onLine)
+        }
         return installPackage(context, origin, null, null, false, onLine, githubCli = true)
+    }
+
+    /**
+     * Independent Linux guests run unprivileged under Android SELinux where dpkg hardlinks
+     * (e.g. /var/lib/dpkg/status-old) fail with EACCES. Install the official static arm64
+     * GitHub CLI release binary directly with SHA-256 verification instead.
+     */
+    private suspend fun installIndependentLinuxGitHubCli(
+        context: Context,
+        runtime: RuntimeEnvironment.IndependentLinux,
+        onLine: (String) -> Unit,
+    ): String = withContext(Dispatchers.IO) {
+        RuntimeEnvironments.withUse(runtime) {
+            check(RuntimeEnvironments.byId(context, runtime.id)?.isInstalled == true) { "目标环境已移除" }
+            val root = LinuxEnvironmentManager.rootfs(context, runtime.distro).canonicalFile
+            val localBin = File(root, "usr/local/bin")
+            Files.createDirectories(localBin.toPath())
+            check(localBin.canonicalFile == localBin.absoluteFile && localBin.toPath().startsWith(root.toPath())) {
+                "无效的 Linux /usr/local/bin 目录"
+            }
+
+            onLine("正在查询 GitHub CLI 最新正式版本…")
+            val releaseJson = fetchUtf8("https://api.github.com/repos/cli/cli/releases/latest")
+            val tag = JSONObject(releaseJson).optString("tag_name").trim()
+            check(tag.matches(Regex("v\\d+\\.\\d+\\.\\d+"))) { "无法解析 GitHub CLI 版本号：$tag" }
+            val version = tag.removePrefix("v")
+            val assetName = "gh_${version}_linux_arm64.tar.gz"
+
+            onLine("正在获取官方校验清单 ($tag)…")
+            val checksums = fetchUtf8("https://github.com/cli/cli/releases/download/$tag/gh_${version}_checksums.txt")
+            val expectedSha = checksums.lineSequence()
+                .map { it.trim().split(Regex("\\s+")) }
+                .firstOrNull { it.size >= 2 && it[1] == assetName }
+                ?.get(0)
+                ?.lowercase()
+                ?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }
+                ?: error("未在官方校验清单中找到 $assetName")
+
+            val tempArchive = Files.createTempFile(context.cacheDir.toPath(), "gh-release-", ".tar.gz").toFile()
+            val tempBinary = Files.createTempFile(localBin.toPath(), ".gh-", ".tmp").toFile()
+            try {
+                onLine("正在下载 $assetName…")
+                downloadFile("https://github.com/cli/cli/releases/download/$tag/$assetName", tempArchive)
+                currentCoroutineContext().ensureActive()
+                val actualSha = archiveSha256(tempArchive)
+                check(actualSha == expectedSha) { "GitHub CLI 压缩包 SHA-256 校验失败" }
+
+                onLine("校验通过，正在解压安装到 /usr/local/bin/gh…")
+                var extracted = false
+                TarArchiveInputStream(GZIPInputStream(tempArchive.inputStream().buffered())).use { tar ->
+                    while (true) {
+                        val entry = tar.nextEntry ?: break
+                        val normalized = entry.name.removePrefix("./")
+                        if (!entry.isDirectory && normalized == "gh_${version}_linux_arm64/bin/gh") {
+                            check(entry.size in 1L..(128L * 1024L * 1024L)) { "GitHub CLI 二进制大小异常" }
+                            tempBinary.outputStream().buffered().use { out -> tar.copyTo(out) }
+                            extracted = true
+                            break
+                        }
+                    }
+                }
+                check(extracted && tempBinary.length() > 0L) { "压缩包中未找到 gh 可执行文件" }
+                Os.chmod(tempBinary.absolutePath, 493) // 0755
+                val target = File(localBin, "gh")
+                check(!Files.isSymbolicLink(target.toPath())) { "/usr/local/bin/gh 是符号链接，已中止写入" }
+                Files.move(tempBinary.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(tempArchive.toPath())
+                Files.deleteIfExists(tempBinary.toPath())
+            }
+
+            onLine("正在验证 /usr/local/bin/gh…")
+            val probe = runtime.executeArgvLive(listOf("/usr/local/bin/gh", "--version")) { onLine(it) }
+            check(probe.exitCode == 0 && probe.output.isNotBlank()) {
+                "/usr/local/bin/gh 验证失败 (${probe.exitCode}): ${probe.output.takeLast(1024)}"
+            }
+            val detected = probe.output.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim()
+            "${runtime.id} 安装并验证成功：$detected"
+        }
+    }
+
+    private fun openGitHubConnection(url: String): HttpURLConnection {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = 20_000
+            readTimeout = 60_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "Agclio-Android")
+        }
+        val code = conn.responseCode
+        check(code in 200..299) { "请求 $url 失败 (HTTP $code)" }
+        return conn
+    }
+
+    private fun fetchUtf8(url: String): String {
+        val conn = openGitHubConnection(url)
+        return try {
+            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun downloadFile(url: String, destination: File) {
+        val conn = openGitHubConnection(url)
+        try {
+            conn.inputStream.buffered().use { input ->
+                destination.outputStream().buffered().use { output -> input.copyTo(output) }
+            }
+        } finally {
+            conn.disconnect()
+        }
     }
 
     private suspend fun installPackage(context: Context, origin: RuntimeEnvironment, tool: SharedTool?,
