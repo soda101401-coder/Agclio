@@ -24,6 +24,8 @@ internal object NativeToolPackages {
     internal fun supportsShell(runtime: RuntimeEnvironment): Boolean =
         TerminalShells.supported(runtime) && supportsRuntime(runtime)
 
+    internal fun githubCliPackage(manager: String): String = if (manager == "apk") "github-cli" else "gh"
+
     private fun supportsRuntime(runtime: RuntimeEnvironment): Boolean =
         runtime.isInstalled && when (runtime) {
             is RuntimeEnvironment.Termux -> runtime.supportsStdio &&
@@ -212,8 +214,15 @@ internal object NativeToolPackages {
         return installPackage(context, origin, null, shell, false, onLine)
     }
 
+    internal suspend fun installGitHubCli(context: Context, origin: RuntimeEnvironment,
+        onLine: (String) -> Unit): String {
+        check(supportsRuntime(origin)) { "目标环境不支持 GitHub CLI 安装：" + origin.id }
+        return installPackage(context, origin, null, null, false, onLine, githubCli = true)
+    }
+
     private suspend fun installPackage(context: Context, origin: RuntimeEnvironment, tool: SharedTool?,
-        shell: TerminalShells.Choice?, cachedOnly: Boolean, onLine: (String) -> Unit): String = withContext(Dispatchers.IO) {
+        shell: TerminalShells.Choice?, cachedOnly: Boolean, onLine: (String) -> Unit,
+        githubCli: Boolean = false): String = withContext(Dispatchers.IO) {
         val runtime = origin
         val termux = runtime is RuntimeEnvironment.Termux
         val rootChroot = runtime as? RuntimeEnvironment.Ubuntu
@@ -221,8 +230,13 @@ internal object NativeToolPackages {
         val manager = if (termux) "apt" else runtime.capabilities.packageManager ?: error("目标环境没有原生包管理器")
         val nativePath = if (termux) "$prefix/bin:/system/bin" else "/usr/sbin:/usr/bin:/sbin:/bin"
         val nativeEnv = mapOf("PATH" to nativePath, "DEBIAN_FRONTEND" to "noninteractive")
-        val packageNames = tool?.let { packages(it, manager, termux) } ?: listOf(checkNotNull(shell).command)
+        val packageNames = when {
+            githubCli -> listOf(githubCliPackage(manager))
+            tool != null -> packages(tool, manager, termux)
+            else -> listOf(checkNotNull(shell).command)
+        }
         val bin = if (termux) "$prefix/bin" else "/usr/bin"
+        if (githubCli) onLine("$manager: ${packageNames.joinToString()}")
 
         suspend fun run(argv: List<String>, asRoot: Boolean = true,
             stdin: ((java.io.OutputStream) -> Unit)? = null): LocalCommandResult {
@@ -394,8 +408,11 @@ internal object NativeToolPackages {
                 }
                 else -> error("不支持的原生包管理器：$manager")
             }
-            val executable = if (tool != null) "$bin/" + binaryName(tool, termux)
-                else checkNotNull(TerminalShells.installedPath(runtime, checkNotNull(shell))) { "Shell 安装后未找到可执行文件" }
+            val executable = when {
+                githubCli -> "$bin/gh"
+                tool != null -> "$bin/" + binaryName(tool, termux)
+                else -> checkNotNull(TerminalShells.installedPath(runtime, checkNotNull(shell))) { "Shell 安装后未找到可执行文件" }
+            }
             val probe = checked(listOf(executable, "--version"), asRoot = false)
             check(probe.output.isNotBlank()) { "原生工具未返回版本" }
             if (tool == SharedTool.NODE) checked(listOf("$bin/npm", "--version"), asRoot = false)

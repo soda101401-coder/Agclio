@@ -18,6 +18,9 @@ class NativeToolPackagesTest {
         assertEquals(listOf("python3", "python3-pip"), NativeToolPackages.packages(SharedTool.PYTHON, "dnf", false))
         assertEquals(listOf("nodejs", "npm"), NativeToolPackages.packages(SharedTool.NODE, "apt", false))
         assertEquals("python3", NativeToolPackages.binaryName(SharedTool.PYTHON, false))
+        assertEquals("gh", NativeToolPackages.githubCliPackage("apt"))
+        assertEquals("gh", NativeToolPackages.githubCliPackage("dnf"))
+        assertEquals("github-cli", NativeToolPackages.githubCliPackage("apk"))
     }
 
     @Test fun aptCacheImportsOnlyCompletedRegularArchives() {

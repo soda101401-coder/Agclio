@@ -5,6 +5,7 @@ import android.util.Log
 import ai.antigem.data.local.LocalCommandResult
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.SharedTools
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -31,7 +32,7 @@ import org.json.JSONTokener
 import java.io.File
 
 /**
- * GitHub through the GitHub CLI (`gh`) of the terminal, or of the server in server mode: installs it (with pkg),
+ * GitHub through the GitHub CLI (`gh`) of the selected environment or server: installs it with native packages,
  * signs in with the browser (device code) or a token, makes git use those credentials (`gh auth setup-git`),
  * and lists the account's repositories.
  */
@@ -92,6 +93,7 @@ object GitHubManager {
 
     data class State(
         val runtimeLabel: String = "",
+        val statusError: String? = null,
         val ghInstalled: Boolean? = null,
         val ghVersion: String? = null,
         val gitInstalled: Boolean = true,
@@ -358,20 +360,36 @@ object GitHubManager {
             echo "@@GITEMAIL ${'$'}(git config --global user.email 2>/dev/null)"
             echo "@@HELPER ${'$'}(git config --global --get-all credential.https://github.com.helper 2>/dev/null | tr '\n' ' ')"
             command -v gh >/dev/null 2>&1 || { echo "@@NOGH"; exit 0; }
-            echo "@@VER ${'$'}(gh --version 2>/dev/null | head -1)"
+            if version=${'$'}(gh --version 2>&1); then
+                printf '@@VER %s\n' "${'$'}(printf '%s\n' "${'$'}version" | head -1)"
+            else
+                printf '%s\n' "${'$'}version" >&2
+                exit 1
+            fi
             if gh auth token -h $HOST >/dev/null 2>&1; then echo "@@AUTH 1"; else echo "@@AUTH 0"; fi
             echo "@@STATUS ${'$'}(gh auth status -h $HOST --json hosts 2>/dev/null | tr -d '\n')"
         """.trimIndent()
-        val out = shell(script, 30).output
+        val result = try {
+            shell(script, 30)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            LocalCommandResult(1, error.message ?: "Could not run GitHub CLI", 0)
+        }
+        boundTarget()
+        val out = result.output
         fun value(tag: String): String? = out.lineSequence().firstOrNull { it == "@@$tag" || it.startsWith("@@$tag ") }
             ?.removePrefix("@@$tag")?.trim()
-        if (out.lineSequence().none { it.startsWith("@@GIT") }) {
-            // the shell itself didn't run (no SSH, no terminal environment…)
-            _state.update { it.copy(ghInstalled = false, ghVersion = null, signedIn = false, account = null) }
-            report(out.ifBlank { "Couldn't run commands" }.take(400), true)
+        val missing = value("NOGH") != null
+        val version = value("VER")?.takeIf { it.isNotBlank() }
+        if (result.exitCode != 0 || value("GIT") == null || (!missing && version == null)) {
+            val detail = out.lineSequence().filterNot { it.startsWith("@@") }
+                .joinToString("\n").takeLast(1000).ifBlank { "Could not verify GitHub CLI in the selected environment" }
+            _state.update { it.copy(ghInstalled = null, ghVersion = null, signedIn = false, account = null,
+                repos = emptyList(), reposLoaded = false, statusError = detail) }
             return emptyList()
         }
-        val ghInstalled = value("NOGH") == null && value("VER") != null
+        val ghInstalled = !missing && version != null
         val signedIn = ghInstalled && value("AUTH") == "1"
         var scopes: String? = null
         var tokenSource: String? = null
@@ -397,7 +415,8 @@ object GitHubManager {
                 gitUserEmail = value("GITEMAIL")?.takeIf { v -> v.isNotBlank() },
                 gitCredentialHelper = value("HELPER")?.contains("auth git-credential") == true,
                 ghInstalled = ghInstalled,
-                ghVersion = value("VER"),
+                ghVersion = version,
+                statusError = null,
                 signedIn = signedIn,
                 scopes = scopes,
                 tokenSource = tokenSource,
@@ -476,22 +495,29 @@ object GitHubManager {
         if (installJob?.isActive == true || target.remote) return
         installJob = launchBound {
             _state.update { it.copy(installing = true, installLog = emptyList(), installError = null) }
-            // Stale package lists point at files the mirror no longer has (404), so refresh them first
-            val command = when (boundTarget().runtime?.capabilities?.packageManager) {
-                "pkg" -> "apt-get update && pkg install -y gh"
-                "apt" -> "apt-get update && apt-get install -y gh"
-                "dnf" -> "dnf install -y gh"
-                "apk" -> "apk add github-cli"
-                else -> error("No supported package manager; install gh in the selected terminal")
+            val runtime = checkNotNull(boundTarget().runtime)
+            val failure = try {
+                val result = SharedTools.installNativeGitHubCli(appContext, runtime) { line ->
+                    if (selectedTarget === target && target.jobs.isActive && line.isNotBlank()) appendInstallLog(line)
+                }
+                boundTarget()
+                appendInstallLog(result)
+                null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                boundTarget()
+                (error.message ?: "GitHub CLI installation failed").also { appendInstallLog(it) }
             }
-            appendInstallLog("$ $command")
-            val result = shell(command, 900) { line -> if (line.isNotBlank()) appendInstallLog(line) }
+            boundTarget()
             refreshNow()
             val ok = _state.value.ghInstalled == true
             _state.update {
-                it.copy(installing = false, installError = if (ok) null else "Install failed (exit ${result.exitCode}). Check the log above or install gh in the selected terminal.")
+                it.copy(installing = false, installError = if (ok && failure == null) null else
+                    failure ?: it.statusError ?: "GitHub CLI could not be verified after installation.")
             }
-            if (ok) appendInstallLog("✓ ${_state.value.ghVersion ?: "gh installed"}")
+            if (ok && failure == null) appendInstallLog("✓ ${_state.value.ghVersion}")
+            else if (ok && failure != null) report(failure, true)
         }
     }
 

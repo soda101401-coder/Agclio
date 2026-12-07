@@ -350,6 +350,31 @@ object SharedTools {
         }
     }
 
+    /** GitHub settings use the same native package transaction and exclusive task group. */
+    suspend fun installNativeGitHubCli(context: Context, runtime: RuntimeEnvironment,
+        onLine: (String) -> Unit): String {
+        val id = "github-cli:${runtime.id}"
+        val completed = CompletableDeferred<String>()
+        var result = ""
+        val started = ComponentTasks.start(
+            id = id,
+            exclusiveGroup = "native-packages:${runtime.id}",
+            onStart = {},
+            onComplete = { failure ->
+                if (failure == null) completed.complete(result)
+                else completed.completeExceptionally(failure)
+            }
+        ) {
+            result = NativeToolPackages.installGitHubCli(context.applicationContext, runtime, onLine)
+        }
+        check(started) { "Another native package operation is running in this environment" }
+        try {
+            return completed.await()
+        } finally {
+            if (!completed.isCompleted) ComponentTasks.cancel(id)
+        }
+    }
+
     fun clearDownloadCache(context: Context, tool: SharedTool) {
         val app = context.applicationContext
         if (!supported(app)) return

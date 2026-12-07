@@ -105,8 +105,15 @@ fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem)
             GitHubStatusCard(state, cardBg)
             if (state.runtimeLabel.isNotBlank()) Hint("运行环境：" + state.runtimeLabel)
             when {
-                state.ghInstalled == null -> Hint(if (GitHubManager.remote) stringResource(R.string.git_hub_screen_checking_the_server_for_the_github_cli) else stringResource(R.string.git_hub_screen_checking_the_terminal_for_the_github_cli))
-                state.ghInstalled == false || state.installing -> InstallCard(state, cardBg)
+                state.installing || state.ghInstalled == false -> InstallCard(state, cardBg)
+                state.ghInstalled == null -> {
+                    val error = state.statusError
+                    if (error != null) {
+                        DsHintBanner(text = error, tone = DsStatusTone.DANGER)
+                        if (state.installLog.isNotEmpty()) DevToolLog(state.installLog)
+                        state.installError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+                    } else Hint(if (GitHubManager.remote) stringResource(R.string.git_hub_screen_checking_the_server_for_the_github_cli) else stringResource(R.string.git_hub_screen_checking_the_terminal_for_the_github_cli))
+                }
                 !state.signedIn -> SignInCard(state, cardBg)
                 else -> {
                     val repoTabLabel = if (state.reposLoaded) "仓库 (${state.repos.size})" else "仓库"
@@ -173,6 +180,7 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
                     val title = when {
                         account != null -> account.name ?: account.login
                         state.signedIn -> "已登录"
+                        state.installing -> stringResource(R.string.full_screen_local_tools_installer_installing)
                         state.ghInstalled == false -> "未安装 GitHub CLI"
                         state.ghInstalled == true -> "未登录"
                         else -> "GitHub"
@@ -181,9 +189,10 @@ private fun GitHubStatusCard(state: GitHubManager.State, cardBg: Color) {
                     val subtitle = when {
                         account != null -> "@${account.login}"
                         state.signedIn -> state.accountError ?: "正在加载账号…"
+                        state.installing -> state.installLog.lastOrNull().orEmpty()
                         state.ghInstalled == false -> if (GitHubManager.remote) "请先在服务器上安装 gh 再继续" else "在下方安装即可开始"
                         state.ghInstalled == true -> "在下方登录"
-                        else -> "检查中…"
+                        else -> if (state.statusError != null) state.statusError.orEmpty() else "检查中…"
                     }
                     Text(subtitle, style = AntiGemDesign.typography.rowSubtitle, color = onSurfaceDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -219,7 +228,6 @@ private fun InstallCard(state: GitHubManager.State, cardBg: Color) {
             return@StepCard
         }
         if (!state.installing) {
-            Hint(stringResource(R.string.git_hub_screen_gh_isn_t_installed_in_the_terminal))
             DsButton(
                 text = stringResource(R.string.git_hub_screen_install_gh),
                 onClick = GitHubManager::installGh,
