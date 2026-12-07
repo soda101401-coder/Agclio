@@ -24,6 +24,14 @@ import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.abs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -1710,7 +1718,7 @@ fun ChatScreen(
     val preferredModelName = if (mode.isAgy) viewModel.preferredModelName.collectAsStateWithLifecycle().value else viewModel.preferredModelName.value
     val showTopContext = showContextUsage &&
         contextPosition == ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE &&
-        contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE
+        contextNavStyle.usesBottomWorkspace
 
     var settingsRequest by remember { mutableStateOf<ChatSettingsRequest?>(null) }
     var showArtifactsDrawer by rememberSaveable { mutableStateOf(false) }
@@ -2252,15 +2260,83 @@ fun ChatScreen(
                     onForwardLoginCallback = { url, cb -> viewModel.forwardLoginCallback(url, cb) }
                 )
                 val overlayHeader = messages.isNotEmpty() && (!mode.isPaseo || conversationError.isNullOrBlank())
+                val isGestureSwipeNav = contextNavStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE
+                val isDarkTheme = isAppInDarkTheme()
+                val topBarActiveAgent = if (mode.isPaseo) {
+                    ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) ?: newChatAgent
+                } else {
+                    currentConv?.agent ?: newChatAgent
+                }
+                var topCapsuleDragPx by remember { mutableFloatStateOf(0f) }
+                val smoothTopCapsuleDragPx by animateFloatAsState(
+                    targetValue = if (isGestureSwipeNav) topCapsuleDragPx else 0f,
+                    animationSpec = if (topCapsuleDragPx != 0f || AntiGemDesign.reducedMotion) {
+                        androidx.compose.animation.core.snap()
+                    } else {
+                        AppMotion.Springs.snappy()
+                    },
+                    label = "chat_viewport_capsule_parallax"
+                )
+                val topAmbientGlowColor by animateColorAsState(
+                    targetValue = agentAmbientGlowColor(topBarActiveAgent),
+                    animationSpec = if (AntiGemDesign.reducedMotion) androidx.compose.animation.core.snap() else tween(420),
+                    label = "chat_top_ambient_glow"
+                )
                 DsMaterialHost {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    ) {
+                        if (isGestureSwipeNav) {
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(240.dp)
+                                    .align(Alignment.TopCenter)
+                            ) {
+                                val cx = size.width * 0.5f + smoothTopCapsuleDragPx * 0.65f
+                                val radius = (size.width * 0.72f).coerceAtLeast(1f)
+                                val peakAlpha = if (isDarkTheme) 0.22f else 0.13f
+                                val midAlpha = if (isDarkTheme) 0.08f else 0.04f
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to topAmbientGlowColor.copy(alpha = peakAlpha),
+                                            0.48f to topAmbientGlowColor.copy(alpha = midAlpha),
+                                            1.0f to Color.Transparent
+                                        ),
+                                        center = Offset(cx, 0f),
+                                        radius = radius
+                                    )
+                                )
+                            }
+                        }
                     Scaffold(
                         snackbarHost = {},
                         topBar = {
                             Box {
                                 Box(Modifier.matchParentSize().dsTopEdgeMaterial(
-                                    base = MaterialTheme.colorScheme.background,
+                                    base = if (isGestureSwipeNav && !overlayHeader) Color.Transparent else MaterialTheme.colorScheme.background,
                                     backdrop = isVisible && overlayHeader
                                 ))
+                                if (isGestureSwipeNav && overlayHeader) {
+                                    Canvas(Modifier.matchParentSize()) {
+                                        val cx = size.width * 0.5f + smoothTopCapsuleDragPx * 0.65f
+                                        val radius = (size.width * 0.72f).coerceAtLeast(1f)
+                                        val peakAlpha = if (isDarkTheme) 0.16f else 0.09f
+                                        drawRect(
+                                            brush = Brush.radialGradient(
+                                                colorStops = arrayOf(
+                                                    0.0f to topAmbientGlowColor.copy(alpha = peakAlpha),
+                                                    0.65f to Color.Transparent
+                                                ),
+                                                center = Offset(cx, 0f),
+                                                radius = radius
+                                            )
+                                        )
+                                    }
+                                }
                                 ChatTopBar(
                                     viewModel = viewModel,
                                     drawerState = drawerState,
@@ -2297,11 +2373,12 @@ fun ChatScreen(
                                     onOpenLocalServerOutput = { showLocalServerOutputDialog = true },
                                     enabledAgents = statuses.enabledAgents,
                                     newChatAgent = newChatAgent,
-                                    onPickAgent = viewModel::setNewChatAgent
+                                    onPickAgent = viewModel::setNewChatAgent,
+                                    onCapsuleDragOffsetChange = { topCapsuleDragPx = it }
                                 )
                             }
                         },
-                        containerColor = MaterialTheme.colorScheme.background,
+                        containerColor = Color.Transparent,
                         contentWindowInsets = WindowInsets.statusBars
                     ) { paddingValues ->
                         val layoutDirection = LocalLayoutDirection.current
@@ -2325,7 +2402,21 @@ fun ChatScreen(
                                 !statusInWorkspace && !isReadOnlyChat && draftState.slashTrigger == null && draftState.mentionTrigger == null
                             }
                             val overlayPadding = if (overlayStatus != null) with(density) { floatingStatusHeight.toDp() } else 0.dp
-                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                            val capsuleDragFraction = (abs(smoothTopCapsuleDragPx) / with(density) { 84.dp.toPx() }).coerceIn(0f, 1f)
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        if (smoothTopCapsuleDragPx != 0f) {
+                                            translationX = smoothTopCapsuleDragPx * 0.42f
+                                            alpha = 1f - capsuleDragFraction * 0.22f
+                                            val s = 1f - capsuleDragFraction * 0.015f
+                                            scaleX = s
+                                            scaleY = s
+                                        }
+                                    }
+                            ) {
                                 ChatTimeline(
                                     modifier = Modifier.matchParentSize().dsMaterialSource(isVisible && (overlayHeader || overlayStatus != null)),
                                     viewModel = viewModel,
@@ -2376,6 +2467,7 @@ fun ChatScreen(
                                 }
                             )
                         }
+                    }
                     }
                 }
             }

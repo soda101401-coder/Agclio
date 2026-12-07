@@ -20,7 +20,15 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.abs
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -107,7 +115,8 @@ internal fun ChatTopBar(
     onOpenLocalServerOutput: () -> Unit,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind> = emptySet(),
     newChatAgent: ai.antigem.domain.model.AgentKind = ai.antigem.domain.model.AgentKind.AGY,
-    onPickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = {}
+    onPickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = {},
+    onCapsuleDragOffsetChange: (Float) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -403,6 +412,258 @@ internal fun ChatTopBar(
                             }
                         }
                         }
+                    }
+                } else if (navStyle == ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE) {
+                    // 方案三：手势滑动胶囊导航 + 顶部品牌氛围光晕 + 页面视差联动
+                    val reducedMotion = AntiGemDesign.reducedMotion
+                    val haptic = LocalHapticFeedback.current
+                    val density = LocalDensity.current
+                    val canSwipe = orderedAgents.size > 1
+                    val switchThresholdPx = with(density) { 36.dp.toPx() }
+                    val maxDragPx = with(density) { 78.dp.toPx() }
+
+                    var rawDragPx by remember { mutableFloatStateOf(0f) }
+                    var isDragging by remember { mutableStateOf(false) }
+                    var crossedThreshold by remember { mutableStateOf(false) }
+                    var lastSwipeDir by remember { mutableIntStateOf(1) }
+
+                    DisposableEffect(Unit) {
+                        onDispose { onCapsuleDragOffsetChange(0f) }
+                    }
+
+                    val previewTargetAgent = remember(rawDragPx, orderedAgents, activeAgent, switchThresholdPx) {
+                        if (!canSwipe || abs(rawDragPx) < switchThresholdPx * 0.45f) {
+                            activeAgent
+                        } else {
+                            val idx = orderedAgents.indexOf(activeAgent).coerceAtLeast(0)
+                            val nextIdx = if (rawDragPx < 0f) {
+                                (idx + 1) % orderedAgents.size
+                            } else {
+                                (idx - 1 + orderedAgents.size) % orderedAgents.size
+                            }
+                            orderedAgents[nextIdx]
+                        }
+                    }
+
+                    val glowAccentColor by animateColorAsState(
+                        targetValue = agentAmbientGlowColor(previewTargetAgent),
+                        animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else tween(280),
+                        label = "swipe_capsule_glow_accent"
+                    )
+                    val displayOffsetPx by animateFloatAsState(
+                        targetValue = if (isDragging) rawDragPx else 0f,
+                        animationSpec = if (isDragging || reducedMotion) {
+                            androidx.compose.animation.core.snap()
+                        } else {
+                            AppMotion.Springs.snappy()
+                        },
+                        label = "swipe_capsule_offset"
+                    )
+
+                    val latestPickAgent by rememberUpdatedState(handlePickAgent)
+                    val latestDragCallback by rememberUpdatedState(onCapsuleDragOffsetChange)
+                    val interaction = remember { MutableInteractionSource() }
+
+                    Box(contentAlignment = Alignment.Center) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = circleBtnBg,
+                                border = BorderStroke(
+                                    width = if (isDragging) 1.dp else 0.75.dp,
+                                    color = glowAccentColor.copy(
+                                        alpha = when {
+                                            crossedThreshold -> 0.72f
+                                            isDragging -> 0.48f
+                                            isDark -> 0.30f
+                                            else -> 0.24f
+                                        }
+                                    )
+                                ),
+                                shadowElevation = 0.dp,
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        translationX = displayOffsetPx * 0.42f
+                                        val s = if (isDragging) 1.035f else 1f
+                                        scaleX = s
+                                        scaleY = s
+                                    }
+                                    .then(
+                                        if (canSwipe) {
+                                            Modifier.pointerInput(orderedAgents, activeAgent) {
+                                                detectHorizontalDragGestures(
+                                                    onDragStart = {
+                                                        isDragging = true
+                                                        rawDragPx = 0f
+                                                        crossedThreshold = false
+                                                    },
+                                                    onDragCancel = {
+                                                        isDragging = false
+                                                        rawDragPx = 0f
+                                                        crossedThreshold = false
+                                                        latestDragCallback(0f)
+                                                    },
+                                                    onDragEnd = {
+                                                        val finalDrag = rawDragPx
+                                                        val idx = orderedAgents.indexOf(activeAgent).coerceAtLeast(0)
+                                                        if (finalDrag <= -switchThresholdPx) {
+                                                            lastSwipeDir = 1
+                                                            val next = orderedAgents[(idx + 1) % orderedAgents.size]
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            latestPickAgent(next)
+                                                        } else if (finalDrag >= switchThresholdPx) {
+                                                            lastSwipeDir = -1
+                                                            val prev = orderedAgents[(idx - 1 + orderedAgents.size) % orderedAgents.size]
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            latestPickAgent(prev)
+                                                        }
+                                                        isDragging = false
+                                                        rawDragPx = 0f
+                                                        crossedThreshold = false
+                                                        latestDragCallback(0f)
+                                                    },
+                                                    onHorizontalDrag = { change, dragAmount ->
+                                                        change.consume()
+                                                        val nextOffset = (rawDragPx + dragAmount * 0.68f)
+                                                            .coerceIn(-maxDragPx, maxDragPx)
+                                                        rawDragPx = nextOffset
+                                                        latestDragCallback(nextOffset)
+                                                        val nowCrossed = abs(nextOffset) >= switchThresholdPx
+                                                        if (nowCrossed && !crossedThreshold) {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
+                                                        crossedThreshold = nowCrossed
+                                                    }
+                                                )
+                                            }
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .pressScaleFeedback(interaction)
+                                        .then(if (showTopContext) Modifier.capsuleContextProgress(contextState) else Modifier)
+                                        .clip(CircleShape)
+                                        .combinedClickable(
+                                            interactionSource = interaction,
+                                            indication = ripple(),
+                                            role = Role.Button,
+                                            onLongClickLabel = stringResource(if (longPressOpensModel) R.string.agclio_capsule_action_model else R.string.agclio_context_long_press),
+                                            onLongClick = {
+                                                if (longPressOpensModel) {
+                                                    onDismissSessionStats()
+                                                    onOpenModelPicker()
+                                                } else {
+                                                    onOpenChatTelemetry()
+                                                }
+                                            },
+                                            onDoubleClick = if (longPressOpensModel) onOpenChatTelemetry else null,
+                                            onClick = {
+                                                if (orderedAgents.isNotEmpty()) {
+                                                    showAgentDropdown = true
+                                                } else if (showStatusDot) {
+                                                    statusMenuOpen = true
+                                                }
+                                            }
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    AnimatedContent(
+                                        targetState = activeAgent to activeAgentLabel,
+                                        transitionSpec = {
+                                            if (reducedMotion) {
+                                                fadeIn(tween(90)) togetherWith fadeOut(tween(90))
+                                            } else {
+                                                val dir = lastSwipeDir
+                                                (slideInHorizontally(tween(220)) { w -> (w * 0.45f * dir).toInt() } +
+                                                    fadeIn(tween(200))) togetherWith
+                                                    (slideOutHorizontally(tween(180)) { w -> (-w * 0.45f * dir).toInt() } +
+                                                        fadeOut(tween(150)))
+                                            }
+                                        },
+                                        label = "swipe_capsule_agent_label"
+                                    ) { (agent, label) ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                        ) {
+                                            if (!isPaseoChat || ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) != null) {
+                                                ai.antigem.ui.components.AgentBrandLogo(
+                                                    agent = agent,
+                                                    size = ai.antigem.ui.components.BrandLogoSizes.Capsule,
+                                                    tone = ai.antigem.ui.components.BrandLogoTone.BrandColor
+                                                )
+                                            }
+                                            Text(
+                                                text = label,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    if (canSwipe) {
+                                        Icon(
+                                            imageVector = DsRoundedIcons.Code,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (canSwipe) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    orderedAgents.forEach { agent ->
+                                        val isCurrent = agent == activeAgent
+                                        val isPreviewTarget = isDragging && crossedThreshold && agent == previewTargetAgent
+                                        val dotWidth by animateDpAsState(
+                                            targetValue = when {
+                                                isCurrent -> 14.dp
+                                                isPreviewTarget -> 9.dp
+                                                else -> 4.5.dp
+                                            },
+                                            animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else AppMotion.Springs.snappy(),
+                                            label = "swipe_capsule_dot_w"
+                                        )
+                                        val dotColor by animateColorAsState(
+                                            targetValue = when {
+                                                isCurrent -> agentAmbientGlowColor(agent)
+                                                isPreviewTarget -> agentAmbientGlowColor(agent).copy(alpha = 0.75f)
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
+                                            },
+                                            animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else tween(220),
+                                            label = "swipe_capsule_dot_c"
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .width(dotWidth)
+                                                .height(4.dp)
+                                                .clip(CircleShape)
+                                                .background(dotColor)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        TopBarAgentDropdownPopover(
+                            expanded = showAgentDropdown,
+                            agents = orderedAgents,
+                            selectedAgent = activeAgent,
+                            onSelect = handlePickAgent,
+                            onDismiss = { showAgentDropdown = false }
+                        )
                     }
                 } else {
                     // 方案一：单行悬浮导航（居中 CLI 名称下拉 + 工作区下拉）
@@ -768,4 +1029,11 @@ private fun TopBarWorkspaceDropdownPopover(
             leadingIcon = { Icon(DsRoundedIcons.FolderOpen, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
         )
     }
+}
+
+internal fun agentAmbientGlowColor(agent: ai.antigem.domain.model.AgentKind): Color = when (agent) {
+    ai.antigem.domain.model.AgentKind.AGY -> Color(0xFF2DD4BF)
+    ai.antigem.domain.model.AgentKind.CODEX -> Color(0xFF6366F1)
+    ai.antigem.domain.model.AgentKind.CLAUDE -> Color(0xFFF59E0B)
+    ai.antigem.domain.model.AgentKind.OPENCODE -> Color(0xFFA855F7)
 }

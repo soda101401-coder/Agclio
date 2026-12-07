@@ -305,10 +305,14 @@ private fun AppearanceSubScreen(
                             ai.antigem.ui.designsystem.DsSegmentOption(
                                 ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE,
                                 stringResource(R.string.agclio_ui_nav_capsule_workspace)
+                            ),
+                            ai.antigem.ui.designsystem.DsSegmentOption(
+                                ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE,
+                                "滑动胶囊"
                             )
                         )
                     SettingsSegments(navStyleOptions.map { it.value to it.label }, navStyle, { style -> ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(navCtx, style) })
-                    val capsuleAvailable = navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE
+                    val capsuleAvailable = navStyle.usesBottomWorkspace
                     val positions = buildList {
                         if (capsuleAvailable) add(ai.antigem.data.preferences.ContextIndicatorPosition.TOP_CAPSULE to stringResource(R.string.agclio_context_position_capsule))
                         add(ai.antigem.data.preferences.ContextIndicatorPosition.COMPOSER_TOP to stringResource(R.string.agclio_context_position_upper))

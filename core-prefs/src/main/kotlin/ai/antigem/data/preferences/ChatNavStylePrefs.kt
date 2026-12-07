@@ -9,7 +9,12 @@ enum class ChatNavStyle {
     /** 方案一：单行悬浮导航（顶部居中 Agent/CLI 下拉 + 工作区下拉） */
     FLOATING_DROPDOWN,
     /** 方案二：原地折叠胶囊导航 + 底部输入框上方工作区与上下文条 */
-    COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE
+    COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE,
+    /** 方案三：手势滑动胶囊导航 + 顶部品牌氛围光晕 + 页面视差联动 */
+    GESTURE_SWIPE_CAPSULE;
+
+    val usesBottomWorkspace: Boolean
+        get() = this != FLOATING_DROPDOWN
 }
 
 /**
