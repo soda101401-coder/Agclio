@@ -1,11 +1,13 @@
 package ai.antigem.data.agent.paseo
 
 import android.content.Context
+import android.util.Log
 import ai.antigem.data.local.AppRuntimeProcesses
 import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RustPaseoRuntime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -48,11 +50,8 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
             val existing = discoverRunningDaemon(target)
             val daemon = existing ?: if (!startIfMissing) {
                 error("当前运行环境未发现 Paseo Daemon。")
-            } else if (target.id == "app:termux") {
-                startOfficialInstallation(findConfiguredHome() ?: defaultHome)
             } else {
-                val guest = guestService.locationFor(target) ?: error("当前运行环境不支持本机 Paseo。")
-                startGuestInstallation(guest)
+                startOrAttachRunningDaemon(target)
             }
             connectionFor(daemon)
         }
@@ -158,6 +157,33 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         val target = configuredTarget(readConfig(home))
         check(normalizeTarget(lock.optString("listen")) == target) { "Paseo 进程锁与监听配置不一致。" }
         return RunningDaemon(home, lock, target, guest)
+    }
+
+    private suspend fun startOrAttachRunningDaemon(target: RuntimeEnvironment): RunningDaemon {
+        return try {
+            if (target.id == "app:termux") {
+                startOfficialInstallation(findConfiguredHome() ?: defaultHome)
+            } else {
+                val guest = guestService.locationFor(target) ?: error("当前运行环境不支持本机 Paseo。")
+                startGuestInstallation(guest)
+            }
+        } catch (failure: Throwable) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            val message = failure.message.orEmpty()
+            if (!message.contains("already running in this environment", ignoreCase = true)) throw failure
+            Log.w(TAG, "Paseo already live in ${target.id}; waiting to attach existing daemon")
+            awaitRunningDaemon(target)
+                ?: error("本机 Paseo 服务正在运行但尚未就绪，请稍后重试。")
+        }
+    }
+
+    private suspend fun awaitRunningDaemon(target: RuntimeEnvironment, timeoutMs: Long = 15_000L): RunningDaemon? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            discoverRunningDaemon(target)?.let { return it }
+            delay(250L)
+        }
+        return discoverRunningDaemon(target)
     }
 
     private suspend fun startGuestInstallation(guest: PaseoGuestService.Location): RunningDaemon {
@@ -271,6 +297,10 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         }
         if (!currentBootMatches) return null
         lock
+    }.onFailure { error ->
+        if (error !is kotlinx.coroutines.CancellationException) {
+            Log.w(TAG, "readLiveLock failed for ${paseoHome.absolutePath}: ${error.message}")
+        }
     }.getOrNull()
 
     private fun candidateHomeDirs(): List<File> = buildList {
@@ -382,6 +412,7 @@ internal class PaseoLocalDaemonAccess(private val context: Context) {
         left.optInt("pid") == right.optInt("pid") && left.optString("startedAt") == right.optString("startedAt")
 
     private companion object {
+        private const val TAG = "PaseoLocalDaemonAccess"
         private val startupLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
         fun startupMutex(runtimeId: String): Mutex = startupLocks.getOrPut(runtimeId) { Mutex() }
     }

@@ -77,7 +77,7 @@ object RustPaseoRuntime {
         val host = LocalServerManager.activeRustHost() ?: return false
         val result = host.call("/api/local/paseo/owns",
             JSONObject().put("runtime_id", runtimeId).put("home", home.absolutePath).put("pid", pid),
-            timeoutSeconds = 3)
+            timeoutSeconds = 10)
         return result.optBoolean("owned")
     }
 }
