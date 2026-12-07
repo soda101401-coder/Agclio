@@ -141,4 +141,5 @@
     <string name="linux_executor_selected">当前</string>
     <string name="linux_executor_new_processes">用于此发行版新建的终端、CLI 进程和软件包操作，不影响正在运行的进程。</string>
     <string name="linux_executor_auto_resolved">新进程将使用：%1$s</string>
+    <string name="linux_executor_format_incompatible">当前环境已使用不兼容的执行器文件格式</string>
 </resources>

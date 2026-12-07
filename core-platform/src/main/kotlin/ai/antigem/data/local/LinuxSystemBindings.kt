@@ -115,7 +115,40 @@ internal object LinuxSystemBindings {
         Files.createTempDirectory(dir.toPath(), "probe-").toFile().canonicalFile
     }
 
-    enum class HardlinkMetadata { CLEAR, LEGACY, MANAGED, UNKNOWN }
+    enum class HardlinkMetadata { CLEAR, CREST, LEGACY, MANAGED, UNKNOWN }
+
+    internal fun executorOwnerFile(root: File) = File(requireNotNull(root.parentFile), "executor-format-v1")
+
+    internal fun executorOwner(root: File): LinuxExecutor? {
+        val file = executorOwnerFile(root).toPath()
+        if (Files.notExists(file, NOFOLLOW_LINKS)) return null
+        require(Files.isRegularFile(file, NOFOLLOW_LINKS) && Files.size(file) in 1L..8L) {
+            "Invalid Linux executor format marker"
+        }
+        return LinuxExecutor.valueOf(Files.readString(file))
+    }
+
+    /** Called under the existing preparation gate or exclusive maintenance lease. */
+    internal fun writeExecutorOwner(root: File, executor: LinuxExecutor) {
+        require(Files.isDirectory(root.toPath(), NOFOLLOW_LINKS))
+        val file = executorOwnerFile(root).toPath()
+        val stage = Files.createTempFile(file.parent, ".executor-format-", ".tmp")
+        try {
+            Files.write(stage, executor.name.toByteArray(Charsets.UTF_8))
+            Files.move(stage, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally { Files.deleteIfExists(stage) }
+    }
+
+    internal fun ensureCrestStore(root: File) {
+        val store = File(root, ".l2s").toPath()
+        if (Files.notExists(store, NOFOLLOW_LINKS)) {
+            try { Files.createDirectory(store, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))) }
+            catch (_: java.nio.file.FileAlreadyExistsException) { }
+        }
+        require(Files.isDirectory(store, NOFOLLOW_LINKS)) { "Unsafe Crest hardlink store" }
+    }
 
     // A future scoped executor stores absolute host paths in its link chains.
     // The record and backing must travel together, and a relocated store must
@@ -136,8 +169,13 @@ internal object LinuxSystemBindings {
             if (!Files.isDirectory(legacy, NOFOLLOW_LINKS)) return@runCatching HardlinkMetadata.UNKNOWN
             Files.newDirectoryStream(legacy).use { it.iterator().hasNext() }
         }
+        val owner = executorOwner(root)
         if (Files.notExists(store, NOFOLLOW_LINKS)) {
-            return@runCatching if (legacyPresent) HardlinkMetadata.LEGACY else HardlinkMetadata.CLEAR
+            // Crest writes its own persistent link groups into this rootfs.
+            // A store is created before the first emulated launch; a mere
+            // preference change does not create it.
+            return@runCatching if (owner == LinuxExecutor.CREST && !Files.notExists(legacy, NOFOLLOW_LINKS)) HardlinkMetadata.CREST
+                else if (legacyPresent) HardlinkMetadata.LEGACY else HardlinkMetadata.CLEAR
         }
         if (!Files.isDirectory(store, NOFOLLOW_LINKS)) return@runCatching HardlinkMetadata.UNKNOWN
         val record = store.resolve("format")
@@ -150,7 +188,7 @@ internal object LinuxSystemBindings {
         HardlinkMetadata.MANAGED
     }.getOrDefault(HardlinkMetadata.UNKNOWN)
 
-    /** Retain the existing fail-closed guard for both stable executors. */
+    /** Host-native backup and destructive maintenance still require clear metadata. */
     internal fun hasHardlinkMetadata(root: File): Boolean =
         hardlinkMetadata(root) != HardlinkMetadata.CLEAR
 

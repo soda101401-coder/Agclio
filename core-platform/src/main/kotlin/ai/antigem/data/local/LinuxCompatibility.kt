@@ -26,6 +26,8 @@ internal object LinuxCompatibility {
         File(executor.parentFile, "libagclio_proot_talloc.so"), File(executor.parentFile, "libagclio_proot_shmem.so"), File(executor.parentFile, "libagclio_runtime_core.so"))
     internal data class CrestObservation(val mode: LinuxExecutorMode, val capabilities: Map<String, String>)
     private val crestModes = ConcurrentHashMap<Key, CrestObservation>()
+    private fun crestKey(context: Context, root: File, executor: File) = key(context, *rootFiles(root),
+        LinuxSystemBindings.executorOwnerFile(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"))
 
     internal fun decodeCrestResult(value: String): CrestObservation? {
         val parts = value.split('\n', limit = 2)
@@ -36,7 +38,7 @@ internal object LinuxCompatibility {
             result(output, "identity") != Capability.AVAILABLE) return null
         return CrestObservation(if (backed) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.CREST_NORMAL,
             mapOf("hardlinks" to when (hardLinkResult(output)) {
-                HardLinks.AVAILABLE -> HardlinkState.NATIVE.name
+                HardLinks.AVAILABLE -> HardLinks.AVAILABLE.name
                 HardLinks.UNAVAILABLE -> HardlinkState.UNAVAILABLE.name
                 HardLinks.UNKNOWN -> HardlinkState.UNKNOWN.name
             }, "identity" to result(output, "identity").name,
@@ -274,7 +276,7 @@ internal object LinuxCompatibility {
             if (observed?.compatibilityMode == false) LinuxExecutorMode.PROOT_NORMAL else LinuxExecutorMode.PROOT_COMPATIBLE
         } else {
             val binary = binaries[0]
-            val key = key(context, *rootFiles(root), binary, File(binary.parentFile, "libagclio_runtime_core.so"))
+            val key = crestKey(context, root, binary)
             (crestModes[key] ?: readResult(context, distro, "crest", key)
                 ?.let(::decodeCrestResult)
                 ?.also { crestModes.putIfAbsent(key, it) })?.mode ?: LinuxExecutorMode.CREST_FILE_BACKED
@@ -284,7 +286,7 @@ internal object LinuxCompatibility {
     fun crestMode(context: Context, root: File, executor: File,
         distro: LinuxTerminalRuntime? = null,
         plan: (Boolean) -> LocalPtyLaunch): CrestObservation {
-        val key = key(context, *rootFiles(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"))
+        val key = crestKey(context, root, executor)
         return crestModes.computeIfAbsent(key) {
             readResult(context, distro, "crest", key)?.let(::decodeCrestResult)?.let {
                 return@computeIfAbsent it

@@ -70,6 +70,24 @@ class LinuxExecutorSelectionTest {
         }
     }
 
+    @Test fun crestOwnedRootfsRestartsAndCannotFallBackToProot() {
+        val owned = availability(metadata = "CREST").copy(executorOwner = LinuxExecutor.CREST)
+        for (preference in listOf(LinuxExecutorPreference.AUTO, LinuxExecutorPreference.CREST)) {
+            val selected = LinuxExecutorSelector.select(owned, preference, LinuxExecutorRequirements(), ::success)
+            assertEquals(LinuxExecutor.CREST, selected.executor)
+        }
+        val refused = LinuxExecutorSelector.select(owned, LinuxExecutorPreference.PROOT, LinuxExecutorRequirements()) {
+            error("Must not start PRoot on Crest hardlink storage")
+        }
+        assertEquals(LinuxExecutorFailure.HARDLINK_METADATA, refused.attempts.single().failure)
+        val missing = LinuxExecutorSelector.select(owned.copy(crestPackaged = false),
+            LinuxExecutorPreference.AUTO, LinuxExecutorRequirements()) { error("Must not fall back") }
+        assertNull(missing.executor)
+        val proot = availability().copy(executorOwner = LinuxExecutor.PROOT)
+        assertEquals(LinuxExecutor.PROOT,
+            LinuxExecutorSelector.select(proot, LinuxExecutorPreference.AUTO, LinuxExecutorRequirements(), ::success).executor)
+    }
+
     @Test fun missingRootfsOrSupervisorPreventsProbe() {
         for (state in listOf(availability(installed = false), availability().copy(rustPackaged = false))) {
             val result = LinuxExecutorSelector.select(state, LinuxExecutorPreference.AUTO,

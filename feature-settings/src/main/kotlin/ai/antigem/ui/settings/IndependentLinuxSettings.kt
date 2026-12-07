@@ -237,7 +237,8 @@ private fun IndependentLinuxDetail(
         DsSectionHeader(stringResource(R.string.linux_executor_title))
         DsSettingsGroup(LinuxExecutorPreference.entries.size, containerColor = cardBg) { index ->
             val choice = LinuxExecutorPreference.entries[index]
-            val available = LinuxEnvironmentManager.canExecute(context, choice)
+            val packaged = LinuxEnvironmentManager.canExecute(context, choice)
+            val available = LinuxEnvironmentManager.canSelectExecutor(context, selected, choice)
             val title = when (choice) {
                 LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
                 LinuxExecutorPreference.CREST -> "Crest"
@@ -245,7 +246,8 @@ private fun IndependentLinuxDetail(
             }
             DsSettingsRow(title = title,
                 subtitle = when {
-                    !available -> stringResource(R.string.linux_executor_not_available)
+                    !packaged -> stringResource(R.string.linux_executor_not_available)
+                    !available -> stringResource(R.string.linux_executor_format_incompatible)
                     choice == LinuxExecutorPreference.AUTO -> if (preference == choice && openPolicy != null)
                         stringResource(R.string.linux_executor_auto_resolved,
                             if (openPolicy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest")

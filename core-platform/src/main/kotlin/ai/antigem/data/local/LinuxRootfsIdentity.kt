@@ -33,7 +33,14 @@ internal object LinuxRootfsIdentity {
                         if (++links > 40) throw IOException("Guest symlink traversal limit: $guest")
                         val target = Files.readSymbolicLink(candidate)
                         if (target.isAbsolute) current = base
-                        target.toString().split('/').asReversed().forEach(pending::addFirst)
+                        val store = base.resolve(".l2s")
+                        val crestBacking = target.isAbsolute && target.parent == store &&
+                            target.fileName.toString().matches(Regex("\\.l2s\\.[0-9]+")) &&
+                            LinuxSystemBindings.executorOwner(root) == LinuxExecutor.CREST &&
+                            Files.isDirectory(store, NOFOLLOW_LINKS) &&
+                            Files.isRegularFile(target, NOFOLLOW_LINKS)
+                        val path = if (crestBacking) base.relativize(target) else target
+                        path.toString().split('/').asReversed().forEach(pending::addFirst)
                     } else {
                         current = candidate
                         if (pending.isNotEmpty() && !attributes.isDirectory)

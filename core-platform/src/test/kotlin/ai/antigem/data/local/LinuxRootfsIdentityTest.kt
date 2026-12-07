@@ -25,6 +25,20 @@ class LinuxRootfsIdentityTest {
         assertNotEquals(first, LinuxCompatibility.stamp(shell))
     }
 
+    @Test fun crestBackingResolvesOnlyWithinTheOwnedRootfs() {
+        val root = temp.newFolder("crest-parent").resolve("rootfs").apply { mkdir() }.canonicalFile
+        LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.CREST)
+        LinuxSystemBindings.ensureCrestStore(root)
+        val data = File(root, ".l2s/.l2s.123").apply { writeText("guest binary") }
+        Files.createSymbolicLink(File(root, "binary").toPath(), data.toPath())
+        assertEquals(data, LinuxRootfsIdentity.resolve(root, "/binary"))
+        val outside = temp.newFile("outside")
+        Files.createSymbolicLink(File(root, "bad").toPath(), outside.toPath())
+        assertNull(LinuxRootfsIdentity.resolve(root, "/bad"))
+        LinuxSystemBindings.executorOwnerFile(root).delete()
+        assertNull(LinuxRootfsIdentity.resolve(root, "/binary"))
+    }
+
     @Test fun missingAndCyclicLinksDoNotInspectHostPaths() {
         val root = temp.newFolder("guest")
         val host = temp.newFile("outside")

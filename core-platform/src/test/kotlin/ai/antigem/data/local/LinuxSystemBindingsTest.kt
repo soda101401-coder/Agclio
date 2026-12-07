@@ -89,6 +89,21 @@ class LinuxSystemBindingsTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun crestHardlinkStoreIsRecognizedOnlyWhenOwned() {
+        val parent = Files.createTempDirectory("agclio-crest-l2s").toFile().canonicalFile
+        try {
+            val root = parent.resolve("rootfs").apply { mkdir() }
+            assertNull(LinuxSystemBindings.executorOwner(root))
+            LinuxSystemBindings.writeExecutorOwner(root, LinuxExecutor.CREST)
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.hardlinkMetadata(root))
+            LinuxSystemBindings.ensureCrestStore(root)
+            root.resolve(".l2s/.l2s.123").writeText("package data")
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.CREST, LinuxSystemBindings.hardlinkMetadata(root))
+            LinuxSystemBindings.executorOwnerFile(root).delete()
+            assertEquals(LinuxSystemBindings.HardlinkMetadata.LEGACY, LinuxSystemBindings.hardlinkMetadata(root))
+        } finally { parent.deleteRecursively() }
+    }
+
     @Test fun hardlinkProbeStorageIsSeparateAndMetadataBlocksSwitching() {
         val parent = Files.createTempDirectory("agclio-l2s").toFile().canonicalFile
         try {

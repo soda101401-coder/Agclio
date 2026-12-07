@@ -21,7 +21,8 @@ data class LinuxExecutorAvailability(
     val crestPackaged: Boolean, val prootPackaged: Boolean, val hardlinkMetadata: String,
     val abi: String?, val api: Int, val kernel: String?, val pageSize: Long?,
     val image: String?, val libc: RuntimeLibc,
-    val artifacts: Map<LinuxExecutor, List<LinuxExecutorArtifact>> = emptyMap()
+    val artifacts: Map<LinuxExecutor, List<LinuxExecutorArtifact>> = emptyMap(),
+    val executorOwner: LinuxExecutor? = null
 ) {
     fun packaged(executor: LinuxExecutor) = if (executor == LinuxExecutor.CREST) crestPackaged else prootPackaged
 }
@@ -49,11 +50,16 @@ internal object LinuxExecutorSelector {
         LinuxExecutor.PROOT -> LinuxExecPolicy.KERNEL_EXEC
     }
 
+    fun acceptsFormat(metadata: String, owner: LinuxExecutor?, executor: LinuxExecutor): Boolean =
+        (owner == null || owner == executor) &&
+            (metadata == "CLEAR" || metadata == "CREST" && executor == LinuxExecutor.CREST)
+
     /** Preflight only; no user argv or execution handle enters selection. */
     fun select(availability: LinuxExecutorAvailability, preference: LinuxExecutorPreference,
         requirements: LinuxExecutorRequirements, preflight: (LinuxExecutor) -> LinuxExecutorAttempt): LinuxExecutorSelection {
         val order = when (preference) {
-            LinuxExecutorPreference.AUTO -> listOf(LinuxExecutor.PROOT, LinuxExecutor.CREST)
+            LinuxExecutorPreference.AUTO -> availability.executorOwner?.let { listOf(it) }
+                ?: listOf(LinuxExecutor.PROOT, LinuxExecutor.CREST)
             LinuxExecutorPreference.CREST -> listOf(LinuxExecutor.CREST)
             LinuxExecutorPreference.PROOT -> listOf(LinuxExecutor.PROOT)
         }
@@ -63,7 +69,7 @@ internal object LinuxExecutorSelector {
                 !availability.rootfsInstalled -> LinuxExecutorFailure.ROOTFS_MISSING
                 !availability.arm64 -> LinuxExecutorFailure.HOST_ABI
                 !availability.rustPackaged -> LinuxExecutorFailure.SUPERVISOR_MISSING
-                availability.hardlinkMetadata != "CLEAR" -> LinuxExecutorFailure.HARDLINK_METADATA
+                !acceptsFormat(availability.hardlinkMetadata, availability.executorOwner, executor) -> LinuxExecutorFailure.HARDLINK_METADATA
                 !availability.packaged(executor) -> LinuxExecutorFailure.EXECUTOR_MISSING
                 requirements.readOnlyMappings && executor == LinuxExecutor.PROOT -> LinuxExecutorFailure.READ_ONLY_MAPPING
                 (requirements.sharedSdk || requirements.sharedTools.isNotEmpty()) && availability.libc != RuntimeLibc.GLIBC -> LinuxExecutorFailure.COMPONENT_MAPPING

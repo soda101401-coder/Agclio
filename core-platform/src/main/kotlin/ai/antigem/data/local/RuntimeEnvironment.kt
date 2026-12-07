@@ -311,12 +311,7 @@ sealed class RuntimeEnvironment {
                 if (preferred == null) environment else environment + ("SHELL" to preferred))
         }
         override val capabilities get(): RuntimeCapabilities {
-            val available = isInstalled && LinuxSystemBindings.hardlinkMetadata(
-                LinuxEnvironmentManager.rootfs(context, distro)) == LinuxSystemBindings.HardlinkMetadata.CLEAR && when (preference) {
-                LinuxExecutorPreference.AUTO -> LinuxEnvironmentManager.supported(context)
-                LinuxExecutorPreference.CREST -> LinuxEnvironmentManager.canExecute(context, LinuxExecPolicy.DEFAULT)
-                LinuxExecutorPreference.PROOT -> LinuxEnvironmentManager.canExecute(context, LinuxExecPolicy.KERNEL_EXEC)
-            }
+            val available = isInstalled && LinuxEnvironmentManager.canLaunchExecutor(context, distro, preference)
             val packageManager = when (distro) {
                 LinuxTerminalRuntime.ALPINE -> "apk"
                 LinuxTerminalRuntime.FEDORA, LinuxTerminalRuntime.ROCKY -> "dnf"

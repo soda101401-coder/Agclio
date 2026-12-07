@@ -71,8 +71,14 @@ object LinuxEnvironmentManager {
     }
 
     fun setExecutorPreference(context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference) {
-        require(canExecute(context, preference)) { "Requested Linux executor is not packaged" }
-        synchronized(lock) {
+        require(canSelectExecutor(context, distro, preference)) { "Requested executor cannot use this Linux filesystem" }
+        val requested = when (preference) {
+            LinuxExecutorPreference.AUTO -> null
+            LinuxExecutorPreference.CREST -> LinuxExecutor.CREST
+            LinuxExecutorPreference.PROOT -> LinuxExecutor.PROOT
+        }
+        val root = rootfs(context, distro)
+        fun publishPreference() = synchronized(lock) {
             val file = executorPreferenceFile(context, distro)
             val directory = checkNotNull(file.parentFile).toPath()
             Files.createDirectories(directory)
@@ -84,12 +90,59 @@ object LinuxEnvironmentManager {
             } finally { Files.deleteIfExists(stage) }
             _executorChanges.value++
         }
+        if (requested != null && installed(context, distro) && LinuxSystemBindings.executorOwner(root) != requested) {
+            // A format change must not race an already-pinned terminal or Agent.
+            LinuxEnvironmentLease.recoverTickets(context, distro)
+            LinuxEnvironmentLease.maintenance(context, distro).use {
+                require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
+                    "This Linux filesystem already uses a different hardlink format"
+                }
+                LinuxSystemBindings.writeExecutorOwner(root, requested)
+                publishPreference()
+            }
+        } else publishPreference()
     }
 
     fun canExecute(context: Context, preference: LinuxExecutorPreference): Boolean = when (preference) {
         LinuxExecutorPreference.AUTO -> supported(context)
         LinuxExecutorPreference.CREST -> canExecute(context, LinuxExecPolicy.DEFAULT)
         LinuxExecutorPreference.PROOT -> canExecute(context, LinuxExecPolicy.KERNEL_EXEC)
+    }
+
+    fun canSelectExecutor(context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference): Boolean {
+        if (!canExecute(context, preference)) return false
+        if (!installed(context, distro)) return true
+        val metadata = LinuxSystemBindings.hardlinkMetadata(rootfs(context, distro))
+        return metadata == LinuxSystemBindings.HardlinkMetadata.CLEAR ||
+            metadata == LinuxSystemBindings.HardlinkMetadata.CREST && preference != LinuxExecutorPreference.PROOT
+    }
+
+    internal fun canLaunchExecutor(context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference): Boolean {
+        val root = rootfs(context, distro)
+        val metadata = LinuxSystemBindings.hardlinkMetadata(root).name
+        val owner = runCatching { LinuxSystemBindings.executorOwner(root) }.getOrNull()
+        return LinuxExecutor.entries.any { executor ->
+            (preference == LinuxExecutorPreference.AUTO || preference == LinuxExecutorSelector.preference(LinuxExecutorSelector.policy(executor))) &&
+                LinuxExecutorSelector.acceptsFormat(metadata, owner, executor) &&
+                canExecute(context, LinuxExecutorSelector.policy(executor))
+        }
+    }
+
+    private fun claimExecutorFormat(context: Context, distro: LinuxTerminalRuntime, root: File, executor: LinuxExecutor) {
+        val metadata = LinuxSystemBindings.hardlinkMetadata(root).name
+        if (LinuxSystemBindings.executorOwner(root) == executor &&
+            (executor != LinuxExecutor.CREST || metadata == "CREST")) {
+            require(LinuxExecutorSelector.acceptsFormat(metadata, executor, executor)) { "Unsupported Linux hardlink format" }
+            return
+        }
+        LinuxPreparationGate.withLock(context, distro) {
+            val owner = LinuxSystemBindings.executorOwner(root)
+            require(LinuxExecutorSelector.acceptsFormat(LinuxSystemBindings.hardlinkMetadata(root).name, owner, executor)) {
+                "Linux filesystem is bound to another executor; change it in settings while idle"
+            }
+            if (owner == null) LinuxSystemBindings.writeExecutorOwner(root, executor)
+            if (executor == LinuxExecutor.CREST) LinuxSystemBindings.ensureCrestStore(root)
+        }
     }
 
     /** Resolve the configured choice for a new operation; explicit choices never fall back. */
@@ -306,7 +359,10 @@ object LinuxEnvironmentManager {
                         } else {
                             if (operation != LinuxMaintenanceOperation.INSTALL) {
                                 require(LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) ==
-                                    LinuxSystemBindings.HardlinkMetadata.CLEAR) { "Unknown or managed hardlink backing; destructive operation refused" }
+                                    LinuxSystemBindings.HardlinkMetadata.CLEAR ||
+                                    operation == LinuxMaintenanceOperation.REPAIR &&
+                                    LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)) ==
+                                        LinuxSystemBindings.HardlinkMetadata.CREST) { "Unsupported hardlink backing; operation refused" }
                             }
                             val txn = LinuxMaintenanceTransaction.begin(app, distro, operation)
                             try {
@@ -616,7 +672,7 @@ object LinuxEnvironmentManager {
                 }
                 else rootfsProblem(rootfs(app, distro), distro)
                     ?: LinuxSystemBindings.hardlinkMetadata(rootfs(app, distro)).takeIf {
-                        it != LinuxSystemBindings.HardlinkMetadata.CLEAR
+                        it !in setOf(LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.HardlinkMetadata.CREST)
                     }?.let { "Hardlink metadata: $it" }
             val state = when {
                 admission.state == "MAINTENANCE" -> "MAINTENANCE"
@@ -657,7 +713,8 @@ object LinuxEnvironmentManager {
             LinuxInstalledImageReceipt.read(env, distro)
         }
         val root = rootfs(context, distro)
-        require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR)
+        require(LinuxSystemBindings.hardlinkMetadata(root) in setOf(
+            LinuxSystemBindings.HardlinkMetadata.CLEAR, LinuxSystemBindings.HardlinkMetadata.CREST))
         require(Files.isDirectory(root.toPath(), NOFOLLOW_LINKS) &&
             listOf("/etc", "/root", "/usr").all { LinuxRootfsIdentity.resolve(root, it)?.isDirectory == true }) {
             "Guest system directories require manual repair"
@@ -1010,7 +1067,7 @@ object LinuxEnvironmentManager {
                 executorFiles(context, executor).map { file ->
                     LinuxExecutorArtifact(file.name, file.absolutePath, file.length(), file.lastModified())
                 }
-            })
+            }, executorOwner = runCatching { LinuxSystemBindings.executorOwner(rootfs(context, distro)) }.getOrNull())
     }
 
     /** Choose the environment executor. Full compatibility probes belong to diagnostics. */
@@ -1034,7 +1091,8 @@ object LinuxEnvironmentManager {
             LinuxExecutorSelector.select(availability, preference, mappedRequirements) { executor ->
             var hostReady: Boolean? = null
             try {
-                if (LinuxSystemBindings.hardlinkMetadata(root) != LinuxSystemBindings.HardlinkMetadata.CLEAR)
+                if (!LinuxExecutorSelector.acceptsFormat(LinuxSystemBindings.hardlinkMetadata(root).name,
+                        LinuxSystemBindings.executorOwner(root), executor))
                     return@select LinuxExecutorAttempt(executor, failure = LinuxExecutorFailure.HARDLINK_METADATA)
                 if (requirements.sharedTools.isNotEmpty() || requirements.sharedSdk) {
                     SharedTools.missingRequirements(context, distro, LinuxExecutorSelector.policy(executor), requirements)?.let {
@@ -1072,10 +1130,13 @@ object LinuxEnvironmentManager {
                 }
                 var capabilities = emptyMap<String, String>()
                 val mode = if (executor == LinuxExecutor.CREST) {
+                    val crestOwned = LinuxSystemBindings.executorOwner(root) == LinuxExecutor.CREST
+                    if (crestOwned) LinuxSystemBindings.ensureCrestStore(root)
                     val observed = LinuxCompatibility.crestMode(context, root, binary, distro = distro) { fileBacked ->
                         val args = buildList {
                             add(binary.absolutePath)
                             add("--fake-id=0:0")
+                            if (crestOwned) add("--link2symlink")
                             if (fileBacked) add("--file-backed")
                             addAll(listOf("--env", "PATH=$GUEST_PATH", "--env", "HOME=/root"))
                             add(root.absolutePath)
@@ -1203,6 +1264,9 @@ object LinuxEnvironmentManager {
         // Small browser/proc compatibility files are published atomically. Do not
         // queue a normal launch behind a package install or executor diagnostic.
         val root = rootfs(context, distro)
+        val executor = if (mode == LinuxExecutorMode.PROOT_NORMAL || mode == LinuxExecutorMode.PROOT_COMPATIBLE)
+            LinuxExecutor.PROOT else LinuxExecutor.CREST
+        claimExecutorFormat(context, distro, root, executor)
         val workspace = request.workspace?.canonicalFile?.also {
             require(it.parentFile != null && it.isDirectory && it.canExecute() &&
                 ':' !in it.path && '\n' !in it.path) { "Workspace cannot be mapped" }
@@ -1261,6 +1325,7 @@ object LinuxEnvironmentManager {
                 add(crest.absolutePath)
                 // Match PRoot -0: virtual guest root, not Android root privileges.
                 add("--fake-id=0:0")
+                add("--link2symlink")
                 if (mode == LinuxExecutorMode.CREST_FILE_BACKED) add("--file-backed")
                 addAll(listOf("--work-dir", cwd))
                 environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }
