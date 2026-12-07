@@ -100,7 +100,7 @@ internal fun NativeReportedUsageLink(message: ChatMessage, onViewPayload: (() ->
             .sizeIn(minWidth = AntiGemDesign.sizes.touchTarget, minHeight = AntiGemDesign.sizes.touchTarget)
             .wrapContentSize(Alignment.CenterEnd).padding(horizontal = AntiGemDesign.spacing.xs),
         color = MaterialTheme.colorScheme.onSurfaceVariant, style = AntiGemDesign.typography.rowSubtitle)
-    if (show) ai.antigem.ui.designsystem.DsModalDialog(onDismiss = { show = false }) {
+    if (show) ai.antigem.ui.designsystem.DsModalDialog(onDismissRequest = { show = false }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
             Text("AGY 原生回合统计", style = MaterialTheme.typography.titleMedium)
@@ -180,7 +180,7 @@ fun TokenUsageDetailsSheet(
         usage.source
     }
 
-    ai.antigem.ui.designsystem.DsModalDialog(onDismiss = onDismiss) {
+    ai.antigem.ui.designsystem.DsModalDialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
