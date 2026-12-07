@@ -9,9 +9,6 @@ import ai.antigem.theme.AppMotion
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.*
@@ -93,7 +90,6 @@ fun AgentToolCallCard(
 
     val context = LocalContext.current
     val links = LocalFileLinkHandler.current
-    val quoteHandler = LocalAgentQuoteHandler.current
 
     val isSearch = toolCall.toolType == ToolType.SEARCH_WEB
     val isReader = toolCall.toolType == ToolType.READ_URL
@@ -275,11 +271,17 @@ fun AgentToolCallCard(
                         }
                     }
 
+                    val toolName = shortDiagnosticTitle(toolCall.name).orEmpty()
+                    val commandTitle = shortDiagnosticTitle(toolCall.command)
                     val summary = when (mode) {
-                        ToolCallDetailMode.LOGS -> toolCall.name
-                        ToolCallDetailMode.STEPS -> toolCall.command.ifBlank { toolCall.name }
-                        ToolCallDetailMode.FULL -> if (isSystemNotice) toolCall.output.ifBlank { toolCall.command }
-                            else if (attention || isFailed) toolCall.command else ""
+                        ToolCallDetailMode.LOGS -> toolName
+                        ToolCallDetailMode.STEPS -> if (isFailed) toolName else commandTitle ?: toolName
+                        ToolCallDetailMode.FULL -> when {
+                            isSystemNotice -> shortDiagnosticTitle(toolCall.output) ?: commandTitle ?: toolName
+                            isFailed -> toolName
+                            attention -> commandTitle ?: toolName
+                            else -> ""
+                        }
                     }
                     if (summary.isNotBlank()) {
                         Spacer(modifier = Modifier.height(2.dp))
@@ -452,63 +454,38 @@ fun AgentToolCallCard(
                         .fillMaxWidth()
                         .padding(AntiGemDesign.spacing.md)
                 ) {
-                    // Input header in Steps, output header in Logs; standalone cards retain both.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val commandPrefix = when {
-                            !mode.showInput -> stringResource(R.string.agclio_execution_tool_output)
-                            isSystemNotice -> "通知：${toolCall.command}"
-                            isSearch -> "搜索词：\"${toolCall.command}\""
-                            isReader -> "URL：${toolCall.command}"
-                            isMath -> "CAS 表达式：${toolCall.command}"
-                            isViewFile -> "文件：${toolCall.command}"
-                            isEditFile -> "文件：${toolCall.command}"
-                            isListDir -> "目录：${toolCall.command}"
-                            isGrep -> "Grep：${toolCall.command}"
-                            isFind -> "查找：${toolCall.command}"
-                            isGenImg -> "提示词：${toolCall.command}"
-                            isMcp -> "MCP：${toolCall.command}"
-                            else -> if (isBash) "$ ${toolCall.command}" else toolCall.command
-                        }
-                        Text(
-                            text = if (isViewFile || isEditFile || isListDir || isReader) rememberLinkedOutput(commandPrefix.substringBefore('\n')) else androidx.compose.ui.text.AnnotatedString(commandPrefix.substringBefore('\n')),
-                            fontFamily = if (mode.showInput && (isBash || isMcp)) FontFamily.Monospace else FontFamily.Default,
-                            style = AntiGemDesign.typography.sectionTitle,
-                            color = if (mode.showInput && technicalCommand) behaviorColor else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        if (mode.showOutput && quoteHandler != null && toolCall.output.isNotBlank() && !isImageOutput) {
-                            ai.antigem.ui.designsystem.DsIconButton(
-                                icon = DsRoundedIcons.Reply,
-                                label = stringResource(R.string.agclio_gesture_quote),
-                                onClick = { quoteHandler("${toolCall.name}: ${toolCall.command}\n${toolCall.output}") },
-                                modifier = Modifier.size(32.dp), iconSize = DsRoundedIcons.messageSize
-                            )
-                        }
-                        val copyText = if (mode.showOutput) toolCall.output else toolCall.command
-                        if (copyText.isNotBlank()) DsIconButton(
-                            icon = DsRoundedIcons.Copy,
-                            label = stringResource(if (mode.showOutput) R.string.agent_tool_call_card_copy_output else R.string.code_block_copy_code),
-                            onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val clip = ClipData.newPlainText("Tool", copyText)
-                                clipboard.setPrimaryClip(clip)
-                                AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
-                            },
-                            modifier = Modifier.size(32.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            iconSize = DsRoundedIcons.messageSize
-                        )
+                    // Headline is a label; content actions belong after the input/output.
+                    val commandHasCodeBlock = '\n' in toolCall.command || toolCall.command.length > 120
+                    val commandPrefix = when {
+                        !mode.showInput -> stringResource(R.string.agclio_execution_tool_output)
+                        commandHasCodeBlock -> stringResource(R.string.agclio_execution_tool_input)
+                        isSystemNotice -> "通知：${toolCall.command}"
+                        isSearch -> "搜索词：\"${toolCall.command}\""
+                        isReader -> "URL：${toolCall.command}"
+                        isMath -> "CAS 表达式：${toolCall.command}"
+                        isViewFile -> "文件：${toolCall.command}"
+                        isEditFile -> "文件：${toolCall.command}"
+                        isListDir -> "目录：${toolCall.command}"
+                        isGrep -> "Grep：${toolCall.command}"
+                        isFind -> "查找：${toolCall.command}"
+                        isGenImg -> "提示词：${toolCall.command}"
+                        isMcp -> "MCP：${toolCall.command}"
+                        else -> if (isBash) "$ ${toolCall.command}" else toolCall.command
                     }
+                    Text(
+                        text = if (isViewFile || isEditFile || isListDir || isReader) rememberLinkedOutput(commandPrefix.substringBefore('\n')) else androidx.compose.ui.text.AnnotatedString(commandPrefix.substringBefore('\n')),
+                        fontFamily = if (mode.showInput && (isBash || isMcp)) FontFamily.Monospace else FontFamily.Default,
+                        style = AntiGemDesign.typography.sectionTitle,
+                        color = if (mode.showInput && technicalCommand) behaviorColor else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     if (mode.showInput) {
-                        if ('\n' in toolCall.command || toolCall.command.length > 120) {
-                            CodeBlock(toolCall.command, language = toolCommandLanguage(toolCall.command, isBash), readOnly = true, plainText = !isBash)
+                        if (commandHasCodeBlock) {
+                            CodeBlock(toolCall.command, language = toolCommandLanguage(toolCall.command, isBash), readOnly = true, plainText = !isBash, showInlineCopy = false)
+                            if (mode.showOutput && toolCall.output.isNotBlank()) {
+                                MessageContentActionBar(text = toolCall.command, copyLabel = R.string.code_block_copy_code)
+                            }
                         }
                         Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
                         val input = toolCall.inputRaw?.takeIf { it.isNotBlank() && it != toolCall.command }
@@ -520,7 +497,8 @@ fun AgentToolCallCard(
                             )
                             ai.antigem.ui.designsystem.DsExpandableContent(showInput) {
                                 val json = input.trimStart().let { it.startsWith("{") || it.startsWith("[") }
-                                CodeBlock(input, language = if (json) "json" else "text", readOnly = true, plainText = !json)
+                                CodeBlock(input, language = if (json) "json" else "text", readOnly = true, plainText = !json, showInlineCopy = false)
+                                MessageContentActionBar(text = input, copyLabel = R.string.code_block_copy_code)
                             }
                         }
                         toolCall.filePaths.distinct().filter { it.isNotBlank() }.forEach { path ->
@@ -562,7 +540,7 @@ fun AgentToolCallCard(
                         } else {
                             val sourceLanguage = if (isViewFile) toolCall.filePaths.singleOrNull()?.let(CodeSyntax::fileLanguage) else null
                             if (sourceLanguage != null || toolCall.output.count { it == '\n' } >= CODE_PREVIEW_LINES || toolCall.output.length > 600) {
-                                CodeBlock(toolCall.output, language = sourceLanguage ?: "log", readOnly = true, plainText = sourceLanguage == null)
+                                CodeBlock(toolCall.output, language = sourceLanguage ?: "log", readOnly = true, plainText = sourceLanguage == null, showInlineCopy = false)
                             } else {
                                 androidx.compose.foundation.text.selection.SelectionContainer {
                                     Text(text = rememberLinkedOutput(toolCall.output), style = AntiGemDesign.typography.codeBlock,
@@ -571,6 +549,13 @@ fun AgentToolCallCard(
                                 }
                             }
                         }
+                    }
+                    val copyOutput = mode.showOutput && toolCall.output.isNotBlank()
+                    val copyText = if (copyOutput) toolCall.output else if (mode.showInput) toolCall.command else ""
+                    if (copyText.isNotBlank()) {
+                        MessageContentActionBar(text = copyText,
+                            quoteText = if (copyOutput && !isImageOutput) "${toolCall.name}: ${toolCall.command}\n${toolCall.output}" else null,
+                            copyLabel = if (copyOutput) R.string.agent_tool_call_card_copy_output else R.string.code_block_copy_code)
                     }
                 }
             }

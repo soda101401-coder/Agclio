@@ -141,7 +141,8 @@ fun CodeBlock(
     language: String = "",
     modifier: Modifier = Modifier,
     readOnly: Boolean = false,
-    plainText: Boolean = false
+    plainText: Boolean = false,
+    showInlineCopy: Boolean = true
 ) {
     val context = LocalContext.current
     val chatStyle = LocalChatVisualStyle.current.tokens()
@@ -289,8 +290,8 @@ fun CodeBlock(
                 )
             }
 
-            // Copy Button
-            DsIconButton(
+            // Execution details can provide one shared copy action below their content.
+            if (showInlineCopy) DsIconButton(
                 icon = if (isCopied) DsRoundedIcons.Check else DsIconKind.Copy.vector,
                 label = if (isCopied) stringResource(R.string.code_block_copied) else stringResource(R.string.code_block_copy_code),
                 onClick = {

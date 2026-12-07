@@ -225,17 +225,26 @@ fun MessageBubble(
         } else {
             // Assistant response
             Column(modifier = Modifier.fillMaxWidth()) {
+                val diagnosticText = remember(message) {
+                    if (!message.isStreaming && message.content.contains("error", ignoreCase = true)) {
+                        val diagnostics = parseMarkdownBlocks(message.content, message.toolCalls)
+                            .filterIsInstance<MarkdownBlock.AgentError>()
+                        diagnosticOnlyFooterText(message, diagnostics.singleOrNull()?.diagnosticText())
+                    } else null
+                }
                 if (message.content.isNotEmpty() || message.toolCalls.isNotEmpty()) {
                     SelectionContainer {
-                        MarkdownContent(
-                            content = message.content,
-                            toolCalls = message.toolCalls,
-                            onApproveTool = if (onApproveTool != null) { toolCall -> onApproveTool(toolCall, message.id) } else null,
-                            onRejectTool = if (onRejectTool != null) { toolCall -> onRejectTool(toolCall, message.id) } else null,
-                            onTerminateTool = if (onTerminateTool != null) { toolCall -> onTerminateTool(toolCall, message.id) } else null,
-                            onSubmitChoices = if (onSubmitChoices != null) { toolCall, responses, summary -> onSubmitChoices(toolCall, message.id, responses, summary) } else null,
-                            onSkipChoices = if (onSkipChoices != null) { toolCall, responses -> onSkipChoices(toolCall, message.id, responses) } else null
-                        )
+                        CompositionLocalProvider(LocalDiagnosticActionsInFooter provides (diagnosticText != null)) {
+                            MarkdownContent(
+                                content = message.content,
+                                toolCalls = message.toolCalls,
+                                onApproveTool = if (onApproveTool != null) { toolCall -> onApproveTool(toolCall, message.id) } else null,
+                                onRejectTool = if (onRejectTool != null) { toolCall -> onRejectTool(toolCall, message.id) } else null,
+                                onTerminateTool = if (onTerminateTool != null) { toolCall -> onTerminateTool(toolCall, message.id) } else null,
+                                onSubmitChoices = if (onSubmitChoices != null) { toolCall, responses, summary -> onSubmitChoices(toolCall, message.id, responses, summary) } else null,
+                                onSkipChoices = if (onSkipChoices != null) { toolCall, responses -> onSkipChoices(toolCall, message.id, responses) } else null
+                            )
+                        }
                     }
 
                 } else if (message.isStreaming && !hasActiveRunningTool && message.content.isEmpty() && message.thoughtText.isNullOrEmpty() && message.toolCalls.isEmpty()) {
@@ -251,7 +260,8 @@ fun MessageBubble(
                         onShowArtifacts = onShowArtifacts,
                         artifactsCount = artifactsCount,
                         canRetry = canRetry,
-                        modifier = Modifier.padding(top = 6.dp)
+                        diagnosticText = diagnosticText,
+                        modifier = if (diagnosticText != null) Modifier else Modifier.padding(top = 6.dp)
                     )
                 }
             }
@@ -572,6 +582,52 @@ fun UserMessageBubble(
     }
 }
 
+/** Same action sizing, spacing and copy semantics for replies and execution details. */
+@Composable
+internal fun MessageActionIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    DsIconButton(icon = icon, label = label, onClick = onClick,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant, iconSize = DsRoundedIcons.messageSize,
+        modifier = Modifier.size(32.dp))
+}
+
+@Composable
+internal fun MessageContentActionBar(
+    text: String,
+    modifier: Modifier = Modifier,
+    showSelection: Boolean = false,
+    quoteText: String? = null,
+    copyLabel: Int = R.string.copy_text,
+    copiedLabel: Int = R.string.code_block_copied,
+    trailing: @Composable RowScope.() -> Unit = {}
+) {
+    val context = LocalContext.current
+    val quote = LocalAgentQuoteHandler.current
+    var showSelectText by remember { mutableStateOf(false) }
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+        if (text.isNotBlank()) {
+            MessageActionIcon(DsIconKind.Copy.vector, stringResource(copyLabel)) {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Message", text))
+                AppToastHelper.showToast(context.getString(copiedLabel), ChatToastType.SUCCESS)
+            }
+            if (showSelection) MessageActionIcon(DsIconKind.SelectAll.vector,
+                stringResource(R.string.message_bubble_select_text)) { showSelectText = true }
+        }
+        if (quote != null && !quoteText.isNullOrBlank()) {
+            MessageActionIcon(DsRoundedIcons.Reply, stringResource(R.string.agclio_gesture_quote)) {
+                quote(quoteText)
+            }
+        }
+        trailing()
+    }
+    if (showSelectText) SelectTextSheet(content = text) { showSelectText = false }
+}
+
 @Composable
 fun AssistantMessageFooter(
     message: ChatMessage,
@@ -584,60 +640,29 @@ fun AssistantMessageFooter(
     canRetry: Boolean = true,
     modifier: Modifier = Modifier,
     agent: ai.antigem.domain.model.AgentKind? = null,
-    displayModel: String? = null
+    displayModel: String? = null,
+    diagnosticText: String? = null
 ) {
-    val context = LocalContext.current
     val usage = message.tokenUsage
     val responseText = remember(message.content, message.structuredBlocks) { responseTextForActions(message) }
     val payload = message.rawContent ?: message.rawPayload
     val viewPayload = onViewRawPayload?.let { open ->
         payload?.takeIf(String::isNotBlank)?.let { raw -> { open(raw) } }
     }
-    Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.xxs),
-        verticalAlignment = Alignment.CenterVertically
+    MessageContentActionBar(
+        text = diagnosticText ?: responseText,
+        modifier = modifier.padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.xxs),
+        showSelection = diagnosticText == null,
+        quoteText = diagnosticText,
+        copyLabel = if (diagnosticText == null) R.string.message_bubble_copy_message else R.string.markdown_content_copy_error_details,
+        copiedLabel = if (diagnosticText == null) R.string.message_bubble_copied_response else R.string.markdown_content_error_details_copied
     ) {
-        if (responseText.isNotBlank()) DsIconButton(
-            icon = DsIconKind.Copy.vector,
-            label = stringResource(R.string.message_bubble_copy_message),
-            onClick = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val clip = ClipData.newPlainText("Copied Response", responseText)
-                clipboard.setPrimaryClip(clip)
-                AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_response), ChatToastType.SUCCESS)
-            },
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            iconSize = DsRoundedIcons.messageSize,
-            modifier = Modifier.size(32.dp)
-        )
-
-        Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
-
-        // the whole reply in one selection area (the feed selects one block at a time)
-        var showSelectText by remember { mutableStateOf(false) }
-        if (responseText.isNotBlank()) DsIconButton(
-            icon = DsIconKind.SelectAll.vector,
-            label = stringResource(R.string.message_bubble_select_text),
-            onClick = { showSelectText = true },
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            iconSize = DsRoundedIcons.messageSize,
-            modifier = Modifier.size(32.dp)
-        )
-        if (showSelectText) {
-            SelectTextSheet(content = responseText) { showSelectText = false }
-        }
-
-        if (canRetry) Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
-
         // a mistaken tap must not replace the reply: ask first
         var confirmRetry by remember { mutableStateOf(false) }
-        if (canRetry) DsIconButton(
+        if (canRetry) MessageActionIcon(
             icon = DsRoundedIcons.Refresh,
             label = stringResource(R.string.message_bubble_regenerate_response),
-            onClick = { confirmRetry = true },
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            iconSize = DsRoundedIcons.messageSize,
-            modifier = Modifier.size(32.dp)
+            onClick = { confirmRetry = true }
         )
         if (confirmRetry) {
             DsConfirmDialog(
@@ -654,7 +679,6 @@ fun AssistantMessageFooter(
         }
 
         if (usage == null && viewPayload != null) {
-            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
             DsIconButton(
                 icon = DsRoundedIcons.Code,
                 label = stringResource(R.string.message_bubble_view_raw_request_payload),
@@ -666,7 +690,6 @@ fun AssistantMessageFooter(
         }
 
         if (onShowArtifacts != null && artifactsCount > 0) {
-            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
             DsIconButton(
                 icon = DsRoundedIcons.Runtime,
                 label = stringResource(R.string.message_bubble_view_artifacts, artifactsCount.toString()),

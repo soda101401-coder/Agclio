@@ -129,6 +129,24 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
+    fun singleDiagnosticReplyOwnsOneFooterWithoutReplacingNormalReplyActions() {
+        val payload = "thread already has an active writer"
+        val error = StructuredBlock.ErrorDetail("error", title = "Codex 未接收消息", userMessage = payload)
+        val message = ChatMessage(id = "error-reply", conversationId = "c",
+            role = MessageRole.ASSISTANT, content = "", structuredBlocks = listOf(error))
+        fun footer(msg: ChatMessage) = ChatFeedCache.getOrParse(msg)
+            .filterIsInstance<ChatFeedItem.AssistantFooter>().single()
+        assertEquals(payload, footer(message).diagnosticText)
+        assertNull(footer(message.copy(structuredBlocks = listOf(error, StructuredBlock.Text("answer",
+            sequence = 1, markdown = "Result", isFinal = true)))).diagnosticText)
+        assertNull(footer(message.copy(structuredBlocks = listOf(error, error.copy(id = "other", sequence = 1)))).diagnosticText)
+        val raw = StructuredBlock.RawEventFallback("raw", provider = "ACP", eventType = "event", rawPayload = payload)
+        assertEquals(payload, footer(message.copy(structuredBlocks = listOf(raw))).diagnosticText)
+        val legacy = message.copy(content = "<!-- error -->\nCodex 未接收消息\n$payload\n<!-- /error -->", structuredBlocks = emptyList())
+        assertEquals(payload, footer(legacy).diagnosticText)
+    }
+
+    @Test
     fun switchesHideLiveThoughtAndOutputButKeepActiveToolAndFinalText() {
         val thought = ChatFeedItem.AssistantThinking("reply", "thought", null, true)
         val running = tool(0, status = "RUNNING")

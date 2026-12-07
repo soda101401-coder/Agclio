@@ -24,6 +24,17 @@ class MarkdownBlocksRegressionTest {
     }
 
     @Test
+    fun diagnosticHeadlinesNeverAppendPayloadAndDetailsRemainComplete() {
+        val payload = "thread 01a252a3-3d81-7262-ba98-f23b8593ccb4 already has an active writer"
+        val error = MarkdownBlock.AgentError(title = "Codex 未接收消息", userMessage = payload, shortError = payload)
+        assertEquals("Codex 未接收消息", shortDiagnosticTitle(error.title))
+        assertEquals(payload, error.diagnosticText())
+        assertEquals(null, shortDiagnosticTitle(payload))
+        assertEquals(null, shortDiagnosticTitle("Error\nstack trace"))
+        assertTrue(error.copy(title = payload, userMessage = "", shortError = "").diagnosticText().contains(payload))
+    }
+
+    @Test
     fun groupsParagraphsAndParsesBothHeadingStyles() {
         assertEquals(
             listOf(

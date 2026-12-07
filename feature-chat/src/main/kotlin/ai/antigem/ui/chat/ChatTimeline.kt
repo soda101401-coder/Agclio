@@ -163,6 +163,18 @@ internal fun ChatTimeline(
     val canonicalMessages = state.canonicalMessages
     val canonicalMessageIds = remember(canonicalMessages) { canonicalMessages.mapTo(HashSet()) { it.id } }
     val feedItems = state.feedItems
+    val diagnosticFooterIds = remember(feedItems) {
+        val visibleDiagnostics = feedItems.mapNotNullTo(HashSet()) { item ->
+            when (item) {
+                is ChatFeedItem.AssistantBlock -> item.messageId.takeIf { item.block is MarkdownBlock.AgentError }
+                is ChatFeedItem.Structured -> item.messageId.takeIf { item.block is ai.antigem.domain.model.StructuredBlock.RawEventFallback }
+                else -> null
+            }
+        }
+        feedItems.filterIsInstance<ChatFeedItem.AssistantFooter>()
+            .filter { it.diagnosticText != null && it.message.id in visibleDiagnostics }
+            .mapTo(HashSet()) { it.message.id }
+    }
     val artifacts = state.artifacts
     val messageCheckpoints = state.messageCheckpoints
     val expandedToolRuns = state.expandedToolRuns
@@ -392,7 +404,11 @@ internal fun ChatTimeline(
                                         }
                                         is ChatFeedItem.Structured -> {
                                             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
-                                                renderExecutionRecord(feedItem, ExecutionDetailTab.STEPS)
+                                                CompositionLocalProvider(
+                                                    ai.antigem.ui.components.LocalDiagnosticActionsInFooter provides (feedItem.messageId in diagnosticFooterIds)
+                                                ) {
+                                                    renderExecutionRecord(feedItem, ExecutionDetailTab.STEPS)
+                                                }
                                             }
                                         }
                                         is ChatFeedItem.AssistantBlock -> {
@@ -429,7 +445,8 @@ internal fun ChatTimeline(
                                                 CompositionLocalProvider(
                                                     ai.antigem.ui.components.LocalWebViewSlot provides feedItem.key,
                                                     ai.antigem.ui.components.LocalChatVisualStyle provides if (isProcess) null else replyStyle,
-                                                    ai.antigem.ui.components.LocalChatContentMuted provides isProcess
+                                                    ai.antigem.ui.components.LocalChatContentMuted provides isProcess,
+                                                    ai.antigem.ui.components.LocalDiagnosticActionsInFooter provides (feedItem.messageId in diagnosticFooterIds)
                                                 ) {
                                                     val quote = when (val block = feedItem.block) {
                                                         is MarkdownBlock.Paragraph -> block.text
@@ -456,6 +473,7 @@ internal fun ChatTimeline(
                                                 // fades in where the working row fades out (no pop-in at the end of a turn)
                                                 modifier = dsObjectItemMotion(appearanceOnly = true),
                                                 canRetry = !isReadOnlyChat,
+                                                diagnosticText = feedItem.diagnosticText.takeIf { feedItem.message.id in diagnosticFooterIds },
                                                 onRetry = { targetMsg ->
                                                     viewModel.retryMessage(targetMsg)
                                                     callbacks.onUserSentMessage()

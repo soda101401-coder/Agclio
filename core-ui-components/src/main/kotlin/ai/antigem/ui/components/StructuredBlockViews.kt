@@ -8,12 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import androidx.compose.ui.platform.LocalContext
 import ai.antigem.ui.designsystem.DsIconButton
-import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
@@ -127,8 +122,9 @@ fun PlanProgressCard(
         if (total > 0) "$done/$total" else null,
         attention?.let(::executionStateLabel)
     ).joinToString(" · ").ifBlank { null }
+    val title = shortDiagnosticTitle(block.title) ?: "任务计划"
     AgentExecutionGroup(
-        title = block.title.ifBlank { "任务计划" },
+        title = title,
         expanded = expanded, onToggle = { expanded = !expanded },
         modifier = modifier, summary = summary, compact = true, active = active,
         headerContentColor = attention?.let { executionStateColor(it) } ?: agentThinkingForeground(active),
@@ -137,6 +133,9 @@ fun PlanProgressCard(
             else Icon(DsRoundedIcons.List, null, tint = agentThinkingForeground(), modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
         }
     ) {
+        if (block.title.isNotBlank() && shortDiagnosticTitle(block.title) == null) {
+            Text(block.title, style = AntiGemDesign.typography.rowSubtitle)
+        }
         if (total > 0) {
             DsProgress(progress = (done.toFloat() / total).coerceIn(0f, 1f),
                 color = chatContentColors().success)
@@ -169,7 +168,7 @@ fun SubagentActivityCard(
     onOpenChild: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val title = block.role.ifBlank { block.agentType.ifBlank { "子智能体任务" } }
+    val title = shortDiagnosticTitle(block.role) ?: shortDiagnosticTitle(block.agentType) ?: "子智能体任务"
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
     var expanded by remember(block.id, detailed) { mutableStateOf(detailed) }
     val active = block.status == ExecutionState.RUNNING
@@ -184,6 +183,9 @@ fun SubagentActivityCard(
             else ExecutionStateGlyph(block.status)
         }
     ) {
+        block.role.takeIf { it.isNotBlank() && shortDiagnosticTitle(it) == null }?.let {
+            Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         block.agentType.takeIf { it.isNotBlank() && it != title }?.let {
             Text(it, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -222,13 +224,17 @@ fun FileDiffCard(
         if (totalRemoved > 0) add("-$totalRemoved")
     }.joinToString(" ").ifBlank { null }
 
+    val title = shortDiagnosticTitle(block.summary) ?: "文件变更（${block.entries.size} 个文件）"
     AgentExecutionGroup(
-        title = block.summary.ifBlank { "文件变更（${block.entries.size} 个文件）" },
+        title = title,
         expanded = expanded, onToggle = { expanded = !expanded },
         modifier = modifier, summary = diffStatSummary, compact = true,
         headerContentColor = chatContentColors().editing,
         leading = { Icon(DsRoundedIcons.Diff, null, tint = chatContentColors().editing, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) }
     ) {
+        if (block.summary.isNotBlank() && shortDiagnosticTitle(block.summary) == null) {
+            Text(block.summary, style = AntiGemDesign.typography.rowSubtitle)
+        }
         block.entries.forEach { entry ->
             FileDiffEntrySection(entry = entry, eventId = block.id, links = links)
         }
@@ -292,7 +298,6 @@ internal fun diffNewLineNumbers(lines: List<String>): List<Int?> {
 
 @Composable
 private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: FileLinkHandler) {
-    val quoteHandler = LocalAgentQuoteHandler.current
     val canOpenDiff = entry.diffPreview.isNotBlank() && links.onOpenAgentDiff != null
     val canOpenFile = entry.path.isNotBlank() && !entry.changeType.equals("delete", ignoreCase = true)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -317,12 +322,6 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
             )
             entry.addedLines?.takeIf { it > 0 }?.let { DiffStatBadge("+$it", chatContentColors().success) }
             entry.removedLines?.takeIf { it > 0 }?.let { DiffStatBadge("-$it", chatContentColors().error) }
-            if (quoteHandler != null && entry.diffPreview.isNotBlank()) {
-                ai.antigem.ui.designsystem.DsIconButton(
-                    icon = DsRoundedIcons.Reply, label = stringResource(R.string.agclio_gesture_quote),
-                    onClick = { quoteHandler("${entry.path}\n${entry.diffPreview}") }, modifier = Modifier.size(32.dp)
-                )
-            }
         }
         if (entry.path.isNotBlank()) {
             Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
@@ -378,6 +377,7 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                     }
                 }
             }
+            MessageContentActionBar(text = entry.diffPreview, quoteText = "${entry.path}\n${entry.diffPreview}")
         }
     }
 }
@@ -519,27 +519,29 @@ fun BackgroundTaskStatusCard(count: Int, onOpen: (() -> Unit)?, modifier: Modifi
     }
 }
 
+/** The timeline and legacy bubble set this only when a real reply footer owns the actions. */
+val LocalDiagnosticActionsInFooter = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 /** Complete diagnostic content, bounded on screen and copyable without truncation. */
 @Composable
 internal fun ExecutionDiagnosticDetails(details: String) {
-    val context = LocalContext.current
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        DsIconButton(
-            icon = DsIconKind.Copy.vector,
-            label = stringResource(R.string.markdown_content_copy_error_details),
-            onClick = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("Execution details", details))
-                AppToastHelper.showToast(context.getString(R.string.markdown_content_error_details_copied), ChatToastType.SUCCESS)
-            }, iconSize = DsRoundedIcons.messageSize
-        )
-    }
     SelectionContainer {
         Text(
             text = details, style = AntiGemDesign.typography.codeBlock,
             modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())
         )
     }
+    if (!LocalDiagnosticActionsInFooter.current && details.isNotBlank()) {
+        MessageContentActionBar(text = details, quoteText = details,
+            copyLabel = R.string.markdown_content_copy_error_details,
+            copiedLabel = R.string.markdown_content_error_details_copied)
+    }
+}
+
+fun StructuredBlock.RawEventFallback.diagnosticText(): String {
+    val label = "$provider · $eventType"
+    return listOfNotNull(label.takeIf { shortDiagnosticTitle(it) == null }, summary, rawPayload)
+        .filter { it.isNotBlank() }.distinct().joinToString("\n\n").ifBlank { label }
 }
 
 /** Technical events use the same compact disclosure as diagnostics. */
@@ -549,14 +551,15 @@ fun RawEventFallbackCard(
     modifier: Modifier = Modifier
 ) {
     var expanded by remember(block.id) { mutableStateOf(false) }
+    val title = shortDiagnosticTitle("${block.provider} · ${block.eventType}")
+        ?: stringResource(R.string.agclio_execution_logs)
     AgentExecutionGroup(
-        title = "${block.provider} · ${block.eventType}",
+        title = title,
         expanded = expanded, onToggle = { expanded = !expanded },
         modifier = modifier, compact = true, inlineRow = true,
-        leading = { Icon(DsRoundedIcons.Code, null, modifier = Modifier.size(15.dp)) }
+        leading = { Icon(DsRoundedIcons.Code, null, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) }
     ) {
-        ExecutionDiagnosticDetails(listOf(block.summary, block.rawPayload)
-            .filter { it.isNotBlank() }.distinct().joinToString("\n\n"))
+        ExecutionDiagnosticDetails(block.diagnosticText())
     }
 }
 

@@ -13,6 +13,8 @@ import ai.antigem.domain.model.ToolSemanticCategory
 import ai.antigem.domain.model.ToolType
 import ai.antigem.domain.model.toSemanticCategory
 import ai.antigem.ui.components.MarkdownBlock
+import ai.antigem.ui.components.diagnosticText
+import ai.antigem.ui.components.diagnosticOnlyFooterText
 import ai.antigem.ui.components.parseMarkdownBlocks
 import ai.antigem.ui.components.CodeBlockCache
 import ai.antigem.ui.components.MarkdownTextCache
@@ -60,7 +62,7 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
     @Immutable
     data class AssistantTyping(val messageId: String, val modelId: String) : ChatFeedItem("active_assistant_typing", "TYPING")
     @Immutable
-    data class AssistantFooter(val message: ChatMessage) : ChatFeedItem("footer_${message.id}", "FOOTER")
+    data class AssistantFooter(val message: ChatMessage, val diagnosticText: String? = null) : ChatFeedItem("footer_${message.id}", "FOOTER")
     @Immutable
     data class StreamingMessage(val message: ChatMessage) : ChatFeedItem("streaming_${message.id}", "STREAMING")
     /** A wavy-line divider with a label: a new day, or a model switch. */
@@ -447,7 +449,14 @@ object ChatFeedCache {
                     emitLegacyMarkdownBlocks(msg, isStreaming, msgItems)
                 }
                 if (!isStreaming && (msg.content.isNotEmpty() || msg.structuredBlocks.isNotEmpty())) {
-                    msgItems.add(ChatFeedItem.AssistantFooter(msg))
+                    val diagnostic = msgItems.mapNotNull { item ->
+                        when (item) {
+                            is ChatFeedItem.AssistantBlock -> (item.block as? MarkdownBlock.AgentError)?.diagnosticText()
+                            is ChatFeedItem.Structured -> (item.block as? StructuredBlock.RawEventFallback)?.diagnosticText()
+                            else -> null
+                        }
+                    }.singleOrNull()
+                    msgItems.add(ChatFeedItem.AssistantFooter(msg, diagnosticOnlyFooterText(msg, diagnostic)))
                 }
             }
             else -> {}

@@ -1192,45 +1192,69 @@ fun MarkdownDetailsView(
     }
 }
 
-/**
- * Polished Error Card rendering structured model/system/network/auth errors with user summary,
- * error code badges, and an expandable verbose/JSON stack trace accordion with copy-to-clipboard.
- */
+/** Use a semantic title, never an arbitrary line of diagnostic payload. */
+internal fun shortDiagnosticTitle(title: String): String? =
+    title.trim().takeIf { it.isNotEmpty() && it.length <= 64 && '\n' !in it && '\r' !in it }
+
+/** Preserve the original diagnostics even when the supplied title is not displayable. */
+fun MarkdownBlock.AgentError.diagnosticText(): String {
+    val shortTitle = shortDiagnosticTitle(title)
+    return listOfNotNull(
+        title.takeIf { shortTitle == null && it.isNotBlank() },
+        userMessage.takeIf { it.isNotBlank() && it != shortTitle },
+        shortError.takeIf { it.isNotBlank() && it != shortTitle },
+        errorCode?.let { "Code: $it" },
+        errorId.takeIf { it.isNotBlank() }?.let { "ID: $it" },
+        fullError.takeIf { it.isNotBlank() },
+        rawJson.takeIf { it.isNotBlank() }
+    ).distinct().joinToString("\n\n").ifBlank { title }
+}
+
+/** A completed error-only reply shares the original message footer, not a second toolbar. */
+fun diagnosticOnlyFooterText(message: ai.antigem.domain.model.ChatMessage, diagnostic: String?): String? =
+    diagnostic?.takeIf { it.isNotBlank() && !message.isStreaming && responseTextForActions(message).isBlank() }
+
 @Composable
 fun AgentErrorCard(
     error: MarkdownBlock.AgentError,
     modifier: Modifier = Modifier,
     detailMode: ToolCallDetailMode = ToolCallDetailMode.FULL
 ) {
-    var expanded by remember(error.errorId, error.title, detailMode) {
-        mutableStateOf(detailMode == ToolCallDetailMode.LOGS)
+    var expanded by remember(error.errorId, error.title, detailMode) { mutableStateOf(false) }
+    val title = shortDiagnosticTitle(error.title) ?: stringResource(R.string.markdown_content_error)
+    val details = remember(error) { error.diagnosticText() }
+    val canRecover = error.action == ai.antigem.ui.opencode.OpenCodeUiEvents.ACTION_PROVIDERS
+    val stepSummary = sequenceOf(error.userMessage, error.shortError)
+        .mapNotNull(::shortDiagnosticTitle).firstOrNull { it != title }
+    if (!detailMode.showOutput && stepSummary == null && !canRecover) {
+        Row(modifier = modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.sm)
+            .heightIn(min = AntiGemDesign.sizes.agentExecutionCompactRow),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            Icon(DsRoundedIcons.Warning, stringResource(R.string.markdown_content_error),
+                tint = chatContentColors().error, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
+            Text(title, style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
     }
-    val title = error.title.ifBlank { "智能体执行出错" }
-    val summary = error.userMessage.takeIf { it.isNotBlank() && it != title }
-        ?: error.shortError.takeIf { it.isNotBlank() && it != title }
-    val headline = listOfNotNull(title, summary?.lineSequence()?.firstOrNull()).joinToString(" · ")
-    val details = listOfNotNull(
-        error.userMessage.takeIf { it.isNotBlank() && it != title },
-        error.shortError.takeIf { it.isNotBlank() && it != title },
-        error.errorCode?.let { "Code: $it" },
-        error.errorId.takeIf { it.isNotBlank() }?.let { "ID: $it" },
-        error.fullError.takeIf { it.isNotBlank() },
-        error.rawJson.takeIf { it.isNotBlank() }
-    ).distinct().joinToString("\n\n").ifBlank { title }
-
-    // An error event is not proof that the whole turn terminated. The native run
-    // snapshot owns that state; keep the transcript diagnostic compact.
+    // A failed operation does not by itself mean the entire Agent turn failed.
     AgentExecutionGroup(
-        title = headline, expanded = expanded, onToggle = { expanded = !expanded },
+        title = title, expanded = expanded, onToggle = { expanded = !expanded },
         modifier = modifier, compact = true, inlineRow = true,
         headerContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         leading = {
             Icon(DsRoundedIcons.Warning, stringResource(R.string.markdown_content_error),
-                tint = chatContentColors().error, modifier = Modifier.size(16.dp))
+                tint = chatContentColors().error, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
         }
     ) {
-        ExecutionDiagnosticDetails(if (detailMode.showOutput) details else summary ?: title)
-        if (error.action == ai.antigem.ui.opencode.OpenCodeUiEvents.ACTION_PROVIDERS) {
+        if (detailMode.showOutput) {
+            ExecutionDiagnosticDetails(details.ifBlank { title })
+        } else if (stepSummary != null) {
+            Text(stepSummary, style = AntiGemDesign.typography.rowSubtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (canRecover) {
             DsButton(text = stringResource(R.string.markdown_content_reconnect_in_settings),
                 onClick = { ai.antigem.ui.opencode.OpenCodeUiEvents.requestProviders() },
                 kind = DsButtonKind.OUTLINE)
