@@ -137,7 +137,7 @@ object AppMotion {
     object Springs {
         fun <T> snappy(reducedMotion: Boolean = false): SpringSpec<T> =
             if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
-            else spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium)
+            else spring(dampingRatio = 0.74f, stiffness = 950f)
 
         fun <T> gentle(reducedMotion: Boolean = false): SpringSpec<T> =
             if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
@@ -153,7 +153,14 @@ object AppMotion {
 
         fun <T> pressFeedback(reducedMotion: Boolean = false): SpringSpec<T> =
             if (reducedMotion) spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh * 4f)
-            else spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessHigh)
+            else spring(dampingRatio = 0.62f, stiffness = 680f)
+
+        /** Dual-spring iOS liquid jelly pair for sliding pill indicators (leading fast, trailing chase). */
+        fun jellyLead(): SpringSpec<Float> =
+            spring(dampingRatio = 0.68f, stiffness = 980f, visibilityThreshold = 0.5f)
+
+        fun jellyTrail(): SpringSpec<Float> =
+            spring(dampingRatio = 0.72f, stiffness = 480f, visibilityThreshold = 0.5f)
     }
 
     fun <T> standardTween(durationMs: Int = Durations.NORMAL, reducedMotion: Boolean = false): TweenSpec<T> =
@@ -352,7 +359,8 @@ object AppMotion {
 
         fun expand(reducedMotion: Boolean): EnterTransition =
             if (reducedMotion) EnterTransition.None
-            else expandVertically(animationSpec = standardTween()) + fadeIn(standardTween(Durations.FAST))
+            else expandVertically(animationSpec = spring(dampingRatio = 0.86f, stiffness = 650f)) +
+                fadeIn(standardTween(Durations.FAST))
 
         fun collapse(reducedMotion: Boolean): ExitTransition =
             if (reducedMotion) ExitTransition.None
@@ -369,7 +377,8 @@ object AppMotion {
 
         fun modalEnter(reducedMotion: Boolean = false): EnterTransition =
             if (reducedMotion) EnterTransition.None
-            else fadeIn(standardTween(Durations.FAST)) + scaleIn(initialScale = 0.96f, animationSpec = tween(Durations.NORMAL, easing = Easings.EmphasizedDecelerate))
+            else fadeIn(standardTween(Durations.FAST)) +
+                scaleIn(initialScale = 0.92f, animationSpec = spring(dampingRatio = 0.76f, stiffness = 700f))
 
         fun modalExit(reducedMotion: Boolean = false): ExitTransition =
             if (reducedMotion) ExitTransition.None
@@ -421,7 +430,7 @@ fun rememberReducedMotion(): Boolean {
 /** 统一的轻触按压缩放反馈，支持系统减少动态效果降级。 */
 fun Modifier.pressScaleFeedback(
     interactionSource: InteractionSource,
-    pressedScale: Float = 0.97f
+    pressedScale: Float = 0.95f
 ): Modifier = composed {
     val reduced = LocalReducedMotion.current
     val pressed by interactionSource.collectIsPressedAsState()

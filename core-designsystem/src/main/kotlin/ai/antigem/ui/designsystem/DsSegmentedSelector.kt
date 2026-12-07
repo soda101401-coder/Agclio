@@ -9,7 +9,6 @@ import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -187,12 +186,8 @@ fun <T> DsSlidingSelector(
     var hasInitializedIndicator by remember { mutableStateOf(false) }
     var releaseVelocityX by remember { mutableFloatStateOf(0f) }
 
-    val leadSpring = remember {
-        spring<Float>(dampingRatio = 0.68f, stiffness = 980f, visibilityThreshold = 0.5f)
-    }
-    val trailSpring = remember {
-        spring<Float>(dampingRatio = 0.72f, stiffness = 480f, visibilityThreshold = 0.5f)
-    }
+    val leadSpring = remember { AppMotion.Springs.jellyLead() }
+    val trailSpring = remember { AppMotion.Springs.jellyTrail() }
 
     var isPressed by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
