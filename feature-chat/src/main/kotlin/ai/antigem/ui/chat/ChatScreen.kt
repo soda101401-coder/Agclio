@@ -2166,7 +2166,8 @@ fun ChatScreen(
         onSetExpandedToolRuns = { expandedToolRuns = it },
         onUserSentMessage = scrollState.onUserSentMessage,
         onOpenChatTelemetry = { showSessionStats = true },
-        onOpenTerminal = onNavigateToTerminal
+        onOpenTerminal = onNavigateToTerminal,
+        onOpenCodexGoal = { showCodexGoal = true }
     )
 
     val agentStepPending = !statuses.hasChosenAgents && (isLocalToolsInstalled || AuthPreferences.currentRemoteMode)

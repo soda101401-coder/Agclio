@@ -23,6 +23,7 @@ import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.components.AppToastHelper
 import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
@@ -144,7 +145,8 @@ internal class ChatComposerCallbacks(
     val onSetExpandedToolRuns: (Set<String>) -> Unit,
     val onUserSentMessage: () -> Unit,
     val onOpenChatTelemetry: () -> Unit = {},
-    val onOpenTerminal: () -> Unit = {}
+    val onOpenTerminal: () -> Unit = {},
+    val onOpenCodexGoal: () -> Unit = {}
 )
 
 /**
@@ -431,22 +433,18 @@ internal fun ChatComposerArea(
                     quota = if (state.showModelQuota) state.currentQuota else null,
                     showModelSelector = true,
                     separateWorkspace = separateWorkspace,
-                    workspaceStatus = if (separateWorkspace) {
+                    workspaceStatus = if (separateWorkspace && state.isCodexChat && state.currentConv != null) {
                         {
-                            // Reserve the same status slot while idle so the workspace name
-                            // never shifts or expands into it when an Agent starts running.
-                            Box(Modifier.width(104.dp), contentAlignment = Alignment.CenterEnd) {
-                                if (visibleRunSnapshot != null) {
-                                    ai.antigem.ui.components.TurnStatusPill(
-                                        snapshot = visibleRunSnapshot,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        onClick = callbacks.onOpenChatTelemetry,
-                                        floatingBackdrop = true,
-                                        compact = true,
-                                        sampleBackdrop = false
-                                    )
-                                }
+                            val convId = state.currentConv.id
+                            val goalSnapshot by viewModel.codexBackend.goal.collectAsState()
+                            LaunchedEffect(convId) {
+                                viewModel.codexBackend.goalAction("status", quiet = true)
                             }
+                            val activeGoal = goalSnapshot?.takeIf { it.threadId == convId }
+                            ExecutionGoalCapsule(
+                                goal = activeGoal,
+                                onClick = callbacks.onOpenCodexGoal
+                            )
                         }
                     } else null,
                     workspaceAction = if (showBottomWorkspace) {
@@ -914,4 +912,73 @@ private fun nativeComposerSections(
     }
     ComposerCardSections(quotaWindows = windows, controlGroups = controlGroups)
 }
+}
+
+@Composable
+private fun ExecutionGoalCapsule(
+    goal: ai.antigem.data.agent.codex.CodexChatBackend.NativeGoal?,
+    onClick: () -> Unit
+) {
+    val statusTone = when (goal?.status) {
+        "active" -> ai.antigem.ui.designsystem.DsStatusTone.INFO
+        "complete" -> ai.antigem.ui.designsystem.DsStatusTone.SUCCESS
+        "blocked", "usageLimited", "budgetLimited" -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
+        else -> ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
+    }
+    val dotColor = if (goal == null) {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    } else {
+        ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
+    }
+    val pulseAlpha = ai.antigem.theme.AppMotion.statusPulseAlpha(active = goal?.status == "active")
+    val summary = remember(goal?.objective, goal?.status) {
+        val line = goal?.objective?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        when {
+            goal == null -> "执行目标"
+            line.isNotEmpty() -> line
+            goal.status == "active" -> "目标进行中"
+            goal.status == "paused" -> "目标已暂停"
+            goal.status == "blocked" -> "目标受阻"
+            goal.status == "usageLimited" -> "额度受限"
+            goal.status == "budgetLimited" -> "预算受限"
+            goal.status == "complete" -> "目标已完成"
+            else -> "执行目标"
+        }
+    }
+    Surface(
+        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
+        color = ai.antigem.ui.designsystem.dsMaterialCardColor(MaterialTheme.colorScheme.surfaceVariant),
+        border = BorderStroke(
+            AntiGemDesign.borders.hairline,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        ),
+        modifier = Modifier
+            .widthIn(max = 172.dp)
+            .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 32.dp)
+                .padding(horizontal = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(
+                        dotColor.copy(alpha = pulseAlpha?.value ?: dotColor.alpha),
+                        androidx.compose.foundation.shape.CircleShape
+                    )
+            )
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (goal == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }
