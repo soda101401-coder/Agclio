@@ -48,6 +48,24 @@
 
 开发预览集中使用四个公共 UI 模块的现有 debug Compose Preview；在 Android Studio 打开相应预览，不增加生产环境组件管理入口或运行时注册机制。公共视觉变更复用既有 Compose 截图验证能力，必要时扩充相应状态、深浅主题和聊天配色场景。
 
+## 适用边界：强标准覆盖区 vs. 独立特化区
+
+Agclio 的 UI 体系按交互职责分为两层，**不以同一套列表/设置模板硬套所有页面**；规范巡检与统一收口仅强制约束第一层，第二层显式豁免其专属布局与交互设计：
+
+### 1. 强标准覆盖区（单一数据源，改一处全端同步）
+- **设置与配置体系（`feature-settings/` 全量）**：所有设置菜单、分组卡片、开关、输入表单、账号 / Provider / MCP / 插件 / 权限 / 备份 / Chroot / ADB / GitHub / 检查点页。
+- **通用弹窗、底部面板与选择器**：`ModelSelectorBottomSheet`、`ProjectPickerBottomSheet`、`AttachmentSelectorBottomSheet`、`ThinkingSelectorBottomSheet`、`AppPermissionsDialog`、`GitCloneDialog`、`ChatTelemetryDialog`、`TerminalLauncherOnboardingDialog`、`NewProjectDialog`、`ExplorerDialogs`、`FileDetailsDialog`、`IncomingShareDialog`、`ChangelogScreen` 等。
+- **工作区 / Git / 运行页常规导航与列表骨架**：`FileExplorer`、`RunScreen`、`GitSourceControlView` 的顶部切换条、按钮行、列表项与弹窗外框。
+- **约束**：必须直接复用 `core-designsystem` 的 `Ds*` 组件与 `AntiGemDesign` 令牌，禁止绕过 `Ds*` 手写原生 M3 控件，也不得传硬编码尺寸/圆角/边框覆盖公共默认值。
+
+### 2. 独立特化区（单独维护，不套通用列表/设置标准）
+以下界面拥有专属的手势物理、空间层级、高密度排版或领域渲染协议，**不属于通用设置/列表标准**；仅复用底层的主题语义色、基础图标、字体与动效基准，不因“与通用页面不同”而被强行标准化：
+- **聊天主舞台（`feature-chat/` 整体及聊天专属渲染组件）**：`ChatScreen`、`ChatTopBar`（手势横滑胶囊与品牌氛围光晕）、`ChatComposerArea` / `ChatInputBar` / `ComposerGlowBorder`（底部悬浮透明胶囊、发光边框、斜杠命令浮层）、`ChatTimeline`、`MessageBubble`、`WelcomeGreeting`、`ChatHistoryDrawer`、`ArtifactsDrawerContent`、`AgentExecutionGroup` / `ThinkingAccordion` / `AgentToolCallCard`、`TurnStatusPill`。
+- **原生终端与 PTY 表面**：`core-terminal-view/`（`LocalTerminalDialog`、`NativeCliTerminalSheet`、`NativeCliTuiLauncher`）、`OpenCodeNativePtyPanel`、`TerminalActivity`。
+- **代码编辑器、Diff 与专业内容渲染器**：`CodeEditorView`、`UnifiedDiffViewer`、`CodeBlock`、`DiffBlock`、`MarkdownContent`、`StemBlocks`（LaTeX/化学/数学渲染）、`InteractiveUiView`（全屏 WebView/交互应用）、`NativeArtifactPreview`。
+- **媒体播放与看图表面**：`VideoPlayerUi`、`FloatingVideoPlayerOverlay`、`ChatAudioPlayer`、`FullScreenImageDialog`、`ImageAssetViewer`。
+- **主题/配色可视化预览控件**：`ChatPaletteControls`（色板与对比度预览）、`AppearanceSettingsScreen` 发光边框预览卡。
+
 ## 全局设计令牌与布局
 
 现有 core-designsystem 的 DesignTokens.kt（AntiGemDesign）、MaterialTheme 及 AppMotion 是全局令牌的实现入口。下表为已确认的默认值与使用范围；各子规范中已明确的专用规格保留，不另建平行令牌体系。
