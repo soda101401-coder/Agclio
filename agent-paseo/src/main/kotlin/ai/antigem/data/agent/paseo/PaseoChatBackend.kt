@@ -120,6 +120,12 @@ class PaseoChatBackend(
                     is CancellationException -> "Paseo installation cancelled."
                     else -> failure.message ?: "Paseo installation failed."
                 }) }
+                if (failure == null &&
+                    RuntimeEnvironments.current(app).id == target.id &&
+                    connectionPreferences.load().mode == PaseoConnectionMode.AUTO
+                ) {
+                    reconnect()
+                }
             }
         ) {
             localDaemon.installManaged(origin, requestedVersion) { line ->
