@@ -103,21 +103,22 @@ sealed class BootstrapSource {
 object LocalEnvironmentManager {
 
     private const val TAG = "LocalEnvironmentManager"
-    private const val BOOTSTRAP_VERSION = "2026.11.22"
+    private const val BOOTSTRAP_VERSION = "2026.12.07"
     // Minimum 10 MB required for a real Termux bootstrap archive
     private const val MIN_BOOTSTRAP_SIZE_BYTES = 10 * 1024 * 1024L
 
-    private const val FORK_REPO = "Soda14615/Agclio"
+    private const val FORK_REPO = "soda101401-coder/Agclio"
+    private val ALLOWED_FORK_REPOS = listOf(FORK_REPO, "Soda14615/Agclio")
     const val RUNTIME_MANIFEST_URL = "https://raw.githubusercontent.com/$FORK_REPO/main/runtime.json"
     private const val FORK_DOWNLOAD_PREFIX = "https://github.com/$FORK_REPO/releases/download/"
 
-    const val HARDCODED_ROOTFS_TAG = "runtime-2026.11.22-arm64"
-    const val HARDCODED_ROOTFS_ASSET = "bootrapz_android17_arm64_2026-11-22.zip"
+    const val HARDCODED_ROOTFS_TAG = "runtime-2026.12.07-arm64"
+    const val HARDCODED_ROOTFS_ASSET = "Agclio-terminal-android17-arm64.zip"
     const val HARDCODED_ROOTFS_URL = "https://github.com/$FORK_REPO/releases/download/$HARDCODED_ROOTFS_TAG/$HARDCODED_ROOTFS_ASSET"
-    const val HARDCODED_ROOTFS_SIZE_BYTES = 404_615_578L
-    const val HARDCODED_ROOTFS_SHA256 = "8297dfe8ce36b2fc55e7696cbbbe664947e3b40cb8ed4243c32836eda3a9ca24"
+    const val HARDCODED_ROOTFS_SIZE_BYTES = 329_327_616L
+    const val HARDCODED_ROOTFS_SHA256 = "7e8668d2a3c3490d4feb1d61f6238be4cbe57cfa0cf4e3cc3cf0e0b027266886"
     /** The download size the installers show for "Full environment". */
-    const val ROOTFS_SIZE_LABEL = "~386 MB"
+    const val ROOTFS_SIZE_LABEL = "~314 MB"
     /** Only our own GitHub release is used by default; upstream mirrors must never be silently used as fallback. */
     val ROOTFS_MIRRORS: List<RootfsMirror> = listOf(RootfsMirror.GITHUB)
     // Page where the user can download the same zip by hand (then install it with "From a ZIP file")
@@ -167,14 +168,14 @@ object LocalEnvironmentManager {
         val sizeBytes = entry["size_bytes"]?.jsonPrimitive?.longOrNull ?: 0L
         val sha256 = entry["sha256"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
         if (assetName.isBlank() || sizeBytes < MIN_BOOTSTRAP_SIZE_BYTES) return@runCatching null
-        if (!downloadUrl.startsWith(FORK_DOWNLOAD_PREFIX)) return@runCatching null
+        if (ALLOWED_FORK_REPOS.none { downloadUrl.startsWith("https://github.com/$it/releases/download/") }) return@runCatching null
         if (sha256.length != 64 || !sha256.all { it in '0'..'9' || it in 'a'..'f' }) {
             return@runCatching null
         }
 
         val releaseTag = root["release_tag"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { HARDCODED_ROOTFS_TAG }
         val releasePage = root["release_page"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-            .takeIf { it.startsWith("https://github.com/$FORK_REPO/") }
+            .takeIf { page -> ALLOWED_FORK_REPOS.any { page.startsWith("https://github.com/$it/") } }
             ?: GITHUB_ROOTFS_PAGE
         val runtimeVersion = root["runtime_version"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { BOOTSTRAP_VERSION }
         val sizeLabel = entry["size_label"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()

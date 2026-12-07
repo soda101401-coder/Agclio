@@ -78,10 +78,10 @@ class RuntimeManifestAndInstallModeTest {
     @Test
     fun defaultRuntimePointsToForkAndroid17Arm64() {
         val def = LocalEnvironmentManager.DEFAULT_RUNTIME_ARTIFACT
-        assertEquals("bootrapz_android17_arm64_2026-11-22.zip", def.assetName)
-        assertEquals(404_615_578L, def.sizeBytes)
-        assertEquals("8297dfe8ce36b2fc55e7696cbbbe664947e3b40cb8ed4243c32836eda3a9ca24", def.sha256)
-        assertTrue(def.downloadUrl.startsWith("https://github.com/Soda14615/Agclio/releases/download/"))
+        assertEquals("Agclio-terminal-android17-arm64.zip", def.assetName)
+        assertEquals(329_327_616L, def.sizeBytes)
+        assertEquals("7e8668d2a3c3490d4feb1d61f6238be4cbe57cfa0cf4e3cc3cf0e0b027266886", def.sha256)
+        assertTrue(def.downloadUrl.startsWith("https://github.com/soda101401-coder/Agclio/releases/download/"))
         assertEquals(listOf(RootfsMirror.GITHUB), LocalEnvironmentManager.ROOTFS_MIRRORS)
     }
 

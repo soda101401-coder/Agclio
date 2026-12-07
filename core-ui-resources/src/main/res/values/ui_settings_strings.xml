@@ -262,7 +262,7 @@
     <string name="local_tools_install_dialog_disk_space">"Disk space: %1$s"</string>
     <string name="local_tools_install_dialog_installation_logs">"Installation Logs (%1$s)"</string>
     <string name="local_tools_install_dialog_logs_will_appear_here_once_installation_begins">"Logs will appear here once installation begins..."</string>
-    <string name="local_tools_install_dialog_download_install_antigem_350mb">"Download &amp; Install Agclio (~386 MB)"</string>
+    <string name="local_tools_install_dialog_download_install_antigem_350mb">"Download &amp; Install Agclio (~314 MB)"</string>
     <string name="local_tools_install_dialog_download_base_termux_33mb">"Download Base Termux (~33MB)"</string>
     <string name="local_tools_install_dialog_install_local_zip">"Install Local ZIP"</string>
     <string name="local_tools_install_dialog_choose_zip">"Choose ZIP"</string>

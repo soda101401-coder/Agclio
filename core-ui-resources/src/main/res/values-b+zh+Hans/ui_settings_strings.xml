@@ -262,7 +262,7 @@
     <string name="local_tools_install_dialog_disk_space">"磁盘空间：%1$s"</string>
     <string name="local_tools_install_dialog_installation_logs">"安装日志（%1$s）"</string>
     <string name="local_tools_install_dialog_logs_will_appear_here_once_installation_begins">"安装开始后，日志将出现在此处…"</string>
-    <string name="local_tools_install_dialog_download_install_antigem_350mb">"下载并安装 Agclio（约 386 MB）"</string>
+    <string name="local_tools_install_dialog_download_install_antigem_350mb">"下载并安装 Agclio（约 314 MB）"</string>
     <string name="local_tools_install_dialog_download_base_termux_33mb">"下载 Termux 基础环境（约 33 MB）"</string>
     <string name="local_tools_install_dialog_install_local_zip">"安装本地 ZIP"</string>
     <string name="local_tools_install_dialog_choose_zip">"选择邮编"</string>
