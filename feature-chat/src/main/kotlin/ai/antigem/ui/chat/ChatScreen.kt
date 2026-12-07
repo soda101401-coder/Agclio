@@ -30,6 +30,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.abs
 import androidx.compose.foundation.background
@@ -2321,19 +2323,36 @@ fun ChatScreen(
                                     backdrop = isVisible && overlayHeader
                                 ))
                                 if (isGestureSwipeNav && overlayHeader) {
-                                    Canvas(Modifier.matchParentSize()) {
+                                    Canvas(
+                                        Modifier
+                                            .matchParentSize()
+                                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                    ) {
                                         val cx = size.width * 0.5f + smoothTopCapsuleDragPx * 0.65f
-                                        val radius = (size.width * 0.72f).coerceAtLeast(1f)
-                                        val peakAlpha = if (isDarkTheme) 0.16f else 0.09f
+                                        val glowHeightPx = 320.dp.toPx()
+                                        val radius = minOf(size.width * 0.68f, glowHeightPx * 0.92f).coerceAtLeast(1f)
+                                        val peakAlpha = if (isDarkTheme) 0.16f else 0.10f
+                                        val midAlpha = if (isDarkTheme) 0.06f else 0.035f
+                                        val tailAlpha = if (isDarkTheme) 0.015f else 0.008f
                                         drawRect(
                                             brush = Brush.radialGradient(
                                                 colorStops = arrayOf(
                                                     0.0f to topAmbientGlowColor.copy(alpha = peakAlpha),
-                                                    0.65f to Color.Transparent
+                                                    0.38f to topAmbientGlowColor.copy(alpha = midAlpha),
+                                                    0.72f to topAmbientGlowColor.copy(alpha = tailAlpha),
+                                                    1.0f to Color.Transparent
                                                 ),
                                                 center = Offset(cx, 0f),
                                                 radius = radius
                                             )
+                                        )
+                                        drawRect(
+                                            brush = Brush.verticalGradient(
+                                                0f to Color.Black,
+                                                0.72f to Color.Black,
+                                                1f to Color.Transparent
+                                            ),
+                                            blendMode = BlendMode.DstIn
                                         )
                                     }
                                 }
