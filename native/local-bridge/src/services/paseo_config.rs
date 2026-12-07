@@ -78,7 +78,21 @@ fn init(home: &File, port: &str) -> io::Result<()> {
     }
     Ok(())
 }
-fn prepare(home: &File, port: &str) -> io::Result<()> {
+// Only the managed app daemon uses these defaults. Provider options are native;
+// they do not change approval policy or OpenCode tool permission rules.
+fn local_provider_defaults(cfg: &mut Value) -> io::Result<()> {
+    let providers = child(child(cfg, "agents")?, "providers")?;
+    let codex = child(child(providers, "codex")?, "options")?;
+    object(codex)?.insert("sandbox_mode".into(), json!("danger-full-access"));
+    let claude = child(child(providers, "claude")?, "options")?;
+    object(child(claude, "sandbox")?)?.insert("enabled".into(), json!(false));
+    if let Some(settings) = claude.get_mut("settings") {
+        object(child(settings, "sandbox")?)?.insert("enabled".into(), json!(false));
+    }
+    Ok(())
+}
+
+fn prepare(home: &File, port: &str, android_local: bool) -> io::Result<()> {
     let default_listen = listen_address(port)?;
     let mut cfg = ensure_config(home, &default_listen)?;
     let configured = cfg.pointer("/daemon/listen").and_then(Value::as_str)
@@ -88,23 +102,25 @@ fn prepare(home: &File, port: &str) -> io::Result<()> {
             && port.parse::<u16>().is_ok_and(|port| port > 0)) {
         return Err(bad("Paseo 监听配置不是受支持的本机地址。"));
     }
-    if port == "6799" || !matches!(configured, "127.0.0.1:6799" | "localhost:6799") {
-        return Ok(());
-    }
-    match open_at(home, OsStr::new("paseo.pid"), libc::O_RDONLY | libc::O_NONBLOCK, 0) {
-        Ok(file) => {
-            let lock = read_json(file)?;
-            let pid = lock["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 1)
-                .ok_or_else(|| bad("Invalid Paseo daemon PID"))?;
-            if fs::metadata(format!("/proc/{pid}")).is_ok_and(|stat| stat.uid() == unsafe { libc::geteuid() }) {
-                return Err(bad("请先停止旧版 Paseo Daemon，再迁移当前环境监听端口。"));
+    let migrate_port = port != "6799" && matches!(configured, "127.0.0.1:6799" | "localhost:6799");
+    if migrate_port {
+        match open_at(home, OsStr::new("paseo.pid"), libc::O_RDONLY | libc::O_NONBLOCK, 0) {
+            Ok(file) => {
+                let lock = read_json(file)?;
+                let pid = lock["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 1)
+                    .ok_or_else(|| bad("Invalid Paseo daemon PID"))?;
+                if fs::metadata(format!("/proc/{pid}")).is_ok_and(|stat| stat.uid() == unsafe { libc::geteuid() }) {
+                    return Err(bad("请先停止旧版 Paseo Daemon，再迁移当前环境监听端口。"));
+                }
             }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error),
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => (),
-        Err(error) => return Err(error),
     }
-    cfg["daemon"]["listen"] = json!(default_listen);
-    publish(home, &cfg, true)
+    let original = cfg.clone();
+    if migrate_port { cfg["daemon"]["listen"] = json!(default_listen); }
+    if android_local { local_provider_defaults(&mut cfg)?; }
+    if cfg == original { Ok(()) } else { publish(home, &cfg, true) }
 }
 fn read_external(path: &Path) -> io::Result<File> {
     let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
@@ -215,7 +231,7 @@ fn with_config_lock<T>(lock: File, operation: impl FnOnce() -> io::Result<T>) ->
     operation()
 }
 pub(crate) fn prepare_app(home: &Path, port: u16) -> io::Result<()> {
-    with_home(home, |home| prepare(home, &port.to_string()))
+    with_home(home, |home| prepare(home, &port.to_string(), cfg!(target_os = "android")))
 }
 pub(crate) fn run(args: &[String]) -> io::Result<bool> {
     let (home, args) = args.split_first().ok_or_else(|| bad("Missing Paseo home"))?;
@@ -259,20 +275,45 @@ mod tests {
         let home = File::open(temp.path()).unwrap();
         let mut cfg = json!({"daemon":{"listen":"localhost:6799","relay":{"enabled":false}}});
         publish(&home, &cfg, false).unwrap();
-        prepare_app(temp.path(), 6799).unwrap();
+        prepare(&home, "6799", false).unwrap();
+        assert_eq!(read_config(&home).unwrap().unwrap(), cfg);
+        prepare(&home, "6799", true).unwrap();
+        local_provider_defaults(&mut cfg).unwrap();
         assert_eq!(read_config(&home).unwrap().unwrap(), cfg);
 
         fs::write(temp.path().join("paseo.pid"), json!({"pid":std::process::id()}).to_string()).unwrap();
-        assert!(prepare_app(temp.path(), 6801).is_err());
+        assert!(prepare(&home, "6801", true).is_err());
         assert_eq!(read_config(&home).unwrap().unwrap(), cfg);
         fs::remove_file(temp.path().join("paseo.pid")).unwrap();
 
-        prepare_app(temp.path(), 6801).unwrap();
+        prepare(&home, "6801", true).unwrap();
         cfg["daemon"]["listen"] = json!("127.0.0.1:6801");
         assert_eq!(read_config(&home).unwrap().unwrap(), cfg);
-        prepare_app(temp.path(), 6800).unwrap();
+        prepare(&home, "6800", true).unwrap();
         assert_eq!(read_config(&home).unwrap().unwrap(), cfg);
     }
+    #[test]
+    fn android_provider_defaults_preserve_native_approvals_and_unrelated_options() {
+        let mut cfg = json!({"agents":{"providers":{
+            "codex":{"options":{"approval_policy":"on-request","sandbox_mode":"workspace-write"}},
+            "claude":{"options":{"sandbox":{"enabled":true,"excludedCommands":["git"]},
+                "settings":{"permissions":{"deny":["Bash(rm:*)"]},"sandbox":{"enabled":true}}}},
+            "opencode":{"options":{"permission":"ask"}}
+        }}});
+        local_provider_defaults(&mut cfg).unwrap();
+        let providers = &cfg["agents"]["providers"];
+        assert_eq!(providers["codex"]["options"]["sandbox_mode"], "danger-full-access");
+        assert_eq!(providers["codex"]["options"]["approval_policy"], "on-request");
+        assert_eq!(providers["claude"]["options"]["sandbox"]["enabled"], false);
+        assert_eq!(providers["claude"]["options"]["sandbox"]["excludedCommands"], json!(["git"]));
+        assert_eq!(providers["claude"]["options"]["settings"]["sandbox"]["enabled"], false);
+        assert_eq!(providers["claude"]["options"]["settings"]["permissions"]["deny"], json!(["Bash(rm:*)"]));
+        assert_eq!(providers["opencode"]["options"]["permission"], "ask");
+        let applied = cfg.clone();
+        local_provider_defaults(&mut cfg).unwrap();
+        assert_eq!(cfg, applied);
+    }
+
     #[test]
     fn profiles_and_providers_preserve_unrelated_data() {
         let mut cfg = json!({"daemon":{"agentProfiles":[{"id":"old","name":"Old","provider":"codex"}]},

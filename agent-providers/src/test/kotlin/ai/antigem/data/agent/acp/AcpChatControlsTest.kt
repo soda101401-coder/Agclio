@@ -293,6 +293,23 @@ class AcpChatControlsTest {
         assertEquals("protocol error", failed.notice)
     }
 
+    @Test
+    fun agyOnlyHidesSandboxDependentAutoMode() {
+        val initial = state("""
+            {"configOptions":[
+              {"id":"mode","category":"mode","currentValue":"auto","options":[
+                {"value":"auto","name":"Auto"},{"value":"default","name":"Default"},{"value":"plan","name":"Plan"}]},
+              {"id":"other","currentValue":"auto","options":[{"value":"auto","name":"Auto"}]}
+            ]}
+        """)
+        val agy = initial.copy(transcript = initial.transcript.copy(provider = AcpProvider("agy", "AGY", listOf("agy", "acp"))))
+        val choices = agy.mapControls(true).controls.options
+        assertEquals(listOf("default", "plan"), choices.first { it.id == "mode" }.choices.map { it.id })
+        assertEquals(listOf("auto"), choices.first { it.id == "other" }.choices.map { it.id })
+        assertEquals("default", agy.transcript.setup!!.agyNonSandboxMode())
+        assertEquals(listOf("auto", "default", "plan"), initial.mapControls(true).controls.options.first { it.id == "mode" }.choices.map { it.id })
+    }
+
     private fun state(setup: String, updates: List<String> = emptyList()) = AcpChatBackend.SessionState(
         AcpChatBackend.Transcript(
             Conversation(sessionId = "native"),

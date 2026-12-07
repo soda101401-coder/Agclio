@@ -118,6 +118,30 @@ fn needs_subscription(method: &str) -> bool {
         "thread/compact/start" | "thread/shellCommand" | "review/start" | "thread/settings/update")
 }
 
+// Local Android's outer app boundary replaces the CLI's default nested sandbox.
+// Explicit native profiles (including read-only) and approval policies remain
+// authoritative. The remote bridge must never inherit Android's default.
+fn local_permission_default(method: &str, params: &mut Value, android_local: bool) {
+    if !android_local || !matches!(method, "thread/start" | "thread/resume" | "thread/fork" | "turn/start") {
+        return;
+    }
+    let Some(obj) = params.as_object_mut() else { return; };
+    if ["permissions", "sandbox", "sandboxPolicy"].iter().any(|key|
+        obj.get(*key).is_some_and(|value| !value.is_null())) {
+        return;
+    }
+    // Use the official legacy wire fields, also understood by older App Servers.
+    // Do not send a named profile AND a legacy policy in the same request.
+    obj.remove("permissions");
+    if method == "turn/start" {
+        obj.remove("sandbox");
+        obj.insert("sandboxPolicy".into(), json!({"type":"dangerFullAccess"}));
+    } else {
+        obj.remove("sandboxPolicy");
+        obj.insert("sandbox".into(), json!("danger-full-access"));
+    }
+}
+
 fn changes_subscription(method: &str) -> bool {
     matches!(method, "thread/start" | "thread/resume" | "thread/fork" |
         "thread/unsubscribe" | "thread/archive" | "thread/delete" | "thread/revert")
@@ -480,7 +504,13 @@ impl Codex {
         }).await.unwrap_or_else(|_| unknown_outcome("Codex RPC operation stopped"))
     }
 
-    async fn call_subscribed(&self, method: &str, params: Value, deadline: Instant) -> Value {
+    async fn call_subscribed(&self, method: &str, mut params: Value, deadline: Instant) -> Value {
+        let android_local = cfg!(target_os = "android") && self.execution_id().is_some();
+        // An explicitly restricted turn must not be temporarily widened by the
+        // prerequisite resume. Default only the operation that does not specify scope.
+        let explicit_scope = ["permissions", "sandbox", "sandboxPolicy"].iter()
+            .any(|key| params.get(*key).is_some_and(|value| !value.is_null()));
+        local_permission_default(method, &mut params, android_local);
         // An active goal can immediately start a native turn; reads, pause and clear must not load a thread.
         let subscribe = needs_subscription(method)
             || (method == "thread/goal/set" && params["status"].as_str() == Some("active"));
@@ -495,7 +525,8 @@ impl Codex {
                 if let Some(id) = thread_id(&params) {
                     let subscribed = self.inner.lock().await.subscribed.contains(id);
                     if !subscribed {
-                        let resume_params = json!({"threadId": id, "excludeTurns": true});
+                        let mut resume_params = json!({"threadId": id, "excludeTurns": true});
+                        local_permission_default("thread/resume", &mut resume_params, android_local && !explicit_scope);
                         let resumed = self.call("thread/resume", resume_params.clone(), deadline.saturating_duration_since(Instant::now())).await;
                         if resumed["success"] != true {
                             // The prerequisite resume may be ambiguous, but the requested operation was not sent.
@@ -874,6 +905,32 @@ mod subscription_tests {
         assert!(state.subscribed.contains("stored"));
         track_subscription(&mut state, "thread/revert", &params, &Value::Null);
         assert!(!state.subscribed.contains("stored"));
+    }
+
+    #[test]
+    fn local_default_changes_only_inherited_execution_scope() {
+        for method in ["thread/start", "thread/resume", "thread/fork", "turn/start"] {
+            let mut params = json!({"threadId":"id","approvalPolicy":"on-request"});
+            let original = params.clone();
+            local_permission_default(method, &mut params, false);
+            assert_eq!(params, original);
+            local_permission_default(method, &mut params, true);
+            assert_eq!(params["approvalPolicy"], "on-request");
+            if method == "turn/start" {
+                assert_eq!(params["sandboxPolicy"]["type"], "dangerFullAccess");
+                assert!(params.get("sandbox").is_none());
+            } else {
+                assert_eq!(params["sandbox"], "danger-full-access");
+                assert!(params.get("sandboxPolicy").is_none());
+            }
+            let mut explicit = json!({"permissions":":read-only","approvalPolicy":"on-request"});
+            let original = explicit.clone();
+            local_permission_default(method, &mut explicit, true);
+            assert_eq!(explicit, original);
+        }
+        let mut read = json!({"threadId":"id"});
+        local_permission_default("thread/read", &mut read, true);
+        assert_eq!(read, json!({"threadId":"id"}));
     }
 
     fn test_codex() -> Codex {

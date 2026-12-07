@@ -1909,7 +1909,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     fun setLegacyOption(id: String, model: Boolean, value: String) = runControl(id) { executor, client ->
-        val sessionId = state(id).transcript.conversation.sessionId
+        val record = state(id).transcript
+        check(model || record.provider.id != "agy" || value != "auto") { "AGY 自动模式需要终端沙箱，本地运行已关闭沙箱。" }
+        val sessionId = record.conversation.sessionId
         val key = if (model) "models" else "modes"
         val selection = if (model) "currentModelId" else "currentModeId"
         if (model) client.setModel(sessionId, value) else client.setMode(sessionId, value)
@@ -2636,7 +2638,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             }
             // Restored sessions use the Agent's current configuration.
             // Apply launch preferences only when creating a new native session.
-            if (!executor.restoring && record.provider.id != "agy") {
+            if (record.provider.id == "agy" && setup.nativeMode() == "auto") {
+                // A resumed native session may have persisted Auto despite the
+                // local settings change. Only use an advertised standard mode.
+                val preferred = setup.agyNonSandboxMode()
+                    ?: error("AGY 原生会话仍使用沙箱自动模式，未返回可用的默认模式。")
+                setup = restoreMode(client, record, sessionId, setup, preferred)
+                check(setup.nativeMode() == preferred) { "AGY 未确认关闭沙箱自动模式。" }
+            } else if (!executor.restoring && record.provider.id != "agy") {
                 setup = restoreMode(client, record, sessionId, setup)
             }
             check(client.isOpen && executors[id] === executor && executor.connectionRevision == revision) {
@@ -2721,8 +2730,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         return if (config != null) config.str("currentValue") else obj("modes")?.str("currentModeId")
     }
 
-    private suspend fun restoreMode(client: AcpClient, record: Transcript, sessionId: String, setup: JsonObject): JsonObject {
-        val preferred = record.selectedMode ?: RustPermissionManager.acpLaunchPermissions(
+    private suspend fun restoreMode(client: AcpClient, record: Transcript, sessionId: String, setup: JsonObject,
+        preferredMode: String? = null): JsonObject {
+        val preferred = preferredMode ?: record.selectedMode ?: RustPermissionManager.acpLaunchPermissions(
             context = app,
             providerId = record.provider.id,
             applyPermissionMode = true

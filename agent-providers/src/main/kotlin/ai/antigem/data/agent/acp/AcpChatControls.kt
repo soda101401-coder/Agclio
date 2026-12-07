@@ -41,6 +41,7 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
             )
         } else entries.mapNotNull { (entry, group) ->
             val value = (entry["value"] as? JsonPrimitive)?.takeIf { it.isString } ?: return@mapNotNull null
+            if (transcript.provider.id == "agy" && option.isAcpModeOption() && value.content == "auto") return@mapNotNull null
             AgentControlChoice(value.content, entry.text("name") ?: value.content,
                 description = entry.text("description").orEmpty(), groupLabel = group) to value
         }
@@ -101,8 +102,9 @@ internal fun AcpChatBackend.SessionState.mapControls(connected: Boolean): AcpCha
     if (options.none { it.isAcpModeOption() }) {
         setup?.obj("modes")?.let { modes ->
             val choices = (modes["availableModes"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-                .mapNotNull { item -> item.text("id")?.let { AgentControlChoice(it, item.text("name") ?: it, description = item.text("description").orEmpty()) } }
-            if (choices.isNotEmpty()) controls += AgentControl(LEGACY_MODE, "执行模式", modes.text("currentModeId"), choices,
+                .mapNotNull { item -> item.text("id")?.takeUnless { transcript.provider.id == "agy" && it == "auto" }
+                    ?.let { AgentControlChoice(it, item.text("name") ?: it, description = item.text("description").orEmpty()) } }
+            if (choices.isNotEmpty()) controls += AgentControl(LEGACY_MODE, "执行模式", modes.text("currentModeId")?.takeUnless { transcript.provider.id == "agy" && it == "auto" }, choices,
                 category = "mode")
         }
     }
@@ -178,6 +180,16 @@ private fun JsonObject.acpGroupedSelectEntries(): List<Pair<JsonObject, String?>
 /** A declared category takes precedence over a legacy ID. */
 internal fun JsonObject.isAcpModeOption(): Boolean =
     text("category")?.let { it == "mode" } ?: (text("id") == "mode")
+
+/** AGY's official auto mode requires its terminal sandbox. Do not guess an ID. */
+internal fun JsonObject.agyNonSandboxMode(): String? {
+    val config = (get("configOptions") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        .firstOrNull { it.isAcpModeOption() }
+    val ids = if (config != null) config.acpSelectEntries().mapNotNull { it.text("value") }
+        else (obj("modes")?.get("availableModes") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+            .mapNotNull { it.text("id") }
+    return listOf("default", "").firstOrNull { it in ids }
+}
 
 internal const val LEGACY_MODE = "session/set_mode"
 
