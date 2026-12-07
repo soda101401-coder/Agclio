@@ -48,7 +48,7 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                 DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy, loading = busy,
                     onClick = { scope.launch { reload() } })
             }
-            Text("由 Codex 提供当前配置及默认值。设置面向新会话，项目和管理策略可能覆盖；不表示正在执行的任务已经切换。",
+            Text("更改对新会话生效。",
                 style = AntiGemDesign.typography.rowSubtitle)
             notice?.let { DsHintBanner(text = it, tone = noticeTone) }
             if (!busy && features?.none { it.stage == "beta" } == true)
@@ -66,12 +66,11 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(feature.title, style = AntiGemDesign.typography.rowTitle)
-                            Text(feature.name, style = AntiGemDesign.typography.rowSubtitle)
+                            Text(feature.title.ifBlank { feature.name }, style = AntiGemDesign.typography.rowTitle)
                             if (feature.description.isNotBlank()) Text(feature.description, style = AntiGemDesign.typography.rowSubtitle)
                             Text(
-                                "默认：${if (feature.defaultEnabled) "开启" else "关闭"}" +
-                                    if (required != null) " · 受管理" else "",
+                                "默认${if (feature.defaultEnabled) "开启" else "关闭"}" +
+                                    if (required != null) " · 受策略锁定" else "",
                                 style = AntiGemDesign.typography.rowSubtitle
                             )
                         }
@@ -84,20 +83,29 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
                 }
             }
         }
+        var showPolicy by remember { mutableStateOf(false) }
         SettingsContentCard {
-            Text("有效权限策略", style = AntiGemDesign.typography.rowTitle)
-            policy?.let { snapshot ->
-                snapshot.restrictions.forEach { (key, value) ->
-                    Text(key, style = AntiGemDesign.typography.rowTitle)
-                    Text(value, style = AntiGemDesign.typography.rowSubtitle)
+            ai.antigem.ui.designsystem.DsSettingsRow(
+                title = "查看生效策略详情",
+                expanded = showPolicy,
+                onClick = { showPolicy = !showPolicy }
+            )
+            ai.antigem.ui.designsystem.DsExpandableContent(expanded = showPolicy) {
+                Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    policy?.let { snapshot ->
+                        snapshot.restrictions.forEach { (key, value) ->
+                            Text(key, style = AntiGemDesign.typography.rowTitle)
+                            Text(value, style = AntiGemDesign.typography.rowSubtitle)
+                        }
+                        snapshot.profiles?.forEach { profile ->
+                            Text(profile.id + if (profile.allowed) " · 可用" else " · 受限制", style = AntiGemDesign.typography.rowTitle)
+                            profile.description?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+                        }
+                        snapshot.diagnostics.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
+                        if (snapshot.restrictions.isEmpty() && snapshot.profiles?.isEmpty() == true && snapshot.diagnostics.isEmpty())
+                            Text("未发现额外限制", style = AntiGemDesign.typography.rowSubtitle)
+                    }
                 }
-                snapshot.profiles?.forEach { profile ->
-                    Text(profile.id + if (profile.allowed) " · 可用" else " · 受限制", style = AntiGemDesign.typography.rowTitle)
-                    profile.description?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
-                }
-                snapshot.diagnostics.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
-                if (snapshot.restrictions.isEmpty() && snapshot.profiles?.isEmpty() == true && snapshot.diagnostics.isEmpty())
-                    Text("未发现额外限制", style = AntiGemDesign.typography.rowSubtitle)
             }
         }
     }

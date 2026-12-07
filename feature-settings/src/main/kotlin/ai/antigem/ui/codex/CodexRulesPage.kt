@@ -43,11 +43,11 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("原生执行规则", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                Text("执行规则", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy, loading = busy,
                     onClick = { operation { refresh() } })
             }
-            Text("当前本地 Codex 的用户及受信任项目规则文件。只读检查，不修改文件、不执行待检查命令。单文件结果不代表完整沙箱或组织策略。",
+            Text("查看本地 Codex 规则文件（只读）。",
                 style = AntiGemDesign.typography.rowSubtitle)
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             inventory?.let { snapshot ->
@@ -62,7 +62,12 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
                 val file = ruleFiles[idx]
                 ai.antigem.ui.designsystem.DsSettingsRow(
                     title = file.path.substringAfterLast('/'),
-                    subtitle = file.layer + " · " + file.path,
+                    subtitle = when (file.layer.lowercase()) {
+                        "user" -> "用户规则"
+                        "project" -> "项目规则"
+                        "managed" -> "管理策略"
+                        else -> file.layer
+                    } + " · " + file.path,
                     showChevron = true,
                     enabled = !busy,
                     onClick = {

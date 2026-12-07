@@ -10,6 +10,15 @@ import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
 import ai.antigem.theme.AppColors
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import java.io.File
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -98,7 +107,13 @@ private data class CxPlugin(
     val disabledReason: String?,
     val eligiblePlanTypes: List<String>,
     val marketplace: String,
-    val marketplacePath: String?
+    val marketplacePath: String?,
+    val logoUrl: String? = null,
+    val logoUrlDark: String? = null,
+    val composerIconUrl: String? = null,
+    val logoPath: String? = null,
+    val logoPathDark: String? = null,
+    val brandColor: String? = null,
 ) {
     val canInstall: Boolean get() = installPolicy != "NOT_AVAILABLE" && availability != "DISABLED_BY_ADMIN"
 }
@@ -134,7 +149,13 @@ private fun parsePluginList(result: JsonElement): CxPluginData {
                 disabledReason = po.str("disabledReason"),
                 eligiblePlanTypes = po.a("eligiblePlanTypes").orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content },
                 marketplace = name,
-                marketplacePath = path
+                marketplacePath = path,
+                logoUrl = ui.str("logoUrl"),
+                logoUrlDark = ui.str("logoUrlDark"),
+                composerIconUrl = ui.str("composerIconUrl"),
+                logoPath = ui.str("logo"),
+                logoPathDark = ui.str("logoDark"),
+                brandColor = ui.str("brandColor"),
             )
         }
         CxMarketplace(name, mo.o("interface").str("displayName") ?: name, path, plugins)
@@ -661,28 +682,99 @@ private fun Progress(action: String) {
     )
 }
 
+private fun localizedPluginCategory(raw: String): String = when (raw.trim().lowercase()) {
+    "communication" -> "沟通协作"
+    "productivity" -> "效率办公"
+    "coding", "developer tools", "development" -> "开发工具"
+    "design" -> "设计"
+    "data", "analytics", "data & analytics" -> "数据分析"
+    "finance" -> "财务"
+    "marketing" -> "营销"
+    "sales" -> "销售"
+    "support", "customer support" -> "客服支持"
+    "security" -> "安全"
+    "utilities" -> "实用工具"
+    "education" -> "教育"
+    "media" -> "媒体"
+    "other" -> "其他"
+    else -> AgentCatalogText.name(raw)
+}
+
+private fun parseHexColor(hex: String?): Color? {
+    val clean = hex?.trim()?.removePrefix("#") ?: return null
+    if (clean.length != 6 && clean.length != 8) return null
+    val value = clean.toLongOrNull(16) ?: return null
+    return Color(if (clean.length == 6) (0xFF000000L or value) else value)
+}
+
+@Composable
+private fun PluginIcon(p: CxPlugin) {
+    val dark = isSystemInDarkTheme()
+    val model: Any? = remember(p.logoUrl, p.logoUrlDark, p.composerIconUrl, p.logoPath, p.logoPathDark, dark) {
+        val url = (if (dark) p.logoUrlDark else p.logoUrl)
+            ?: (if (dark) p.logoUrl else p.logoUrlDark)
+            ?: p.composerIconUrl
+        if (!url.isNullOrBlank()) url
+        else {
+            val local = (if (dark) p.logoPathDark else p.logoPath)
+                ?: (if (dark) p.logoPath else p.logoPathDark)
+            local?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
+        }
+    }
+    val tint = remember(p.brandColor) { parseHexColor(p.brandColor) }
+    val bg = tint?.copy(alpha = 0.14f) ?: MaterialTheme.colorScheme.surfaceVariant
+    val fg = tint ?: MaterialTheme.colorScheme.onSurfaceVariant
+    var loadFailed by remember(model) { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg),
+        contentAlignment = Alignment.Center
+    ) {
+        if (model != null && !loadFailed) {
+            AsyncImage(
+                model = model,
+                contentDescription = p.title,
+                contentScale = ContentScale.Fit,
+                onError = { loadFailed = true },
+                modifier = Modifier.size(24.dp).clip(RoundedCornerShape(6.dp))
+            )
+        } else {
+            val initial = p.title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "P"
+            Text(
+                text = initial,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = fg
+            )
+        }
+    }
+}
+
 @Composable
 private fun PluginCard(p: CxPlugin, op: String?, action: @Composable () -> Unit) {
     ClaudeCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PluginIcon(p)
             Column(Modifier.weight(1f)) {
                 Text(AgentCatalogText.name(p.title), style = AntiGemDesign.typography.rowTitle)
                 Hint(listOfNotNull(
                     p.version?.let { "v$it" },
-                    p.category?.let(AgentCatalogText::name),
+                    p.category?.let(::localizedPluginCategory),
                     AgentCatalogText.name(p.marketplace),
                     if (p.installed) when (p.enabled) {
                         true -> "已启用"
                         false -> "已停用"
-                        null -> "启用状态未返回"
+                        null -> null
                     } else null,
-                    if (p.installPolicy == "NOT_AVAILABLE") "原生策略：不可安装" else null,
+                    if (p.installPolicy == "NOT_AVAILABLE") "不可安装" else null,
                     when (p.disabledReason) {
                         "disabled_by_admin" -> "管理员已停用"
                         "plan_not_eligible" -> "当前订阅不支持" + p.eligiblePlanTypes.takeIf { it.isNotEmpty() }
-                            ?.joinToString(prefix = "（支持：", postfix = "）").orEmpty()
+                            ?.joinToString(prefix = "（", postfix = "）").orEmpty()
                         "required_app_unavailable" -> "所需应用不可用"
-                        null -> if (p.availability == "DISABLED_BY_ADMIN") "原生服务已停用" else null
+                        null -> if (p.availability == "DISABLED_BY_ADMIN") "服务已停用" else null
                         else -> p.disabledReason
                     }
                 ).joinToString(" · "))

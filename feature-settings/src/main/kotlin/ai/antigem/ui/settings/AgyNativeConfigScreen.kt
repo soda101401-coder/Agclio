@@ -85,13 +85,9 @@ internal fun AgyNativeConfigScreen(
         LaunchedEffect(Unit) { perform(false) }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
-            DsHintBanner(text = when {
-                kind == AgyNativeConfigKind.MCP -> "直接管理 AGY 原生 MCP 配置，不注入工具、不调用模型。"
-                kind == AgyNativeConfigKind.SETTINGS -> "权限规则、沙箱、执行模式及额度相关配置由 CLI 自己解释。"
-                kind == AgyNativeConfigKind.HOOKS -> "Hook 由 AGY 在指定生命周期执行。这里只编辑配置，不运行脚本。"
-                kind.markdown -> "原生 Markdown 文件。由 AGY 自行发现和加载，不通过应用扩展提示词。"
-                else -> "官方发现清单，路径解析和优先级由 AGY 处理。"
-            })
+            if (kind.markdown) {
+                DsHintBanner(text = "由 AGY 直接加载的 Markdown 指令文件。")
+            }
             if (kind == AgyNativeConfigKind.SETTINGS && showAcpControls && !historical) {
                 val backend = remember(context) {
                     ai.antigem.data.agent.acp.AcpChatBackend.get(context.applicationContext as android.app.Application)
@@ -105,7 +101,7 @@ internal fun AgyNativeConfigScreen(
                         ai.antigem.ui.designsystem.DsHairlineDivider()
                         DsSettingsRow(
                             title = "重新连接 ACP 以应用设置",
-                            subtitle = "原生配置保存后，可在任务空闲时重新连接此环境的 AGY ACP 会话",
+                            subtitle = "保存配置后，在空闲时重连当前环境的 AGY 会话",
                             icon = DsRoundedIcons.Refresh,
                             enabled = !busy && snapshot != null,
                             onClick = {
@@ -128,12 +124,12 @@ internal fun AgyNativeConfigScreen(
                     else ai.antigem.data.agent.agy.nativeAgyConfigEntries(kind, state.text)
                 }
                 if (entries == null) {
-                    DsHintBanner(text = "现有配置无法解析。可在原生编辑区修正，不会自动覆盖文件。", tone = DsStatusTone.DANGER)
-                } else if (entries.isNotEmpty()) {
+                    DsHintBanner(text = "现有配置无法解析，请展开下方高级配置手动修正。", tone = DsStatusTone.DANGER)
+                } else if (entries.isNotEmpty() && kind != AgyNativeConfigKind.SETTINGS) {
                     DsSectionHeader(when (kind) {
                         AgyNativeConfigKind.MCP -> "已配置服务器"
                         AgyNativeConfigKind.HOOKS -> "已配置 Hooks"
-                        else -> "当前原生设置"
+                        else -> "当前配置"
                     })
                     DsSettingsGroup(entries.size) { index ->
                         val entry = entries[index]
@@ -160,12 +156,11 @@ internal fun AgyNativeConfigScreen(
                 if (kind == AgyNativeConfigKind.MCP) AgyNativeMcpUsePanel(state, null,
                     configuredServers = entries.orEmpty().map { it.name }.toSet())
                 if (kind == AgyNativeConfigKind.SETTINGS && entries != null) {
-                    DsSectionHeader("原生权限与执行策略 · 全局")
-                    DsHintBanner(text = "Deny > Ask > Allow；实际匹配与 Project/Shared 规则合并由 AGY 执行。")
+                    DsSectionHeader("权限与执行策略", subtitle = "优先级：拒绝 > 询问 > 允许")
                     val fields = remember(state) { runCatching {
                         ai.antigem.data.agent.agy.nativeAgyPermissionFields(state.text)
                     }.getOrDefault(emptyList()) }
-                    if (fields.isEmpty()) DsHintBanner(text = "无法读取结构化权限字段，请核对原文件。", tone = DsStatusTone.WARNING)
+                    if (fields.isEmpty()) DsHintBanner(text = "无法读取结构化权限字段，请在下方高级配置中查看。", tone = DsStatusTone.WARNING)
                     else AgyNativeFieldRows(fields, !busy && draft == state.text) { selectedField = it }
                 }
                 DsGroupedCard {

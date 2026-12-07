@@ -46,11 +46,11 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
         SettingsContentCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("原生 Hooks", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
+                Text("Hooks", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
                 DsIconButton(icon = DsRoundedIcons.Refresh, label = "刷新", enabled = !busy,
                     loading = busy, onClick = { scope.launch { pageOperation.run { reload() } } })
             }
-            Text("由 Codex 发现、执行和验证。启用不等于信任，修改后的 Hook 需要重新审核。",
+            Text("修改后的 Hook 需重新信任后才会生效。",
                 style = AntiGemDesign.typography.rowSubtitle)
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             inventory?.diagnostics?.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
@@ -60,7 +60,15 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
         }
         inventory?.hooks?.forEach { hook ->
             SettingsContentCard {
-                Text(hook.event, style = AntiGemDesign.typography.rowTitle)
+                Text(when (hook.event) {
+                    "PreToolUse" -> "工具执行前（PreToolUse）"
+                    "PostToolUse" -> "工具执行后（PostToolUse）"
+                    "SessionStart" -> "会话开始（SessionStart）"
+                    "Stop" -> "任务结束（Stop）"
+                    "PreInvocation" -> "模型调用前（PreInvocation）"
+                    "PostInvocation" -> "模型调用后（PostInvocation）"
+                    else -> hook.event
+                }, style = AntiGemDesign.typography.rowTitle)
                 Text(listOf(hook.source, hook.handlerType, when (hook.trustStatus) {
                     "trusted" -> "已信任"
                     "managed" -> "受管理"
