@@ -20,8 +20,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -63,6 +61,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -215,6 +214,8 @@ fun <T> DsSlidingSelector(
             if (startPos.y > 0f) {
                 indicator.snapTo(startPos)
             }
+            // A new drag may have started while snapTo was suspended.
+            if (dragging) return@LaunchedEffect
             dragX = Float.NaN
         }
         val targetPosition = Offset(targetBounds.left, targetBounds.width)
@@ -259,67 +260,81 @@ fun <T> DsSlidingSelector(
                     if (currentOptions.isEmpty()) return@awaitEachGesture
                     isPressed = true
                     pendingSettleTarget = null
+                    val selectedBounds = bounds[currentSelected]
+                    val downX = down.position.x - startInsetPx
+                    val visibleIndicator = if (dragX.isNaN()) indicator.value
+                        else segmentIndicatorAt(dragX, measuredBounds)
+                    val pressedIndicator = (visibleIndicator.y > 0f &&
+                        downX in visibleIndicator.x..(visibleIndicator.x + visibleIndicator.y)) ||
+                        (selectedBounds != null && downX in selectedBounds.left..selectedBounds.right)
+                    val touchSlop = viewConfiguration.touchSlop
+                    // Grabbing the pill should feel immediate; other areas keep normal tap slop.
+                    val horizontalSlop = if (pressedIndicator) touchSlop * 0.5f else touchSlop
+                    var tapAllowed = !down.isConsumed
                     var lastPreview: T? = currentSelected
                     try {
-                        val dragStart = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
-                            change.consume()
-                        }
-                        if (dragStart == null) {
-                            val upChange = currentEvent.changes.firstOrNull { it.id == down.id }
-                            val movedDistance = upChange?.let { (it.position - down.position).getDistance() } ?: Float.MAX_VALUE
-                            val isCleanTap = upChange != null &&
-                                !upChange.pressed &&
-                                !upChange.isConsumed &&
-                                movedDistance <= viewConfiguration.touchSlop
-                            if (isCleanTap) {
-                                val tapInnerX = upChange.position.x - startInsetPx
-                                val tapped = segmentAtPoint(tapInnerX, currentOptions, bounds)
-                                if (tapped != null) {
-                                    upChange.consume()
-                                    if (tapped != currentSelected) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    pendingSettleTarget = tapped
+                        while (true) {
+                            // Resolve direction before ancestor scrollables consume the Main pass.
+                            // Once horizontal ownership is acquired, keep it until release.
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                                .firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed) break
+                            if (!change.pressed) {
+                                val target = if (dragging) {
+                                    change.consume()
+                                    dragX = change.position.x - startInsetPx
+                                    nearestEnabledSegment(dragX, currentOptions, bounds)
+                                } else {
+                                    // A tap still respects child gesture consumption in Main.
+                                    val up = awaitPointerEvent(PointerEventPass.Main).changes
+                                        .firstOrNull { it.id == down.id } ?: break
+                                    if (tapAllowed && !up.isConsumed &&
+                                        (up.position - down.position).getDistance() <= touchSlop
+                                    ) {
+                                        segmentAtPoint(up.position.x - startInsetPx, currentOptions, bounds)
+                                            ?.also {
+                                                up.consume()
+                                                if (it != currentSelected) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                            }
+                                    } else null
+                                }
+                                if (target != null) {
+                                    pendingSettleTarget = target
                                     commitNonce++
-                                    if (tapped != currentSelected) {
-                                        currentSelect(tapped)
+                                    if (target != currentSelected) currentSelect(target)
+                                }
+                                break
+                            }
+                            if (!dragging) {
+                                val delta = change.position - down.position
+                                val dx = abs(delta.x)
+                                val dy = abs(delta.y)
+                                if (dy >= touchSlop && dy > dx) break
+                                if (dx >= horizontalSlop && dx >= dy) {
+                                    dragging = true
+                                } else {
+                                    if (delta.getDistance() > touchSlop) tapAllowed = false
+                                    val observed = awaitPointerEvent(PointerEventPass.Final).changes
+                                        .firstOrNull { it.id == down.id } ?: break
+                                    if (observed.isConsumed) {
+                                        tapAllowed = false
+                                        // A parent stopping an in-progress scroll can consume
+                                        // small movements before direction is clear. A pill grip
+                                        // can still claim a subsequent clearly horizontal move.
+                                        if (!pressedIndicator) break
                                     }
+                                    continue
                                 }
                             }
-                        } else {
-                            dragging = true
-                            dragX = dragStart.position.x - startInsetPx
-                            val initialPreview = nearestEnabledSegment(dragX, currentOptions, bounds)
-                            previewValue = initialPreview
-                            if (initialPreview != null && initialPreview != lastPreview) {
-                                lastPreview = initialPreview
+                            change.consume()
+                            dragX = change.position.x - startInsetPx
+                            val nextPreview = nearestEnabledSegment(dragX, currentOptions, bounds)
+                            previewValue = nextPreview
+                            if (nextPreview != null && nextPreview != lastPreview) {
+                                lastPreview = nextPreview
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                            val completed = horizontalDrag(down.id) { change ->
-                                change.consume()
-                                dragX = change.position.x - startInsetPx
-                                val nextPreview = nearestEnabledSegment(dragX, currentOptions, bounds)
-                                if (nextPreview != null && nextPreview != lastPreview) {
-                                    lastPreview = nextPreview
-                                    previewValue = nextPreview
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                            }
-                            val finalTarget = if (completed) {
-                                // Use the release coordinate, not merely the previous move sample.
-                                val releaseX = currentEvent.changes.firstOrNull { it.id == down.id && !it.pressed }
-                                    ?.position?.x?.minus(startInsetPx) ?: dragX
-                                dragX = releaseX
-                                nearestEnabledSegment(releaseX, currentOptions, bounds)
-                            } else {
-                                null
-                            }
-                            if (finalTarget != null) {
-                                pendingSettleTarget = finalTarget
-                                commitNonce++
-                                if (finalTarget != currentSelected) {
-                                    currentSelect(finalTarget)
-                                }
                             }
                         }
                     } finally {

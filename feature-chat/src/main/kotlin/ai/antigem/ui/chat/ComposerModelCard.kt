@@ -170,7 +170,8 @@ internal fun ComposerModelCardPopover(
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 520.dp)
                         .onSizeChanged { viewportHeight = it.height }
-                        .verticalScroll(scroll).padding(horizontal = 8.dp, vertical = 8.dp)
+                        .verticalScroll(scroll, enabled = scroll.maxValue > 0)
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
                 ) {
                     val sections = quotaSections.ifEmpty {
                         if (quotaWindows.isEmpty()) emptyList() else listOf("" to quotaWindows)
