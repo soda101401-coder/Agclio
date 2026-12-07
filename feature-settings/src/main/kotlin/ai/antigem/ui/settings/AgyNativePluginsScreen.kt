@@ -123,7 +123,7 @@ internal fun AgyNativePluginsScreen() {
             val source = marketplace
             install = false
             if (before != null) perform { manager.installOfficial(before, target, source) }
-        }, content = { DsTextField(value = name, onValueChange = { name = it }, label = "官方插件名称") })
+        }, content = { DsTextField(value = name, onValueChange = { name = it }, label = "官方插件名称", placeholder = "例如 official-plugin-name", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())) })
     pending?.let { (target, action) ->
         DsConfirmDialog(title = when (action) { "enable" -> "启用 $target？"; "disable" -> "停用 $target？"; else -> "卸载 $target？" },
             message = if (action == "enable") "启用插件可能增加工具和自定义 Agent 的额度消耗。" else "由 AGY CLI 修改原生插件配置。",

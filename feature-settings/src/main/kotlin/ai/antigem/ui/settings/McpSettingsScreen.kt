@@ -1116,7 +1116,9 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
     attempt?.let { challenge ->
         DsHintBanner(text = "在官方授权页面复制授权码，粘贴后提交给当前 AGY 服务。")
         DsTextField(value = code, onValueChange = { code = it.take(4096) }, label = "授权码",
-            singleLine = true)
+            singleLine = true,
+                placeholder = "粘贴 OAuth 授权码",
+                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
         DsActionGroup(actions = listOf(
             DsAction("取消", { code = ""; attempt = null }, DsButtonKind.TEXT, enabled = !busy),
             DsAction("提交", {

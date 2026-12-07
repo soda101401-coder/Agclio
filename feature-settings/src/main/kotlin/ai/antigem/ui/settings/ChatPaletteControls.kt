@@ -88,7 +88,8 @@ internal fun ChatPaletteControls() {
             },
             leadingIcon = {
                 Box(Modifier.size(20.dp).clip(CircleShape).background(parsed?.let { Color(it) } ?: current))
-            }
+            },
+            placeholder = "#RRGGBB"
         )
         Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             DsButton(stringResource(R.string.chat_palette_apply), {

@@ -271,7 +271,9 @@ internal fun RuntimeHostSettings(cardBg: Color) {
                     options = targets.map { DsSegmentOption(it, it.title) },
                     selected = choice, onSelect = { target = it })
                 DsTextField(value = command, onValueChange = { command = it },
-                    label = stringResource(R.string.runtime_host_command), singleLine = false, minLines = 2, maxLines = 6)
+                    label = stringResource(R.string.runtime_host_command), singleLine = false, minLines = 2, maxLines = 6,
+                        placeholder = "输入要执行的命令",
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
             })
     }
     detailId?.let { id ->

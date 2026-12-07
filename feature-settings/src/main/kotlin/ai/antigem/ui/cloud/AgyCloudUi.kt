@@ -348,7 +348,7 @@ fun CloudProjectsDialog(
                 }
             }
         ) {
-            DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth())
+            DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth(), placeholder = "输入名称", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
         }
     }
 
@@ -482,7 +482,7 @@ private fun CloudProjectEditor(
     ) {
         Column {
             if (askName) {
-                DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.agy_cloud_ui_project_name), modifier = Modifier.fillMaxWidth())
+                DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.agy_cloud_ui_project_name), modifier = Modifier.fillMaxWidth(), placeholder = "例如 my-project", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                 Spacer(Modifier.height(12.dp))
             }
             Text("已选择 "+picked.size+" 项资源 · 可跨资源来源选择", style = AntiGemDesign.typography.rowTitle)
@@ -516,7 +516,7 @@ private fun CloudProjectEditor(
             } else if (providers?.isEmpty() == true) {
                 Text("Hub 未返回资源提供方。")
             }
-            DsTextField(value = search, onValueChange = { search = it }, label = "搜索当前资源", singleLine = true)
+            DsTextField(value = search, onValueChange = { search = it }, label = "搜索当前资源", singleLine = true, placeholder = "输入关键词筛选")
             val shown = available.orEmpty().filter { search.isBlank() ||
                 it.display_name.contains(search, true) || it.resource_id.contains(search, true) }
             if (available != null && shown.isEmpty()) Text("未返回匹配资源。", style = AntiGemDesign.typography.rowSubtitle)
@@ -695,7 +695,9 @@ fun CloudRunCommandDialog(onRun: (String) -> Unit, onDismiss: () -> Unit) {
                 label = stringResource(R.string.agy_cloud_ui_command),
                 singleLine = false,
                 maxLines = 4,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "输入要执行的命令",
+                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

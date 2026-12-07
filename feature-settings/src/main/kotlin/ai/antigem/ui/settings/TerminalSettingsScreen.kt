@@ -182,7 +182,8 @@ internal fun TerminalSettingsScreen(
                         },
                         label = stringResource(R.string.settings_dialog_ssh_host),
                         modifier = Modifier.weight(2f),
-                        singleLine = true
+                        singleLine = true,
+                        placeholder = "例如 192.168.1.10 或 example.com"
                     )
                     DsTextField(
                         value = portState,
@@ -194,7 +195,8 @@ internal fun TerminalSettingsScreen(
                         },
                         label = stringResource(R.string.cloud_preview_port),
                         modifier = Modifier.weight(1f),
-                        singleLine = true
+                        singleLine = true,
+                        placeholder = "22"
                     )
                 }
 
@@ -211,7 +213,8 @@ internal fun TerminalSettingsScreen(
                         },
                         label = stringResource(R.string.servers_settings_screen_user),
                         modifier = Modifier.weight(1f),
-                        singleLine = true
+                        singleLine = true,
+                        placeholder = "例如 root 或 ubuntu"
                     )
                     DsPasswordField(
                         value = passState,

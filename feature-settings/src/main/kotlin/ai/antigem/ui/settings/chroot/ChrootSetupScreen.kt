@@ -431,9 +431,9 @@ fun ChrootSetupScreen(
                     ChrootRadioRow("其他 URL", "任意 rootfs 的 .tar.gz / .tar.xz（Debian、Kali、Arch ARM 等）", source == SourceChoice.URL) { source = SourceChoice.URL }
                     if (source == SourceChoice.URL) {
                         Spacer(Modifier.height(6.dp))
-                        DsTextField(value = url, onValueChange = { url = it }, label = "rootfs URL", singleLine = true, modifier = Modifier.fillMaxWidth())
+                        DsTextField(value = url, onValueChange = { url = it }, label = "rootfs URL", singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = "https://.../ubuntu-rootfs.tar.xz", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                         Spacer(Modifier.height(6.dp))
-                        DsTextField(value = sha, onValueChange = { sha = it }, label = "sha256（可选）", singleLine = true, modifier = Modifier.fillMaxWidth())
+                        DsTextField(value = sha, onValueChange = { sha = it }, label = "sha256（可选）", singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = "64 位 SHA-256 校验值", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                     }
                     ChrootRadioRow("本机上的文件", "Agclio 备份（保留其用户、家目录、设置和软件包），或任意 rootfs 的 .tar.gz / .tar.xz", source == SourceChoice.FILE) {
                         if (fileUri == null) filePicker.launch(arrayOf("*/*")) else source = SourceChoice.FILE
@@ -458,9 +458,9 @@ fun ChrootSetupScreen(
                     ChrootRadioRow("/data 上的其他文件夹", null, location == LocationChoice.CUSTOM) { location = LocationChoice.CUSTOM }
                     Spacer(Modifier.height(6.dp))
                     if (location == LocationChoice.CUSTOM) {
-                        DsTextField(value = customPath, onValueChange = { customPath = it }, label = "文件夹", singleLine = true, modifier = Modifier.fillMaxWidth())
+                        DsTextField(value = customPath, onValueChange = { customPath = it }, label = "文件夹", singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = "例如 /data/local/ubuntu", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                     } else {
-                        DsTextField(value = name, onValueChange = { name = it.trim(); nameEdited = true }, label = "名称", singleLine = true, modifier = Modifier.fillMaxWidth())
+                        DsTextField(value = name, onValueChange = { name = it.trim(); nameEdited = true }, label = "名称", singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = "例如 ubuntu-dev", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                     }
                     ChrootNote("安装到：$path")
                     val pathError = ChrootManager.validateRootPath(path)
@@ -478,7 +478,9 @@ fun ChrootSetupScreen(
                         label = "用户名",
                         singleLine = true,
                         isError = !ChrootManager.isUserName(user),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = "例如 ubuntu",
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                     )
                     Spacer(Modifier.height(8.dp))
                     DsPasswordField(
@@ -508,7 +510,7 @@ fun ChrootSetupScreen(
                     ChrootSwitchRow("自动 DNS", "每次启动都使用手机的 DNS 服务器（否则使用自定义服务器）", dnsAuto) { dnsAuto = it }
                     if (!dnsAuto) {
                         Spacer(Modifier.height(6.dp))
-                        DsTextField(value = dnsCustom, onValueChange = { dnsCustom = it }, label = "DNS 服务器（以逗号分隔）", singleLine = true, modifier = Modifier.fillMaxWidth())
+                        DsTextField(value = dnsCustom, onValueChange = { dnsCustom = it }, label = "DNS 服务器（以逗号分隔）", singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = "例如 1.1.1.1, 8.8.8.8", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                     }
                     Spacer(Modifier.height(6.dp))
                     Text("挂载命名空间", style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
@@ -545,7 +547,7 @@ fun ChrootSetupScreen(
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    DsTextField(value = extraPackages, onValueChange = { extraPackages = it }, label = "更多软件包（以空格分隔）", modifier = Modifier.fillMaxWidth())
+                    DsTextField(value = extraPackages, onValueChange = { extraPackages = it }, label = "更多软件包（以空格分隔）", modifier = Modifier.fillMaxWidth(), placeholder = "例如 git curl vim", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                     val bad = extraPackages.split(Regex("[\\s,]+")).filter { it.isNotBlank() && !ChrootScripts.isPackageName(it) }
                     if (bad.isNotEmpty()) ChrootNote("以下不是软件包名：${bad.joinToString(" ")}", AppColors.danger)
                 }
@@ -570,7 +572,9 @@ private fun AdoptPanel(found: ChrootFound, busy: Boolean, error: String?, onAdop
                 label = "用户",
                 singleLine = true,
                 isError = !ChrootManager.isUserName(user),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "例如 ubuntu",
+                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
             )
             if (error != null) ChrootNote(error, AppColors.danger)
             DsButton(

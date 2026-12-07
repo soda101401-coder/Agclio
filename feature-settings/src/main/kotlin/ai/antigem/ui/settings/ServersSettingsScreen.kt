@@ -482,7 +482,9 @@ internal fun ServersSubScreen(
                 onValueChange = { profileName = it },
                 label = stringResource(R.string.servers_settings_screen_profile_name),
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "例如 家里主机",
+                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
             )
             if (remote) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { profileWithSecrets = !profileWithSecrets }) {
@@ -997,7 +999,8 @@ internal fun ServersSubScreen(
                 DsTextField(value = remoteInstallDir, onValueChange = {
                     if (remoteBridgeBin == RemoteServerManager.defaultBridgeBin(remoteInstallDir)) remoteBridgeBin = RemoteServerManager.defaultBridgeBin(it)
                     remoteInstallDir = it; saveFeedback = null
-                }, label = stringResource(R.string.servers_settings_screen_bridge_folder_in_the_server_home), modifier = Modifier.fillMaxWidth())
+                }, label = stringResource(R.string.servers_settings_screen_bridge_folder_in_the_server_home), modifier = Modifier.fillMaxWidth(),
+                    placeholder = "例如 ~/.local/share/agclio")
             }
 
                 }
@@ -1029,7 +1032,8 @@ internal fun ServersSubScreen(
                             label = stringResource(R.string.cloud_preview_port),
                             modifier = Modifier.weight(1f),
                             singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            placeholder = "22"
                         )
                     }
                     DsTextField(
@@ -1178,7 +1182,8 @@ internal fun ServersSubScreen(
                         onValueChange = { edgeName = it.trim(); saveFeedback = null },
                         label = stringResource(R.string.servers_settings_screen_header_name),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = "例如 X-Access-Token"
                     )
                     DsPasswordField(
                         value = edgeValue,
@@ -1442,10 +1447,12 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
                     editing = null
                 }
             }) {
-            DsTextField(name, { name = it.take(40) }, label = "名称（可选）")
+            DsTextField(name, { name = it.take(40) }, label = "名称（可选）", placeholder = "例如 Web 预览", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
             Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                 DsTextField(serverPort, { serverPort = it.filter(Char::isDigit).take(5); error = null }, label = "服务器端口",
-                    modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        placeholder = "例如 3000",
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                 DsTextField(localPort, { localPort = it.filter(Char::isDigit).take(5); error = null }, label = "手机端口",
                     placeholder = serverPort, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             }

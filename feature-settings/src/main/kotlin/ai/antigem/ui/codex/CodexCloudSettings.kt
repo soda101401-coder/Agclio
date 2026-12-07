@@ -145,7 +145,7 @@ internal fun CodexCloudSettings(backend: CodexChatBackend, workspacePath: String
                     refresh()
                 }
             }, canSave = !busy && environment.isNotBlank() && prompt.isNotBlank() && (branch.isNotBlank() || submitWorkspace.isNotBlank())) {
-            DsTextField(value = environment, onValueChange = { environment = it }, label = stringResource(R.string.codex_cloud_environment), enabled = !busy)
+            DsTextField(value = environment, onValueChange = { environment = it }, label = stringResource(R.string.codex_cloud_environment), enabled = !busy, placeholder = "输入云端环境 ID", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
             val previous = tasks.filter { !it.environmentId.isNullOrBlank() }.distinctBy { it.environmentId }
             if (previous.isNotEmpty()) {
                 DsSectionHeader(stringResource(R.string.codex_cloud_recent_env))
@@ -156,10 +156,12 @@ internal fun CodexCloudSettings(backend: CodexChatBackend, workspacePath: String
                         onClick = { environment = task.environmentId.orEmpty() })
                 }
             }
-            DsTextField(value = branch, onValueChange = { branch = it }, label = stringResource(R.string.codex_cloud_branch), enabled = !busy)
-            DsTextField(value = submitWorkspace, onValueChange = { submitWorkspace = it }, label = stringResource(R.string.codex_cloud_workspace), enabled = !busy)
+            DsTextField(value = branch, onValueChange = { branch = it }, label = stringResource(R.string.codex_cloud_branch), enabled = !busy, placeholder = "例如 main", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            DsTextField(value = submitWorkspace, onValueChange = { submitWorkspace = it }, label = stringResource(R.string.codex_cloud_workspace), enabled = !busy, placeholder = "工作区路径（可选）", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
             DsTextField(value = prompt, onValueChange = { prompt = it }, label = stringResource(R.string.codex_cloud_prompt),
-                singleLine = false, minLines = 4, enabled = !busy)
+                singleLine = false, minLines = 4, enabled = !busy,
+                    placeholder = "描述需要云端执行的任务…",
+                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
             DsHintBanner(text = stringResource(R.string.codex_cloud_submit_scope))
             if (busy) DsLoadingRow(stringResource(R.string.shared_tools_working))
             failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
@@ -201,7 +203,9 @@ internal fun CodexCloudSettings(backend: CodexChatBackend, workspacePath: String
                 CloudOutput(item.result.output.take(200_000), code = true)
                 if (!fullReview) DsHintBanner(text = stringResource(R.string.codex_cloud_diff_too_large))
                 DsTextField(value = applyWorkspace, onValueChange = { applyWorkspace = it },
-                    label = stringResource(R.string.codex_cloud_workspace), enabled = !busy)
+                    label = stringResource(R.string.codex_cloud_workspace), enabled = !busy,
+                        placeholder = "应用补丁的目标工作区路径",
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                 DsButton(text = stringResource(R.string.codex_cloud_apply), enabled = !busy &&
                     fullReview && item.result.digest != null && item.result.output.isNotBlank() && applyWorkspace.startsWith("/"),
                     onClick = { confirmApply = true }, modifier = Modifier.fillMaxWidth(), kind = DsButtonKind.PRIMARY)

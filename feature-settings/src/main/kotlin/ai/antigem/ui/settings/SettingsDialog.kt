@@ -523,7 +523,7 @@ fun SettingsDialog(
                         )
 
                         SettingsSection.AGY_CLOUD -> Column(
-                            Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp)
+                            Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter)
                         ) {
                             ai.antigem.ui.cloud.AgyCloudSettingsCard()
                         }

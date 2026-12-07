@@ -70,7 +70,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
     var enablingViaRoot by remember { mutableStateOf(false) }
     var pendingEnableAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showGuide by remember { mutableStateOf(false) }
-    var showAuthorization by remember { mutableStateOf(false) }
+    var showAuthorization by remember { mutableStateOf(!running) }
     val enabling = enablingViaAdb || enablingViaShizuku || enablingViaRoot
     val adbDevice = adb.connectedDevice
 
@@ -88,7 +88,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
             when (index) {
                 0 -> DsSettingsRow(stringResource(R.string.android_automation_screen_accessibility_service),
                     icon = DsRoundedIcons.Touch, trailing = { Text(title, color = tint, style = AntiGemDesign.typography.rowSubtitle) },
-                    showChevron = true, onClick = { showAuthorization = true })
+                    expanded = showAuthorization, onClick = { showAuthorization = !showAuthorization })
                 1 -> DsSettingsRow(stringResource(R.string.android_automation_screen_screenshots),
                     icon = DsRoundedIcons.Camera,
                     subtitle = if (screenshots) stringResource(R.string.agclio_ui_screenshot_protected)
@@ -102,14 +102,8 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
             }
         }
 
-        FeatureGuideRow(
-            title = "Android 自动化使用指南",
-            subtitle = "MCP 接入方式、可用工具列表与受限设置排查",
-            onClick = { showGuide = true }
-        )
-    }
-
-    if (showAuthorization) SettingsSubPage(title = stringResource(R.string.android_automation_screen_accessibility_service), onBack = { showAuthorization = false }) {
+        ai.antigem.ui.designsystem.DsExpandableContent(expanded = showAuthorization) {
+            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
         DsHintBanner(
             text = stringResource(R.string.agclio_ui_accessibility_risk),
             icon = DsRoundedIcons.Warning,
@@ -218,8 +212,14 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
             }
             }
         }
+            }
+        }
 
-
+        FeatureGuideRow(
+            title = "Android 自动化使用指南",
+            subtitle = "MCP 接入方式、可用工具列表与受限设置排查",
+            onClick = { showGuide = true }
+        )
     }
 
     pendingEnableAction?.let { action ->

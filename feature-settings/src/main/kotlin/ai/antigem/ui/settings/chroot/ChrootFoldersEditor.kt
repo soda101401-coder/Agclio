@@ -147,7 +147,9 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
                 onValueChange = { choose(it) },
                 label = "手机文件夹（任意路径）",
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "例如 /sdcard/Projects",
+                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
             )
             pickError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Warning, tone = DsStatusTone.WARNING) }
             Text("2. 它在 Ubuntu 中的位置", style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)

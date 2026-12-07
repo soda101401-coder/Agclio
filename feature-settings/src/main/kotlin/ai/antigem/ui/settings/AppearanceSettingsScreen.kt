@@ -180,8 +180,8 @@ private fun ThemesSubScreen(
         modifier = Modifier
             .fillMaxSize()
             .bouncyVerticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
     ) {
         val themes = listOf(
             Triple("SYSTEM", stringResource(R.string.review_ui_theme_system), DsRoundedIcons.SystemTheme),

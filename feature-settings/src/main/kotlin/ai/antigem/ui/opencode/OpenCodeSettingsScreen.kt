@@ -551,7 +551,7 @@ private fun CustomProviderDialog(backend: OpenCodeChatBackend, initial: OpenCode
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = AntiGemDesign.spacing.lg)) {
                     item(key = "fields") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DsTextField(value = name, onValueChange = { name = it }, label = "名称", modifier = Modifier.fillMaxWidth())
+                            DsTextField(value = name, onValueChange = { name = it }, label = "名称", modifier = Modifier.fillMaxWidth(), placeholder = "例如 default", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                             ai.antigem.ui.designsystem.DsSlidingSelector(
                                 options = remember {
                                     listOf(

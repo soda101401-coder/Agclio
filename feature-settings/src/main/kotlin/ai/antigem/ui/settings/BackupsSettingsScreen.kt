@@ -533,7 +533,8 @@ internal fun BackupsSettingsScreen(
                         onClick = { filePickerLauncher.launch("*/*") }
                     )
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "/sdcard/Download/backup.tar.gz"
             )
             DsPasswordField(
                 value = restorePassword,
@@ -1041,7 +1042,8 @@ private fun ProjectsBackupRestorePage(
                                     onClick = { filePickerLauncher.launch("*/*") }
                                 )
                             },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = "/sdcard/Download/projects.zip"
                         )
 
                         // Archive Inspection Summary

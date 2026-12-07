@@ -174,6 +174,9 @@ internal fun ChatSettingsScreen(
             )
         }
 
+        DsSectionHeader(stringResource(SettingsSection.NOTIFICATIONS.titleRes))
+        NotificationsSettingsGroup(cardBg)
+
         DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(stringResource(SettingsSection.STEM_RENDERING.titleRes),
                 icon = DsRoundedIcons.Code, showChevron = true,
@@ -183,9 +186,9 @@ internal fun ChatSettingsScreen(
     }
 }
 
-/** Settings → 通知与反馈：任务完成振动与系统通知权限。 */
+/** 通知与反馈分组：可在聊天设置内联展示，也兼容直接深链到通知页。 */
 @Composable
-internal fun NotificationsSettingsScreen(cardBg: Color) {
+internal fun NotificationsSettingsGroup(cardBg: Color) {
     val context = LocalContext.current
     val vibrateOnDone by ChatCompletionMonitor.vibrate.collectAsStateWithLifecycle()
     var notificationsEnabled by remember {
@@ -202,45 +205,51 @@ internal fun NotificationsSettingsScreen(cardBg: Color) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    DsSettingsGroup(2, containerColor = cardBg) { index ->
+        if (index == 0) {
+            DsSettingsRow(
+                title = stringResource(R.string.agclio_notify_vibrate),
+                icon = DsRoundedIcons.Vibrate,
+                trailing = { DsSwitch(vibrateOnDone, { ChatCompletionMonitor.setVibrate(it) }) }
+            )
+        } else {
+            DsSettingsRow(
+                title = stringResource(R.string.agclio_notify_permission),
+                icon = DsRoundedIcons.Notifications,
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(7.dp).background(
+                            if (notificationsEnabled) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            CircleShape))
+                        Text(stringResource(if (notificationsEnabled) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled),
+                            style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                showChevron = true,
+                onClick = {
+                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                }
+            )
+        }
+    }
+}
+
+/** Settings → 通知与反馈：任务完成振动与系统通知权限。 */
+@Composable
+internal fun NotificationsSettingsScreen(cardBg: Color) {
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState())
             .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        DsSettingsGroup(2, containerColor = cardBg) { index ->
-            if (index == 0) {
-                DsSettingsRow(
-                    title = stringResource(R.string.agclio_notify_vibrate),
-                    icon = DsRoundedIcons.Vibrate,
-                    trailing = { DsSwitch(vibrateOnDone, { ChatCompletionMonitor.setVibrate(it) }) }
-                )
-            } else {
-                DsSettingsRow(
-                    title = stringResource(R.string.agclio_notify_permission),
-                    icon = DsRoundedIcons.Notifications,
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.size(7.dp).background(
-                                if (notificationsEnabled) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                CircleShape))
-                            Text(stringResource(if (notificationsEnabled) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled),
-                                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    },
-                    showChevron = true,
-                    onClick = {
-                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(intent)
-                    }
-                )
-            }
-        }
+        NotificationsSettingsGroup(cardBg)
     }
 }
 
-/** Settings → 扩展：全局插件、MCP 与 Skills/Plugins，明确全局与 Agent 专属作用域。 */
+/** Settings → 扩展：单页分段切换共享 MCP 与共享 Skills，避免二次弹窗嵌套与斜杠命令重复入口。 */
 @Composable
 internal fun ExtensionsMenuScreen(
     mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
@@ -251,8 +260,7 @@ internal fun ExtensionsMenuScreen(
     openCode: ai.antigem.data.agent.opencode.OpenCodeChatBackend?,
     enabledAgents: Set<ai.antigem.domain.model.AgentKind>
 ) {
-    var showSharedMcp by remember { mutableStateOf(false) }
-    var showSharedSkills by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf(0) }
     val c = AppColors
 
     Column(
@@ -260,20 +268,25 @@ internal fun ExtensionsMenuScreen(
             .fillMaxSize()
             .bouncyVerticalScroll(rememberScrollState())
             .padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
     ) {
-        SettingsRowGroup(
-            items = listOf(
-                SettingsRowItem(DsRoundedIcons.Mcp, c.primary, stringResource(R.string.shared_mcp_title)) { showSharedMcp = true },
-                SettingsRowItem(DsRoundedIcons.Skills, c.primary, stringResource(R.string.settings_shared_skills_title)) { showSharedSkills = true },
-                SettingsRowItem(DsRoundedIcons.Slash, c.primary, stringResource(SettingsSection.SLASH_COMMANDS.titleRes)) { onNavigate(SettingsSection.SLASH_COMMANDS) }
+        DsSlidingSelector(
+            options = listOf(
+                DsSegmentOption(0, stringResource(R.string.shared_mcp_title)),
+                DsSegmentOption(1, stringResource(R.string.settings_shared_skills_title))
             ),
-            cardBg = cardBg
+            selected = selectedTab,
+            onSelect = { selectedTab = it },
+            equalWidth = true,
+            style = DsSlidingSelectorStyle.HighContrast
         )
         Hint(stringResource(R.string.agclio_extensions_scope))
+        if (selectedTab == 0) {
+            SharedMcpContent(mcpManager, claude, codex, openCode, enabledAgents)
+        } else {
+            AgentSkillsContent(null, c.primary, showAdd = true, showInstalled = true)
+        }
     }
-    if (showSharedSkills) AgentSkillsSubPage(null, c.primary, stringResource(R.string.settings_shared_skills_title), onDismiss = { showSharedSkills = false })
-    if (showSharedMcp) SharedMcpSubPage(mcpManager, claude, codex, openCode, enabledAgents) { showSharedMcp = false }
 }
 
 /** Shared instructions, memory and history belong together, independently of any Agent. */

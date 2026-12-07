@@ -809,7 +809,7 @@ private fun AddMcpDialog(
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-            DsTextField(value = name, onValueChange = { name = it.trim() }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth())
+            DsTextField(value = name, onValueChange = { name = it.trim() }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth(), placeholder = "例如 filesystem 或 github", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
             Text(stringResource(R.string.claude_settings_screen_transport), style = AntiGemDesign.typography.rowTitle)
             ai.antigem.ui.settings.SettingsSegments(listOf("stdio" to "Stdio", "http" to "HTTP", "sse" to "SSE"), transport, { transport = it })
             Text(stringResource(R.string.claude_settings_screen_available_in), style = AntiGemDesign.typography.rowTitle)
@@ -831,7 +831,9 @@ private fun AddMcpDialog(
                     label = stringResource(R.string.claude_settings_screen_environment_key_value_per_line),
                     singleLine = false,
                     minLines = 2,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "API_KEY=your_value",
+                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                 )
             } else {
                 DsTextField(
@@ -839,7 +841,9 @@ private fun AddMcpDialog(
                     onValueChange = { url = it.trim() },
                     label = "URL",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "https://example.com/mcp",
+                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                 )
                 DsTextField(
                     value = pairs,
@@ -847,7 +851,9 @@ private fun AddMcpDialog(
                     label = stringResource(R.string.claude_settings_screen_headers_name_value_per_line),
                     singleLine = false,
                     minLines = 2,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "Authorization: Bearer ...",
+                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                 )
             }
         }

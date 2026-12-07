@@ -348,7 +348,9 @@ fun ChrootManageScreen(
                     onValueChange = { deleteText = it },
                     label = "输入 ${install.name} 以确认",
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "输入完整名称以确认删除",
+                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                 )
             }
         }
@@ -748,13 +750,15 @@ private fun ChrootConfigSection(install: ChrootInstall, conf: ChrootConfig, card
         ) { storage = it }
         ChrootNote("用于 OTG 上 fastboot / adb / 串口的 USB 设备：/dev/bus/usb，${install.user} 可使用（Android 的 usb 组；旧版安装请先运行一次修复）。")
         ChrootSwitchRow("自动 DNS", "每次启动都使用手机的 DNS 服务器", dnsAuto) { dnsAuto = it }
-        if (!dnsAuto) DsTextField(value = dns, onValueChange = { dns = it }, label = "DNS 服务器", singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (!dnsAuto) DsTextField(value = dns, onValueChange = { dns = it }, label = "DNS 服务器", singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = "例如 1.1.1.1, 8.8.8.8", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
         DsTextField(
             value = shm,
             onValueChange = { shm = it.filter(Char::isDigit).take(5) },
             label = "/dev/shm 大小（MB）",
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            placeholder = "例如 256",
+            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         )
         Spacer(Modifier.height(6.dp))
         Text("挂载命名空间", style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
@@ -801,7 +805,7 @@ private fun ChrootPackagesSection(install: ChrootInstall, cardBg: Color, cardBor
             }
         }
         Spacer(Modifier.height(6.dp))
-        DsTextField(value = extra, onValueChange = { extra = it }, label = "软件包（以空格分隔）", modifier = Modifier.fillMaxWidth())
+        DsTextField(value = extra, onValueChange = { extra = it }, label = "软件包（以空格分隔）", modifier = Modifier.fillMaxWidth(), placeholder = "例如 git curl build-essential", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
         val bad = names.filter { !ChrootScripts.isPackageName(it) }
         if (bad.isNotEmpty()) ChrootNote("不是有效的软件包名：${bad.joinToString(" ")}", AppColors.danger)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), modifier = Modifier.padding(top = 8.dp)) {

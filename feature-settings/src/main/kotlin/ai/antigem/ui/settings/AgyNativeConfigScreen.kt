@@ -291,7 +291,9 @@ internal fun AgyNativeConfigScreen(
                             singleLine = false, minLines = 4, maxLines = 12, label = "粘贴要保留的原文片段",
                             isError = importExcerpt.isNotBlank() && !valid,
                             supportingText = if (importExcerpt.isNotBlank() && !valid)
-                                "请选择实际保存的原文，不包含 Agclio 管理索引。" else null)
+                                "请选择实际保存的原文，不包含 Agclio 管理索引。" else null,
+                                    placeholder = "粘贴要保留的原生配置或规则片段…",
+                                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                     }
                 }
             )

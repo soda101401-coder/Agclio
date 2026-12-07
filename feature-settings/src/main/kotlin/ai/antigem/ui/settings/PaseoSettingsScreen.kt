@@ -489,7 +489,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
         ) {
             DsSectionHeader(stringResource(R.string.agclio_paseo_connection_mode))
             SettingsSegments(listOf(PaseoConnectionMode.AUTO to stringResource(R.string.agclio_paseo_auto), PaseoConnectionMode.MANUAL to stringResource(R.string.agclio_paseo_manual)), mode, { mode = it })
-            DsTextField(value = endpoint, onValueChange = { endpoint = it }, label = stringResource(R.string.agclio_paseo_endpoint), singleLine = true)
+            DsTextField(value = endpoint, onValueChange = { endpoint = it }, label = stringResource(R.string.agclio_paseo_endpoint), singleLine = true, placeholder = "http://127.0.0.1:8787", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
             DsSectionHeader(stringResource(R.string.agclio_paseo_auth_mode))
             SettingsSegments(listOf(
                 PaseoAuthMode.LOCAL_CREDENTIAL to stringResource(R.string.agclio_paseo_local_credential),
@@ -501,7 +501,7 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                     showDescription = stringResource(R.string.agclio_paseo_show_password), hideDescription = stringResource(R.string.agclio_paseo_hide_password))
             }
             if (auth == PaseoAuthMode.LOCAL_CREDENTIAL) {
-                DsTextField(value = dataDirectory, onValueChange = { dataDirectory = it }, label = stringResource(R.string.agclio_paseo_data_directory), singleLine = true)
+                DsTextField(value = dataDirectory, onValueChange = { dataDirectory = it }, label = stringResource(R.string.agclio_paseo_data_directory), singleLine = true, placeholder = "例如 ~/.paseo", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
             }
             localSaveError?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         }
@@ -528,8 +528,8 @@ fun PaseoSettingsScreen(backend: PaseoChatBackend) {
                 showHostDialog = false
             }
         ) {
-            DsTextField(value = hostLabel, onValueChange = { hostLabel = it }, label = stringResource(R.string.agclio_paseo_host_name), singleLine = true)
-            DsTextField(value = hostConnection, onValueChange = { hostConnection = it; hostFormError = null }, label = stringResource(R.string.agclio_paseo_host_address), singleLine = true, isError = hostFormError != null, supportingText = hostFormError)
+            DsTextField(value = hostLabel, onValueChange = { hostLabel = it }, label = stringResource(R.string.agclio_paseo_host_name), singleLine = true, placeholder = "例如 工作室 Linux", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+            DsTextField(value = hostConnection, onValueChange = { hostConnection = it; hostFormError = null }, label = stringResource(R.string.agclio_paseo_host_address), singleLine = true, isError = hostFormError != null, supportingText = hostFormError, placeholder = "例如 192.168.1.10:8787 或 https://...", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
         }
     }
 

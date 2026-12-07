@@ -181,7 +181,8 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
             val apt = LinuxSystemManagement.family(distro) == LinuxSystemManagement.PackageFamily.APT
             Hint(stringResource(R.string.linux_system_package_boundary))
             if (apt) DsTextField(value = term, onValueChange = { term = it.take(128) },
-                label = stringResource(R.string.linux_system_package_name), singleLine = true)
+                label = stringResource(R.string.linux_system_package_name), singleLine = true,
+                    placeholder = "例如 git curl htop")
             LinuxSystemManagement.Query.entries.filter { LinuxSystemManagement.supports(distro, it) }.forEach { q ->
                 val needsTerm = q in setOf(LinuxSystemManagement.Query.SEARCH, LinuxSystemManagement.Query.DETAIL)
                 packageQueries.add(Triple(queryLabel(q), !busy && (!needsTerm || term.isNotBlank())) {

@@ -56,7 +56,9 @@ internal fun AgentMcpServerEditor(initial: McpDraft, serverHint: String, onDismi
                 label = stringResource(R.string.browser_screen_name),
                 enabled = initial.isNew,
                 isError = d.name.isNotBlank() && !nameOk,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "例如 filesystem 或 github",
+                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
             )
             SettingsSegments(listOf(
                 true to stringResource(R.string.codex_mcp_page_remote_http),
@@ -82,7 +84,9 @@ internal fun AgentMcpServerEditor(initial: McpDraft, serverHint: String, onDismi
                     label = stringResource(R.string.codex_mcp_page_headers_one_per_line_name_value),
                     singleLine = false,
                     minLines = 2,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "Authorization: Bearer ...",
+                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                 )
             } else {
                 DsTextField(
@@ -98,7 +102,9 @@ internal fun AgentMcpServerEditor(initial: McpDraft, serverHint: String, onDismi
                     label = stringResource(R.string.codex_mcp_page_environment_one_per_line_key_value),
                     singleLine = false,
                     minLines = 2,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "API_KEY=your_value",
+                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                 )
                 Hint(serverHint)
             }

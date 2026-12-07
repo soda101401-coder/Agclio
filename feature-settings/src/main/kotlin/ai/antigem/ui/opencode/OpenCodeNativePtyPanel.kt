@@ -89,7 +89,8 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
                 entries = null
                 error = false
             }
-        }, label = stringResource(R.string.open_code_pty_directory), singleLine = true)
+        }, label = stringResource(R.string.open_code_pty_directory), singleLine = true,
+            placeholder = "例如 /sdcard/Projects")
         manager?.let { current ->
             Text(current.directory, style = AntiGemDesign.typography.rowSubtitle)
             DsButton(text = stringResource(R.string.open_code_pty_create), kind = DsButtonKind.OUTLINE,
@@ -161,7 +162,9 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
                 }
             }, content = {
                 DsTextField(value = title, onValueChange = { title = it },
-                    label = stringResource(R.string.open_code_pty_rename), singleLine = true)
+                    label = stringResource(R.string.open_code_pty_rename), singleLine = true,
+                        placeholder = "输入终端会话名称",
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
             })
     }
     selected?.let { item ->

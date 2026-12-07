@@ -47,7 +47,7 @@ internal fun AgyHubTemplatesDialog(onDismiss: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("原生 MCP 模板", style = MaterialTheme.typography.titleLarge)
             DsHintBanner(text = "读取当前 Hub 返回的模板。只读浏览，不会自动安装、运行命令或写入配置。")
-            DsTextField(value = query, onValueChange = { query = it }, label = "搜索模板", singleLine = true)
+            DsTextField(value = query, onValueChange = { query = it }, label = "搜索模板", singleLine = true, placeholder = "输入关键词搜索模板")
             Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (error) DsHintBanner(text = "无法读取原生模板；当前版本或连接可能不支持。", tone = DsStatusTone.WARNING)

@@ -473,7 +473,9 @@ private fun MemoryEditor(
                 singleLine = false,
                 minLines = 6,
                 maxLines = 14,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "输入希望智能体长期记住的偏好或项目背景…",
+                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
             )
             Spacer(Modifier.height(14.dp))
             Text(stringResource(R.string.agent_memory_screen_mode), style = MaterialTheme.typography.titleSmall)

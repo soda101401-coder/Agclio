@@ -342,7 +342,9 @@ private fun EntryEditor(
             singleLine = false,
             minLines = 5,
             maxLines = 12,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = "输入全局指令或背景信息…",
+            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         )
         Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             Text(stringResource(R.string.global_context_screen_when_to_send), style = MaterialTheme.typography.titleSmall)

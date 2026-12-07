@@ -589,7 +589,7 @@ private fun ProviderEditor(
 
                     // ---- connection
                     EditorSection("连接", "聊天把请求发到哪里，以及怎样鉴权。") {
-                        DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth())
+                        DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.browser_screen_name), modifier = Modifier.fillMaxWidth(), placeholder = "例如 OpenRouter 或 DeepSeek", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                         DsTextField(
                             value = baseUrl,
                             onValueChange = { baseUrl = it },
@@ -756,7 +756,9 @@ private fun ProviderEditor(
                                 onValueChange = { budgetText = it.filter(Char::isDigit) },
                                 label = stringResource(R.string.claude_providers_page_thinking_budget_tokens),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = "例如 16000",
+                                colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                             )
                         }
                         Text(
@@ -912,7 +914,7 @@ private fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvider
         }
     ) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.claude_providers_page_display_name_optional), modifier = Modifier.fillMaxWidth())
+            DsTextField(value = name, onValueChange = { name = it }, label = stringResource(R.string.claude_providers_page_display_name_optional), modifier = Modifier.fillMaxWidth(), placeholder = "留空则显示模型 ID", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
             DsTextField(
                 value = ctx,
                 onValueChange = { ctx = it },
@@ -947,7 +949,9 @@ private fun ModelEditDialog(model: ClaudeProviderModel, provider: ClaudeProvider
                     isError = !budgetOk,
                     supportingText = stringResource(R.string.claude_providers_page_at_least_1024_sent_when_thinking_is),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "例如 16000",
+                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                 )
             }
         }

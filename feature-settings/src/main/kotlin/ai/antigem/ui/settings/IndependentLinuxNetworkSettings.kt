@@ -164,7 +164,9 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
                 }
             }, content = if (selectedAction == DnsAction.MANUAL) {
                 { DsTextField(value = manual, onValueChange = { manual = it },
-                    label = stringResource(R.string.linux_dns_manual_input)) }
+                    label = stringResource(R.string.linux_dns_manual_input),
+                        placeholder = "例如 1.1.1.1, 8.8.8.8",
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())) }
             } else null)
     }
 }

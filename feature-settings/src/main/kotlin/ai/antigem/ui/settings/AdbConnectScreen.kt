@@ -125,7 +125,8 @@ fun AdbConnectScreen(cardBg: Color) {
                     onValueChange = { host = it.trim() },
                     label = "IP",
                     singleLine = true,
-                    modifier = Modifier.weight(1.4f)
+                    modifier = Modifier.weight(1.4f),
+                    placeholder = "127.0.0.1"
                 )
                 DsTextField(
                     value = port,
@@ -413,7 +414,8 @@ private fun ManualPairing(enabled: Boolean) {
                     label = stringResource(R.string.cloud_preview_port),
                     singleLine = true,
                     modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    placeholder = "例如 37451"
                 )
                 DsTextField(
                     value = code,
@@ -421,7 +423,8 @@ private fun ManualPairing(enabled: Boolean) {
                     label = stringResource(R.string.code_block_code),
                     singleLine = true,
                     modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    placeholder = "6 位数字配对码"
                 )
             }
             DsButton(

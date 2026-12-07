@@ -193,8 +193,8 @@ internal fun AgyCliSettingsRoute(
         if (!acpMode) ai.antigem.data.local.LocalServerManager.ensureAgyHubStarted(context)
     }
     Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(SettingsDesign.PageGutter),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
     ) {
         if (!acpMode) ai.antigem.ui.agents.AgyCliCard()
         if (acpMode) {
@@ -250,8 +250,7 @@ private fun MainSettingsMenu(
         groups = listOf(
             listOf(
                 row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo, ai.antigem.theme.ThemeManager.current.name),
-                row(SettingsSection.CHAT, DsIconKind.Chat.vector, c.accentAlt),
-                row(SettingsSection.NOTIFICATIONS, DsIconKind.Notifications.vector, c.warning)
+                row(SettingsSection.CHAT, DsIconKind.Chat.vector, c.accentAlt)
             ),
             listOf(
                 row(SettingsSection.AGENTS, DsIconKind.Agent.vector, MaterialTheme.colorScheme.primary, when {

@@ -67,10 +67,7 @@ fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem)
         GitHubManager.refresh()
     }
     val state by GitHubManager.state.collectAsState()
-    var advanced by remember { mutableStateOf(false) }
-    var showRepos by remember { mutableStateOf(false) }
-    var showAccount by remember { mutableStateOf(false) }
-    BackHandler(enabled = advanced) { advanced = false }
+    var selectedTab by remember { mutableStateOf(0) }
     var cloneUrl by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(state.signedIn) {
@@ -79,8 +76,8 @@ fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem)
 
     Column(Modifier.fillMaxSize()) {
         SettingsTopBar(
-            if (advanced) stringResource(R.string.settings_github_advanced) else "GitHub",
-            { if (advanced) advanced = false else onBack() },
+            "GitHub",
+            onBack,
             titleLeading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) }
         ) {
             DsIconButton(
@@ -90,11 +87,9 @@ fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem)
                 onClick = { GitHubManager.refresh() }
             )
         }
-        val overviewScroll = rememberScrollState()
-        val advancedScroll = rememberScrollState()
         Column(
             Modifier.weight(1f).fillMaxWidth()
-                .bouncyVerticalScroll(if (advanced) advancedScroll else overviewScroll)
+                .bouncyVerticalScroll(rememberScrollState())
                 .padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
         ) {
@@ -107,33 +102,34 @@ fun GitHubScreen(cardBg: Color, onBack: () -> Unit, onOpenProject: (ProjectItem)
                 )
             }
 
-            if (advanced) {
-                GitHubAdvanced(state, cardBg)
-            } else {
-                GitHubStatusCard(state, cardBg)
-                if (state.runtimeLabel.isNotBlank()) Hint("运行环境："+state.runtimeLabel)
-                when {
-                    state.ghInstalled == null -> Hint(if (GitHubManager.remote) stringResource(R.string.git_hub_screen_checking_the_server_for_the_github_cli) else stringResource(R.string.git_hub_screen_checking_the_terminal_for_the_github_cli))
-                    state.ghInstalled == false || state.installing -> InstallCard(state, cardBg)
-                    !state.signedIn -> SignInCard(state, cardBg)
-                    else -> {
-                        DevToolMenu(listOf(
-                            DevToolEntry("账号详情", DsRoundedIcons.Account) { showAccount = true },
-                            DevToolEntry("Git 配置", DsRoundedIcons.Settings, if (state.gitCredentialHelper) "已配置" else null, state.gitCredentialHelper) { advanced = true },
-                            DevToolEntry("仓库", DsRoundedIcons.Repository, if (state.reposLoaded) state.repos.size.toString() else null) { showRepos = true }
-                        ), cardBg)
+            GitHubStatusCard(state, cardBg)
+            if (state.runtimeLabel.isNotBlank()) Hint("运行环境：" + state.runtimeLabel)
+            when {
+                state.ghInstalled == null -> Hint(if (GitHubManager.remote) stringResource(R.string.git_hub_screen_checking_the_server_for_the_github_cli) else stringResource(R.string.git_hub_screen_checking_the_terminal_for_the_github_cli))
+                state.ghInstalled == false || state.installing -> InstallCard(state, cardBg)
+                !state.signedIn -> SignInCard(state, cardBg)
+                else -> {
+                    val repoTabLabel = if (state.reposLoaded) "仓库 (${state.repos.size})" else "仓库"
+                    ai.antigem.ui.designsystem.DsSlidingSelector(
+                        options = listOf(
+                            ai.antigem.ui.designsystem.DsSegmentOption(0, "账号与配置"),
+                            ai.antigem.ui.designsystem.DsSegmentOption(1, repoTabLabel)
+                        ),
+                        selected = selectedTab,
+                        onSelect = { selectedTab = it },
+                        equalWidth = true,
+                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast
+                    )
+                    if (selectedTab == 0) {
+                        AccountCard(state, cardBg)
+                        GitHubAdvanced(state, cardBg)
                         GitHubSignOut(state, cardBg)
+                    } else {
+                        ReposCard(state, cardBg, onClone = { cloneUrl = it })
                     }
                 }
             }
         }
-    }
-
-    if (showAccount) SettingsSubPage(title = "GitHub 账号", onBack = { showAccount = false }, titleLeading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) }) {
-        AccountCard(state, cardBg, onAdvanced = { showAccount = false; advanced = true })
-    }
-    if (showRepos) SettingsSubPage(title = "GitHub 仓库", onBack = { showRepos = false }, titleLeading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) }) {
-        ReposCard(state, cardBg, onClone = { showRepos = false; cloneUrl = it })
     }
 
     cloneUrl?.let { url ->
@@ -333,7 +329,7 @@ private fun Busy(text: String, onCancel: (() -> Unit)?) {
 }
 
 @Composable
-private fun AccountCard(state: GitHubManager.State, cardBg: Color, onAdvanced: () -> Unit) {
+private fun AccountCard(state: GitHubManager.State, cardBg: Color) {
     val account = state.account
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SettingsSectionTitle(stringResource(R.string.settings_github_account_info))
@@ -364,14 +360,10 @@ private fun AccountCard(state: GitHubManager.State, cardBg: Color, onAdvanced: (
                 stringResource(if (GitHubManager.remote) R.string.git_hub_screen_server else R.string.git_hub_screen_this_phone)
             }
         )
-        GroupedSettingsSurface(details.size + 1, cardBg) { index ->
-            if (index == details.size) {
-                SettingsDetailRow(stringResource(R.string.settings_github_advanced), onClick = onAdvanced)
-            } else {
-                val (title, value) = details[index]
-                SettingsDetailRow(title, value, valueColor = if (index == 0 && state.gitCredentialHelper)
-                    QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        GroupedSettingsSurface(details.size, cardBg) { index ->
+            val (title, value) = details[index]
+            SettingsDetailRow(title, value, valueColor = if (index == 0 && state.gitCredentialHelper)
+                QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -453,14 +445,15 @@ private fun GitSetupCard(state: GitHubManager.State, cardBg: Color) {
             Text(stringResource(R.string.git_hub_screen_commit_identity), style = AntiGemDesign.typography.rowTitle)
             Hint(if (state.gitUserName == null || state.gitUserEmail == null) stringResource(R.string.git_hub_screen_not_set_yet_git_won_t_commit)
                 else stringResource(R.string.git_hub_screen_new_commits_are_signed_as, state.gitUserName.toString(), state.gitUserEmail.toString()))
-            DsTextField(value = name, onValueChange = { name = it }, label = "user.name", singleLine = true, modifier = Modifier.fillMaxWidth())
+            DsTextField(value = name, onValueChange = { name = it }, label = "user.name", singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = "你的 Git 用户名")
             DsTextField(
                 value = email,
                 onValueChange = { email = it.trim() },
                 label = "user.email",
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "you@example.com"
             )
             if (account != null && account.email == null) Hint(stringResource(R.string.git_hub_screen_your_github_email_is_private_keeps_it, account.noreplyEmail.toString()))
             val changed = name.trim() != state.gitUserName.orEmpty() || email.trim() != state.gitUserEmail.orEmpty()

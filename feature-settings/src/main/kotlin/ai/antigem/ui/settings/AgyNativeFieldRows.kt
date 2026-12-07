@@ -61,7 +61,7 @@ internal fun AgyNativeMcpFieldRows(snapshot: AgyNativeConfigSnapshot, server: St
             val target = name.trim()
             manualTool = target
             tool = target
-        }, content = { DsTextField(value = name, onValueChange = { name = it }, label = "工具名称") })
+        }, content = { DsTextField(value = name, onValueChange = { name = it }, label = "工具名称", placeholder = "例如 read_file", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())) })
 }
 
 @Composable
@@ -95,7 +95,9 @@ internal fun AgyNativeFieldDialog(field: AgyNativeField, onDismiss: () -> Unit, 
                             AgyFieldType.MAP -> "JSON 字符串映射"
                             AgyFieldType.RULES -> "每行一条原生规则"
                             else -> "原生值"
-                        })
+                        },
+                            placeholder = "输入原生配置值",
+                            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                 }
                 if (permission) DsHintBanner(text = "修改或删除规则可能改变访问范围。确认目标与作用域；应用不执行权限裁决。", tone = DsStatusTone.WARNING)
                 if (field.path.last() == "eager" && !unset && text == "true")

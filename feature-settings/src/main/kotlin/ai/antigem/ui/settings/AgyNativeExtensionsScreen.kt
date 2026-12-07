@@ -135,7 +135,7 @@ private fun AgyNativeCustomizationsScreen() {
                 onDismiss = { adding = null }, onConfirm = {
                     adding = null
                     selected = AgyNativeConfigTarget(kind, value, workspace)
-                }, content = { DsTextField(value = name, onValueChange = { name = it }, label = "名称（不含文件扩展名）") })
+                }, content = { DsTextField(value = name, onValueChange = { name = it }, label = "名称（不含文件扩展名）", placeholder = "例如 code-review", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())) })
         }
     }
 }

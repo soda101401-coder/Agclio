@@ -42,6 +42,19 @@ internal fun SharedMcpSubPage(
     agents: Set<AgentKind>,
     onDismiss: () -> Unit
 ) {
+    SettingsSubPage(title = stringResource(R.string.shared_mcp_title), onBack = onDismiss) {
+        SharedMcpContent(agy, claude, codex, openCode, agents)
+    }
+}
+
+@Composable
+internal fun SharedMcpContent(
+    agy: AgyMcpManager,
+    claude: ClaudeConfigManager?,
+    codex: CodexChatBackend?,
+    openCode: OpenCodeChatBackend?,
+    agents: Set<AgentKind>
+) {
     val context = LocalContext.current
     val manager = remember(context, agy, claude, codex, openCode, agents) {
         SharedMcpManager(context, agy, claude, codex, openCode, agents)
@@ -87,8 +100,7 @@ internal fun SharedMcpSubPage(
         finally { busy = false }
     }
 
-    SettingsSubPage(title = stringResource(R.string.shared_mcp_title), onBack = onDismiss) {
-        if (nativeAgy) {
+    if (nativeAgy) {
             DsSlidingSelector(options = listOf(DsSegmentOption(false, "AGY 全局"),
                 DsSegmentOption(true, "AGY 工作区", enabled = projectPath != null)),
                 selected = workspaceScope, onSelect = { if (!busy && (!it || projectPath != null)) workspaceScope = it },
@@ -165,7 +177,6 @@ internal fun SharedMcpSubPage(
             }
         }
         DsHintBanner(text = stringResource(R.string.shared_mcp_scope))
-    }
 
     if (showPresets) {
         DsActionSheet(onDismiss = { showPresets = false }) { launch ->

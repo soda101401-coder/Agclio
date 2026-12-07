@@ -165,7 +165,9 @@ internal fun OpenCodeSavedPermissionsPanel(backend: OpenCodeChatBackend, directo
                         onValueChange = { editAction = it },
                         label = "操作",
                         singleLine = true,
-                        enabled = !busy
+                        enabled = !busy,
+                        placeholder = "例如 allow / ask / deny",
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
                     )
                     DsTextField(
                         value = editResource,

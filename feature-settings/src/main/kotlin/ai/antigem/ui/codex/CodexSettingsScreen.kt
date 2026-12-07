@@ -766,7 +766,9 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
             content = {
                 ai.antigem.ui.settings.NativeMemoryReviewContent(review)
                 ai.antigem.ui.designsystem.DsTextField(value = excerpt, onValueChange = { excerpt = it },
-                    singleLine = false, minLines = 4, maxLines = 12, label = "粘贴已审核的原文片段")
+                    singleLine = false, minLines = 4, maxLines = 12, label = "粘贴已审核的原文片段",
+                        placeholder = "粘贴已审核的记忆原文片段…",
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                 if (excerpt.isNotBlank() && !valid) Text("必须是原摘要中的连续原文，最多 32 KiB。")
             })
     }

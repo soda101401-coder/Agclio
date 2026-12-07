@@ -194,7 +194,9 @@ internal fun AgyNativeMcpCliPanel(snapshot: AgyNativeConfigSnapshot, enabled: Bo
                     SelectionContainer { Text(raw.ifBlank { "CLI 未返回列表内容" }, style = MaterialTheme.typography.bodySmall) }
                 }
                 DsTextField(value = server, onValueChange = { server = it }, label = "列表中的 MCP 原生名称",
-                    enabled = !loading, singleLine = true)
+                    enabled = !loading, singleLine = true,
+                        placeholder = "例如 github",
+                        colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
                 val valid = !loading && enabled && AgyNativePluginManager.validName(server.trim())
                 DsActionPair(secondaryLabel = "停用", primaryLabel = "启用",
                     onSecondary = { read(false) }, onPrimary = { read(true) },

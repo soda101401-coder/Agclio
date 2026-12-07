@@ -119,14 +119,18 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             modifier = Modifier.fillMaxWidth(),
             label = stringResource(R.string.browser_screen_name),
             leadingIcon = { Text("/", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-            singleLine = true
+            singleLine = true,
+            placeholder = "例如 review",
+            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         )
         DsTextField(
             value = description,
             onValueChange = { description = it },
             modifier = Modifier.fillMaxWidth(),
             label = stringResource(R.string.custom_slash_commands_screen_description_shown_in_the_list),
-            singleLine = true
+            singleLine = true,
+            placeholder = "简短说明该命令的用途（可选）",
+            colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         )
         DsTextField(
             value = expansion,
