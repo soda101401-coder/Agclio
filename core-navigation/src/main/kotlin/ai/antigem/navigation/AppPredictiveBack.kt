@@ -7,6 +7,7 @@ import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -158,27 +159,24 @@ fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Uni
 }
 
 fun Modifier.appPredictiveBackForeground(progress: AppPredictiveBackState): Modifier = composed {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(context) { ai.antigem.theme.BackTransitionStylePrefs.ensureInit(context) }
+    val backStyle by ai.antigem.theme.BackTransitionStylePrefs.style.collectAsState()
     val pageShape = rememberDevicePageShape()
     graphicsLayer {
         val fraction = progress.value
         val eased = AppMotion.predictiveBackProgress(fraction)
         val completion = progress.completion.floatValue.coerceIn(0f, 1f)
-        val scale = AppMotion.predictiveBackScale(fraction)
-        val edgeMarginPx = AppMotion.PredictiveBackEdgeMarginDp.dp.toPx()
-        // Android Predictive Back spec: scale to 90% and shift horizontally by at most (width / 20 - 8dp).
-        // Limit vertical follow so the scaled surface never crosses the 8dp top/bottom screen margin.
-        val maxVerticalY = minOf(
-            AppMotion.PredictiveBackVerticalLimitDp.dp.toPx(),
-            AppMotion.predictiveBackPreviewOffset(size.height, edgeMarginPx)
-        )
-        scaleX = scale
-        scaleY = scale
-        translationX = progress.direction.floatValue * AppMotion.predictiveBackTranslationX(
-            size.width, edgeMarginPx, fraction, completion
-        )
-        // No automatic sinking: vertical movement is driven solely by the touch delta.
-        translationY = maxVerticalY * eased * (1f - completion) *
-            tanh(progress.verticalDelta.floatValue / AppMotion.PredictiveBackVerticalResponseDp.dp.toPx().coerceAtLeast(1f))
+        val travel = (eased * 0.45f + completion * 0.55f).coerceIn(0f, 1f)
+        scaleX = 1f
+        scaleY = 1f
+        if (backStyle == ai.antigem.theme.BackTransitionStyle.VERTICAL_SHEET) {
+            translationX = 0f
+            translationY = size.height * travel
+        } else {
+            translationX = progress.direction.floatValue * size.width * travel
+            translationY = 0f
+        }
         shape = pageShape
         clip = fraction > 0f
     }

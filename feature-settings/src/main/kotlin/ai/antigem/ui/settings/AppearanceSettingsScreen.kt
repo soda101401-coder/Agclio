@@ -223,8 +223,12 @@ private fun AppearanceSubScreen(
     onSetChatFontScale: (Float) -> Unit
 ) {
     val navCtx = LocalContext.current
-    LaunchedEffect(navCtx) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(navCtx) }
+    LaunchedEffect(navCtx) {
+        ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(navCtx)
+        ai.antigem.theme.BackTransitionStylePrefs.ensureInit(navCtx)
+    }
     val navStyle by ai.antigem.data.preferences.ChatNavStylePrefs.style.collectAsStateWithLifecycle()
+    val backTransitionStyle by ai.antigem.theme.BackTransitionStylePrefs.style.collectAsStateWithLifecycle()
     val contextPosition by ai.antigem.data.preferences.ChatNavStylePrefs.contextPosition.collectAsStateWithLifecycle()
     val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsStateWithLifecycle()
     val capsuleLongPress by ai.antigem.data.preferences.ChatNavStylePrefs.longPressAction.collectAsStateWithLifecycle()
@@ -254,8 +258,15 @@ private fun AppearanceSubScreen(
             }
         }
         DsSectionHeader(stringResource(R.string.agclio_ui_general))
-        DsSettingsGroup(3, containerColor = cardBg) { index ->
+        DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
+                3 -> AppearanceInlineControl("返回动画风格（临时）") {
+                    SettingsSegments(
+                        ai.antigem.theme.BackTransitionStyle.entries.map { it to it.label },
+                        backTransitionStyle,
+                        { ai.antigem.theme.BackTransitionStylePrefs.setStyle(navCtx, it) }
+                    )
+                }
                 2 -> AppearanceInlineControl(stringResource(R.string.agclio_material_title)) {
                     val manager = ai.antigem.theme.ThemeManager
                     val blur = if (manager.frostedGlassEnabled) manager.glassBlurRadius else 0

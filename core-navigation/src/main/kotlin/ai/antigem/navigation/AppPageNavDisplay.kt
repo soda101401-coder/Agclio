@@ -7,6 +7,7 @@ import ai.antigem.theme.rememberDevicePageShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -28,21 +29,23 @@ fun <T : Any> AppPageNavDisplay(
     modifier: Modifier = Modifier,
     content: @Composable (T) -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(context) { ai.antigem.theme.BackTransitionStylePrefs.ensureInit(context) }
+    val backStyle by ai.antigem.theme.BackTransitionStylePrefs.style.collectAsState()
     val reducedMotion = LocalReducedMotion.current
     val latestContent by rememberUpdatedState(content)
     val pageShape = rememberDevicePageShape()
-    val edgeMarginPx = with(LocalDensity.current) { AppMotion.PredictiveBackEdgeMarginDp.dp.toPx() }
     NavDisplay(
         backStack = backStack,
         modifier = modifier,
         onBack = { onBack() },
-        transitionSpec = { AppMotion.Transitions.horizontalPush(forward = true, reducedMotion = reducedMotion) },
-        popTransitionSpec = { AppMotion.Transitions.horizontalPush(forward = false, reducedMotion = reducedMotion) },
+        transitionSpec = { AppMotion.Transitions.pagePush(backStyle, forward = true, reducedMotion = reducedMotion) },
+        popTransitionSpec = { AppMotion.Transitions.pagePush(backStyle, forward = false, reducedMotion = reducedMotion) },
         predictivePopTransitionSpec = { edge ->
-            AppMotion.Transitions.predictivePop(
-                reducedMotion,
-                if (edge == BackEventCompat.EDGE_RIGHT) -1 else 1,
-                edgeMarginPx
+            AppMotion.Transitions.predictivePopForStyle(
+                style = backStyle,
+                reducedMotion = reducedMotion,
+                direction = if (edge == BackEventCompat.EDGE_RIGHT) -1 else 1
             )
         },
         entryProvider = { route ->

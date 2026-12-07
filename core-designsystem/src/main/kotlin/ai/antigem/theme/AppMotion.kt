@@ -56,6 +56,38 @@ import kotlin.math.roundToInt
  * AntiGem CN 统一原生 Compose 动效规范：
  * 覆盖交互反馈、页面过渡、状态变化、手势物理阻尼与系统级“减少动态效果”降级。
  */
+enum class BackTransitionStyle(val label: String) {
+    IOS_PARALLAX("视差滑出"),
+    RECEDE_CARD("微缩退让"),
+    VERTICAL_SHEET("下拉收起")
+}
+
+object BackTransitionStylePrefs {
+    private const val PREFS_NAME = "back_transition_style_prefs"
+    private const val KEY_STYLE = "style"
+
+    @Volatile
+    private var prefs: android.content.SharedPreferences? = null
+
+    private val _style = kotlinx.coroutines.flow.MutableStateFlow(BackTransitionStyle.IOS_PARALLAX)
+    val style: kotlinx.coroutines.flow.StateFlow<BackTransitionStyle> = _style
+
+    @Synchronized
+    fun ensureInit(context: android.content.Context) {
+        if (prefs != null) return
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        prefs = sp
+        val saved = sp.getString(KEY_STYLE, null)
+        _style.value = BackTransitionStyle.entries.firstOrNull { it.name == saved } ?: BackTransitionStyle.IOS_PARALLAX
+    }
+
+    fun setStyle(context: android.content.Context, style: BackTransitionStyle) {
+        ensureInit(context)
+        prefs?.edit()?.putString(KEY_STYLE, style.name)?.apply()
+        _style.value = style
+    }
+}
+
 @Immutable
 object AppMotion {
     object Durations {
@@ -267,6 +299,62 @@ object AppMotion {
         /** NavDisplay seeks the entire animation during a held gesture; keep its endpoint a preview.
          * The navigation framework removes the outgoing destination only when the pop commits.
          */
+        fun pagePush(
+            style: BackTransitionStyle,
+            forward: Boolean = true,
+            reducedMotion: Boolean = false
+        ): ContentTransform {
+            if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
+            val enterSpec = tween<androidx.compose.ui.unit.IntOffset>(Durations.EMPHASIZED, easing = Easings.EmphasizedDecelerate)
+            val exitSpec = tween<androidx.compose.ui.unit.IntOffset>(Durations.NORMAL, easing = Easings.Standard)
+            val floatEnter = tween<Float>(Durations.EMPHASIZED, easing = Easings.EmphasizedDecelerate)
+            val floatExit = tween<Float>(Durations.NORMAL, easing = Easings.Standard)
+            return when (style) {
+                BackTransitionStyle.IOS_PARALLAX -> if (forward) {
+                    slideInHorizontally(enterSpec) { it } togetherWith
+                        (slideOutHorizontally(exitSpec) { -(it * 0.28f).roundToInt() } + fadeOut(floatExit, targetAlpha = 0.85f))
+                } else {
+                    (slideInHorizontally(enterSpec) { -(it * 0.28f).roundToInt() } + fadeIn(floatEnter, initialAlpha = 0.85f)) togetherWith
+                        slideOutHorizontally(exitSpec) { it }
+                }
+                BackTransitionStyle.RECEDE_CARD -> if (forward) {
+                    slideInHorizontally(enterSpec) { it } togetherWith
+                        (scaleOut(floatExit, targetScale = 0.965f) + fadeOut(floatExit, targetAlpha = 0.78f))
+                } else {
+                    (scaleIn(floatEnter, initialScale = 0.965f) + fadeIn(floatEnter, initialAlpha = 0.78f)) togetherWith
+                        slideOutHorizontally(exitSpec) { it }
+                }
+                BackTransitionStyle.VERTICAL_SHEET -> if (forward) {
+                    slideInVertically(enterSpec) { it } togetherWith
+                        (scaleOut(floatExit, targetScale = 0.975f) + fadeOut(floatExit, targetAlpha = 0.78f))
+                } else {
+                    (scaleIn(floatEnter, initialScale = 0.975f) + fadeIn(floatEnter, initialAlpha = 0.78f)) togetherWith
+                        slideOutVertically(exitSpec) { it }
+                }
+            }
+        }
+
+        fun predictivePopForStyle(
+            style: BackTransitionStyle,
+            reducedMotion: Boolean = false,
+            direction: Int = 1
+        ): ContentTransform {
+            if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
+            val offsetSpec = tween<androidx.compose.ui.unit.IntOffset>(Durations.EMPHASIZED, easing = Easings.Standard)
+            val floatSpec = tween<Float>(Durations.EMPHASIZED, easing = Easings.Standard)
+            return when (style) {
+                BackTransitionStyle.IOS_PARALLAX ->
+                    (slideInHorizontally(offsetSpec) { -(it * 0.28f).roundToInt() * direction } + fadeIn(floatSpec, initialAlpha = 0.85f)) togetherWith
+                        slideOutHorizontally(offsetSpec) { it * direction }
+                BackTransitionStyle.RECEDE_CARD ->
+                    (scaleIn(floatSpec, initialScale = 0.965f) + fadeIn(floatSpec, initialAlpha = 0.78f)) togetherWith
+                        slideOutHorizontally(offsetSpec) { it * direction }
+                BackTransitionStyle.VERTICAL_SHEET ->
+                    (scaleIn(floatSpec, initialScale = 0.975f) + fadeIn(floatSpec, initialAlpha = 0.78f)) togetherWith
+                        slideOutVertically(offsetSpec) { it }
+            }
+        }
+
         fun predictivePop(reducedMotion: Boolean = false, direction: Int = 1, edgeMarginPx: Float = 0f): ContentTransform {
             if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
             val motion = tween<Float>(Durations.EMPHASIZED, easing = Easings.PredictiveBackScale)
