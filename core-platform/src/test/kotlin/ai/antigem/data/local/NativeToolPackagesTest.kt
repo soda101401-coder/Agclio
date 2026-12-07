@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -21,6 +22,61 @@ class NativeToolPackagesTest {
         assertEquals("gh", NativeToolPackages.githubCliPackage("apt"))
         assertEquals("gh", NativeToolPackages.githubCliPackage("dnf"))
         assertEquals("github-cli", NativeToolPackages.githubCliPackage("apk"))
+    }
+
+    private val aptInstall = listOf("/usr/bin/apt-get", "-y", "--no-remove", "install", "gh")
+    private val dpkgRepair = listOf("/usr/bin/dpkg", "--force-confold", "--configure", "-a")
+    private val interrupted = LocalCommandResult(100,
+        "E: dpkg was interrupted, you must manually run 'dpkg --configure -a' to correct the problem.", 0)
+
+    @Test fun interruptedDpkgIsRecoveredBeforeRetryingTheSameInstall() = runBlocking {
+        val commands = mutableListOf<List<String>>()
+        val logs = mutableListOf<String>()
+        val ok = LocalCommandResult(0, "done", 0)
+        val answers = ArrayDeque(listOf(interrupted, ok, ok))
+        val result = NativeToolPackages.runAptWithDpkgRecovery(aptInstall, "/usr/bin/dpkg", {
+            commands.add(it)
+            answers.removeFirst()
+        }, { logs.add(it) })
+        assertEquals(ok, result)
+        assertEquals(listOf(aptInstall, dpkgRepair, aptInstall), commands)
+        assertEquals(1, logs.size)
+    }
+
+    @Test fun ordinaryAptFailureDoesNotModifyDpkg() = runBlocking {
+        val commands = mutableListOf<List<String>>()
+        val failure = LocalCommandResult(100, "Could not get lock /var/lib/dpkg/lock-frontend", 0)
+        val result = NativeToolPackages.runAptWithDpkgRecovery(aptInstall, "/usr/bin/dpkg", {
+            commands.add(it)
+            failure
+        }, {})
+        assertEquals(failure, result)
+        assertEquals(listOf(aptInstall), commands)
+    }
+
+    @Test fun failedDpkgRecoveryDoesNotRetryTheInstall() = runBlocking {
+        val commands = mutableListOf<List<String>>()
+        val error = runCatching {
+            NativeToolPackages.runAptWithDpkgRecovery(aptInstall, "/usr/bin/dpkg", {
+                commands.add(it)
+                if (it == aptInstall) interrupted else LocalCommandResult(1, "postinst failed", 0)
+            }, {})
+        }.exceptionOrNull()
+        assertTrue(error is IllegalStateException)
+        assertTrue(error?.message.orEmpty().contains("postinst failed"))
+        assertEquals(listOf(aptInstall, dpkgRepair), commands)
+    }
+
+    @Test fun repeatedDpkgInterruptionStopsInsteadOfLooping() = runBlocking {
+        val commands = mutableListOf<List<String>>()
+        val error = runCatching {
+            NativeToolPackages.runAptWithDpkgRecovery(aptInstall, "/usr/bin/dpkg", {
+                commands.add(it)
+                if (it == aptInstall) interrupted else LocalCommandResult(0, "", 0)
+            }, {})
+        }.exceptionOrNull()
+        assertTrue(error is IllegalStateException)
+        assertEquals(listOf(aptInstall, dpkgRepair, aptInstall), commands)
     }
 
     @Test fun aptCacheImportsOnlyCompletedRegularArchives() {

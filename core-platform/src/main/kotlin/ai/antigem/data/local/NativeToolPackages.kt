@@ -26,6 +26,28 @@ internal object NativeToolPackages {
 
     internal fun githubCliPackage(manager: String): String = if (manager == "apk") "github-cli" else "gh"
 
+    // APT refuses even download-only installs while a previous dpkg transaction is pending.
+    private fun interruptedDpkg(result: LocalCommandResult): Boolean =
+        result.exitCode > 0 && result.output.contains("dpkg was interrupted", ignoreCase = true) &&
+            result.output.contains("dpkg --configure -a")
+
+    internal suspend fun runAptWithDpkgRecovery(argv: List<String>, dpkg: String,
+        run: suspend (List<String>) -> LocalCommandResult, onLine: (String) -> Unit): LocalCommandResult {
+        val first = run(argv)
+        if (!interruptedDpkg(first)) return first
+        onLine("检测到未完成的 dpkg 安装，正在恢复软件包配置…")
+        // Preserve existing configuration files and let dpkg acquire its own locks.
+        val repair = run(listOf(dpkg, "--force-confold", "--configure", "-a"))
+        check(repair.exitCode == 0) {
+            "$dpkg 恢复失败 (" + repair.exitCode + "): " + repair.output.takeLast(2048)
+        }
+        return run(argv).also {
+            check(!interruptedDpkg(it)) {
+                "$dpkg 恢复后仍存在未完成的安装：" + it.output.takeLast(2048)
+            }
+        }
+    }
+
     private fun supportsRuntime(runtime: RuntimeEnvironment): Boolean =
         runtime.isInstalled && when (runtime) {
             is RuntimeEnvironment.Termux -> runtime.supportsStdio &&
@@ -229,7 +251,8 @@ internal object NativeToolPackages {
         val prefix = if (termux) LocalEnvironmentManager.getPrefixDir(context).canonicalPath else ""
         val manager = if (termux) "apt" else runtime.capabilities.packageManager ?: error("目标环境没有原生包管理器")
         val nativePath = if (termux) "$prefix/bin:/system/bin" else "/usr/sbin:/usr/bin:/sbin:/bin"
-        val nativeEnv = mapOf("PATH" to nativePath, "DEBIAN_FRONTEND" to "noninteractive")
+        val nativeEnv = mapOf("PATH" to nativePath, "DEBIAN_FRONTEND" to "noninteractive") +
+            if (manager == "apt") mapOf("LC_ALL" to "C") else emptyMap()
         val packageNames = when {
             githubCli -> listOf(githubCliPackage(manager))
             tool != null -> packages(tool, manager, termux)
@@ -247,7 +270,8 @@ internal object NativeToolPackages {
                 check(registered?.install == install) { "Chroot 已移除或身份已变更" }
                 // Explicit package management via existing root controller, NOT Agent stdio.
                 fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
-                val script = "export PATH=" + quote(nativePath) + "; export DEBIAN_FRONTEND=noninteractive; exec " +
+                val locale = if (manager == "apt") "export LC_ALL=C; " else ""
+                val script = "export PATH=" + quote(nativePath) + "; export DEBIAN_FRONTEND=noninteractive; " + locale + "exec " +
                     argv.joinToString(" ", transform = ::quote)
                 val args = mutableListOf("exec", "--root", install.path, "--term", "dumb")
                 if (asRoot) args += "--as-root" else args += listOf("--user", install.user)
@@ -265,10 +289,13 @@ internal object NativeToolPackages {
             return runtime.executeArgvLive(clean + argv, environment = nativeEnv) { onLine(it) }
         }
 
-        suspend fun checked(argv: List<String>, asRoot: Boolean = true): LocalCommandResult =
-            run(argv, asRoot).also {
+        fun checkedResult(argv: List<String>, result: LocalCommandResult): LocalCommandResult =
+            result.also {
                 check(it.exitCode == 0) { argv.first() + " 执行失败 (" + it.exitCode + "): " + it.output.takeLast(2048) }
             }
+
+        suspend fun checked(argv: List<String>, asRoot: Boolean = true): LocalCommandResult =
+            checkedResult(argv, run(argv, asRoot))
 
         // Use the existing privileged controller for rootfs files that Android
         // cannot open directly. Each transferred archive is staged and checked
@@ -361,18 +388,21 @@ internal object NativeToolPackages {
                     val options = listOf(apt, "-o", "Dir::Cache::archives=$cache",
                         "-o", "APT::Keep-Downloaded-Packages=true",
                         "-o", "Binary::apt::APT::Keep-Downloaded-Packages=true")
+                    suspend fun aptInstall(argv: List<String>) =
+                        runAptWithDpkgRecovery(argv, "$bin/dpkg", { run(it) }, onLine)
                     if (!cachedOnly) {
                         val download = options + listOf("-y", "--no-remove", "--download-only", "install") + packageNames
-                        val first = run(download)
+                        val first = aptInstall(download)
                         if (first.exitCode != 0) {
                             check(first.exitCode >= 0) { "下载未确认退出：" + first.output.takeLast(1024) }
                             checked(options + "update")
-                            checked(download)
+                            checkedResult(download, aptInstall(download))
                         }
                         if (hostCache != null && store != null) copyAptArchives(hostCache, store)
                         else if (rootChroot != null && store != null) retainRootArchives(store, cache)
                     }
-                    checked(options + listOf("-y", "--no-remove", "--no-download", "install") + packageNames)
+                    val install = options + listOf("-y", "--no-remove", "--no-download", "install") + packageNames
+                    checkedResult(install, aptInstall(install))
                 }
                 "apk" -> {
                     val cache = "/var/cache/agclio-native/apk"
