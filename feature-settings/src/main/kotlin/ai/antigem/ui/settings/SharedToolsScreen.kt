@@ -20,8 +20,6 @@ import ai.antigem.data.local.SharedAndroidSdk
 import ai.antigem.data.local.SharedTool
 import ai.antigem.data.local.SharedToolInventory
 import ai.antigem.data.local.SharedTools
-import ai.antigem.ui.designsystem.DsAction
-import ai.antigem.ui.designsystem.DsActionGroup
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
@@ -94,6 +92,82 @@ internal fun SharedToolsScreen(cardBg: Color) {
     var expanded by remember { mutableStateOf<SharedTool?>(null) }
     var licenseTool by remember { mutableStateOf<SharedTool?>(null) }
     var versionTool by remember { mutableStateOf<SharedTool?>(null) }
+    var advancedTool by remember { mutableStateOf<SharedTool?>(null) }
+    advancedTool?.let { tool ->
+        val info = inventory?.get(tool)
+        val envTool = currentEnvDevTools[tool]
+        val busy = states[tool]?.running == true
+        val canImportPortable = SharedTools.canImportPortableTool(context, tool)
+        val alreadyInStore = envTool?.version != null &&
+            info?.releases?.any { it.version == envTool.version } == true
+        val canExportPortable = envTool?.path?.startsWith("/opt/agclio/kernel-tools/") == true && !alreadyInStore
+        val canInstallNative = SharedTools.canInstallNative(context, tool)
+        DsActionSheet(onDismiss = { advancedTool = null }) { launch ->
+            DsSectionHeader("${tool.title} · 高级操作")
+            if (canImportPortable) {
+                DsActionItem(
+                    text = {
+                        Column {
+                            Text("离线复制到当前 Linux 环境")
+                            Text(
+                                "复制已下载版本到当前容器，不依赖运行时挂载",
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    enabled = !busy,
+                    onClick = launch { SharedTools.importPortableTool(context, tool) },
+                )
+            }
+            if (canExportPortable) {
+                DsActionItem(
+                    text = {
+                        Column {
+                            Text("导出当前版本到公共仓库")
+                            Text(
+                                "保留当前安装，不自动切换其他环境",
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    enabled = !busy,
+                    onClick = launch { SharedTools.exportPortableTool(context, tool, runtime.id) },
+                )
+            }
+            if (canInstallNative) {
+                DsActionItem(
+                    text = {
+                        Column {
+                            Text("使用原生包管理器安装")
+                            Text(
+                                "通过当前环境的软件源安装原生软件包",
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    enabled = !busy,
+                    onClick = launch { SharedTools.installNative(context, tool) },
+                )
+                DsActionItem(
+                    text = {
+                        Column {
+                            Text("仅使用本地原生缓存安装")
+                            Text(
+                                "不联网下载，缺少依赖或索引时直接报错",
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    enabled = !busy,
+                    onClick = launch { SharedTools.installNative(context, tool, cachedOnly = true) },
+                )
+            }
+        }
+    }
     versionTool?.let { tool ->
         var attempts by remember(tool) { mutableStateOf(0) }
         val choices by produceState<Result<List<String>>?>(null, tool, attempts) {
@@ -229,19 +303,24 @@ internal fun SharedToolsScreen(cardBg: Color) {
                         Formatter.formatFileSize(context, downloadedBytes))
                     busy -> stringResource(R.string.shared_tools_working)
                     envTool?.installed == true && envTool.compatible ->
-                        envTool.version?.let { "环境：$it" } ?: "环境已装"
+                        envTool.version ?: "已就绪"
                     inventoryResult?.isFailure == true -> "—"
                     inventory == null -> stringResource(R.string.shared_tools_loading)
-                    version != null -> "仓库：$version"
+                    version != null -> version
                     info?.releases?.isNotEmpty() == true -> stringResource(R.string.shared_tools_disabled)
                     else -> stringResource(R.string.shared_tools_not_installed)
                 }
-                val rowSubtitle = if (envTool?.installed == true && !envTool.path.isNullOrBlank()) {
-                    "${tool.source} · 当前环境：${envTool.path}" +
-                        (version?.let { " · 仓库：$it" } ?: "")
-                } else {
-                    tool.source
-                }
+                val sizeLabel = info?.takeIf { it.bytes > 0L }?.let { Formatter.formatFileSize(context, it.bytes) }
+                val rowSubtitle = buildList {
+                    add(tool.source)
+                    if (envTool?.installed == true && envTool.compatible) add("当前环境已就绪")
+                    if (sizeLabel != null) add(sizeLabel)
+                }.joinToString(" · ")
+                val alreadyInStore = envTool?.version != null &&
+                    info?.releases?.any { it.version == envTool.version } == true
+                val hasAdvancedActions = SharedTools.canImportPortableTool(context, tool) ||
+                    (envTool?.path?.startsWith("/opt/agclio/kernel-tools/") == true && !alreadyInStore) ||
+                    SharedTools.canInstallNative(context, tool)
                 Column {
                     DsSettingsRow(title = tool.title, subtitle = rowSubtitle,
                         trailingText = status, expanded = opened,
@@ -262,7 +341,7 @@ internal fun SharedToolsScreen(cardBg: Color) {
                         }
                     }
                     DsExpandableContent(expanded = opened) {
-                        if (info != null && info.releases.isNotEmpty()) {
+                        if (info != null && info.releases.size > 1) {
                             DsSectionHeader(stringResource(R.string.shared_tools_versions,
                                 Formatter.formatFileSize(context, info.bytes)))
                             info.releases.forEach { release ->
@@ -292,28 +371,6 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                     else SharedTools.install(context, tool, requestedVersion = state?.requestedVersion)
                                 })
                         }
-                        if (SharedTools.canImportPortableTool(context, tool)) {
-                            DsSettingsRow(title = "离线导入到当前 Linux 环境",
-                                subtitle = "复制仓库中选定的版本，独立安装，不依赖运行时挂载",
-                                enabled = !busy,
-                                onClick = { SharedTools.importPortableTool(context, tool) })
-                        }
-                        if (envTool?.path?.startsWith("/opt/agclio/kernel-tools/") == true) {
-                            DsSettingsRow(title = "导出完整发行包到公共仓库",
-                                subtitle = "保留当前安装和版本，不自动切换其他环境",
-                                enabled = !busy,
-                                onClick = { SharedTools.exportPortableTool(context, tool, runtime.id) })
-                        }
-                        if (SharedTools.canInstallNative(context, tool)) {
-                            DsSettingsRow(title = "安装到当前环境（原生软件包）",
-                                subtitle = "使用环境的软件源及安装包缓存",
-                                enabled = !busy,
-                                onClick = { SharedTools.installNative(context, tool) })
-                            DsSettingsRow(title = "仅使用原生安装包缓存",
-                                subtitle = "缺少依赖或索引时报告失败，不联网下载",
-                                enabled = !busy,
-                                onClick = { SharedTools.installNative(context, tool, cachedOnly = true) })
-                        }
                         if (tool.onlineVersions) {
                             DsSettingsRow(title = stringResource(R.string.shared_tools_choose_version),
                                 enabled = !busy && SharedTools.supported(context),
@@ -330,6 +387,12 @@ internal fun SharedToolsScreen(cardBg: Color) {
                             DsSettingsRow(title = stringResource(R.string.shared_tools_disable),
                                 subtitle = stringResource(R.string.shared_tools_disable_note),
                                 enabled = !busy, onClick = { SharedTools.select(context, tool, null) })
+                        }
+                        if (hasAdvancedActions) {
+                            DsSettingsRow(title = "高级操作",
+                                subtitle = "离线复制、原生包管理器安装等",
+                                enabled = !busy,
+                                onClick = { advancedTool = tool })
                         }
                         if (!state?.message.isNullOrBlank()) {
                             if (state?.failed == true) DsHintBanner(text = state?.message.orEmpty(), tone = DsStatusTone.DANGER,
@@ -401,18 +464,11 @@ private fun CliRepositoryImportSection(
         DsHintBanner(text = it.message ?: "CLI 仓库读取失败", tone = DsStatusTone.DANGER)
         DsSettingsRow(title = "重新读取版本", onClick = { refreshTick++ })
     }
-    Text(
-        "APP 软件仓库仅负责下载与缓存完整发行包，各运行环境独立安装与运行；导入仅复制二进制组件，不复制账户、认证或 HOME 配置。",
-        style = AntiGemDesign.typography.rowSubtitle,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 
     DsSettingsGroup(SharedTools.cliTools.size, containerColor = cardBg) { index ->
         val tool = SharedTools.cliTools[index]
-        val inv = cliInventories[tool.id]
         val job = cliJobs[tool.id]
         val running = job?.running == true
-        val cachedVersions = inv?.releases?.map { it.version }.orEmpty()
         val downloaded = job?.downloadedBytes
         val total = job?.totalBytes
         val extracting = job?.extracting == true
@@ -502,46 +558,19 @@ private fun CliRepositoryImportSection(
         }
     }
 
-    if (environments.isNotEmpty()) {
-        DsSectionHeader("各环境实际安装状态")
-        DsSettingsGroup(environments.size, containerColor = cardBg) { index ->
-            val env = environments[index]
-            val items = envStatuses?.get(env.id).orEmpty()
-            val summary = items.joinToString(" · ") { item ->
-                val ver = item.version ?: "版本未知"
-                when {
-                    item.installed && item.compatible -> "${item.toolId} $ver"
-                    item.installed -> "${item.toolId} $ver（不兼容）"
-                    else -> "${item.toolId}未装"
-                }
-            }.ifBlank { "正在检测…" }
+    if (environments.size > 1) {
+        DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(
-                title = "${env.title} (${env.libc.name.lowercase()})",
-                subtitle = summary,
-                showChevron = false,
-                enabled = false,
-                onClick = {},
+                title = "跨环境同步 CLI",
+                subtitle = "已检测到 ${environments.size} 个运行环境，可按需导入或采集兼容二进制",
+                enabled = !importBusy,
+                onClick = {
+                    selectedEnvs = environments.map { it.id }.toSet()
+                    showImportSheet = true
+                },
             )
         }
     }
-
-    DsActionGroup(actions = listOf(
-        DsAction(
-            label = "导入到运行环境",
-            onClick = {
-                selectedEnvs = environments.map { it.id }.toSet()
-                showImportSheet = true
-            },
-            kind = DsButtonKind.PRIMARY,
-            enabled = !importBusy && environments.isNotEmpty(),
-        ),
-        DsAction(
-            label = "从环境采集到仓库",
-            onClick = { showCaptureSheet = true },
-            kind = DsButtonKind.SECONDARY,
-            enabled = !importBusy && environments.isNotEmpty(),
-        ),
-    ))
 
     if (importBusy) {
         DsLoadingRow("正在离线导入组件到目标环境…")
@@ -616,6 +645,14 @@ private fun CliRepositoryImportSection(
                             importBusy = false
                         }
                     }
+                },
+            )
+            DsActionItem(
+                text = { Text("从已有环境采集到公共仓库…") },
+                enabled = !importBusy,
+                onClick = {
+                    showImportSheet = false
+                    showCaptureSheet = true
                 },
             )
         }
