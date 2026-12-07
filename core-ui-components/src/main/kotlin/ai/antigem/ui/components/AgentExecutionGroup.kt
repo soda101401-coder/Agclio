@@ -133,7 +133,7 @@ fun AgentExecutionGroup(
         }
     }
     if (cardWhenExpanded) AgentExecutionSurface(active = active, modifier = modifier,
-        showSurface = expanded, cornerRadius = AntiGemDesign.radii.md, content = body)
+        showSurface = true, cornerRadius = AntiGemDesign.radii.md, content = body)
     else if (inlineRow) Column(modifier = modifier, content = body)
     else AgentExecutionSurface(active = active, modifier = modifier, content = body)
 }
