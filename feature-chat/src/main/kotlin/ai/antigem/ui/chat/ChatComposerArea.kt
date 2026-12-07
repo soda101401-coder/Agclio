@@ -343,7 +343,7 @@ internal fun ChatComposerArea(
                 }
 
                 // Workspace placement is a display preference; the picker and current conversation stay shared.
-                LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
+                remember(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
                 val showBottomWorkspace = state.navStyle.usesBottomWorkspace && !isReadOnlyChat
                 val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
                 val showLocalRuntime = showBottomWorkspace && !isPaseoChat && currentConv?.isCloud != true &&
