@@ -318,7 +318,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     private fun pauseIdleTransports() {
-        if (foregroundAcpActive || agyAuthBusy()) return
+        if (foregroundAcpActive || agyAuthBusy(null)) return
         executors.keys.toList().forEach { id ->
             val state = stateOrNull(id)
             if (state == null || isSessionIdle(state)) {
