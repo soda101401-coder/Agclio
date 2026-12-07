@@ -280,19 +280,6 @@ internal fun ExtensionsMenuScreen(
     }
 }
 
-/** Shared instructions, memory and history belong together, independently of any Agent. */
-@Composable
-internal fun ContextMemoryMenuScreen(cardBg: Color, onNavigate: (SettingsSection) -> Unit) {
-    SettingsRowList(cardBg = cardBg, groups = listOf(listOf(
-        SettingsRowItem(DsRoundedIcons.Context, AppColors.primary, stringResource(SettingsSection.GLOBAL_CONTEXT.titleRes)) {
-            onNavigate(SettingsSection.GLOBAL_CONTEXT)
-        },
-        SettingsRowItem(DsRoundedIcons.Memory, AppColors.primary, stringResource(SettingsSection.AGENT_MEMORY.titleRes)) {
-            onNavigate(SettingsSection.AGENT_MEMORY)
-        }
-    )))
-}
-
 /** Settings → 开发工具：GitHub、ADB、Android 自动化与 Termux:API。 */
 @Composable
 internal fun DevToolsMenuScreen(

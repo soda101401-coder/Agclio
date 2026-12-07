@@ -502,26 +502,32 @@ private fun PermissionsPage(deps: ClaudeSettingsDeps) {
     var behavior by remember { mutableStateOf("allow") }
     if (settings == null) Hint(stringResource(R.string.claude_settings_screen_loading_settings))
 
-    // The bridge reports prerequisite evidence, not a guarantee of effective isolation.
-    val sandbox by deps.config.sandbox.collectAsState()
-    LaunchedEffect(Unit) { deps.config.loadSandbox() }
-    SettingsContentCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                SectionTitle(stringResource(R.string.claude_settings_screen_sandbox_commands))
-                Hint(
-                    when {
-                        sandbox == null -> stringResource(R.string.claude_settings_screen_checking_whether_the_sandbox_can_run_on)
-                        sandbox?.available == true -> stringResource(R.string.claude_settings_screen_run_claude_s_shell_commands_in_an)
-                        else -> stringResource(R.string.claude_settings_screen_not_available_here_auto_mode_already_asks, (sandbox?.reason ?: "原因未知").toString())
-                    }
+    val context = LocalContext.current
+    val localSandboxEnabled by remember(context) {
+        ai.antigem.data.local.LocalCliSandboxPrefs.observeEnabled(context)
+    }.collectAsState()
+    if (AuthPreferences.currentRemoteMode || localSandboxEnabled) {
+        // The bridge reports prerequisite evidence, not a guarantee of effective isolation.
+        val sandbox by deps.config.sandbox.collectAsState()
+        LaunchedEffect(Unit) { deps.config.loadSandbox() }
+        SettingsContentCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    SectionTitle(stringResource(R.string.claude_settings_screen_sandbox_commands))
+                    Hint(
+                        when {
+                            sandbox == null -> stringResource(R.string.claude_settings_screen_checking_whether_the_sandbox_can_run_on)
+                            sandbox?.available == true -> stringResource(R.string.claude_settings_screen_run_claude_s_shell_commands_in_an)
+                            else -> stringResource(R.string.claude_settings_screen_not_available_here_auto_mode_already_asks, (sandbox?.reason ?: "原因未知").toString())
+                        }
+                    )
+                }
+                DsSwitch(
+                    checked = sandbox?.enabled == true,
+                    enabled = settings != null && (sandbox?.available == true || sandbox?.enabled == true),
+                    onCheckedChange = { deps.config.setSandboxEnabled(it) }
                 )
             }
-            DsSwitch(
-                checked = sandbox?.enabled == true,
-                enabled = settings != null && (sandbox?.available == true || sandbox?.enabled == true),
-                onCheckedChange = { deps.config.setSandboxEnabled(it) }
-            )
         }
     }
 

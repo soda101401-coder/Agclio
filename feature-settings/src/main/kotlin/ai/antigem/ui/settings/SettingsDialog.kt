@@ -105,7 +105,6 @@ enum class SettingsSection(
     PASEO("Paseo", "Daemon connection, workspaces, providers, models and execution", R.string.settings_section_paseo_title, R.string.settings_section_paseo_subtitle),
     AGENTS("Agents", "Run Antigravity, Claude Code, OpenCode, Codex or several", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
     AGENTS_ACP("ACP 管理", "", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
-    CONTEXT_MEMORY("Context & memory", "Shared instructions, memory and history", R.string.settings_section_context_memory_title, R.string.settings_section_context_memory_subtitle),
     GLOBAL_CONTEXT("Global context", "What every chat is told about this app, and your own instructions", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
     AGENT_MEMORY("Agent memory & history", "Preserved historical memories and saved chats (legacy auto-sync paused)", R.string.settings_section_agent_memory_title, R.string.settings_section_agent_memory_subtitle),
     AGENT_HISTORY("Saved chats", "Preserved historical chats: read, edit or remove", R.string.settings_section_agent_history_title, R.string.settings_section_agent_history_subtitle),
@@ -498,7 +497,6 @@ fun SettingsDialog(
                             ai.antigem.ui.agents.AcpSettings(enabledAgents)
                         }
 
-                        SettingsSection.CONTEXT_MEMORY -> ContextMemoryMenuScreen(cardBg) { currentSection = it }
                         SettingsSection.GLOBAL_CONTEXT -> GlobalContextScreen(codex)
                         SettingsSection.AGENT_MEMORY -> AgentMemoryScreen(
                             onOpenHistory = { currentSection = SettingsSection.AGENT_HISTORY },

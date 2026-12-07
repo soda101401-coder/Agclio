@@ -48,18 +48,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** The row on Settings that opens [AgentMemoryScreen] (legacy auto-sync paused; historical data preserved). */
-@Composable
-fun AgentMemoryEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    DsSettingsGroup(1, modifier = modifier.fillMaxWidth()) {
-        DsSettingsRow(
-            title = stringResource(R.string.agent_memory_screen_agent_memory_history),
-            subtitle = "原生记忆、公共知识分发与历史记录",
-            icon = DsRoundedIcons.Memory, showChevron = true, onClick = onClick
-        )
-    }
-}
-
 /**
  * Settings → Chat → Agent memory & history: read/manage preserved historical memories and saved chats
  * Native Agents own learning; explicitly distributed shared notes are read on demand.
