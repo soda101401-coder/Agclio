@@ -285,16 +285,8 @@ object AppMotion {
                 fadeOut(tween(Durations.MICRO, easing = Easings.EmphasizedAccelerate))
         }
 
-        fun horizontalPush(forward: Boolean = true, reducedMotion: Boolean = false): ContentTransform {
-            if (reducedMotion) {
-                return EnterTransition.None togetherWith ExitTransition.None
-            }
-            val sign = if (forward) 1 else -1
-            return (slideInHorizontally(tween(Durations.NORMAL, easing = Easings.EmphasizedDecelerate)) { it / 8 * sign } +
-                fadeIn(tween(Durations.FAST))) togetherWith
-                (slideOutHorizontally(tween(Durations.FAST, easing = Easings.EmphasizedAccelerate)) { -it / 10 * sign } +
-                    fadeOut(tween(Durations.MICRO)))
-        }
+        fun horizontalPush(forward: Boolean = true, reducedMotion: Boolean = false): ContentTransform =
+            pagePush(BackTransitionStylePrefs.style.value, forward = forward, reducedMotion = reducedMotion)
 
         /** NavDisplay seeks the entire animation during a held gesture; keep its endpoint a preview.
          * The navigation framework removes the outgoing destination only when the pop commits.
@@ -355,16 +347,8 @@ object AppMotion {
             }
         }
 
-        fun predictivePop(reducedMotion: Boolean = false, direction: Int = 1, edgeMarginPx: Float = 0f): ContentTransform {
-            if (reducedMotion) return EnterTransition.None togetherWith ExitTransition.None
-            val motion = tween<Float>(Durations.EMPHASIZED, easing = Easings.PredictiveBackScale)
-            return EnterTransition.None togetherWith (
-                scaleOut(targetScale = PredictiveBackTargetScale, animationSpec = motion) +
-                    slideOutHorizontally(tween(Durations.EMPHASIZED, easing = Easings.PredictiveBackScale)) { width ->
-                        predictiveBackPreviewOffset(width.toFloat(), edgeMarginPx).roundToInt() * direction
-                    }
-                )
-        }
+        fun predictivePop(reducedMotion: Boolean = false, direction: Int = 1, edgeMarginPx: Float = 0f): ContentTransform =
+            predictivePopForStyle(BackTransitionStylePrefs.style.value, reducedMotion = reducedMotion, direction = direction)
 
         fun expand(reducedMotion: Boolean): EnterTransition =
             if (reducedMotion) EnterTransition.None

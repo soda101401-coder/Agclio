@@ -437,14 +437,50 @@ internal fun ChatComposerArea(
                         {
                             val convId = state.currentConv.id
                             val goalSnapshot by viewModel.codexBackend.goal.collectAsState()
+                            var goalAnchor by remember { mutableStateOf<IntRect?>(null) }
+                            var goalExpanded by remember(convId) { mutableStateOf(false) }
+                            val goalTransition = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+                            LaunchedEffect(goalExpanded) { goalTransition.targetState = goalExpanded }
                             LaunchedEffect(convId) {
                                 viewModel.codexBackend.goalAction("status", quiet = true)
                             }
                             val activeGoal = goalSnapshot?.takeIf { it.threadId == convId }
-                            ExecutionGoalCapsule(
-                                goal = activeGoal,
-                                onClick = callbacks.onOpenCodexGoal
-                            )
+                            Box {
+                                ExecutionGoalCapsule(
+                                    goal = activeGoal,
+                                    expanded = goalExpanded,
+                                    modifier = Modifier.dsReportButtonAnchor { goalAnchor = it },
+                                    onClick = { goalExpanded = !goalExpanded }
+                                )
+                                val anchor = goalAnchor
+                                if (anchor != null && (goalExpanded || goalTransition.currentState || !goalTransition.isIdle)) {
+                                    DsButtonAnchoredPopup(
+                                        anchor = anchor,
+                                        onDismissRequest = { goalExpanded = false },
+                                        horizontalAlignment = Alignment.End
+                                    ) {
+                                        DsAnchoredPopupMotion(
+                                            visibleState = goalTransition,
+                                            origin = androidx.compose.ui.graphics.TransformOrigin(0.85f, 1f)
+                                        ) {
+                                            ai.antigem.ui.designsystem.DsFloatingPopover(
+                                                modifier = Modifier
+                                                    .widthIn(min = 280.dp, max = 356.dp)
+                                                    .heightIn(max = 420.dp),
+                                                contentPadding = PaddingValues(0.dp),
+                                                cornerRadius = AntiGemDesign.radii.popover,
+                                                backdrop = true
+                                            ) {
+                                                CodexGoalCardContent(
+                                                    backend = viewModel.codexBackend,
+                                                    conversationId = convId,
+                                                    onDismiss = { goalExpanded = false }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     } else null,
                     workspaceAction = if (showBottomWorkspace) {
@@ -917,6 +953,8 @@ private fun nativeComposerSections(
 @Composable
 private fun ExecutionGoalCapsule(
     goal: ai.antigem.data.agent.codex.CodexChatBackend.NativeGoal?,
+    expanded: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val statusTone = when (goal?.status) {
@@ -947,12 +985,16 @@ private fun ExecutionGoalCapsule(
     }
     Surface(
         shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-        color = ai.antigem.ui.designsystem.dsMaterialCardColor(MaterialTheme.colorScheme.surfaceVariant),
+        color = ai.antigem.ui.designsystem.dsMaterialCardColor(
+            if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
+            else MaterialTheme.colorScheme.surfaceVariant
+        ),
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+            if (expanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
         ),
-        modifier = Modifier
+        modifier = modifier
             .widthIn(max = 172.dp)
             .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
             .clickable(onClick = onClick)
