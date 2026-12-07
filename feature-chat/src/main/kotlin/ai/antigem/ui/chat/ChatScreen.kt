@@ -1897,7 +1897,7 @@ fun ChatScreen(
     }
     val convKey = currentConv?.id ?: "empty"
     val shouldFoldTools = chatDisplayPolicy.mode != ai.antigem.domain.model.ChatDisplayMode.DETAILED
-    val foldMinimum = defaultFoldMinimum.takeIf { it >= 2 } ?: 1
+    val foldMinimum = if (defaultFoldMinimum <= 0) 0 else defaultFoldMinimum
     var expandedToolRuns by remember(convKey) { mutableStateOf(emptySet<String>()) }
     val feedItems by rememberChatFeedItems(
         convKey, FeedInput(messages, selectedModelId, modelNameOf, chatDisplayPolicy, expandedToolRuns, foldMinimum)

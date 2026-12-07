@@ -144,7 +144,8 @@ internal fun applyDisplayPolicyAndFolding(
         }
     }
     if (policy.mode == ChatDisplayMode.DETAILED) return filtered
-    return foldCompletedTools(filtered, expandedKeys, if (concise) 1 else foldMinimum.coerceAtLeast(1))
+    if (!concise && foldMinimum <= 0) return filtered
+    return foldCompletedTools(filtered, expandedKeys, if (concise) 1 else foldMinimum)
 }
 
 /** Walk the same contiguous process groups for both disclosure keys and rendering. */
@@ -554,14 +555,21 @@ object ChatFeedCache {
         }
         if (contentToParse.isNotEmpty() || msg.toolCalls.isNotEmpty()) {
             val blocks = parseMarkdownBlocks(contentToParse, msg.toolCalls)
+            val lastToolIndex = blocks.indexOfLast { it is MarkdownBlock.AgentTool }
             for (i in blocks.indices) {
+                val block = blocks[i]
+                val isIntermediate = lastToolIndex >= 0 && i < lastToolIndex &&
+                    block !is MarkdownBlock.AgentThought &&
+                    block !is MarkdownBlock.AgentTool &&
+                    block !is MarkdownBlock.AgentError
                 out.add(
                     ChatFeedItem.AssistantBlock(
                         messageId = msg.id,
                         blockIndex = i,
-                        block = blocks[i],
+                        block = block,
                         isFirst = i == 0,
-                        isLast = i == blocks.lastIndex
+                        isLast = i == blocks.lastIndex,
+                        isIntermediate = isIntermediate
                     )
                 )
             }
