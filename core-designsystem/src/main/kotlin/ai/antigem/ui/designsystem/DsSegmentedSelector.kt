@@ -8,8 +8,11 @@ import ai.antigem.theme.LocalReducedMotion
 import ai.antigem.theme.isAppInDarkTheme
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationEndReason
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -179,13 +182,18 @@ fun <T> DsSlidingSelector(
     val haptic = LocalHapticFeedback.current
     val layoutDirection = LocalLayoutDirection.current
 
-    val indicator = remember {
-        Animatable(
-            initialValue = Offset.Zero,
-            typeConverter = Offset.VectorConverter,
-            visibilityThreshold = Offset(1.5f, 1.5f)
-        )
+    val indicatorLeft = remember { Animatable(initialValue = 0f, visibilityThreshold = 0.5f) }
+    val indicatorRight = remember { Animatable(initialValue = 0f, visibilityThreshold = 0.5f) }
+    var hasInitializedIndicator by remember { mutableStateOf(false) }
+    var releaseVelocityX by remember { mutableFloatStateOf(0f) }
+
+    val leadSpring = remember {
+        spring<Float>(dampingRatio = 0.68f, stiffness = 980f, visibilityThreshold = 0.5f)
     }
+    val trailSpring = remember {
+        spring<Float>(dampingRatio = 0.72f, stiffness = 480f, visibilityThreshold = 0.5f)
+    }
+
     var isPressed by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var dragX by remember { mutableFloatStateOf(Float.NaN) }
@@ -206,32 +214,61 @@ fun <T> DsSlidingSelector(
         if (dragging) return@LaunchedEffect
         if (targetBounds == null) {
             dragX = Float.NaN
-            indicator.snapTo(Offset.Zero)
+            hasInitializedIndicator = false
+            indicatorLeft.snapTo(0f)
+            indicatorRight.snapTo(0f)
             return@LaunchedEffect
         }
         if (!dragX.isNaN()) {
             val startPos = segmentIndicatorAt(dragX, measuredBounds)
             if (startPos.y > 0f) {
-                indicator.snapTo(startPos)
+                indicatorLeft.snapTo(startPos.x)
+                indicatorRight.snapTo(startPos.x + startPos.y)
+                hasInitializedIndicator = true
             }
             // A new drag may have started while snapTo was suspended.
             if (dragging) return@LaunchedEffect
             dragX = Float.NaN
         }
-        val targetPosition = Offset(targetBounds.left, targetBounds.width)
+        val targetLeft = targetBounds.left
+        val targetRight = targetBounds.right
         val shouldNotifySettled = pendingSettleTarget == selected
-        if (reducedMotion || indicator.value.y == 0f) {
-            indicator.snapTo(targetPosition)
+        if (reducedMotion || !hasInitializedIndicator) {
+            releaseVelocityX = 0f
+            indicatorLeft.snapTo(targetLeft)
+            indicatorRight.snapTo(targetRight)
+            hasInitializedIndicator = true
             if (shouldNotifySettled) {
                 pendingSettleTarget = null
                 currentOnSettled?.invoke(selected)
             }
         } else {
-            val result = indicator.animateTo(
-                targetValue = targetPosition,
-                animationSpec = AppMotion.Springs.snappy(reducedMotion = false)
-            )
-            if (result.endReason == AnimationEndReason.Finished && pendingSettleTarget == selected) {
+            val movingRight = targetLeft >= indicatorLeft.value
+            val leftSpec = if (movingRight) trailSpring else leadSpring
+            val rightSpec = if (movingRight) leadSpring else trailSpring
+            val initVel = releaseVelocityX
+            releaseVelocityX = 0f
+            val finished = coroutineScope {
+                val leftJob = async {
+                    indicatorLeft.animateTo(
+                        targetValue = targetLeft,
+                        animationSpec = leftSpec,
+                        initialVelocity = initVel
+                    )
+                }
+                val rightJob = async {
+                    indicatorRight.animateTo(
+                        targetValue = targetRight,
+                        animationSpec = rightSpec,
+                        initialVelocity = initVel
+                    )
+                }
+                val lRes = leftJob.await()
+                val rRes = rightJob.await()
+                lRes.endReason == AnimationEndReason.Finished &&
+                    rRes.endReason == AnimationEndReason.Finished
+            }
+            if (finished && pendingSettleTarget == selected) {
                 pendingSettleTarget = null
                 currentOnSettled?.invoke(selected)
             }
@@ -258,12 +295,17 @@ fun <T> DsSlidingSelector(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (currentOptions.isEmpty()) return@awaitEachGesture
+                    val velocityTracker = VelocityTracker()
+                    velocityTracker.addPosition(down.uptimeMillis, down.position)
                     isPressed = true
                     pendingSettleTarget = null
                     val selectedBounds = bounds[currentSelected]
                     val downX = down.position.x - startInsetPx
-                    val visibleIndicator = if (dragX.isNaN()) indicator.value
-                        else segmentIndicatorAt(dragX, measuredBounds)
+                    val visibleIndicator = if (dragX.isNaN()) {
+                        val l = indicatorLeft.value
+                        val r = indicatorRight.value
+                        Offset(l, (r - l).coerceAtLeast(0f))
+                    } else segmentIndicatorAt(dragX, measuredBounds)
                     val pressedIndicator = (visibleIndicator.y > 0f &&
                         downX in visibleIndicator.x..(visibleIndicator.x + visibleIndicator.y)) ||
                         (selectedBounds != null && downX in selectedBounds.left..selectedBounds.right)
@@ -282,9 +324,13 @@ fun <T> DsSlidingSelector(
                             if (!change.pressed) {
                                 val target = if (dragging) {
                                     change.consume()
+                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                    releaseVelocityX = (velocityTracker.calculateVelocity().x * 0.65f)
+                                        .coerceIn(-1800f, 1800f)
                                     dragX = change.position.x - startInsetPx
                                     nearestEnabledSegment(dragX, currentOptions, bounds)
                                 } else {
+                                    releaseVelocityX = 0f
                                     // A tap still respects child gesture consumption in Main.
                                     val up = awaitPointerEvent(PointerEventPass.Main).changes
                                         .firstOrNull { it.id == down.id } ?: break
@@ -329,6 +375,7 @@ fun <T> DsSlidingSelector(
                                 }
                             }
                             change.consume()
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
                             dragX = change.position.x - startInsetPx
                             val nextPreview = nearestEnabledSegment(dragX, currentOptions, bounds)
                             previewValue = nextPreview
@@ -348,12 +395,24 @@ fun <T> DsSlidingSelector(
                 // Spring settling already holds the measured position. Only a live drag
                 // needs neighboring bounds for continuous width interpolation.
                 val x = dragX
-                val position = if (x.isNaN()) indicator.value
-                    else segmentIndicatorAt(x, measuredBounds)
+                val position = if (x.isNaN()) {
+                    val l = indicatorLeft.value
+                    val r = indicatorRight.value
+                    val clampedLeft = minOf(l, r)
+                    val clampedWidth = (maxOf(l, r) - clampedLeft).coerceAtLeast(0f)
+                    Offset(clampedLeft, clampedWidth)
+                } else {
+                    segmentIndicatorAt(x, measuredBounds)
+                }
+                val restWidth = targetBounds?.width?.takeIf { it > 0f } ?: position.y
+                val stretchRatio = if (!reducedMotion && restWidth > 0f) {
+                    ((position.y - restWidth) / restWidth).coerceIn(0f, 0.45f)
+                } else 0f
+                val jellyCompressPx = 2.2.dp.toPx() * stretchRatio
                 val rect = slidingIndicatorRect(
                     this@drawBehind.size.width, this@drawBehind.size.height, position, startInset.toPx(), endInset.toPx(),
                     topInset.toPx(), bottomInset.toPx(), 2.dp.toPx() * morphProgress,
-                    1.dp.toPx() * morphProgress
+                    1.dp.toPx() * morphProgress + jellyCompressPx
                 )
                 if (rect != null) {
                     val rawLeft = rect.left
@@ -388,16 +447,17 @@ fun <T> DsSlidingSelector(
             key(option.value) {
                 val itemEnabled = enabled && option.enabled
                 val isSelected = option.value == selected
-                val isHighlighted by remember(option.value, selected, indicator, bounds) {
+                val isHighlighted by remember(option.value, selected, indicatorLeft, indicatorRight, bounds) {
                     derivedStateOf {
                         val activePreview = previewValue
                         if (activePreview != null) {
                             activePreview == option.value
                         } else {
                             val center = bounds[option.value]?.center?.x
-                            val pos = indicator.value
-                            if (center != null && pos.y > 0f) {
-                                center >= pos.x && center <= pos.x + pos.y
+                            val l = minOf(indicatorLeft.value, indicatorRight.value)
+                            val r = maxOf(indicatorLeft.value, indicatorRight.value)
+                            if (center != null && r > l) {
+                                center >= l && center <= r
                             } else {
                                 option.value == selected
                             }
