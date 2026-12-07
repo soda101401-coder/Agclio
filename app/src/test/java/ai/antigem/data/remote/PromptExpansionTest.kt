@@ -106,6 +106,7 @@ class PromptExpansionTest {
         val text = "/compact /fix keep these arguments"
         assertEquals(text, PromptExpansion.expand(text, listOf("compact")))
         assertEquals(text, PromptExpansion.expand(text, listOf("/compact")))
+        assertEquals("/COMPACT /fix keep these arguments", PromptExpansion.expand("/COMPACT /fix keep these arguments", listOf("/compact")))
         assertTrue(PromptExpansion.expand("/fix login", listOf("compact")).contains("custom fix: login"))
     }
 

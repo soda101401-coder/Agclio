@@ -14,7 +14,7 @@ object PromptExpansion {
     fun expand(text: String, nativeCommands: Collection<String> = emptyList()): String {
         if (!text.contains('/')) return text
         val leading = text.trimStart().takeWhile { !it.isWhitespace() }
-        if (leading.startsWith("/") && nativeCommands.any { it.removePrefix("/") == leading.removePrefix("/") })
+        if (leading.startsWith("/") && nativeCommands.any { it.removePrefix("/").equals(leading.removePrefix("/"), ignoreCase = true) })
             return text
         val out = StringBuilder()
         var last = 0

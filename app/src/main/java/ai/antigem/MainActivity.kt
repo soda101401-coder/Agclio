@@ -87,6 +87,8 @@ class MainActivity : ComponentActivity() {
         instanceRef = java.lang.ref.WeakReference(this)
         skipInitialResumeRefresh = true
         runStartupStep("GlobalContext") { ai.antigem.data.context.GlobalContext.init(this) }
+        // Saved prompt commands must be available on a cold start, not only after opening Settings.
+        runStartupStep("CustomSlashCommands") { ai.antigem.data.remote.CustomSlashCommands.init(this) }
         runStartupStep("AgentMemory") { ai.antigem.data.memory.AgentMemory.init(this) }
 
         try {

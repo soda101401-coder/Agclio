@@ -1416,14 +1416,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             )
         }
         val chatId = origin.conversationId ?: currentConversation.value?.id
-        val typed = PromptExpansion.expand(content)
+        // Codex's native commands and Skills own their argument text. App-defined
+        // prompt shortcuts are expanded only outside this native namespace.
+        val nativeCommands = if (origin.agent == AgentKind.CODEX)
+            codexBackend.slashCommands.value.map { it.command } else emptyList()
+        val typed = PromptExpansion.expand(content, nativeCommands)
         val expanded = if (wireRefs.isEmpty()) typed
             else listOf(typed, ai.antigem.data.files.AttachedFiles.block(wireRefs)).filter { it.isNotBlank() }.joinToString("\n\n")
         if (expanded.isBlank() && batchAttachments.isEmpty()) return SendMessageResult.REJECTED
         val gc = ai.antigem.data.context.GlobalContext
         val facts = targetRuntime?.promptFacts
         val localFacts = facts != null
-        val nativeSlash = content.trimStart().startsWith("/")
+        // Expanded custom prompts are model input, not a CLI slash operation.
+        val nativeSlash = content.trimStart().startsWith("/") && typed == content
         val (prompt, fp) = if (nativeSlash) expanded to null else
             gc.prepare(chatId, messages.value.any { it.role == MessageRole.USER }, expanded, includeBuiltIn = localFacts, facts = facts)
         val dispatched = runCatching {

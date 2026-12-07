@@ -107,7 +107,7 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             else stringResource(R.string.custom_slash_commands_screen_edit, initial.name),
         onBack = onDismiss,
         onSave = {
-            runCatching { CustomSlashCommands.save(CustomSlashCommand(name, description.trim(), expansion.trim()), initial?.name) }
+            runCatching { CustomSlashCommands.save(CustomSlashCommand(name, description.trim(), expansion.trim(), initial?.pluginId.orEmpty(), initial?.skill.orEmpty()), initial?.name) }
                 .onSuccess { onDismiss() }.onFailure { error = it.message }
         }
     ) {
