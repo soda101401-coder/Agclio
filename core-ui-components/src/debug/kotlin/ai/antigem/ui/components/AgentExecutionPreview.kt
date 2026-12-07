@@ -41,7 +41,10 @@ private fun AgentExecutionPreview() {
                     }
                     if (stage != 0) {
                         Text("我先检查公共组件及各业务模块的调用情况。")
-                        AgentExecutionGroup("工具调用", tools, { tools = !tools }, summary = if (stage == 1) "2 / 3" else "3 项") {
+                        TurnExecutionSummaryCard(
+                            summaryText = "", stepCount = 3, categoryCounts = emptyList(),
+                            expanded = tools, isRunning = stage == 1, onToggle = { tools = !tools }
+                        ) {
                             listOf("cat design-system.md", "rg 'DsSettingsRow' .", "./gradlew :core-ui-components:compileDebugKotlin").forEachIndexed { index, command ->
                                 AgentToolCallCard(
                                     toolCall = ai.antigem.domain.model.ToolCall(

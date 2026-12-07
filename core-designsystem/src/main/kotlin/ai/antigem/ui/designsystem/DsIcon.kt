@@ -118,6 +118,15 @@ object DsRoundedIcons {
     val Stop by lazy { outline("Stop", "M7.5 5H16.5Q19 5 19 7.5V16.5Q19 19 16.5 19H7.5Q5 19 5 16.5V7.5Q5 5 7.5 5Z") }
     val Sort by lazy { outline("Sort", "M4 5.5H20M4 12H15M4 18.5H10") }
     val List by lazy { outline("List", "M4 5.5H20M4 12H20M4 18.5H20") }
+    /** Connected execution nodes; the filled terminal node marks the end of the trace. */
+    val ExecutionTrace by lazy {
+        outline("ExecutionTrace",
+            "M7.8 5.5A2.3 2.3 0 1 1 3.2 5.5A2.3 2.3 0 1 1 7.8 5.5ZM7.8 12A2.3 2.3 0 1 1 3.2 12A2.3 2.3 0 1 1 7.8 12Z",
+            stroke = 1.6f,
+            extraPath = "M5.5 7.8V9.7M5.5 14.3V16.2M12 5.5H20M12 12H17M12 18.5H20",
+            extraStroke = 1.8f,
+            dot = "M7.8 18.5A2.3 2.3 0 1 1 3.2 18.5A2.3 2.3 0 1 1 7.8 18.5Z")
+    }
     val Grid by lazy { outline("Grid", "M6 3.5H8.5Q11 3.5 11 6V8.5Q11 11 8.5 11H6Q3.5 11 3.5 8.5V6Q3.5 3.5 6 3.5ZM15.5 3.5H18Q20.5 3.5 20.5 6V8.5Q20.5 11 18 11H15.5Q13 11 13 8.5V6Q13 3.5 15.5 3.5ZM6 13H8.5Q11 13 11 15.5V18Q11 20.5 8.5 20.5H6Q3.5 20.5 3.5 18V15.5Q3.5 13 6 13ZM15.5 13H18Q20.5 13 20.5 15.5V18Q20.5 20.5 18 20.5H15.5Q13 20.5 13 18V15.5Q13 13 15.5 13Z") }
     val Link by lazy { outline("Link", "M10 8L13 5A4 4 0 0 1 19 11L16 14M8 10L5 13A4 4 0 0 0 11 19L14 16M8.5 15.5L15.5 8.5") }
     val Disconnected by lazy { outline("Disconnected", "M9 7L7 5A3.8 3.8 0 0 0 2 10.7L5 13.7A4 4 0 0 0 10 14M15 17L17 19A3.8 3.8 0 0 0 22 13.3L19 10.3A4 4 0 0 0 14 10M13 2.5V5M21 4L19 6M3 20L5 18M11 19V21.5", stroke = 1.8f) }

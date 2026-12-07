@@ -612,10 +612,10 @@ fun TurnExecutionSummaryCard(
                 AgentWorkingGlyph(runPhase = activePhase)
             } else {
                 Icon(
-                    imageVector = if (stepCount > 0) DsRoundedIcons.List else DsRoundedIcons.Agent,
+                    imageVector = if (stepCount > 0) DsRoundedIcons.ExecutionTrace else DsRoundedIcons.Agent,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp)
+                    modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)
                 )
             }
         }
