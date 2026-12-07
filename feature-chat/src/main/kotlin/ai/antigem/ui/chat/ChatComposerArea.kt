@@ -441,20 +441,6 @@ internal fun ChatComposerArea(
                     showModelSelector = true,
                     separateWorkspace = separateWorkspace,
                     workspaceStatus = when {
-                        separateWorkspace && visibleRunSnapshot != null -> {
-                            {
-                                ExecutionStatusPopover(
-                                    snapshot = visibleRunSnapshot,
-                                    viewModel = viewModel,
-                                    timelineState = timelineState,
-                                    timelineCallbacks = timelineCallbacks,
-                                    onOpenTelemetry = callbacks.onOpenChatTelemetry,
-                                    compact = true,
-                                    showGoal = state.isCodexChat,
-                                    showNativePlan = !state.isCodexChat
-                                )
-                            }
-                        }
                         separateWorkspace && state.isCodexChat && state.currentConv != null -> {
                             {
                                 val convId = state.currentConv.id

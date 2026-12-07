@@ -22,6 +22,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 /** The same native record renderer is used in the conversation and the live inspector. */
 @Composable
@@ -149,24 +157,50 @@ internal fun ExecutionRecordDetails(
     var selected by remember { mutableStateOf(ExecutionDetailTab.STEPS) }
     val tab = selected.takeIf { it in available } ?: ExecutionDetailTab.STEPS
     Column(modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-        if (available.size > 1) DsSlidingSelector(
-            options = available.map {
-                DsSegmentOption(it, stringResource(when (it) {
-                    ExecutionDetailTab.STEPS -> R.string.agclio_execution_steps
-                    ExecutionDetailTab.DIFF -> R.string.agclio_execution_changes
-                    ExecutionDetailTab.LOGS -> R.string.agclio_execution_logs
-                    ExecutionDetailTab.AGENTS -> R.string.agclio_execution_agents
-                    ExecutionDetailTab.GOAL -> R.string.agclio_execution_goal
-                    ExecutionDetailTab.PLAN -> R.string.agclio_execution_plan
-                }))
-            },
-            selected = tab, onSelect = { selected = it },
-            modifier = Modifier.fillMaxWidth(),
-            style = DsSlidingSelectorStyle.HighContrast,
-            size = DsSlidingSelectorSize.Compact,
-            equalWidth = true,
-            itemContentPadding = PaddingValues(horizontal = AntiGemDesign.spacing.xxs, vertical = AntiGemDesign.spacing.xxs)
-        )
+        if (available.size > 1) {
+            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    available.forEach { item ->
+                        val isSelected = item == tab
+                        val label = stringResource(when (item) {
+                            ExecutionDetailTab.STEPS -> R.string.agclio_execution_steps
+                            ExecutionDetailTab.DIFF -> R.string.agclio_execution_changes
+                            ExecutionDetailTab.LOGS -> R.string.agclio_execution_logs
+                            ExecutionDetailTab.AGENTS -> R.string.agclio_execution_agents
+                            ExecutionDetailTab.GOAL -> R.string.agclio_execution_goal
+                            ExecutionDetailTab.PLAN -> R.string.agclio_execution_plan
+                        })
+                        Box(
+                            modifier = Modifier
+                                .height(24.dp)
+                                .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f)
+                                    else Color.Transparent
+                                )
+                                .clickable { selected = item }
+                                .padding(horizontal = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                DsHairlineDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+            }
+        }
         Box(if (bounded) Modifier.weight(1f, fill = false) else Modifier) {
             if (tab == ExecutionDetailTab.GOAL) {
                 goalContent?.invoke()

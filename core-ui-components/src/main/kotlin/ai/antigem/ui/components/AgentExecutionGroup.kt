@@ -80,13 +80,13 @@ internal fun AgentExecutionSurface(
     active: Boolean,
     modifier: Modifier = Modifier,
     showSurface: Boolean = true,
-    cornerRadius: androidx.compose.ui.unit.Dp = AntiGemDesign.radii.cardGroup,
+    cornerRadius: androidx.compose.ui.unit.Dp = AntiGemDesign.radii.md,
     content: @Composable ColumnScope.() -> Unit
 ) {
     DsCard(
         modifier = modifier,
-        containerColor = if (!showSurface) Color.Transparent else if (active) MaterialTheme.colorScheme.surfaceContainerHigh else dsGroupedCardColor(),
-        borderColor = if (showSurface) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f) else Color.Transparent,
+        containerColor = if (!showSurface) Color.Transparent else if (active) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+        borderColor = if (showSurface) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f) else Color.Transparent,
         cornerRadius = cornerRadius,
         contentPadding = PaddingValues(0.dp),
         flat = true,
@@ -124,8 +124,8 @@ fun AgentExecutionGroup(
         if (content != null) DsExpandableContent(expanded) {
             Column(
                 Modifier.fillMaxWidth().padding(
-                    start = AntiGemDesign.spacing.md, end = AntiGemDesign.spacing.xs,
-                    bottom = AntiGemDesign.spacing.xxs
+                    start = AntiGemDesign.spacing.sm, end = AntiGemDesign.spacing.sm,
+                    bottom = AntiGemDesign.spacing.sm
                 ),
                 verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs),
                 content = content

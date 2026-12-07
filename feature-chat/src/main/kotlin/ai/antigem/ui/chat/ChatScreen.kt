@@ -2338,18 +2338,20 @@ fun ChatScreen(
                             Canvas(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(240.dp)
+                                    .height(320.dp)
                                     .align(Alignment.TopCenter)
                             ) {
                                 val cx = size.width * 0.5f + smoothTopCapsuleDragPx * 0.65f
-                                val radius = (size.width * 0.72f).coerceAtLeast(1f)
-                                val peakAlpha = if (isDarkTheme) 0.22f else 0.13f
-                                val midAlpha = if (isDarkTheme) 0.08f else 0.04f
+                                val radius = minOf(size.width * 0.68f, size.height * 0.92f).coerceAtLeast(1f)
+                                val peakAlpha = if (isDarkTheme) 0.16f else 0.10f
+                                val midAlpha = if (isDarkTheme) 0.06f else 0.035f
+                                val tailAlpha = if (isDarkTheme) 0.015f else 0.008f
                                 drawRect(
                                     brush = Brush.radialGradient(
                                         colorStops = arrayOf(
                                             0.0f to topAmbientGlowColor.copy(alpha = peakAlpha),
-                                            0.48f to topAmbientGlowColor.copy(alpha = midAlpha),
+                                            0.38f to topAmbientGlowColor.copy(alpha = midAlpha),
+                                            0.72f to topAmbientGlowColor.copy(alpha = tailAlpha),
                                             1.0f to Color.Transparent
                                         ),
                                         center = Offset(cx, 0f),
