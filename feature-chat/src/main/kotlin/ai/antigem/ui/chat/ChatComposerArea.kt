@@ -673,25 +673,7 @@ internal fun ChatComposerArea(
                         }
                     } else null,
                     showStopWhileSending = isPaseoChat,
-                    composerActions = if (isPaseoChat) {
-                        {
-                            PaseoComposerActions(
-                                activeTurnBehavior = paseoTurnBehavior.takeIf { isActivelyRunning },
-                                onTurnBehavior = { callbacks.onSetPaseoTurnBehavior(it)},
-                                usage = state.paseoChatUsage,
-                                onUsage = callbacks.onOpenChatTelemetry,
-                                foldCompletedSteps = shouldFoldTools,
-                                onToggleCompletedSteps = if (messages.isEmpty()) null else {
-                                    {
-                                        callbacks.onSetPaseoFoldOverride(!shouldFoldTools)
-                                        callbacks.onSetExpandedToolRuns(emptySet())
-                                    }
-                                },
-                                onDelegate = currentConv?.id?.takeIf { state.paseoConnected && !it.startsWith("paseo-draft:") }
-                                    ?.let { id -> { callbacks.onSetPaseoDelegateParent(id) } }
-                            )
-                        }
-                    } else null,
+                    composerActions = null,
                     textFieldState = inputState,
                     onOpenModelSelector = { callbacks.onSetModelPopoverOpen(true) },
                     isStreaming = isActivelyRunning,
@@ -876,6 +858,60 @@ private fun ChatComposerModelControls(
     // Keep selectedModelId out of the popover key so switching reasoning tiers
     // (including AGY Hub model-variant tiers) preserves DsSlidingSelector spring
     // animations instead of tearing down and recreating the popup on every slide.
+    val unifiedControlGroups = buildList {
+        addAll(sections.controlGroups)
+        if (isPaseoChat && state.isActivelyRunning) {
+            add(
+                ComposerOptionGroup(
+                    category = ai.antigem.data.agent.AgentControlCategory.OTHER,
+                    title = "运行中发送",
+                    advanced = false,
+                    id = "paseo-turn-behavior",
+                    options = listOf(
+                        ComposerControlOption(
+                            id = "steer",
+                            label = stringResource(R.string.paseo_composer_steer),
+                            selected = state.paseoTurnBehavior == "steer",
+                            onSelect = { callbacks.onSetPaseoTurnBehavior("steer") }
+                        ),
+                        ComposerControlOption(
+                            id = "interrupt",
+                            label = stringResource(R.string.paseo_composer_interrupt),
+                            selected = state.paseoTurnBehavior == "interrupt",
+                            onSelect = { callbacks.onSetPaseoTurnBehavior("interrupt") }
+                        )
+                    )
+                )
+            )
+        }
+    }
+    val paseoExtraActions = buildList<Pair<String, () -> Unit>> {
+        if (isPaseoChat) {
+            if (state.messages.isNotEmpty()) {
+                val toggleLabel = stringResource(
+                    if (state.shouldFoldTools) R.string.paseo_composer_show_steps
+                    else R.string.paseo_composer_fold_steps
+                )
+                add(toggleLabel to {
+                    callbacks.onSetPaseoFoldOverride(!state.shouldFoldTools)
+                    callbacks.onSetExpandedToolRuns(emptySet())
+                })
+            }
+            val delegateId = currentConv?.id?.takeIf { state.paseoConnected && !it.startsWith("paseo-draft:") }
+            if (delegateId != null) {
+                add(stringResource(R.string.paseo_composer_delegate) to {
+                    callbacks.onSetPaseoDelegateParent(delegateId)
+                })
+            }
+            state.paseoChatUsage?.let { usage ->
+                val usageLabel = usage.contextFraction?.let {
+                    stringResource(R.string.paseo_composer_context_percent, (it * 100).toInt())
+                } ?: stringResource(R.string.reply_usage_tokens)
+                add(usageLabel to { callbacks.onOpenChatTelemetry() })
+            }
+        }
+    }
+
     androidx.compose.runtime.key(state.activeConversationKey, source, nativeOptionsBackend) {
     ComposerModelCardPopover(
         currentModel = currentModel,
@@ -886,7 +922,8 @@ private fun ChatComposerModelControls(
         quotaLoading = state.showModelQuota && hasBackendControls && chatControlQuota?.loading == true,
         quotaError = chatControlQuota?.error.takeIf { state.showModelQuota && hasBackendControls },
         executionModes = executionModes.takeIf { it.size > 1 }.orEmpty(),
-        controlGroups = sections.controlGroups,
+        controlGroups = unifiedControlGroups,
+        extraActions = paseoExtraActions,
         onOpenFullPicker = { callbacks.onOpenModelSelector() },
         onDismiss = { callbacks.onSetModelPopoverOpen(false) },
     )

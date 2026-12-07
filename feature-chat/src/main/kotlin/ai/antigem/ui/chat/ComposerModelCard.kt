@@ -112,6 +112,7 @@ internal fun ComposerModelCardPopover(
     quotaError: String? = null,
     executionModes: List<ComposerControlOption> = emptyList(),
     controlGroups: List<ComposerOptionGroup>,
+    extraActions: List<Pair<String, () -> Unit>> = emptyList(),
     onOpenFullPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -257,6 +258,32 @@ internal fun ComposerModelCardPopover(
                         }
                         if (showAdvanced) advancedOptions.forEach { group ->
                             key(group.id) { ComposerCapabilityOptions(group) }
+                        }
+                    }
+                    if (extraActions.isNotEmpty()) {
+                        DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                        extraActions.forEach { (actionLabel, onAction) ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(AntiGemDesign.radii.md))
+                                    .clickable(enabled = exit == null, role = Role.Button) {
+                                        exit = PopoverExit.DISMISS
+                                        onAction()
+                                    }.padding(horizontal = 8.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = actionLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    DsRoundedIcons.Right,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
 
