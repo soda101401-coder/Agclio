@@ -31,10 +31,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -130,7 +126,7 @@ fun ChrootBuildScreen(onClose: () -> Unit) {
                     )
                     DsButton(
                         text = "打开发布页面（Agclio-v…-chroot.apk）",
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         modifier = Modifier.fillMaxWidth(),
                         minHeight = 46.dp,
                         onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }

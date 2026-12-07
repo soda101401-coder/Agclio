@@ -98,7 +98,7 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
                 if (it.serverName.isNotBlank()) Text(it.serverName, style = AntiGemDesign.typography.rowSubtitle)
                 if (it.status in setOf("disabled", "connecting", "connected", "errored")) {
                     val enable = it.status == "disabled"
-                    DsButton(text = if (enable) "启用" else "关闭远程控制", kind = DsButtonKind.OUTLINE,
+                    DsButton(text = if (enable) "启用" else "关闭远程控制", kind = DsButtonKind.SECONDARY,
                         enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { enableConfirmation = enable })
                 }
             }
@@ -113,7 +113,7 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
                     if (active.expiresAt > now) {
                         SelectionContainer { Text(active.manualCode, style = MaterialTheme.typography.titleLarge) }
                         Text("剩余 ${(active.expiresAt - now).coerceAtLeast(0)} 秒", style = AntiGemDesign.typography.rowSubtitle)
-                        DsButton(text = "检查配对结果", kind = DsButtonKind.OUTLINE, modifier = Modifier.fillMaxWidth(), enabled = !busy,
+                        DsButton(text = "检查配对结果", kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), enabled = !busy,
                             onClick = { operation {
                                 backend.nativeRemotePairingClaimed(active).onSuccess { claimed ->
                                     if (claimed) {
@@ -151,7 +151,7 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
                             Text(listOfNotNull(device.device, device.platform).joinToString(" · "),
                                 style = AntiGemDesign.typography.rowSubtitle)
                         }
-                        DsButton(text = "撤销", kind = DsButtonKind.OUTLINE, enabled = !busy,
+                        DsButton(text = "撤销", kind = DsButtonKind.SECONDARY, enabled = !busy,
                             onClick = { revokeConfirmation = device })
                     }
                 }

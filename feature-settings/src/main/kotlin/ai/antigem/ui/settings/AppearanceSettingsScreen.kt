@@ -53,7 +53,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -364,14 +363,14 @@ private fun AppearanceSubScreen(
                         DsButton(
                             text = stringResource(R.string.settings_dialog_live_preview),
                             onClick = { toggle("fontPreview") },
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             minHeight = 36.dp,
                             modifier = Modifier.weight(1f)
                         )
                         if (chatFontScale != 1.0f) DsButton(
                             text = stringResource(R.string.agclio_ui_reset),
                             onClick = { onSetChatFontScale(1.0f) },
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             minHeight = 36.dp,
                             modifier = Modifier.weight(1f)
                         )

@@ -34,10 +34,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -107,7 +105,7 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
     if (!adding) {
         DsButton(
             text = "添加文件夹",
-            kind = DsButtonKind.OUTLINE,
+            kind = DsButtonKind.SECONDARY,
             leadingIcon = DsRoundedIcons.Add,
             minHeight = AntiGemDesign.sizes.touchTarget,
             modifier = Modifier.padding(top = 6.dp),
@@ -128,7 +126,7 @@ internal fun ChrootFoldersEditor(user: String, binds: List<ChrootBind>, onChange
                 DsPresetChip("图片", source == "/storage/emulated/0/Pictures", onClick = { choose("/storage/emulated/0/Pictures") })
                 DsButton(
                     text = "浏览…",
-                    kind = DsButtonKind.OUTLINE,
+                    kind = DsButtonKind.SECONDARY,
                     leadingIcon = DsRoundedIcons.FolderOpen,
                     minHeight = AntiGemDesign.sizes.touchTarget,
                     onClick = { picker.launch(null) }

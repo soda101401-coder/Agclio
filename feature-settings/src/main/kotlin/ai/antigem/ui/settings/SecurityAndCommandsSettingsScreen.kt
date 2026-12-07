@@ -191,7 +191,7 @@ internal fun DataProtectionSubScreen(
                 )
                 DsButton(
                     text = stringResource(if (isAdminActive) R.string.settings_dialog_deactivate_uninstall_protection else R.string.settings_dialog_activate_uninstall_protection),
-                    kind = if (isAdminActive) DsButtonKind.OUTLINE else DsButtonKind.PRIMARY,
+                    kind = if (isAdminActive) DsButtonKind.SECONDARY else DsButtonKind.PRIMARY,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         if (isAdminActive) showDeactivateAdminDialog = true
@@ -1003,7 +1003,7 @@ private fun CommandsSubScreen(
                                             projectExpanded = false
                                         },
                                         modifier = Modifier.weight(1f),
-                                        kind = DsButtonKind.OUTLINE,
+                                        kind = DsButtonKind.SECONDARY,
                                         minHeight = 36.dp
                                     )
                                     DsButton(
@@ -1013,7 +1013,7 @@ private fun CommandsSubScreen(
                                             projectExpanded = false
                                         },
                                         modifier = Modifier.weight(1f),
-                                        kind = DsButtonKind.OUTLINE,
+                                        kind = DsButtonKind.SECONDARY,
                                         minHeight = 36.dp
                                     )
                                     DsButton(
@@ -1023,7 +1023,7 @@ private fun CommandsSubScreen(
                                             projectExpanded = false
                                         },
                                         modifier = Modifier.weight(1f),
-                                        kind = DsButtonKind.OUTLINE,
+                                        kind = DsButtonKind.SECONDARY,
                                         minHeight = 36.dp
                                     )
                                 }

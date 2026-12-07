@@ -104,7 +104,7 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
                 DsButton(
                     text = stringResource(R.string.claude_login_dialog_anthropic_console_api_billing),
                     onClick = { account.startLogin("console") },
-                    kind = DsButtonKind.OUTLINE,
+                    kind = DsButtonKind.SECONDARY,
                     enabled = !busy,
                     leadingIcon = DsRoundedIcons.Key,
                     modifier = Modifier.fillMaxWidth()
@@ -136,7 +136,7 @@ fun ClaudeLoginDialog(account: ClaudeAccountManager, onDismiss: () -> Unit) {
                     DsButton(
                         text = stringResource(R.string.claude_login_dialog_open_code_page),
                         onClick = { open(l.manual_url) },
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         leadingIcon = DsRoundedIcons.External,
                         modifier = Modifier.fillMaxWidth()
                     )

@@ -24,10 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -386,7 +383,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                         DsButton(
                             text = stringResource(R.string.checkpoint_restore_sheet_try_again),
                             onClick = { scope.launch { reload() } },
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             minHeight = 36.dp,
                             modifier = Modifier.weight(1f),
                             enabled = !loading
@@ -398,7 +395,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                     onlineRequested = true
                                     scope.launch { reload(1, online = true) }
                                 },
-                                kind = DsButtonKind.OUTLINE,
+                                kind = DsButtonKind.SECONDARY,
                                 minHeight = 36.dp,
                                 modifier = Modifier.weight(1f),
                                 enabled = !loading
@@ -432,7 +429,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                 DsButton(
                     text = stringResource(R.string.checkpoint_restore_sheet_try_again),
                     onClick = { scope.launch { reload() } },
-                    kind = DsButtonKind.OUTLINE,
+                    kind = DsButtonKind.SECONDARY,
                     enabled = !loading
                 )
             }
@@ -452,7 +449,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                 onClick = {
                                     run(p.id, "uninstall", "plugin/uninstall", buildJsonObject { put("pluginId", p.id) }) { "${AgentCatalogText.name(p.title)} 已卸载" }
                                 },
-                                kind = DsButtonKind.OUTLINE,
+                                kind = DsButtonKind.SECONDARY,
                                 enabled = ops[p.id] == null,
                                 contentColor = QuotaRed
                             )
@@ -467,7 +464,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                                 onlineRequested = true
                                 scope.launch { reload(1, online = true) }
                             },
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             enabled = !loading,
                             loading = loading
                         )

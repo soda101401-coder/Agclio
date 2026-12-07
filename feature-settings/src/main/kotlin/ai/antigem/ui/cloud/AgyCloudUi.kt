@@ -45,20 +45,13 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.OpenInBrowser
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -510,7 +503,7 @@ private fun CloudProjectEditor(
             }
             if (providerError != null || loadError != null) {
                 DsHintBanner(text = providerError ?: loadError.orEmpty(), tone = DsStatusTone.WARNING)
-                DsButton(text = "打开官方云端页面", kind = DsButtonKind.OUTLINE, onClick = { uri.openUri(AgyCloud.WEB_URL) })
+                DsButton(text = "打开官方云端页面", kind = DsButtonKind.SECONDARY, onClick = { uri.openUri(AgyCloud.WEB_URL) })
             } else if (providers == null || provider != null && available == null) {
                 DsLoadingRow(label = "读取原生资源…")
             } else if (providers?.isEmpty() == true) {
@@ -599,7 +592,7 @@ private fun ConnectionsTab(modifier: Modifier) {
                             }
                         }
                         DsButton(text = if (p.connected) "管理或添加连接" else stringResource(R.string.agy_cloud_ui_connect),
-                            kind = DsButtonKind.OUTLINE, enabled = !disconnectBusy, onClick = {
+                            kind = DsButtonKind.SECONDARY, enabled = !disconnectBusy, onClick = {
                                 error = null
                                 scope.launch {
                                     AgyCloud.connectUrl(p.id, origin).onSuccess { url ->

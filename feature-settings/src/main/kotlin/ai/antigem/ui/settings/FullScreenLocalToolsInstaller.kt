@@ -55,10 +55,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -540,7 +538,7 @@ private fun SourcePicker(
                 Column(modifier = Modifier.padding(top = AntiGemDesign.spacing.md, bottom = AntiGemDesign.spacing.md)) {
                     DsButton(
                         text = if (selectedFileName != null) stringResource(R.string.full_screen_local_tools_installer_choose_another_file) else stringResource(R.string.full_screen_local_tools_installer_choose_file),
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onPickZip
                     )
@@ -763,7 +761,7 @@ private fun SecondaryButton(text: String, modifier: Modifier = Modifier.fillMaxW
     DsButton(
         text = text,
         onClick = onClick,
-        kind = DsButtonKind.OUTLINE,
+        kind = DsButtonKind.SECONDARY,
         modifier = modifier,
         minHeight = AntiGemDesign.sizes.touchTarget
     )

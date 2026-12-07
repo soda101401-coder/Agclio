@@ -59,7 +59,7 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
         }
         if (profiles.orEmpty().any { it.allowed } || legacyModes.isNotEmpty()) {
             DsButton(text = if (mode == "inherit") "跟随原生配置 · 已选择" else "跟随原生配置",
-                kind = DsButtonKind.OUTLINE, enabled = !busy && mode != "inherit",
+                kind = DsButtonKind.SECONDARY, enabled = !busy && mode != "inherit",
                 onClick = { backend.setPermissionMode("inherit", expectedConversationId = active.id) })
         }
         if (legacyModes.isNotEmpty()) {
@@ -92,7 +92,7 @@ private fun CodexPermissionContent(backend: CodexChatBackend, active: Conversati
                     profile.description?.let { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
                 }
                 DsButton(text = if (selected == profile.id && !reviewRequired) "已选择" else "选择",
-                    kind = DsButtonKind.OUTLINE, enabled = !busy && profile.allowed,
+                    kind = DsButtonKind.SECONDARY, enabled = !busy && profile.allowed,
                     onClick = { pending = profile })
             }
         }

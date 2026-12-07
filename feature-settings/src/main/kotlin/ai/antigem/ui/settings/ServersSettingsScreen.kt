@@ -853,7 +853,7 @@ internal fun ServersSubScreen(
 
                 DsButton(
                         text = stringResource(R.string.servers_settings_screen_test_bridge),
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         enabled = !isTestingBridge,
                         loading = isTestingBridge,
                         modifier = Modifier.fillMaxWidth(),
@@ -894,7 +894,7 @@ internal fun ServersSubScreen(
 
                 DsButton(
                         text = stringResource(R.string.servers_settings_screen_test_hub),
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         enabled = !isTestingHub,
                         loading = isTestingHub,
                         modifier = Modifier.fillMaxWidth(),
@@ -1077,14 +1077,14 @@ internal fun ServersSubScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_choose_key_file),
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             modifier = Modifier.weight(1f),
                             minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = { keyPicker.launch(arrayOf("*/*")) }
                         )
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_paste_key),
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             modifier = Modifier.weight(1f),
                             minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = {
@@ -1123,7 +1123,7 @@ internal fun ServersSubScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_test_ssh),
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             enabled = !isTestingSsh,
                             loading = isTestingSsh,
                             modifier = Modifier.weight(1f),
@@ -1151,7 +1151,7 @@ internal fun ServersSubScreen(
                         )
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_forget_host_key),
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             modifier = Modifier.weight(1f),
                             minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = {
@@ -1197,7 +1197,7 @@ internal fun ServersSubScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_generate),
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             leadingIcon = DsRoundedIcons.RouteSwitch,
                             modifier = Modifier.weight(1f),
                             minHeight = AntiGemDesign.sizes.touchTarget,
@@ -1205,7 +1205,7 @@ internal fun ServersSubScreen(
                         )
                         DsButton(
                             text = stringResource(R.string.servers_settings_screen_copy_nginx_rule),
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             enabled = edgeValue.isNotBlank(),
                             leadingIcon = DsRoundedIcons.Copy,
                             modifier = Modifier.weight(1f),
@@ -1258,7 +1258,7 @@ internal fun ServersSubScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                     DsButton(
                         text = stringResource(R.string.servers_settings_screen_randomize),
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         leadingIcon = DsRoundedIcons.RouteSwitch,
                         modifier = Modifier.weight(1f),
                         minHeight = AntiGemDesign.sizes.touchTarget,
@@ -1266,7 +1266,7 @@ internal fun ServersSubScreen(
                     )
                     DsButton(
                         text = stringResource(R.string.servers_settings_screen_copy_header),
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         leadingIcon = DsRoundedIcons.Copy,
                         modifier = Modifier.weight(1f),
                         minHeight = AntiGemDesign.sizes.touchTarget,
@@ -1613,7 +1613,7 @@ private fun RustHostControls() {
                 tone = if (it) DsStatusTone.SUCCESS else DsStatusTone.DANGER)
         }
         DsButton(text = stringResource(R.string.servers_settings_screen_test_bridge),
-            kind = DsButtonKind.OUTLINE, enabled = running && !testing, loading = testing,
+            kind = DsButtonKind.SECONDARY, enabled = running && !testing, loading = testing,
             onClick = {
                 testing = true
                 scope.launch {

@@ -533,7 +533,7 @@ private fun MemoryEditor(
                     if (onOpenDistribution != null) {
                         DsButton(
                             text = "查看知识分配",
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             minHeight = 36.dp,
                             modifier = Modifier.weight(1f),
                             enabled = !saving,
@@ -543,7 +543,7 @@ private fun MemoryEditor(
                     DsButton(
                         text = stringResource(R.string.browser_screen_delete),
                         onClick = { confirmDelete = true },
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         enabled = !saving,
                         contentColor = MaterialTheme.colorScheme.error,
                         minHeight = 36.dp,

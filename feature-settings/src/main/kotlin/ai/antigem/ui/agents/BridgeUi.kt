@@ -11,7 +11,6 @@ import ai.antigem.ui.settings.AgentSettingAction
 import ai.antigem.ui.settings.AgentCliPath
 import ai.antigem.ui.settings.AgentModeSetting
 import ai.antigem.ui.settings.SettingsDesign
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Logout
 
 import ai.antigem.ui.designsystem.DsGroupedCard
@@ -19,7 +18,6 @@ import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.theme.AntiGemDesign
-import androidx.compose.material.icons.outlined.Terminal
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -36,7 +34,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface

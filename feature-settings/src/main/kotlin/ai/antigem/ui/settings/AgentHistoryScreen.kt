@@ -14,9 +14,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -163,7 +160,7 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DsButton(
                 text = stringResource(R.string.agclio_history_archive_import),
-                kind = DsButtonKind.OUTLINE,
+                kind = DsButtonKind.SECONDARY,
                 enabled = !archiveLocked && historyReady,
                 modifier = Modifier.weight(1f),
                 onClick = {
@@ -179,7 +176,7 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
             )
             DsButton(
                 text = stringResource(R.string.agclio_history_archive_export),
-                kind = DsButtonKind.OUTLINE,
+                kind = DsButtonKind.SECONDARY,
                 enabled = !archiveLocked && historyReady && chats.isNotEmpty(),
                 modifier = Modifier.weight(1f),
                 onClick = {
@@ -260,7 +257,7 @@ private fun AgentHistoryScopedScreen(storageScope: String) {
             DsButton(
                 text = if (clearing) stringResource(R.string.claude_settings_screen_removing) else stringResource(R.string.agent_history_screen_remove_all_saved_chats),
                 onClick = { if (!archiveLocked && historyReady) { clearError = null; clearTarget = chats.toList() } },
-                kind = DsButtonKind.OUTLINE,
+                kind = DsButtonKind.SECONDARY,
                 enabled = !archiveLocked && historyReady,
                 loading = clearing,
                 contentColor = MaterialTheme.colorScheme.error
@@ -511,7 +508,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
                         error = e.message ?: exportFailure
                     }
                 },
-                kind = DsButtonKind.OUTLINE,
+                kind = DsButtonKind.SECONDARY,
                 enabled = !busy && !loading && failed == null,
                 loading = exporting
             )

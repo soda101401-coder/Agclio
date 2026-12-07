@@ -61,18 +61,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.outlined.Backup
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -687,7 +679,7 @@ fun ChrootManageScreen(
                                 if (!isActiveRuntime) {
                                     DsButton(
                                         text = "移除记录（保留文件）",
-                                        kind = DsButtonKind.OUTLINE,
+                                        kind = DsButtonKind.SECONDARY,
                                         minHeight = AntiGemDesign.sizes.touchTarget,
                                         modifier = Modifier.weight(1f),
                                         onClick = { ChrootManager.forget(context, install.path); onDeleted() }

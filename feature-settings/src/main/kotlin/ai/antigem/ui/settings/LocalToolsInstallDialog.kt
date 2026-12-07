@@ -35,12 +35,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -216,7 +212,7 @@ fun LocalToolsInstallDialog(
                                         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                                         DsButton(
                                             text = if (selectedFileUri != null) stringResource(R.string.local_tools_install_dialog_change_selected_zip) else stringResource(R.string.local_tools_install_dialog_browse_select_zip_file),
-                                            kind = DsButtonKind.OUTLINE, leadingIcon = DsRoundedIcons.FolderOpen,
+                                            kind = DsButtonKind.SECONDARY, leadingIcon = DsRoundedIcons.FolderOpen,
                                             modifier = Modifier.fillMaxWidth(), onClick = { zipPickerLauncher.launch("*/*") }
                                         )
                                         selectedFileUri?.let { uri ->
@@ -339,7 +335,7 @@ fun LocalToolsInstallDialog(
                     is LocalInstallerState.Discovering -> {
                         DsButton(
                             text = stringResource(R.string.local_tools_install_dialog_cancel_search),
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { LocalEnvironmentManager.resetState() }
                         )
@@ -400,7 +396,7 @@ fun LocalToolsInstallDialog(
                     else -> {
                         DsButton(
                             text = stringResource(R.string.local_tools_install_dialog_run_in_background),
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = onDismiss
                         )

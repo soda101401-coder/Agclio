@@ -422,7 +422,7 @@ fun OpenCodeSettingsScreen(
             DsButton(
                 text = stringResource(R.string.open_code_settings_screen_add_manually),
                 onClick = { editing = OpenCodeCustomProvider() },
-                kind = DsButtonKind.OUTLINE,
+                kind = DsButtonKind.SECONDARY,
                 leadingIcon = DsRoundedIcons.Add
             )
         }
@@ -831,12 +831,12 @@ private fun OpenCodeDefaultShellPanel(client: ai.antigem.data.agent.opencode.Ope
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         settings?.let { current ->
             Text("当前：${current.selected ?: "自动"}", style = AntiGemDesign.typography.rowSubtitle)
-            DsButton(text = "自动选择", kind = DsButtonKind.OUTLINE,
+            DsButton(text = "自动选择", kind = DsButtonKind.SECONDARY,
                 modifier = Modifier.fillMaxWidth(), enabled = !busy && current.selected != null,
                 onClick = { runSelection(null, true) })
             current.options.forEach { option ->
                 DsButton(text = "${option.name} · ${option.path}",
-                    kind = DsButtonKind.OUTLINE, modifier = Modifier.fillMaxWidth(),
+                    kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(),
                     enabled = !busy && option.acceptable && current.selected != option.path,
                     onClick = { runSelection(option.path, true) })
             }

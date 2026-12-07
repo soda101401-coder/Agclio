@@ -121,9 +121,9 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                     style = AntiGemDesign.typography.rowTitle)
                 if (field.flag) {
                     if (field.reported) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DsButton(text = if (draft == "true") "开启 ✓" else "开启", kind = DsButtonKind.OUTLINE,
+                        DsButton(text = if (draft == "true") "开启 ✓" else "开启", kind = DsButtonKind.SECONDARY,
                             enabled = !busy, onClick = { draft = "true" })
-                        DsButton(text = if (draft == "false") "关闭 ✓" else "关闭", kind = DsButtonKind.OUTLINE,
+                        DsButton(text = if (draft == "false") "关闭 ✓" else "关闭", kind = DsButtonKind.SECONDARY,
                             enabled = !busy, onClick = { draft = "false" })
                     } else Text("此版本未声明原生状态，暂不提供开关。", style = AntiGemDesign.typography.rowSubtitle)
                 } else {
@@ -136,7 +136,7 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DsButton(text = "撤销编辑", kind = DsButtonKind.TEXT, enabled = !busy && dirty,
                         onClick = { draft = field.userValue.orEmpty() })
-                    DsButton(text = "恢复原生默认", kind = DsButtonKind.OUTLINE,
+                    DsButton(text = "恢复原生默认", kind = DsButtonKind.SECONDARY,
                         enabled = !busy && canEdit && field.userValue != null, onClick = { reset = true })
                 }
             }

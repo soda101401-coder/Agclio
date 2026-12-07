@@ -93,7 +93,7 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
             placeholder = "例如 /sdcard/Projects")
         manager?.let { current ->
             Text(current.directory, style = AntiGemDesign.typography.rowSubtitle)
-            DsButton(text = stringResource(R.string.open_code_pty_create), kind = DsButtonKind.OUTLINE,
+            DsButton(text = stringResource(R.string.open_code_pty_create), kind = DsButtonKind.SECONDARY,
                 modifier = Modifier.fillMaxWidth(), enabled = !loading && terminal == null,
                 onClick = { operation {
                     val created = current.create()
@@ -117,16 +117,16 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
                             item.id, "PID " + item.pid, item.exitCode?.let { "exit=$it" }
                         ).joinToString(" · "), style = AntiGemDesign.typography.rowSubtitle)
                     }
-                    DsButton(text = stringResource(R.string.open_code_pty_rename), kind = DsButtonKind.OUTLINE,
+                    DsButton(text = stringResource(R.string.open_code_pty_rename), kind = DsButtonKind.SECONDARY,
                         enabled = !loading && manager != null, onClick = { title = item.title; renaming = item })
                 }
-                if (item.running) DsButton(text = stringResource(R.string.open_code_pty_open), kind = DsButtonKind.OUTLINE,
+                if (item.running) DsButton(text = stringResource(R.string.open_code_pty_open), kind = DsButtonKind.SECONDARY,
                     modifier = Modifier.fillMaxWidth(), enabled = !loading && manager != null && terminal == null,
                     onClick = {
                         val current = manager
                         if (current != null) operation { open(current, item) }
                     })
-                DsButton(text = stringResource(R.string.open_code_pty_remove), kind = DsButtonKind.OUTLINE,
+                DsButton(text = stringResource(R.string.open_code_pty_remove), kind = DsButtonKind.SECONDARY,
                     modifier = Modifier.fillMaxWidth(), enabled = !loading && manager != null,
                     onClick = { selected = item })
             }

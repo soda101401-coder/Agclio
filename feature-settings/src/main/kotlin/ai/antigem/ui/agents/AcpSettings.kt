@@ -22,9 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -340,7 +337,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                 )
                 DsButton(
                     text = "ACP 官方目录",
-                    kind = DsButtonKind.OUTLINE,
+                    kind = DsButtonKind.SECONDARY,
                     minHeight = 36.dp,
                     modifier = Modifier.weight(1f),
                     leadingIcon = DsRoundedIcons.External,

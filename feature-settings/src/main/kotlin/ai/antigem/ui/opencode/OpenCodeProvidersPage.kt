@@ -588,7 +588,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                         Spacer(Modifier.height(6.dp))
                         DsButton(
                             text = stringResource(R.string.claude_login_dialog_submit_code),
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             enabled = pasted.isNotBlank() && !busy,
                             loading = busy,
                             onClick = {
@@ -621,7 +621,7 @@ internal fun ProviderSignInSheet(backend: OpenCodeChatBackend, integ: OpenCodeAu
                                 Spacer(Modifier.height(6.dp))
                                 DsButton(
                                     text = stringResource(R.string.open_code_providers_page_finish_sign_in),
-                                    kind = DsButtonKind.OUTLINE,
+                                    kind = DsButtonKind.SECONDARY,
                                     enabled = pasted.isNotBlank() && !busy,
                                     loading = busy,
                                     onClick = {

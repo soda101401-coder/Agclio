@@ -40,13 +40,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import ai.antigem.ui.designsystem.DsButton
@@ -603,7 +597,7 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
                 Spacer(Modifier.width(8.dp))
                 val enabled = skill.enabled
                 DsButton(text = when (enabled) { true -> "停用"; false -> "启用"; null -> "未知" },
-                    kind = DsButtonKind.OUTLINE, enabled = !busy && enabled != null,
+                    kind = DsButtonKind.SECONDARY, enabled = !busy && enabled != null,
                     onClick = {
                         if (!busy && enabled != null) {
                             busy = true
@@ -676,7 +670,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                     }
                     DsButton(
                         text = "读取",
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         minHeight = 36.dp,
                         enabled = !loading,
                         onClick = {
@@ -759,7 +753,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                     }
                     DsButton(
                         text = "查询",
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         minHeight = 36.dp,
                         enabled = !loading,
                         onClick = {
@@ -794,7 +788,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                     }
                     DsButton(
                         text = "读取",
-                        kind = DsButtonKind.OUTLINE,
+                        kind = DsButtonKind.SECONDARY,
                         minHeight = 36.dp,
                         enabled = !loading,
                         onClick = {
@@ -819,7 +813,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                     if (!it.summary.isNullOrBlank()) {
                         DsButton(
                             text = "提取公共记忆片段",
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             minHeight = 36.dp,
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !loading,

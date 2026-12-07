@@ -371,7 +371,7 @@ private fun McpSubScreen(
                             Hint(stringResource(R.string.settings_dialog_could_not_retrieve_mcp_server_states_ensure))
                             DsButton(
                                 text = stringResource(R.string.settings_dialog_retry_connection),
-                                kind = DsButtonKind.OUTLINE,
+                                kind = DsButtonKind.SECONDARY,
                                 leadingIcon = DsRoundedIcons.Refresh,
                                 onClick = onRefreshAll
                             )

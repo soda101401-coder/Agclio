@@ -541,7 +541,7 @@ fun GitHubActionRow(title: String, subtitle: String, button: String, accent: Col
             DsButton(
                 text = button,
                 onClick = onClick,
-                kind = DsButtonKind.OUTLINE
+                kind = DsButtonKind.SECONDARY
             )
         }
     }

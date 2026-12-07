@@ -6,7 +6,6 @@ import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSwitch
 import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsEmptyState
-import androidx.compose.material.icons.outlined.Description
 
 import ai.antigem.core.resources.R
 import androidx.compose.ui.res.stringResource
@@ -20,11 +19,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -477,7 +472,7 @@ private fun EntryEditor(
             DsButton(
                 text = stringResource(R.string.browser_screen_delete),
                 onClick = { confirmDelete = true },
-                kind = DsButtonKind.OUTLINE,
+                kind = DsButtonKind.SECONDARY,
                 minHeight = 36.dp,
                 modifier = Modifier.fillMaxWidth(),
                 contentColor = MaterialTheme.colorScheme.error

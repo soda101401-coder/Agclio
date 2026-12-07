@@ -81,13 +81,13 @@ internal fun CodexHooksPage(backend: CodexChatBackend) {
                 val mutable = !hook.managed && !hook.currentHash.isNullOrBlank()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DsButton(text = when (enabled) { true -> "停用"; false -> "启用"; null -> "状态未知" },
-                        kind = DsButtonKind.OUTLINE, enabled = !busy && mutable && enabled != null,
+                        kind = DsButtonKind.SECONDARY, enabled = !busy && mutable && enabled != null,
                         modifier = Modifier.weight(1f), onClick = {
                             if (enabled != null) mutate { backend.setNativeHookEnabled(hook, !enabled) }
                         })
                     if (mutable && hook.source != "plugin" && hook.handlerType == "command" &&
                         !hook.handler.isNullOrBlank() && hook.trustStatus in setOf("untrusted", "modified")) {
-                        DsButton(text = "审核", kind = DsButtonKind.OUTLINE, enabled = !busy,
+                        DsButton(text = "审核", kind = DsButtonKind.SECONDARY, enabled = !busy,
                             modifier = Modifier.weight(1f), onClick = { review = hook })
                     }
                 }

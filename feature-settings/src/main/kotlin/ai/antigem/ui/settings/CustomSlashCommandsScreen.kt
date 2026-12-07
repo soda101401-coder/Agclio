@@ -25,8 +25,6 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -162,7 +160,7 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             DsButton(
                 text = stringResource(R.string.browser_screen_delete),
                 onClick = { confirmDelete = true },
-                kind = DsButtonKind.OUTLINE,
+                kind = DsButtonKind.SECONDARY,
                 minHeight = 36.dp,
                 modifier = Modifier.fillMaxWidth(),
                 contentColor = MaterialTheme.colorScheme.error

@@ -42,10 +42,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.Hub
-import androidx.compose.material.icons.outlined.Dns
 import ai.antigem.theme.QuotaGreen
 import ai.antigem.ui.designsystem.DsEmptyState
 import androidx.compose.material.icons.outlined.Settings

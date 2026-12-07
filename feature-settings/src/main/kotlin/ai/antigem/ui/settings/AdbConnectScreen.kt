@@ -39,8 +39,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -156,14 +154,14 @@ fun AdbConnectScreen(cardBg: Color) {
                         text = stringResource(R.string.accounts_ui_cancel),
                         modifier = Modifier.weight(1f),
                         onClick = AdbConnectManager::cancelConnect,
-                        kind = DsButtonKind.OUTLINE
+                        kind = DsButtonKind.SECONDARY
                     )
                 } else if (connected != null) {
                     DsButton(
                         text = stringResource(R.string.agy_cloud_ui_disconnect),
                         modifier = Modifier.weight(1f),
                         onClick = AdbConnectManager::disconnectAll,
-                        kind = DsButtonKind.OUTLINE
+                        kind = DsButtonKind.SECONDARY
                     )
                 }
             }
@@ -272,7 +270,7 @@ fun AdbConnectScreen(cardBg: Color) {
                 DsButton(
                     text = if (devOptionsOn) stringResource(R.string.adb_connect_screen_open_wireless_debugging) else stringResource(R.string.adb_connect_screen_open_about_phone),
                     onClick = { AdbConnectManager.openWirelessDebuggingSettings(context) },
-                    kind = DsButtonKind.OUTLINE
+                    kind = DsButtonKind.SECONDARY
                 )
             }
         }
@@ -304,7 +302,7 @@ fun AdbConnectScreen(cardBg: Color) {
                     DsButton(
                         text = stringResource(R.string.chat_input_bar_stop),
                         onClick = { AdbConnectManager.stopPairing(context) },
-                        kind = DsButtonKind.OUTLINE
+                        kind = DsButtonKind.SECONDARY
                     )
                     DsButton(
                         text = stringResource(R.string.adb_connect_screen_open_wireless_debugging),

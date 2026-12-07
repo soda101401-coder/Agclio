@@ -221,7 +221,7 @@ private fun InstallCard(state: GitHubManager.State, cardBg: Color) {
                     text = stringResource(R.string.git_hub_screen_install_guide),
                     modifier = Modifier.weight(1f),
                     onClick = { openUrl(context, GitHubManager.INSTALL_DOCS_URL) },
-                    kind = DsButtonKind.OUTLINE
+                    kind = DsButtonKind.SECONDARY
                 )
                 DsButton(
                     text = stringResource(R.string.agent_sheet_ui_refresh),

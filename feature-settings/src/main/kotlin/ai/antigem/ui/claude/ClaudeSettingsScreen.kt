@@ -58,7 +58,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Add
@@ -307,7 +306,7 @@ private fun HooksPage(deps: ClaudeSettingsDeps) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DsButton(
             text = stringResource(R.string.browser_screen_reload),
-            kind = DsButtonKind.OUTLINE,
+            kind = DsButtonKind.SECONDARY,
             onClick = { text = original; parseError = null; deps.config.loadSettings() }
         )
         DsButton(
@@ -997,7 +996,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                 DsButton(
                                     text = stringResource(R.string.claude_settings_screen_update),
                                     onClick = { deps.config.pluginAction("update", ClaudePluginAction(plugin = p.key)) },
-                                    kind = DsButtonKind.OUTLINE,
+                                    kind = DsButtonKind.SECONDARY,
                                     minHeight = 36.dp,
                                     modifier = Modifier.weight(1f),
                                     enabled = op == null
@@ -1005,7 +1004,7 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                 DsButton(
                                     text = stringResource(R.string.claude_settings_screen_uninstall),
                                     onClick = { deps.config.pluginAction("uninstall", ClaudePluginAction(plugin = p.key, scope = p.scope)) },
-                                    kind = DsButtonKind.OUTLINE,
+                                    kind = DsButtonKind.SECONDARY,
                                     minHeight = 36.dp,
                                     modifier = Modifier.weight(1f),
                                     enabled = op == null,
@@ -1422,7 +1421,7 @@ private fun AdvancedPage(deps: ClaudeSettingsDeps) {
         DsButton(
             text = stringResource(R.string.browser_screen_reload),
             onClick = { deps.config.loadSettings() },
-            kind = DsButtonKind.OUTLINE,
+            kind = DsButtonKind.SECONDARY,
             modifier = Modifier.weight(1f)
         )
         DsButton(

@@ -57,14 +57,9 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
@@ -243,7 +238,7 @@ fun ChrootSetupScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                                 DsButton(
                                     text = "后台继续",
-                                    kind = DsButtonKind.OUTLINE,
+                                    kind = DsButtonKind.SECONDARY,
                                     modifier = Modifier.weight(1f),
                                     minHeight = 46.dp,
                                     onClick = onClose
@@ -267,7 +262,7 @@ fun ChrootSetupScreen(
                             )
                             DsButton(
                                 text = "更改选项",
-                                kind = DsButtonKind.OUTLINE,
+                                kind = DsButtonKind.SECONDARY,
                                 modifier = Modifier.weight(1f),
                                 minHeight = 46.dp,
                                 onClick = { ChrootInstaller.reset() }
@@ -441,7 +436,7 @@ fun ChrootSetupScreen(
                     if (source == SourceChoice.FILE) {
                         DsButton(
                             text = if (fileUri == null) "选择文件" else fileName.ifBlank { "已选择" },
-                            kind = DsButtonKind.OUTLINE,
+                            kind = DsButtonKind.SECONDARY,
                             leadingIcon = DsRoundedIcons.FolderOpen,
                             minHeight = AntiGemDesign.sizes.touchTarget,
                             onClick = { filePicker.launch(arrayOf("*/*")) }
