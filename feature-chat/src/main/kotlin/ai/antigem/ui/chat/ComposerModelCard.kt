@@ -94,7 +94,12 @@ internal data class ComposerOptionGroup(
     val category: AgentControlCategory,
     val title: String,
     val options: List<ComposerControlOption>,
-    val advanced: Boolean = category == AgentControlCategory.OTHER || category == AgentControlCategory.MODEL,
+    val advanced: Boolean = category !in setOf(
+        AgentControlCategory.MODE,
+        AgentControlCategory.REASONING,
+        AgentControlCategory.PERMISSION,
+        AgentControlCategory.SPEED,
+    ),
     val id: String = title,
     val type: AgentControlType = AgentControlType.SELECT,
 )
@@ -232,12 +237,16 @@ internal fun ComposerModelCardPopover(
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         ControlOptions(DsRoundedIcons.Lightbulb, "运行方式", executionModes)
                     }
-                    val groups = controlGroups.filter { it.options.isNotEmpty() }
-                    groups.filterNot { it.advanced }.forEach { group ->
+                    val (primaryGroups, advancedOptions) = remember(controlGroups) {
+                        val sorted = controlGroups
+                            .filter { it.options.isNotEmpty() }
+                            .sortedBy { cardCategoryOrder(it.category) }
+                        sorted.partition { !it.advanced }
+                    }
+                    primaryGroups.forEach { group ->
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         key(group.id) { ComposerCapabilityOptions(group) }
                     }
-                    val advancedOptions = groups.filter { it.advanced }
                     if (advancedOptions.isNotEmpty()) {
                         DsHairlineDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
                         Row(
@@ -262,6 +271,25 @@ internal fun ComposerModelCardPopover(
     }
 }
 
+private fun cardCategoryOrder(category: AgentControlCategory): Int = when (category) {
+    AgentControlCategory.MODE -> 0
+    AgentControlCategory.REASONING -> 1
+    AgentControlCategory.PERMISSION -> 2
+    AgentControlCategory.SPEED -> 3
+    AgentControlCategory.REVIEW -> 4
+    AgentControlCategory.MODEL_CONFIG -> 5
+    AgentControlCategory.MODEL -> 6
+    AgentControlCategory.OTHER -> 7
+}
+
+private fun unifiedCardTitle(group: ComposerOptionGroup): String = when (group.category) {
+    AgentControlCategory.MODE -> "模式"
+    AgentControlCategory.REASONING -> "推理"
+    AgentControlCategory.PERMISSION -> "权限"
+    AgentControlCategory.SPEED -> "速度"
+    else -> group.title
+}
+
 /** One renderer for native and ACP controls. Native labels and choice IDs are preserved. */
 @Composable
 private fun ComposerCapabilityOptions(group: ComposerOptionGroup) {
@@ -274,7 +302,7 @@ private fun ComposerCapabilityOptions(group: ComposerOptionGroup) {
         AgentControlCategory.SPEED -> DsRoundedIcons.Bolt
         AgentControlCategory.OTHER -> DsRoundedIcons.Settings
     }
-    ControlOptions(icon, group.title, group.options,
+    ControlOptions(icon, unifiedCardTitle(group), group.options,
         compactPermissionLabels = group.category == AgentControlCategory.PERMISSION,
         type = group.type)
 }
@@ -292,8 +320,9 @@ private fun ControlOptions(
     val textMeasurer = rememberTextMeasurer()
     val optionStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
     val titleStyle = MaterialTheme.typography.titleMedium
-    val optionLabels = options.map { it.label }
-    val booleanChoice = type.canRenderSwitch(options.firstOrNull { it.selected }?.id, options.map { it.id })
+    val optionLabels = remember(options) { options.map { it.label } }
+    val optionIds = remember(options) { options.map { it.id } }
+    val booleanChoice = type.canRenderSwitch(options.firstOrNull { it.selected }?.id, optionIds)
     if (booleanChoice) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -369,7 +398,7 @@ private fun ControlSelector(
 ) {
     if (options.isEmpty()) return
     val selectedId = options.firstOrNull { it.selected }?.id
-    val optionIds = options.map { it.id }
+    val optionIds = remember(options) { options.map { it.id } }
     val confirmedWrite = options.any { it.confirmedWrite }
     val requestedId = options.firstOrNull { it.requested }?.id
     var localPendingId by remember { mutableStateOf<String?>(null) }
@@ -397,13 +426,14 @@ private fun ControlSelector(
             onCheckedChange = { select(it.toString()) })
         return
     }
-    val shortLabels = options.map { option ->
-        if (compactPermissionLabels) compactPermissionLabel(option.label) else option.label
+    val labels = remember(options, compactPermissionLabels) {
+        val shortLabels = options.map { option ->
+            if (compactPermissionLabels) compactPermissionLabel(option.label) else option.label
+        }
+        // If abbreviated labels collide, preserve their original, distinguishable labels.
+        if (shortLabels.distinct().size == shortLabels.size) shortLabels else options.map { it.label }
     }
-    // If abbreviated labels collide, preserve their original, distinguishable labels.
-    val labels = if (shortLabels.distinct().size == shortLabels.size) shortLabels else options.map { it.label }
-    val originalLabels = options.map { it.label }
-    val segmentOptions = remember(optionIds, labels, originalLabels) {
+    val segmentOptions = remember(options, labels) {
         options.mapIndexed { index, option ->
             DsSegmentOption<String?>(value = option.id, label = labels[index], contentDescription = option.label)
         }
@@ -422,26 +452,29 @@ private fun ControlSelector(
             }
         }
         // Allocate in pixels so measured labels, rounded padding and segment widths fit exactly.
-        val available = with(density) {
-            (constraints.maxWidth - 2 * inset.roundToPx() -
-                spacing.roundToPx() * (options.size - 1)).coerceAtLeast(0)
-        }
-        val minPadding = with(density) { 5.dp.roundToPx() * 2 }
-        val minWidths = textWidths.map { it + minPadding }
-        val scroll = minWidths.sum() > available
-        val equalWidth = !scroll && (minWidths.maxOrNull() ?: 0) <= available / options.size
-        val widths = if (scroll) {
-            // Small-screen / large-font fallback: preserve full text and a single row.
-            val scrollPadding = with(density) { 8.dp.roundToPx() * 2 }
-            textWidths.map { it + scrollPadding }
-        } else {
-            val baseWidths = if (equalWidth) List(options.size) { 0 } else minWidths
-            val remaining = available - baseWidths.sum()
-            baseWidths.mapIndexed { index, base ->
-                base + remaining / options.size + if (index < remaining % options.size) 1 else 0
+        val layoutMetrics = remember(textWidths, constraints.maxWidth, density, optionIds) {
+            val available = with(density) {
+                (constraints.maxWidth - 2 * inset.roundToPx() -
+                    spacing.roundToPx() * (optionIds.size - 1)).coerceAtLeast(0)
             }
+            val minPadding = with(density) { 5.dp.roundToPx() * 2 }
+            val minWidths = textWidths.map { it + minPadding }
+            val scroll = minWidths.sum() > available
+            val equalWidth = !scroll && (minWidths.maxOrNull() ?: 0) <= available / optionIds.size
+            val widths = if (scroll) {
+                // Small-screen / large-font fallback: preserve full text and a single row.
+                val scrollPadding = with(density) { 8.dp.roundToPx() * 2 }
+                textWidths.map { it + scrollPadding }
+            } else {
+                val baseWidths = if (equalWidth) List(optionIds.size) { 0 } else minWidths
+                val remaining = available - baseWidths.sum()
+                baseWidths.mapIndexed { index, base ->
+                    base + remaining / optionIds.size + if (index < remaining % optionIds.size) 1 else 0
+                }
+            }
+            Triple(scroll, widths, optionIds.zip(widths).toMap())
         }
-        val widthsById = remember(optionIds, widths) { optionIds.zip(widths).toMap() }
+        val (scroll, widths, widthsById) = layoutMetrics
         val scrollState = rememberScrollState()
         val viewport = constraints.maxWidth
         LaunchedEffect(scroll, visualId, widths, viewport) {

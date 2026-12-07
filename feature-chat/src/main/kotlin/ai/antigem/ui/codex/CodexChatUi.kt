@@ -229,11 +229,5 @@ fun CodexModelSheet(backend: CodexChatBackend, onOpenSettings: () -> Unit, onDis
                     warning = option.id.isNotBlank() && option.id != "default" && option.id != "flex")
             }
         }
-        item("account") {
-            ModelChoiceAction(stringResource(R.string.codex_chat_ui_codex_account_and_settings), DsRoundedIcons.Settings) {
-                onDismiss()
-                onOpenSettings()
-            }
-        }
     }
 }

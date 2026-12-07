@@ -709,7 +709,13 @@ private fun ai.antigem.data.agent.AgentControl.toComposerGroup(
             description = choice.description.ifBlank { display.description }) {
             select(id, choice.id)
         }
-    }, advanced = placement == ai.antigem.data.agent.AgentControlPlacement.MORE, id = id, type = type)
+    }, advanced = placement == ai.antigem.data.agent.AgentControlPlacement.MORE ||
+        semantic !in setOf(
+            ai.antigem.data.agent.AgentControlCategory.MODE,
+            ai.antigem.data.agent.AgentControlCategory.REASONING,
+            ai.antigem.data.agent.AgentControlCategory.PERMISSION,
+            ai.antigem.data.agent.AgentControlCategory.SPEED,
+        ), id = id, type = type)
 }
 
 private enum class ComposerControlSource {
