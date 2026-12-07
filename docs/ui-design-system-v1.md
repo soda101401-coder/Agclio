@@ -134,7 +134,7 @@
 | EMPHASIZED | 300 | 侧栏、强调性过渡 |
 | SLOW | 380 | 较慢的复杂过渡 |
 
-缓动由 AppMotion.Easings 提供：Standard（0.2,0,0,1）、EmphasizedDecelerate（0.05,0.7,0.1,1）、EmphasizedAccelerate（0.3,0,0.8,0.15）。弹簧由 Springs.snappy、gentle、pressFeedback 提供；手势进度、物理回弹和连续循环按各自契约，不能套用固定时间替代跟手行为。循环加载的目标周期由[反馈与执行规范](#反馈加载折叠与-agent-执行-v1)定义，现有代码偏差见第 5 节。
+缓动由 AppMotion.Easings 提供：Standard（0.2,0,0,1）、EmphasizedDecelerate（0.05,0.7,0.1,1）、EmphasizedAccelerate（0.3,0,0.8,0.15）。弹簧由 Springs.snappy（damping 0.74 / stiffness 950）、gentle、pressFeedback（damping 0.62 / stiffness 680）及双轨果冻弹簧 jellyLead（0.68 / 980）、jellyTrail（0.72 / 480）提供；手势进度、物理回弹和连续循环按各自契约，不能套用固定时间替代跟手行为。循环加载的目标周期由[反馈与执行规范](#反馈加载折叠与-agent-执行-v1)定义，现有代码偏差见第 5 节。
 
 循环节奏继续按用途保留，统一由 AppMotion.Durations 提供：刷新图标 800ms/圈，状态圆点 850ms/单程（完整呼吸 1700ms），版本标记 1600ms/圈，输入框流光 3200ms/圈、呼吸 2200ms/单程，运行胶囊弧线旋转 1000ms、呼吸 1600ms、完成变形 640ms（520−110+230ms）。状态圆点及刷新图标分别使用 AppMotion.statusPulseAlpha / refreshRotation，返回动画 State 供 graphicsLayer 读取，减少动效时静态显示；M20 骨架屏通过 dsSkeletonBrush 共享同一区域的画刷状态，dsSkeletonFill / DsSkeletonLine 在绘制阶段读取，保持 1400ms 周期及原渐变参数。M17 圆环、M18 未知进度与 S01 星芒通过 AppMotion.repeatingPhase 统一线性循环生命周期，保持各自几何与节奏，动画值在绘制阶段读取；S02 完成变形进度在绘制及 graphicsLayer 读取，S03 流光渐变按尺寸与配置缓存、每帧仅更新矩阵及透明度。滚动边缘回弹复用 Springs.overscrollReturn，保留原物理参数。自定义预测返回确认与取消均从当前进度和近期手势速度连续收尾，使用无过冲弹簧；系统原生手势与 Navigation 3 的收尾仍由宿主管理。M07 原生与 Compose 窗口同步使用 Standard 淡入及退出曲线、EmphasizedDecelerate 进入缩放曲线。
 
@@ -144,13 +144,13 @@
 
 | 编号 | 用途 | 公共入口与现有动效 |
 | --- | --- | --- |
-| M01 | 按压 | pressScaleFeedback；默认 0.97 缩放，Springs.pressFeedback 恢复；普通点击也可使用公共背景反馈 |
+| M01 | 按压 | pressScaleFeedback；默认 0.95 缩放，Springs.pressFeedback（damping 0.62 / stiffness 680）轻弹恢复；普通点击也可使用公共背景反馈 |
 | M02 | 选中与取消 | selectionEnter/Exit（FAST/MICRO）；公共选中色与勾选组件；dsAnimatedSelectionFill 统一选中背景过渡（FAST），菜单、对象列表、选择行、预设卡与模型选择行共享 |
-| M03 | 展开与折叠 | DsExpandableContent / expand、collapse；展开 NORMAL、收起 FAST、透明度 FAST/MICRO；公共设置行、折叠标题与 Agent 工具调用卡的箭头统一使用 AppMotion.disclosureRotation（0→90°、FAST） |
+| M03 | 展开与折叠 | DsExpandableContent / expand、collapse；展开使用可中断弹簧（damping 0.86 / stiffness 650）、收起 FAST、透明度 FAST/MICRO；公共设置行、折叠标题与 Agent 工具调用卡的箭头统一使用 AppMotion.disclosureRotation（0→90°、FAST） |
 | M04 | 胶囊内容切换 | capsuleContent；淡入 FAST、0.96 起始缩放、snappy、淡出 MICRO |
 | M05 | 锚点菜单 | DsAnchoredPopup / DsAnchoredPopupMotion / popoverEnter、popoverExit；历史菜单与工作区浮层共享过渡组件，保留各自定位及退出宿主；以真实锚点为中心从 0.82 缩放，淡入 FAST、淡出 MICRO；阴影与位移同步 |
 | M06 | 紧凑浮层 | DsCompactPopoverMotion / DsFloatingPopover / popoverReveal；附件菜单、模型快捷卡共享 8dp 显隐过渡与单次关闭回调，入 FAST、出 MICRO；保留各自锚点及 IME 策略 |
-| M07 | 模态确认与内容弹窗 | DsConfirmDialog / DsContentDialog；目标轻微缩放及淡入淡出，modalEnter/Exit 定义公共参数；原生窗口由 DsModalDialog、DsConfirmDialog 与 DsContentDialog 复用对应 M07 窗口资源，保留原生 Dialog 生命周期 |
+| M07 | 模态确认与内容弹窗 | DsConfirmDialog / DsContentDialog；modalEnter 采用 0.92→1 物理弹簧浮起（damping 0.76 / stiffness 700）与 FAST 淡入，modalExit 保持 MICRO 干脆收起；原生窗口由 DsModalDialog、DsConfirmDialog 与 DsContentDialog 复用对应 M07 窗口资源，保留原生 Dialog 生命周期 |
 | M08 | 顶部通知 | DsToastNotice / notificationEnter、notificationExit；从上方进入（高度 1/4），位移 NORMAL、淡入 FAST；向上退出同等位移并淡出 FAST（160ms） |
 | M09 | 页面切换 | pageSwitch；淡入 FAST、0.985 起始缩放 NORMAL、淡出 MICRO |
 | M10 | 页面推进与翻页 | horizontalPush；方向随前进/后退，入 NORMAL、出 FAST，配合透明度 |
@@ -165,7 +165,7 @@
 
 | 编号 | 用途 | 统一引用 | 规格来源 |
 | --- | --- | --- | --- |
-| M15 | 分段滑动选择 | DsSlidingSelector | [基础控件](#基础控件-v1设计定稿)：点击/拖动、吸附、回弹；指示块与材质同步 |
+| M15 | 分段滑动选择 | DsSlidingSelector | [基础控件](#基础控件-v1设计定稿)：点击/拖动、Springs.jellyLead/jellyTrail 双边缘液态果冻物理、体积守恒纵向微压扁与 VelocityTracker 速度接力；指示块与材质同步 |
 | M16 | 列表插入、删除、位置变化 | dsObjectItemMotion、稳定 key | [列表](#顶栏列表与图标-v1)：位置回弹、删除淡出；聊天流式列表使用 appearanceOnly，仅入场淡入，避免工作行与回复重叠；排序保留业务手势 |
 | M17 | 圆形未知加载 | DsActivityIndicator / DsLoadingRow | [圆形加载](#圆形加载已确认)：Fluent 单弧伸缩旋转 |
 | M18 | 横向未知进度 | DsIndeterminateTrack | [进度规范](#横向进度与确定进度圆环已确认)：往复式活动指示 |
@@ -280,7 +280,7 @@ SettingsSubPage 仍是独立全屏 Dialog，沿用平台窗口与返回生命周
 
 ### 聊天手势导航
 
-聊天快速跳转顶部或底部采用公共圆角直杆方向箭头 `DsRoundedIcons.ArrowUp/ArrowDown`（22dp），使用主题正文色；折叠和展开继续使用无直杆的 `Up/Down`，不混用语义。悬浮按钮固定在聊天消息区域底部水平正中央，距底部 12dp，保持现有尺寸、显示逻辑和跳转行为。
+聊天快速跳转底部采用公共圆角直杆方向箭头 `DsRoundedIcons.ArrowDown`（22dp，已移除返回顶部按钮），使用主题正文色；折叠和展开继续使用无直杆的 `Up/Down`，不混用语义。悬浮按钮固定在聊天消息区域底部水平正中央，距底部 12dp，保持现有尺寸、显示逻辑和跳转行为。
 
 聊天页与历史侧栏顶部圆形导航按钮统一复用 `DsCircleIconButton`，视觉直径使用公共 `topBarCircleButton`（44dp），图标使用组件默认 20dp；侧栏底部搜索与操作栏保留 48dp 的独立输入区域规格。「对话」及同级历史分类标题使用 `titleMedium`（16sp、SemiBold）与主题正文色，保持层级清晰。历史项目分组标题同样采用 16sp 半粗正文色及 20dp 公共文件夹图标；子 Agent 分支使用 18dp 公共 Branch 图标，成员计数使用中性胶囊而非强调色边框；聊天工作区名称使用 14sp，图标按导航位置使用 16–18dp。
 
@@ -316,7 +316,7 @@ SettingsSubPage 仍是独立全屏 Dialog，沿用平台窗口与返回生命周
 
 输入框使用 md 圆角（14dp）、外置标签、浅灰/深色主题画布填充，默认无明显描边；聚焦使用高对比度边框，错误使用语义红色边框及柔和错误底色，禁用降低对比度。复用原生焦点过渡与输入行为。搜索使用胶囊形白色/深色前景表面；密钥默认隐藏，显示状态只在当前 UI 内保留。数字输入通过键盘类型配置，业务负责格式校验。聊天输入区保留独立的复合组件设计。仅当上下文进度横线显示在输入框底部时保留其专用高度；横线位于顶部、导航区或关闭显示时，底部操作行至卡片边缘的内距统一为 6dp（操作行 2dp、容器 4dp），不额外预留进度条空间。
 
-开关、单选框和滑块复用 Compose Material3 原生控件。复选使用与选择菜单一致的无框勾号，未选中保留占位且不绘制边框；整行或控件提供复选语义与足够触控区域。可用项目保持正常文字对比度，禁用状态单独表达。选中状态统一为黑白高对比度；数值调节滑杆以终端字号控件为视觉基准：全宽黑白高对比度轨道、竖线滑块、连续轨道外观，数值显示在标题右侧；具体几何形态沿用 Compose Material3 原生实现。需要固定步长的数值在业务回调中取整，保留原有取值范围、实时预览及持久化逻辑。分段滑动选择器、媒体播放进度等专用交互保留各自的实现。分段滑动选择器统一复用 `DsSlidingSelector` 的两种尺寸规格：紧凑型整体最小视觉高度 36dp（选中块 32dp、上下各 2dp），适用于模型卡片、浮层和工具栏；标准型整体最小视觉高度 44dp（选中块 38dp、上下各 3dp），适用于设置及主要视图。默认文字 14sp、Medium，宽度随内容调整，大字体或较高的图标允许增高，不裁切文字；触控及无障碍可用性需真机核验。分段滑动选择器的选中指示块始终使用主题实色与配对前景色，不受卡片透明度或磨砂玻璃设置影响。选中块保留原有尺寸、位置、拖动和回弹动画。异步快捷设置在等待后端确认时保留有效选项和几何布局，指示块从手势当前位置连续过渡到暂定目标；实际状态由后端确认，失败回到上次确认值。单选行使用 selectableGroup，完整行可点击时控件可传 null 避免重复处理。
+开关、单选框和滑块复用 Compose Material3 原生控件。复选使用与选择菜单一致的无框勾号，未选中保留占位且不绘制边框；整行或控件提供复选语义与足够触控区域。可用项目保持正常文字对比度，禁用状态单独表达。选中状态统一为黑白高对比度；数值调节滑杆以终端字号控件为视觉基准：全宽黑白高对比度轨道、竖线滑块、连续轨道外观，数值显示在标题右侧；具体几何形态沿用 Compose Material3 原生实现。需要固定步长的数值在业务回调中取整，保留原有取值范围、实时预览及持久化逻辑。分段滑动选择器、媒体播放进度等专用交互保留各自的实现。分段滑动选择器统一复用 `DsSlidingSelector` 的两种尺寸规格：紧凑型整体最小视觉高度 36dp（选中块 32dp、上下各 2dp），适用于模型卡片、浮层和工具栏；标准型整体最小视觉高度 44dp（选中块 38dp、上下各 3dp），适用于设置及主要视图。默认文字 14sp、Medium，宽度随内容调整，大字体或较高的图标允许增高，不裁切文字；触控及无障碍可用性需真机核验。分段滑动选择器的选中指示块始终使用主题实色与配对前景色，不受卡片透明度或磨砂玻璃设置影响。选中块采用 `AppMotion.Springs.jellyLead` / `jellyTrail` 双弹簧前后缘相位差拉伸、体积守恒纵向微压扁及拖拽甩动速度接力（减少动效时退回即时切换）。异步快捷设置在等待后端确认时保留有效选项和几何布局，指示块从手势当前位置连续过渡到暂定目标；实际状态由后端确认，失败回到上次确认值。单选行使用 selectableGroup，完整行可点击时控件可传 null 避免重复处理。
 
 FoundationControlsPreview 提供浅色与深色交互样例；使用 Android Studio Interactive Mode。待验收：大字体、窄屏与横屏、键盘遮挡、错误与禁用态、长文本按钮、密码显隐、TalkBack、滑块拖动、主题色与减少动态效果。当前仅提交公共组件与预览，不迁移业务页面；后续按本标准批量迁移并删除旧实现。构建和真机回归由既有构建流程完成。
 
