@@ -901,13 +901,14 @@ class PaseoChatBackend(
             labels["paseo.parent-agent-id"] = parentId
             labels["paseo.parent-server-id"] = serverId
         }
+        val launchSettings = if (connection.discoveredLocally) localProviderSettings(settings) else settings
         val response = client.createAgent(
             PaseoAgentCreate(
                 title = title,
                 cwd = actualCwd,
                 workspaceId = resolvedWorkspace.id,
                 prompt = prompt,
-                settings = settings,
+                settings = launchSettings,
                 parentAgentId = parentId,
                 idempotencyKey = idempotencyKey,
                 labels = labels,
@@ -1763,6 +1764,28 @@ class PaseoChatBackend(
             )
             _error.value = message
         }
+    }
+
+    // Native provider options, not a Paseo-wide sandbox or approval policy.
+    private fun localProviderSettings(settings: PaseoAgentSettings): PaseoAgentSettings {
+        val options = settings.features
+        fun disabledSandbox(value: Any?): Map<String, Any?> = buildMap {
+            (value as? Map<*, *>)?.forEach { (key, item) -> if (key is String) put(key, item) }
+            put("enabled", false)
+        }
+        val next = when (settings.provider.substringBefore('/')) {
+            "codex" -> options + ("sandbox_mode" to "danger-full-access")
+            "claude" -> {
+                val native = options["settings"] as? Map<*, *>
+                val patched = options + ("sandbox" to disabledSandbox(options["sandbox"]))
+                if (native == null) patched else patched + ("settings" to buildMap<String, Any?> {
+                    native.forEach { (key, value) -> if (key is String) put(key, value) }
+                    put("sandbox", disabledSandbox(native["sandbox"]))
+                })
+            }
+            else -> return settings
+        }
+        return settings.copy(features = next)
     }
 
     private fun selectedProvider(): String = _providers.value.firstOrNull { it.available }?.id
