@@ -122,33 +122,30 @@ fun <T> DsSlidingSelector(
     shape: Shape = CircleShape,
     indicatorCornerRadius: Dp = AntiGemDesign.radii.pill,
     containerColor: Color = when (style) {
-        DsSlidingSelectorStyle.Surface -> if (isAppInDarkTheme()) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = AntiGemDesign.alpha.subtleBg)
-        }
-        DsSlidingSelectorStyle.HighContrast -> MaterialTheme.colorScheme.surfaceVariant
+        DsSlidingSelectorStyle.Surface,
+        DsSlidingSelectorStyle.HighContrast -> MaterialTheme.colorScheme.onSurface.copy(
+            alpha = if (isAppInDarkTheme()) 0.048f else 0.055f
+        )
         DsSlidingSelectorStyle.Soft -> Color.Transparent
     },
     indicatorColor: Color = when (style) {
-        DsSlidingSelectorStyle.Surface -> dsGroupedCardColor()
-        DsSlidingSelectorStyle.HighContrast -> dsHighContrastFill()
+        DsSlidingSelectorStyle.Surface,
+        DsSlidingSelectorStyle.HighContrast -> if (isAppInDarkTheme()) {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                .compositeOver(MaterialTheme.colorScheme.surfaceContainer)
+        } else {
+            Color.White
+        }
         DsSlidingSelectorStyle.Soft -> dsSoftSelectedFill()
     },
     indicatorBorderColor: Color = when (style) {
-        DsSlidingSelectorStyle.Surface -> if (isAppInDarkTheme()) {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-        } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
-        }
-        DsSlidingSelectorStyle.HighContrast,
+        DsSlidingSelectorStyle.Surface,
+        DsSlidingSelectorStyle.HighContrast -> MaterialTheme.colorScheme.onSurface.copy(
+            alpha = if (isAppInDarkTheme()) 0.10f else 0.09f
+        )
         DsSlidingSelectorStyle.Soft -> Color.Transparent
     },
-    selectedContentColor: Color = when (style) {
-        DsSlidingSelectorStyle.HighContrast -> dsOnHighContrastFill()
-        DsSlidingSelectorStyle.Surface,
-        DsSlidingSelectorStyle.Soft -> MaterialTheme.colorScheme.onSurface
-    },
+    selectedContentColor: Color = MaterialTheme.colorScheme.onSurface,
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     border: BorderStroke? = null,
     size: DsSlidingSelectorSize = DsSlidingSelectorSize.Standard,
