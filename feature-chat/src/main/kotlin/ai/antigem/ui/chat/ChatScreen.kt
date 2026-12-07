@@ -377,24 +377,39 @@ private data class ChatSettingsRequest(
 private fun agyAcpStatusEntry(
     account: ai.antigem.data.agent.acp.AcpChatBackend.AgyAcpAccount?,
     overview: Boolean,
+    signingIn: Boolean = false,
+    onSignIn: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
 ): ai.antigem.ui.agents.AgentStatusEntry {
     val ready = account?.verifiedSession == true || account?.state == "authenticated"
     val signedOut = account?.state == "unauthenticated"
+    val action = when {
+        signingIn -> null
+        signedOut && onSignIn != null -> ai.antigem.ui.agents.AgentStatusAction("重新登录", onSignIn)
+        onOpenSettings != null -> ai.antigem.ui.agents.AgentStatusAction("AGY 账号", onOpenSettings)
+        else -> null
+    }
     return ai.antigem.ui.agents.AgentStatusEntry(
         agent = AgentKind.AGY,
         label = if (overview) {
             when {
+                signingIn -> "ACP · 登录中"
                 ready -> "ACP · 已登录"
                 signedOut -> "ACP · 未登录"
                 else -> "ACP · 待验证"
             }
         } else {
-            if (ready) "ACP 已登录" else if (signedOut) "需要登录" else "ACP 待验证"
+            when {
+                signingIn -> "请在浏览器中完成 Google 授权"
+                ready -> "ACP 已登录"
+                signedOut -> "需要登录"
+                else -> "ACP 待验证"
+            }
         },
         color = if (ready) AppColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
         detail = if (overview) null else account?.email ?: "官方 AGY ACP",
-        action = onOpenSettings?.let { ai.antigem.ui.agents.AgentStatusAction("AGY 账号", it) },
+        action = action,
+        pending = signingIn,
         isReady = ready,
         isSignedOut = signedOut,
     )
@@ -598,6 +613,30 @@ private fun rememberChatAgentStatuses(
         (currentConv?.acpProvider == "agy" || selectedAgyAcpMode)
     val observedAgyAcpAccount by viewModel.acpBackend.agyAcpAccount.collectAsStateWithLifecycle()
     val focusedAgyAcpAccount by viewModel.focusedAgyAcpAccount.collectAsStateWithLifecycle()
+    val agyAcpLoginUrl by viewModel.acpBackend.agyLoginUrl.collectAsStateWithLifecycle()
+    var agyAcpSigningIn by remember { mutableStateOf(false) }
+    val agyAcpLoginScope = rememberCoroutineScope()
+    LaunchedEffect(agyAcpSigningIn, agyAcpLoginUrl) {
+        val url = agyAcpLoginUrl?.takeIf { agyAcpSigningIn && it.isNotBlank() } ?: return@LaunchedEffect
+        ai.antigem.ui.components.openAgentSignInBrowser(context, url)
+    }
+    val startAgyAcpSignIn: () -> Unit = {
+        if (!agyAcpSigningIn) {
+            agyAcpSigningIn = true
+            agyAcpLoginScope.launch {
+                try {
+                    viewModel.acpBackend.signInAgy()
+                    currentConv?.id?.let(viewModel.acpBackend::ensureConnected)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    AppToastHelper.showToast(failure.message ?: "AGY 登录失败，请重试", ChatToastType.ERROR)
+                } finally {
+                    agyAcpSigningIn = false
+                }
+            }
+        }
+    }
     val isAgyAcpChat = currentConv?.acpProvider == "agy"
     val agyAcpSessionAccount = focusedAgyAcpAccount?.takeIf { isAgyAcpChat && it.first == currentConv?.id }
     val agyAcpSessionRuntimeId = agyAcpSessionAccount?.second
@@ -646,10 +685,16 @@ private fun rememberChatAgentStatuses(
         )
     } else null
     val agyEntry = if (showAgyStatus) {
-        if (agyAcpMode && !(mode.isAgy && currentConv?.sessionId?.isNotBlank() == true)) {
-            agyAcpStatusEntry(agyAcpAccount, overview = false) {
-                onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGY_CLI))
-            }
+        if (isAgyAcpChat || (agyAcpMode && !(mode.isAgy && currentConv?.sessionId?.isNotBlank() == true))) {
+            agyAcpStatusEntry(
+                account = agyAcpAccount,
+                overview = false,
+                signingIn = agyAcpSigningIn,
+                onSignIn = startAgyAcpSignIn,
+                onOpenSettings = {
+                    onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGY_CLI))
+                },
+            )
         } else agyHubEntry
     } else null
     val claudeEntry = if (mode.isClaude || AgentKind.CLAUDE in enabledAgents) {

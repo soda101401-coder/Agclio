@@ -346,6 +346,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     private fun closeAgyTransports(runtimeId: String? = null) {
         agyTransports.values.filter { runtimeId == null || it.key.runtimeId == runtimeId }.toList().forEach { transport ->
             agyTransports.remove(transport.key)
+            transport.feedback?.close()
             transport.client?.close()
         }
     }
@@ -389,20 +390,23 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
     }
 
     // The CLI may have been authenticated outside this prewarmed ACP process.
-    // Retire only a rejected, unused transport; never interrupt attached sessions.
-    private fun discardIdleRejectedAgyTransport(transport: AgyTransport): Boolean {
-        if (transport.authentication?.str("state") != "unauthenticated" ||
+    // Retire only a rejected (or unverified, when refreshing) unused transport; never interrupt attached sessions.
+    private fun discardIdleRejectedAgyTransport(transport: AgyTransport, includeUnverified: Boolean = false): Boolean {
+        val authState = transport.authentication?.str("state")
+        val stale = authState == "unauthenticated" || (includeUnverified && authState != "authenticated")
+        if (!stale ||
             transport.setupId != null || transportMembers(transport).isNotEmpty() ||
             agyTransports[transport.key] !== transport) return false
         agyTransports.remove(transport.key)
+        transport.feedback?.close()
         transport.client?.close()
         return true
     }
 
     private suspend fun getAgyTransport(runtime: RuntimeEnvironment, key: AgyTransportKey,
-        retryRejected: Boolean = false): AgyTransport {
+        retryRejected: Boolean = false, includeUnverified: Boolean = false): AgyTransport {
         agyTransports[key]?.takeIf { it.client?.isOpen == true }?.let {
-            if (!retryRejected || !discardIdleRejectedAgyTransport(it)) return it
+            if (!retryRejected || !discardIdleRejectedAgyTransport(it, includeUnverified)) return it
         }
         check(!agyAuthBusy(runtime.id)) { "AGY 账号操作正在进行" }
         executionUnavailable(runtime)?.let { error(it) }
@@ -412,6 +416,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         var connection: AcpConnection? = null
         try {
             connection = withContext(NonCancellable + Dispatchers.IO) {
+                AgyAcpCredentialReuse.reuseIfMissing(app, runtime)
                 val feedback = AgyNativeFeedbackLease.open(app, runtime, requireHooks = true)
                 transport.feedback = feedback
                 val process = try {
@@ -1010,7 +1015,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val existing = activeAgyAccountClient(runtime)
         val client = withContext(Dispatchers.Main.immediate) {
             val transport = agyTransports.values.firstOrNull { it.client === existing }
-            existing?.takeUnless { transport != null && discardIdleRejectedAgyTransport(transport) }
+            existing?.takeUnless { transport != null && discardIdleRejectedAgyTransport(transport, includeUnverified = true) }
         } ?: return nativeAgyAccount(owner, "status").also(::publishAgyAccount)
         return withContext(Dispatchers.IO) {
             var verificationError: String? = null
@@ -1152,11 +1157,18 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             authMethod = authMethod, onDiagnostic = onDiagnostic)
         val init = checkNotNull(result.obj("initialization")) { "AGY 未返回原生初始化结果" }
         val auth = result.obj("authentication")
+        val statusError = result["statusError"]?.let {
+            (it as? JsonObject)?.str("message") ?: (it as? JsonPrimitive)?.contentOrNull
+        }
+        val inferredState = auth?.str("state") ?: when {
+            statusError != null -> null
+            action == "login" -> "authenticated"
+            action == "logout" -> "unauthenticated"
+            else -> null
+        }
         checkAgyAccountRuntime(runtime)
-        accountSnapshot(init, runtimeId, auth, auth?.str("state")).copy(
-            verificationError = result["statusError"]?.let {
-                (it as? JsonObject)?.str("message") ?: (it as? JsonPrimitive)?.contentOrNull
-            })
+        accountSnapshot(init, runtimeId, auth, inferredState).copy(
+            verificationError = statusError)
     }
 
     private fun checkAgyAccountRuntime(runtime: RuntimeEnvironment) {
@@ -2477,16 +2489,28 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
         val key = agyTransportKey(runtime, selectedDirectory(record.conversation))
         return agyTransportLocks.getOrPut(key) { Mutex() }.withLock {
-            val transport = getAgyTransport(runtime, key, retryRejected = true)
-            transport.setupId = id
-            try {
-                connectSession(id, executor, transport)
-            } finally {
-                transport.setupId = null
-                if (executor.client?.isOpen != true && executor.sharedAgy === transport) {
-                    transport.members.remove(id)
-                    executor.sharedAgy = null
+            suspend fun attempt(includeUnverified: Boolean): AcpClient {
+                val transport = getAgyTransport(runtime, key, retryRejected = true, includeUnverified = includeUnverified)
+                transport.setupId = id
+                return try {
+                    connectSession(id, executor, transport)
+                } finally {
+                    transport.setupId = null
+                    if (executor.client?.isOpen != true && executor.sharedAgy === transport) {
+                        transport.members.remove(id)
+                        executor.sharedAgy = null
+                    }
                 }
+            }
+            try {
+                attempt(includeUnverified = false)
+            } catch (failure: AcpRpcException) {
+                if (rpcCode(failure) != -32000) throw failure
+                val reused = withContext(Dispatchers.IO) {
+                    AgyAcpCredentialReuse.reuseDifferent(app, runtime)
+                }
+                if (!reused) throw failure
+                attempt(includeUnverified = true)
             }
         }
     }
