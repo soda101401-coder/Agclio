@@ -503,7 +503,7 @@ fun SettingsDialog(
                         }
 
                         SettingsSection.CONTEXT_MEMORY -> ContextMemoryMenuScreen(cardBg) { currentSection = it }
-                        SettingsSection.GLOBAL_CONTEXT -> GlobalContextScreen()
+                        SettingsSection.GLOBAL_CONTEXT -> GlobalContextScreen(codex)
                         SettingsSection.AGENT_MEMORY -> AgentMemoryScreen(
                             onOpenHistory = { currentSection = SettingsSection.AGENT_HISTORY }
                         )

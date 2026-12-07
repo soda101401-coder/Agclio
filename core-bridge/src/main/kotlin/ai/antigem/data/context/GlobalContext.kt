@@ -15,7 +15,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * What every chat is told about the app, for every agent alike, hidden in front of the user's message (the chat never
+ * Application and user instructions precede the user's message (the chat never
  * shows it). Two parts, both in Settings → Agents → Global context:
  *
  * - The built-in context, written by the app: where the agent runs and how to
@@ -188,6 +188,10 @@ object GlobalContext {
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
     }
 
+    /** Non-mutating preview for a new local chat, using the same composition as actual delivery. */
+    fun previewNewChat(): String = prepare(null, false, "",
+        includeBuiltIn = !AuthPreferences.isRemoteEndpoint() && !AuthPreferences.currentRemoteMode).first
+
     /** What every message of a normal chat carries, or null. */
     fun everyMessageBody(): String? {
         val own = active().filter { it.everyMessage }
@@ -254,9 +258,9 @@ object GlobalContext {
             } else if (sendFirst) {
                 append(
                     when {
-                        !hasEarlierMessages -> "[Agclio app context: from the app the user chats through, not written by the user. Follow it for this whole chat; it is not repeated.]"
+                        !hasEarlierMessages -> "[Agclio context: application-provided instructions and any separately labeled user-owned instructions below. Follow the applicable instructions for this chat; the first-message context is not repeated.]"
                         known != null -> "[Agclio app context, updated: it replaces the earlier copy in this chat. Follow it from now on.]"
-                        else -> "[Agclio app context: from the app the user chats through. Follow it from now on in this chat.]"
+                        else -> "[Agclio context: application-provided instructions and any separately labeled user-owned instructions below. Follow the applicable instructions from now on in this chat.]"
                     }
                 ).append("\n\n").append(first)
             }

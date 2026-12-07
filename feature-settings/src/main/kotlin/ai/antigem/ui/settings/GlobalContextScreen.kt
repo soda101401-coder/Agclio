@@ -36,6 +36,7 @@ import ai.antigem.data.context.GlobalContext
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigSnapshot
+import ai.antigem.data.agent.agy.AgyNativeConfigTarget
 import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -90,18 +91,25 @@ fun GlobalContextEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
  * entries, each sent in the first message of a chat or with every message.
  */
 @Composable
-fun GlobalContextScreen() {
+fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = null) {
     val builtInOn by GlobalContext.builtInEnabled.collectAsState()
     val entries by GlobalContext.entries.collectAsState()
     var showBuiltIn by remember { mutableStateOf(false) }
-    var nativeFile by remember { mutableStateOf<Pair<String, AgyNativeConfigKind>?>(null) }
+    var showDeliveryPreview by remember { mutableStateOf(false) }
+    var nativeFile by remember { mutableStateOf<Pair<String, AgyNativeConfigTarget>?>(null) }
     var editing by remember { mutableStateOf<GlobalContext.Entry?>(null) }
     var nativePage by remember { mutableStateOf(false) }
+    var codexConfig by remember { mutableStateOf(false) }
+    if (codexConfig && codex != null) {
+        CodexInstructionSettingsPage(codex, onDismiss = { codexConfig = false })
+        return
+    }
     if (nativePage) {
         NativeGlobalContextPage(onBack = { nativePage = false })
         return
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
 
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.screenHorizontal),
@@ -110,13 +118,17 @@ fun GlobalContextScreen() {
         Text(stringResource(R.string.agclio_chat_global_scope),
             style = AntiGemDesign.typography.rowSubtitle, color = muted)
 
-        DsSettingsGroup(2) { index ->
+        DsSettingsGroup(3) { index ->
             when (index) {
                 0 -> DsSettingsRow(
                     title = stringResource(R.string.global_context_screen_built_in_context),
                     subtitle = GlobalContext.runtimeDisplayName.takeIf { it.isNotBlank() },
                     trailing = { DsSwitch(builtInOn, { GlobalContext.setBuiltInEnabled(it) }) }
                 )
+                2 -> DsSettingsRow(title = "应用实际注入预览",
+                    subtitle = "查看新会话拼接的应用与用户指令",
+                    icon = DsRoundedIcons.Context, showChevron = true,
+                    onClick = { showDeliveryPreview = true })
                 1 -> Column {
                     DsSettingsRow(
                         title = stringResource(R.string.agclio_chat_view_prompt),
@@ -151,11 +163,35 @@ fun GlobalContextScreen() {
         DsSectionHeader("CLI 原生指令")
         val nativeTargets = NativeGlobalContextTarget.entries.map { it.label to it.kind } +
             listOf("Claude 用户指令" to AgyNativeConfigKind.CLAUDE_USER_MD,
-                "Codex 覆盖指令" to AgyNativeConfigKind.CODEX_USER_OVERRIDE)
+                "Codex 覆盖指令" to AgyNativeConfigKind.CODEX_USER_OVERRIDE,
+                "AGY GEMINI.md" to AgyNativeConfigKind.GEMINI_MD,
+                "AGY config/AGENTS.md" to AgyNativeConfigKind.CONFIG_AGENTS_MD,
+                "AGY config/GEMINI.md" to AgyNativeConfigKind.CONFIG_GEMINI_MD)
         DsSettingsGroup(nativeTargets.size) { index ->
             val item = nativeTargets[index]
             DsSettingsRow(title = item.first, subtitle = "~/" + item.second.relativePath,
-                icon = DsRoundedIcons.File, showChevron = true, onClick = { nativeFile = item })
+                icon = DsRoundedIcons.File, showChevron = true, onClick = { nativeFile = item.first to AgyNativeConfigTarget(item.second) })
+        }
+        DsSectionHeader("项目原生指令")
+        val workspace = project?.path?.takeIf { it.isNotBlank() }
+        if (workspace != null) {
+            val projectKinds = listOf("AGENTS.md · Codex / AGY / OpenCode" to AgyNativeConfigKind.AGENTS_MD,
+                "AGENTS.override.md · Codex" to AgyNativeConfigKind.CODEX_PROJECT_OVERRIDE,
+                "GEMINI.md · AGY" to AgyNativeConfigKind.GEMINI_MD,
+                "CLAUDE.md · Claude" to AgyNativeConfigKind.CLAUDE_PROJECT_MD,
+                ".claude/CLAUDE.md · Claude" to AgyNativeConfigKind.CLAUDE_PROJECT_DIR_MD)
+            Text(workspace, style = AntiGemDesign.typography.rowSubtitle, color = muted)
+            DsSettingsGroup(projectKinds.size) { index ->
+                val item = projectKinds[index]
+                DsSettingsRow(title = item.first, icon = DsRoundedIcons.File, showChevron = true,
+                    onClick = { nativeFile = item.first to AgyNativeConfigTarget(item.second, workspace = workspace) })
+            }
+        } else DsHintBanner(text = "打开项目后可编辑其原生指令文件。")
+        if (codex != null) DsSettingsGroup(1) {
+            DsSettingsRow(title = "Codex 原生上下文配置",
+                subtitle = "开发者指令、基础提示词文件及动态上下文",
+                icon = DsRoundedIcons.Context, showChevron = true,
+                onClick = { codexConfig = true })
         }
         DsSettingsGroup(1) {
             DsSettingsRow(title = "原生全局指令同步",
@@ -166,8 +202,9 @@ fun GlobalContextScreen() {
     }
 
     if (showBuiltIn) BuiltInContextEditor(onDismiss = { showBuiltIn = false })
-    nativeFile?.let { (label, kind) ->
-        NativeContextFileEditor(label, kind, onDismiss = { nativeFile = null })
+    if (showDeliveryPreview) DeliveryContextPreview(onDismiss = { showDeliveryPreview = false })
+    nativeFile?.let { (label, target) ->
+        NativeContextFileEditor(label, target, onDismiss = { nativeFile = null })
     }
 
     editing?.let { e ->
@@ -181,6 +218,25 @@ fun GlobalContextScreen() {
     }
 }
 
+
+@Composable
+private fun DeliveryContextPreview(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = ai.antigem.data.local.RuntimeEnvironments.current(context))
+    // Subscribe to the actual composition inputs; this preview does not mark a chat as having received context.
+    val enabled by GlobalContext.builtInEnabled.collectAsState()
+    val template by GlobalContext.builtInTemplate.collectAsState()
+    val entries by GlobalContext.entries.collectAsState()
+    val active by ai.antigem.data.render.RenderBundle.active.collectAsState()
+    val tellAgents by ai.antigem.data.render.RenderBundle.tellAgents.collectAsState()
+    val preview = remember(runtime.id, enabled, template, entries, active, tellAgents) { GlobalContext.previewNewChat() }
+    SettingsEditor(title = "应用实际注入预览", onBack = onDismiss, canSave = false, onSave = {}) {
+        DsHintBanner(text = "这是当前环境新会话的应用消息前缀预览，不包含 CLI 自行加载的原生指令、历史或模型服务端指令。旧会话只发送需要更新的部分。")
+        if (preview.isBlank()) DsEmptyState(icon = DsRoundedIcons.File, title = "没有应用注入内容")
+        else SettingsContentCard { SelectionContainer { Text(preview, style = AntiGemDesign.typography.rowSubtitle) } }
+    }
+}
 
 @Composable
 private fun BuiltInContextEditor(onDismiss: () -> Unit) {
@@ -232,7 +288,7 @@ private fun ContextMarkdownPreview(text: String) {
 }
 
 @Composable
-private fun NativeContextFileEditor(label: String, kind: AgyNativeConfigKind, onDismiss: () -> Unit) {
+private fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarget, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val manager = remember(context) { AgyNativeConfigManager(context) }
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }
@@ -254,7 +310,7 @@ private fun NativeContextFileEditor(label: String, kind: AgyNativeConfigKind, on
         busy = true
         error = null
         try {
-            val result = manager.inspect(kind)
+            val result = manager.inspect(target)
             check(result.runtimeId == initialRuntimeId) { "运行环境已切换，请重新打开文件。" }
             snapshot = result
             draft = result.text
@@ -285,11 +341,11 @@ private fun NativeContextFileEditor(label: String, kind: AgyNativeConfigKind, on
         snapshot?.let { state ->
             DsSectionHeader(if (state.exists) "原生文件" else "尚无文件 · 保存时创建",
                 subtitle = state.path)
-            DsHintBanner(text = "直接编辑当前环境的默认用户级文件。CLI 自定义路径和加载结果以 CLI 为准；同步操作会重新生成 Agclio 管理区块。")
+            DsHintBanner(text = "直接编辑当前环境所选作用域的原生文件。CLI 自定义路径和加载结果以 CLI 为准；全局同步操作仅重建 Agclio 管理区块。")
             SettingsSegments(listOf(true to "预览", false to "编辑"), previewMode) { previewMode = it }
             if (previewMode) ContextMarkdownPreview(draft)
             else DsTextField(value = draft, onValueChange = { draft = it },
-                placeholder = "输入原生全局指令文件内容…",
+                placeholder = "输入原生指令文件内容…",
                 enabled = !busy && sameRuntime, singleLine = false, minLines = 10, maxLines = 24,
                 modifier = Modifier.fillMaxWidth())
         }

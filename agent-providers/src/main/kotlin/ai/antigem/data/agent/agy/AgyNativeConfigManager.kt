@@ -28,6 +28,9 @@ enum class AgyNativeConfigKind(val relativePath: String, val title: String, val 
     CLAUDE_USER_MD(".claude/CLAUDE.md", "Claude 用户指令", true),
     OPENCODE_USER_AGENTS(".config/opencode/AGENTS.md", "OpenCode 全局指令", true),
     GEMINI_MD(".gemini/GEMINI.md", "GEMINI.md", true),
+    CODEX_PROJECT_OVERRIDE("AGENTS.override.md", "Codex 项目覆盖指令", true),
+    CLAUDE_PROJECT_MD("CLAUDE.md", "Claude 项目指令", true),
+    CLAUDE_PROJECT_DIR_MD(".claude/CLAUDE.md", "Claude 目录指令", true),
     CLAUDE_PROJECT_MEMORY(".claude/rules/agclio-project-memory.md", "Claude 项目知识索引", true),
     OPENCODE_PROJECT_MEMORY(".opencode/agclio-project-memory.md", "OpenCode 项目知识索引", true),
     OPENCODE_PROJECT_JSON("opencode.json", "OpenCode 项目配置"),
@@ -75,7 +78,9 @@ data class AgyNativeConfigTarget(
         return (project ?: home).trimEnd('/') + "/" + relative + suffix
     }
     companion object {
-        internal val projectOnlyKinds = setOf(AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY,
+        internal val projectOnlyKinds = setOf(AgyNativeConfigKind.CODEX_PROJECT_OVERRIDE,
+            AgyNativeConfigKind.CLAUDE_PROJECT_MD, AgyNativeConfigKind.CLAUDE_PROJECT_DIR_MD,
+            AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY,
             AgyNativeConfigKind.OPENCODE_PROJECT_MEMORY, AgyNativeConfigKind.OPENCODE_PROJECT_JSON,
             AgyNativeConfigKind.OPENCODE_PROJECT_JSONC, AgyNativeConfigKind.OPENCODE_DIR_JSON,
             AgyNativeConfigKind.OPENCODE_DIR_JSONC)
@@ -100,7 +105,7 @@ class AgyNativeConfigManager(context: Context) {
     private fun runtime(): RuntimeEnvironment =
         RuntimeEnvironments.current(app).also {
             check(!AuthPreferences.currentRemoteMode && it.isInstalled && it.supportsStdio) {
-                "本地 AGY CLI 运行环境不可用。"
+                "本地 CLI 运行环境不可用。"
             }
         }
     private fun verify(runtime: RuntimeEnvironment, requireSelection: Boolean = true) {
@@ -127,13 +132,21 @@ class AgyNativeConfigManager(context: Context) {
         if (project == null && target.kind in setOf(AgyNativeConfigKind.AGENTS_MD,
                 AgyNativeConfigKind.CODEX_USER_AGENTS, AgyNativeConfigKind.CODEX_USER_OVERRIDE,
                 AgyNativeConfigKind.CLAUDE_USER_RULES, AgyNativeConfigKind.CLAUDE_USER_MD,
-                AgyNativeConfigKind.OPENCODE_USER_AGENTS)) {
+                AgyNativeConfigKind.OPENCODE_USER_AGENTS, AgyNativeConfigKind.GEMINI_MD,
+                AgyNativeConfigKind.CONFIG_AGENTS_MD, AgyNativeConfigKind.CONFIG_GEMINI_MD)) {
             val sh = runtime.resolveExecutable("sh", runtime.homePath)
             val parents = target.kind.relativePath.split('/').dropLast(1).runningFold(runtime.homePath.trimEnd('/')) { p, name -> "$p/$name" }.drop(1)
             val result = runtime.executeArgv(listOf(sh, "-c",
                 "set -eu; for p do [ ! -L \"\$p\" ] || exit 41; if [ -e \"\$p\" ]; then [ -d \"\$p\" ] || exit 41; fi; done",
                 "agclio-global-config") + parents, timeoutSeconds = 10)
             check(result.exitCode == 0) { "全局指令目录存在符号链接或不是普通目录，请通过原生终端管理。" }
+        }
+        if (target.kind == AgyNativeConfigKind.CLAUDE_PROJECT_DIR_MD) {
+            val sh = runtime.resolveExecutable("sh", runtime.homePath)
+            val result = runtime.executeArgv(listOf(sh, "-c",
+                "set -eu; p=\"\$1/.claude\"; [ ! -L \"\$p\" ] || exit 41; if [ -e \"\$p\" ]; then [ -d \"\$p\" ] || exit 41; fi",
+                "claude-project-instructions", requireNotNull(project)), timeoutSeconds = 10)
+            check(result.exitCode == 0) { "Claude 项目目录不是普通目录或存在符号链接。" }
         }
         if (target.kind == AgyNativeConfigKind.CLAUDE_PROJECT_MEMORY) {
             // Refuse parent-directory redirects, including dangling symlinks, before
@@ -163,7 +176,7 @@ class AgyNativeConfigManager(context: Context) {
         val sh = runtime.resolveExecutable("sh", runtime.homePath)
         val result = runtime.executeArgv(listOf(sh, "-c", READ, "agy-config", path), timeoutSeconds = 15)
         verify(runtime, requireSelection)
-        check(result.exitCode == 0) { "无法读取 AGY 原生配置（退出码 ${result.exitCode}）。符号链接或超限文件请使用终端。" }
+        check(result.exitCode == 0) { "无法读取 CLI 原生配置（退出码 ${result.exitCode}）。符号链接或超限文件请使用终端。" }
         if (result.output == "MISSING") return AgyNativeConfigSnapshot(runtime.id, kind, path,
             when {
                 kind == AgyNativeConfigKind.MCP -> "{\n  \"mcpServers\": {}\n}\n"
@@ -274,7 +287,7 @@ class AgyNativeConfigManager(context: Context) {
                 }
                 check(code == 0) {
                     if (code == 43) "原生配置已发生变化，请重新读取。"
-                    else "AGY 配置保存失败（退出码 $code）。"
+                    else "CLI 配置保存失败（退出码 $code）。"
                 }
             } finally {
                 if (process.isAlive) handle.terminateTree()

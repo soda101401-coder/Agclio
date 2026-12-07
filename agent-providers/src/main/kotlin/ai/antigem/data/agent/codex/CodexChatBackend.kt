@@ -2736,6 +2736,102 @@ class CodexChatBackend(
         }
     }
 
+    data class NativeInstructionField(
+        val key: String,
+        val flag: Boolean,
+        val reported: Boolean,
+        val effective: String?,
+        val userValue: String?
+    )
+
+    data class NativeInstructionSettings(
+        val fields: List<NativeInstructionField>,
+        val configFile: String,
+        internal val version: String,
+        internal val generation: Long?,
+        internal val settingsTarget: String
+    )
+
+    data class NativeInstructionWrite(val settings: NativeInstructionSettings, val overridden: Boolean)
+
+    // The documented Codex config keys, not an independent prompt store.
+    private val nativeInstructionKeys = linkedMapOf(
+        "developer_instructions" to false,
+        "model_instructions_file" to false,
+        "experimental_compact_prompt_file" to false,
+        "include_environment_context" to true,
+        "include_environment_context_time" to true,
+        "include_permissions_instructions" to true,
+        "include_apps_instructions" to true,
+        "include_collaboration_mode_instructions" to true
+    )
+
+    private suspend fun readInstructionSettings(binding: RustCodexRuntime.Binding?, target: String): NativeInstructionSettings {
+        checkMcpSettingsBinding(binding, target)
+        val response = client.rpc("config/read", buildJsonObject { put("includeLayers", true) },
+            timeoutMs = 10_000, binding = binding).getOrThrow().obj() ?: error("Invalid config response")
+        val config = response["config"] as? JsonObject ?: error("Missing effective config")
+        val layers = response.a("layers")?.mapNotNull { it.obj() }.orEmpty()
+        val user = layers.singleOrNull { layer ->
+            val name = layer.o("name") ?: return@singleOrNull false
+            name.str("type") == "user" && (name["profile"] == null || name["profile"] == JsonNull) &&
+                layer.str("disabledReason").isNullOrBlank()
+        } ?: error("当前服务未返回可确认的用户配置层。")
+        val file = user.o("name").str("file")?.takeIf { it.startsWith("/") } ?: error("Invalid user config path")
+        val version = user.str("version")?.takeIf { it.isNotBlank() } ?: error("Missing config version")
+        val userConfig = user["config"] as? JsonObject ?: error("Missing user config")
+        fun value(raw: JsonElement?, flag: Boolean): String? {
+            if (raw == null || raw == JsonNull) return null
+            val primitive = raw as? JsonPrimitive ?: return null
+            return if (flag) primitive.takeUnless { it.isString }?.content?.toBooleanStrictOrNull()?.toString()
+                else primitive.takeIf { it.isString }?.content
+        }
+        val fields = nativeInstructionKeys.map { (key, flag) ->
+            // A missing boolean is unknown, never silently displayed as off.
+            val effective = value(config[key], flag)
+            val own = value(userConfig[key], flag)
+            NativeInstructionField(key, flag, if (flag) effective != null || own != null
+                else config.containsKey(key) || userConfig.containsKey(key), effective, own)
+        }
+        checkMcpSettingsBinding(binding, target)
+        return NativeInstructionSettings(fields, file, version, binding?.generation, target)
+    }
+
+    suspend fun nativeInstructionSettings(target: String = mcpSettingsTarget()): Result<NativeInstructionSettings> = runCatching {
+        readInstructionSettings(mcpBinding(null, target), target)
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    suspend fun writeNativeInstruction(expected: NativeInstructionSettings, key: String, value: String?):
+        Result<NativeInstructionWrite> = runCatching {
+        val flag = nativeInstructionKeys[key] ?: error("Unknown native instruction setting")
+        val binding = mcpBinding(null, expected.settingsTarget)
+        check(binding?.generation == expected.generation) { "Codex 服务已切换，请重新读取。" }
+        val current = readInstructionSettings(binding, expected.settingsTarget)
+        check(current == expected) { "原生配置已变化，请重新读取。" }
+        val field = current.fields.single { it.key == key }
+        check(!flag || field.reported) { "此版本未返回该开关的原生状态。" }
+        val wireValue: JsonElement = if (value == null) JsonNull else if (flag)
+            JsonPrimitive(value.toBooleanStrict()) else JsonPrimitive(value)
+        val response = client.rpc("config/batchWrite", buildJsonObject {
+            put("filePath", current.configFile)
+            put("expectedVersion", current.version)
+            put("reloadUserConfig", true)
+            put("edits", buildJsonArray {
+                add(buildJsonObject {
+                    put("keyPath", key)
+                    put("value", wireValue)
+                    put("mergeStrategy", "replace")
+                })
+            })
+        }, timeoutMs = 10_000, binding = binding).getOrThrow().obj()
+        val status = response.str("status")
+        check(status == "ok" || status == "okOverridden") { "配置写入结果未知，请重新读取。" }
+        val after = readInstructionSettings(binding, expected.settingsTarget)
+        val updated = after.fields.single { it.key == key }
+        check(updated.userValue == value) { "原生用户配置未确认写入，请重新读取。" }
+        NativeInstructionWrite(after, status == "okOverridden" || (value != null && updated.effective != value))
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
     data class NativeMemoryStatus(val consolidatedThreads: Int, val ready: Boolean)
     data class NativeMemorySummary(
         val threadId: String, val summary: String?,

@@ -48,6 +48,21 @@ class AgyNativeConfigManagerTest {
     }
 
     @Test
+    fun nativeProjectInstructionsUseFixedFilesAndRequireWorkspace() {
+        val project = "/work/project"
+        val paths = mapOf(
+            AgyNativeConfigKind.CODEX_PROJECT_OVERRIDE to "AGENTS.override.md",
+            AgyNativeConfigKind.CLAUDE_PROJECT_MD to "CLAUDE.md",
+            AgyNativeConfigKind.CLAUDE_PROJECT_DIR_MD to ".claude/CLAUDE.md"
+        )
+        paths.forEach { (kind, path) ->
+            assertEquals("$project/$path", AgyNativeConfigTarget(kind, workspace = project).path("/root", project))
+            assertTrue(kind.markdown)
+            assertTrue(runCatching { AgyNativeConfigTarget(kind) }.isFailure)
+        }
+    }
+
+    @Test
     fun hookSummaryReportsConfiguredEventsNotExecution() {
         val entries = checkNotNull(nativeAgyConfigEntries(AgyNativeConfigKind.HOOKS,
             """{"lint":{"enabled":false,"PostToolUse":[{"matcher":"run_command","hooks":[{"command":"./lint.sh"}]}]}}"""))
