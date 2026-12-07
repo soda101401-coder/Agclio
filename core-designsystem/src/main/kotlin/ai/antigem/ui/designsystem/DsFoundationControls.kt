@@ -211,8 +211,8 @@ fun dsTextFieldColors(containerColor: Color = dsGroupedCanvasColor()): TextField
         focusedTrailingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
         unfocusedTrailingIconColor = dsReadableForeground(containerColor, colors.onSurfaceVariant, 3f),
         focusedBorderColor = dsHighContrastFill(),
-        unfocusedBorderColor = Color.Transparent,
-        disabledBorderColor = Color.Transparent,
+        unfocusedBorderColor = colors.outlineVariant.copy(alpha = if (isAppInDarkTheme()) 0.65f else 0.50f),
+        disabledBorderColor = colors.outlineVariant.copy(alpha = 0.25f),
         errorBorderColor = colors.error,
         cursorColor = dsReadableForeground(containerColor, dsHighContrastFill(), 3f),
         errorCursorColor = dsReadableForeground(errorFill, colors.error, 3f)

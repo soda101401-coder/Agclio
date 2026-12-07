@@ -276,6 +276,7 @@ private fun HooksPage(deps: ClaudeSettingsDeps) {
             DsTextField(
                 value = text,
                 onValueChange = { text = it; parseError = null },
+                placeholder = "{ }",
                 singleLine = false,
                 minLines = 12,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
@@ -1364,6 +1365,7 @@ private fun AdvancedPage(deps: ClaudeSettingsDeps) {
             text = it
             parseError = null
         },
+        placeholder = "{ }",
         singleLine = false,
         minLines = 12,
         modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp),

@@ -202,7 +202,8 @@ private fun BuiltInContextEditor(onDismiss: () -> Unit) {
             ContextMarkdownPreview(GlobalContext.renderBuiltInTemplate(draft))
         } else {
             DsHintBanner(text = "保留 {{runtime_notes}} 可动态填入接收会话的运行环境说明。保存后，新消息将使用更新后的指令。")
-            DsTextField(value = draft, onValueChange = { draft = it }, singleLine = false,
+            DsTextField(value = draft, onValueChange = { draft = it },
+                placeholder = "输入全局上下文指令…", singleLine = false,
                 minLines = 10, maxLines = 24, modifier = Modifier.fillMaxWidth())
         }
         DsSettingsGroup(1) {
@@ -288,6 +289,7 @@ private fun NativeContextFileEditor(label: String, kind: AgyNativeConfigKind, on
             SettingsSegments(listOf(true to "预览", false to "编辑"), previewMode) { previewMode = it }
             if (previewMode) ContextMarkdownPreview(draft)
             else DsTextField(value = draft, onValueChange = { draft = it },
+                placeholder = "输入原生全局指令文件内容…",
                 enabled = !busy && sameRuntime, singleLine = false, minLines = 10, maxLines = 24,
                 modifier = Modifier.fillMaxWidth())
         }

@@ -486,6 +486,7 @@ private fun HistoryViewer(chat: MemoryBridgeClient.HistoryChat, storageScope: St
                 else -> DsTextField(
                     value = text,
                     onValueChange = { text = it },
+                    placeholder = "编辑历史记录内容…",
                     singleLine = false,
                     minLines = 10,
                     maxLines = 18,

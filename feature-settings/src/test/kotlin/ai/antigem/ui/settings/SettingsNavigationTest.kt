@@ -12,9 +12,9 @@ class SettingsNavigationTest {
             SettingsSection.BACKUPS to SettingsSection.DATA_SECURITY,
             SettingsSection.PROJECT_CHECKPOINTS to SettingsSection.DATA_SECURITY,
             SettingsSection.SHARED_TOOLS to SettingsSection.MAIN,
-            SettingsSection.GLOBAL_CONTEXT to SettingsSection.CONTEXT_MEMORY,
-            SettingsSection.AGENT_MEMORY to SettingsSection.CONTEXT_MEMORY,
-            SettingsSection.SLASH_COMMANDS to SettingsSection.EXTENSIONS,
+            SettingsSection.GLOBAL_CONTEXT to SettingsSection.MAIN,
+            SettingsSection.AGENT_MEMORY to SettingsSection.MAIN,
+            SettingsSection.SLASH_COMMANDS to SettingsSection.MAIN,
             SettingsSection.STEM_RENDERING to SettingsSection.CHAT
         ).forEach { (page, parent) -> assertEquals(page.name, parent, page.parent) }
     }

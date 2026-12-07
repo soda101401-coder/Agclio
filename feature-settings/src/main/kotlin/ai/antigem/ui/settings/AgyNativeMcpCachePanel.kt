@@ -64,7 +64,7 @@ internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: S
             DsSectionHeader("参数 Schema")
             val schema = tool.parameters
             if (schema == null) DsHintBanner(text = "未返回参数 Schema")
-            else DsTextField(value = schema.toString(), onValueChange = {}, readOnly = true,
+            else DsTextField(value = schema.toString(), onValueChange = {}, label = "Schema", readOnly = true,
                 singleLine = false, minLines = 1, maxLines = 12)
         }
     }

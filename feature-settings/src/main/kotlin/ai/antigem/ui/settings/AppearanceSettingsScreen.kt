@@ -146,11 +146,16 @@ internal fun AppearanceSettingsScreen(
     authPrefs: AuthPreferences,
     cardBg: Color,
     cardBorder: BorderStroke,
-    onOpenThemes: () -> Unit
+    onOpenThemes: () -> Unit = {}
 ) {
     val chatFontScale by authPrefs.chatFontScale.collectAsStateWithLifecycle(initialValue = 1.0f)
+    val themeMode by authPrefs.themeMode.collectAsStateWithLifecycle(initialValue = authPrefs.getThemeModeSync())
 
     AppearanceSubScreen(
+        themeMode = themeMode,
+        onSetThemeMode = { mode ->
+            settingsWriteScope.launch { authPrefs.saveThemeMode(mode) }
+        },
         chatFontScale = chatFontScale,
         cardBg = cardBg,
         cardBorder = cardBorder,
@@ -209,6 +214,8 @@ private fun ThemesSubScreen(
 // ==========================================
 @Composable
 private fun AppearanceSubScreen(
+    themeMode: String,
+    onSetThemeMode: (String) -> Unit,
     chatFontScale: Float,
     cardBg: Color,
     cardBorder: BorderStroke,
@@ -230,9 +237,21 @@ private fun AppearanceSubScreen(
             .padding(horizontal = AntiGemDesign.spacing.screenHorizontal, vertical = AntiGemDesign.spacing.md),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
     ) {
-        DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(stringResource(SettingsSection.THEMES.titleRes), showChevron = true,
-                trailingText = ai.antigem.theme.ThemeManager.current.name, onClick = onOpenThemes)
+        val themeOptions = listOf(
+            "SYSTEM" to stringResource(R.string.review_ui_theme_system),
+            "LIGHT" to stringResource(R.string.review_ui_theme_light),
+            "DARK" to stringResource(R.string.review_ui_theme_dark)
+        )
+        val normalizedThemeMode = when {
+            themeMode.equals("LIGHT", ignoreCase = true) -> "LIGHT"
+            themeMode.equals("DARK", ignoreCase = true) -> "DARK"
+            else -> "SYSTEM"
+        }
+        DsSectionHeader(stringResource(SettingsSection.THEMES.titleRes))
+        ai.antigem.ui.designsystem.DsGroupedCard {
+            Box(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md)) {
+                SettingsSegments(themeOptions, normalizedThemeMode, onSetThemeMode)
+            }
         }
         DsSectionHeader(stringResource(R.string.agclio_ui_general))
         DsSettingsGroup(3, containerColor = cardBg) { index ->

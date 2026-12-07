@@ -345,6 +345,7 @@ internal fun ManageSpaceScreen(
             DsTextField(
                 value = resetPasswordInput,
                 onValueChange = { resetPasswordInput = it },
+                placeholder = "iknowwhatiamdoing",
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 isError = resetPasswordInput.isNotEmpty() && !isMatch

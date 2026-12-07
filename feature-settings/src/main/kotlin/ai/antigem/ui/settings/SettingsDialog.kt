@@ -126,8 +126,6 @@ enum class SettingsSection(
     val parent: SettingsSection get() = when (this) {
         THEMES -> APPEARANCE
         STEM_RENDERING -> CHAT
-        SLASH_COMMANDS -> EXTENSIONS
-        GLOBAL_CONTEXT, AGENT_MEMORY -> CONTEXT_MEMORY
         AGENT_HISTORY -> AGENT_MEMORY
         ANTIGRAVITY, CLAUDE, OPENCODE, CODEX, PASEO, AGENTS_ACP -> AGENTS
         AGY_CLI, AGY_CLOUD, COMMANDS -> ANTIGRAVITY

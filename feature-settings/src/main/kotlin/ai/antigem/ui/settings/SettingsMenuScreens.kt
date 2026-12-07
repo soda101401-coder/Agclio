@@ -246,7 +246,7 @@ private fun MainSettingsMenu(
         scrollState = scrollState,
         cardBg = cardBg,
         edgeToEdgeBottom = true,
-        groupLabels = listOf(stringResource(R.string.settings_group_personal), stringResource(R.string.settings_group_runtime), stringResource(R.string.settings_group_shared), stringResource(R.string.settings_group_system), null),
+        groupLabels = listOf(stringResource(R.string.settings_group_personal), stringResource(R.string.settings_group_runtime), stringResource(R.string.settings_group_extensions), stringResource(R.string.settings_group_system), null),
         groups = listOf(
             listOf(
                 row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo, ai.antigem.theme.ThemeManager.current.name),
@@ -281,8 +281,10 @@ private fun MainSettingsMenu(
                 )
             ),
             listOf(
+                row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),
+                row(SettingsSection.AGENT_MEMORY, DsRoundedIcons.Memory, c.accentAlt),
                 row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
-                row(SettingsSection.CONTEXT_MEMORY, DsRoundedIcons.Memory, c.accentAlt)
+                row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt)
             ),
             listOf(
                 row(SettingsSection.DEV_TOOLS, DsIconKind.Code.vector, c.accentTeal),
