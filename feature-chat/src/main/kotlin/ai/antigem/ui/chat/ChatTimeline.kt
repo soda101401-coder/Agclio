@@ -605,11 +605,9 @@ internal fun ChatTimeline(
                         )
                     }
 
-                    // Floating Scroll Up / Scroll Down Button (Instant Movement)
-                    val showUpArrow = showScrollButton && scrollDirection == ScrollDirection.UP && !isAtTop
-                    val showDownArrow = showScrollButton && scrollDirection == ScrollDirection.DOWN && !isAtBottom
-                    val isVisible = (showUpArrow || showDownArrow) && messages.isNotEmpty() && feedItems.size > 2
-                                            
+                    // Floating Scroll-to-Bottom Button (Instant Movement)
+                    val isVisible = showScrollButton && !isAtBottom && messages.isNotEmpty() && feedItems.size > 2
+
                     androidx.compose.animation.AnimatedVisibility(
                         visible = isVisible,
                         enter = AppMotion.Transitions.modalEnter(reducedMotion),
@@ -619,12 +617,11 @@ internal fun ChatTimeline(
                             .padding(bottom = 12.dp + bottomOverlayPadding)
                     ) {
                         ai.antigem.ui.designsystem.DsCircleIconButton(
-                            icon = if (showUpArrow) DsRoundedIcons.ArrowUp else DsRoundedIcons.ArrowDown,
-                            contentDescription = if (showUpArrow) stringResource(R.string.chat_screen_jump_to_top)
-                                else stringResource(R.string.chat_screen_jump_to_bottom),
+                            icon = DsRoundedIcons.ArrowDown,
+                            contentDescription = stringResource(R.string.chat_screen_jump_to_bottom),
                             onClick = {
                                 callbacks.onHideScrollButton()
-                                scope.launch { listState.scrollToItem(if (showUpArrow) 0 else feedItems.size) }
+                                scope.launch { listState.scrollToItem(feedItems.size) }
                             }
                         )
                     }
