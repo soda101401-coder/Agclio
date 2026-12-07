@@ -171,7 +171,8 @@ fun MarkdownBlockView(
     onRejectTool: ((ai.antigem.domain.model.ToolCall) -> Unit)? = null,
     onTerminateTool: ((ai.antigem.domain.model.ToolCall) -> Unit)? = null,
     onSubmitChoices: ((ai.antigem.domain.model.ToolCall, List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>, String) -> Unit)? = null,
-    onSkipChoices: ((ai.antigem.domain.model.ToolCall, List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>) -> Unit)? = null
+    onSkipChoices: ((ai.antigem.domain.model.ToolCall, List<ai.antigem.data.remote.dto.AskQuestionResponseItemDto>) -> Unit)? = null,
+    toolDetailMode: ToolCallDetailMode = ToolCallDetailMode.FULL
 ) {
     val chatStyle = LocalChatVisualStyle.current.tokens()
     when (block) {
@@ -191,11 +192,12 @@ fun MarkdownBlockView(
                 onTerminate = onTerminateTool,
                 onSubmitChoices = onSubmitChoices,
                 onSkipChoices = onSkipChoices,
-                modifier = modifier
+                modifier = modifier,
+                detailMode = toolDetailMode
             )
         }
         is MarkdownBlock.AgentError -> {
-            AgentErrorCard(error = block, modifier = modifier)
+            AgentErrorCard(error = block, modifier = modifier, detailMode = toolDetailMode)
         }
         is MarkdownBlock.InteractiveUi -> {
             InteractiveUiView(htmlCode = block.htmlCode, title = block.title, modifier = modifier)
@@ -1197,9 +1199,12 @@ fun MarkdownDetailsView(
 @Composable
 fun AgentErrorCard(
     error: MarkdownBlock.AgentError,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    detailMode: ToolCallDetailMode = ToolCallDetailMode.FULL
 ) {
-    var expanded by remember(error.errorId, error.title) { mutableStateOf(false) }
+    var expanded by remember(error.errorId, error.title, detailMode) {
+        mutableStateOf(detailMode == ToolCallDetailMode.LOGS)
+    }
     val title = error.title.ifBlank { "智能体执行出错" }
     val summary = error.userMessage.takeIf { it.isNotBlank() && it != title }
         ?: error.shortError.takeIf { it.isNotBlank() && it != title }
@@ -1224,7 +1229,7 @@ fun AgentErrorCard(
                 tint = chatContentColors().error, modifier = Modifier.size(16.dp))
         }
     ) {
-        ExecutionDiagnosticDetails(details)
+        ExecutionDiagnosticDetails(if (detailMode.showOutput) details else summary ?: title)
         if (error.action == ai.antigem.ui.opencode.OpenCodeUiEvents.ACTION_PROVIDERS) {
             DsButton(text = stringResource(R.string.markdown_content_reconnect_in_settings),
                 onClick = { ai.antigem.ui.opencode.OpenCodeUiEvents.requestProviders() },

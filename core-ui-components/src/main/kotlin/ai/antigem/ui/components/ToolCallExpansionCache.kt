@@ -42,20 +42,23 @@ object ToolCallExpansionCache {
 
     fun setChat(chatId: String?) = state.setChat(chatId)
 
-    fun isExpanded(toolCall: ToolCall, default: Boolean = false): Boolean {
+    fun isExpanded(toolCall: ToolCall, default: Boolean = false, scope: String = ""): Boolean {
         state.checkTrajectory(toolCall.trajectoryId)
-        return state.isExpanded(getKey(toolCall), default)
+        return state.isExpanded(scopedKey(toolCall, scope), default)
     }
 
-    fun setExpanded(toolCall: ToolCall, expanded: Boolean) {
+    fun setExpanded(toolCall: ToolCall, expanded: Boolean, scope: String = "") {
         state.checkTrajectory(toolCall.trajectoryId)
-        state.setExpanded(getKey(toolCall), expanded)
+        state.setExpanded(scopedKey(toolCall, scope), expanded)
     }
 
     fun toggle(toolCall: ToolCall, default: Boolean = false): Boolean {
         state.checkTrajectory(toolCall.trajectoryId)
         return state.toggle(getKey(toolCall), default)
     }
+
+    private fun scopedKey(toolCall: ToolCall, scope: String): String =
+        if (scope.isEmpty()) getKey(toolCall) else "$scope:${getKey(toolCall)}"
 
     fun getKey(toolCall: ToolCall): String =
         if (toolCall.stepIndex != null) "step_${toolCall.stepIndex}" else "id_${toolCall.id}"

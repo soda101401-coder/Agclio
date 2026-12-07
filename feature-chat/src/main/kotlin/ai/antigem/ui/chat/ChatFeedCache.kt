@@ -303,6 +303,9 @@ internal fun currentExecutionRecords(items: List<ChatFeedItem>): List<ChatFeedIt
     }
 }
 
+internal fun ChatFeedItem.isTechnicalLogOnly(): Boolean =
+    this is ChatFeedItem.Structured && block is StructuredBlock.RawEventFallback
+
 internal enum class ExecutionDetailTab { STEPS, DIFF, LOGS, AGENTS, GOAL, PLAN }
 
 internal fun ChatFeedItem.executionDetailTabs(): Set<ExecutionDetailTab> = when (this) {
@@ -314,7 +317,10 @@ internal fun ChatFeedItem.executionDetailTabs(): Set<ExecutionDetailTab> = when 
     }
     is ChatFeedItem.AssistantBlock -> {
         val tool = (block as? MarkdownBlock.AgentTool)?.toolCall
-        if (block is MarkdownBlock.AgentError || (tool != null && (tool.output.isNotBlank() || tool.isFailedOperation()))) setOf(ExecutionDetailTab.LOGS)
+        if (block is MarkdownBlock.AgentError ||
+            (tool != null && tool.toolType != ToolType.SYSTEM_NOTIFICATION &&
+                tool.name != "system_notice" && tool.toolType != ToolType.ASK_CHOICE &&
+                (tool.output.isNotBlank() || tool.isFailedOperation() || tool.exitCode != null))) setOf(ExecutionDetailTab.LOGS)
         else emptySet()
     }
     else -> emptySet()

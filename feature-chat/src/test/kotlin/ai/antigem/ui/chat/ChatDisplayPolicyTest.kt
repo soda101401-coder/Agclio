@@ -9,6 +9,8 @@ import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolCall
 import ai.antigem.domain.model.ToolType
 import ai.antigem.ui.components.MarkdownBlock
+import ai.antigem.ui.components.ToolCallDetailMode
+import ai.antigem.ui.components.ToolCallExpansionCache
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -99,6 +101,31 @@ class ChatDisplayPolicyTest {
         assertTrue(ExecutionDetailTab.LOGS in records.first().executionDetailTabs())
         assertFalse(ExecutionDetailTab.DIFF in records.first().executionDetailTabs())
         assertEquals(emptyList<ChatFeedItem>(), currentExecutionRecords(records))
+    }
+
+    @Test
+    fun stepsAndLogsHaveSeparateContentAndDisclosure() {
+        assertTrue(ToolCallDetailMode.STEPS.showInput)
+        assertFalse(ToolCallDetailMode.STEPS.showOutput)
+        assertFalse(ToolCallDetailMode.LOGS.showInput)
+        assertTrue(ToolCallDetailMode.LOGS.showOutput)
+        assertTrue(ToolCallDetailMode.FULL.showInput && ToolCallDetailMode.FULL.showOutput)
+        val call = (tool(0).block as MarkdownBlock.AgentTool).toolCall
+        ToolCallExpansionCache.clear()
+        try {
+            ToolCallExpansionCache.setExpanded(call, true, scope = ToolCallDetailMode.STEPS.name)
+            assertTrue(ToolCallExpansionCache.isExpanded(call, scope = ToolCallDetailMode.STEPS.name))
+            assertFalse(ToolCallExpansionCache.isExpanded(call, scope = ToolCallDetailMode.LOGS.name))
+            assertFalse(ToolCallExpansionCache.isExpanded(call))
+        } finally {
+            ToolCallExpansionCache.clear()
+        }
+        assertFalse(ExecutionDetailTab.LOGS in tool(1, ToolType.SYSTEM_NOTIFICATION).executionDetailTabs())
+        assertTrue(ExecutionDetailTab.LOGS in tool(2).executionDetailTabs())
+        val exitOnly = tool(3).let { item ->
+            item.copy(block = MarkdownBlock.AgentTool((item.block as MarkdownBlock.AgentTool).toolCall.copy(output = "", exitCode = 0)))
+        }
+        assertTrue(ExecutionDetailTab.LOGS in exitOnly.executionDetailTabs())
     }
 
     @Test

@@ -56,6 +56,11 @@ import ai.antigem.theme.*
 import ai.antigem.ui.designsystem.dsGroupedCardColor
 import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 
+/** Selects which parts of the same native tool call are presented. */
+enum class ToolCallDetailMode(val showInput: Boolean, val showOutput: Boolean) {
+    FULL(true, true), STEPS(true, false), LOGS(false, true)
+}
+
 private val IMAGE_FILE_REGEX = Regex(".*\\.(png|jpe?g|webp|gif)(\\?.*)?$", RegexOption.IGNORE_CASE)
 
 /**
@@ -71,7 +76,8 @@ fun AgentToolCallCard(
     onReject: ((ToolCall) -> Unit)? = null,
     onTerminate: ((ToolCall) -> Unit)? = null,
     onSubmitChoices: ((ToolCall, List<AskQuestionResponseItemDto>, String) -> Unit)? = null,
-    onSkipChoices: ((ToolCall, List<AskQuestionResponseItemDto>) -> Unit)? = null
+    onSkipChoices: ((ToolCall, List<AskQuestionResponseItemDto>) -> Unit)? = null,
+    detailMode: ToolCallDetailMode = ToolCallDetailMode.FULL
 ) {
     val isChoice = toolCall.toolType == ToolType.ASK_CHOICE
     if (isChoice) {
@@ -102,6 +108,7 @@ fun AgentToolCallCard(
     val isBash = toolCall.toolType == ToolType.BASH
     val isSystemNotice = toolCall.toolType == ToolType.SYSTEM_NOTIFICATION || toolCall.name == "system_notice"
 
+    val mode = if (isSystemNotice) ToolCallDetailMode.FULL else detailMode
     val isImageOutput = remember(toolCall.output, isGenImg) {
         isGenImg || toolCall.output.startsWith("data:image/") ||
         (toolCall.output.startsWith("file://") && toolCall.output.matches(IMAGE_FILE_REGEX))
@@ -139,7 +146,10 @@ fun AgentToolCallCard(
     val isRejected = state == ExecutionState.REJECTED
     val isFailed = state == ExecutionState.FAILED ||
         ((state == ExecutionState.SUCCESS || state == ExecutionState.UNKNOWN) && toolCall.exitCode?.let { it != 0 } == true)
-    val isExpanded = ToolCallExpansionCache.isExpanded(toolCall, default = !isFailed && LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED)
+    val expansionScope = if (mode == ToolCallDetailMode.FULL) "" else mode.name
+    val defaultExpanded = mode == ToolCallDetailMode.LOGS ||
+        (mode == ToolCallDetailMode.FULL && !isFailed && LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED)
+    val isExpanded = ToolCallExpansionCache.isExpanded(toolCall, default = defaultExpanded, scope = expansionScope)
     val isSuccess = !isFailed && (state == ExecutionState.SUCCESS ||
         (state == ExecutionState.UNKNOWN && toolCall.exitCode == 0))
 
@@ -209,7 +219,7 @@ fun AgentToolCallCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
-                    .clickable { ToolCallExpansionCache.setExpanded(toolCall, !isExpanded) }
+                    .clickable { ToolCallExpansionCache.setExpanded(toolCall, !isExpanded, scope = expansionScope) }
                     .heightIn(min = if (highlighted) AntiGemDesign.sizes.touchTarget else AntiGemDesign.sizes.agentExecutionCompactRow)
                     .padding(horizontal = AntiGemDesign.spacing.sm, vertical = if (attention) AntiGemDesign.spacing.xxs else 0.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -233,7 +243,7 @@ fun AgentToolCallCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (isRunning && toolCall.output.isNotBlank() && !isImageOutput) {
+                        if (mode.showOutput && isRunning && toolCall.output.isNotBlank() && !isImageOutput) {
                             Spacer(Modifier.width(AntiGemDesign.spacing.xs))
                             Text("实时输出", style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -255,23 +265,29 @@ fun AgentToolCallCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = contentColors.error
                             )
-                        } else if (toolCall.exitCode != null && toolCall.exitCode != 0 && !state.isActive && !isRejected && !isCanceled) {
+                        } else if (toolCall.exitCode != null && (mode == ToolCallDetailMode.LOGS || toolCall.exitCode != 0) && !state.isActive && !isRejected && !isCanceled) {
                             Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
                             Text(
                                 text = stringResource(R.string.agent_tool_call_card_exit, toolCall.exitCode.toString()),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = contentColors.error
+                                color = if (toolCall.exitCode == 0) neutralColor else contentColors.error
                             )
                         }
                     }
 
-                    if ((attention || isFailed || isSystemNotice) && (toolCall.command.isNotBlank() || (isSystemNotice && toolCall.output.isNotBlank()))) {
+                    val summary = when (mode) {
+                        ToolCallDetailMode.LOGS -> toolCall.name
+                        ToolCallDetailMode.STEPS -> toolCall.command.ifBlank { toolCall.name }
+                        ToolCallDetailMode.FULL -> if (isSystemNotice) toolCall.output.ifBlank { toolCall.command }
+                            else if (attention || isFailed) toolCall.command else ""
+                    }
+                    if (summary.isNotBlank()) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = if (isSystemNotice) toolCall.output.ifBlank { toolCall.command } else toolCall.command,
-                            fontFamily = if (!isSystemNotice && technicalCommand) FontFamily.Monospace else FontFamily.Default,
+                            text = summary,
+                            fontFamily = if (mode.showInput && !isSystemNotice && technicalCommand) FontFamily.Monospace else FontFamily.Default,
                             style = AntiGemDesign.typography.rowSubtitle,
-                            color = if (!isSystemNotice && technicalCommand) contentColors.inlineCodeMuted else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (mode.showInput && !isSystemNotice && technicalCommand) contentColors.inlineCodeMuted else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -302,7 +318,7 @@ fun AgentToolCallCard(
             }
 
         // Always-visible Image Preview for Generate Image tool (once generated)
-        if (isImageOutput && !isRunning && (toolCall.output.isNotBlank() || isSuccess)) {
+        if (mode.showOutput && isImageOutput && !isRunning && (toolCall.output.isNotBlank() || isSuccess)) {
             val displayUri = resolvedImageUri.ifBlank { toolCall.output }
             val coilData: Any? = remember(displayUri, resolvedImageUri) {
                     val memKey = HubMediaResolver.normalizeKey(toolCall.output)
@@ -436,12 +452,13 @@ fun AgentToolCallCard(
                         .fillMaxWidth()
                         .padding(AntiGemDesign.spacing.md)
                 ) {
-                    // Command Bar with copy
+                    // Input header in Steps, output header in Logs; standalone cards retain both.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val commandPrefix = when {
+                            !mode.showInput -> stringResource(R.string.agclio_execution_tool_output)
                             isSystemNotice -> "通知：${toolCall.command}"
                             isSearch -> "搜索词：\"${toolCall.command}\""
                             isReader -> "URL：${toolCall.command}"
@@ -457,15 +474,15 @@ fun AgentToolCallCard(
                         }
                         Text(
                             text = if (isViewFile || isEditFile || isListDir || isReader) rememberLinkedOutput(commandPrefix.substringBefore('\n')) else androidx.compose.ui.text.AnnotatedString(commandPrefix.substringBefore('\n')),
-                            fontFamily = if (isBash || isMcp) FontFamily.Monospace else FontFamily.Default,
+                            fontFamily = if (mode.showInput && (isBash || isMcp)) FontFamily.Monospace else FontFamily.Default,
                             style = AntiGemDesign.typography.sectionTitle,
-                            color = if (technicalCommand) behaviorColor else MaterialTheme.colorScheme.onSurface,
+                            color = if (mode.showInput && technicalCommand) behaviorColor else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
 
-                        if (quoteHandler != null && toolCall.output.isNotBlank() && !isImageOutput) {
+                        if (mode.showOutput && quoteHandler != null && toolCall.output.isNotBlank() && !isImageOutput) {
                             ai.antigem.ui.designsystem.DsIconButton(
                                 icon = DsRoundedIcons.Reply,
                                 label = stringResource(R.string.agclio_gesture_quote),
@@ -473,14 +490,15 @@ fun AgentToolCallCard(
                                 modifier = Modifier.size(32.dp), iconSize = DsRoundedIcons.messageSize
                             )
                         }
-                        DsIconButton(
+                        val copyText = if (mode.showOutput) toolCall.output else toolCall.command
+                        if (copyText.isNotBlank()) DsIconButton(
                             icon = DsRoundedIcons.Copy,
-                            label = stringResource(R.string.agent_tool_call_card_copy_output),
+                            label = stringResource(if (mode.showOutput) R.string.agent_tool_call_card_copy_output else R.string.code_block_copy_code),
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val clip = ClipData.newPlainText("Tool Output", toolCall.output)
+                                val clip = ClipData.newPlainText("Tool", copyText)
                                 clipboard.setPrimaryClip(clip)
-                                AppToastHelper.showToast("输出已复制", ChatToastType.SUCCESS)
+                                AppToastHelper.showToast(context.getString(R.string.code_block_copied), ChatToastType.SUCCESS)
                             },
                             modifier = Modifier.size(32.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -488,63 +506,69 @@ fun AgentToolCallCard(
                         )
                     }
 
-                    if ('\n' in toolCall.command || toolCall.command.length > 120) {
-                        CodeBlock(toolCall.command, language = toolCommandLanguage(toolCall.command, isBash), readOnly = true, plainText = !isBash)
-                    }
-                    Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
-                    val input = toolCall.inputRaw?.takeIf { it.isNotBlank() && it != toolCall.command }
-                    if (input != null) {
-                        var showInput by remember(toolCall.id) { mutableStateOf(false) }
-                        ai.antigem.ui.designsystem.DsDisclosureHeader(
-                            title = stringResource(R.string.agclio_execution_tool_input),
-                            expanded = showInput, onToggle = { showInput = !showInput }, compact = true
-                        )
-                        ai.antigem.ui.designsystem.DsExpandableContent(showInput) {
-                            val json = input.trimStart().let { it.startsWith("{") || it.startsWith("[") }
-                            CodeBlock(input, language = if (json) "json" else "text", readOnly = true, plainText = !json)
+                    if (mode.showInput) {
+                        if ('\n' in toolCall.command || toolCall.command.length > 120) {
+                            CodeBlock(toolCall.command, language = toolCommandLanguage(toolCall.command, isBash), readOnly = true, plainText = !isBash)
+                        }
+                        Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
+                        val input = toolCall.inputRaw?.takeIf { it.isNotBlank() && it != toolCall.command }
+                        if (input != null) {
+                            var showInput by remember(toolCall.id) { mutableStateOf(false) }
+                            ai.antigem.ui.designsystem.DsDisclosureHeader(
+                                title = stringResource(R.string.agclio_execution_tool_input),
+                                expanded = showInput, onToggle = { showInput = !showInput }, compact = true
+                            )
+                            ai.antigem.ui.designsystem.DsExpandableContent(showInput) {
+                                val json = input.trimStart().let { it.startsWith("{") || it.startsWith("[") }
+                                CodeBlock(input, language = if (json) "json" else "text", readOnly = true, plainText = !json)
+                            }
+                        }
+                        toolCall.filePaths.distinct().filter { it.isNotBlank() }.forEach { path ->
+                            ai.antigem.ui.designsystem.DsCompactRow(
+                                title = path.substringAfterLast('/').ifBlank { path },
+                                subtitle = path,
+                                titleColor = contentColors.linkMuted,
+                                onClick = { links.onOpenFile(path) },
+                                leading = { Icon(DsRoundedIcons.File, null, tint = contentColors.linkMuted, modifier = Modifier.size(DsRoundedIcons.fileTreeSize)) },
+                                trailing = { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
+                            )
                         }
                     }
-                    toolCall.filePaths.distinct().filter { it.isNotBlank() }.forEach { path ->
-                        ai.antigem.ui.designsystem.DsCompactRow(
-                            title = path.substringAfterLast('/').ifBlank { path },
-                            subtitle = path,
-                            titleColor = contentColors.linkMuted,
-                            onClick = { links.onOpenFile(path) },
-                            leading = { Icon(DsRoundedIcons.File, null, tint = contentColors.linkMuted, modifier = Modifier.size(DsRoundedIcons.fileTreeSize)) },
-                            trailing = { Icon(DsRoundedIcons.Right, null, modifier = Modifier.size(DsRoundedIcons.popoverSize)) }
-                        )
-                    }
-                    Spacer(Modifier.height(AntiGemDesign.spacing.sm))
-                    ai.antigem.ui.designsystem.DsHairlineDivider()
-                    Spacer(Modifier.height(AntiGemDesign.spacing.sm))
-                    Text(stringResource(R.string.agclio_execution_tool_output), style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (toolCall.output.isEmpty()) {
-                        val emptyMessage = when {
-                            isQueued -> "等待执行"
-                            isPendingApproval -> "等待审批"
-                            isWaitingInput -> "等待回复"
-                            isRunning -> "等待工具返回输出…"
-                            isCanceled -> "已取消，未返回输出"
-                            isTerminated -> "已停止，未返回输出"
-                            isRejected -> "已拒绝，未返回输出"
-                            isFailed -> "执行失败，未返回输出"
-                            else -> "未返回输出"
+                    if (mode.showOutput) {
+                        if (mode.showInput) {
+                            Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                            ai.antigem.ui.designsystem.DsHairlineDivider()
+                            Spacer(Modifier.height(AntiGemDesign.spacing.sm))
+                            Text(stringResource(R.string.agclio_execution_tool_output), style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(
-                            text = emptyMessage,
-                            style = AntiGemDesign.typography.codeBlock,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        val sourceLanguage = if (isViewFile) toolCall.filePaths.singleOrNull()?.let(CodeSyntax::fileLanguage) else null
-                        if (sourceLanguage != null || toolCall.output.count { it == '\n' } >= CODE_PREVIEW_LINES || toolCall.output.length > 600) {
-                            CodeBlock(toolCall.output, language = sourceLanguage ?: "log", readOnly = true, plainText = sourceLanguage == null)
+                        if (toolCall.output.isEmpty()) {
+                            val emptyMessage = when {
+                                isQueued -> "等待执行"
+                                isPendingApproval -> "等待审批"
+                                isWaitingInput -> "等待回复"
+                                isRunning -> "等待工具返回输出…"
+                                isCanceled -> "已取消，未返回输出"
+                                isTerminated -> "已停止，未返回输出"
+                                isRejected -> "已拒绝，未返回输出"
+                                isFailed -> "执行失败，未返回输出"
+                                else -> "未返回输出"
+                            }
+                            Text(
+                                text = emptyMessage,
+                                style = AntiGemDesign.typography.codeBlock,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         } else {
-                            androidx.compose.foundation.text.selection.SelectionContainer {
-                                Text(text = rememberLinkedOutput(toolCall.output), style = AntiGemDesign.typography.codeBlock,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()))
+                            val sourceLanguage = if (isViewFile) toolCall.filePaths.singleOrNull()?.let(CodeSyntax::fileLanguage) else null
+                            if (sourceLanguage != null || toolCall.output.count { it == '\n' } >= CODE_PREVIEW_LINES || toolCall.output.length > 600) {
+                                CodeBlock(toolCall.output, language = sourceLanguage ?: "log", readOnly = true, plainText = sourceLanguage == null)
+                            } else {
+                                androidx.compose.foundation.text.selection.SelectionContainer {
+                                    Text(text = rememberLinkedOutput(toolCall.output), style = AntiGemDesign.typography.codeBlock,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()))
+                                }
                             }
                         }
                     }

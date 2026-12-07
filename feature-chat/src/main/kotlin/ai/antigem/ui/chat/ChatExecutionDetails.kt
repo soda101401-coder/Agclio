@@ -66,6 +66,11 @@ internal fun executionRecordRenderer(
             ) {
                 MarkdownBlockView(
                     block = record.block,
+                    toolDetailMode = when (tab) {
+                        ExecutionDetailTab.STEPS -> ToolCallDetailMode.STEPS
+                        ExecutionDetailTab.LOGS -> ToolCallDetailMode.LOGS
+                        else -> ToolCallDetailMode.FULL
+                    },
                     onApproveTool = { tool -> viewModel.approveAndExecuteTerminalTool(tool, record.messageId) },
                     onRejectTool = { tool ->
                         if (tool.toolType == ai.antigem.domain.model.ToolType.ASK_CHOICE)
@@ -146,7 +151,7 @@ internal fun ExecutionRecordDetails(
 ) {
     val available = remember(records, goalContent != null, planContent != null) {
         buildList {
-            add(ExecutionDetailTab.STEPS)
+            if (records.isEmpty() || records.any { !it.isTechnicalLogOnly() }) add(ExecutionDetailTab.STEPS)
             for (tab in listOf(ExecutionDetailTab.DIFF, ExecutionDetailTab.LOGS, ExecutionDetailTab.AGENTS)) {
                 if (records.any { tab in it.executionDetailTabs() }) add(tab)
             }
@@ -155,7 +160,7 @@ internal fun ExecutionRecordDetails(
         }
     }
     var selected by remember { mutableStateOf(ExecutionDetailTab.STEPS) }
-    val tab = selected.takeIf { it in available } ?: ExecutionDetailTab.STEPS
+    val tab = selected.takeIf { it in available } ?: available.first()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
         if (available.size > 1) {
             Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
@@ -207,7 +212,8 @@ internal fun ExecutionRecordDetails(
             } else if (tab == ExecutionDetailTab.PLAN) {
                 Column(if (bounded) Modifier.verticalScroll(rememberScrollState()) else Modifier) { planContent?.invoke() }
             } else {
-                val visible = if (tab == ExecutionDetailTab.STEPS) records else records.filter { tab in it.executionDetailTabs() }
+                val visible = if (tab == ExecutionDetailTab.STEPS) records.filterNot { it.isTechnicalLogOnly() }
+                    else records.filter { tab in it.executionDetailTabs() }
                 if (visible.isEmpty()) {
                     Text(stringResource(R.string.agclio_execution_no_records),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
