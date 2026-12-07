@@ -227,10 +227,6 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
                             )
                         }
 
-                        if (agent == AgentKind.AGY && selected == "acp") {
-                            AgyAcpAccountEntry()
-                        }
-
                         if (selected == "acp" && builtInInstalled == false &&
                             !(agent == AgentKind.AGY && managedAgy)) {
                             val guide = builtInAcpDownloadInfo(agent)

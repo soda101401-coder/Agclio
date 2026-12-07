@@ -148,7 +148,7 @@ internal fun SharedMcpContent(
                                 onCheckedChange = { next -> perform { manager.assign(def.id, agent, next, agyWorkspace) } })
                         })
                         if (agent == AgentKind.AGY && snapshot?.nativeAgyScope == true) {
-                            if (state == SharedMcpState.MISSING) DsSettingsRow(title = "同步到原生配置", enabled = !busy,
+                            if (state == SharedMcpState.MISSING) DsSettingsRow(title = "同步到 CLI", enabled = !busy,
                                 onClick = { perform { manager.assign(def.id, agent, true, agyWorkspace) } })
                             val enabled = snapshot?.nativeAgyEnabled?.get(def.id)
                             if (state == SharedMcpState.ASSIGNED && enabled != null) DsSettingsRow(title = "原生服务器启用", subtitle = "仅配置状态 · 连接未知", trailing = {

@@ -173,7 +173,7 @@ internal fun AgyNativeConfigScreen(
                         Text("${state.runtimeId} · ${state.path}", style = MaterialTheme.typography.bodySmall)
                         Text(if (state.exists) "原生配置已读取" else "尚无文件 · 保存时创建",
                             style = MaterialTheme.typography.bodySmall)
-                        DsSettingsRow(title = "编辑原生配置", expanded = showEditor,
+                        DsSettingsRow(title = "高级配置（settings.json）", expanded = showEditor,
                             onClick = { showEditor = !showEditor })
                         DsExpandableContent(expanded = showEditor) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -304,7 +304,7 @@ internal fun AgyNativeConfigScreen(
                 }
             )
         }
-        if (confirmSave) DsConfirmDialog(title = "保存原生配置？",
+        if (confirmSave) DsConfirmDialog(title = "保存配置？",
             message = "直接修改当前运行环境的官方配置文件。请确认工具来源、权限和额度设置符合预期。",
             confirmLabel = "保存", dismissLabel = "取消", confirmEnabled = !busy, onDismiss = { confirmSave = false },
             onConfirm = { confirmSave = false; perform(true) })

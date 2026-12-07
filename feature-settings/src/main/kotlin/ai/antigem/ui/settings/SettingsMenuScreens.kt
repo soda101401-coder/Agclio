@@ -326,7 +326,7 @@ internal fun AntigravitySettingsMenu(
     }
     val (policyValue, policyColor) = when {
         nativeSettings && fullAccess -> "ACP · 跳过工具审批" to c.warning
-        nativeSettings -> "ACP · 原生配置" to null
+        nativeSettings -> "ACP · 权限与配置" to null
         hubSettings == null -> "Hub · 未读取" to null
         commandAutoExecutionPolicy == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" -> stringResource(R.string.settings_auto_run) to QuotaGreen
         commandAutoExecutionPolicy == "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO" -> stringResource(R.string.settings_smart_safety) to c.accentTeal
@@ -351,12 +351,10 @@ internal fun AntigravitySettingsMenu(
                     leading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) }
                 ) { onNavigate(SettingsSection.AGY_CLI) }
             ),
-            listOfNotNull(
+            listOf(
                 SettingsRowItem(DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor) {
                     if (nativeSettings) showNativeTools = true else onNavigate(SettingsSection.COMMANDS)
-                },
-                if (!nativeSettings && !AuthPreferences.currentRemoteMode) SettingsRowItem(DsRoundedIcons.Settings, c.warning,
-                    stringResource(R.string.agy_native_tools_title), "本地 CLI") { showNativeTools = true } else null
+                }
             ),
             listOf(
                 SettingsRowItem(DsRoundedIcons.Mcp, AppColors.info, stringResource(SettingsSection.MCP.titleRes), mcpValue, mcpColor) { onNavigate(SettingsSection.MCP) },
@@ -368,7 +366,17 @@ internal fun AntigravitySettingsMenu(
             )
         )
     )
-    if (showNativeTools) AgyNativeToolsPage { showNativeTools = false }
+    if (showNativeTools) SettingsSubPage(
+        title = stringResource(SettingsSection.COMMANDS.titleRes),
+        onBack = { showNativeTools = false },
+        scrollContent = false,
+        titleLeading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) }
+    ) {
+        AgyNativeConfigScreen(
+            ai.antigem.data.agent.agy.AgyNativeConfigKind.SETTINGS,
+            showAcpControls = nativeSettings
+        )
+    }
 }
 
 /** The GitHub row, with the sign-in state. */

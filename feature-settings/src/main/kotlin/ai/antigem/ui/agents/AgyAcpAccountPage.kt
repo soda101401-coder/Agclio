@@ -28,17 +28,6 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 @Composable
-internal fun AgyAcpAccountEntry() {
-    var open by remember { mutableStateOf(false) }
-    DsSettingsGroup(1) {
-        DsSettingsRow(title = "AGY 账号（ACP）",
-            leading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) },
-            showChevron = true, onClick = { open = true })
-    }
-    if (open) AgyAcpAccountPage { open = false }
-}
-
-@Composable
 internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {}) {
     val context = LocalContext.current
     val backend = remember(context) { AcpChatBackend.get(context.applicationContext as Application) }

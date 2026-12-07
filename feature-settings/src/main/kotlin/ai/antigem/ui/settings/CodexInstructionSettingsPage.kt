@@ -90,7 +90,7 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
         onSave = { write(draft) }) {
         DsHintBanner(text = "直接读写 Codex 用户配置。仅影响 CLI 实际支持的配置；项目、管理策略及已建立会话可能保留其他值。模型默认提示词正文和服务端系统指令并非此配置接口返回的内容。")
         snapshot?.let { state ->
-            DsSectionHeader("原生配置", subtitle = state.configFile)
+            DsSectionHeader("Codex 配置", subtitle = state.configFile)
             DsSettingsGroup(state.fields.size) { index ->
                 val field = state.fields[index]
                 val effective = field.effective
@@ -144,7 +144,7 @@ internal fun CodexInstructionSettingsPage(backend: CodexChatBackend, onDismiss: 
         if (busy) DsLoadingRow("正在读取原生配置…")
         notice?.let { DsHintBanner(text = it, tone = tone) }
         DsSettingsGroup(1) {
-            DsSettingsRow(title = "刷新原生配置", icon = DsRoundedIcons.Refresh, enabled = !busy && !dirty,
+            DsSettingsRow(title = "刷新配置", icon = DsRoundedIcons.Refresh, enabled = !busy && !dirty,
                 onClick = { scope.launch { reload() } })
         }
     }

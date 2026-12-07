@@ -58,21 +58,6 @@ class AcpPreferences private constructor(context: Context) {
             mutableAgyFullAccess.value = value
         }
 
-    fun agyDisabledTools(runtimeId: String): Set<String> =
-        prefs.getStringSet("agy_disabled_tools:" + runtimeId, emptySet()).orEmpty().toSet()
-
-    /** Legacy filters are retained for review, never sent to the official ACP server. */
-    fun agyLegacyToolFilterAcknowledged(runtimeId: String): Boolean =
-        prefs.getBoolean("agy_legacy_tool_filter_ack:" + runtimeId, false)
-
-    fun acknowledgeAgyLegacyToolFilter(runtimeId: String) {
-        check(prefs.edit().putBoolean("agy_legacy_tool_filter_ack:" + runtimeId, true).commit())
-    }
-
-    internal fun requiresAgyToolFilterMigration(runtimeId: String, saved: List<String>?): Boolean =
-        !agyLegacyToolFilterAcknowledged(runtimeId) &&
-            (agyDisabledTools(runtimeId).isNotEmpty() || !saved.isNullOrEmpty())
-
     fun selection(agent: AgentKind): String {
         // Keep an explicitly chosen protocol, including the old native Hub.
         prefs.getString(agent.name, null)?.let { saved ->

@@ -694,9 +694,6 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         record?.provider?.id != "agy" && !runtime.supportsStdio -> "当前运行环境不支持 ACP 所需的独立标准输入输出及进程清理。"
         record != null && (record.runtimeId ?: RuntimeEnvironments.appRuntime(app).id) != runtime.id ->
             "此 ACP 会话属于其他运行环境，请切换回原环境后重试。"
-        record?.provider?.id == "agy" &&
-            AcpPreferences.get(app).requiresAgyToolFilterMigration(runtime.id, record.agyDisabledTools) ->
-            "旧版工具过滤已停用。请在 AGY 原生工具页面核对旧配置并确认迁移到官方权限规则。"
         else -> null
     }
 
