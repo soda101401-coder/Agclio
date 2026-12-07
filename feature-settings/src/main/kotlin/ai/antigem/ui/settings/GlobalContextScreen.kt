@@ -94,6 +94,7 @@ fun GlobalContextEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
 fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = null) {
     val builtInOn by GlobalContext.builtInEnabled.collectAsState()
     val entries by GlobalContext.entries.collectAsState()
+    val tellAgents by ai.antigem.data.render.RenderBundle.tellAgents.collectAsState()
     var showBuiltIn by remember { mutableStateOf(false) }
     var showDeliveryPreview by remember { mutableStateOf(false) }
     var nativeFile by remember { mutableStateOf<Pair<String, AgyNativeConfigTarget>?>(null) }
@@ -118,13 +119,16 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
         Text(stringResource(R.string.agclio_chat_global_scope),
             style = AntiGemDesign.typography.rowSubtitle, color = muted)
 
-        DsSettingsGroup(3) { index ->
+        DsSettingsGroup(4) { index ->
             when (index) {
                 0 -> DsSettingsRow(
                     title = stringResource(R.string.global_context_screen_built_in_context),
                     subtitle = GlobalContext.runtimeDisplayName.takeIf { it.isNotBlank() },
                     trailing = { DsSwitch(builtInOn, { GlobalContext.setBuiltInEnabled(it) }) }
                 )
+                3 -> DsSettingsRow(title = "图形渲染能力说明",
+                    subtitle = "向模型说明已启用的图形及结构化输出格式",
+                    trailing = { DsSwitch(tellAgents, { ai.antigem.data.render.RenderBundle.setTellAgents(it) }) })
                 2 -> DsSettingsRow(title = "应用实际注入预览",
                     subtitle = "查看新会话拼接的应用与用户指令",
                     icon = DsRoundedIcons.Context, showChevron = true,
@@ -230,8 +234,8 @@ private fun DeliveryContextPreview(onDismiss: () -> Unit) {
     val entries by GlobalContext.entries.collectAsState()
     val active by ai.antigem.data.render.RenderBundle.active.collectAsState()
     val tellAgents by ai.antigem.data.render.RenderBundle.tellAgents.collectAsState()
-    val preview = remember(runtime.id, enabled, template, entries, active, tellAgents) { GlobalContext.previewNewChat() }
-    SettingsEditor(title = "应用实际注入预览", onBack = onDismiss, canSave = false, onSave = {}) {
+    val preview = remember(runtime, enabled, template, entries, active, tellAgents) { GlobalContext.previewNewChat() }
+    SettingsSubPage(title = "应用实际注入预览", onBack = onDismiss) {
         DsHintBanner(text = "这是当前环境新会话的应用消息前缀预览，不包含 CLI 自行加载的原生指令、历史或模型服务端指令。旧会话只发送需要更新的部分。")
         if (preview.isBlank()) DsEmptyState(icon = DsRoundedIcons.File, title = "没有应用注入内容")
         else SettingsContentCard { SelectionContainer { Text(preview, style = AntiGemDesign.typography.rowSubtitle) } }
