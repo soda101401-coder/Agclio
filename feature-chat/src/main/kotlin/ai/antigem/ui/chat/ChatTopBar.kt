@@ -72,6 +72,10 @@ import ai.antigem.ui.designsystem.DsCircleIconButton
 import ai.antigem.ui.designsystem.DsSegmentOption
 import ai.antigem.ui.designsystem.DsSlidingSelector
 import ai.antigem.ui.designsystem.DsSlidingSelectorStyle
+import ai.antigem.ui.designsystem.dsMaterialBackdrop
+import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.ui.graphics.Brush
 
 
 /**
@@ -445,11 +449,32 @@ internal fun ChatTopBar(
                         }
                     }
 
-                    val glowAccentColor by animateColorAsState(
-                        targetValue = agentAmbientGlowColor(previewTargetAgent),
-                        animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else tween(280),
-                        label = "swipe_capsule_glow_accent"
-                    )
+                    val hasGlassBackdrop = dsMaterialHasBackdrop()
+                    val capsuleBaseColor = MaterialTheme.colorScheme.surfaceVariant
+                    val capsuleSpecularBrush = remember(isDark, isDragging, crossedThreshold) {
+                        if (isDark) {
+                            val topAlpha = when {
+                                crossedThreshold -> 0.34f
+                                isDragging -> 0.26f
+                                else -> 0.20f
+                            }
+                            Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = topAlpha),
+                                0.55f to Color.White.copy(alpha = 0.09f),
+                                1f to Color.White.copy(alpha = 0.04f)
+                            )
+                        } else {
+                            val topAlpha = when {
+                                crossedThreshold -> 0.22f
+                                isDragging -> 0.17f
+                                else -> 0.13f
+                            }
+                            Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = topAlpha),
+                                1f to Color.Black.copy(alpha = 0.05f)
+                            )
+                        }
+                    }
                     val displayOffsetPx by animateFloatAsState(
                         targetValue = if (isDragging) rawDragPx else 0f,
                         animationSpec = if (isDragging || reducedMotion) {
@@ -471,17 +496,10 @@ internal fun ChatTopBar(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = circleBtnBg,
+                                color = if (hasGlassBackdrop) Color.Transparent else dsMaterialCardColor(capsuleBaseColor),
                                 border = BorderStroke(
-                                    width = if (isDragging) 1.dp else 0.75.dp,
-                                    color = glowAccentColor.copy(
-                                        alpha = when {
-                                            crossedThreshold -> 0.72f
-                                            isDragging -> 0.48f
-                                            isDark -> 0.30f
-                                            else -> 0.24f
-                                        }
-                                    )
+                                    width = if (isDragging) AntiGemDesign.borders.thin else AntiGemDesign.borders.hairline,
+                                    brush = capsuleSpecularBrush
                                 ),
                                 shadowElevation = 0.dp,
                                 modifier = Modifier
@@ -491,6 +509,7 @@ internal fun ChatTopBar(
                                         scaleX = s
                                         scaleY = s
                                     }
+                                    .dsMaterialBackdrop(CircleShape, capsuleBaseColor)
                                     .then(
                                         if (canSwipe) {
                                             Modifier.pointerInput(orderedAgents, activeAgent) {
@@ -551,7 +570,7 @@ internal fun ChatTopBar(
                                         .clip(CircleShape)
                                         .combinedClickable(
                                             interactionSource = interaction,
-                                            indication = ripple(),
+                                            indication = LocalIndication.current,
                                             role = Role.Button,
                                             onLongClickLabel = stringResource(if (longPressOpensModel) R.string.agclio_capsule_action_model else R.string.agclio_context_long_press),
                                             onLongClick = {
@@ -639,11 +658,14 @@ internal fun ChatTopBar(
                                         )
                                         val dotColor by animateColorAsState(
                                             targetValue = when {
-                                                isCurrent -> agentAmbientGlowColor(agent)
-                                                isPreviewTarget -> agentAmbientGlowColor(agent).copy(alpha = 0.75f)
-                                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
+                                                isCurrent -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                                                isPreviewTarget -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f)
                                             },
-                                            animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else tween(220),
+                                            animationSpec = AppMotion.standardTween(
+                                                durationMillis = AppMotion.Durations.NORMAL,
+                                                reducedMotion = reducedMotion
+                                            ),
                                             label = "swipe_capsule_dot_c"
                                         )
                                         Box(
