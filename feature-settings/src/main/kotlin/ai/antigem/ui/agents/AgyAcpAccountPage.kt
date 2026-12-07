@@ -57,7 +57,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     var confirmLogout by remember { mutableStateOf(false) }
     var releases by remember(runtime.id) { mutableStateOf<SharedToolInventory?>(null) }
     var confirmVersion by remember(runtime.id) { mutableStateOf<String?>(null) }
-    var showQuotaTerminal by remember { mutableStateOf(false) }
     AutoOpenAgentSignIn(loginAttempt, loginUrl, enabled = signingIn)
 
     fun run(login: Boolean = false, action: suspend () -> Unit) {
@@ -154,7 +153,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             DsSettingsGroup(1) {
                 DsSettingsRow(title = if (installing) "取消下载" else if (cliAvailable == true) "更新 AGY CLI" else "安装 AGY CLI",
                     icon = if (installing) DsRoundedIcons.Stop else DsRoundedIcons.Download,
-                    enabled = !busy && terminal == null && !showQuotaTerminal && (installing || cliAvailable != null),
+                    enabled = !busy && terminal == null && (installing || cliAvailable != null),
                     destructive = installing,
                     onClick = {
                         if (installing) LocalCliJobs.cancel(runtime.id, "agy")
@@ -174,7 +173,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 DsHintBanner(text = "已选版本与运行绑定尚未确认一致。结束 AGY 任务后应用已选版本。", tone = DsStatusTone.WARNING)
                 DsSettingsGroup(1) {
                     DsSettingsRow(title = "应用已选版本", subtitle = "结束 AGY 任务后重新绑定 Hub / ACP",
-                        enabled = !busy && terminal == null && !showQuotaTerminal,
+                        enabled = !busy && terminal == null,
                         onClick = { run {
                             backend.applySelectedAgyRelease(runtime.identity,
                                 startIfStopped = installJob?.let { it.kind == "install" && it.activationPending } == true)
@@ -185,7 +184,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             }
             DsSettingsGroup(1) {
                 DsSettingsRow(title = "管理已安装 CLI 版本", subtitle = "切换已校验的本地版本，不清除账户或历史",
-                    icon = DsRoundedIcons.Settings, enabled = !busy && terminal == null && !showQuotaTerminal,
+                    icon = DsRoundedIcons.Settings, enabled = !busy && terminal == null,
                     showChevron = true, onClick = {
                         run { releases = LocalCliJobs.installedReleases(context, "agy") }
                     })
@@ -197,7 +196,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                     val release = inventory.releases[index]
                     val selected = release.version == inventory.active
                     DsSettingsRow(title = release.version, subtitle = if (selected) "当前选中" else "${release.bytes / (1024 * 1024)} MB",
-                        icon = DsRoundedIcons.Download, enabled = !selected && !busy && terminal == null && !showQuotaTerminal,
+                        icon = DsRoundedIcons.Download, enabled = !selected && !busy && terminal == null,
                         showChevron = !selected, onClick = { confirmVersion = release.version })
                 }
             }
@@ -318,14 +317,6 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                     enabled = !installing, showChevron = true, onClick = { refresh() })
             }
         }
-        if (cliAvailable == true && (signedIn || canTerminal)) {
-            DsSettingsGroup(1) {
-                DsSettingsRow(title = "AGY 官方终端",
-                    subtitle = if (signedIn) "原生历史 /resume · 额度 /usage、/credits" else "检查或完成原生 CLI 登录",
-                    icon = DsRoundedIcons.Terminal, enabled = !busy && terminal == null && !installing,
-                    onClick = { showQuotaTerminal = true })
-            }
-        }
         if (cliAvailable == true && signedIn) {
             DsSettingsGroup(1) {
                 DsSettingsRow(title = "同步 CLI 历史会话",
@@ -349,7 +340,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         if (account?.canLogout == true && account?.state != "unauthenticated") {
             DsSettingsGroup(1) {
                 DsSettingsRow(title = "退出登录", icon = DsRoundedIcons.Logout,
-                    enabled = !busy && !installing && terminal == null && !showQuotaTerminal, destructive = true, onClick = { confirmLogout = true })
+                    enabled = !busy && !installing && terminal == null, destructive = true, onClick = { confirmLogout = true })
             }
         }
         DsHintBanner(text = "使用官方 AGY CLI 认证，凭据由 AGY 管理。登录状态查询不会创建会话。")
@@ -360,15 +351,9 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         SettingsSubPage(title = "AGY 账号", onBack = onBack,
             titleLeading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) }, content = accountContent)
     }
-    if (showQuotaTerminal) ai.antigem.ui.components.NativeCliTerminalDialog(
-        agent = ai.antigem.domain.model.AgentKind.AGY, conversationId = null, workingDir = null,
-        isFrontendTurnActive = false, onStopFrontendTurn = {}, onDismissAndRefresh = {
-            showQuotaTerminal = false
-            refresh()
-        })
     confirmVersion?.let { version ->
         DsConfirmDialog(title = "切换 AGY CLI", message = "将 $version 导入当前环境。已有会话继续使用原进程。",
-            confirmLabel = "切换", dismissLabel = "取消", confirmEnabled = !busy && !installing && terminal == null && !showQuotaTerminal,
+            confirmLabel = "切换", dismissLabel = "取消", confirmEnabled = !busy && !installing && terminal == null,
             onConfirm = {
                 confirmVersion = null
                 run {
@@ -388,7 +373,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     if (confirmLogout) {
         DsConfirmDialog(title = "退出 AGY 登录", message = "退出当前运行环境中的 AGY 账户。",
             confirmLabel = "退出登录", dismissLabel = "取消", destructive = true,
-            confirmEnabled = !busy && !installing && terminal == null && !showQuotaTerminal, onConfirm = {
+            confirmEnabled = !busy && !installing && terminal == null, onConfirm = {
                 confirmLogout = false
                 run { backend.signOutAgy() }
             }, onDismiss = { confirmLogout = false })

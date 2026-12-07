@@ -1624,8 +1624,6 @@ private fun ChatNativeOverlaysHost(
     nativeChildrenConversation: String?,
     nativeLiveChildId: String?,
     onDismissNativeChildren: () -> Unit,
-    showNativeCliTerminal: Boolean,
-    onSetNativeCliTerminal: (Boolean) -> Unit,
 ) {
     ai.antigem.ui.agents.BridgeVersionDialog()
     currentConv?.id?.takeIf { it.isNotBlank() && mode.isCodex }?.let { conversationId ->
@@ -1641,11 +1639,6 @@ private fun ChatNativeOverlaysHost(
             AgyNativeChildHistorySheet(
                 viewModel.acpBackend, conversationId,
                 initialLiveChildId = nativeLiveChildId,
-                onOpenTasksTerminal = {
-                    onDismissNativeChildren()
-                    viewModel.setNativeTerminalOpen(true)
-                    onSetNativeCliTerminal(true)
-                },
                 onDismiss = onDismissNativeChildren
             )
         } else if (mode.isCodex) {
@@ -1655,44 +1648,6 @@ private fun ChatNativeOverlaysHost(
                 onDismiss = onDismissNativeChildren
             )
         }
-    }
-    if (showNativeCliTerminal) {
-        DisposableEffect(viewModel) {
-            viewModel.setNativeTerminalOpen(true)
-            onDispose { viewModel.setNativeTerminalOpen(false) }
-        }
-        val activeAgent = currentConv?.agent ?: newChatAgent
-        val detectedBinary = when (activeAgent) {
-            AgentKind.OPENCODE -> statuses.openCodeStatus?.binary
-            AgentKind.CODEX -> statuses.codexStatus?.binary
-            else -> null
-        }
-        ai.antigem.ui.components.NativeCliTerminalDialog(
-            agent = activeAgent,
-            conversationId = currentConv?.id.takeUnless { mode.isAcp || activeAgent == AgentKind.AGY },
-            workingDir = conversationDirectory.takeIf { it.isNotBlank() },
-            isFrontendTurnActive = isActivelyRunning && !mode.isAcp,
-            onStopFrontendTurn = { viewModel.stopStreaming() },
-            onDismissAndRefresh = {
-                onSetNativeCliTerminal(false)
-                if (activeAgent != AgentKind.AGY) viewModel.refreshCurrentConversation()
-                viewModel.setNativeTerminalOpen(false)
-            },
-            binaryOverride = detectedBinary,
-            sessionRuntimeId = currentConv?.id?.let { id ->
-                when (activeAgent) {
-                    AgentKind.CODEX -> viewModel.codexBackend.nativeRuntimeId(id)
-                    AgentKind.OPENCODE -> viewModel.openCodeBackend.nativeRuntimeId(id)
-                    else -> null
-                }
-            },
-            verifySameSessionHandoff = when (activeAgent) {
-                AgentKind.CODEX -> { threadId -> viewModel.codexBackend.verifyNativeTuiHandoff(threadId) }
-                AgentKind.OPENCODE -> { sessionId -> viewModel.openCodeBackend.verifyNativeTuiHandoff(sessionId) }
-                AgentKind.CLAUDE -> { sessionId -> viewModel.claudeBackend.verifyNativeTuiHandoff(sessionId) }
-                else -> null
-            }
-        )
     }
 }
 
@@ -1787,7 +1742,6 @@ fun ChatScreen(
     var showCloudPreview by remember { mutableStateOf(false) }
     var cloudPreviewInApp by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var showCloudRunCommand by remember { mutableStateOf(false) }
-    var showNativeCliTerminal by remember { mutableStateOf(false) }
     var isInitialGracePeriod by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { delay(3500); isInitialGracePeriod = false }
 
@@ -2286,8 +2240,6 @@ fun ChatScreen(
                     nativeChildrenConversation = nativeChildrenConversation,
                     nativeLiveChildId = nativeLiveChildId,
                     onDismissNativeChildren = { nativeChildrenConversation = null; nativeLiveChildId = null },
-                    showNativeCliTerminal = showNativeCliTerminal,
-                    onSetNativeCliTerminal = { showNativeCliTerminal = it },
                 )
                 ChatPaseoDialogsHost(
                     paseoBackend = viewModel.paseoBackend,
@@ -2675,13 +2627,7 @@ fun ChatScreen(
                     } }
                     else -> null
                 },
-                onOpenNativeCli = if (!isReadOnlyChat && !mode.isPaseo && (currentConv?.acpProvider == null || statuses.isAgyAcpChat) &&
-                    currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode) {
-                    {
-                        viewModel.setNativeTerminalOpen(true)
-                        showNativeCliTerminal = true
-                    }
-                } else null,
+                onOpenNativeCli = null,
                 onOpenNativeChildren = if (!isReadOnlyChat && currentConv?.sessionId?.isNotBlank() == true &&
                     currentConv?.isCloud != true && (mode.isCodex || (statuses.isAgyAcpChat && !AuthPreferences.currentRemoteMode))) {
                     { nativeLiveChildId = null; nativeChildrenConversation = currentConv?.id }

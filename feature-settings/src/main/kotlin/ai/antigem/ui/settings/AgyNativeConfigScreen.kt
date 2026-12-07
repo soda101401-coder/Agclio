@@ -56,7 +56,6 @@ internal fun AgyNativeConfigScreen(
         var importScope by remember { mutableStateOf("") }
         var importNotice by remember { mutableStateOf<String?>(null) }
         var showEditor by remember { mutableStateOf(kind.markdown) }
-        var openNativeTerminal by remember { mutableStateOf(false) }
         var selectedField by remember(snapshot) { mutableStateOf<ai.antigem.data.agent.agy.AgyNativeField?>(null) }
         var expandedServer by remember(snapshot) { mutableStateOf<String?>(null) }
 
@@ -217,11 +216,6 @@ internal fun AgyNativeConfigScreen(
             if (saved) DsHintBanner(text = if (kind.markdown)
                 "文件已保存并核对。Skills 列表可通过官方 /skills reload 刷新；加载结果由 CLI 确认。"
                 else "文件已保存并核对。CLI 是否重新加载，请在原生终端或下次连接时确认。", tone = DsStatusTone.SUCCESS)
-            if (!historical && (kind == AgyNativeConfigKind.MCP || kind == AgyNativeConfigKind.SETTINGS)) DsSettingsGroup(1) {
-                DsSettingsRow(title = if (kind == AgyNativeConfigKind.MCP) "在原生终端使用 /mcp" else "在原生终端使用 /permissions",
-                    subtitle = "独立 CLI 会话 · 手动输入命令",
-                    icon = DsRoundedIcons.Terminal, enabled = !busy, onClick = { openNativeTerminal = true })
-            }
             DsSettingsGroup(1) {
                 DsSettingsRow(title = "官方配置定义", icon = DsRoundedIcons.External,
                     onClick = { uri.openUri(when {
@@ -251,13 +245,6 @@ internal fun AgyNativeConfigScreen(
                 }
             })
         }
-        if (openNativeTerminal) ai.antigem.ui.components.NativeCliTerminalDialog(
-            agent = AgentKind.AGY, conversationId = null, workingDir = target.workspace,
-            isFrontendTurnActive = false, onStopFrontendTurn = {},
-            onDismissAndRefresh = {
-                openNativeTerminal = false
-                if (snapshot != null && snapshot?.text != draft) confirmReload = true else perform(false)
-            })
         importSnapshot?.let { original ->
             val reviewOrigin = remember(original) { ai.antigem.data.memory.AgyLearningExcerpt.origin(original, "") }
             val review = rememberNativeMemoryReview(reviewOrigin, original.target.workspace, original.text, importScope)

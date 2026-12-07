@@ -97,7 +97,6 @@ class LocalPtySession(
     restoringTerminal: Boolean = false,
     val hostTarget: HostTerminalTarget? = null,
     initialEnvironment: Map<String, String> = emptyMap(),
-    val nativeFeedback: AgyStatuslineLease? = null,
     private val hostedSession: RuntimeHostSession? = null,
     private val restoredHosted: Boolean = false,
     private val externalTransport: ExternalPtyTransport? = null,
@@ -1096,7 +1095,6 @@ class LocalPtySession(
     fun notifySessionClosed(reason: String? = null) {
         if (_isExited.value) return
         _isExited.value = true
-        nativeFeedback?.close()
         Log.d(TAG, "[$id] notifySessionClosed: reason=$reason")
         val why = if (reason.isNullOrBlank()) "" else "\r\n\r\n\u001b[1;31m$reason\u001b[0m"
         if (!showExitNotice) {
@@ -1333,7 +1331,6 @@ class LocalPtySession(
         sessionScope.cancel()
         hostActions.close()
         if (externalEmulator) return // Detach only; explicit stop is a distinct owner operation.
-        nativeFeedback?.close()
         try {
             sshChannel?.disconnect()
             jschSession?.disconnect()
@@ -1529,7 +1526,6 @@ object LocalTerminalManager {
         command: String,
         localRuntime: RuntimeEnvironment? = null,
         environment: Map<String, String> = emptyMap(),
-        nativeFeedback: AgyStatuslineLease? = null,
     ): LocalPtySession {
         val app = context.applicationContext
         require(environment.isEmpty() || localRuntime is RuntimeEnvironment.Owned ||
@@ -1556,7 +1552,6 @@ object LocalTerminalManager {
                 execShellAfterCommand = false,
                 runtime = runtime,
                 initialEnvironment = environment,
-                nativeFeedback = nativeFeedback,
                 preparedLinux = prepared,
                 initialCols = lastKnownCols,
                 initialRows = lastKnownRows,
