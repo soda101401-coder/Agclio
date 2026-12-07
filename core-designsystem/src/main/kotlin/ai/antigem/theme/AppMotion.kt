@@ -430,7 +430,7 @@ fun rememberReducedMotion(): Boolean {
 /** 统一的轻触按压缩放反馈，支持系统减少动态效果降级。 */
 fun Modifier.pressScaleFeedback(
     interactionSource: InteractionSource,
-    pressedScale: Float = 0.95f
+    pressedScale: Float = 0.97f
 ): Modifier = composed {
     val reduced = LocalReducedMotion.current
     val pressed by interactionSource.collectIsPressedAsState()

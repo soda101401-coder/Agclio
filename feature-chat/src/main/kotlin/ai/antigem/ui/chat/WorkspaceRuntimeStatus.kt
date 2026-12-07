@@ -42,21 +42,44 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 
 /** A view of existing connection states, never a liveness probe. */
 @Composable
-internal fun WorkspaceRuntimeDot(runtimeId: String?, onClick: () -> Unit) {
+internal fun WorkspaceRuntimeDot(
+    runtimeId: String?,
+    interactionSource: MutableInteractionSource? = null,
+    onClick: () -> Unit
+) {
     val rust by LocalServerManager.rustHostStatus.collectAsState()
     val terminalConnected by RuntimeHostClient.connected.collectAsState()
     val color = dsStatusContentColor(workspaceRuntimeTone(runtimeId, rust, terminalConnected))
     val label = stringResource(R.string.workspace_runtime_tab)
+    val interaction = interactionSource ?: remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Box(
         Modifier.size(32.dp).clip(CircleShape)
-            .clickable(onClickLabel = label, onClick = onClick)
-            .semantics { contentDescription = label },
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClickLabel = label,
+                onClick = onClick
+            )
+            .semantics { contentDescription = label }
+            .graphicsLayer { alpha = if (pressed) 0.68f else 1f },
         contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.size(7.dp).background(color, CircleShape))
+        Box(
+            Modifier.size(7.dp)
+                .graphicsLayer {
+                    val s = if (pressed) 1.2f else 1f
+                    scaleX = s
+                    scaleY = s
+                }
+                .background(color, CircleShape)
+        )
     }
 }
 

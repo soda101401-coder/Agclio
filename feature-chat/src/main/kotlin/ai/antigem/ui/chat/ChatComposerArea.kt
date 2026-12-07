@@ -75,6 +75,11 @@ import ai.antigem.data.agent.paseo.PaseoChatUsage
 import ai.antigem.data.agent.paseo.PaseoPermission
 import ai.antigem.data.agent.paseo.PaseoProvider
 import ai.antigem.data.agent.paseo.PaseoSelectionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 
 
 @Stable
@@ -562,9 +567,33 @@ internal fun ChatComposerArea(
                     },
                     workspaceAction = if (showBottomWorkspace) {
                         {
+                            val workspaceDotInteraction = remember { MutableInteractionSource() }
+                            val workspaceNameInteraction = remember { MutableInteractionSource() }
+                            val dotPressed by workspaceDotInteraction.collectIsPressedAsState()
+                            val namePressed by workspaceNameInteraction.collectIsPressedAsState()
+                            val capsulePressed = dotPressed || namePressed
+                            val reducedMotion = AntiGemDesign.reducedMotion
+                            val capsuleScale by animateFloatAsState(
+                                targetValue = if (capsulePressed && !reducedMotion) 0.98f else 1f,
+                                animationSpec = if (reducedMotion) snap() else AppMotion.Springs.pressFeedback(),
+                                label = "workspace_capsule_scale"
+                            )
+                            val capsuleOverlayAlpha by animateFloatAsState(
+                                targetValue = if (capsulePressed) 0.055f else 0f,
+                                animationSpec = AppMotion.standardTween(
+                                    durationMillis = if (capsulePressed) 60 else 140,
+                                    reducedMotion = reducedMotion
+                                ),
+                                label = "workspace_capsule_highlight"
+                            )
                             Box {
                                 Surface(
-                                    modifier = Modifier.dsReportButtonAnchor { workspaceAnchor = it },
+                                    modifier = Modifier
+                                        .dsReportButtonAnchor { workspaceAnchor = it }
+                                        .graphicsLayer {
+                                            scaleX = capsuleScale
+                                            scaleY = capsuleScale
+                                        },
                                     shape = RoundedCornerShape(AntiGemDesign.radii.pill),
                                     color = ai.antigem.ui.designsystem.dsMaterialCardColor(
                                         if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
@@ -574,11 +603,16 @@ internal fun ChatComposerArea(
                                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                                 ) {
                                     Row(
-                                        modifier = Modifier.heightIn(min = 32.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 32.dp)
+                                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = capsuleOverlayAlpha)),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         if (showLocalRuntime) {
-                                            WorkspaceRuntimeDot(workspaceRuntimeId) {
+                                            WorkspaceRuntimeDot(
+                                                runtimeId = workspaceRuntimeId,
+                                                interactionSource = workspaceDotInteraction
+                                            ) {
                                                 focusManager.clearFocus(force = true)
                                                 keyboardController?.hide()
                                                 workspaceExpanded = !workspaceExpanded || !workspaceRuntimeTab
@@ -587,12 +621,16 @@ internal fun ChatComposerArea(
                                         }
                                         Row(
                                             Modifier.weight(1f, fill = false).heightIn(min = 32.dp)
-                                                .clickable {
+                                                .clickable(
+                                                    interactionSource = workspaceNameInteraction,
+                                                    indication = null
+                                                ) {
                                                     focusManager.clearFocus(force = true)
                                                     keyboardController?.hide()
                                                     workspaceExpanded = !workspaceExpanded || workspaceRuntimeTab
                                                     workspaceRuntimeTab = false
                                                 }
+                                                .graphicsLayer { alpha = if (namePressed) 0.68f else 1f }
                                                 .padding(start = if (showLocalRuntime) 0.dp else 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                                             verticalAlignment = Alignment.CenterVertically

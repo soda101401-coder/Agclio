@@ -23,7 +23,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.ripple
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +65,7 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.theme.AppColors
 import ai.antigem.theme.isAppInDarkTheme
 import ai.antigem.theme.LocalDarkWorkspaceUi
+import androidx.compose.foundation.LocalIndication
 
 /**
  * 公共设计系统纯视觉基础原语（0 业务依赖）。
@@ -355,7 +355,7 @@ fun DsCircleIconButton(
             modifier = modifier.size(size).pressScaleFeedback(interaction)
         ) {
             Box(Modifier.fillMaxSize().combinedClickable(
-                interactionSource = interaction, indication = ripple(), role = Role.Button,
+                interactionSource = interaction, indication = LocalIndication.current, role = Role.Button,
                 onClick = onClick, onLongClick = onLongClick, onLongClickLabel = longClickLabel
             ), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription, tint = foreground, modifier = Modifier.size(iconSize))

@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.LocalIndication
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
 /** Fixed dark workspace chrome, without changing global theme state or system bars. */
@@ -35,11 +36,16 @@ val LocalDarkWorkspaceUi = staticCompositionLocalOf { false }
 @Composable
 fun DarkWorkspaceTheme(content: @Composable () -> Unit) {
     val scheme = ThemeManager.schemeOf(ThemeManager.themeFor(true))
+    val pressIndication = remember(scheme.onSurface) {
+        DsPressIndication(color = scheme.onSurface, pressedAlpha = 0.08f)
+    }
     CompositionLocalProvider(
         LocalIsDarkTheme provides true,
         LocalDarkWorkspaceUi provides true
     ) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(colorScheme = scheme) {
+            CompositionLocalProvider(LocalIndication provides pressIndication, content = content)
+        }
     }
 }
 
@@ -145,11 +151,21 @@ fun GeminiTheme(
         LocalAppTypographyTokens provides AppTypographyTokens(),
         LocalAppComponentSizes provides AppComponentSizes()
     ) {
+        val pressIndication = remember(colorScheme.onSurface, darkTheme) {
+            DsPressIndication(
+                color = colorScheme.onSurface,
+                pressedAlpha = if (darkTheme) 0.08f else 0.06f
+            )
+        }
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
             shapes = radii.materialShapes,
-            content = { ProvideDevicePageShape(content) }
+            content = {
+                CompositionLocalProvider(LocalIndication provides pressIndication) {
+                    ProvideDevicePageShape(content)
+                }
+            }
         )
     }
 }
