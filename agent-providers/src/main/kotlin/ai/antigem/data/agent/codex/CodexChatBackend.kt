@@ -3751,34 +3751,69 @@ class CodexChatBackend(
 
     suspend fun mcpServerNames(): Result<Set<String>> = configuredMcpServers().map { it.keys }
 
-    private suspend fun writeMcp(name: String, value: JsonElement, expectedTarget: String, threadId: String?): Result<Unit> = runCatching {
+    private suspend fun writeMcp(name: String, value: JsonElement, expectedTarget: String, threadId: String?,
+        editing: Boolean = false): Result<Unit> = runCatching {
         val binding = mcpBinding(threadId, expectedTarget)
-        client.rpc("config/batchWrite", buildJsonObject {
-            put("edits", JsonArray(listOf(buildJsonObject { put("keyPath", "mcp_servers.$name"); put("value", value); put("mergeStrategy", "replace") })))
+        val response = client.rpc("config/read", buildJsonObject { put("includeLayers", true) },
+            timeoutMs = 10_000, binding = binding).getOrThrow().obj() ?: error("Invalid config response")
+        val user = response.a("layers").orEmpty().mapNotNull { it.obj() }.singleOrNull { layer ->
+            val source = layer.o("name") ?: return@singleOrNull false
+            source.str("type") == "user" && (source["profile"] == null || source["profile"] == JsonNull) &&
+                layer.str("disabledReason").isNullOrBlank()
+        } ?: error("当前服务未返回可确认的用户配置层。")
+        val file = user.o("name").str("file")?.takeIf { it.startsWith("/") } ?: error("Invalid user config path")
+        val version = user.str("version")?.takeIf { it.isNotBlank() } ?: error("Missing config version")
+        val old = user.o("config").o("mcp_servers")?.get(name) as? JsonObject
+        val effective = response.o("config").o("mcp_servers")?.get(name)
+        val replacement = if (value is JsonObject) {
+            if (editing || old != null) check(old != null) { "该服务不属于用户配置层，请编辑其原生来源。" }
+            else check(effective == null || effective == JsonNull) { "同名服务来自其他配置层，请使用不同名称。" }
+            // Replace only fields owned by the shared editor; retain native timeouts,
+            // tool filters, auth options and future extension fields.
+            val owned = setOf("command", "args", "env", "url", "http_headers")
+            JsonObject(old.orEmpty().filterKeys { it !in owned } + value)
+        } else {
+            check(old != null) { "该服务不属于用户配置层，请编辑其原生来源。" }
+            value
+        }
+        if (threadId == null) checkMcpSettingsBinding(binding, expectedTarget)
+        val result = client.rpc("config/batchWrite", buildJsonObject {
+            put("filePath", file)
+            put("expectedVersion", version)
+            put("edits", JsonArray(listOf(buildJsonObject {
+                put("keyPath", "mcp_servers.${JsonPrimitive(name)}")
+                put("value", replacement)
+                put("mergeStrategy", "replace")
+            })))
             put("reloadUserConfig", true)
-        }, binding = binding).getOrThrow()
+        }, binding = binding).getOrThrow().obj()
+        check(result.str("status") in setOf("ok", "okOverridden")) { "配置写入结果未知，请刷新。" }
         client.rpc("config/mcpServer/reload", binding = binding).getOrThrow()
         Unit
-    }
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
-    /** Adds (or replaces) a local MCP server (a command Codex starts) for every Codex chat. */
+    /** Adds or edits a local MCP server in the native user config. */
     suspend fun addLocalMcp(name: String, command: List<String>, env: Map<String, String>,
-        expectedTarget: String = mcpSettingsTarget(), threadId: String? = null): Result<Unit> {
+        expectedTarget: String = mcpSettingsTarget(), threadId: String? = null,
+        enabled: Boolean? = null, editing: Boolean = false): Result<Unit> {
         if (command.isEmpty()) return Result.failure(IllegalArgumentException("命令为空"))
         return writeMcp(name, buildJsonObject {
             put("command", command.first())
             if (command.size > 1) put("args", JsonArray(command.drop(1).map { JsonPrimitive(it) }))
             if (env.isNotEmpty()) put("env", JsonObject(env.mapValues { JsonPrimitive(it.value) }))
-        }, expectedTarget, threadId)
+            enabled?.let { put("enabled", it) }
+        }, expectedTarget, threadId, editing)
     }
 
-    /** Adds (or replaces) a remote (HTTP) MCP server for every Codex chat. */
+    /** Adds or edits a remote (HTTP) MCP server in the native user config. */
     suspend fun addRemoteMcp(name: String, url: String, headers: Map<String, String>,
-        expectedTarget: String = mcpSettingsTarget(), threadId: String? = null): Result<Unit> =
+        expectedTarget: String = mcpSettingsTarget(), threadId: String? = null,
+        enabled: Boolean? = null, editing: Boolean = false): Result<Unit> =
         writeMcp(name, buildJsonObject {
             put("url", url)
             if (headers.isNotEmpty()) put("http_headers", JsonObject(headers.mapValues { JsonPrimitive(it.value) }))
-        }, expectedTarget, threadId)
+            enabled?.let { put("enabled", it) }
+        }, expectedTarget, threadId, editing)
 
     suspend fun removeMcp(name: String, expectedTarget: String = mcpSettingsTarget(), threadId: String? = null): Result<Unit> =
         writeMcp(name, JsonNull, expectedTarget, threadId)

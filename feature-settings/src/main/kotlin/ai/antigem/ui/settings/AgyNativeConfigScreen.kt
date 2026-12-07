@@ -175,6 +175,8 @@ internal fun AgyNativeConfigScreen(
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (kind.skill && !state.exists) Text("按官方格式添加 YAML frontmatter（description 必填）及 Markdown 指令。",
                                     style = MaterialTheme.typography.bodySmall)
+                                else if (kind.agentDefinition && !state.exists) Text("按 AGY 原生 Agent 定义格式填写 YAML frontmatter 和提示词。",
+                                    style = MaterialTheme.typography.bodySmall)
                                 else if (kind.named && kind.markdown && !state.exists) Text("按官方规则格式添加 YAML frontmatter 和 trigger。",
                                     style = MaterialTheme.typography.bodySmall)
                                 else if (!kind.markdown) DsHintBanner(text = "配置可能包含密钥，请勿共享。", tone = DsStatusTone.WARNING)

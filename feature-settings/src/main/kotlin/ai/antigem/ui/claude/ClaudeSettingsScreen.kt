@@ -1182,6 +1182,8 @@ private fun PluginProgress(action: String) {
 private fun MemoryPage(deps: ClaudeSettingsDeps) {
     val memory by deps.config.memory.collectAsState()
     val auto by deps.config.autoMemory.collectAsState()
+    val settings by deps.config.settings.collectAsState()
+    val settingsError by deps.config.settingsError.collectAsState()
     // the project Claude chats run in: the open project, otherwise the bridge's default workspace
     val cwd = activeProjectPath()
     val projectName = cwd?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: "默认工作区"
@@ -1193,7 +1195,7 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
     val storageScope = remember(cwd, auto) { ai.antigem.data.memory.MemoryBridgeClient.storageScope() }
     LaunchedEffect(cwd) { deps.config.loadMemory(scope, if (scope == "project") cwd else null) }
     LaunchedEffect(memory) { memory?.let { text = it.content } }
-    LaunchedEffect(cwd) { deps.config.loadAutoMemory(cwd) }
+    LaunchedEffect(cwd) { deps.config.loadAutoMemory(cwd); deps.config.loadSettings() }
 
     // ---- CLAUDE.md
     SettingsContentCard {
@@ -1234,6 +1236,31 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                 kind = DsButtonKind.PRIMARY,
                 enabled = text != m.content
             )
+        }
+    }
+
+    SettingsContentCard {
+        SectionTitle("自动记忆配置")
+        Hint("Claude 用户级原生设置；项目或托管设置可能覆盖此值。")
+        val native = settings
+        val raw = native?.get("autoMemoryEnabled")
+        val selected = when (raw) {
+            null -> "inherit"
+            JsonPrimitive(true) -> "true"
+            JsonPrimitive(false) -> "false"
+            else -> null
+        }
+        when {
+            native == null -> if (settingsError != null) DsHintBanner(text = settingsError.orEmpty(), tone = DsStatusTone.DANGER)
+                else DsLoadingRow("正在读取 Claude 配置…")
+            selected == null -> Hint("原生字段格式未知，请在 CLI 配置中检查。")
+            else -> ai.antigem.ui.settings.SettingsSegments(
+                listOf("inherit" to "继承默认", "true" to "启用", "false" to "停用"),
+                selected, { next -> deps.config.setValue("autoMemoryEnabled",
+                    if (next == "inherit") null else JsonPrimitive(next == "true")) })
+        }
+        (native?.get("autoMemoryDirectory") as? JsonPrimitive)?.takeIf { it.isString }?.let {
+            Hint("自定义记忆目录：${it.content}。目录管理以 CLI 为准。")
         }
     }
 

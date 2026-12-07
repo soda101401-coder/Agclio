@@ -26,6 +26,8 @@ enum class AgyNativeConfigKind(val relativePath: String, val title: String, val 
     CODEX_USER_OVERRIDE(".codex/AGENTS.override.md", "Codex 全局覆盖指令", true),
     CLAUDE_USER_RULES(".claude/rules/agclio-global-context.md", "Claude 全局规则", true),
     CLAUDE_USER_MD(".claude/CLAUDE.md", "Claude 用户指令", true),
+    OPENCODE_USER_JSON(".config/opencode/opencode.json", "OpenCode 用户配置 JSON"),
+    OPENCODE_USER_JSONC(".config/opencode/opencode.jsonc", "OpenCode 用户配置 JSONC"),
     OPENCODE_USER_AGENTS(".config/opencode/AGENTS.md", "OpenCode 全局指令", true),
     GEMINI_MD(".gemini/GEMINI.md", "GEMINI.md", true),
     CODEX_PROJECT_OVERRIDE("AGENTS.override.md", "Codex 项目覆盖指令", true),
@@ -43,9 +45,12 @@ enum class AgyNativeConfigKind(val relativePath: String, val title: String, val 
     CLI_SKILL(".gemini/antigravity-cli/skills", "CLI Skills", true),
     LEGACY_SKILL(".gemini/skills", "旧版共享 Skills", true),
     RULE(".gemini/config/rules", "Rules", true),
-    CLI_RULE(".gemini/antigravity-cli/rules", "CLI Rules", true);
+    CLI_RULE(".gemini/antigravity-cli/rules", "CLI Rules", true),
+    AGENT_MD(".gemini/config/agents", "Agent 定义（Markdown）", true),
+    AGENT_DIR_MD(".gemini/config/agents", "Agent 定义（目录）", true);
 
-    val named: Boolean get() = this in setOf(SKILL, CLI_SKILL, LEGACY_SKILL, RULE, CLI_RULE)
+    val named: Boolean get() = this in setOf(SKILL, CLI_SKILL, LEGACY_SKILL, RULE, CLI_RULE, AGENT_MD, AGENT_DIR_MD)
+    val agentDefinition: Boolean get() = this == AGENT_MD || this == AGENT_DIR_MD
     val skill: Boolean get() = this in setOf(SKILL, CLI_SKILL, LEGACY_SKILL)
 }
 
@@ -61,7 +66,7 @@ data class AgyNativeConfigTarget(
         require(workspace == null || kind in setOf(AgyNativeConfigKind.MCP, AgyNativeConfigKind.HOOKS,
             AgyNativeConfigKind.SKILLS_MANIFEST, AgyNativeConfigKind.RULES_MANIFEST,
             AgyNativeConfigKind.AGENTS_MD, AgyNativeConfigKind.GEMINI_MD, AgyNativeConfigKind.SKILL,
-            AgyNativeConfigKind.RULE) + projectOnlyKinds) { "该配置仅支持全局作用域。" }
+            AgyNativeConfigKind.RULE, AgyNativeConfigKind.AGENT_MD, AgyNativeConfigKind.AGENT_DIR_MD) + projectOnlyKinds) { "该配置仅支持全局作用域。" }
     }
     internal fun path(home: String, project: String?): String {
         val relative = if (project == null) kind.relativePath else when (kind) {
@@ -72,6 +77,7 @@ data class AgyNativeConfigTarget(
         }
         val suffix = when {
             kind.skill -> "/$name/SKILL.md"
+            kind == AgyNativeConfigKind.AGENT_DIR_MD -> "/$name/agent.md"
             kind.named -> "/$name.md"
             else -> ""
         }
@@ -132,7 +138,8 @@ class AgyNativeConfigManager(context: Context) {
         if (project == null && target.kind in setOf(AgyNativeConfigKind.AGENTS_MD,
                 AgyNativeConfigKind.CODEX_USER_AGENTS, AgyNativeConfigKind.CODEX_USER_OVERRIDE,
                 AgyNativeConfigKind.CLAUDE_USER_RULES, AgyNativeConfigKind.CLAUDE_USER_MD,
-                AgyNativeConfigKind.OPENCODE_USER_AGENTS, AgyNativeConfigKind.GEMINI_MD,
+                AgyNativeConfigKind.OPENCODE_USER_AGENTS, AgyNativeConfigKind.OPENCODE_USER_JSON,
+                AgyNativeConfigKind.OPENCODE_USER_JSONC, AgyNativeConfigKind.GEMINI_MD,
                 AgyNativeConfigKind.CONFIG_AGENTS_MD, AgyNativeConfigKind.CONFIG_GEMINI_MD)) {
             val sh = runtime.resolveExecutable("sh", runtime.homePath)
             val parents = target.kind.relativePath.split('/').dropLast(1).runningFold(runtime.homePath.trimEnd('/')) { p, name -> "$p/$name" }.drop(1)
@@ -164,6 +171,16 @@ class AgyNativeConfigManager(context: Context) {
                 "set -eu; p=\"\$1/.opencode\"; [ ! -L \"\$p\" ] || exit 41; if [ -e \"\$p\" ]; then [ -d \"\$p\" ] || exit 41; fi",
                 "opencode-project-memory", requireNotNull(project)), timeoutSeconds = 10)
             check(result.exitCode == 0) { "OpenCode 目录不是普通目录或存在符号链接。" }
+        }
+        if (target.kind.agentDefinition) {
+            val root = (project ?: runtime.homePath).trimEnd('/')
+            val parents = path.removePrefix("$root/").split('/').dropLast(1)
+                .runningFold(root) { parent, part -> "$parent/$part" }.drop(1)
+            val sh = runtime.resolveExecutable("sh", runtime.homePath)
+            val result = runtime.executeArgv(listOf(sh, "-c",
+                "set -eu; for p do [ ! -L \"\$p\" ] || exit 41; if [ -e \"\$p\" ]; then [ -d \"\$p\" ] || exit 41; fi; done",
+                "agy-agent-definition") + parents, timeoutSeconds = 10)
+            check(result.exitCode == 0) { "Agent 定义目录存在符号链接或不是普通目录。" }
         }
         return path
     }
@@ -246,10 +263,19 @@ class AgyNativeConfigManager(context: Context) {
             require(kind.named)
             val runtime = runtime()
             val target = AgyNativeConfigTarget(kind, "agclio-probe", workspace)
-            val base = targetPath(runtime, target).removeSuffix(if (kind.skill) "/agclio-probe/SKILL.md" else "/agclio-probe.md")
+            val mode = when {
+                kind.skill -> "skill"
+                kind == AgyNativeConfigKind.AGENT_DIR_MD -> "agent-dir"
+                else -> "rule"
+            }
+            val base = targetPath(runtime, target).removeSuffix(when (mode) {
+                "skill" -> "/agclio-probe/SKILL.md"
+                "agent-dir" -> "/agclio-probe/agent.md"
+                else -> "/agclio-probe.md"
+            })
             val sh = runtime.resolveExecutable("sh", runtime.homePath)
             val result = runtime.executeArgv(listOf(sh, "-c", LIST, "agy-customizations", base,
-                if (kind.skill) "skill" else "rule"), timeoutSeconds = 15)
+                mode), timeoutSeconds = 15)
             verify(runtime)
             check(result.exitCode == 0) { "无法读取原生目录（退出码 ${result.exitCode}）。" }
             result.output.lineSequence().filter { it.isNotEmpty() }.map { line ->
@@ -305,7 +331,7 @@ class AgyNativeConfigManager(context: Context) {
     companion object {
         private val gate = Mutex()
         private const val MAX_BYTES = 128 * 1024
-        private const val LIST = "set -eu\nbase=\"\$1\"\nmode=\"\$2\"\nn=0\nif [ ! -e \"\$base\" ]; then exit 0; fi\n[ -d \"\$base\" ] || exit 41\nif [ \"\$mode\" = skill ]; then\n  set -- \"\$base\"/*/SKILL.md\nelse\n  set -- \"\$base\"/*.md\nfi\nfor f do\n  [ -f \"\$f\" ] || continue\n  n=\$((n+1))\n  [ \"\$n\" -le 512 ] || exit 42\n  if [ \"\$mode\" = skill ]; then\n    dir=\${f%/SKILL.md}\n    name=\${dir##*/}\n  else\n    name=\${f##*/}\n    name=\${name%.md}\n  fi\n  encoded=\$(printf '%s' \"\$name\" | base64) || exit 41\n  printf 'NAME:'\n  printf '%s' \"\$encoded\" | tr -d '\\n'\n  printf '\\n'\ndone"
+        private const val LIST = "set -eu\nbase=\"\$1\"\nmode=\"\$2\"\nn=0\nif [ ! -e \"\$base\" ]; then exit 0; fi\n[ -d \"\$base\" ] || exit 41\nif [ \"\$mode\" = skill ]; then\n  set -- \"\$base\"/*/SKILL.md\nelif [ \"\$mode\" = agent-dir ]; then\n  set -- \"\$base\"/*/agent.md\nelse\n  set -- \"\$base\"/*.md\nfi\nfor f do\n  [ -f \"\$f\" ] || continue\n  n=\$((n+1))\n  [ \"\$n\" -le 512 ] || exit 42\n  if [ \"\$mode\" = skill ]; then\n    dir=\${f%/SKILL.md}\n    name=\${dir##*/}\n  elif [ \"\$mode\" = agent-dir ]; then\n    dir=\${f%/agent.md}\n    name=\${dir##*/}\n  else\n    name=\${f##*/}\n    name=\${name%.md}\n  fi\n  encoded=\$(printf '%s' \"\$name\" | base64) || exit 41\n  printf 'NAME:'\n  printf '%s' \"\$encoded\" | tr -d '\\n'\n  printf '\\n'\ndone"
         private fun fingerprint(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
         private const val READ = "set -eu\np=\"\$1\"\nif [ -L \"\$p\" ]; then exit 41; fi\nif [ ! -e \"\$p\" ]; then printf 'MISSING\\n'; exit 0; fi\n[ -f \"\$p\" ] || exit 41\n[ \"\$(wc -c < \"\$p\")\" -le 131072 ] || exit 42\nprintf 'FILE:'\nencoded=\$(base64 < \"\$p\") || exit 41\nprintf '%s' \"\$encoded\" | tr -d '\\n'\nprintf '\\n'"
@@ -317,7 +343,7 @@ class AgyNativeConfigManager(context: Context) {
 @OptIn(ExperimentalSerializationApi::class)
 internal fun validateNativeAgyConfig(kind: AgyNativeConfigKind, text: String): JsonObject {
     val parser = Json {
-        allowComments = kind in setOf(AgyNativeConfigKind.MCP, AgyNativeConfigKind.OPENCODE_PROJECT_JSONC, AgyNativeConfigKind.OPENCODE_DIR_JSONC)
+        allowComments = kind in setOf(AgyNativeConfigKind.MCP, AgyNativeConfigKind.OPENCODE_USER_JSONC, AgyNativeConfigKind.OPENCODE_PROJECT_JSONC, AgyNativeConfigKind.OPENCODE_DIR_JSONC)
         allowTrailingComma = allowComments
     }
     val root = try { parser.parseToJsonElement(text) as? JsonObject }
@@ -330,6 +356,44 @@ internal fun validateNativeAgyConfig(kind: AgyNativeConfigKind, text: String): J
         }
     }
     return root
+}
+
+/** OpenCode instruction fields, without exposing surrounding credentials. */
+data class OpenCodeInstructionField(val path: List<String>, val value: JsonElement?, val array: Boolean) {
+    val title: String get() = path.joinToString(".")
+    fun editText(): String = if (array) value?.toString() ?: "[]"
+        else (value as? JsonPrimitive)?.content.orEmpty()
+}
+
+fun nativeOpenCodeInstructionFields(kind: AgyNativeConfigKind, text: String): List<OpenCodeInstructionField> {
+    val root = validateNativeAgyConfig(kind, text)
+    return buildList {
+        val instructions = root["instructions"]
+        if (instructions == null || instructions is JsonArray &&
+            instructions.all { it is JsonPrimitive && it.isString }) {
+            add(OpenCodeInstructionField(listOf("instructions"), instructions, true))
+        }
+        for ((group, key) in listOf("agents" to "system", "agent" to "prompt")) {
+            for ((name, raw) in (root[group] as? JsonObject).orEmpty()) {
+                val agent = raw as? JsonObject ?: continue
+                val value = agent[key]
+                if (value == null || value is JsonPrimitive && value.isString) {
+                    add(OpenCodeInstructionField(listOf(group, name, key), value, false))
+                }
+            }
+        }
+    }
+}
+
+fun editNativeOpenCodeInstruction(kind: AgyNativeConfigKind, text: String,
+    field: OpenCodeInstructionField, input: String): String {
+    require(field in nativeOpenCodeInstructionFields(kind, text)) { "原生配置已变化，请重新读取字段。" }
+    val value = if (field.array) {
+        val array = Json.parseToJsonElement(input) as? JsonArray ?: error("instructions 必须为 JSON 字符串数组。")
+        require(array.all { it is JsonPrimitive && it.isString }) { "instructions 必须为 JSON 字符串数组。" }
+        array
+    } else JsonPrimitive(input)
+    return AgyConfigPatch.change(kind, text, field.path, value)
 }
 
 /** Read-only projection of native values; no guessed server health or tool availability. */

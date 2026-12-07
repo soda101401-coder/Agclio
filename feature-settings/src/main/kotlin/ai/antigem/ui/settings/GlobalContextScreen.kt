@@ -37,6 +37,9 @@ import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigSnapshot
 import ai.antigem.data.agent.agy.AgyNativeConfigTarget
+import ai.antigem.data.agent.agy.OpenCodeInstructionField
+import ai.antigem.data.agent.agy.nativeOpenCodeInstructionFields
+import ai.antigem.data.agent.agy.editNativeOpenCodeInstruction
 import ai.antigem.ui.components.MarkdownContent
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -170,7 +173,9 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
                 "Codex 覆盖指令" to AgyNativeConfigKind.CODEX_USER_OVERRIDE,
                 "AGY GEMINI.md" to AgyNativeConfigKind.GEMINI_MD,
                 "AGY config/AGENTS.md" to AgyNativeConfigKind.CONFIG_AGENTS_MD,
-                "AGY config/GEMINI.md" to AgyNativeConfigKind.CONFIG_GEMINI_MD)
+                "AGY config/GEMINI.md" to AgyNativeConfigKind.CONFIG_GEMINI_MD,
+                "OpenCode 用户配置（默认 JSON 路径）" to AgyNativeConfigKind.OPENCODE_USER_JSON,
+                "OpenCode 用户配置（默认 JSONC 路径）" to AgyNativeConfigKind.OPENCODE_USER_JSONC)
         DsSettingsGroup(nativeTargets.size) { index ->
             val item = nativeTargets[index]
             DsSettingsRow(title = item.first, subtitle = "~/" + item.second.relativePath,
@@ -183,7 +188,11 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
                 "AGENTS.override.md · Codex" to AgyNativeConfigKind.CODEX_PROJECT_OVERRIDE,
                 "GEMINI.md · AGY" to AgyNativeConfigKind.GEMINI_MD,
                 "CLAUDE.md · Claude" to AgyNativeConfigKind.CLAUDE_PROJECT_MD,
-                ".claude/CLAUDE.md · Claude" to AgyNativeConfigKind.CLAUDE_PROJECT_DIR_MD)
+                ".claude/CLAUDE.md · Claude" to AgyNativeConfigKind.CLAUDE_PROJECT_DIR_MD,
+                "opencode.json" to AgyNativeConfigKind.OPENCODE_PROJECT_JSON,
+                "opencode.jsonc" to AgyNativeConfigKind.OPENCODE_PROJECT_JSONC,
+                ".opencode/opencode.json" to AgyNativeConfigKind.OPENCODE_DIR_JSON,
+                ".opencode/opencode.jsonc" to AgyNativeConfigKind.OPENCODE_DIR_JSONC)
             Text(workspace, style = AntiGemDesign.typography.rowSubtitle, color = muted)
             DsSettingsGroup(projectKinds.size) { index ->
                 val item = projectKinds[index]
@@ -301,6 +310,8 @@ private fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarget
     var snapshot by remember { mutableStateOf<AgyNativeConfigSnapshot?>(null) }
     var draft by remember { mutableStateOf("") }
     var previewMode by remember { mutableStateOf(true) }
+    var instructionField by remember { mutableStateOf<OpenCodeInstructionField?>(null) }
+    var instructionText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var discard by remember { mutableStateOf(false) }
@@ -347,9 +358,26 @@ private fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarget
                 subtitle = state.path)
             DsHintBanner(text = "直接编辑当前环境所选作用域的原生文件。CLI 自定义路径和加载结果以 CLI 为准；全局同步操作仅重建 Agclio 管理区块。")
             SettingsSegments(listOf(true to "预览", false to "编辑"), previewMode) { previewMode = it }
-            if (previewMode) ContextMarkdownPreview(draft)
-            else DsTextField(value = draft, onValueChange = { draft = it },
-                placeholder = "输入原生指令文件内容…",
+            if (!state.kind.markdown) {
+                DsHintBanner(text = "OpenCode 原生配置：instructions 为额外指令文件，agents 的 system（旧版 agent 的 prompt）为 Agent 提示词。字段编辑保留其他原生设置；原始配置可能含密钥。")
+                val fields = remember(state.kind, draft) {
+                    runCatching { nativeOpenCodeInstructionFields(state.kind, draft) }.getOrNull()
+                }
+                if (fields != null && fields.isNotEmpty()) {
+                    DsSettingsGroup(fields.size) { index ->
+                        val field = fields[index]
+                        DsSettingsRow(title = field.title,
+                            subtitle = if (field.value == null) "继承默认" else "已配置",
+                            showChevron = true, enabled = !busy && sameRuntime,
+                            onClick = { instructionField = field; instructionText = field.editText() })
+                    }
+                }
+            }
+            if (previewMode) {
+                if (state.kind.markdown) ContextMarkdownPreview(draft)
+                else DsHintBanner(text = "选择上方字段进行编辑，或切换到编辑查看原始配置。")
+            } else DsTextField(value = draft, onValueChange = { draft = it },
+                placeholder = if (state.kind.markdown) "输入原生指令文件内容…" else "编辑原生 JSON / JSONC 配置…",
                 enabled = !busy && sameRuntime, singleLine = false, minLines = 10, maxLines = 24,
                 modifier = Modifier.fillMaxWidth())
         }
@@ -359,6 +387,23 @@ private fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarget
             DsSettingsRow(title = "重新读取", icon = DsRoundedIcons.Refresh, enabled = !busy && sameRuntime,
                 onClick = { if (dirty) confirmReload = true else reload++ })
         }
+    }
+    instructionField?.let { field ->
+        DsConfirmDialog(title = field.title, message = if (field.array) "输入 JSON 字符串数组，例如 [\"docs/rules.md\"]。" else "编辑原生 Agent 提示词。",
+            confirmLabel = "应用", dismissLabel = "取消", onDismiss = { instructionField = null },
+            onConfirm = {
+                val before = snapshot
+                if (before != null && !busy && sameRuntime) {
+                    try {
+                        draft = editNativeOpenCodeInstruction(before.kind, draft, field, instructionText)
+                        error = null
+                        instructionField = null
+                    } catch (failure: Exception) { error = failure.message ?: "无法编辑该字段。" }
+                }
+            }, content = {
+                DsTextField(value = instructionText, onValueChange = { instructionText = it },
+                    singleLine = false, minLines = 4, maxLines = 12, modifier = Modifier.fillMaxWidth())
+            })
     }
     if (discard) DsConfirmDialog(title = "放弃未保存修改？", message = "当前编辑尚未写入原生文件。",
         confirmLabel = "放弃", dismissLabel = "继续编辑", onDismiss = { discard = false },

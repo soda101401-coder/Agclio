@@ -505,7 +505,15 @@ fun SettingsDialog(
                         SettingsSection.CONTEXT_MEMORY -> ContextMemoryMenuScreen(cardBg) { currentSection = it }
                         SettingsSection.GLOBAL_CONTEXT -> GlobalContextScreen(codex)
                         SettingsSection.AGENT_MEMORY -> AgentMemoryScreen(
-                            onOpenHistory = { currentSection = SettingsSection.AGENT_HISTORY }
+                            onOpenHistory = { currentSection = SettingsSection.AGENT_HISTORY },
+                            onOpenClaudeMemory = if (claude != null) ({
+                                claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.MEMORY
+                                currentSection = SettingsSection.CLAUDE_PAGE
+                            }) else null,
+                            onOpenCodexMemory = if (codex != null) ({
+                                codexPage = ai.antigem.ui.codex.CodexSettingsPage.MEMORY
+                                currentSection = SettingsSection.CODEX_PAGE
+                            }) else null
                         )
                         SettingsSection.AGENT_HISTORY -> AgentHistoryScreen()
                         SettingsSection.STEM_RENDERING -> StemRenderingScreen()

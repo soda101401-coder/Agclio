@@ -143,4 +143,29 @@ class AgyNativeConfigManagerTest {
         }.isFailure)
     }
 
+    @Test
+    fun nativeAgentDefinitionsUseDocumentedFileAndDirectoryForms() {
+        val flat = AgyNativeConfigTarget(AgyNativeConfigKind.AGENT_MD, "review")
+        assertEquals("/root/.gemini/config/agents/review.md", flat.path("/root", null))
+        val nested = AgyNativeConfigTarget(AgyNativeConfigKind.AGENT_DIR_MD, "review", "/work")
+        assertEquals("/work/.agents/agents/review/agent.md", nested.path("/root", "/work"))
+        assertTrue(runCatching { AgyNativeConfigTarget(AgyNativeConfigKind.AGENT_MD, "../outside") }.isFailure)
+    }
+
+    @Test
+    fun openCodeUserConfigSupportsNativeJsoncWithoutRewritingOtherFields() {
+        val kind = AgyNativeConfigKind.OPENCODE_USER_JSONC
+        assertEquals("/root/.config/opencode/opencode.jsonc",
+            AgyNativeConfigTarget(kind).path("/root", null))
+        val source = """{"instructions":["old.md"],/* keep */"agents":{"review":{"system":"old"}},}"""
+        val fields = nativeOpenCodeInstructionFields(kind, source)
+        assertEquals(setOf("instructions", "agents.review.system"), fields.map { it.title }.toSet())
+        val field = fields.single { it.title == "agents.review.system" }
+        val changed = editNativeOpenCodeInstruction(kind, source, field, "new")
+        assertTrue(runCatching { editNativeOpenCodeInstruction(kind, source,
+            fields.single { it.array }, "[1]") }.isFailure)
+        assertEquals(source.replace("\"system\":\"old\"", "\"system\":\"new\""), changed)
+        assertTrue(runCatching { AgyNativeConfigTarget(kind, workspace = "/work") }.isFailure)
+    }
+
 }

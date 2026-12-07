@@ -54,8 +54,8 @@ private fun AgyNativeCustomizationsScreen() {
         var inventory by remember(workspace) { mutableStateOf<Map<Kind, List<String>>>(emptyMap()) }
         var errors by remember(workspace) { mutableStateOf<Map<Kind, String>>(emptyMap()) }
         var busy by remember(workspace) { mutableStateOf(true) }
-        val namedKinds = if (workspace != null) listOf(Kind.SKILL, Kind.RULE)
-            else listOf(Kind.SKILL, Kind.CLI_SKILL, Kind.LEGACY_SKILL, Kind.RULE, Kind.CLI_RULE)
+        val namedKinds = if (workspace != null) listOf(Kind.SKILL, Kind.RULE, Kind.AGENT_MD, Kind.AGENT_DIR_MD)
+            else listOf(Kind.SKILL, Kind.CLI_SKILL, Kind.LEGACY_SKILL, Kind.RULE, Kind.CLI_RULE, Kind.AGENT_MD, Kind.AGENT_DIR_MD)
         val fixedKinds = if (workspace != null) listOf(Kind.AGENTS_MD, Kind.GEMINI_MD, Kind.HOOKS,
             Kind.SKILLS_MANIFEST, Kind.RULES_MANIFEST, Kind.MCP)
             else listOf(Kind.AGENTS_MD, Kind.GEMINI_MD, Kind.CONFIG_AGENTS_MD, Kind.CONFIG_GEMINI_MD,
@@ -109,7 +109,7 @@ private fun AgyNativeCustomizationsScreen() {
                     if (names != null) {
                         if (!busy && names.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Folder, title = "该目录暂无文件", kind = DsEmptyStateKind.INLINE)
                         DsSettingsGroup(names.size + 1) { index ->
-                            if (index == names.size) DsSettingsRow(title = if (kind.skill) "新建 Skill" else "新建 Rule",
+                            if (index == names.size) DsSettingsRow(title = when { kind.skill -> "新建 Skill"; kind.agentDefinition -> "新建 Agent"; else -> "新建 Rule" },
                                 icon = DsRoundedIcons.Add, enabled = !busy, onClick = { adding = kind; name = "" })
                             else DsSettingsRow(title = names[index], showChevron = true,
                                 onClick = { selected = AgyNativeConfigTarget(kind, names[index], workspace) })
@@ -129,7 +129,7 @@ private fun AgyNativeCustomizationsScreen() {
             val valid = AgyNativeConfigTarget.validName(value) &&
                 (!kind.skill || value.matches(Regex("[a-z0-9][a-z0-9-]{0,127}"))) &&
                 inventory[kind]?.contains(value) == false
-            DsConfirmDialog(title = if (kind.skill) "新建 Skill" else "新建 Rule",
+            DsConfirmDialog(title = when { kind.skill -> "新建 Skill"; kind.agentDefinition -> "新建 Agent"; else -> "新建 Rule" },
                 message = "只在选定官方目录创建文件，实际保存前可以编辑内容。",
                 confirmLabel = "编辑", dismissLabel = "取消", confirmEnabled = valid,
                 onDismiss = { adding = null }, onConfirm = {

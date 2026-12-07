@@ -197,11 +197,11 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
                                 command = (listOfNotNull(c.str("command")) + c.a("args").orEmpty().map { (it as? JsonPrimitive)?.content.orEmpty() })
                                     .joinToString(" ") { if (it.contains(' ')) "\"$it\"" else it },
                                 env = stringsOf(c, "env").entries.joinToString("\n") { "${it.key}=${it.value}" },
-                                isNew = false
+                                isNew = false, disabled = c["enabled"] == JsonPrimitive(false)
                             ) else McpDraft(
                                 name = srv.name, url = c.str("url").orEmpty(),
                                 headers = stringsOf(c, "http_headers").entries.joinToString("\n") { "${it.key}: ${it.value}" },
-                                isNew = false
+                                isNew = false, disabled = c["enabled"] == JsonPrimitive(false)
                             )
                         }
                     )
@@ -255,10 +255,10 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
     }
 
     draft?.let { d ->
-        AgentMcpServerEditor(d, serverHint = stringResource(R.string.codex_mcp_page_it_runs_on_the_server_in_codex), onDismiss = { draft = null }) { saved, done ->
+        AgentMcpServerEditor(d.copy(disabled = d.disabled ?: false), serverHint = stringResource(R.string.codex_mcp_page_it_runs_on_the_server_in_codex), onDismiss = { draft = null }) { saved, done ->
             scope.launch {
-                val r = if (saved.remote) backend.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'), expectedTarget = target, threadId = threadId)
-                else backend.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='), expectedTarget = target, threadId = threadId)
+                val r = if (saved.remote) backend.addRemoteMcp(saved.name.trim(), saved.url.trim(), parsePairs(saved.headers, ':'), expectedTarget = target, threadId = threadId, enabled = saved.disabled?.not(), editing = !saved.isNew)
+                else backend.addLocalMcp(saved.name.trim(), splitMcpCommand(saved.command), parsePairs(saved.env, '='), expectedTarget = target, threadId = threadId, enabled = saved.disabled?.not(), editing = !saved.isNew)
                 r.onSuccess {
                     AppToastHelper.showToast("${saved.name.trim()} 已保存", ChatToastType.SUCCESS)
                     draft = null
