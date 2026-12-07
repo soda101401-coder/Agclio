@@ -360,7 +360,7 @@ class OpenCodeChatBackend(
     override fun selectChatOption(conversationId: String?, modelId: String, optionId: String, choiceId: String) {
         val conv = store.currentConversation.value
         if (conv?.id != conversationId || (conv != null &&
-                (conv.agent != kind || conv.acpProvider != null || conv.paseo || conv.siwcAccountId != null))) return
+                (conv.agent != kind || conv.acpProvider != null || conv.paseo))) return
         when (optionId) {
             "mode" -> if (chatAgents.value.any { it.id == choiceId }) selectAgent(choiceId)
             "reasoning" -> if (_selectedModelId.value == modelId) {
@@ -685,10 +685,10 @@ class OpenCodeChatBackend(
     }
 
     fun mcpDirectory(conversation: Conversation?): String? =
-        conversation?.takeIf { it.agent == AgentKind.OPENCODE && !it.paseo && it.acpProvider == null && it.siwcAccountId == null }?.let { workspacePath(it) }
+        conversation?.takeIf { it.agent == AgentKind.OPENCODE && !it.paseo && it.acpProvider == null }?.let { workspacePath(it) }
 
     suspend fun mcpSettingsLocation(conversation: Conversation?, globalDirectory: String? = null): OpenCodeBridgeClient.McpLocation = withContext(worker) {
-        val direct = conversation?.takeIf { it.agent == AgentKind.OPENCODE && !it.paseo && it.acpProvider == null && it.siwcAccountId == null }
+        val direct = conversation?.takeIf { it.agent == AgentKind.OPENCODE && !it.paseo && it.acpProvider == null }
         val sessionId = direct?.id?.takeIf { client.sessionRuntimeId(it) != null || it in created }
         client.mcpLocation(if (direct != null) mcpDirectory(direct) else globalDirectory, sessionId)
     }
@@ -783,7 +783,7 @@ class OpenCodeChatBackend(
     /** OpenCode is enabled: check the server, load models and chats, follow the event stream. */
     private fun isFocusedNativeChat(conversation: Conversation? = store.currentConversation.value): Boolean =
         conversation?.agent == AgentKind.OPENCODE && conversation.acpProvider == null &&
-            conversation.siwcAccountId == null && !conversation.paseo && !conversation.isCloud
+            !conversation.paseo && !conversation.isCloud
 
     private fun isFocusedDefaultChat(conversation: Conversation? = store.currentConversation.value): Boolean {
         if (conversation == null || !isFocusedNativeChat(conversation)) return false

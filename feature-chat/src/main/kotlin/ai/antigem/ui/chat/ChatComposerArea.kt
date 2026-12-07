@@ -135,7 +135,6 @@ internal class ChatComposerCallbacks(
     val onOpenCloudPreview: () -> Unit,
     val onOpenCloudRunCommand: () -> Unit,
     val onOpenModelSelector: () -> Unit,
-    val onPickSiwc: () -> Unit,
     val onSetModelPopoverOpen: (Boolean) -> Unit = {},
     val onOpenAttachmentSelector: () -> Unit,
     val onOpenStopConfirm: () -> Unit,
@@ -208,8 +207,7 @@ internal fun ChatComposerArea(
         }
         focused.collectAsStateWithLifecycle(initialValue = null).value
     } else null
-    val isSiwc = currentConv?.siwcAccountId != null
-    val hasBackendControls = isSiwc || activeControls != null || currentConv?.acpProvider != null
+    val hasBackendControls = activeControls != null || currentConv?.acpProvider != null
     val messages = state.messages
     val attachments = state.attachments
     val queuedMessages by viewModel.queuedMessages.collectAsStateWithLifecycle()
@@ -302,16 +300,7 @@ internal fun ChatComposerArea(
                 }
                 // Only surface ACP connection/install strip above composer when disconnected or connecting;
                 // reasoning tiers & execution permissions live in the clean Level-1 ComposerModelCardPopover.
-                if (isSiwc && !isReadOnlyChat) {
-                    val directError by viewModel.siwcProvider.error.collectAsState()
-                    when (activeControls?.connection) {
-                        ai.antigem.data.agent.AgentConnection.READY -> Unit
-                        ai.antigem.data.agent.AgentConnection.CONNECTING -> ai.antigem.ui.designsystem.DsLoadingRow("ChatGPT…")
-                        else -> ai.antigem.ui.designsystem.DsConnectionNotice(
-                            title = "ChatGPT", detail = directError ?: "Account or model unavailable",
-                            actionLabel = stringResource(R.string.agclio_connection_retry), onAction = viewModel::reconnectChatControls)
-                    }
-                } else if (hasBackendControls && !isReadOnlyChat) {
+                if (hasBackendControls && !isReadOnlyChat) {
                     val acpError = acpComposer?.third?.second
                     activeControls?.takeIf { it.connection != ai.antigem.data.agent.AgentConnection.READY }?.let { controls ->
                         AgentConnectionStrip(
@@ -344,7 +333,7 @@ internal fun ChatComposerArea(
 
                 // Workspace placement is a display preference; the picker and current conversation stay shared.
                 LaunchedEffect(context) { ai.antigem.data.preferences.ChatNavStylePrefs.ensureInit(context) }
-                val showBottomWorkspace = !isSiwc && state.navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
+                val showBottomWorkspace = state.navStyle == ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE && !isReadOnlyChat
                 val workspaceLayout by ai.antigem.data.preferences.ChatNavStylePrefs.workspaceLayout.collectAsState()
                 val showLocalRuntime = showBottomWorkspace && !isPaseoChat && currentConv?.isCloud != true &&
                     !ai.antigem.data.preferences.AuthPreferences.isRemoteEndpoint()
@@ -661,7 +650,6 @@ internal fun ChatComposerArea(
         composerWidthPx = composerWidthPx,
         activeModelAnchor = modelAnchor,
         activeControls = activeControls,
-        isSiwc = isSiwc,
         hasBackendControls = hasBackendControls,
         isUploadingAttachment = isUploadingAttachment,
     )
@@ -718,7 +706,6 @@ private fun ChatComposerModelControls(
     composerWidthPx: Int,
     activeModelAnchor: IntRect?,
     activeControls: ai.antigem.data.agent.AgentChatControls?,
-    isSiwc: Boolean,
     hasBackendControls: Boolean,
     isUploadingAttachment: Boolean,
 ) {
@@ -742,9 +729,7 @@ private fun ChatComposerModelControls(
         state.isOpenCodeChat -> !state.openCodeState.isBlocking
         else -> !state.agyNotInstalled && state.systemConnectionState.canSend
     }
-    // SIWC has no native CLI. Returning to a native mode uses the remembered Agent.
     val primaryAgent = when {
-        isSiwc -> draftAgent
         isPaseoChat -> ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider)
         else -> currentConv?.agent ?: draftAgent
     }
@@ -775,14 +760,9 @@ private fun ChatComposerModelControls(
     }
     val executionModes = buildList {
         if (!isPaseoChat || primaryAgent != null) {
-            add(ComposerControlOption("native-solo", "Solo", !isPaseoChat && !isSiwc) {
-                if (canSwitchOwner()) {
-                    if (isPaseoChat) {
-                        if (viewModel.leaveTeamMode(currentConv?.id)) callbacks.onSetModelPopoverOpen(false)
-                    } else if (isSiwc && primaryAgent != null) {
-                        viewModel.startNewChat(primaryAgent)
-                        callbacks.onSetModelPopoverOpen(false)
-                    }
+            add(ComposerControlOption("native-solo", "Solo", !isPaseoChat) {
+                if (canSwitchOwner() && isPaseoChat) {
+                    if (viewModel.leaveTeamMode(currentConv?.id)) callbacks.onSetModelPopoverOpen(false)
                 }
             })
         }
@@ -792,8 +772,7 @@ private fun ChatComposerModelControls(
                     switchingTeam = true
                     teamSwitchScope.launch {
                         try {
-                            if (viewModel.enterTeamMode(currentConv?.id, primaryAgent,
-                                    if (isSiwc) "" else selectedModelId)) {
+                            if (viewModel.enterTeamMode(currentConv?.id, primaryAgent, selectedModelId)) {
                                 callbacks.onSetModelPopoverOpen(false)
                             }
                         } finally {
@@ -803,12 +782,6 @@ private fun ChatComposerModelControls(
                 }
             })
         }
-        add(ComposerControlOption("siwc-chat", "ChatGPT", isSiwc) {
-            if (canSwitchOwner()) {
-                callbacks.onSetModelPopoverOpen(false)
-                callbacks.onPickSiwc()
-            }
-        })
     }
 
     // Keep selectedModelId out of the popover key so switching reasoning tiers

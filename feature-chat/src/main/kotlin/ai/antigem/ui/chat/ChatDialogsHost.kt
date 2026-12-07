@@ -356,7 +356,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
             onTakePhoto = onTakePhotoClick,
             onPickFile = { filePickerLauncher.launch("*/*") },
             onPickFromFiles = onOpenAttachFromFiles,
-            showWorkspace = currentConv?.siwcAccountId == null,
+            showWorkspace = true,
             onDismiss = { onDismissAttachmentSelector() },
             onOpenWorkspace = onOpenAttachFromFiles,
             onOpenSkills = onOpenSkills,

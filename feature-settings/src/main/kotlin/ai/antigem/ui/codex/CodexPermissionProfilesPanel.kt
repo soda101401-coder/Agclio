@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun CodexPermissionProfilesPanel(backend: CodexChatBackend) {
     val conversation by backend.currentConversation.collectAsState()
-    val active = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.CODEX && it.acpProvider == null && !it.paseo && it.siwcAccountId == null }
+    val active = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.CODEX && it.acpProvider == null && !it.paseo }
     if (active == null) {
         Text("打开 Codex 会话后可查看和修改该会话的权限。", style = AntiGemDesign.typography.rowSubtitle)
         return

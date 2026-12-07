@@ -86,7 +86,7 @@ import ai.antigem.ui.designsystem.DsConfirmDialog
 
 enum class ScrollDirection { UP, DOWN }
 
-/** ACP/SIWC and Paseo own their controls; a new native chat defaults to AGY. */
+/** ACP and Paseo own their controls; a new native chat defaults to AGY. */
 internal fun nativeChatAgent(agent: AgentKind?, acp: Boolean, paseo: Boolean): AgentKind? =
     if (acp || paseo) null else agent ?: AgentKind.AGY
 
@@ -96,8 +96,7 @@ internal fun nativeChatAgent(agent: AgentKind?, acp: Boolean, paseo: Boolean): A
 private class ChatAgentMode(conversation: ai.antigem.domain.model.Conversation?) {
     private val owner = AgentBackendRegistry.classifyOwner(conversation)
     val isPaseo = owner == Owner.PASEO
-    val isSiwc = owner == Owner.SIWC
-    val isAcp = isSiwc || owner == Owner.ACP
+    val isAcp = owner == Owner.ACP
     private val nativeAgent = nativeChatAgent(conversation?.agent, isAcp, isPaseo)
     val isClaude = nativeAgent == AgentKind.CLAUDE
     val isOpenCode = nativeAgent == AgentKind.OPENCODE
@@ -1099,7 +1098,7 @@ private fun rememberChatLinkHandlers(
         if (conversation.paseo) viewModel.paseoBackend.fileRuntimeId(conversation.id)
         else viewModel.workspaceRuntimeId(conversation)
     }
-    val localFileLinks = currentConv?.let { !it.isCloud && it.siwcAccountId == null && (!it.paseo || linkRuntimeId != null) } == true &&
+    val localFileLinks = currentConv?.let { !it.isCloud && (!it.paseo || linkRuntimeId != null) } == true &&
         !AuthPreferences.isRemoteEndpoint()
     // All file-reference actions use the same session directory and runtime binding.
     suspend fun resolveFileReference(reference: ChatSourceReference): String =
@@ -1127,7 +1126,7 @@ private fun rememberChatLinkHandlers(
             }
         }
     }
-    val commitWorkspace = currentConv?.takeUnless { it.isCloud || it.siwcAccountId != null }?.workspaceUri
+    val commitWorkspace = currentConv?.takeUnless { it.isCloud }?.workspaceUri
         ?.removePrefix("file://")?.takeIf { it.startsWith("/") }
     val gitLinkScope = ai.antigem.data.local.RustPublicServices.gitConnectionScope()
     val fileLinkHandler = remember(scope, conversations, currentConv?.id, linkWorkspace, linkRuntimeId, localFileLinks, commitWorkspace, gitLinkScope, listState, feedSize, isAtBottom) {
@@ -1696,7 +1695,6 @@ fun ChatScreen(
     val paseoProviders by viewModel.paseoBackend.providers.collectAsStateWithLifecycle()
     val paseoConfig by viewModel.paseoBackend.connectionConfig.collectAsStateWithLifecycle()
     val paseoConnected by viewModel.paseoBackend.connected.collectAsStateWithLifecycle()
-    val siwcChat by viewModel.siwcProvider.active.collectAsStateWithLifecycle()
     val chatVisualStyle by ChatDisplayPrefs.visualStyle.collectAsStateWithLifecycle()
 
     val mode = ChatAgentMode(currentConv)
@@ -1719,12 +1717,10 @@ fun ChatScreen(
     var showClaudeLogin by remember { mutableStateOf(false) }
     var showClaudeUsage by remember { mutableStateOf(false) }
     var showModelSelector by remember(currentConv?.id, currentConv?.acpProvider,
-        currentConv?.paseoProvider, currentConv?.siwcAccountId, currentConv?.agent ?: newChatAgent) {
+        currentConv?.paseoProvider, currentConv?.agent ?: newChatAgent) {
         mutableStateOf(false)
     }
     var showAccountsDialog by remember { mutableStateOf(false) }
-    var showSiwcAccount by remember { mutableStateOf(false) }
-    var showSiwcOptions by remember { mutableStateOf(false) }
     var showLocalTerminalDialog by rememberSaveable { mutableStateOf(false) }
     var showPaseoWorkspaceDialog by rememberSaveable { mutableStateOf(false) }
     var showLocalToolsInstallDialog by remember { mutableStateOf(false) }
@@ -1798,7 +1794,7 @@ fun ChatScreen(
     )
 
     val subagentRoot = currentConv?.takeIf {
-        !it.paseo && it.acpProvider == null && it.siwcAccountId == null &&
+        !it.paseo && it.acpProvider == null &&
             (it.agent == AgentKind.CLAUDE || it.agent == AgentKind.OPENCODE)
     }?.id
     val chatSubagents = if (subagentRoot == null) emptyList() else remember(conversations, subagentRoot) {
@@ -1956,19 +1952,6 @@ fun ChatScreen(
         onShowFileDetails = { activeFileDetailsPath = it },
     )
 
-    val pickSiwc: () -> Unit = {
-        scope.launch {
-            try {
-                val account = viewModel.siwcProvider.selectedAccount()
-                if (mode.isSiwc) {
-                    if (siwcChat?.currentConversation?.value?.id == currentConv?.id) showSiwcOptions = true
-                    else showSiwcAccount = true
-                } else if (account == null) showSiwcAccount = true
-                else viewModel.openSiwcChat(account.id, fresh = true)
-            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { showSiwcAccount = true }
-        }
-    }
     val handleCodexCommand: (ai.antigem.data.agent.codex.CodexChatBackend.AppCommand) -> Unit = { cmd ->
         when (cmd) {
             ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MODEL_PICKER -> showModelSelector = true
@@ -2171,7 +2154,6 @@ fun ChatScreen(
         onOpenCloudPreview = { showCloudPreview = true },
         onOpenCloudRunCommand = { showCloudRunCommand = true },
         onOpenModelSelector = { showModelSelector = true },
-        onPickSiwc = pickSiwc,
         onSetModelPopoverOpen = { showModelPopover = it },
         onOpenAttachmentSelector = { if (attachmentAnchor != null) showAttachmentSelector = true },
         onOpenStopConfirm = { showStopConfirmDialog = true },
@@ -2268,7 +2250,7 @@ fun ChatScreen(
                     agyBackend = viewModel.agyBackend,
                     onForwardLoginCallback = { url, cb -> viewModel.forwardLoginCallback(url, cb) }
                 )
-                val overlayHeader = messages.isNotEmpty() && (!(mode.isPaseo || mode.isSiwc) || conversationError.isNullOrBlank())
+                val overlayHeader = messages.isNotEmpty() && (!mode.isPaseo || conversationError.isNullOrBlank())
                 DsMaterialHost {
                     Scaffold(
                         snackbarHost = {},
@@ -2298,7 +2280,7 @@ fun ChatScreen(
                                     conversationBackStack = conversationBackStack,
                                     onClearConversationBackStack = { conversationBackStack.clear() },
                                     onNavigateBackConversation = navigateBackConversation,
-                                    onOpenProjectPicker = { if (mode.isSiwc) pickSiwc() else showProjectPickerDialog = true },
+                                    onOpenProjectPicker = { showProjectPickerDialog = true },
                                     onOpenPaseoWorkspaceDialog = { showPaseoWorkspaceDialog = true },
                                     onOpenChatTelemetry = { showSessionStats = true },
                                     sessionStatsOpen = showSessionStats,
@@ -2334,31 +2316,9 @@ fun ChatScreen(
                                 .navigationBarsPadding()
                                 .imePadding()
                         ) {
-                            if ((mode.isPaseo || mode.isSiwc) && !conversationError.isNullOrBlank()) {
+                            if (mode.isPaseo && !conversationError.isNullOrBlank()) {
                                 Text(conversationError.orEmpty(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                            }
-                            if (mode.isSiwc) {
-                                siwcChat?.let { chat ->
-                                    if (chat.usagePaused.collectAsStateWithLifecycle().value) {
-                                        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            ai.antigem.ui.designsystem.DsButton(
-                                                text = stringResource(R.string.siwc_usage),
-                                                kind = ai.antigem.ui.designsystem.DsButtonKind.TEXT,
-                                                minHeight = 36.dp,
-                                                onClick = {
-                                                    runCatching { linkHandlers.safeUriHandler.openUri(ai.antigem.data.agent.openai.SiwcAccounts.USAGE_URL) }
-                                                }
-                                            )
-                                            ai.antigem.ui.designsystem.DsButton(
-                                                text = stringResource(R.string.siwc_resume_usage),
-                                                kind = ai.antigem.ui.designsystem.DsButtonKind.TEXT,
-                                                minHeight = 36.dp,
-                                                onClick = chat::resumePlanUsage
-                                            )
-                                        }
-                                    }
-                                }
                             }
                             val overlayStatus = visibleRunSnapshot?.takeIf {
                                 !statusInWorkspace && !isReadOnlyChat && draftState.slashTrigger == null && draftState.mentionTrigger == null
@@ -2540,18 +2500,16 @@ fun ChatScreen(
                 showAttachmentSelector = showAttachmentSelector,
                 attachmentAnchor = attachmentAnchor,
                 onDismissAttachmentSelector = { showAttachmentSelector = false },
-                onOpenSkills = if (mode.isSiwc) null else {
-                    {
-                        val draft = draftState.inputState.text.toString()
-                        if (findSlashTrigger(draft) == null) {
-                            val separator = if (draft.isEmpty() || draft.last().isWhitespace()) "" else " "
-                            draftState.inputState.setTextAndPlaceCursorAtEnd("$draft$separator/")
-                        }
-                        runCatching { scrollState.chatInputFocusRequester.requestFocus() }
+                onOpenSkills = {
+                    val draft = draftState.inputState.text.toString()
+                    if (findSlashTrigger(draft) == null) {
+                        val separator = if (draft.isEmpty() || draft.last().isWhitespace()) "" else " "
+                        draftState.inputState.setTextAndPlaceCursorAtEnd("$draft$separator/")
                     }
+                    runCatching { scrollState.chatInputFocusRequester.requestFocus() }
                 },
                 onOpenMcp = when {
-                    isReadOnlyChat || mode.isSiwc || mode.isPaseo -> null
+                    isReadOnlyChat || mode.isPaseo -> null
                     mode.isClaude -> { { handleClaudeCommand(ai.antigem.data.agent.claude.ClaudeAppCommand.Mcp) } }
                     mode.isCodex -> { { handleCodexCommand(ai.antigem.data.agent.codex.CodexChatBackend.AppCommand.MCP) } }
                     mode.isOpenCode -> { {
@@ -2565,7 +2523,7 @@ fun ChatScreen(
                     } }
                     else -> null
                 },
-                onOpenNativeCli = if (!mode.isSiwc && !isReadOnlyChat && !mode.isPaseo && (currentConv?.acpProvider == null || statuses.isAgyAcpChat) &&
+                onOpenNativeCli = if (!isReadOnlyChat && !mode.isPaseo && (currentConv?.acpProvider == null || statuses.isAgyAcpChat) &&
                     currentConv?.isCloud != true && !AuthPreferences.currentRemoteMode) {
                     {
                         viewModel.setNativeTerminalOpen(true)
@@ -2613,20 +2571,6 @@ fun ChatScreen(
                 onNavigateToTerminal = onNavigateToTerminal,
                 onNavigateToFiles = onNavigateToFiles
             )
-            if (showSiwcAccount) ai.antigem.ui.codex.SiwcAccountPage(
-                onBack = { showSiwcAccount = false },
-                onStartChat = { account -> showSiwcAccount = false; viewModel.openSiwcChat(account.id, fresh = true) }
-            )
-            if (showSiwcOptions && mode.isSiwc) siwcChat?.takeIf {
-                it.account.id == currentConv?.siwcAccountId && it.currentConversation.value.id == currentConv?.id
-            }?.let { chat ->
-                ai.antigem.ui.codex.SiwcWorkOptionsPage(
-                    chat,
-                    onDismiss = { showSiwcOptions = false },
-                    onProjectStarted = { viewModel.focusSiwcCurrent(); showSiwcOptions = false },
-                    onAccount = { showSiwcOptions = false; showSiwcAccount = true }
-                )
-            }
         }
     }
 } // End of fun ChatScreen

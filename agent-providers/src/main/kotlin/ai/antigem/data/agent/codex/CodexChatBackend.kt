@@ -491,7 +491,7 @@ class CodexChatBackend(
     /** Codex is enabled: check the server, load account, models and chats, follow the event stream. */
     private fun isFocusedNativeChat(conversation: Conversation? = store.currentConversation.value): Boolean =
         conversation?.agent == AgentKind.CODEX && conversation.acpProvider == null &&
-            conversation.siwcAccountId == null && !conversation.paseo && !conversation.isCloud
+            !conversation.paseo && !conversation.isCloud
 
     private fun isFocusedDefaultChat(conversation: Conversation? = store.currentConversation.value): Boolean {
         if (conversation == null || !isFocusedNativeChat(conversation)) return false
@@ -2589,7 +2589,7 @@ class CodexChatBackend(
 
     /** Read effective policy; expose only safe, relevant fields, never provider credentials/config dumps. */
     suspend fun nativePolicy(binding: RustCodexRuntime.Binding? = null, settingsTarget: String? = null): Result<NativePolicy> = runCatching {
-        val conversation = if (settingsTarget == null) store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo && it.acpProvider == null && it.siwcAccountId == null } else null
+        val conversation = if (settingsTarget == null) store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo && it.acpProvider == null } else null
         val pinned = if (settingsTarget != null) mcpBinding(null, settingsTarget) else binding ?: client.captureLocalBinding(conversation?.id?.takeIf { it in created })
         val cwd = conversation?.let { executionDirectory(it) }
         val diagnostics = mutableListOf<String>()
@@ -3253,7 +3253,7 @@ class CodexChatBackend(
     )
 
     private suspend fun nativeExtensionScope(settingsTarget: String? = null): Pair<RustCodexRuntime.Binding?, String?> {
-        val conversation = if (settingsTarget == null) store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo && it.acpProvider == null && it.siwcAccountId == null && !it.isCloud } else null
+        val conversation = if (settingsTarget == null) store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo && it.acpProvider == null && !it.isCloud } else null
         val binding = if (settingsTarget != null) mcpBinding(null, settingsTarget) else client.captureLocalBinding(conversation?.id)
         val project = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
         val cwd = conversation?.let { executionDirectory(it, binding?.runtime) }

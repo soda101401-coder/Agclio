@@ -118,7 +118,7 @@ fun OpenCodeMcpPage(backend: OpenCodeChatBackend, conversation: ai.antigem.domai
     val auth = remember(context) { ai.antigem.data.preferences.AuthPreferences.getInstance(context) }
     val remote by remember(auth) { auth.observeRemoteMode() }.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
     val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
-    val direct = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.OPENCODE && !it.paseo && it.acpProvider == null && it.siwcAccountId == null }
+    val direct = conversation?.takeIf { it.agent == ai.antigem.domain.model.AgentKind.OPENCODE && !it.paseo && it.acpProvider == null }
     key(backend, direct?.id, direct?.workspaceUri, direct?.workingDirectory, globalDirectory, runtime.id, remote, endpoint) {
         OpenCodeMcpPageContent(backend, direct, globalDirectory, runtime.id, endpoint, remote)
     }

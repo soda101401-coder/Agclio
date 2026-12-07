@@ -288,7 +288,7 @@ fun ChatHistoryDrawer(
     val scopedConversations = remember(conversations, agentFilter, showArchived, archivedIds) {
         conversations.filter {
             (it.id in archivedIds) == showArchived &&
-                (agentFilter == null || !it.paseo && it.siwcAccountId == null && it.agent == agentFilter)
+                (agentFilter == null || !it.paseo && it.agent == agentFilter)
         }
     }
     val filtered = remember(scopedConversations, searchQuery) {
@@ -423,7 +423,7 @@ fun ChatHistoryDrawer(
                 onSelectConversation(conv.id)
             },
             onForkConversation = onForkConversation,
-            canFork = conv.siwcAccountId == null && (conv.acpProvider == null || canForkAcp(conv.id)),
+            canFork = conv.acpProvider == null || canForkAcp(conv.id),
             onRequestDelete = { conversationToDelete = it },
             isPinned = item.depth == 0 && conv.id in pinnedIds,
             onTogglePin = if (item.depth == 0) {
@@ -1264,10 +1264,8 @@ private fun ChatHistoryItemRow(
             Icon(DsRoundedIcons.Branch, stringResource(R.string.chat_history_drawer_subagent),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(5.dp))
-        } else if (conv.siwcAccountId != null || conv.isCloud || showAgentLogo) {
-            if (conv.siwcAccountId != null) {
-                ai.antigem.ui.components.ProviderBrandLogo(providerId = "openai", size = ai.antigem.ui.components.BrandLogoSizes.Capsule)
-            } else if (conv.isCloud) {
+        } else if (conv.isCloud || showAgentLogo) {
+            if (conv.isCloud) {
                 Icon(DsRoundedIcons.Cloud, stringResource(R.string.chat_history_drawer_cloud_chat),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
             } else {

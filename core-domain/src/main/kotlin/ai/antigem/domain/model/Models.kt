@@ -187,8 +187,6 @@ data class Conversation(
     val acpProviderName: String? = null,
     /** Execution directory override. An empty value explicitly selects the local runtime Home. */
     val workingDirectory: String? = null,
-    /** ChatGPT plan direct inference; bound to its own authorization, never a Codex CLI session. */
-    val siwcAccountId: String? = null,
 ) {
     val isCloud: Boolean get() = cloudProjectId != null
 }

@@ -197,9 +197,9 @@ internal fun ChatModelSheetsHost(
 ) {
     if (isClaudeChat) ai.antigem.ui.claude.ClaudeProviderSwitchDialog(claudeBackend)
 
-    if (showModelSelector && (currentConv?.acpProvider != null || currentConv?.siwcAccountId != null)) {
-        val controls = routedControls?.takeIf { it.conversationId == currentConv?.id }
-        androidx.compose.runtime.key(currentConv?.id, currentConv?.acpProvider, currentConv?.siwcAccountId) {
+    if (showModelSelector && currentConv?.acpProvider != null) {
+        val controls = routedControls?.takeIf { it.conversationId == currentConv.id }
+        androidx.compose.runtime.key(currentConv.id, currentConv.acpProvider) {
             ai.antigem.ui.models.AdvertisedModelSheet(
                 models = controls?.models.orEmpty(),
                 selectedModelId = controls?.modelId.orEmpty(),

@@ -16,12 +16,11 @@ class AgentBackendRegistry(
     private val openCode: AgentChatBackend,
     private val codex: AgentChatBackend,
     private val paseo: PaseoChatBackend,
-    val acp: AcpChatBackend,
-    private val siwc: SiwcChatProvider
+    val acp: AcpChatBackend
 ) {
     private val legacyBackends: List<AgentChatBackend> = listOf(agy, claude, openCode, codex)
 
-    enum class Owner { NATIVE, PASEO, ACP, SIWC }
+    enum class Owner { NATIVE, PASEO, ACP }
 
     fun ownerOf(conversation: Conversation?): Owner = classifyOwner(conversation)
 
@@ -30,7 +29,6 @@ class AgentBackendRegistry(
 
     companion object {
         internal fun classifyOwner(conversation: Conversation?): Owner = when {
-            conversation?.siwcAccountId != null -> Owner.SIWC
             conversation?.paseo == true -> Owner.PASEO
             conversation?.acpProvider != null -> Owner.ACP
             else -> Owner.NATIVE
@@ -39,7 +37,6 @@ class AgentBackendRegistry(
 
     fun ownsAcp(id: String?): Boolean = id != null && id in acp.sessions.value
     fun controlBackend(conversation: Conversation): AgentChatControlBackend? = when (ownerOf(conversation)) {
-        Owner.SIWC -> siwc.takeIf { it.owns(conversation.id) }
         Owner.ACP -> acp.takeIf { ownsAcp(conversation.id) }
         else -> null
     }
@@ -47,8 +44,6 @@ class AgentBackendRegistry(
     /** Look up the live owner catalogs, not the filtered/asynchronous sidebar projection. */
     fun findConversation(id: String, focused: Conversation?): Conversation? {
         focused?.takeIf { it.id == id }?.let { return it }
-        siwc.conversations.value.firstOrNull { it.id == id }?.let { return it }
-        siwc.active.value?.currentConversation?.value?.takeIf { it.id == id }?.let { return it }
         acp.sessions.value[id]?.transcript?.conversation?.let { return it }
         paseo.conversations.value.firstOrNull { it.id == id }?.let { return it }
         for (backend in legacyBackends) {
@@ -72,7 +67,7 @@ class AgentBackendRegistry(
 
     fun selectModel(conversation: Conversation?, modelId: String) {
         when (ownerOf(conversation)) {
-            Owner.ACP, Owner.SIWC -> conversation?.let { controlBackend(it)?.selectModel(it.id, modelId) }
+            Owner.ACP -> conversation?.let { controlBackend(it)?.selectModel(it.id, modelId) }
             Owner.PASEO -> Unit
             Owner.NATIVE -> backendOf(conversation?.agent).selectModel(modelId)
         }
@@ -96,7 +91,6 @@ class AgentBackendRegistry(
     fun renameConversation(conversation: Conversation, title: String) {
         val id = conversation.id
         when (ownerOf(conversation)) {
-            Owner.SIWC -> siwc.rename(id, title)
             Owner.ACP -> acp.rename(id, title)
             Owner.PASEO -> paseo.rename(id, title)
             Owner.NATIVE -> backendOf(conversation.agent).renameConversation(id, title)
@@ -106,7 +100,6 @@ class AgentBackendRegistry(
     fun setArchived(conversation: Conversation, archived: Boolean): Boolean {
         val id = conversation.id
         when (ownerOf(conversation)) {
-            Owner.SIWC -> siwc.archive(id, archived)
             Owner.ACP -> acp.archive(id, archived)
             Owner.PASEO -> if (archived) paseo.archive(id) else return false
             Owner.NATIVE -> backendOf(conversation.agent).setArchived(id, archived)
@@ -117,7 +110,6 @@ class AgentBackendRegistry(
     fun stopStreaming(conversation: Conversation?) {
         if (conversation == null) return
         when (ownerOf(conversation)) {
-            Owner.SIWC -> siwc.stop(conversation.id)
             Owner.ACP -> acp.cancel(conversation.id)
             Owner.PASEO -> paseo.stopAgent(conversation.id)
             Owner.NATIVE -> backendOf(conversation.agent).stopStreaming()

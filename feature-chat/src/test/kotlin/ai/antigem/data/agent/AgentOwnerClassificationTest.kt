@@ -13,7 +13,6 @@ class AgentOwnerClassificationTest {
             assertEquals(AgentBackendRegistry.Owner.NATIVE, AgentBackendRegistry.classifyOwner(native))
             assertEquals(AgentBackendRegistry.Owner.ACP, AgentBackendRegistry.classifyOwner(native.copy(acpProvider = "acp")))
             assertEquals(AgentBackendRegistry.Owner.PASEO, AgentBackendRegistry.classifyOwner(native.copy(paseo = true, acpProvider = "acp")))
-            assertEquals(AgentBackendRegistry.Owner.SIWC, AgentBackendRegistry.classifyOwner(native.copy(siwcAccountId = "account", paseo = true, acpProvider = "acp")))
         }
         assertEquals(AgentBackendRegistry.Owner.NATIVE, AgentBackendRegistry.classifyOwner(null))
     }

@@ -97,8 +97,7 @@ enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     MEMORY(R.string.agent_settings_memory, R.string.agent_settings_memory),
     REMOTE_CONTROL(R.string.codex_remote_control_title, R.string.codex_remote_control_subtitle),
     RULES(R.string.codex_rules_title, R.string.codex_rules_subtitle),
-    SERVER(R.string.codex_settings_screen_server_install, R.string.agent_settings_install_update_and_restart_codex),
-    SIWC(R.string.siwc_title, R.string.siwc_scope)
+    SERVER(R.string.codex_settings_screen_server_install, R.string.agent_settings_install_update_and_restart_codex)
 }
 
 /** Settings → Codex: one row per page, each with its current state. */
@@ -128,7 +127,6 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
                 row(CodexSettingsPage.ACCOUNT, DsRoundedIcons.Account,
                     if (state == CodexState.READY && account != null) account?.plan?.replaceFirstChar { it.uppercase() }?.let { "$it 套餐" } ?: "已登录" else state.label,
                     agentStatusColor(state)),
-                row(CodexSettingsPage.SIWC, DsRoundedIcons.Model),
                 row(CodexSettingsPage.USAGE, DsRoundedIcons.Usage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" }),
                 row(CodexSettingsPage.SERVER, DsRoundedIcons.Server,
                     if (state == CodexState.NOT_INSTALLED) state.label else status?.version ?: state.label,
@@ -161,10 +159,6 @@ fun CodexSettingsScreen(
     page: CodexSettingsPage = CodexSettingsPage.ACCOUNT,
     mcpThreadId: String? = null
 ) {
-    if (page == CodexSettingsPage.SIWC) {
-        SiwcAccountPage(onBack = {}, embedded = true)
-        return
-    }
     if (page == CodexSettingsPage.REMOTE_CONTROL) {
         CodexRemoteControlPage(backend)
         return
