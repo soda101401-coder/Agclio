@@ -245,7 +245,7 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             DsButton(text = "取消", kind = DsButtonKind.TEXT, onClick = { operation?.cancel() })
         }
         (failure ?: account?.verificationError)?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
-        val canBrowser = account?.offersGoogleLogin != false && runtime.supportsStdio
+        val canBrowser = account?.offersGoogleLogin == true && runtime.supportsStdio
         val canEnterprise = account?.offersEnterpriseLogin == true && runtime.supportsStdio
         val canTerminal = runtime.isInstalled && runtime.capabilities.supportsPty && runtime.supportsStdio &&
             runtime.identity.type in setOf(RuntimeEnvironmentType.TERMUX, RuntimeEnvironmentType.INDEPENDENT_LINUX)
@@ -254,9 +254,11 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
         val signedIn = account?.state == "authenticated"
         val canLogin = !busy && !installing && cliAvailable == true && terminal == null &&
             !AuthPreferences.currentRemoteMode && (canBrowser || canTerminal)
-        if (!signedIn && !busy && terminal == null && cliAvailable == true) {
+        val needsLogin = account?.state == "unauthenticated"
+        if (!signedIn && !busy && terminal == null && cliAvailable == true &&
+            (needsLogin || canBrowser || canEnterprise)) {
             DsSettingsGroup(1) {
-                DsSettingsRow(title = "登录", icon = DsRoundedIcons.Login,
+                DsSettingsRow(title = if (needsLogin) "登录" else "手动登录（可选）", icon = DsRoundedIcons.Login,
                     subtitle = if (useTerminal) "终端验证码" else "Google 授权",
                     enabled = canLogin, showChevron = true,
                     onClick = {
@@ -317,18 +319,21 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                     onClick = { alternateLogin = !alternateLogin })
             }
         }
-        if (!busy && terminal == null && cliAvailable == true && (signedIn || account?.state != "unauthenticated")) {
+        if (!busy && terminal == null && cliAvailable == true) {
             DsSettingsGroup(1) {
                 DsSettingsRow(title = "刷新登录状态", icon = DsRoundedIcons.Refresh,
                     enabled = !installing, showChevron = true, onClick = { refresh() })
             }
         }
-        if (cliAvailable == true && account?.state == "authenticated") {
+        if (cliAvailable == true && (signedIn || canTerminal)) {
             DsSettingsGroup(1) {
-                DsSettingsRow(title = "AGY 官方终端", subtitle = "原生历史 /resume · 额度 /usage、/credits",
+                DsSettingsRow(title = "AGY 官方终端",
+                    subtitle = if (signedIn) "原生历史 /resume · 额度 /usage、/credits" else "检查或完成原生 CLI 登录",
                     icon = DsRoundedIcons.Terminal, enabled = !busy && terminal == null && !installing,
                     onClick = { showQuotaTerminal = true })
             }
+        }
+        if (cliAvailable == true && signedIn) {
             DsSettingsGroup(1) {
                 DsSettingsRow(title = "同步 CLI 历史会话",
                     enabled = !busy && !installing && terminal == null,
@@ -364,7 +369,10 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
     }
     if (showQuotaTerminal) ai.antigem.ui.components.NativeCliTerminalDialog(
         agent = ai.antigem.domain.model.AgentKind.AGY, conversationId = null, workingDir = null,
-        isFrontendTurnActive = false, onStopFrontendTurn = {}, onDismissAndRefresh = { showQuotaTerminal = false })
+        isFrontendTurnActive = false, onStopFrontendTurn = {}, onDismissAndRefresh = {
+            showQuotaTerminal = false
+            refresh()
+        })
     confirmVersion?.let { version ->
         DsConfirmDialog(title = "切换 AGY CLI", message = "将 $version 导入当前环境。已有会话继续使用原进程。",
             confirmLabel = "切换", dismissLabel = "取消", confirmEnabled = !busy && !installing && terminal == null && !showQuotaTerminal,

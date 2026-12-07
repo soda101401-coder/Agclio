@@ -339,8 +339,22 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             else requestApproval(id, member.first, member.second, request, registered)
     }
 
-    private suspend fun getAgyTransport(runtime: RuntimeEnvironment, key: AgyTransportKey): AgyTransport {
-        agyTransports[key]?.takeIf { it.client?.isOpen == true }?.let { return it }
+    // The CLI may have been authenticated outside this prewarmed ACP process.
+    // Retire only a rejected, unused transport; never interrupt attached sessions.
+    private fun discardIdleRejectedAgyTransport(transport: AgyTransport): Boolean {
+        if (transport.authentication?.str("state") != "unauthenticated" ||
+            transport.setupId != null || transportMembers(transport).isNotEmpty() ||
+            agyTransports[transport.key] !== transport) return false
+        agyTransports.remove(transport.key)
+        transport.client?.close()
+        return true
+    }
+
+    private suspend fun getAgyTransport(runtime: RuntimeEnvironment, key: AgyTransportKey,
+        retryRejected: Boolean = false): AgyTransport {
+        agyTransports[key]?.takeIf { it.client?.isOpen == true }?.let {
+            if (!retryRejected || !discardIdleRejectedAgyTransport(it)) return it
+        }
         check(!agyAuthBusy(runtime.id)) { "AGY 账号操作正在进行" }
         executionUnavailable(runtime)?.let { error(it) }
         val transport = AgyTransport(key)
@@ -941,14 +955,17 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val owner = targetRuntimeId ?: RuntimeEnvironments.current(app).id
         val runtime = checkNotNull(RuntimeEnvironments.byId(app, owner)) { "原运行环境不可用。" }
         executionUnavailable(runtime)?.let { error(it) }
-        val client = activeAgyAccountClient(runtime)
-            ?: return nativeAgyAccount(owner, "status").also(::publishAgyAccount)
+        val existing = activeAgyAccountClient(runtime)
+        val client = withContext(Dispatchers.Main.immediate) {
+            val transport = agyTransports.values.firstOrNull { it.client === existing }
+            existing?.takeUnless { transport != null && discardIdleRejectedAgyTransport(transport) }
+        } ?: return nativeAgyAccount(owner, "status").also(::publishAgyAccount)
         return withContext(Dispatchers.IO) {
             var verificationError: String? = null
             val auth = try { readAgyAuthStatus(client) } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                verificationError = "无法查询 AGY 账号状态，可以重试登录。"
+                verificationError = "无法确认 AGY 账号状态，请刷新或在原生终端检查。"
                 null
             }
             checkAgyAccountRuntime(runtime)
@@ -2403,7 +2420,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
         val key = agyTransportKey(runtime, selectedDirectory(record.conversation))
         return agyTransportLocks.getOrPut(key) { Mutex() }.withLock {
-            val transport = getAgyTransport(runtime, key)
+            val transport = getAgyTransport(runtime, key, retryRejected = true)
             transport.setupId = id
             try {
                 connectSession(id, executor, transport)
@@ -2618,7 +2635,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 val auth = stateOrNull(id)?.transcript?.authentication
                 val needsLogin = auth?.str("state") == "unauthenticated" ||
                     (failure is AcpRpcException && rpcCode(failure) == -32000)
-                if (needsLogin) publishAgyAccount(accountSnapshot(client, runtime.id, null, "unauthenticated"))
+                if (needsLogin) {
+                    shared?.authentication = buildJsonObject { put("state", "unauthenticated") }
+                    publishAgyAccount(accountSnapshot(client, runtime.id, null, "unauthenticated"))
+                }
             }
             executor.subagents?.failSetup()
             executor.subagents = null
