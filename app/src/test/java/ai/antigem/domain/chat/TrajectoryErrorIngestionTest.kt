@@ -79,6 +79,27 @@ class TrajectoryErrorIngestionTest {
     }
 
     @Test
+    fun failedToolKeepsIdentityAndCompleteDiagnostic() {
+        val engine = TrajectoryEngine()
+        val detail = "native error ".repeat(500)
+        val steps = listOf(
+            Step(type = CortexStepType.CORTEX_STEP_TYPE_USER_INPUT,
+                status = CortexStepStatus.CORTEX_STEP_STATUS_DONE,
+                user_input = CortexStepUserInput(query = "Read")),
+            Step(type = CortexStepType.CORTEX_STEP_TYPE_VIEW_FILE,
+                status = CortexStepStatus.CORTEX_STEP_STATUS_ERROR,
+                error = CortexErrorDetails(short_error = "failed to read", full_error = detail, error_id = "tool-err"))
+        )
+        val reply = engine.ingestStepsDirect(steps, "failed-tool").single { it.role == MessageRole.ASSISTANT }
+        val tool = reply.toolCalls.single()
+        assertEquals(ToolType.VIEW_FILE, tool.toolType)
+        assertEquals("FAILED", tool.status)
+        assertTrue(tool.output.contains(detail))
+        assertTrue(tool.output.contains("tool-err"))
+        assertTrue(parseMarkdownBlocks(reply.content, reply.toolCalls).none { it is MarkdownBlock.AgentError })
+    }
+
+    @Test
     fun testSystemNoticeToolCallIngestion() {
         val engine = TrajectoryEngine()
         engine.reset("test-conv-sys")

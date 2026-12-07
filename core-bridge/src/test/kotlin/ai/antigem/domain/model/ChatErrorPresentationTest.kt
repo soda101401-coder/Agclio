@@ -15,11 +15,12 @@ class ChatErrorPresentationTest {
     fun preservesNativeDetailsAndEscapesJson() {
         val details = "line 1\nline 2: \"quoted\" \\ path"
         val error = ChatErrorPresentation("Failed", details, fullError = details,
-            errorCode = 429, errorId = "id\"1", action = "opencode_providers")
+            errorCode = 429, errorId = "id\"1", action = "opencode_providers", rawJson = details)
         val payload = Json.parseToJsonElement(error.json).jsonObject
         assertEquals(details, payload.getValue("userMessage").jsonPrimitive.content)
         assertEquals(details, payload.getValue("shortError").jsonPrimitive.content)
         assertEquals(details, payload.getValue("fullError").jsonPrimitive.content)
+        assertEquals(details, payload.getValue("rawJson").jsonPrimitive.content)
         assertEquals(429, payload.getValue("errorCode").jsonPrimitive.int)
         assertEquals("id\"1", payload.getValue("errorId").jsonPrimitive.content)
         assertEquals("opencode_providers", payload.getValue("action").jsonPrimitive.content)

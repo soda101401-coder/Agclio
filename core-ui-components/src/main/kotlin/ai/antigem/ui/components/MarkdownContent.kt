@@ -1200,86 +1200,36 @@ fun AgentErrorCard(
     error: MarkdownBlock.AgentError,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
-    var expanded by remember(error, detailed) { mutableStateOf(detailed) }
-    val summary = error.userMessage.takeIf { it.isNotBlank() && it != error.title }
-        ?: error.shortError.takeIf { it.isNotBlank() && it != error.title }
-    val isCoreFailure = (error.errorCode != null && error.errorCode != 0) ||
-        !error.action.isNullOrBlank() ||
-        listOf(error.title, error.userMessage, error.shortError).any { text ->
-            text.contains("auth", ignoreCase = true) ||
-                text.contains("unauthorized", ignoreCase = true) ||
-                text.contains("登录", ignoreCase = true) ||
-                text.contains("认证", ignoreCase = true) ||
-                text.contains("quota", ignoreCase = true) ||
-                text.contains("额度", ignoreCase = true) ||
-                text.contains("disconnected", ignoreCase = true) ||
-                text.contains("crashed", ignoreCase = true) ||
-                text.contains("exited", ignoreCase = true) ||
-                text.contains("连接失败", ignoreCase = true) ||
-                text.contains("不可用", ignoreCase = true)
+    var expanded by remember(error.errorId, error.title) { mutableStateOf(false) }
+    val title = error.title.ifBlank { "智能体执行出错" }
+    val summary = error.userMessage.takeIf { it.isNotBlank() && it != title }
+        ?: error.shortError.takeIf { it.isNotBlank() && it != title }
+    val headline = listOfNotNull(title, summary?.lineSequence()?.firstOrNull()).joinToString(" · ")
+    val details = listOfNotNull(
+        error.userMessage.takeIf { it.isNotBlank() && it != title },
+        error.shortError.takeIf { it.isNotBlank() && it != title },
+        error.errorCode?.let { "Code: $it" },
+        error.errorId.takeIf { it.isNotBlank() }?.let { "ID: $it" },
+        error.fullError.takeIf { it.isNotBlank() },
+        error.rawJson.takeIf { it.isNotBlank() }
+    ).distinct().joinToString("\n\n").ifBlank { title }
+
+    // An error event is not proof that the whole turn terminated. The native run
+    // snapshot owns that state; keep the transcript diagnostic compact.
+    AgentExecutionGroup(
+        title = headline, expanded = expanded, onToggle = { expanded = !expanded },
+        modifier = modifier, compact = true, inlineRow = true,
+        headerContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        leading = {
+            Icon(DsRoundedIcons.Warning, stringResource(R.string.markdown_content_error),
+                tint = chatContentColors().error, modifier = Modifier.size(16.dp))
         }
-    val accentColor = if (isCoreFailure) chatContentColors().error else MaterialTheme.colorScheme.onSurfaceVariant
-    val titleColor = if (isCoreFailure) chatContentColors().error else MaterialTheme.colorScheme.onSurface
-    AgentExecutionSurface(active = false, modifier = modifier) {
-        Column(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-            Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-                Icon(if (isCoreFailure) DsRoundedIcons.Error else DsRoundedIcons.Warning,
-                    stringResource(R.string.markdown_content_error),
-                    tint = accentColor, modifier = Modifier.size(16.dp))
-                Text(error.title.ifBlank { "智能体执行出错" },
-                    style = AntiGemDesign.typography.rowTitle, color = titleColor,
-                    modifier = Modifier.weight(1f))
-                error.errorCode?.takeIf { it != 0 }?.let {
-                    Text(stringResource(R.string.markdown_content_code, it.toString()),
-                        style = AntiGemDesign.typography.rowSubtitle, color = accentColor)
-                }
-                DsIconButton(icon = DsIconKind.Copy.vector,
-                    label = stringResource(R.string.markdown_content_copy_error_details),
-                    onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val copyText = buildString {
-                            appendLine("错误：${error.title}")
-                            if (error.userMessage.isNotBlank()) appendLine("Message: ${error.userMessage}")
-                            if (error.shortError.isNotBlank()) appendLine("Detail: ${error.shortError}")
-                            if (error.errorCode != null) appendLine("Code: ${error.errorCode}")
-                            if (error.errorId.isNotBlank()) appendLine("ID: ${error.errorId}")
-                            if (error.fullError.isNotBlank()) appendLine("\nFull Trace:\n${error.fullError}")
-                            if (error.rawJson.isNotBlank()) appendLine("\nRaw JSON:\n${error.rawJson}")
-                        }.trim()
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Error Details", copyText))
-                        AppToastHelper.showToast(context.getString(R.string.markdown_content_error_details_copied), ChatToastType.SUCCESS)
-                    }, tint = MaterialTheme.colorScheme.onSurfaceVariant, iconSize = DsRoundedIcons.messageSize)
-            }
-            summary?.let {
-                SelectionContainer {
-                    Text(it, style = AntiGemDesign.typography.rowSubtitle,
-                        color = if (isCoreFailure) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            if (error.action == ai.antigem.ui.opencode.OpenCodeUiEvents.ACTION_PROVIDERS) {
-                DsButton(text = stringResource(R.string.markdown_content_reconnect_in_settings),
-                    onClick = { ai.antigem.ui.opencode.OpenCodeUiEvents.requestProviders() },
-                    kind = DsButtonKind.OUTLINE)
-            }
-            val detail = listOfNotNull(
-                error.shortError.takeIf { it.isNotBlank() && it != summary && it != error.title },
-                error.errorId.takeIf { it.isNotBlank() }?.let { "ID: $it" },
-                error.fullError.takeIf { it.isNotBlank() },
-                error.rawJson.takeIf { it.isNotBlank() && it != error.fullError }
-            ).joinToString("\n\n")
-            if (detail.isNotBlank()) {
-                ai.antigem.ui.designsystem.DsDisclosureHeader(
-                    title = stringResource(R.string.markdown_content_view_error_details_stack_trace),
-                    expanded = expanded, onToggle = { expanded = !expanded }, compact = true
-                )
-                DsExpandableContent(expanded = expanded) {
-                    SelectionContainer { Text(detail, style = AntiGemDesign.typography.codeBlock) }
-                }
-            }
+    ) {
+        ExecutionDiagnosticDetails(details)
+        if (error.action == ai.antigem.ui.opencode.OpenCodeUiEvents.ACTION_PROVIDERS) {
+            DsButton(text = stringResource(R.string.markdown_content_reconnect_in_settings),
+                onClick = { ai.antigem.ui.opencode.OpenCodeUiEvents.requestProviders() },
+                kind = DsButtonKind.OUTLINE)
         }
     }
 }

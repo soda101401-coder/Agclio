@@ -7,6 +7,13 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import ai.antigem.ui.designsystem.DsIconButton
+import ai.antigem.ui.designsystem.DsIconKind
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
@@ -509,68 +516,44 @@ fun BackgroundTaskStatusCard(count: Int, onOpen: (() -> Unit)?, modifier: Modifi
     }
 }
 
-/**
- * Collapsible technical details card for provider-specific or unrecognized raw events (shown in Detailed mode).
- */
+/** Complete diagnostic content, bounded on screen and copyable without truncation. */
+@Composable
+internal fun ExecutionDiagnosticDetails(details: String) {
+    val context = LocalContext.current
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        DsIconButton(
+            icon = DsIconKind.Copy.vector,
+            label = stringResource(R.string.markdown_content_copy_error_details),
+            onClick = {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Execution details", details))
+                AppToastHelper.showToast(context.getString(R.string.markdown_content_error_details_copied), ChatToastType.SUCCESS)
+            }, iconSize = DsRoundedIcons.messageSize
+        )
+    }
+    SelectionContainer {
+        Text(
+            text = details, style = AntiGemDesign.typography.codeBlock,
+            modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())
+        )
+    }
+}
+
+/** Technical events use the same compact disclosure as diagnostics. */
 @Composable
 fun RawEventFallbackCard(
     block: StructuredBlock.RawEventFallback,
     modifier: Modifier = Modifier
 ) {
-    val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
-    var expanded by remember(block.id, detailed) { mutableStateOf(detailed) }
-
-    AgentExecutionSurface(active = false, modifier = modifier) {
-        Column {
-            DsDisclosureHeader(
-                title = "${block.provider} · ${block.eventType}",
-                expanded = expanded,
-                onToggle = { expanded = !expanded },
-                leading = {
-                    Icon(
-                        imageVector = DsRoundedIcons.Code,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp)
-                    )
-                },
-                compact = true,
-                minHeight = AntiGemDesign.sizes.agentExecutionCompactRow
-            )
-
-            DsExpandableContent(expanded = expanded) {
-                Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
-                    if (block.summary.isNotBlank()) {
-                        Text(
-                            text = block.summary,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        )
-                    }
-                    if (block.rawPayload.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                            color = AppColors.codeBg,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            SelectionContainer {
-                                Text(
-                                    text = block.rawPayload.take(4000),
-                                    fontSize = 11.sp,
-                                    lineHeight = 16.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = AppColors.codeText,
-                                    modifier = Modifier
-                                        .horizontalScroll(rememberScrollState())
-                                        .padding(8.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    var expanded by remember(block.id) { mutableStateOf(false) }
+    AgentExecutionGroup(
+        title = "${block.provider} · ${block.eventType}",
+        expanded = expanded, onToggle = { expanded = !expanded },
+        modifier = modifier, compact = true, inlineRow = true,
+        leading = { Icon(DsRoundedIcons.Code, null, modifier = Modifier.size(15.dp)) }
+    ) {
+        ExecutionDiagnosticDetails(listOf(block.summary, block.rawPayload)
+            .filter { it.isNotBlank() }.distinct().joinToString("\n\n"))
     }
 }
 
@@ -589,7 +572,8 @@ fun TurnExecutionSummaryCard(
     modifier: Modifier = Modifier,
     thinkingCount: Int = 0,
     noticeCount: Int = 0,
-    activePhase: AgentRunPhase? = null
+    activePhase: AgentRunPhase? = null,
+    failureCount: Int = 0
 ) {
     val countsLabel = remember(categoryCounts, thinkingCount, noticeCount) {
         listOfNotNull(
@@ -598,11 +582,12 @@ fun TurnExecutionSummaryCard(
             if (noticeCount > 0) "通知 $noticeCount" else null
         ).joinToString(" · ")
     }
-    val headline = remember(summaryText, stepCount, countsLabel, expanded) {
+    val headline = remember(summaryText, stepCount, countsLabel, expanded, failureCount) {
         if (summaryText.isNotBlank()) {
             summaryText
         } else {
-            if (expanded && countsLabel.isNotBlank()) "执行记录 · $countsLabel" else "执行记录 · $stepCount 项"
+            val base = if (expanded && countsLabel.isNotBlank()) "执行记录 · $countsLabel" else "执行记录 · $stepCount 项"
+            if (failureCount > 0) "$base · $failureCount 项未通过" else base
         }
     }
 

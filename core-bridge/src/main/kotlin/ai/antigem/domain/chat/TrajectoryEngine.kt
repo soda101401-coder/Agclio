@@ -1527,7 +1527,8 @@ class TrajectoryEngine(private val attachmentContext: android.content.Context? =
                                     shortError = block.shortError,
                                     fullError = block.fullError,
                                     errorCode = block.errorCode,
-                                    errorId = block.errorId
+                                    errorId = block.errorId,
+                                    rawJson = block.rawJson
                                 )
                                 contentParts.add(error.marker(block.stepIndex))
                                 structuredBlocks.add(
@@ -1663,6 +1664,27 @@ class TrajectoryEngine(private val attachmentContext: android.content.Context? =
                 stepError != null
 
         if (isErrorType) {
+            // An explicit tool step keeps its native identity and result even when it fails.
+            // A separate ERROR_MESSAGE is a turn diagnostic, not a tool.
+            if (step.type != CortexStepType.CORTEX_STEP_TYPE_ERROR_MESSAGE) {
+                val tool = extractToolCallFromStep(step, stepIndex)
+                if (tool != null && tool.toolType != ToolType.UNKNOWN &&
+                    tool.toolType != ToolType.ASK_CHOICE && tool.toolType != ToolType.SYSTEM_NOTIFICATION &&
+                    tool.toolType != ToolType.GENERATE_IMAGE) {
+                    val details = listOfNotNull(
+                        tool.output,
+                        stepError?.user_error_message,
+                        stepError?.short_error,
+                        stepError?.model_error_message,
+                        stepError?.full_error,
+                        stepError?.error_code?.takeIf { it != 0 }?.let { "Code: $it" },
+                        stepError?.error_id?.takeIf { it.isNotBlank() }?.let { "ID: $it" }
+                    ).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
+                    blocks.add(TurnBlock.Tool(stepIndex = stepIndex,
+                        toolCall = tool.copy(status = "FAILED", output = details)))
+                    return
+                }
+            }
             val userMsg = stepError?.user_error_message?.takeIf { it.isNotBlank() } ?: "智能体执行出错"
             val shortErr = stepError?.short_error?.takeIf { it.isNotBlank() }
                 ?: stepError?.model_error_message?.takeIf { it.isNotBlank() }

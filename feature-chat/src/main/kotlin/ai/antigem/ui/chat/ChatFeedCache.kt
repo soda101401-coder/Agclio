@@ -53,7 +53,8 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
         val categoryCounts: List<OperationSummaryCount> = emptyList(),
         val isRunning: Boolean = false,
         val thinkingCount: Int = 0,
-        val noticeCount: Int = 0
+        val noticeCount: Int = 0,
+        val failureCount: Int = 0
     ) : ChatFeedItem("completed_tools_$firstBlockKey", "COMPLETED_TOOLS")
     @Immutable
     data class AssistantTyping(val messageId: String, val modelId: String) : ChatFeedItem("active_assistant_typing", "TYPING")
@@ -193,7 +194,10 @@ internal fun foldCompletedTools(
             categoryCounts = summarizeCategories(slice),
             isRunning = slice.any { it.isLiveProcess() },
             thinkingCount = slice.count { it.isThinkingStep() },
-            noticeCount = slice.count { it.isSystemNotice() }
+            noticeCount = slice.count { it.isSystemNotice() },
+            failureCount = slice.count { (it as? ChatFeedItem.AssistantBlock)?.let { block ->
+                (block.block as? MarkdownBlock.AgentTool)?.toolCall?.isFailedOperation() == true
+            } == true }
         )
         add(group)
         if (group.expanded) addAll(slice)
@@ -204,7 +208,7 @@ private fun foldableMessageId(item: ChatFeedItem): String? = when (item) {
     is ChatFeedItem.AssistantThinking -> item.messageId
     is ChatFeedItem.AssistantBlock -> {
         if (item.block is MarkdownBlock.AgentThought ||
-            (item.block as? MarkdownBlock.AgentTool)?.toolCall?.isRoutineProcess() == true) item.messageId else null
+            (item.block as? MarkdownBlock.AgentTool)?.toolCall?.isGroupableProcess() == true) item.messageId else null
     }
     is ChatFeedItem.Structured -> if (item.isFoldableStep()) item.messageId else null
     else -> null
@@ -241,6 +245,18 @@ private fun ToolCall.isRoutineProcess(): Boolean {
         !output.startsWith("data:image/", ignoreCase = true) &&
         !output.startsWith("file://", ignoreCase = true)
 }
+
+/** Failed tool operations remain visible through the group even when routine tools are hidden. */
+private fun ToolCall.isFailedOperation(): Boolean {
+    val state = ExecutionState.fromLegacyStatus(status)
+    return state == ExecutionState.FAILED ||
+        ((state == ExecutionState.SUCCESS || state == ExecutionState.UNKNOWN) && exitCode != null && exitCode != 0)
+}
+
+private fun ToolCall.isGroupableProcess(): Boolean = isRoutineProcess() ||
+    (isFailedOperation() && toolType != ToolType.SYSTEM_NOTIFICATION && name != "system_notice" &&
+        questionnaire == null && toolType != ToolType.ASK_CHOICE && toolType != ToolType.GENERATE_IMAGE &&
+        !output.startsWith("data:image/", ignoreCase = true) && !output.startsWith("file://", ignoreCase = true))
 
 private fun ChatFeedItem.isThinkingStep(): Boolean =
     this is ChatFeedItem.AssistantThinking || (this is ChatFeedItem.AssistantBlock && block is MarkdownBlock.AgentThought)

@@ -12,6 +12,7 @@ class ChatErrorPresentation(
     errorCode: Int? = null,
     errorId: String = "",
     action: String? = null,
+    rawJson: String = "",
 ) {
     val json: String = buildJsonObject {
         put("title", title)
@@ -21,6 +22,7 @@ class ChatErrorPresentation(
         if (errorCode != null) put("errorCode", errorCode)
         if (errorId.isNotBlank()) put("errorId", errorId)
         if (action != null) put("action", action)
+        if (rawJson.isNotBlank()) put("rawJson", rawJson)
     }.toString()
 
     fun marker(stepIndex: Int? = null): String =

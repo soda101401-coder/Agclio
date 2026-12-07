@@ -88,7 +88,6 @@ fun AgentToolCallCard(
     val context = LocalContext.current
     val links = LocalFileLinkHandler.current
     val quoteHandler = LocalAgentQuoteHandler.current
-    val isExpanded = ToolCallExpansionCache.isExpanded(toolCall, default = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED)
 
     val isSearch = toolCall.toolType == ToolType.SEARCH_WEB
     val isReader = toolCall.toolType == ToolType.READ_URL
@@ -140,6 +139,7 @@ fun AgentToolCallCard(
     val isRejected = state == ExecutionState.REJECTED
     val isFailed = state == ExecutionState.FAILED ||
         ((state == ExecutionState.SUCCESS || state == ExecutionState.UNKNOWN) && toolCall.exitCode?.let { it != 0 } == true)
+    val isExpanded = ToolCallExpansionCache.isExpanded(toolCall, default = !isFailed && LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED)
     val isSuccess = !isFailed && (state == ExecutionState.SUCCESS ||
         (state == ExecutionState.UNKNOWN && toolCall.exitCode == 0))
 
@@ -193,13 +193,13 @@ fun AgentToolCallCard(
         else -> state
     }
     val technicalCommand = isBash || isMcp || isGrep || isFind || isSearch || isMath || isViewFile || isEditFile || isListDir || isReader
-    val actionColor = contentColors.executionActionColor(visualState, behaviorColor, neutralColor)
+    val actionColor = if (isFailed) neutralColor else contentColors.executionActionColor(visualState, behaviorColor, neutralColor)
 
     val rotation by AppMotion.disclosureRotation(isExpanded)
 
     val statusColor = contentColors.executionResultColor(visualState, behaviorColor, neutralColor)
 
-    val attention = isPendingApproval || isWaitingInput || isFailed || isTerminated || isRejected || isImageOutput
+    val attention = isPendingApproval || isWaitingInput || isTerminated || isRejected || isImageOutput
     val highlighted = isPendingApproval || isWaitingInput || isImageOutput
     val container = if (highlighted) modifier
         .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
@@ -265,7 +265,7 @@ fun AgentToolCallCard(
                         }
                     }
 
-                    if ((attention || isSystemNotice) && (toolCall.command.isNotBlank() || (isSystemNotice && toolCall.output.isNotBlank()))) {
+                    if ((attention || isFailed || isSystemNotice) && (toolCall.command.isNotBlank() || (isSystemNotice && toolCall.output.isNotBlank()))) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (isSystemNotice) toolCall.output.ifBlank { toolCall.command } else toolCall.command,

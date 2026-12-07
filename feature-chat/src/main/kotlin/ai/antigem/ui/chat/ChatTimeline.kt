@@ -398,6 +398,7 @@ internal fun ChatTimeline(
                                                     categoryCounts = feedItem.categoryCounts,
                                                     thinkingCount = feedItem.thinkingCount,
                                                     noticeCount = feedItem.noticeCount,
+                                                    failureCount = feedItem.failureCount,
                                                     expanded = feedItem.expanded,
                                                     isRunning = feedItem.isRunning,
                                                     activePhase = state.visibleRunSnapshot?.phase?.takeIf { feedItem.key == activeExecutionGroupKey },

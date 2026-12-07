@@ -60,7 +60,7 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
-    fun approvalFailureAndFinalTextRemainDirectlyVisible() {
+    fun approvalsAndFinalTextStayVisibleWhileFailedToolsRemainInExecutionGroup() {
         val approval = tool(1, status = "PENDING_APPROVAL")
         val failure = tool(2, status = "FAILED")
         val image = tool(3, ToolType.GENERATE_IMAGE)
@@ -68,7 +68,25 @@ class ChatDisplayPolicyTest {
         val input = listOf(tool(0), approval, failure, image, text)
         val result = display(input, ChatDisplayMode.CONCISE)
         assertTrue(result.first() is ChatFeedItem.CompletedTools)
-        assertEquals(listOf(approval, failure, image, text), result.drop(1))
+        assertEquals(approval, result[1])
+        val failedGroup = result[2] as ChatFeedItem.CompletedTools
+        assertEquals(1, failedGroup.failureCount)
+        assertEquals(listOf(image, text), result.drop(3))
+        val expanded = display(input, ChatDisplayMode.CONCISE, expanded = setOf(failedGroup.firstBlockKey))
+        assertEquals(failure, expanded[3])
+    }
+
+    @Test
+    fun failedToolRetainsDetailsEvenWhenRoutineToolsAreHidden() {
+        val failure = tool(0, status = "FAILED")
+        val policy = ChatDisplayPolicy.forMode(ChatDisplayMode.STANDARD).copy(
+            showToolCalls = false, showToolResults = false)
+        val collapsed = display(listOf(failure), ChatDisplayMode.STANDARD, policy = policy)
+        val group = collapsed.single() as ChatFeedItem.CompletedTools
+        assertEquals(1, group.failureCount)
+        val expanded = display(listOf(failure), ChatDisplayMode.STANDARD,
+            expanded = setOf(group.firstBlockKey), policy = policy)
+        assertEquals(failure, expanded.last())
     }
 
     @Test
