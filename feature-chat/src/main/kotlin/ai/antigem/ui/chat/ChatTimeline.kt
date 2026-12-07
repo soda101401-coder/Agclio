@@ -732,14 +732,18 @@ private fun BoxScope.TimelineSlashSuggestions(
     }
     val slashLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales.toLanguageTags()
     val canOpenSlashPage = slash?.nothingBefore == true && !hasAttachments
-    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale, canOpenSlashPage, isCodexChat) {
+    val agySlashAtStart = slash?.nothingBefore == true
+    val slashSuggestions = remember(slashQuery, effectiveSlashCommands, isSlashActive, customCommands, slashAgent, slashLocale, canOpenSlashPage, isCodexChat, agySlashAtStart) {
         if (!isSlashActive) emptyList()
         else {
             val custom = ai.antigem.data.remote.PromptExpansion.baseSlashItems().filterNot { candidate ->
-                isCodexChat && effectiveSlashCommands.any { it.command.equals(candidate.command, ignoreCase = true) }
+                (isCodexChat || slashAgent == ai.antigem.domain.model.AgentKind.AGY) &&
+                    effectiveSlashCommands.any { it.command.equals(candidate.command, ignoreCase = true) }
             }
             (custom + effectiveSlashCommands).filter { item ->
-                (item.type != "app" || canOpenSlashPage) &&
+                val agyPositionValid = slashAgent != ai.antigem.domain.model.AgentKind.AGY || agySlashAtStart ||
+                    (item.type == "custom" && customCommands.any { it.name == item.name && it.pluginId.isBlank() && it.skill.isBlank() })
+                agyPositionValid && (item.type != "app" || canOpenSlashPage) &&
                     slashCommandPresentation(context, slashAgent, item).matches(item, slashQuery)
             }
         }

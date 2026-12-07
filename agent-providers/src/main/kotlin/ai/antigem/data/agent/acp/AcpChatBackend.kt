@@ -1400,9 +1400,24 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         open(id)
     }
 
+    /** Resolve only explicitly requested AGY plugin bindings; ordinary sends need no CLI subprocess. */
+    private suspend fun agyWirePrompt(id: String, text: String): String {
+        fun nativeCommands() = controls(id)?.commands.orEmpty().map {
+            ai.antigem.data.remote.SlashCommandItem(it.label, "/" + it.id.trimStart('/'), it.description,
+                "command", argumentHint = it.argumentHint)
+        }
+        val expansion = ai.antigem.data.agent.agy.AgyPromptExpansion
+        val plugins = if (expansion.needsPluginInventory(text, nativeCommands())) {
+            val runtime = checkNotNull(runtimeForSession(id)) { "AGY 会话原运行环境不可用。" }
+            ai.antigem.data.agent.agy.AgyNativePluginManager(app).inspectForSession(runtime).plugins
+        } else null
+        return expansion.expand(text, nativeCommands(), plugins)
+    }
+
     fun send(id: String, text: String, attachments: List<ChatAttachment>, onNotSent: (String) -> Unit = {}) =
         run(id, generating = true, onNotSent = onNotSent) { executor, client, retained ->
         val current = state(id).transcript
+        val wireText = if (current.provider.id == "agy") agyWirePrompt(id, text) else text
         val runtime = checkNotNull(runtimeForSession(id)) { "此 ACP 会话的原运行环境不可用。" }
         val prepared = withContext(Dispatchers.IO) { attachments.map { prepareAttachment(runtime, it, client.capabilities) } }
         val embedded = if (client.capabilities.obj("promptCapabilities")?.get("embeddedContext") == JsonPrimitive(true)) {
@@ -1430,14 +1445,14 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         val contextKey = "acp:${current.runtimeId}:${current.provider.id}:$id:${current.conversation.sessionId}:$accountKey"
         val facts = runtimeForSession(id)?.promptFacts
         val localFacts = facts != null && !AuthPreferences.isRemoteEndpoint()
-        val context = if (text.isNotBlank() && !text.trimStart().startsWith("/")) {
+        val context = if (wireText.isNotBlank() && !wireText.trimStart().startsWith("/")) {
             ai.antigem.data.context.GlobalContext.prepare(
                 contextKey,
                 !current.continuationPending && current.messages.any { it.role == MessageRole.USER },
-                text,
+                wireText,
                 includeBuiltIn = localFacts, facts = facts
             )
-        } else text to null
+        } else wireText to null
         val blocks = buildJsonArray {
             if (current.continuationPending && current.provider.id != "agy") {
                 val history = current.messages.take(current.previousMessageCount).takeLast(12)
@@ -1639,8 +1654,9 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         var deliveryAttempted = false
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val conversation = session.transcript.conversation
-            val content = buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) }
             try {
+                val wireText = if (session.transcript.provider.id == "agy") agyWirePrompt(id, text) else text
+                val content = buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", wireText) }) }
                 if (session.transcript.provider.id != "agy") checkAccount(id, refreshAgy = true)
                 if (session.transcript.provider.id == "agy" || !session.transcript.provider.usesManagedAgyAccount) {
                     refreshAgentAccount(id, executor, client)

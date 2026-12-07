@@ -2,6 +2,7 @@ package ai.antigem.data.agent.agy
 
 import android.content.Context
 import ai.antigem.data.local.RuntimeEnvironments
+import ai.antigem.data.local.RuntimeEnvironment
 import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.AgyNativeFeedbackLease
 import ai.antigem.data.local.LocalSkillsService
@@ -35,25 +36,54 @@ class AgyNativePluginManager(context: Context) {
     private fun runtime() = RuntimeEnvironments.current(app).also {
         check(!AuthPreferences.currentRemoteMode && it.isInstalled && it.supportsStdio) { "本地 AGY CLI 运行环境不可用。" }
     }
-    private suspend fun run(args: List<String>, expectedRuntime: String? = null, timeoutSeconds: Long = 120): Pair<String, String> {
-        val runtime = runtime()
+    private suspend fun run(args: List<String>, expectedRuntime: String? = null, timeoutSeconds: Long = 120,
+        sessionRuntime: RuntimeEnvironment? = null): Pair<String, String> {
+        val runtime = sessionRuntime ?: runtime()
         check(expectedRuntime == null || expectedRuntime == runtime.id) { "运行环境已变化，请刷新后重试。" }
-        val binary = runtime.resolveExecutable("agy", runtime.homePath, emptyMap())
+        fun verify() {
+            val current = if (sessionRuntime == null) RuntimeEnvironments.current(app)
+                else RuntimeEnvironments.byId(app, runtime.id)
+            check(!AuthPreferences.currentRemoteMode && !AuthPreferences.isRemoteEndpoint() &&
+                current?.identity == runtime.identity && runtime.isInstalled && runtime.supportsStdio) {
+                "运行环境已变化，请重新刷新。"
+            }
+        }
+        verify()
+        val binary = RuntimeEnvironments.resolveManagedCli(runtime, "agy")
+            ?: runtime.resolveExecutable("agy", runtime.homePath, emptyMap())
         val result = runtime.executeArgv(listOf(binary) + args,
             timeoutSeconds = timeoutSeconds, workingDir = runtime.homePath)
-        check(RuntimeEnvironments.current(app).id == runtime.id && !AuthPreferences.currentRemoteMode) {
-            "运行环境已变化，请重新刷新。"
-        }
+        verify()
         check(result.exitCode == 0) { "AGY 原生命令失败（退出码 ${result.exitCode}）。请在官方终端检查。" }
         return runtime.id to result.output
     }
-    private suspend fun list(expectedRuntime: String? = null): AgyNativePluginSnapshot {
-        val (id, output) = run(listOf("plugin", "list", "--json"), expectedRuntime)
+    private suspend fun list(expectedRuntime: String? = null, sessionRuntime: RuntimeEnvironment? = null): AgyNativePluginSnapshot {
+        val (id, output) = run(listOf("plugin", "list", "--json"), expectedRuntime,
+            timeoutSeconds = if (sessionRuntime == null) 120 else 30, sessionRuntime = sessionRuntime)
         return AgyNativePluginSnapshot(id, parseNativePlugins(output))
     }
     suspend fun inspect(): AgyNativePluginSnapshot = withContext(Dispatchers.IO) {
         gate.withLock { list() }
     }
+
+    /** Read-only lookup for a specifically bound prompt in an existing ACP session. */
+    suspend fun inspectForSession(runtime: RuntimeEnvironment): AgyNativePluginSnapshot = withContext(Dispatchers.IO) {
+        gate.withLock { list(runtime.id, runtime) }
+    }
+
+    /** Human-readable native list includes MCP servers supplied by plugins. No guessed JSON schema. */
+    suspend fun inspectMcp(expectedRuntime: String): String = withContext(Dispatchers.IO) {
+        gate.withLock { run(listOf("mcp", "list"), expectedRuntime, timeoutSeconds = 30).second }
+    }
+
+    suspend fun setMcpEnabled(expectedRuntime: String, name: String, enabled: Boolean): String =
+        withContext(Dispatchers.IO) {
+            gate.withLock {
+                require(validName(name)) { "请输入原生列表返回的 MCP 名称。" }
+                run(listOf("mcp", if (enabled) "enable" else "disable", name), expectedRuntime)
+                run(listOf("mcp", "list"), expectedRuntime, timeoutSeconds = 30).second
+            }
+        }
     suspend fun change(snapshot: AgyNativePluginSnapshot, name: String, action: String): AgyNativePluginSnapshot =
         withContext(Dispatchers.IO) {
             gate.withLock {

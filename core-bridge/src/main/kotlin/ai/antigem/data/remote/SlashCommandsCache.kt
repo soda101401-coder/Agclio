@@ -107,8 +107,9 @@ object SlashCommandsCache {
     suspend fun refresh(hubUrl: String = AuthPreferences.currentHubUrl, scope: Scope? = null): List<SlashCommandItem> =
         getCommands(hubUrl, forceRefresh = true, scope = scope)
 
-    fun getCachedSync(): List<SlashCommandItem> =
-        _snapshot.value.takeIf { value -> value.scope?.let { binding(it) } == key }?.items.orEmpty()
+    fun getCachedSync(scope: Scope? = null): List<SlashCommandItem> =
+        _snapshot.value.takeIf { value -> key != null && (scope == null || value.scope == scope) &&
+            value.scope?.let { binding(it) } == key }?.items.orEmpty()
 
     fun clearCache() {
         revision.incrementAndGet()

@@ -149,3 +149,60 @@ internal fun AgyNativeMcpUsePanel(snapshot: AgyNativeConfigSnapshot, server: Str
         }
     }
 }
+
+/** The official CLI list includes plugin-provided MCP servers absent from the editable JSON file. */
+@Composable
+internal fun AgyNativeMcpCliPanel(snapshot: AgyNativeConfigSnapshot, enabled: Boolean, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    val manager = remember(context) { AgyNativePluginManager(context) }
+    val scope = rememberCoroutineScope()
+    var open by remember(snapshot.runtimeId) { mutableStateOf(false) }
+    var loading by remember(snapshot.runtimeId) { mutableStateOf(false) }
+    var output by remember(snapshot.runtimeId) { mutableStateOf<String?>(null) }
+    var error by remember(snapshot.runtimeId) { mutableStateOf<String?>(null) }
+    var server by remember(snapshot.runtimeId) { mutableStateOf("") }
+    fun read(change: Boolean? = null) {
+        if (loading) return
+        loading = true
+        error = null
+        val name = server.trim()
+        scope.launch {
+            try {
+                output = if (change == null) manager.inspectMcp(snapshot.runtimeId)
+                    else manager.setMcpEnabled(snapshot.runtimeId, name, change)
+                if (change != null) onChanged()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                error = failure.message ?: "AGY MCP 原生命令失败。"
+                if (change != null) onChanged()
+            } finally { loading = false }
+        }
+    }
+    DsSettingsGroup(1) {
+        DsSettingsRow(title = "CLI MCP 列表（含插件）", subtitle = "原生全局列表 · 启用与停用",
+            icon = DsRoundedIcons.Mcp, enabled = enabled && !loading, showChevron = true,
+            onClick = { open = true; output = null; server = ""; read() })
+    }
+    if (open) DsContentDialog(onDismiss = { if (!loading) open = false }) {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("AGY 原生 MCP", style = MaterialTheme.typography.titleLarge)
+            DsHintBanner(text = "来源：agy mcp list。使用列表中的原生名称，不将插件服务器复制到配置文件。现有会话是否刷新由 CLI 确认。")
+            if (loading) DsLoadingRow(label = "正在执行 AGY 原生命令…")
+            error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
+            output?.let { raw ->
+                Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                    SelectionContainer { Text(raw.ifBlank { "CLI 未返回列表内容" }, style = MaterialTheme.typography.bodySmall) }
+                }
+                DsTextField(value = server, onValueChange = { server = it }, label = "列表中的 MCP 原生名称",
+                    enabled = !loading, singleLine = true)
+                val valid = !loading && enabled && AgyNativePluginManager.validName(server.trim())
+                DsActionPair(secondaryLabel = "停用", primaryLabel = "启用",
+                    onSecondary = { read(false) }, onPrimary = { read(true) },
+                    primaryEnabled = valid, secondaryEnabled = valid)
+            }
+            DsActionPair(secondaryLabel = "关闭", primaryLabel = "刷新列表",
+                onSecondary = { open = false }, onPrimary = { read() },
+                primaryEnabled = !loading, secondaryEnabled = !loading)
+        }
+    }
+}

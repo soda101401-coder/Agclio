@@ -90,7 +90,7 @@ object CustomSlashCommands {
         require(NAME.matches(command.name)) { "Use 1–48 letters, numbers, underscores or hyphens, starting with a letter or number" }
         require(!command.name.equals("plu", ignoreCase = true)) { "/plu is reserved for custom AntiGem plugins" }
         require(commands.none { it.name.equals(command.name, ignoreCase = true) && !it.name.equals(previousName, ignoreCase = true) }) { "/${command.name} already exists" }
-        require(command.expansion.isNotBlank() || command.pluginId.isNotBlank()) { "Write what the command expands to, or attach a plugin" }
+        require(command.expansion.isNotBlank() || command.pluginId.isNotBlank() || command.skill.isNotBlank()) { "Write what the command expands to, or attach a plugin" }
         val index = commands.indexOfFirst { it.name.equals(previousName, ignoreCase = true) }
         if (index >= 0) commands[index] = command else commands.add(command)
         persist()

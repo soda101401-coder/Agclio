@@ -148,7 +148,7 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             modifier = Modifier.fillMaxWidth(), label = "Skill 名称或原生路径（可选）",
             placeholder = "/path/to/SKILL.md", singleLine = true
         )
-        DsHintBanner(text = "Codex 使用原生插件详情中的 ID、Skill 列表中的名称或路径。旧绑定不会自动重定向到其他 Agent。")
+        DsHintBanner(text = "Codex 使用原生插件 ID 和 Skill 名称或路径；AGY 使用已安装插件名称及当前会话返回的 Skill 名称。绑定 Skill 的提示词从消息开头使用。旧绑定不会自动跨 Agent 转换。")
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (initial != null) {
             DsButton(text = stringResource(R.string.browser_screen_delete),

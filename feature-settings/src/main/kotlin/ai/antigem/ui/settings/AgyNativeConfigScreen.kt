@@ -116,6 +116,9 @@ internal fun AgyNativeConfigScreen(
                 reloadNotice?.let { DsHintBanner(text = it) }
             }
             snapshot?.let { state ->
+                if (kind == AgyNativeConfigKind.MCP && target.workspace == null && !historical) {
+                    AgyNativeMcpCliPanel(state, enabled = !busy && draft == state.text, onChanged = { perform(false) })
+                }
                 val entries = remember(state) {
                     if (kind.markdown) emptyList()
                     else ai.antigem.data.agent.agy.nativeAgyConfigEntries(kind, state.text)

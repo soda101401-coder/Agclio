@@ -1416,15 +1416,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             )
         }
         val chatId = origin.conversationId ?: currentConversation.value?.id
-        // Codex's native commands and Skills own their argument text. App-defined
+        // The native command catalog owns its argument text. App-defined
         // prompt shortcuts are expanded only outside this native namespace.
         val nativeCommands = if (origin.agent == AgentKind.CODEX)
             codexBackend.slashCommands.value.map { it.command } else emptyList()
+        val agyCommands = if (origin.agent == AgentKind.AGY) {
+            val conv = store.currentConversation.value
+            ai.antigem.data.remote.SlashCommandsCache.getCachedSync(
+                ai.antigem.data.remote.SlashCommandsCache.Scope(
+                    AuthPreferences.currentHubUrl,
+                    cascadeId = conv?.id?.takeIf { id -> conv.title != "New Chat" && conversations.value.any { it.id == id } }.orEmpty(),
+                    workspaceUri = conv?.workspaceUri.orEmpty().let {
+                        if (it.isBlank() || it.startsWith("file://")) it else "file://$it"
+                    },
+                    projectId = conv?.cloudProjectId.orEmpty()
+                ))
+        } else emptyList()
         val typed = runCatching {
             if (origin.agent == AgentKind.CODEX)
                 PromptExpansion.expand(content, nativeCommands) { command ->
                     ai.antigem.data.agent.codex.CodexExtensionSelection.promptBinding(command, codexBackend.slashCommands.value)
                 }
+            else if (origin.agent == AgentKind.AGY)
+                ai.antigem.data.agent.agy.AgyPromptExpansion.expand(content, agyCommands)
             else PromptExpansion.expand(content, nativeCommands)
         }.getOrElse {
             agentUiHooks.onErrorMessage(it.message ?: "无法展开提示词。")
@@ -1437,7 +1451,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val facts = targetRuntime?.promptFacts
         val localFacts = facts != null
         // Expanded custom prompts are model input, not a CLI slash operation.
-        val nativeSlash = content.trimStart().startsWith("/") && typed == content
+        val nativeSlash = typed.trimStart().startsWith("/") && (typed == content || origin.agent == AgentKind.AGY)
         val (prompt, fp) = if (nativeSlash) expanded to null else
             gc.prepare(chatId, messages.value.any { it.role == MessageRole.USER }, expanded, includeBuiltIn = localFacts, facts = facts)
         val dispatched = runCatching {
