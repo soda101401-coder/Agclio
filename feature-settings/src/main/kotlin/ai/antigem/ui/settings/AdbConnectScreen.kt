@@ -139,9 +139,14 @@ fun AdbConnectScreen(cardBg: Color) {
                 )
             }
             Hint(stringResource(R.string.adb_connect_screen_leave_the_port_empty_to_find_it))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            ) {
                 DsButton(
                     text = stringResource(R.string.agy_cloud_ui_connect),
+                    modifier = Modifier.weight(1f),
                     enabled = installed && state.busy == null,
                     loading = state.busy != null,
                     onClick = { AdbConnectManager.setHost(host); AdbConnectManager.connect(port.toIntOrNull()) }
@@ -149,12 +154,14 @@ fun AdbConnectScreen(cardBg: Color) {
                 if (state.busy != null) {
                     DsButton(
                         text = stringResource(R.string.accounts_ui_cancel),
+                        modifier = Modifier.weight(1f),
                         onClick = AdbConnectManager::cancelConnect,
                         kind = DsButtonKind.OUTLINE
                     )
                 } else if (connected != null) {
                     DsButton(
                         text = stringResource(R.string.agy_cloud_ui_disconnect),
+                        modifier = Modifier.weight(1f),
                         onClick = AdbConnectManager::disconnectAll,
                         kind = DsButtonKind.OUTLINE
                     )
@@ -186,10 +193,11 @@ fun AdbConnectScreen(cardBg: Color) {
         }
 
         if (connected != null) {
-            DsGroupedCard(containerColor = cardBg) {
-                Column(Modifier.padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DsSectionHeader(stringResource(R.string.adb_connect_screen_use_it_in_the_terminal))
-                    Mono("adb devices\nadb shell\nadb install app.apk")
+            SettingsSection(title = stringResource(R.string.adb_connect_screen_use_it_in_the_terminal)) {
+                DsGroupedCard(containerColor = cardBg) {
+                    Column(Modifier.padding(SettingsDesign.PageGutter)) {
+                        Mono("adb devices\nadb shell\nadb install app.apk")
+                    }
                 }
             }
         }

@@ -990,17 +990,24 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                             }
                             if (p.description.isNotBlank()) Text(p.description, style = AntiGemDesign.typography.rowSubtitle, maxLines = 3, overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                            ) {
                                 DsButton(
                                     text = stringResource(R.string.claude_settings_screen_update),
                                     onClick = { deps.config.pluginAction("update", ClaudePluginAction(plugin = p.key)) },
                                     kind = DsButtonKind.OUTLINE,
+                                    minHeight = 36.dp,
+                                    modifier = Modifier.weight(1f),
                                     enabled = op == null
                                 )
                                 DsButton(
                                     text = stringResource(R.string.claude_settings_screen_uninstall),
                                     onClick = { deps.config.pluginAction("uninstall", ClaudePluginAction(plugin = p.key, scope = p.scope)) },
                                     kind = DsButtonKind.OUTLINE,
+                                    minHeight = 36.dp,
+                                    modifier = Modifier.weight(1f),
                                     enabled = op == null,
                                     contentColor = QuotaRed
                                 )
@@ -1411,15 +1418,17 @@ private fun AdvancedPage(deps: ClaudeSettingsDeps) {
         isError = parseError != null
     )
     parseError?.let { Text(it, color = QuotaRed, style = AntiGemDesign.typography.rowSubtitle) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         DsButton(
             text = stringResource(R.string.browser_screen_reload),
             onClick = { deps.config.loadSettings() },
-            kind = DsButtonKind.OUTLINE
+            kind = DsButtonKind.OUTLINE,
+            modifier = Modifier.weight(1f)
         )
         DsButton(
             text = stringResource(R.string.claude_settings_screen_validate_save),
             kind = DsButtonKind.PRIMARY,
+            modifier = Modifier.weight(1f),
             onClick = {
                 val parsed: JsonElement? = runCatching { Json.parseToJsonElement(text) }.getOrElse {
                     parseError = "JSON 无效：${it.message}"

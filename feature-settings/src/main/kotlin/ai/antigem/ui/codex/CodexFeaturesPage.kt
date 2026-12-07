@@ -54,19 +54,33 @@ internal fun CodexFeaturesPage(backend: CodexChatBackend, settingsTarget: String
             if (!busy && features?.none { it.stage == "beta" } == true)
                 DsEmptyState(icon = DsRoundedIcons.Settings, title = "此版本未公开可配置的实验功能", kind = DsEmptyStateKind.INLINE)
         }
-        features.orEmpty().filter { it.stage == "beta" }.forEach { feature ->
-            val required = policy?.featureRequirements?.get(feature.name)
+        val betaFeatures = features.orEmpty().filter { it.stage == "beta" }
+        if (betaFeatures.isNotEmpty()) {
             SettingsContentCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(feature.title, style = AntiGemDesign.typography.rowTitle)
-                        Text(feature.name, style = AntiGemDesign.typography.rowSubtitle)
-                        if (feature.description.isNotBlank()) Text(feature.description, style = AntiGemDesign.typography.rowSubtitle)
-                        Text("默认：${if (feature.defaultEnabled) "开启" else "关闭"}" +
-                            if (required != null) " · 受管理" else "", style = AntiGemDesign.typography.rowSubtitle)
+                betaFeatures.forEachIndexed { idx, feature ->
+                    val required = policy?.featureRequirements?.get(feature.name)
+                    if (idx > 0) ai.antigem.ui.designsystem.DsHairlineDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(feature.title, style = AntiGemDesign.typography.rowTitle)
+                            Text(feature.name, style = AntiGemDesign.typography.rowSubtitle)
+                            if (feature.description.isNotBlank()) Text(feature.description, style = AntiGemDesign.typography.rowSubtitle)
+                            Text(
+                                "默认：${if (feature.defaultEnabled) "开启" else "关闭"}" +
+                                    if (required != null) " · 受管理" else "",
+                                style = AntiGemDesign.typography.rowSubtitle
+                            )
+                        }
+                        ai.antigem.ui.designsystem.DsSwitch(
+                            checked = feature.enabled,
+                            enabled = !busy && required == null,
+                            onCheckedChange = { pending = feature }
+                        )
                     }
-                    DsButton(text = if (feature.enabled) "停用" else "启用", kind = DsButtonKind.OUTLINE,
-                        enabled = !busy && required == null, onClick = { pending = feature })
                 }
             }
         }

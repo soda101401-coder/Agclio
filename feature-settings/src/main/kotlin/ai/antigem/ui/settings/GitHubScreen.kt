@@ -213,14 +213,19 @@ private fun InstallCard(state: GitHubManager.State, cardBg: Color) {
         if (GitHubManager.remote) {
             Hint(stringResource(R.string.git_hub_screen_the_github_cli_gh_isn_t_installed))
             Mono("sudo apt install gh        # Debian / Ubuntu\nsudo dnf install gh        # Fedora\nbrew install gh            # macOS / Homebrew")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            ) {
                 DsButton(
                     text = stringResource(R.string.git_hub_screen_install_guide),
+                    modifier = Modifier.weight(1f),
                     onClick = { openUrl(context, GitHubManager.INSTALL_DOCS_URL) },
                     kind = DsButtonKind.OUTLINE
                 )
                 DsButton(
                     text = stringResource(R.string.agent_sheet_ui_refresh),
+                    modifier = Modifier.weight(1f),
                     onClick = { GitHubManager.refresh() },
                     kind = DsButtonKind.PRIMARY
                 )
@@ -230,6 +235,7 @@ private fun InstallCard(state: GitHubManager.State, cardBg: Color) {
         if (!state.installing) {
             DsButton(
                 text = stringResource(R.string.git_hub_screen_install_gh),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = GitHubManager::installGh,
                 kind = DsButtonKind.PRIMARY
             )

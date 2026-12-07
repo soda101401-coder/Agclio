@@ -70,12 +70,12 @@ internal fun NativeMemoryReviewContent(state: NativeMemoryReviewState) {
         DsSettingsRow(title = "来源对照", subtitle = "${state.copies.size} 条记录", expanded = expanded,
             onClick = { expanded = !expanded })
         DsExpandableContent(expanded = expanded) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth()) {
                 val visible = state.copies.take(20)
-                DsSettingsGroup(visible.size) { index ->
-                    val copy = visible[index]
-                    DsSettingsRow(title = copy.name,
+                visible.forEach { copy ->
+                    ai.antigem.ui.designsystem.DsHairlineDivider()
+                    DsSettingsRow(
+                        title = copy.name,
                         subtitle = listOf(
                             if (copy.sourceChanged) "来源版本变化" else "来源版本一致",
                             if (copy.publicEdited) "副本已编辑" else "副本未编辑",
@@ -83,9 +83,17 @@ internal fun NativeMemoryReviewContent(state: NativeMemoryReviewState) {
                                 true -> "原文仍存在"
                                 false -> "未找到原文"
                                 null -> "原文状态未知"
-                            }).joinToString(" · "))
+                            }
+                        ).joinToString(" · ")
+                    )
                 }
-                if (state.copies.size > 20) DsHintBanner(text = "其余 ${state.copies.size - 20} 条请在公共记忆中查看。")
+                if (state.copies.size > 20) {
+                    ai.antigem.ui.designsystem.DsHairlineDivider()
+                    DsHintBanner(
+                        text = "其余 ${state.copies.size - 20} 条请在公共记忆中查看。",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
             }
         }
     }

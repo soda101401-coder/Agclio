@@ -524,17 +524,32 @@ private fun MemoryEditor(
                 Spacer(Modifier.height(8.dp))
                 if (onOpenDistribution != null) {
                     DsHintBanner(text = "原生索引按文件路径引用记忆。修改正文保留原路径；删除、改名或迁移前需要先撤销现有分配。")
-                    DsButton(text = "查看知识分配", kind = DsButtonKind.TEXT,
-                        enabled = !saving, onClick = onOpenDistribution)
                 }
-                DsButton(
-                    text = stringResource(R.string.browser_screen_delete),
-                    onClick = { confirmDelete = true },
-                    kind = DsButtonKind.TEXT,
-                    enabled = !saving,
-                    contentColor = MaterialTheme.colorScheme.error,
-                    minHeight = 36.dp
-                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (onOpenDistribution != null) {
+                        DsButton(
+                            text = "查看知识分配",
+                            kind = DsButtonKind.OUTLINE,
+                            minHeight = 36.dp,
+                            modifier = Modifier.weight(1f),
+                            enabled = !saving,
+                            onClick = onOpenDistribution
+                        )
+                    }
+                    DsButton(
+                        text = stringResource(R.string.browser_screen_delete),
+                        onClick = { confirmDelete = true },
+                        kind = DsButtonKind.OUTLINE,
+                        enabled = !saving,
+                        contentColor = MaterialTheme.colorScheme.error,
+                        minHeight = 36.dp,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }

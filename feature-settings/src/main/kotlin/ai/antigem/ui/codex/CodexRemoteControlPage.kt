@@ -113,7 +113,7 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
                     if (active.expiresAt > now) {
                         SelectionContainer { Text(active.manualCode, style = MaterialTheme.typography.titleLarge) }
                         Text("剩余 ${(active.expiresAt - now).coerceAtLeast(0)} 秒", style = AntiGemDesign.typography.rowSubtitle)
-                        DsButton(text = "检查配对结果", kind = DsButtonKind.OUTLINE, enabled = !busy,
+                        DsButton(text = "检查配对结果", kind = DsButtonKind.OUTLINE, modifier = Modifier.fillMaxWidth(), enabled = !busy,
                             onClick = { operation {
                                 backend.nativeRemotePairingClaimed(active).onSuccess { claimed ->
                                     if (claimed) {

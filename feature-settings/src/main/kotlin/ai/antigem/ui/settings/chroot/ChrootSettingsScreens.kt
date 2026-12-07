@@ -548,18 +548,23 @@ fun ChrootManageScreen(
                                     }
                                 }
                             } else if (usageBusy) DsLoadingRow("测量中…")
-                            Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), modifier = Modifier.padding(top = 6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                            ) {
                                 DsButton(
                                     text = if (usageBusy) "测量中…" else "重新测量",
                                     enabled = !usageBusy,
                                     kind = DsButtonKind.SECONDARY,
                                     minHeight = AntiGemDesign.sizes.touchTarget,
+                                    modifier = Modifier.weight(1f),
                                     onClick = { measure() }
                                 )
                                 DsButton(
                                     text = "清理 apt 缓存",
                                     kind = DsButtonKind.SECONDARY,
                                     minHeight = AntiGemDesign.sizes.touchTarget,
+                                    modifier = Modifier.weight(1f),
                                     onClick = {
                                         ChrootManager.runTask(context, "正在清理 apt 缓存") { log -> ChrootManager.execAsRoot(context, install.path, ChrootScripts.CLEAN_SCRIPT, log) }
                                     }
@@ -651,6 +656,7 @@ fun ChrootManageScreen(
                                 text = "修复",
                                 kind = DsButtonKind.SECONDARY,
                                 minHeight = AntiGemDesign.sizes.touchTarget,
+                                modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     ChrootManager.runTask(context, "正在修复 ${install.name}") { log ->
                                         val st = ChrootManager.start(context, install, onLine = log)
@@ -664,19 +670,26 @@ fun ChrootManageScreen(
                             )
                         }
                         ChrootSection("删除与移除", null, DsRoundedIcons.Delete, AppColors.danger, cardBg, cardBorder) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 DsButton(
                                     text = "删除此 Ubuntu…",
                                     enabled = busy == null,
                                     kind = DsButtonKind.DANGER,
                                     leadingIcon = DsRoundedIcons.Delete,
                                     minHeight = AntiGemDesign.sizes.touchTarget,
+                                    modifier = Modifier.weight(1f),
                                     onClick = { deleteText = ""; confirmDelete = true }
                                 )
                                 if (!isActiveRuntime) {
                                     DsButton(
                                         text = "移除记录（保留文件）",
-                                        kind = DsButtonKind.TEXT,
+                                        kind = DsButtonKind.OUTLINE,
+                                        minHeight = AntiGemDesign.sizes.touchTarget,
+                                        modifier = Modifier.weight(1f),
                                         onClick = { ChrootManager.forget(context, install.path); onDeleted() }
                                     )
                                 }

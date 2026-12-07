@@ -56,16 +56,23 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
                 snapshot.diagnostics.forEach { Text(it, style = AntiGemDesign.typography.rowSubtitle) }
             }
         }
-        inventory?.files.orEmpty().forEach { file ->
-            SettingsContentCard {
-                Text(file.path.substringAfterLast('/'), style = AntiGemDesign.typography.rowTitle)
-                Text(file.layer + " · " + file.path, style = AntiGemDesign.typography.rowSubtitle)
-                DsButton(text = "查看规则", kind = DsButtonKind.OUTLINE, enabled = !busy,
-                    onClick = { operation {
-                        selected = file; content = null; result = null
-                        backend.nativeRuleText(file).onSuccess { content = it }
-                            .onFailure { error = it.message ?: "无法读取规则文件" }
-                    } })
+        val ruleFiles = inventory?.files.orEmpty()
+        if (ruleFiles.isNotEmpty()) {
+            ai.antigem.ui.designsystem.DsSettingsGroup(ruleFiles.size) { idx ->
+                val file = ruleFiles[idx]
+                ai.antigem.ui.designsystem.DsSettingsRow(
+                    title = file.path.substringAfterLast('/'),
+                    subtitle = file.layer + " · " + file.path,
+                    showChevron = true,
+                    enabled = !busy,
+                    onClick = {
+                        operation {
+                            selected = file; content = null; result = null
+                            backend.nativeRuleText(file).onSuccess { content = it }
+                                .onFailure { error = it.message ?: "无法读取规则文件" }
+                        }
+                    }
+                )
             }
         }
         selected?.let { file ->
@@ -75,7 +82,8 @@ internal fun CodexRulesPage(backend: CodexChatBackend) {
                 DsTextField(value = arguments, onValueChange = { arguments = it; result = null },
                     label = "命令参数（每行一个参数）", placeholder = "git\nstatus",
                     singleLine = false, minLines = 3, enabled = !busy)
-                DsButton(text = "官方规则校验", kind = DsButtonKind.PRIMARY, enabled = !busy && content != null &&
+                DsButton(text = "官方规则校验", kind = DsButtonKind.PRIMARY, modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy && content != null &&
                     arguments.lineSequence().any { it.isNotBlank() }, onClick = { operation {
                         result = null
                         val snapshot = content ?: return@operation
