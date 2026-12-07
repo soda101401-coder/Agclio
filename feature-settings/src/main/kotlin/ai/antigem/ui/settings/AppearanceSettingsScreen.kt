@@ -452,10 +452,16 @@ internal fun TerminalLauncherSettings(authPrefs: AuthPreferences, cardBg: Color)
                         context = context, enabled = enable, style = terminalLauncherStyle)
                     coroutineScope.launch { authPrefs.setTerminalLauncherEnabled(enable) }
                 }) })
-            1 -> DsAnchoredChoiceRow(stringResource(R.string.agclio_ui_icon_style), listOf(
-                DsSegmentOption(ai.antigem.data.device.TerminalLauncherManager.STYLE_ANTITERM, "AntiTerm"),
-                DsSegmentOption(ai.antigem.data.device.TerminalLauncherManager.STYLE_TERMUX, "Termux")
-            ), terminalLauncherStyle, ::setTerminalStyle)
+            1 -> AppearanceInlineControl(stringResource(R.string.agclio_ui_icon_style)) {
+                SettingsSegments(
+                    listOf(
+                        ai.antigem.data.device.TerminalLauncherManager.STYLE_ANTITERM to "AntiTerm",
+                        ai.antigem.data.device.TerminalLauncherManager.STYLE_TERMUX to "Termux"
+                    ),
+                    terminalLauncherStyle,
+                    ::setTerminalStyle
+                )
+            }
         }
     }
 }

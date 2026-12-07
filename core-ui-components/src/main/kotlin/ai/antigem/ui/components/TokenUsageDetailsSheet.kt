@@ -100,9 +100,9 @@ internal fun NativeReportedUsageLink(message: ChatMessage, onViewPayload: (() ->
             .sizeIn(minWidth = AntiGemDesign.sizes.touchTarget, minHeight = AntiGemDesign.sizes.touchTarget)
             .wrapContentSize(Alignment.CenterEnd).padding(horizontal = AntiGemDesign.spacing.xs),
         color = MaterialTheme.colorScheme.onSurfaceVariant, style = AntiGemDesign.typography.rowSubtitle)
-    if (show) DsBottomSheet(onDismiss = { show = false }) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = AntiGemDesign.spacing.xl)
-            .padding(bottom = AntiGemDesign.spacing.xxl), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
+    if (show) ai.antigem.ui.designsystem.DsModalDialog(onDismiss = { show = false }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
             Text("AGY 原生回合统计", style = MaterialTheme.typography.titleMedium)
             Text("以下为本次 prompt 返回的原生口径；缓存与思考可能已计入其他字段，不重复相加。不是上下文占用或订阅额度。",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -180,13 +180,12 @@ fun TokenUsageDetailsSheet(
         usage.source
     }
 
-    DsBottomSheet(onDismiss = onDismiss) {
+    ai.antigem.ui.designsystem.DsModalDialog(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = AntiGemDesign.spacing.xl)
-                .padding(bottom = AntiGemDesign.spacing.xxl),
+                .padding(AntiGemDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
         ) {
             Row(

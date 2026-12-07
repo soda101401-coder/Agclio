@@ -1204,41 +1204,18 @@ private fun AddPermissionRuleDialog(
             // Step 1: Select Action
             Text(stringResource(R.string.settings_dialog_1_operation_type), style = AntiGemDesign.typography.rowTitle)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                actionOptions.forEach { (key, label, desc) ->
-                    val isSel = selectedAction == key
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                selectedAction = key
-                                if (patternText.isBlank() || patternText == "*") {
-                                    patternText = if (key == "mcp" || key == "command") "*" else ""
-                                }
-                            },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isSel) dsSoftSelectedFill() else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                        border = BorderStroke(
-                            if (isSel) 1.5.dp else 1.dp,
-                            if (isSel) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            DsRadioButton(
-                                selected = isSel,
-                                onClick = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(label, style = AntiGemDesign.typography.rowTitle, color = MaterialTheme.colorScheme.onSurface)
-                                Text(desc, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
+                    options = actionOptions.map { (key, label, _) -> ai.antigem.ui.designsystem.DsSegmentOption(key, label) },
+                    selected = selectedAction,
+                    onSelect = { key ->
+                        selectedAction = key
+                        if (patternText.isBlank() || patternText == "*") {
+                            patternText = if (key == "mcp" || key == "command") "*" else ""
                         }
                     }
+                )
+                actionOptions.firstOrNull { it.first == selectedAction }?.third?.takeIf { it.isNotBlank() }?.let { desc ->
+                    Text(desc, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 

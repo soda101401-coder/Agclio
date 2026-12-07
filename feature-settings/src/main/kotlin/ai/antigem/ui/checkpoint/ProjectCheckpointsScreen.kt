@@ -412,13 +412,16 @@ private fun CleanOldDialog(p: CheckpointProjectInfo, onDismiss: () -> Unit, onPi
         onConfirm = { onPick(days) },
         onDismiss = onDismiss
     ) {
-        Column {
-            listOf(1 to "1 天", 3 to "3 天", 7 to "7 天", 30 to "30 天").forEach { (d, label) ->
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { days = d }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DsRadioButton(selected = days == d, onClick = { days = d })
-                    Text(label, fontSize = 14.sp)
-                }
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ai.antigem.ui.designsystem.DsSlidingSelector(
+                options = listOf(1 to "1 天", 3 to "3 天", 7 to "7 天", 30 to "30 天").map { (d, label) ->
+                    ai.antigem.ui.designsystem.DsSegmentOption(d, label)
+                },
+                selected = days,
+                onSelect = { days = it },
+                equalWidth = true,
+                style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast
+            )
             Text(stringResource(R.string.project_checkpoints_screen_newer_checkpoints_stay_and_keep_working), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

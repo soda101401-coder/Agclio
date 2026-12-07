@@ -43,18 +43,45 @@ fun AgentCapabilitySettings(
                         }
                     )
                 else Column {
-                        DsAnchoredChoiceRow(
-                            title = control.label,
-                            options = choices.map { DsSegmentOption<String?>(value = it.id, label = it.displayLabel) },
-                            selected = control.selectedId,
-                            onSelect = { value -> if (value != null && choices.any { it.id == value }) onSelect(control.id, value) }
-                        )
+                        if (choices.size in 2..4) {
+                            Column(
+                                modifier = Modifier.padding(
+                                    horizontal = ai.antigem.theme.AntiGemDesign.spacing.lg,
+                                    vertical = ai.antigem.theme.AntiGemDesign.spacing.md
+                                ),
+                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(
+                                    ai.antigem.theme.AntiGemDesign.spacing.sm
+                                )
+                            ) {
+                                Text(
+                                    text = control.label,
+                                    style = ai.antigem.theme.AntiGemDesign.typography.rowTitle,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                ai.antigem.ui.designsystem.DsAdaptiveSlidingSelector(
+                                    options = choices.map { DsSegmentOption(value = it.id, label = it.displayLabel) },
+                                    selected = control.selectedId ?: choices.first().id,
+                                    onSelect = { value -> if (choices.any { it.id == value }) onSelect(control.id, value) }
+                                )
+                            }
+                        } else {
+                            DsAnchoredChoiceRow(
+                                title = control.label,
+                                options = choices.map { DsSegmentOption<String?>(value = it.id, label = it.displayLabel) },
+                                selected = control.selectedId,
+                                onSelect = { value -> if (value != null && choices.any { it.id == value }) onSelect(control.id, value) }
+                            )
+                        }
                         val detail = listOfNotNull(
                             control.description.takeIf { it.isNotBlank() },
                             choices.firstOrNull { it.id == control.selectedId }?.description?.takeIf { it.isNotBlank() }
                         ).distinct().joinToString("\n")
                         if (detail.isNotBlank()) Text(detail,
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier.padding(
+                                start = ai.antigem.theme.AntiGemDesign.spacing.lg,
+                                end = ai.antigem.theme.AntiGemDesign.spacing.lg,
+                                bottom = ai.antigem.theme.AntiGemDesign.spacing.sm
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

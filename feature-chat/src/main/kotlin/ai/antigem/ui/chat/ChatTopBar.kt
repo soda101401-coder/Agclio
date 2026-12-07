@@ -562,11 +562,32 @@ internal fun ChatTopBar(
                             contextState = contextState,
                             sessionUsage = sessionUsage,
                             reportedUsage = reportedUsage,
-                            nativeContextActions = if (currentConv?.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
-                                !isPaseoChat && currentConv.acpProvider == null &&
-                                !currentConv.readOnly && !currentConv.isCloud && !currentConv.sessionId.isNullOrBlank()) {
-                                { ai.antigem.ui.opencode.OpenCodeNativeContextActions(viewModel.openCodeBackend, currentConv.id) }
-                            } else null,
+                            nativeContextActions = when {
+                                currentConv?.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
+                                    !isPaseoChat && currentConv.acpProvider == null &&
+                                    !currentConv.readOnly && !currentConv.isCloud && !currentConv.sessionId.isNullOrBlank() -> {
+                                    { ai.antigem.ui.opencode.OpenCodeNativeContextActions(viewModel.openCodeBackend, currentConv.id) }
+                                }
+                                currentConv != null && !currentConv.readOnly && !isPaseoChat &&
+                                    (currentConv.agent == ai.antigem.domain.model.AgentKind.CODEX ||
+                                        currentConv.agent == ai.antigem.domain.model.AgentKind.CLAUDE) -> {
+                                    {
+                                        Spacer(Modifier.height(8.dp))
+                                        ai.antigem.ui.designsystem.DsButton(
+                                            text = if (contextState.isCompacting) "正在压缩上下文…" else "压缩上下文 (/compact)",
+                                            kind = ai.antigem.ui.designsystem.DsButtonKind.OUTLINE,
+                                            enabled = !contextState.isCompacting,
+                                            minHeight = 34.dp,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = {
+                                                onDismissSessionStats()
+                                                viewModel.sendMessage("/compact")
+                                            }
+                                        )
+                                    }
+                                }
+                                else -> null
+                            },
                             activeTurnUsage = remember(messages) {
                                 messages.lastOrNull { it.role == MessageRole.ASSISTANT && it.turnUsage != null }?.turnUsage
                             }

@@ -881,15 +881,21 @@ private fun ProjectsBackupRestorePage(
                             .fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        DsSettingsGroup(1) {
-                            DsAnchoredChoiceRow(
-                                title = stringResource(R.string.agclio_ui_backup_packaging),
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = stringResource(R.string.agclio_ui_backup_packaging),
+                                style = AntiGemDesign.typography.rowTitle,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            DsSlidingSelector(
                                 options = listOf(
                                     DsSegmentOption("git", stringResource(R.string.agclio_ui_backup_clean)),
                                     DsSegmentOption("full", stringResource(R.string.agclio_ui_backup_full))
                                 ),
                                 selected = backupMode,
-                                onSelect = { backupMode = it }
+                                onSelect = { backupMode = it },
+                                equalWidth = true,
+                                style = DsSlidingSelectorStyle.HighContrast
                             )
                         }
 
@@ -1103,22 +1109,28 @@ private fun ProjectsBackupRestorePage(
                             }
                         }
 
-                        DsSettingsGroup(2) { index ->
-                            when (index) {
-                                0 -> DsAnchoredChoiceRow(
-                                    title = stringResource(R.string.agclio_ui_backup_conflict),
-                                    options = listOf(
-                                        DsSegmentOption("bak", stringResource(R.string.agclio_ui_backup_keep)),
-                                        DsSegmentOption("overwrite", stringResource(R.string.agclio_ui_backup_overwrite))
-                                    ),
-                                    selected = conflictStrategy,
-                                    onSelect = { conflictStrategy = it }
-                                )
-                                1 -> DsSettingsRow(
-                                    title = stringResource(R.string.settings_dialog_restore_to_custom_parent_directory),
-                                    trailing = { DsSwitch(useCustomRestoreDir, { useCustomRestoreDir = it }) }
-                                )
-                            }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = stringResource(R.string.agclio_ui_backup_conflict),
+                                style = AntiGemDesign.typography.rowTitle,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            DsSlidingSelector(
+                                options = listOf(
+                                    DsSegmentOption("bak", stringResource(R.string.agclio_ui_backup_keep)),
+                                    DsSegmentOption("overwrite", stringResource(R.string.agclio_ui_backup_overwrite))
+                                ),
+                                selected = conflictStrategy,
+                                onSelect = { conflictStrategy = it },
+                                equalWidth = true,
+                                style = DsSlidingSelectorStyle.HighContrast
+                            )
+                        }
+                        DsSettingsGroup(1) {
+                            DsSettingsRow(
+                                title = stringResource(R.string.settings_dialog_restore_to_custom_parent_directory),
+                                trailing = { DsSwitch(useCustomRestoreDir, { useCustomRestoreDir = it }) }
+                            )
                         }
 
                         if (conflictStrategy == "overwrite") {
