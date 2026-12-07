@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -475,6 +473,6 @@ internal fun fileKindIcon(kind: FileKind, name: String = ""): ImageVector = when
     FileKind.PDF -> DsRoundedIcons.File
     FileKind.DOCUMENT -> DsRoundedIcons.File
     FileKind.APK -> DsRoundedIcons.Package
-    FileKind.FONT -> Icons.Outlined.FontDownload
+    FileKind.FONT -> DsRoundedIcons.File
     FileKind.BINARY -> DsRoundedIcons.File
 }

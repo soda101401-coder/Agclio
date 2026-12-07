@@ -19,8 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -70,8 +68,8 @@ private fun rootIcon(kind: String): ImageVector = when (kind) {
     "documents" -> DsRoundedIcons.File
     "camera" -> DsRoundedIcons.Camera
     "pictures" -> DsRoundedIcons.Image
-    "movies" -> Icons.Outlined.Movie
-    "music" -> Icons.Outlined.MusicNote
+    "movies" -> DsRoundedIcons.Play
+    "music" -> DsRoundedIcons.AudioWave
     "sdcard" -> DsRoundedIcons.SdCard
     "root" -> DsRoundedIcons.Storage
     else -> DsRoundedIcons.Folder
@@ -252,11 +250,11 @@ private fun openOptionsFor(entry: ExplorerEntry, ideAvailable: Boolean, contentI
     val external = OpenOption(
         OpenChoice.EXTERNAL,
         when (k) {
-            FileKind.VIDEO -> Icons.Outlined.PlayCircle
-            FileKind.AUDIO -> Icons.Outlined.MusicNote
+            FileKind.VIDEO -> DsRoundedIcons.Play
+            FileKind.AUDIO -> DsRoundedIcons.AudioWave
             FileKind.IMAGE -> DsRoundedIcons.Image
-            FileKind.PDF -> Icons.Outlined.PictureAsPdf
-            FileKind.APK -> Icons.Outlined.InstallMobile
+            FileKind.PDF -> DsRoundedIcons.File
+            FileKind.APK -> DsRoundedIcons.Package
             else -> DsRoundedIcons.External
         },
         when (k) {

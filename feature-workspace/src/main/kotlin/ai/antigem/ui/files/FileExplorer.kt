@@ -86,6 +86,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import ai.antigem.ui.designsystem.DsCircleIconButton
+import ai.antigem.ui.designsystem.DsProgressRing
 
 /** Files picked with Copy / Cut, shared by every explorer (copy in the Files screen, paste in a picker). */
 object ExplorerClipboard {
@@ -1151,13 +1153,15 @@ fun FileExplorer(
         },
         floatingActionButton = {
             AnimatedVisibility(!selecting && !searching && loaded, enter = AppMotion.Transitions.selectionEnter(AntiGemDesign.reducedMotion), exit = AppMotion.Transitions.selectionExit(AntiGemDesign.reducedMotion)) {
-                FloatingActionButton(
+                DsCircleIconButton(
+                    icon = DsRoundedIcons.Add,
+                    contentDescription = stringResource(R.string.workspace_folder_browser_dialog_create),
                     onClick = { createOpen = true },
-                    modifier = Modifier.size(44.dp),
-                    shape = CircleShape,
+                    size = 44.dp,
                     containerColor = dsHighContrastFill(),
-                    contentColor = dsOnHighContrastFill()
-                ) { Icon(DsRoundedIcons.Add, contentDescription = stringResource(R.string.workspace_folder_browser_dialog_create)) }
+                    contentColor = dsOnHighContrastFill(),
+                    border = null
+                )
             }
         }
     ) { padding ->
@@ -1305,9 +1309,9 @@ fun FileExplorer(
                                 if (refreshing) {
                                     DsActivityIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
                                 } else {
-                                    CircularProgressIndicator(
-                                        progress = { pullFraction },
-                                        modifier = Modifier.size(20.dp),
+                                    DsProgressRing(
+                                        progress = pullFraction,
+                                        diameter = 20.dp,
                                         strokeWidth = 2.5.dp,
                                         color = if (pullArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )

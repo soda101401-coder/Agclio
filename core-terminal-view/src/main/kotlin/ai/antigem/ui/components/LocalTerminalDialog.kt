@@ -104,6 +104,7 @@ enum class ModifierState {
 fun LocalTerminalDialog(
     onDismiss: () -> Unit
 ) {
+    // ui-native: full-screen local Termux terminal modal window
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -465,7 +466,7 @@ fun LocalTerminalContent(
                         }
                     }
                 }
-                HorizontalDivider(color = ai.antigem.theme.AppColors.editorText.copy(alpha = 0.1f), thickness = 0.5.dp)
+                DsHairlineDivider(color = ai.antigem.theme.AppColors.editorText.copy(alpha = 0.1f))
             }
 
             // NATIVE TERMUX TERMINAL VIEW (Full Screen, spans from the very top pixel)

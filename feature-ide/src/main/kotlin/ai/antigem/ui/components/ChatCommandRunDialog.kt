@@ -40,6 +40,7 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.ide.IdeExecutionRequest
 import ai.antigem.ui.ide.IdeExecutionRunnerSheet
+import ai.antigem.ui.designsystem.DsActionPair
 
 /**
  * Runs a chat bash command in a fresh interactive terminal over the chat. The user first sees (and can edit) the command;
@@ -99,7 +100,7 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
         Column(verticalArrangement = Arrangement.spacedBy(ai.antigem.theme.AntiGemDesign.spacing.md)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(AppColors.primary.copy(alpha = 0.15f)),
+                    Modifier.size(34.dp).clip(RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.sm)).background(AppColors.primary.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(DsRoundedIcons.Terminal, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
@@ -112,13 +113,14 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
             }
 
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(ai.antigem.theme.AntiGemDesign.radii.sm),
                 color = ai.antigem.theme.AppColors.terminalBg,
                 border = BorderStroke(1.dp, AppColors.primary.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     Text("$ ", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppColors.terminalFg)
+                    // ui-native: monospace terminal command input with inline '$ ' prompt prefix
                     androidx.compose.foundation.text.BasicTextField(
                         value = value,
                         onValueChange = { value = it },
@@ -150,19 +152,13 @@ private fun CommandConfirmCard(initial: String, onCancel: () -> Unit, onRun: (St
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                DsButton(
-                    text = stringResource(R.string.accounts_ui_cancel),
-                    onClick = onCancel,
-                    kind = DsButtonKind.TEXT
-                )
-                DsButton(
-                    text = stringResource(R.string.agy_cloud_ui_run),
-                    onClick = run,
-                    enabled = canRun,
-                    leadingIcon = DsRoundedIcons.Play
-                )
-            }
+            DsActionPair(
+                secondaryLabel = stringResource(R.string.accounts_ui_cancel),
+                primaryLabel = stringResource(R.string.agy_cloud_ui_run),
+                onSecondary = onCancel,
+                onPrimary = run,
+                primaryEnabled = canRun
+            )
         }
     }
 }

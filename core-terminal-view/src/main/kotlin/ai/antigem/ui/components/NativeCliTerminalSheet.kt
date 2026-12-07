@@ -259,6 +259,7 @@ fun NativeCliTerminalDialog(
         return@DarkWorkspaceTheme
     }
 
+    // ui-native: full-screen native CLI terminal modal window
     Dialog(
         onDismissRequest = cleanupAndDismiss,
         properties = DialogProperties(
