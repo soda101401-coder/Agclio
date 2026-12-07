@@ -754,7 +754,8 @@ object RuntimeEnvironments {
         workspace: File? = null
     ): RuntimeEnvironment = RuntimeEnvironment.IndependentLinux(context.applicationContext, distro,
         policy ?: LinuxExecPolicy.DEFAULT, workspace,
-        preference = policy?.let(LinuxExecutorSelector::preference) ?: LinuxExecutorPreference.AUTO)
+        preference = policy?.let(LinuxExecutorSelector::preference) ?:
+            LinuxEnvironmentManager.executorPreference(context, distro))
 
     fun withWorkspace(runtime: RuntimeEnvironment, workspace: File?): RuntimeEnvironment =
         if (runtime is RuntimeEnvironment.IndependentLinux && workspace != null) runtime.withWorkspace(workspace)
@@ -775,7 +776,7 @@ object RuntimeEnvironments {
             ChrootManager.installs,
             ChrootManager.activePath,
             LocalEnvironmentManager.installerState,
-            LinuxEnvironmentManager.states
+            combine(LinuxEnvironmentManager.states, LinuxEnvironmentManager.executorChanges) { _, _ -> Unit }
         ) { type, installs, activePath, _, _ ->
             selected(app, type) { installs.firstOrNull { it.path == activePath } }
         }.flowOn(Dispatchers.IO)

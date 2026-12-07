@@ -1910,7 +1910,7 @@ object LocalTerminalManager {
 
     /** Independent Linux terminal; no Termux executable or PRoot-Distro state. */
     fun openStandaloneLinuxTerminal(context: Context, distro: LinuxTerminalRuntime,
-        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) =
+        policy: LinuxExecPolicy? = null) =
         openLinuxHostTerminal(context, distro, policy, persistent = false)
 
     /** Explicit guest directory entry. The existing service-owned PTY interprets
@@ -1923,7 +1923,7 @@ object LocalTerminalManager {
 
     /** Explicit persistent session; shares the same environment use lease as Agent stdio. */
     fun openPersistentLinuxTerminal(context: Context, distro: LinuxTerminalRuntime,
-        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT) {
+        policy: LinuxExecPolicy? = null) {
         openLinuxHostTerminal(context, distro, policy, persistent = true)
     }
 
@@ -1934,7 +1934,8 @@ object LocalTerminalManager {
             try {
                 check(LinuxEnvironmentManager.installed(app, distro)) { "Linux 环境未安装" }
                 val selectedPolicy = policy ?: withContext(Dispatchers.IO) {
-                    val selection = LinuxEnvironmentManager.selectExecutor(app, distro, LinuxExecutorPreference.AUTO)
+                    val selection = LinuxEnvironmentManager.selectExecutor(app, distro,
+                        LinuxEnvironmentManager.executorPreference(app, distro))
                     LinuxExecutorSelector.policy(checkNotNull(selection.executor) { selection.reason })
                 }
                 check(LinuxEnvironmentManager.canExecute(app, selectedPolicy)) { "当前 Linux 执行器不可用" }

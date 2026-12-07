@@ -57,6 +57,44 @@ object LinuxEnvironmentManager {
     private val _states = MutableStateFlow<Map<LinuxTerminalRuntime, LinuxInstallStatus>>(emptyMap())
     val states = _states.asStateFlow()
     val dnsStates get() = RuntimeHostClient.dns
+    private val _executorChanges = MutableStateFlow(0L)
+    internal val executorChanges = _executorChanges.asStateFlow()
+
+    private fun executorPreferenceFile(context: Context, distro: LinuxTerminalRuntime) =
+        File(context.filesDir, "linux-executors/" + distro.container)
+
+    /** Read from disk so the UI and separate runtime service share one preference. */
+    fun executorPreference(context: Context, distro: LinuxTerminalRuntime): LinuxExecutorPreference {
+        val file = executorPreferenceFile(context, distro)
+        if (!file.exists()) return LinuxExecutorPreference.AUTO
+        return LinuxExecutorPreference.valueOf(file.readText().trim())
+    }
+
+    fun setExecutorPreference(context: Context, distro: LinuxTerminalRuntime, preference: LinuxExecutorPreference) {
+        require(canExecute(context, preference)) { "Requested Linux executor is not packaged" }
+        synchronized(lock) {
+            val file = executorPreferenceFile(context, distro)
+            val directory = checkNotNull(file.parentFile).toPath()
+            Files.createDirectories(directory)
+            val stage = Files.createTempFile(directory, ".executor-", ".tmp")
+            try {
+                Files.write(stage, preference.name.toByteArray(Charsets.UTF_8))
+                Files.move(stage, file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } finally { Files.deleteIfExists(stage) }
+            _executorChanges.value++
+        }
+    }
+
+    fun canExecute(context: Context, preference: LinuxExecutorPreference): Boolean = when (preference) {
+        LinuxExecutorPreference.AUTO -> supported(context)
+        LinuxExecutorPreference.CREST -> canExecute(context, LinuxExecPolicy.DEFAULT)
+        LinuxExecutorPreference.PROOT -> canExecute(context, LinuxExecPolicy.KERNEL_EXEC)
+    }
+
+    /** Resolve the configured choice for a new operation; explicit choices never fall back. */
+    fun configuredExecutorPolicy(context: Context, distro: LinuxTerminalRuntime): LinuxExecPolicy? =
+        selectExecutor(context, distro, executorPreference(context, distro)).executor?.let(LinuxExecutorSelector::policy)
 
     private fun dnsState(context: Context, distro: LinuxTerminalRuntime, operation: String,
         servers: List<String>? = null): LinuxDnsState = if (RuntimeHostService.isRuntimeProcess(context)) {
@@ -881,7 +919,7 @@ object LinuxEnvironmentManager {
     fun startStdio(
         context: Context, distro: LinuxTerminalRuntime, argv: List<String>,
         redirectErrorStream: Boolean = false, workspace: File? = null,
-        policy: LinuxExecPolicy = LinuxExecPolicy.DEFAULT
+        policy: LinuxExecPolicy? = null
     ): RuntimeExecutionHandle = RuntimeEnvironments.independentLinux(context, distro, policy, workspace)
         .start(RuntimeLaunchRequest(argv, redirectErrorStream = redirectErrorStream))
 

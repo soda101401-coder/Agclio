@@ -9,6 +9,7 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LinuxExecPolicy
+import ai.antigem.data.local.LinuxExecutorPreference
 import ai.antigem.data.local.LinuxInstallPhase
 import ai.antigem.data.local.LinuxMaintenanceOperation
 import ai.antigem.ui.designsystem.DsConfirmDialog
@@ -153,9 +154,14 @@ private fun IndependentLinuxDetail(
 ) {
     val context = LocalContext.current
     val states by LinuxEnvironmentManager.states.collectAsState()
-    // Keep Crest as default; use the explicit PRoot policy only when it is the sole packaged executor.
-    val openPolicy = LinuxExecPolicy.entries.firstOrNull { LinuxEnvironmentManager.canExecute(context, it) }
-    val supported = openPolicy != null
+    var preference by remember(selected) {
+        mutableStateOf(LinuxEnvironmentManager.executorPreference(context, selected))
+    }
+    var openPolicy by remember(selected) { mutableStateOf<LinuxExecPolicy?>(null) }
+    val supported = LinuxEnvironmentManager.canExecute(context, preference)
+    val executorScope = rememberCoroutineScope()
+    var savingExecutor by remember(selected) { mutableStateOf(false) }
+    var executorError by remember(selected) { mutableStateOf<String?>(null) }
     val canInstall = LinuxEnvironmentManager.canInstall()
     var pendingInstall by remember(selected) { mutableStateOf(installRequested) }
     var page by remember { mutableStateOf<LinuxDetailPage?>(null) }
@@ -184,6 +190,17 @@ private fun IndependentLinuxDetail(
                 pendingInstall = false
                 diagnosticError = error.message ?: "Environment inspection failed"
             }
+        }
+    }
+    LaunchedEffect(selected, selectedStatus, preference, refresh) {
+        openPolicy = null
+        if (LinuxEnvironmentManager.installed(context, selected)) {
+            try {
+                openPolicy = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    LinuxEnvironmentManager.configuredExecutorPolicy(context, selected)
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { executorError = failure.message }
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
@@ -217,6 +234,49 @@ private fun IndependentLinuxDetail(
         val idle = inspected?.admission == "IDLE" && !busy
         val installed = inspected?.installedImage != null
         val interrupted = inspected?.state == "INTERRUPTED"
+        DsSectionHeader(stringResource(R.string.linux_executor_title))
+        DsSettingsGroup(LinuxExecutorPreference.entries.size, containerColor = cardBg) { index ->
+            val choice = LinuxExecutorPreference.entries[index]
+            val available = LinuxEnvironmentManager.canExecute(context, choice)
+            val title = when (choice) {
+                LinuxExecutorPreference.AUTO -> stringResource(R.string.settings_terminal_shell_auto)
+                LinuxExecutorPreference.CREST -> "Crest"
+                LinuxExecutorPreference.PROOT -> "PRoot"
+            }
+            DsSettingsRow(title = title,
+                subtitle = when {
+                    !available -> stringResource(R.string.linux_executor_not_available)
+                    choice == LinuxExecutorPreference.AUTO -> if (preference == choice && openPolicy != null)
+                        stringResource(R.string.linux_executor_auto_resolved,
+                            if (openPolicy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest")
+                    else stringResource(R.string.linux_executor_auto_description)
+                    else -> stringResource(R.string.linux_executor_explicit_description)
+                },
+                trailing = if (preference == choice) ({
+                    Text(stringResource(R.string.linux_executor_selected),
+                        style = AntiGemDesign.typography.rowSubtitle)
+                }) else null,
+                enabled = available && !busy && !savingExecutor,
+                onClick = {
+                    if (choice != preference && !savingExecutor) {
+                        savingExecutor = true
+                        executorError = null
+                        executorScope.launch {
+                            try {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    LinuxEnvironmentManager.setExecutorPreference(context, selected, choice)
+                                }
+                                openPolicy = null
+                                preference = choice
+                            } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (failure: Exception) { executorError = failure.message }
+                            finally { savingExecutor = false }
+                        }
+                    }
+                })
+        }
+        SettingsSectionFooter(stringResource(R.string.linux_executor_new_processes))
+        executorError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val actions = mutableListOf<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>()
         val maintenance = mutableListOf<Pair<String, LinuxMaintenanceOperation>>()
         run {
@@ -228,10 +288,10 @@ private fun IndependentLinuxDetail(
             } else if (idle && inspected?.state == "NOT_INSTALLED" && canInstall) {
                 actions.add(Triple(stringResource(R.string.linux_independent_install), DsRoundedIcons.Download) { LinuxEnvironmentManager.start(context, selected) })
             } else if (inspected != null && !interrupted) {
-                if (installed && supported && inspected.tickets.isEmpty() &&
+                if (installed && supported && openPolicy != null && !savingExecutor && inspected.tickets.isEmpty() &&
                     inspected.state in setOf("INSTALLED", "OLD_IMAGE", "IN_USE")) {
                     actions.add(Triple(stringResource(R.string.linux_independent_open), DsRoundedIcons.Terminal) {
-                        LocalTerminalManager.openStandaloneLinuxTerminal(context, selected, checkNotNull(openPolicy))
+                        LocalTerminalManager.openStandaloneLinuxTerminal(context, selected)
                         onOpenTerminal()
                     })
                 }
@@ -255,7 +315,7 @@ private fun IndependentLinuxDetail(
         }
         DsSectionHeader(stringResource(R.string.linux_settings_system))
         LinuxSystemManagementSettings(cardBg, selected, openPolicy,
-            enabled = installed && !busy && !interrupted, onOpenTerminal = onOpenTerminal,
+            enabled = installed && !busy && !interrupted && !savingExecutor, onOpenTerminal = onOpenTerminal,
             onOpenNetwork = { page = LinuxDetailPage.NETWORK })
         DsSectionHeader(stringResource(R.string.linux_settings_maintenance))
         DsSettingsGroup(3, containerColor = cardBg) { index ->
