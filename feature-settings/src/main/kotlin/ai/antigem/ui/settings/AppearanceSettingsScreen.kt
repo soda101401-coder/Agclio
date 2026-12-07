@@ -303,7 +303,7 @@ private fun AppearanceSubScreen(
                             ),
                             ai.antigem.ui.designsystem.DsSegmentOption(
                                 ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE,
-                                stringResource(R.string.agclio_ui_nav_capsule_workspace)
+                                "折叠胶囊"
                             ),
                             ai.antigem.ui.designsystem.DsSegmentOption(
                                 ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE,
