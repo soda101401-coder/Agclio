@@ -362,9 +362,7 @@ internal fun ChatComposerArea(
                         }
                     }
                 }
-                val hasWorkspace = if (currentConv?.isCloud == true) currentConv.cloudProjectId != null
-                    else !currentConv?.workspaceUri.isNullOrBlank()
-                val separateWorkspace = showBottomWorkspace && hasWorkspace &&
+                val separateWorkspace = showBottomWorkspace &&
                     workspaceLayout == ai.antigem.data.preferences.ComposerWorkspaceLayout.SEPARATE
 
                 val visibleRunSnapshot = if (!isReadOnlyChat) {

@@ -224,15 +224,25 @@ fun ChatInputBar(
                             R.string.chat_input_bar_reply_to,
                             (selectedModel.displayName.split(" ").firstOrNull() ?: "Gemini").toString()
                         )
+                        val inputLineHeight = 22.sp
+                        val inputLineHeightDp = with(androidx.compose.ui.platform.LocalDensity.current) { inputLineHeight.toDp() }
+                        @Suppress("DEPRECATION")
+                        val baseInputTextStyle = LocalTextStyle.current.copy(
+                            fontSize = 15.5.sp,
+                            lineHeight = inputLineHeight,
+                            lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                                alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+                                trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.None
+                            ),
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+                        )
                         androidx.compose.foundation.text.BasicTextField(
                             state = textFieldState,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester)
                                 .padding(horizontal = 6.dp, vertical = 8.dp),
-                            textStyle = TextStyle(
-                                fontSize = 15.5.sp,
-                                lineHeight = 22.sp,
+                            textStyle = baseInputTextStyle.copy(
                                 color = MaterialTheme.colorScheme.onSurface
                             ),
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(composerInk),
@@ -240,15 +250,17 @@ fun ChatInputBar(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                             decorator = { innerTextField ->
                                 Box(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = inputLineHeightDp),
                                     contentAlignment = Alignment.CenterStart
                                 ) {
                                     if (textFieldState.text.isEmpty()) {
                                         Text(
                                             text = placeholderText,
-                                            fontSize = 15.5.sp,
-                                            lineHeight = 22.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                            style = baseInputTextStyle.copy(
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                            ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
