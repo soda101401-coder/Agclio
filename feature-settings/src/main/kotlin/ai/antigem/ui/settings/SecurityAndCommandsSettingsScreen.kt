@@ -298,33 +298,9 @@ private fun CommandsSubScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_global_security_policies),
-                        style = AntiGemDesign.typography.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.settings_dialog_live_daemon_settings_applied_across_all_workspaces),
-                        style = AntiGemDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                PermissionRefreshAction(
-                    loading = isGlobalSettingsLoading,
-                    onRefresh = onRefreshSecurityAndProjects
-                )
-            }
-
             if (isGlobalSettingsLoading) {
                 Box(
                     modifier = Modifier
@@ -338,18 +314,18 @@ private fun CommandsSubScreen(
                 DsCard(
                     modifier = Modifier.fillMaxWidth(),
                     containerColor = cardBg,
-                    contentPadding = PaddingValues(0.dp)
+                    contentPadding = PaddingValues(24.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Icon(
                             imageVector = DsRoundedIcons.Disconnected,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(48.dp)
+                            modifier = Modifier.size(40.dp)
                         )
                         Text(
                             text = stringResource(R.string.settings_dialog_unable_to_load_permissions_from_agy_hub),
@@ -358,13 +334,11 @@ private fun CommandsSubScreen(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                         Text(
-                            text = stringResource(R.string.settings_dialog_could_not_retrieve_daemon_permissions_and_security, (globalSettingsError ?: "RPC connection failed").toString()),
+                            text = globalSettingsError ?: "RPC 连接失败",
                             style = AntiGemDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            lineHeight = 17.sp
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
                         DsButton(
                             text = stringResource(R.string.settings_dialog_retry_connection),
                             onClick = onRefreshSecurityAndProjects,
@@ -399,468 +373,498 @@ private fun CommandsSubScreen(
     }
     val selectedPreset = catalog?.options?.firstOrNull { it.selected }?.id
     var customExpanded by remember(hubUrl) { mutableStateOf(false) }
+    var rulesExpanded by remember { mutableStateOf(false) }
+    var projectsExpanded by remember { mutableStateOf(false) }
+    var selectedFilter by remember { mutableStateOf("ALL") }
+    var showAddRuleDialog by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // Top Header with Sync Info & Refresh Button
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.settings_dialog_global_security_policies),
-                    style = AntiGemDesign.typography.rowTitle,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(R.string.settings_dialog_live_daemon_settings_applied_across_all_workspaces),
-                    style = AntiGemDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            PermissionRefreshAction(
-                loading = isGlobalSettingsLoading || isProjectsLoading,
-                onRefresh = onRefreshSecurityAndProjects
-            )
+    val grants = globalSecuritySettings.globalPermissionGrants
+    val allRules = remember(grants) {
+        buildList {
+            grants.allow.forEach { add(PermissionGrantRule.parse(it, "ALLOW")) }
+            grants.deny.forEach { add(PermissionGrantRule.parse(it, "DENY")) }
+            grants.ask.forEach { add(PermissionGrantRule.parse(it, "ASK")) }
         }
+    }
+    val filteredRules = remember(allRules, selectedFilter) {
+        if (selectedFilter == "ALL") allRules
+        else allRules.filter { it.action.equals(selectedFilter, ignoreCase = true) }
+    }
 
-        // ==========================================
-        // 1. ARTIFACT REVIEW POLICY
-        // ==========================================
-        Column {
-            Text(
-                text = stringResource(R.string.settings_dialog_artifact_review_policy),
-                style = AntiGemDesign.typography.rowTitle,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = stringResource(R.string.settings_dialog_controls_whether_the_assistant_asks_you_to),
-                style = AntiGemDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        AgentModeSetting(
-            options = listOf("ARTIFACT_REVIEW_MODE_ALWAYS", "ARTIFACT_REVIEW_MODE_AUTO", "ARTIFACT_REVIEW_MODE_TURBO"),
-            selected = activeArtifactReview,
-            label = { mode -> when (mode) {
-                "ARTIFACT_REVIEW_MODE_AUTO" -> "智能审阅"
-                "ARTIFACT_REVIEW_MODE_TURBO" -> stringResource(R.string.settings_dialog_auto_turbo)
-                else -> stringResource(R.string.settings_dialog_always_ask)
-            } },
-            description = { mode -> when (mode) {
-                "ARTIFACT_REVIEW_MODE_AUTO" -> "由 Agent 决定是否请求审阅"
-                "ARTIFACT_REVIEW_MODE_TURBO" -> stringResource(R.string.settings_dialog_edits_and_creates_documents_immediately_without_asking)
-                else -> stringResource(R.string.settings_dialog_suspends_and_requests_your_approval_before_saving)
-            } },
-            onSelect = onSetGlobalArtifactReviewMode
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // ==========================================
-        // 2. SECURITY PRESETS
-        // ==========================================
-        Column {
-            Text(
-                text = stringResource(R.string.settings_dialog_security_presets),
-                style = AntiGemDesign.typography.rowTitle,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = stringResource(R.string.settings_dialog_controls_terminal_command_execution_and_file_access),
-                style = AntiGemDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        val presets = listOf(
-            Triple(
-                "DEFAULT",
-                stringResource(R.string.review_ui_mode_default_title),
-                stringResource(R.string.review_ui_mode_default_description)
-            ) to (stringResource(R.string.review_ui_badge_recommended) to ai.antigem.theme.AppColors.accentTeal),
-            Triple(
-                "FULL_MACHINE",
-                "手动·全盘",
-                stringResource(R.string.review_ui_mode_full_machine_description)
-            ) to (stringResource(R.string.review_ui_badge_open_files) to ai.antigem.theme.AppColors.warning),
-            Triple(
-                "TURBO",
-                stringResource(R.string.review_ui_mode_turbo_title),
-                stringResource(R.string.review_ui_mode_turbo_description)
-            ) to (stringResource(R.string.review_ui_badge_full_auto) to QuotaGreen),
-            Triple(
-                "CUSTOM",
-                stringResource(R.string.review_ui_mode_custom_title),
-                stringResource(R.string.review_ui_mode_custom_description)
-            ) to (stringResource(R.string.review_ui_badge_custom) to ai.antigem.theme.AppColors.accentAlt)
-        )
-
-        presets.filter { (presetInfo, _) ->
-            val id = when (presetInfo.first) {
+    val visiblePresets = remember(catalog) {
+        listOf("DEFAULT", "FULL_MACHINE", "TURBO", "CUSTOM").filter { key ->
+            val id = when (key) {
                 "DEFAULT" -> "manual"
                 "FULL_MACHINE" -> "wide"
                 "TURBO" -> "auto"
                 else -> null
             }
             id == null || catalog?.options?.any { it.id == id && it.supported } == true
-        }.forEach { (presetInfo, badgeInfo) ->
-            val (presetKey, title, desc) = presetInfo
-            val (badgeText, badgeColor) = badgeInfo
-            val isSelected = when (presetKey) {
-                "DEFAULT" -> selectedPreset == "manual"
-                "FULL_MACHINE" -> selectedPreset == "wide"
-                "TURBO" -> selectedPreset == "auto"
-                "CUSTOM" -> catalog?.customPreset == true
-                else -> false
-            }
-            val selectPreset: () -> Unit = {
-                when (presetKey) {
-                    "DEFAULT" -> { customExpanded = false; onSetGlobalSecurityPreset("manual") }
-                    "FULL_MACHINE" -> { customExpanded = false; onSetGlobalSecurityPreset("wide") }
-                    "TURBO" -> { customExpanded = false; onSetGlobalSecurityPreset("auto") }
-                    "CUSTOM" -> { customExpanded = !customExpanded }
-                }
-            }
-
-            DsCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
-                    .clickable(onClick = selectPreset),
-                containerColor = if (isSelected) dsSoftSelectedFill() else cardBg,
-                borderColor = if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f) else MaterialTheme.colorScheme.outlineVariant,
-                contentPadding = PaddingValues(0.dp)
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        DsRadioButton(
-                            selected = isSelected,
-                            onClick = selectPreset,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = title,
-                            style = AntiGemDesign.typography.rowTitle,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        DsStatusPill(label = badgeText, dotColor = badgeColor)
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = desc,
-                        style = AntiGemDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 16.sp,
-                        modifier = Modifier.padding(start = 32.dp)
-                    )
-
-                    // Granular Controls inside Custom Mode
-                    if (presetKey == "CUSTOM" && (customExpanded || isSelected)) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        DsHairlineDivider()
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Granular: Terminal Execution
-                        Text(
-                            text = stringResource(R.string.settings_dialog_terminal_command_execution),
-                            style = AntiGemDesign.typography.rowTitle,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        val selectedTerminalPolicy = activeAutoExec
-                        ai.antigem.ui.designsystem.DsSlidingSelector(
-                            options = listOf(
-                                ai.antigem.ui.designsystem.DsSegmentOption(
-                                    "CASCADE_COMMANDS_AUTO_EXECUTION_OFF",
-                                    stringResource(R.string.settings_dialog_ask_every_time)
-                                ),
-                                ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "智能"),
-                                ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX", "沙箱"),
-                                ai.antigem.ui.designsystem.DsSegmentOption(
-                                    "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER",
-                                    stringResource(R.string.settings_dialog_auto_run_eager)
-                                )
-                            ),
-                            selected = selectedTerminalPolicy,
-                            onSelect = onSetGlobalCustomTerminalPolicy,
-                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                            equalWidth = true,
-                            contentPadding = PaddingValues(3.dp),
-                            itemSpacing = 4.dp,
-                            itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                            minItemHeight = 36.dp,
-                            textStyle = MaterialTheme.typography.labelMedium
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Granular: Files Outside Workspace
-                        Text(
-                            text = stringResource(R.string.settings_dialog_files_outside_workspace),
-                            style = AntiGemDesign.typography.rowTitle,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        val selectedFilePolicy = when {
-                            activeFileAccess.contains("ALLOW", ignoreCase = true) -> "AGENT_SETTING_POLICY_ALLOW"
-                            activeFileAccess.contains("DENY", ignoreCase = true) -> "AGENT_SETTING_POLICY_DENY"
-                            activeFileAccess.contains("ASK", ignoreCase = true) -> "AGENT_SETTING_POLICY_ASK"
-                            else -> ""
-                        }
-                        ai.antigem.ui.designsystem.DsSlidingSelector(
-                            options = listOf(
-                                ai.antigem.ui.designsystem.DsSegmentOption(
-                                    "AGENT_SETTING_POLICY_ASK",
-                                    stringResource(R.string.settings_dialog_ask)
-                                ),
-                                ai.antigem.ui.designsystem.DsSegmentOption(
-                                    "AGENT_SETTING_POLICY_ALLOW",
-                                    stringResource(R.string.settings_dialog_allow)
-                                ),
-                                ai.antigem.ui.designsystem.DsSegmentOption(
-                                    "AGENT_SETTING_POLICY_DENY",
-                                    stringResource(R.string.settings_dialog_deny)
-                                )
-                            ),
-                            selected = selectedFilePolicy,
-                            onSelect = onSetGlobalCustomFileAccessPolicy,
-                            style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
-                            equalWidth = true,
-                            contentPadding = PaddingValues(3.dp),
-                            itemSpacing = 4.dp,
-                            itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                            minItemHeight = 36.dp,
-                            textStyle = MaterialTheme.typography.labelMedium
-                        )
-                    }
-                }
-            }
         }
+    }
 
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // ==========================================
-        // 3. SECURITY & SANDBOX TOGGLE
-        // ==========================================
-        SettingsGroupCard(color = cardBg) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            text = stringResource(R.string.settings_dialog_terminal_sandbox_isolation),
-                            style = AntiGemDesign.typography.rowTitle,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (activeSandbox) stringResource(R.string.settings_dialog_enabled_isolates_commands_in_sandbox_without_host)
-                            else stringResource(R.string.settings_dialog_disabled_recommended_for_hub_commands_execute_directly),
-                            style = AntiGemDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 15.sp
-                        )
-                    }
-                    DsSwitch(
-                        checked = activeSandbox,
-                        onCheckedChange = { onSetGlobalTerminalSandbox(it) }
-                    )
-                }
-
-
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // ==========================================
-        // 4. GRANULAR PERMISSION GRANTS (globalPermissionGrants)
-        // ==========================================
-        val grants = globalSecuritySettings.globalPermissionGrants
-        val allRules = remember(grants) {
-            val list = mutableListOf<PermissionGrantRule>()
-            grants.allow.forEach { list.add(PermissionGrantRule.parse(it, "ALLOW")) }
-            grants.deny.forEach { list.add(PermissionGrantRule.parse(it, "DENY")) }
-            grants.ask.forEach { list.add(PermissionGrantRule.parse(it, "ASK")) }
-            list
-        }
-
-        var selectedFilter by remember { mutableStateOf("ALL") }
-        var showAddRuleDialog by remember { mutableStateOf(false) }
-
-        val filteredRules = remember(allRules, selectedFilter) {
-            if (selectedFilter == "ALL") allRules
-            else allRules.filter { it.action.equals(selectedFilter, ignoreCase = true) }
-        }
-
-        Column {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .bouncyVerticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xl)
+    ) {
+        // 1. Execution & Review
+        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_granular_permission_grants),
-                        style = AntiGemDesign.typography.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.settings_dialog_explicit_allow_deny_and_ask_rules_for),
-                        style = AntiGemDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                DsButton(
-                    text = stringResource(R.string.settings_dialog_add_rule),
-                    onClick = { showAddRuleDialog = true },
-                    kind = DsButtonKind.PRIMARY,
-                    leadingIcon = DsRoundedIcons.Add,
-                    minHeight = AntiGemDesign.sizes.touchTarget
+                DsSectionHeader(title = "执行与审阅")
+                PermissionRefreshAction(
+                    loading = isGlobalSettingsLoading || isProjectsLoading,
+                    onRefresh = onRefreshSecurityAndProjects
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            SettingsGroupCard(color = cardBg) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(AntiGemDesign.spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_dialog_artifact_review_policy),
+                        style = AntiGemDesign.typography.rowTitle,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    AgentModeSetting(
+                        options = listOf("ARTIFACT_REVIEW_MODE_ALWAYS", "ARTIFACT_REVIEW_MODE_AUTO", "ARTIFACT_REVIEW_MODE_TURBO"),
+                        selected = activeArtifactReview,
+                        label = { mode ->
+                            when (mode) {
+                                "ARTIFACT_REVIEW_MODE_AUTO" -> "智能审阅"
+                                "ARTIFACT_REVIEW_MODE_TURBO" -> "自动"
+                                else -> stringResource(R.string.settings_dialog_always_ask)
+                            }
+                        },
+                        description = { mode ->
+                            when (mode) {
+                                "ARTIFACT_REVIEW_MODE_AUTO" -> "由助手决定是否请求审阅"
+                                "ARTIFACT_REVIEW_MODE_TURBO" -> stringResource(R.string.settings_dialog_edits_and_creates_documents_immediately_without_asking)
+                                else -> stringResource(R.string.settings_dialog_suspends_and_requests_your_approval_before_saving)
+                            }
+                        },
+                        onSelect = onSetGlobalArtifactReviewMode
+                    )
 
-            // Action Filter Chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val filters = listOf(
-                    "ALL" to stringResource(R.string.permission_rule_filter_all),
-                    "command" to stringResource(R.string.review_ui_action_command),
-                    "mcp" to stringResource(R.string.review_ui_action_mcp),
-                    "read_file" to stringResource(R.string.review_ui_action_read_file),
-                    "write_file" to stringResource(R.string.review_ui_action_write_file)
-                ).map { (key, label) ->
-                    val count = if (key == "ALL") allRules.size else allRules.count {
-                        it.action.equals(key, ignoreCase = true)
+                    DsHairlineDivider()
+
+                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                        Text(
+                            text = stringResource(R.string.settings_dialog_default_approval_scope),
+                            style = AntiGemDesign.typography.rowTitle,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "在工具审批弹窗中点击“批准”时的默认记住范围。",
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    key to stringResource(R.string.permission_rule_filter_count, label, count)
-                }
-
-                filters.forEach { (key, label) ->
-                    val isSel = selectedFilter == key
-                    DsPresetChip(
-                        label = label,
-                        selected = isSel,
-                        onClick = { selectedFilter = key }
+                    ai.antigem.ui.designsystem.DsSlidingSelector(
+                        options = listOf(
+                            ai.antigem.ui.designsystem.DsSegmentOption("PERMISSION_SCOPE_ONCE", stringResource(R.string.review_ui_scope_once)),
+                            ai.antigem.ui.designsystem.DsSegmentOption("PERMISSION_SCOPE_CONVERSATION", stringResource(R.string.review_ui_scope_chat)),
+                            ai.antigem.ui.designsystem.DsSegmentOption("PERMISSION_SCOPE_WORKSPACE", stringResource(R.string.review_ui_scope_workspace))
+                        ),
+                        selected = defaultApprovalScope,
+                        onSelect = onSetDefaultApprovalScope,
+                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
+                        equalWidth = true,
+                        contentPadding = PaddingValues(3.dp),
+                        itemSpacing = 4.dp,
+                        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        minItemHeight = 36.dp,
+                        textStyle = MaterialTheme.typography.labelMedium
                     )
                 }
             }
         }
 
-        if (filteredRules.isEmpty()) {
-            DsGroupedCard {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = if (allRules.isEmpty()) stringResource(R.string.settings_dialog_no_custom_permission_rules_configured) else stringResource(R.string.settings_dialog_no_rules_match_the_selected_filter),
-                        style = AntiGemDesign.typography.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_dialog_tools_and_file_accesses_will_use_your),
-                        style = AntiGemDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        lineHeight = 15.sp
-                    )
+        // 2. Security Presets (single grouped card)
+        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            DsSectionHeader(title = stringResource(R.string.settings_dialog_security_presets))
+            SettingsGroupCard(color = cardBg) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    visiblePresets.forEachIndexed { index, presetKey ->
+                        if (index > 0) {
+                            DsHairlineDivider(Modifier.padding(horizontal = AntiGemDesign.spacing.lg))
+                        }
+                        val (title, desc) = when (presetKey) {
+                            "DEFAULT" -> stringResource(R.string.review_ui_mode_default_title) to stringResource(R.string.review_ui_mode_default_description)
+                            "FULL_MACHINE" -> "手动·全盘" to stringResource(R.string.review_ui_mode_full_machine_description)
+                            "TURBO" -> stringResource(R.string.review_ui_mode_turbo_title) to stringResource(R.string.review_ui_mode_turbo_description)
+                            else -> stringResource(R.string.review_ui_mode_custom_title) to stringResource(R.string.review_ui_mode_custom_description)
+                        }
+                        val isSelected = when (presetKey) {
+                            "DEFAULT" -> selectedPreset == "manual"
+                            "FULL_MACHINE" -> selectedPreset == "wide"
+                            "TURBO" -> selectedPreset == "auto"
+                            "CUSTOM" -> catalog?.customPreset == true
+                            else -> false
+                        }
+                        val selectPreset: () -> Unit = {
+                            when (presetKey) {
+                                "DEFAULT" -> { customExpanded = false; onSetGlobalSecurityPreset("manual") }
+                                "FULL_MACHINE" -> { customExpanded = false; onSetGlobalSecurityPreset("wide") }
+                                "TURBO" -> { customExpanded = false; onSetGlobalSecurityPreset("auto") }
+                                "CUSTOM" -> { customExpanded = !customExpanded }
+                            }
+                        }
+                        DsSettingsRow(
+                            title = title,
+                            subtitle = desc,
+                            leading = {
+                                DsRadioButton(
+                                    selected = isSelected,
+                                    onClick = selectPreset,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            expanded = if (presetKey == "CUSTOM") (customExpanded || isSelected) else null,
+                            onClick = selectPreset
+                        )
+
+                        if (presetKey == "CUSTOM") {
+                            DsExpandableContent(expanded = customExpanded || isSelected) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            start = AntiGemDesign.spacing.lg,
+                                            end = AntiGemDesign.spacing.lg,
+                                            bottom = AntiGemDesign.spacing.lg
+                                        ),
+                                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                                ) {
+                                    DsHairlineDivider()
+                                    Text(
+                                        text = stringResource(R.string.settings_dialog_terminal_command_execution),
+                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    ai.antigem.ui.designsystem.DsSlidingSelector(
+                                        options = listOf(
+                                            ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_OFF", stringResource(R.string.settings_dialog_ask_every_time)),
+                                            ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_AUTO", "智能"),
+                                            ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX", "沙箱"),
+                                            ai.antigem.ui.designsystem.DsSegmentOption("CASCADE_COMMANDS_AUTO_EXECUTION_EAGER", stringResource(R.string.settings_dialog_auto_run_eager))
+                                        ),
+                                        selected = activeAutoExec,
+                                        onSelect = onSetGlobalCustomTerminalPolicy,
+                                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
+                                        equalWidth = true,
+                                        contentPadding = PaddingValues(3.dp),
+                                        itemSpacing = 4.dp,
+                                        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                        minItemHeight = 36.dp,
+                                        textStyle = MaterialTheme.typography.labelMedium
+                                    )
+
+                                    Text(
+                                        text = stringResource(R.string.settings_dialog_files_outside_workspace),
+                                        style = AntiGemDesign.typography.rowSubtitle,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    val selectedFilePolicy = when {
+                                        activeFileAccess.contains("ALLOW", ignoreCase = true) -> "AGENT_SETTING_POLICY_ALLOW"
+                                        activeFileAccess.contains("DENY", ignoreCase = true) -> "AGENT_SETTING_POLICY_DENY"
+                                        activeFileAccess.contains("ASK", ignoreCase = true) -> "AGENT_SETTING_POLICY_ASK"
+                                        else -> ""
+                                    }
+                                    ai.antigem.ui.designsystem.DsSlidingSelector(
+                                        options = listOf(
+                                            ai.antigem.ui.designsystem.DsSegmentOption("AGENT_SETTING_POLICY_ASK", stringResource(R.string.settings_dialog_ask)),
+                                            ai.antigem.ui.designsystem.DsSegmentOption("AGENT_SETTING_POLICY_ALLOW", stringResource(R.string.settings_dialog_allow)),
+                                            ai.antigem.ui.designsystem.DsSegmentOption("AGENT_SETTING_POLICY_DENY", stringResource(R.string.settings_dialog_deny))
+                                        ),
+                                        selected = selectedFilePolicy,
+                                        onSelect = onSetGlobalCustomFileAccessPolicy,
+                                        style = ai.antigem.ui.designsystem.DsSlidingSelectorStyle.HighContrast,
+                                        equalWidth = true,
+                                        contentPadding = PaddingValues(3.dp),
+                                        itemSpacing = 4.dp,
+                                        itemContentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                        minItemHeight = 36.dp,
+                                        textStyle = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                filteredRules.forEach { rule ->
-                    DsCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        containerColor = cardBg,
-                        contentPadding = PaddingValues(0.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
+        }
+
+        // 3. Sandbox & Advanced (collapsed by default to keep main page clean)
+        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+            DsSectionHeader(title = "沙盒与高级规则")
+            SettingsGroupCard(color = cardBg) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    DsSettingsRow(
+                        title = stringResource(R.string.settings_dialog_terminal_sandbox_isolation),
+                        subtitle = if (activeSandbox) "开启后命令在 AGY 沙盒中运行" else "已关闭，命令直接执行",
+                        trailing = {
+                            DsSwitch(
+                                checked = activeSandbox,
+                                onCheckedChange = onSetGlobalTerminalSandbox
+                            )
+                        }
+                    )
+
+                    DsHairlineDivider(Modifier.padding(horizontal = AntiGemDesign.spacing.lg))
+
+                    DsSettingsRow(
+                        title = "自定义权限规则",
+                        subtitle = "针对特定命令、MCP 工具或文件路径设置允许、拒绝或询问",
+                        trailingText = "${allRules.size} 条",
+                        expanded = rulesExpanded,
+                        onClick = { rulesExpanded = !rulesExpanded }
+                    )
+                    DsExpandableContent(expanded = rulesExpanded) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = AntiGemDesign.spacing.lg,
+                                    end = AntiGemDesign.spacing.lg,
+                                    bottom = AntiGemDesign.spacing.lg
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(AntiGemDesign.radii.xs),
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                                    ) {
-                                        Text(
-                                            text = rule.actionLabelRes?.let { stringResource(it) } ?: rule.action,
-                                            style = AntiGemDesign.typography.rowTitle,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                    val filters = listOf(
+                                        "ALL" to stringResource(R.string.permission_rule_filter_all),
+                                        "command" to stringResource(R.string.review_ui_action_command),
+                                        "mcp" to stringResource(R.string.review_ui_action_mcp),
+                                        "read_file" to stringResource(R.string.review_ui_action_read_file),
+                                        "write_file" to stringResource(R.string.review_ui_action_write_file)
+                                    )
+                                    filters.forEach { (key, label) ->
+                                        val count = if (key == "ALL") allRules.size else allRules.count { it.action.equals(key, ignoreCase = true) }
+                                        DsPresetChip(
+                                            label = stringResource(R.string.permission_rule_filter_count, label, count),
+                                            selected = selectedFilter == key,
+                                            onClick = { selectedFilter = key }
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = rule.pattern,
-                                        style = AntiGemDesign.typography.codeInline,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
                                 }
-
-                                DsIconButton(
-                                    icon = DsRoundedIcons.Delete,
-                                    label = stringResource(R.string.settings_dialog_delete_rule),
-                                    onClick = { onRemovePermissionRule(rule.rawString) },
-                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
-                                    iconSize = 18.dp
+                                Spacer(modifier = Modifier.width(8.dp))
+                                DsButton(
+                                    text = stringResource(R.string.settings_dialog_add_rule),
+                                    onClick = { showAddRuleDialog = true },
+                                    kind = DsButtonKind.PRIMARY,
+                                    leadingIcon = DsRoundedIcons.Add,
+                                    minHeight = 36.dp
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            PermissionDecisionChoices(
-                                selected = rule.decision,
-                                onSelect = { decision ->
-                                    if (!rule.decision.equals(decision, ignoreCase = true)) {
-                                        onChangePermissionRuleDecision(rule.rawString, decision)
+                            if (filteredRules.isEmpty()) {
+                                Text(
+                                    text = if (allRules.isEmpty()) "暂无自定义规则，将使用上方全局安全预设。" else "当前筛选条件下没有规则。",
+                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 8.dp)
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    filteredRules.forEach { rule ->
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            DsHairlineDivider()
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    DsStatusPill(
+                                                        label = rule.actionLabelRes?.let { stringResource(it) } ?: rule.action,
+                                                        tone = DsStatusTone.NEUTRAL
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(
+                                                        text = rule.pattern,
+                                                        style = AntiGemDesign.typography.codeInline,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                                DsIconButton(
+                                                    icon = DsRoundedIcons.Delete,
+                                                    label = stringResource(R.string.settings_dialog_delete_rule),
+                                                    onClick = { onRemovePermissionRule(rule.rawString) },
+                                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
+                                                    iconSize = 18.dp
+                                                )
+                                            }
+                                            PermissionDecisionChoices(
+                                                selected = rule.decision,
+                                                onSelect = { decision ->
+                                                    if (!rule.decision.equals(decision, ignoreCase = true)) {
+                                                        onChangePermissionRuleDecision(rule.rawString, decision)
+                                                    }
+                                                }
+                                            )
+                                        }
                                     }
                                 }
-                            )
+                            }
+                        }
+                    }
+
+                    DsHairlineDivider(Modifier.padding(horizontal = AntiGemDesign.spacing.lg))
+
+                    val projectSummary = when {
+                        isProjectsLoading && projectsList.isEmpty() -> "加载中"
+                        projectsList.isEmpty() -> "暂无项目"
+                        else -> "${projectsList.count { it.isInheritingGlobal }}/${projectsList.size} 继承全局"
+                    }
+                    DsSettingsRow(
+                        title = "项目覆盖与继承",
+                        subtitle = "按工作区项目单独覆盖权限或恢复继承全局策略",
+                        trailingText = projectSummary,
+                        expanded = projectsExpanded,
+                        onClick = { projectsExpanded = !projectsExpanded }
+                    )
+                    DsExpandableContent(expanded = projectsExpanded) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = AntiGemDesign.spacing.lg,
+                                    end = AntiGemDesign.spacing.lg,
+                                    bottom = AntiGemDesign.spacing.lg
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                        ) {
+                            if (isProjectsLoading && projectsList.isEmpty()) {
+                                DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+                            } else if (projectsList.isEmpty()) {
+                                Text(
+                                    text = "尚未注册任何工作区项目。",
+                                    style = AntiGemDesign.typography.rowSubtitle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                projectsList.forEach { project ->
+                                    var itemExpanded by remember(project.id) { mutableStateOf(false) }
+                                    DsHairlineDivider()
+                                    DsSettingsRow(
+                                        title = project.name.ifBlank { project.id },
+                                        subtitle = project.id,
+                                        trailing = {
+                                            DsStatusPill(
+                                                label = if (project.isInheritingGlobal) stringResource(R.string.settings_dialog_inherits_global) else stringResource(R.string.settings_dialog_custom_override),
+                                                tone = if (project.isInheritingGlobal) DsStatusTone.SUCCESS else DsStatusTone.WARNING
+                                            )
+                                        },
+                                        expanded = itemExpanded,
+                                        onClick = { itemExpanded = !itemExpanded }
+                                    )
+                                    DsExpandableContent(expanded = itemExpanded) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = AntiGemDesign.spacing.sm),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (!project.isInheritingGlobal) {
+                                                DsButton(
+                                                    text = stringResource(R.string.settings_dialog_set_to_inherit_global_settings),
+                                                    onClick = {
+                                                        onSetProjectInheritGlobal(project)
+                                                        itemExpanded = false
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    kind = DsButtonKind.PRIMARY,
+                                                    minHeight = 38.dp
+                                                )
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                DsButton(
+                                                    text = stringResource(R.string.settings_dialog_default),
+                                                    onClick = { onSetProjectPreset(project, "manual"); itemExpanded = false },
+                                                    modifier = Modifier.weight(1f),
+                                                    kind = DsButtonKind.SECONDARY,
+                                                    minHeight = 36.dp
+                                                )
+                                                DsButton(
+                                                    text = stringResource(R.string.settings_dialog_machine),
+                                                    onClick = { onSetProjectPreset(project, "wide"); itemExpanded = false },
+                                                    modifier = Modifier.weight(1f),
+                                                    kind = DsButtonKind.SECONDARY,
+                                                    minHeight = 36.dp
+                                                )
+                                                DsButton(
+                                                    text = stringResource(R.string.settings_dialog_turbo),
+                                                    onClick = { onSetProjectPreset(project, "auto"); itemExpanded = false },
+                                                    modifier = Modifier.weight(1f),
+                                                    kind = DsButtonKind.SECONDARY,
+                                                    minHeight = 36.dp
+                                                )
+                                            }
+                                            Text("成果审阅", style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            AgentModeSetting(
+                                                options = listOf(
+                                                    "ARTIFACT_REVIEW_MODE_UNSPECIFIED",
+                                                    "ARTIFACT_REVIEW_MODE_ALWAYS",
+                                                    "ARTIFACT_REVIEW_MODE_AUTO",
+                                                    "ARTIFACT_REVIEW_MODE_TURBO"
+                                                ),
+                                                selected = project.artifactReviewMode ?: "ARTIFACT_REVIEW_MODE_UNSPECIFIED",
+                                                label = { mode ->
+                                                    when (mode) {
+                                                        "ARTIFACT_REVIEW_MODE_UNSPECIFIED" -> "跟随全局"
+                                                        "ARTIFACT_REVIEW_MODE_ALWAYS" -> "询问"
+                                                        "ARTIFACT_REVIEW_MODE_AUTO" -> "智能"
+                                                        else -> "自动"
+                                                    }
+                                                },
+                                                description = { mode ->
+                                                    when (mode) {
+                                                        "ARTIFACT_REVIEW_MODE_UNSPECIFIED" -> "跟随全局成果审阅策略"
+                                                        "ARTIFACT_REVIEW_MODE_ALWAYS" -> "请求人工审阅"
+                                                        "ARTIFACT_REVIEW_MODE_AUTO" -> "由助手决定是否请求审阅"
+                                                        else -> "无需人工审阅"
+                                                    }
+                                                },
+                                                onSelect = { mode -> onSetProjectReview(project, mode) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -876,256 +880,6 @@ private fun CommandsSubScreen(
                 }
             )
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // ==========================================
-        // 5. PROJECT OVERRIDES & INHERITANCE (NEW!)
-        // ==========================================
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_dialog_project_overrides_inheritance),
-                    style = AntiGemDesign.typography.rowTitle,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (projectsList.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.settings_dialog_inheriting, (projectsList.count { it.isInheritingGlobal }).toString(), projectsList.size.toString()),
-                        style = AntiGemDesign.typography.rowTitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = stringResource(R.string.settings_dialog_projects_can_inherit_the_global_policy_above),
-                style = AntiGemDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        if (isProjectsLoading && projectsList.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                DsLoadingRow(stringResource(R.string.bridge_ui_checking))
-            }
-        } else if (projectsList.isEmpty()) {
-            DsGroupedCard {
-                Text(
-                    text = stringResource(R.string.settings_dialog_no_workspace_projects_registered_yet_on_agy),
-                    style = AntiGemDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(14.dp)
-                )
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                projectsList.forEach { project ->
-                    var projectExpanded by remember { mutableStateOf(false) }
-
-                    DsCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
-                            .clickable { projectExpanded = !projectExpanded },
-                        containerColor = cardBg,
-                        contentPadding = PaddingValues(0.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                    Text(
-                                        text = project.name.ifBlank { project.id },
-                                        style = AntiGemDesign.typography.rowTitle,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = project.id,
-                                        style = AntiGemDesign.typography.rowSubtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                DsStatusPill(
-                                    label = if (project.isInheritingGlobal) stringResource(R.string.settings_dialog_inherits_global) else stringResource(R.string.settings_dialog_custom_override),
-                                    tone = if (project.isInheritingGlobal) DsStatusTone.SUCCESS else DsStatusTone.WARNING
-                                )
-                            }
-
-                            if (projectExpanded) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                DsHairlineDivider()
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                // Quick button to Inherit Global
-                                if (!project.isInheritingGlobal) {
-                                    DsButton(
-                                        text = stringResource(R.string.settings_dialog_set_to_inherit_global_settings),
-                                        onClick = {
-                                            onSetProjectInheritGlobal(project)
-                                            projectExpanded = false
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        kind = DsButtonKind.PRIMARY,
-                                        minHeight = AntiGemDesign.sizes.touchTarget
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                }
-
-                                Text(
-                                    text = stringResource(R.string.settings_dialog_set_project_override),
-                                    style = AntiGemDesign.typography.rowTitle,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    DsButton(
-                                        text = stringResource(R.string.settings_dialog_default),
-                                        onClick = {
-                                            onSetProjectPreset(project, "manual")
-                                            projectExpanded = false
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        kind = DsButtonKind.SECONDARY,
-                                        minHeight = 36.dp
-                                    )
-                                    DsButton(
-                                        text = stringResource(R.string.settings_dialog_machine),
-                                        onClick = {
-                                            onSetProjectPreset(project, "wide")
-                                            projectExpanded = false
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        kind = DsButtonKind.SECONDARY,
-                                        minHeight = 36.dp
-                                    )
-                                    DsButton(
-                                        text = stringResource(R.string.settings_dialog_turbo),
-                                        onClick = {
-                                            onSetProjectPreset(project, "auto")
-                                            projectExpanded = false
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        kind = DsButtonKind.SECONDARY,
-                                        minHeight = 36.dp
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Text("成果审阅", style = AntiGemDesign.typography.rowTitle)
-                                val reviewModes = listOf(
-                                    "ARTIFACT_REVIEW_MODE_UNSPECIFIED",
-                                    "ARTIFACT_REVIEW_MODE_ALWAYS",
-                                    "ARTIFACT_REVIEW_MODE_AUTO",
-                                    "ARTIFACT_REVIEW_MODE_TURBO"
-                                )
-                                AgentModeSetting(
-                                    options = reviewModes,
-                                    selected = project.artifactReviewMode ?: "ARTIFACT_REVIEW_MODE_UNSPECIFIED",
-                                    label = { mode -> when (mode) {
-                                        "ARTIFACT_REVIEW_MODE_UNSPECIFIED" -> "使用全局设置"
-                                        "ARTIFACT_REVIEW_MODE_ALWAYS" -> "询问"
-                                        "ARTIFACT_REVIEW_MODE_AUTO" -> "智能"
-                                        else -> "自动"
-                                    } },
-                                    description = { mode -> when (mode) {
-                                        "ARTIFACT_REVIEW_MODE_UNSPECIFIED" -> "跟随全局成果审阅策略"
-                                        "ARTIFACT_REVIEW_MODE_ALWAYS" -> "请求人工审阅"
-                                        "ARTIFACT_REVIEW_MODE_AUTO" -> "由 AGY 决定是否请求审阅"
-                                        else -> "无需人工审阅"
-                                    } },
-                                    onSelect = { mode -> onSetProjectReview(project, mode) }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // ==========================================
-        // 5. APPROVAL SCOPE & PERSISTENCE BANNER
-        // ==========================================
-        Column {
-            Text(
-                text = stringResource(R.string.settings_dialog_default_approval_scope),
-                style = AntiGemDesign.typography.rowTitle,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = stringResource(R.string.settings_dialog_when_you_click_approve_on_a_tool),
-                style = AntiGemDesign.typography.rowSubtitle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val scopes = listOf(
-                Triple("PERMISSION_SCOPE_ONCE", stringResource(R.string.review_ui_scope_once), stringResource(R.string.review_ui_scope_once_description)),
-                Triple("PERMISSION_SCOPE_CONVERSATION", stringResource(R.string.review_ui_scope_chat), stringResource(R.string.review_ui_scope_chat_description)),
-                Triple("PERMISSION_SCOPE_WORKSPACE", stringResource(R.string.review_ui_scope_workspace), stringResource(R.string.review_ui_scope_workspace_description))
-            )
-
-            scopes.forEach { (scopeKey, title, subtitle) ->
-                val isSelected = defaultApprovalScope == scopeKey
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
-                        .clickable { onSetDefaultApprovalScope(scopeKey) },
-                    shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                    color = if (isSelected) dsSoftSelectedFill() else cardBg,
-                    border = BorderStroke(
-                        AntiGemDesign.borders.focus,
-                        if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = title,
-                            style = AntiGemDesign.typography.rowTitle,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = subtitle,
-                            style = AntiGemDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        DsHintBanner(
-            text = stringResource(R.string.settings_dialog_live_synced_with_agy_hub_via_jetbox),
-            icon = DsRoundedIcons.Check, tone = DsStatusTone.NEUTRAL
-        )
     }
 }
 
