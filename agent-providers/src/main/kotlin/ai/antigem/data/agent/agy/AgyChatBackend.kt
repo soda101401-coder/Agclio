@@ -758,12 +758,16 @@ class AgyChatBackend(
         ) { url, remote, status, host -> listOf(url, remote, status, host) }.distinctUntilChanged()
         val security = hubTarget.flatMapLatest {
             flow<List<AgentControl>> {
-                val url = AuthPreferences.currentHubUrl
-                if (LocalServerManager.ownsAgyHub() &&
+                val ownsLocalHub = LocalServerManager.ownsAgyHub()
+                if (ownsLocalHub &&
                     LocalServerManager.agyHubPreviewStatus.value.phase != LocalServerManager.AgyHubPreviewPhase.READY) {
                     emit(emptyList())
                     return@flow
                 }
+                val url = if (ownsLocalHub) {
+                    LocalServerManager.currentAgyHubRpcBinding()?.let { "http://127.0.0.1:${it.port}" }
+                        ?: AuthPreferences.currentHubUrl
+                } else AuthPreferences.currentHubUrl
                 // Join the initial settings read so we never expose an old account snapshot,
                 // but avoid clearing and blocking when settings for the active Hub are already loaded
                 // (e.g. while sliding between AGY model reasoning tiers).
@@ -774,7 +778,11 @@ class AgyChatBackend(
                     securityManager.loadSecurityAndProjectSettings(url)
                 }
                 val settings = combine(currentConversation, securityManager.globalSecuritySettings, securityManager.projectsList) { conv, global, _ ->
-                    if (AuthPreferences.currentHubUrl != url || !canConfigureConversationSecurity(conv)) null
+                    val activeUrl = if (LocalServerManager.ownsAgyHub()) {
+                        LocalServerManager.currentAgyHubRpcBinding()?.let { "http://127.0.0.1:${it.port}" }
+                            ?: AuthPreferences.currentHubUrl
+                    } else AuthPreferences.currentHubUrl
+                    if (activeUrl != url || !canConfigureConversationSecurity(conv)) null
                     else global?.let { conversationSecurityProject(conv) to it }
                 }.distinctUntilChanged()
                 val permissions = settings.map { pair ->

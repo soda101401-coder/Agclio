@@ -885,7 +885,7 @@ private fun ChatComposerModelControls(
         quotaSections = sections.quotaSections.takeIf { state.showModelQuota }.orEmpty(),
         quotaLoading = state.showModelQuota && hasBackendControls && chatControlQuota?.loading == true,
         quotaError = chatControlQuota?.error.takeIf { state.showModelQuota && hasBackendControls },
-        executionModes = executionModes,
+        executionModes = executionModes.takeIf { it.size > 1 }.orEmpty(),
         controlGroups = sections.controlGroups,
         onOpenFullPicker = { callbacks.onOpenModelSelector() },
         onDismiss = { callbacks.onSetModelPopoverOpen(false) },
