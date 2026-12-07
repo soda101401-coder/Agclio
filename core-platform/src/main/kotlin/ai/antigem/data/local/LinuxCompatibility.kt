@@ -24,7 +24,26 @@ internal object LinuxCompatibility {
     private fun prootKey(context: Context, root: File, executor: File, loader: File) = key(context, *rootFiles(root),
         *listOf("/usr/bin/flock", "/usr/bin/dpkg", "/usr/bin/apt-get").mapNotNull { LinuxRootfsIdentity.resolve(root, it) }.toTypedArray(), executor, loader,
         File(executor.parentFile, "libagclio_proot_talloc.so"), File(executor.parentFile, "libagclio_proot_shmem.so"), File(executor.parentFile, "libagclio_runtime_core.so"))
-    private val crestModes = ConcurrentHashMap<Key, LinuxExecutorMode>()
+    internal data class CrestObservation(val mode: LinuxExecutorMode, val capabilities: Map<String, String>)
+    private val crestModes = ConcurrentHashMap<Key, CrestObservation>()
+
+    internal fun decodeCrestResult(value: String): CrestObservation? {
+        val parts = value.split('\n', limit = 2)
+        if (parts.size != 2) return null
+        val backed = parts[0].toBooleanStrictOrNull() ?: return null
+        val output = parts[1]
+        if (output.lineSequence().none { it == "agclio-filesystem=ready" } ||
+            result(output, "identity") != Capability.AVAILABLE) return null
+        return CrestObservation(if (backed) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.CREST_NORMAL,
+            mapOf("hardlinks" to when (hardLinkResult(output)) {
+                HardLinks.AVAILABLE -> HardlinkState.NATIVE.name
+                HardLinks.UNAVAILABLE -> HardlinkState.UNAVAILABLE.name
+                HardLinks.UNKNOWN -> HardlinkState.UNKNOWN.name
+            }, "identity" to result(output, "identity").name,
+                "permissions" to result(output, "permissions").name,
+                "fileLocks" to result(output, "flock").name,
+                "packagePrerequisites" to result(output, "package-prerequisites").name))
+    }
     internal class ProbeCleanupUncertain(message: String) : java.io.IOException(message)
     internal class HostProbeFailed(message: String) : java.io.IOException(message)
     private val hostChecks = ConcurrentHashMap<Key, String>()
@@ -256,35 +275,33 @@ internal object LinuxCompatibility {
         } else {
             val binary = binaries[0]
             val key = key(context, *rootFiles(root), binary, File(binary.parentFile, "libagclio_runtime_core.so"))
-            crestModes[key] ?: readResult(context, distro, "crest", key)
-                ?.toBooleanStrictOrNull()
-                ?.let { backed ->
-                    val mode = if (backed) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.CREST_NORMAL
-                    crestModes.putIfAbsent(key, mode)
-                    mode
-                }
-                ?: LinuxExecutorMode.CREST_FILE_BACKED
+            (crestModes[key] ?: readResult(context, distro, "crest", key)
+                ?.let(::decodeCrestResult)
+                ?.also { crestModes.putIfAbsent(key, it) })?.mode ?: LinuxExecutorMode.CREST_FILE_BACKED
         }
     }
 
     fun crestMode(context: Context, root: File, executor: File,
         distro: LinuxTerminalRuntime? = null,
-        plan: (Boolean) -> LocalPtyLaunch): LinuxExecutorMode {
+        plan: (Boolean) -> LocalPtyLaunch): CrestObservation {
         val key = key(context, *rootFiles(root), executor, File(executor.parentFile, "libagclio_runtime_core.so"))
         return crestModes.computeIfAbsent(key) {
-            readResult(context, distro, "crest", key)?.toBooleanStrictOrNull()?.let {
-                return@computeIfAbsent if (it) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.CREST_NORMAL
+            readResult(context, distro, "crest", key)?.let(::decodeCrestResult)?.let {
+                return@computeIfAbsent it
             }
             val attempts = mutableListOf<String>()
             // Each candidate is freshly supervised. An uncertain cleanup
             // throws before another candidate can be attempted.
-            val selected = listOf(true, false).firstOrNull { backed ->
+            for (backed in listOf(true, false)) {
                 val observation = probe(context, plan(backed), distro, LinuxExecutor.CREST)
                 attempts += (if (backed) "file-backed " else "normal ") + observation.detail()
-                observation.marker("agclio-crest=ready")
-            } ?: error("Crest rootfs preflight: " + attempts.joinToString("; "))
-            saveResult(context, distro, "crest", key, selected.toString())
-            if (selected) LinuxExecutorMode.CREST_FILE_BACKED else LinuxExecutorMode.CREST_NORMAL
+                if (!observation.marker("agclio-filesystem=ready")) continue
+                val encoded = backed.toString() + "\n" + observation.output
+                val decoded = decodeCrestResult(encoded) ?: continue
+                saveResult(context, distro, "crest", key, encoded)
+                return@computeIfAbsent decoded
+            }
+            error("Crest rootfs preflight: " + attempts.joinToString("; "))
         }
     }
 

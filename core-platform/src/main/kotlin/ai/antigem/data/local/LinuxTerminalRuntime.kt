@@ -124,7 +124,7 @@ enum class LinuxTerminalRuntime(val title: String, val container: String, val im
             exit 125
         fi
         exec env -u LD_PRELOAD -u LD_LIBRARY_PATH "${'$'}crest" \
-            --work-dir /root --env HOME=/root \
+            --fake-id=0:0 --work-dir /root --env HOME=/root \
             --env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
             "${'$'}rootfs" $commandArguments
     """.trimIndent()

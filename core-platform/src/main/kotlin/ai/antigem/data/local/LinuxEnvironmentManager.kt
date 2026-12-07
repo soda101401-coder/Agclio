@@ -1072,16 +1072,20 @@ object LinuxEnvironmentManager {
                 }
                 var capabilities = emptyMap<String, String>()
                 val mode = if (executor == LinuxExecutor.CREST) {
-                    LinuxCompatibility.crestMode(context, root, binary, distro = distro) { fileBacked ->
+                    val observed = LinuxCompatibility.crestMode(context, root, binary, distro = distro) { fileBacked ->
                         val args = buildList {
                             add(binary.absolutePath)
+                            add("--fake-id=0:0")
                             if (fileBacked) add("--file-backed")
+                            addAll(listOf("--env", "PATH=$GUEST_PATH", "--env", "HOME=/root"))
                             add(root.absolutePath)
-                            addAll(listOf("/bin/sh", "-c", "printf '%s\\n' agclio-crest=ready"))
+                            addAll(listOf("/bin/sh", "-ec", LinuxCompatibility.filesystemProbe))
                         }
                         LocalPtyLaunch(binary.absolutePath, context.filesDir.absolutePath, args.toTypedArray(),
                             hostEnv.map { it.key + "=" + it.value }.toTypedArray())
                     }
+                    capabilities = observed.capabilities
+                    observed.mode
                 } else {
                     val loader = binaries[1]
                     LinuxSystemBindings.prepareGuestDevices(root)
@@ -1255,6 +1259,8 @@ object LinuxEnvironmentManager {
         fun crestPlan(argv: List<String>, environment: Map<String, String>, cwd: String, mappedWorkspace: String): LocalPtyLaunch {
             val args = buildList {
                 add(crest.absolutePath)
+                // Match PRoot -0: virtual guest root, not Android root privileges.
+                add("--fake-id=0:0")
                 if (mode == LinuxExecutorMode.CREST_FILE_BACKED) add("--file-backed")
                 addAll(listOf("--work-dir", cwd))
                 environment.forEach { (key, value) -> addAll(listOf("--env", "$key=$value")) }

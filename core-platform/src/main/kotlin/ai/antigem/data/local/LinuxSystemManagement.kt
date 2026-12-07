@@ -175,7 +175,8 @@ object LinuxSystemManagement {
                         listOf(prootBundleObservation(context)) else emptyList())
                 Overview(image, source, selection.executor?.title, selection.selected?.mode?.name,
                     selection.availability.kernel, selection.availability.pageSize, selection.availability.abi,
-                    guest, selection.reason,
+                    guest, (listOf(selection.reason) + selection.selected?.probedCapabilities.orEmpty()
+                        .map { (name, value) -> "$name: $value" }).joinToString("\n"),
                     artifacts,
                     selection.executor?.let { LinuxCompatibility.observedHostVersion(context, LinuxEnvironmentManager.executorFiles(context, it)) },
                     selection.availability.api, context.applicationInfo.targetSdkVersion)

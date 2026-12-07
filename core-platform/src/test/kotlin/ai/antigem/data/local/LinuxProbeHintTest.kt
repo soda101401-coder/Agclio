@@ -23,4 +23,18 @@ class LinuxProbeHintTest {
             assertNull(LinuxCompatibility.decodeProotResult(value))
         }
     }
+    @Test fun crestHintRetainsObservedCapabilitiesAndRejectsShellOnlySuccess() {
+        val output = listOf("true", "identity=available", "permissions=available",
+            "hardlink=unavailable", "flock=available", "package-prerequisites=available",
+            "agclio-filesystem=ready").joinToString("\n")
+        val observation = checkNotNull(LinuxCompatibility.decodeCrestResult(output))
+        assertEquals(LinuxExecutorMode.CREST_FILE_BACKED, observation.mode)
+        assertEquals("UNAVAILABLE", observation.capabilities["hardlinks"])
+        assertEquals("AVAILABLE", observation.capabilities["identity"])
+        assertEquals("AVAILABLE", observation.capabilities["packagePrerequisites"])
+        assertNull(LinuxCompatibility.decodeCrestResult("true"))
+        assertNull(LinuxCompatibility.decodeCrestResult("true\nagclio-crest=ready"))
+        assertNull(LinuxCompatibility.decodeCrestResult(output.replace("identity=available", "identity=unavailable")))
+        assertNull(LinuxCompatibility.decodeCrestResult(output.replace("agclio-filesystem=ready", "")))
+    }
 }
