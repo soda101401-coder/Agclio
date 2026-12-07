@@ -1,5 +1,8 @@
 package ai.antigem.ui.drawer
 
+import ai.antigem.navigation.appPredictiveBackForeground
+import ai.antigem.navigation.rememberAppPredictiveBackProgress
+import androidx.activity.compose.BackHandler
 import ai.antigem.ui.designsystem.DsSlidingSelectorSize
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
@@ -558,12 +561,30 @@ fun ChatHistoryDrawer(
         )
     }
 
+    BackHandler(enabled = isOpen && searchActive) {
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+        searchActive = false
+        searchQuery = ""
+        advancedQuery = null
+        onSearchQueryChange("")
+    }
+    BackHandler(enabled = isOpen && !searchActive && teamsOnly) {
+        if (selectedTeamId != null) selectedTeamId = null else teamsOnly = false
+    }
+    val drawerBackProgress = rememberAppPredictiveBackProgress(
+        enabled = isOpen && !searchActive && !teamsOnly
+    ) { previewed ->
+        scope.launch {
+            if (previewed) drawerState.snapTo(DrawerValue.Closed) else drawerState.close()
+        }
+    }
+
     val colors = MaterialTheme.colorScheme
     val canvas = dsGroupedCanvasColor()
     val card = dsGroupedCardColor()
     ModalDrawerSheet(
-        drawerState = drawerState,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().appPredictiveBackForeground(drawerBackProgress),
         drawerShape = RectangleShape,
         drawerContainerColor = canvas,
         drawerContentColor = colors.onBackground,
