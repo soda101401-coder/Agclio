@@ -1,5 +1,6 @@
 package ai.antigem.ui.components
 
+import ai.antigem.ui.designsystem.dsMaterialBackdrop
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
 import androidx.compose.ui.unit.IntRect
 
@@ -183,12 +184,16 @@ fun ChatInputBar(
             val glowConfig by ai.antigem.data.preferences.ComposerGlowPrefs.config.collectAsState()
             val showActiveGlow = (isStreaming || isBackgroundActive) && glowConfig.isEnabled
             val composerRadius = AntiGemDesign.radii.composer
+            val composerShape = RoundedCornerShape(composerRadius)
+            val composerBase = MaterialTheme.colorScheme.surface
+            val hasGlassBackdrop = ai.antigem.ui.designsystem.dsMaterialHasBackdrop()
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (onComposerWidthChanged != null) Modifier.onSizeChanged {
                         onComposerWidthChanged(it.width)
                     } else Modifier)
+                    .then(if (hasGlassBackdrop) Modifier.dsMaterialBackdrop(composerShape, composerBase) else Modifier)
                     .then(if (contextState != null) Modifier.composerContextBorder(
                         contextState, composerRadius, contextAtTop, showActiveGlow
                     ) else Modifier)
@@ -198,9 +203,9 @@ fun ChatInputBar(
                         cornerRadius = composerRadius,
                         isDark = isDark
                     ),
-                shape = RoundedCornerShape(composerRadius),
-                color = composerFill,
-                shadowElevation = if (isDark || composerFill.alpha < 1f) 0.dp else 3.dp,
+                shape = composerShape,
+                color = if (hasGlassBackdrop) Color.Transparent else composerFill,
+                shadowElevation = if (isDark || hasGlassBackdrop || composerFill.alpha < 1f) 0.dp else 3.dp,
                 tonalElevation = 0.dp,
                 border = if (showActiveGlow) null else BorderStroke(
                     1.dp,

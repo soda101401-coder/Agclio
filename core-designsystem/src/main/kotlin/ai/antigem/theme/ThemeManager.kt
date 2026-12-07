@@ -75,7 +75,7 @@ object ThemeManager {
     }
 
     fun updateGlassRadius(radius: Int) {
-        glassBlurRadius = radius.coerceIn(1, 32)
+        glassBlurRadius = radius.coerceIn(1, 64)
         prefs?.edit()?.putInt("glass_blur_radius", glassBlurRadius)?.apply()
     }
 
@@ -91,7 +91,7 @@ object ThemeManager {
         prefs = p
         ChatPaletteSettings.init(p)
         frostedGlassEnabled = p.getBoolean("frosted_glass", false)
-        glassBlurRadius = p.getInt("glass_blur_radius", 20).coerceIn(1, 32)
+        glassBlurRadius = p.getInt("glass_blur_radius", 20).coerceIn(1, 64)
         cardTransparency = p.getInt("card_transparency", if (frostedGlassEnabled) 12 else 0).coerceIn(0, 60)
         if (!p.contains("card_transparency")) p.edit().putInt("card_transparency", cardTransparency).apply()
         customThemes = runCatching { parseList(p.getString("custom", null)) }.getOrDefault(emptyList())

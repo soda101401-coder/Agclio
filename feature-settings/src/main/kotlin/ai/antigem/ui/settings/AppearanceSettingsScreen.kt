@@ -279,7 +279,7 @@ private fun AppearanceSubScreen(
                     DsSlider(
                         value = blur.toFloat(),
                         onValueChange = { manager.updateMaterialBlur(kotlin.math.round(it).toInt()) },
-                        valueRange = 0f..32f,
+                        valueRange = 0f..64f,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

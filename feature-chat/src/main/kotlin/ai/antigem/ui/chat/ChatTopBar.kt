@@ -903,6 +903,8 @@ internal fun ChatTopBar(
                             else scope.launch { drawerState.open() }
                         },
                         modifier = Modifier.padding(start = 12.dp, end = 6.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.45f)),
                         separatedSurface = true,
                         onLongClick = openRecent,
                         longClickLabel = stringResource(R.string.agclio_gesture_recent)
@@ -923,6 +925,8 @@ internal fun ChatTopBar(
                             onClearConversationBackStack()
                             viewModel.startNewChat()
                         },
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.45f)),
                         separatedSurface = true,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     )

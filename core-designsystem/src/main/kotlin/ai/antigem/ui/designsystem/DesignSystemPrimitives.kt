@@ -346,13 +346,16 @@ fun DsCircleIconButton(
     separatedSurface: Boolean = false
 ) {
     val foreground = dsReadableForeground(containerColor, contentColor, 3f)
+    val glass = separatedSurface && dsMaterialHasBackdrop() && containerColor.alpha > 0f
     val fill = if (separatedSurface) dsMaterialCardColor(containerColor) else containerColor
-    val elevation = if (separatedSurface && fill.alpha < 1f) 0.dp else shadowElevation
+    val surfaceColor = if (glass) Color.Transparent else fill
+    val elevation = if (glass || (separatedSurface && fill.alpha < 1f)) 0.dp else shadowElevation
+    val backdropMod = if (glass) Modifier.dsMaterialBackdrop(CircleShape, containerColor) else Modifier
     val interaction = remember { MutableInteractionSource() }
     if (onLongClick != null) {
         Surface(
-            shape = CircleShape, color = fill, shadowElevation = elevation, border = border,
-            modifier = modifier.size(size).pressScaleFeedback(interaction)
+            shape = CircleShape, color = surfaceColor, shadowElevation = elevation, border = border,
+            modifier = modifier.size(size).pressScaleFeedback(interaction).then(backdropMod)
         ) {
             Box(Modifier.fillMaxSize().combinedClickable(
                 interactionSource = interaction, indication = LocalIndication.current, role = Role.Button,
@@ -367,10 +370,10 @@ fun DsCircleIconButton(
         onClick = onClick,
         interactionSource = interaction,
         shape = CircleShape,
-        color = fill,
+        color = surfaceColor,
         shadowElevation = elevation,
         border = border,
-        modifier = modifier.size(size).pressScaleFeedback(interaction)
+        modifier = modifier.size(size).pressScaleFeedback(interaction).then(backdropMod)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(

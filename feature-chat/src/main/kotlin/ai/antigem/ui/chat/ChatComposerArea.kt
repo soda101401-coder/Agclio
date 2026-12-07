@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import ai.antigem.data.agent.AgentControlCategory
 import ai.antigem.ui.designsystem.DsButtonAnchoredPopup
+import ai.antigem.ui.designsystem.dsMaterialBackdrop
+import ai.antigem.ui.designsystem.dsMaterialHasBackdrop
 import ai.antigem.ui.designsystem.DsAnchoredPopupMotion
 import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.dsReportButtonAnchor
@@ -559,18 +561,20 @@ internal fun ChatComposerArea(
                                 label = "workspace_capsule_highlight"
                             )
                             Box {
+                                val wsBase = if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                                val wsShape = RoundedCornerShape(AntiGemDesign.radii.pill)
+                                val wsGlass = dsMaterialHasBackdrop()
                                 Surface(
                                     modifier = Modifier
                                         .dsReportButtonAnchor { workspaceAnchor = it }
                                         .graphicsLayer {
                                             scaleX = capsuleScale
                                             scaleY = capsuleScale
-                                        },
-                                    shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-                                    color = ai.antigem.ui.designsystem.dsMaterialCardColor(
-                                        if (workspaceExpanded) MaterialTheme.colorScheme.surfaceContainerHigh
-                                        else MaterialTheme.colorScheme.surfaceVariant
-                                    ),
+                                        }
+                                        .then(if (wsGlass) Modifier.dsMaterialBackdrop(wsShape, wsBase) else Modifier),
+                                    shape = wsShape,
+                                    color = if (wsGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(wsBase),
                                     border = BorderStroke(AntiGemDesign.borders.hairline,
                                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                                 ) {
@@ -1073,12 +1077,13 @@ private fun ExecutionGoalCapsule(
             else -> "执行目标"
         }
     }
+    val pillShape = RoundedCornerShape(AntiGemDesign.radii.pill)
+    val pillBase = if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
+        else MaterialTheme.colorScheme.surfaceVariant
+    val pillGlass = dsMaterialHasBackdrop()
     Surface(
-        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-        color = ai.antigem.ui.designsystem.dsMaterialCardColor(
-            if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
-            else MaterialTheme.colorScheme.surfaceVariant
-        ),
+        shape = pillShape,
+        color = if (pillGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(pillBase),
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
             if (expanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
@@ -1086,7 +1091,8 @@ private fun ExecutionGoalCapsule(
         ),
         modifier = modifier
             .widthIn(max = 172.dp)
-            .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+            .then(if (pillGlass) Modifier.dsMaterialBackdrop(pillShape, pillBase) else Modifier)
+            .clip(pillShape)
             .clickable(onClick = onClick)
     ) {
         Row(
@@ -1141,12 +1147,13 @@ private fun ExecutionPlanCapsule(
         if (total > 0) "计划 $completed/$total"
         else plan.title.ifBlank { "执行计划" }
     }
+    val pillShape = RoundedCornerShape(AntiGemDesign.radii.pill)
+    val pillBase = if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
+        else MaterialTheme.colorScheme.surfaceVariant
+    val pillGlass = dsMaterialHasBackdrop()
     Surface(
-        shape = RoundedCornerShape(AntiGemDesign.radii.pill),
-        color = ai.antigem.ui.designsystem.dsMaterialCardColor(
-            if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
-            else MaterialTheme.colorScheme.surfaceVariant
-        ),
+        shape = pillShape,
+        color = if (pillGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(pillBase),
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
             if (expanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
@@ -1154,7 +1161,8 @@ private fun ExecutionPlanCapsule(
         ),
         modifier = modifier
             .widthIn(max = 172.dp)
-            .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+            .then(if (pillGlass) Modifier.dsMaterialBackdrop(pillShape, pillBase) else Modifier)
+            .clip(pillShape)
             .clickable(onClick = onClick)
     ) {
         Row(
