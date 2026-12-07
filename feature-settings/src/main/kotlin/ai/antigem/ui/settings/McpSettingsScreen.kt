@@ -659,19 +659,21 @@ private fun McpSubScreen(
 
     if (showGuide) {
         FeatureGuideDialog(title = "MCP 使用指南", onDismiss = { showGuide = false }) {
-            DsGroupedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DsSectionHeader("传输方式")
-                    Hint("• Stdio（本地命令）：在当前运行环境（内置 Termux、Ubuntu chroot 或远程服务器）中拉起子进程并通过标准输入输出通信，例如 npx、python3。")
-                    Hint("• SSE / HTTP（远程或本机桥接）：通过 URL 与可选 HTTP 请求头（如 API Key、X-Device-Id）连接服务端。")
+            SettingsSection(title = "传输方式") {
+                DsGroupedCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Hint("• Stdio（本地命令）：在当前运行环境（内置 Termux、Ubuntu chroot 或远程服务器）中拉起子进程并通过标准输入输出通信，例如 npx、python3。")
+                        Hint("• SSE / HTTP（远程或本机桥接）：通过 URL 与可选 HTTP 请求头（如 API Key、X-Device-Id）连接服务端。")
+                    }
                 }
             }
-            DsGroupedCard {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DsSectionHeader("配置文件与排查")
-                    Mono("~/.gemini/antigravity/mcp_config.json")
-                    Hint("• 停用开关可暂时屏蔽某个服务器而保留配置；修改后可点击「测试并刷新」立即重载工具列表。")
-                    Hint("• 若提示无法加载或连接失败，请确认本地 IDE 桥接 / AGY Hub 处于在线状态，并检查 Stdio 命令是否在当前运行环境的 PATH 中可用。")
+            SettingsSection(title = "配置文件与排查") {
+                DsGroupedCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Mono("~/.gemini/antigravity/mcp_config.json")
+                        Hint("• 停用开关可暂时屏蔽某个服务器而保留配置；修改后可点击「测试并刷新」立即重载工具列表。")
+                        Hint("• 若提示无法加载或连接失败，请确认本地 IDE 桥接 / AGY Hub 处于在线状态，并检查 Stdio 命令是否在当前运行环境的 PATH 中可用。")
+                    }
                 }
             }
         }
@@ -1099,7 +1101,7 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
         DsHintBanner(text = "该服务器需要原生插件登录，请通过插件管理或官方终端完成。")
     }
     if (server.oauthAvailable && !server.needsPluginSignIn && attempt == null) {
-        DsButton(text = "浏览器授权", kind = DsButtonKind.SECONDARY, enabled = !busy, onClick = {
+        DsButton(text = "浏览器授权", kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
             if (busy) return@DsButton
             busy = true; error = null
             scope.launch {

@@ -176,7 +176,7 @@ internal fun SharedMcpContent(
                 }
             }
         }
-        DsHintBanner(text = stringResource(R.string.shared_mcp_scope))
+        SettingsSectionFooter(stringResource(R.string.shared_mcp_scope))
 
     if (showPresets) {
         DsActionSheet(onDismiss = { showPresets = false }) { launch ->

@@ -93,25 +93,29 @@ internal fun AgyNativeConfigScreen(
                 else -> "官方发现清单，路径解析和优先级由 AGY 处理。"
             })
             if (kind == AgyNativeConfigKind.SETTINGS && showAcpControls && !historical) {
-                DsSettingsGroup(1) {
-                    Column(Modifier.padding(12.dp)) {
-                        ai.antigem.ui.agents.AgyAcpPermissionControl()
-                    }
-                }
                 val backend = remember(context) {
                     ai.antigem.data.agent.acp.AcpChatBackend.get(context.applicationContext as android.app.Application)
                 }
                 var reloadNotice by remember { mutableStateOf<String?>(null) }
-                DsSettingsGroup(1) {
-                    DsSettingsRow(title = "重新连接 ACP 以应用设置",
-                        subtitle = "原生配置保存后，可在任务空闲时重新连接此环境的 AGY ACP 会话",
-                        icon = DsRoundedIcons.Refresh, enabled = !busy && snapshot != null,
-                        onClick = {
-                            val runtimeId = snapshot?.runtimeId ?: return@DsSettingsRow
-                            reloadNotice = if (backend.reloadAgyPermissions(runtimeId = runtimeId))
-                                "已请求重新连接此环境；最终权限由 CLI 确认。"
-                            else "此环境的 AGY 仍有任务或权限请求，请完成或停止任务后重试。"
-                        })
+                DsGroupedCard {
+                    Column(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            ai.antigem.ui.agents.AgyAcpPermissionControl()
+                        }
+                        ai.antigem.ui.designsystem.DsHairlineDivider()
+                        DsSettingsRow(
+                            title = "重新连接 ACP 以应用设置",
+                            subtitle = "原生配置保存后，可在任务空闲时重新连接此环境的 AGY ACP 会话",
+                            icon = DsRoundedIcons.Refresh,
+                            enabled = !busy && snapshot != null,
+                            onClick = {
+                                val runtimeId = snapshot?.runtimeId ?: return@DsSettingsRow
+                                reloadNotice = if (backend.reloadAgyPermissions(runtimeId = runtimeId))
+                                    "已请求重新连接此环境；最终权限由 CLI 确认。"
+                                else "此环境的 AGY 仍有任务或权限请求，请完成或停止任务后重试。"
+                            }
+                        )
+                    }
                 }
                 reloadNotice?.let { DsHintBanner(text = it) }
             }

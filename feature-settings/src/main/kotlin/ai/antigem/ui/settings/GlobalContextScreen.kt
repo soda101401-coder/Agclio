@@ -200,17 +200,26 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
                     onClick = { nativeFile = item.first to AgyNativeConfigTarget(item.second, workspace = workspace) })
             }
         } else DsHintBanner(text = "打开项目后可编辑其原生指令文件。")
-        if (codex != null) DsSettingsGroup(1) {
-            DsSettingsRow(title = "Codex 原生上下文配置",
-                subtitle = "开发者指令、基础提示词文件及动态上下文",
-                icon = DsRoundedIcons.Context, showChevron = true,
-                onClick = { codexConfig = true })
-        }
-        DsSettingsGroup(1) {
-            DsSettingsRow(title = "原生全局指令同步",
-                subtitle = "预览、发布及撤销各 CLI 用户级指令",
-                icon = DsRoundedIcons.Context, showChevron = true,
-                onClick = { nativePage = true })
+        SettingsSection(title = "高级与同步") {
+            DsSettingsGroup(if (codex != null) 2 else 1) { index ->
+                if (codex != null && index == 0) {
+                    DsSettingsRow(
+                        title = "Codex 原生上下文配置",
+                        subtitle = "开发者指令、基础提示词文件及动态上下文",
+                        icon = DsRoundedIcons.Context,
+                        showChevron = true,
+                        onClick = { codexConfig = true }
+                    )
+                } else {
+                    DsSettingsRow(
+                        title = "原生全局指令同步",
+                        subtitle = "预览、发布及撤销各 CLI 用户级指令",
+                        icon = DsRoundedIcons.Context,
+                        showChevron = true,
+                        onClick = { nativePage = true }
+                    )
+                }
+            }
         }
     }
 
@@ -468,7 +477,9 @@ private fun EntryEditor(
             DsButton(
                 text = stringResource(R.string.browser_screen_delete),
                 onClick = { confirmDelete = true },
-                kind = DsButtonKind.TEXT,
+                kind = DsButtonKind.OUTLINE,
+                minHeight = 36.dp,
+                modifier = Modifier.fillMaxWidth(),
                 contentColor = MaterialTheme.colorScheme.error
             )
         }
@@ -585,8 +596,13 @@ private fun NativeGlobalContextRuntimePage(
             ContextMarkdownPreview(p.before.orEmpty())
             DsSectionHeader("同步后管理区块")
             ContextMarkdownPreview(p.after.orEmpty())
-            DsButton(text = "确认写入", enabled = !busy && p.changed, onClick = { confirm = true })
-            if (!p.changed) Text("受管内容已一致，无需写入。")
+            DsButton(
+                text = "确认写入",
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !busy && p.changed,
+                onClick = { confirm = true }
+            )
+            if (!p.changed) SettingsSectionFooter("受管内容已一致，无需写入。")
         }
         if (busy) ai.antigem.ui.designsystem.DsLoadingRow("正在核对原生指令…")
         message?.let { ai.antigem.ui.designsystem.DsHintBanner(text = it, tone = messageTone) }

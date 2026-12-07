@@ -280,7 +280,7 @@ internal fun ExtensionsMenuScreen(
             equalWidth = true,
             style = DsSlidingSelectorStyle.HighContrast
         )
-        Hint(stringResource(R.string.agclio_extensions_scope))
+        SettingsSectionFooter(stringResource(R.string.agclio_extensions_scope))
         if (selectedTab == 0) {
             SharedMcpContent(mcpManager, claude, codex, openCode, enabledAgents)
         } else {

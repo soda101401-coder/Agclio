@@ -188,9 +188,9 @@ fun CodexMcpPage(backend: CodexChatBackend, threadId: String? = null) {
                     subtitle = listOfNotNull(label, authLabel, srv.pluginId?.let { "插件：$it" },
                         "原生服务".takeIf { !srv.configurable && srv.pluginId == null }).joinToString(" · "),
                     trailing = { if (srv.configurable) Row(verticalAlignment = Alignment.CenterVertically) {
-                        DsButton(
-                        text = stringResource(R.string.chat_screen_edit),
-                        kind = DsButtonKind.TEXT,
+                        DsIconButton(
+                        icon = DsRoundedIcons.Edit,
+                        label = stringResource(R.string.chat_screen_edit),
                         onClick = {
                             draft = if (c.str("url") == null) McpDraft(
                                 name = srv.name, remote = false,

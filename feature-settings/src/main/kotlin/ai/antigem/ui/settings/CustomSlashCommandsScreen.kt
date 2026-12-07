@@ -132,6 +132,7 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             placeholder = "简短说明该命令的用途（可选）",
             colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         )
+        val fieldColors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
         DsTextField(
             value = expansion,
             onValueChange = { expansion = it },
@@ -140,24 +141,32 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             placeholder = stringResource(R.string.custom_slash_commands_screen_e_g_review_arguments_for_bugs_and),
             singleLine = false,
             minLines = 4,
-            maxLines = 10
+            maxLines = 10,
+            colors = fieldColors
         )
         DsTextField(
             value = pluginId, onValueChange = { pluginId = it },
             modifier = Modifier.fillMaxWidth(), label = "插件 ID（可选）",
-            placeholder = "plugin-name@marketplace", singleLine = true
+            placeholder = "plugin-name@marketplace", singleLine = true,
+            colors = fieldColors
         )
         DsTextField(
             value = skill, onValueChange = { skill = it },
             modifier = Modifier.fillMaxWidth(), label = "Skill 名称或原生路径（可选）",
-            placeholder = "/path/to/SKILL.md", singleLine = true
+            placeholder = "/path/to/SKILL.md", singleLine = true,
+            colors = fieldColors
         )
-        DsHintBanner(text = "Codex 使用原生插件 ID 和 Skill 名称或路径；AGY 使用已安装插件名称及当前会话返回的 Skill 名称。绑定 Skill 的提示词从消息开头使用。旧绑定不会自动跨 Agent 转换。")
+        SettingsSectionFooter("Codex 使用原生插件 ID 和 Skill 名称或路径；AGY 使用已安装插件名称及当前会话返回的 Skill 名称。绑定 Skill 的提示词从消息开头使用。旧绑定不会自动跨 Agent 转换。")
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (initial != null) {
-            DsButton(text = stringResource(R.string.browser_screen_delete),
-                onClick = { confirmDelete = true }, kind = DsButtonKind.TEXT,
-                contentColor = MaterialTheme.colorScheme.error)
+            DsButton(
+                text = stringResource(R.string.browser_screen_delete),
+                onClick = { confirmDelete = true },
+                kind = DsButtonKind.OUTLINE,
+                minHeight = 36.dp,
+                modifier = Modifier.fillMaxWidth(),
+                contentColor = MaterialTheme.colorScheme.error
+            )
         }
     }
     if (confirmDelete && initial != null) {
