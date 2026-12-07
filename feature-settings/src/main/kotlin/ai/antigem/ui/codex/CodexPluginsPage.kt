@@ -206,6 +206,7 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
     // a repository Codex couldn't add as a marketplace: (source, why) for the "Set up with AI" dialog
     var aiSetup by remember { mutableStateOf<Pair<String, String?>?>(null) }
     var lastFailed by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    var detail by remember { mutableStateOf<Pair<CxPlugin, String>?>(null) }
 
     // Keep the inventory and its mutations on the same Codex instance.
     suspend fun pluginRpc(method: String, params: JsonObject, timeoutMs: Long): Result<JsonElement> =
@@ -228,7 +229,11 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                 }
                 targetBinding
             }
-            backend.client.rpc(method, params, timeoutMs = timeoutMs, binding = binding).getOrThrow()
+            val scopedParams = if (method == "plugin/installed" || method == "plugin/list") buildJsonObject {
+                params.forEach { (key, value) -> put(key, value) }
+                backend.nativePluginSettingsCwd(binding)?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
+            } else params
+            backend.client.rpc(method, scopedParams, timeoutMs = timeoutMs, binding = binding).getOrThrow()
         }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun reload(index: Int = tab, online: Boolean = index == 1 && onlineRequested) {
@@ -299,6 +304,50 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
     }) { res ->
         val apps = (res as? JsonObject)?.a("appsNeedingAuth").orEmpty().mapNotNull { (it as? JsonObject)?.str("name") }
         "${AgentCatalogText.name(p.title)} 已安装。" + if (apps.isNotEmpty()) " Codex 询问时请登录 ${apps.joinToString()}。" else ""
+    }
+
+    fun showDetail(p: CxPlugin) {
+        ops[p.id] = "read"
+        scope.launch {
+            pluginRpc("plugin/read", buildJsonObject {
+                put("pluginName", p.name)
+                if (p.marketplacePath != null) put("marketplacePath", p.marketplacePath)
+                else put("remoteMarketplaceName", p.marketplace)
+            }, 90_000).onSuccess { result ->
+                val plugin = (result as? JsonObject).o("plugin")
+                if (plugin == null) {
+                    toast("Codex 未返回插件详情", ok = false)
+                } else {
+                    val sections = buildList {
+                        add("ID: ${p.id}")
+                        plugin.str("description")?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        val skills = plugin.a("skills").orEmpty().mapNotNull { (it as? JsonObject)?.str("name") }
+                        if (skills.isNotEmpty()) add("Skills: ${skills.joinToString()}")
+                        val mcp = plugin.a("mcpServers").orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
+                        if (mcp.isNotEmpty()) add("MCP: ${mcp.joinToString()}")
+                        val apps = plugin.a("apps").orEmpty().mapNotNull { (it as? JsonObject)?.str("name") }
+                        if (apps.isNotEmpty()) add("Apps: ${apps.joinToString()}")
+                        val prompts = plugin.o("summary").o("interface").a("defaultPrompt").orEmpty()
+                            .mapNotNull { (it as? JsonPrimitive)?.content }
+                        if (prompts.isNotEmpty()) add("原生提示词：\n" + prompts.joinToString("\n"))
+                    }
+                    detail = p to sections.joinToString("\n\n")
+                }
+            }.onFailure { toast(friendly(it, oldCodexMessage), ok = false) }
+            ops.remove(p.id)
+        }
+    }
+
+    fun toggle(p: CxPlugin) {
+        val enabled = p.enabled ?: return
+        run(p.id, "update", "config/batchWrite", buildJsonObject {
+            put("edits", JsonArray(listOf(buildJsonObject {
+                put("keyPath", "plugins.${JsonPrimitive(p.id)}.enabled")
+                put("value", !enabled)
+                put("mergeStrategy", "replace")
+            })))
+            put("reloadUserConfig", true)
+        }) { "已提交 Codex 原生插件配置" }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -385,6 +434,10 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
                     items(installed.size, key = { "i_${installed[it].id}_$it" }) { i ->
                         val p = installed[i]
                         PluginCard(p, ops[p.id]) {
+                            DsButton(text = "能力", onClick = { showDetail(p) }, kind = DsButtonKind.TEXT)
+                            if (p.enabled != null && p.canInstall && p.disabledReason == null)
+                                DsButton(text = if (p.enabled) "停用" else "启用",
+                                    onClick = { toggle(p) }, kind = DsButtonKind.TEXT)
                             DsButton(
                                 text = stringResource(R.string.claude_settings_screen_uninstall),
                                 onClick = {
@@ -571,6 +624,14 @@ private fun CodexPluginsContent(backend: CodexChatBackend, runtimeId: String, re
             }
             item(key = "foot") { Hint(stringResource(R.string.codex_plugins_page_plugins_are_loaded_when_a_chat_starts)) }
         }
+    }
+    detail?.let { (p, body) ->
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        ai.antigem.ui.designsystem.DsConfirmDialog(
+            title = p.title, message = body, confirmLabel = "复制 ID", dismissLabel = "关闭",
+            onConfirm = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(p.id)); detail = null },
+            onDismiss = { detail = null }
+        )
     }
     aiSetup?.let { (src, why) ->
         ai.antigem.ui.settings.SetupWithAiDialog(src, ai.antigem.domain.model.AgentKind.CODEX, why) { aiSetup = null }

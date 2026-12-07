@@ -11,7 +11,8 @@ object PromptExpansion {
     private val BLOCK = Regex("<$TAG command=\"([^\"]*)\">[\\s\\S]*?</$TAG>")
 
     /** A leading advertised native command owns its entire argument string. */
-    fun expand(text: String, nativeCommands: Collection<String> = emptyList()): String {
+    fun expand(text: String, nativeCommands: Collection<String> = emptyList(),
+        binding: ((CustomSlashCommand) -> String)? = null): String {
         if (!text.contains('/')) return text
         val leading = text.trimStart().takeWhile { !it.isWhitespace() }
         if (leading.startsWith("/") && nativeCommands.any { it.removePrefix("/").equals(leading.removePrefix("/"), ignoreCase = true) })
@@ -23,13 +24,16 @@ object PromptExpansion {
             val token = match.groupValues[1]
             val command = CustomSlashCommands.find(token) ?: continue
             out.append(text, last, match.range.first)
-            if (command.expansion.contains("\$ARGUMENTS")) {
+            val extension = binding?.invoke(command).orEmpty()
+            val expansion = listOf(extension, command.expansion).filter { it.isNotBlank() }.joinToString("\n")
+            if (binding != null) require(expansion.isNotBlank()) { "提示词 /$token 缺少当前 Agent 可用的内容或插件绑定。" }
+            if (expansion.contains("\$ARGUMENTS")) {
                 val args = text.substring(match.range.last + 1).trim()
-                val body = command.expansion.replace("\$ARGUMENTS", args)
+                val body = expansion.replace("\$ARGUMENTS", args)
                 out.append(block(if (args.isEmpty()) match.value else "${match.value} $args", body))
                 return out.toString()
             }
-            out.append(block(match.value, command.expansion))
+            out.append(block(match.value, expansion))
             last = match.range.last + 1
         }
         if (last == 0) return text

@@ -1420,7 +1420,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         // prompt shortcuts are expanded only outside this native namespace.
         val nativeCommands = if (origin.agent == AgentKind.CODEX)
             codexBackend.slashCommands.value.map { it.command } else emptyList()
-        val typed = PromptExpansion.expand(content, nativeCommands)
+        val typed = runCatching {
+            if (origin.agent == AgentKind.CODEX)
+                PromptExpansion.expand(content, nativeCommands) { command ->
+                    ai.antigem.data.agent.codex.CodexExtensionSelection.promptBinding(command, codexBackend.slashCommands.value)
+                }
+            else PromptExpansion.expand(content, nativeCommands)
+        }.getOrElse {
+            agentUiHooks.onErrorMessage(it.message ?: "无法展开提示词。")
+            return SendMessageResult.REJECTED
+        }
         val expanded = if (wireRefs.isEmpty()) typed
             else listOf(typed, ai.antigem.data.files.AttachedFiles.block(wireRefs)).filter { it.isNotBlank() }.joinToString("\n\n")
         if (expanded.isBlank() && batchAttachments.isEmpty()) return SendMessageResult.REJECTED

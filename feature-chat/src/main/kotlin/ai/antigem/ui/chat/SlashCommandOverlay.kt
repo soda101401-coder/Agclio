@@ -85,7 +85,7 @@ fun SlashCommandOverlay(
                         Text("${list.size}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f))
                     }
                 }
-                items(list, key = { "${it.type}_${it.command}" }) { item ->
+                items(list, key = { "${it.type}_${it.command}_${it.path}" }) { item ->
                     SlashRow(item, slashCommandPresentation(context, agent, item), runsOnTap(item)) { onPick(item) }
                 }
             }

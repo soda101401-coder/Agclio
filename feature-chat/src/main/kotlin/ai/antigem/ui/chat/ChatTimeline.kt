@@ -704,7 +704,7 @@ private fun BoxScope.TimelineSlashSuggestions(
         lastSlashRefresh = now
         when {
             isClaudeChat -> claudeBackend.refreshInfoForChat()
-            isCodexChat -> codexBackend.refreshSkills()
+            isCodexChat -> codexBackend.refreshSkills(includeExtensions = true)
             isOpenCodeChat -> openCodeBackend.refreshSlashCommands()
             isAgyChat && systemConnectionState.isHubOnline -> SlashCommandsCache.refresh(agyHubUrl,
                 scope = SlashCommandsCache.Scope(
@@ -794,7 +794,9 @@ private fun BoxScope.TimelineSlashSuggestions(
                     }
                     else -> {
                         // "/plu:" and "/plu:<plugin>:" keep the picker open for the next level
-                        val newText = if (item.command.endsWith(":")) "$before${item.command}" else "$before${item.command} "
+                        val nativeSelection = if (isCodexChat) ai.antigem.data.agent.codex.CodexExtensionSelection.selection(item) else null
+                        val newText = if (nativeSelection != null) "$before$nativeSelection "
+                            else if (item.command.endsWith(":")) "$before${item.command}" else "$before${item.command} "
                         inputState.setTextAndPlaceCursorAtEnd(newText)
                     }
                 }

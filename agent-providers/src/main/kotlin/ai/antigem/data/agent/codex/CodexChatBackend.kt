@@ -1631,7 +1631,8 @@ class CodexChatBackend(
             // "/skill-name …": the skill goes along as Codex's own skill input
             val skill = Regex("^/([A-Za-z0-9_.:-]+)(\\s|$)").find(ai.antigem.data.remote.PromptExpansion.collapse(text).trim())?.groupValues?.get(1)?.let { n -> skillPaths[n]?.let { n to it } }
             val skillInput = skill?.let { (n, path) -> buildJsonObject { put("type", "skill"); put("name", n); put("path", path) } }
-            val input = replayInput ?: JsonArray(listOf(textInput(promptText)) + listOfNotNull(skillInput) + inputs)
+            val extensionInputs = CodexExtensionSelection.inputs(promptText) + listOfNotNull(skillInput)
+            val input = replayInput ?: JsonArray(listOf(textInput(promptText)) + extensionInputs.distinct() + inputs)
             if (busy) {
                 // Queue input has no per-message controls. Reuse the same Rust mapping
                 // as turn/start to update the native settings inherited by future turns.
@@ -3248,16 +3249,28 @@ class CodexChatBackend(
 
     data class NativeSkill(
         val name: String, val path: String, val description: String,
-        val scope: String?, val enabled: Boolean?
+        val scope: String?, val enabled: Boolean?, val pluginId: String? = null, val defaultPrompt: String? = null
     )
 
-    /** Effective inventory from the official server, independent of the shared file installer. */
-    suspend fun nativeSkills(force: Boolean = true, settingsTarget: String? = null): Result<List<NativeSkill>> = runCatching {
+    private suspend fun nativeExtensionScope(settingsTarget: String? = null): Pair<RustCodexRuntime.Binding?, String?> {
         val conversation = if (settingsTarget == null) store.currentConversation.value?.takeIf { it.agent == AgentKind.CODEX && !it.paseo && it.acpProvider == null && it.siwcAccountId == null && !it.isCloud } else null
         val binding = if (settingsTarget != null) mcpBinding(null, settingsTarget) else client.captureLocalBinding(conversation?.id)
         val project = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")?.takeIf { it.startsWith("/") }
         val cwd = conversation?.let { executionDirectory(it, binding?.runtime) }
             ?: project?.let { path -> binding?.runtime?.let { ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(application, it, path) } ?: path }
+        return binding to cwd
+    }
+
+    /** The current CLI's working directory, including the runtime's project mapping. */
+    fun nativePluginSettingsCwd(binding: RustCodexRuntime.Binding?): String? {
+        val path = ai.antigem.data.daemon.IdeDaemonManager.activeProject.value?.path?.removePrefix("file://")
+            ?.takeIf { it.startsWith("/") } ?: return null
+        return binding?.runtime?.let { ai.antigem.data.local.RuntimeEnvironments.projectPathForRuntime(application, it, path) } ?: path
+    }
+
+    /** Effective inventory from the official server, independent of the shared file installer. */
+    suspend fun nativeSkills(force: Boolean = true, settingsTarget: String? = null): Result<List<NativeSkill>> = runCatching {
+        val (binding, cwd) = nativeExtensionScope(settingsTarget)
         val res = client.rpc("skills/list", buildJsonObject {
             cwd?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
             if (force) put("forceReload", true)
@@ -3269,9 +3282,10 @@ class CodexChatBackend(
         }.mapNotNull { skill ->
             val name = skill.str("name") ?: return@mapNotNull null
             val path = skill.str("path") ?: return@mapNotNull null
-            NativeSkill(name, path, skill.str("shortDescription")?.ifBlank { null }
+            NativeSkill(name, path, skill.o("interface").str("shortDescription")?.ifBlank { null }
+                ?: skill.str("shortDescription")?.ifBlank { null }
                 ?: skill.str("description").orEmpty(), skill.str("scope"),
-                skill.str("enabled")?.toBooleanStrictOrNull())
+                skill.str("enabled")?.toBooleanStrictOrNull(), skill.str("pluginId"), skill.o("interface").str("defaultPrompt"))
         }.distinctBy { it.path }
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
@@ -3284,26 +3298,73 @@ class CodexChatBackend(
         refreshSkills(force = true)
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
+    /** Native plugin IDs and configured MCP server names; no second plugin registry. */
+    private suspend fun nativeExtensionItems(): List<ai.antigem.data.remote.SlashCommandItem> {
+        val (binding, cwd) = nativeExtensionScope()
+        val params = buildJsonObject {
+            cwd?.let { put("cwds", JsonArray(listOf(JsonPrimitive(it)))) }
+        }
+        val plugins = client.rpc("plugin/installed", params, binding = binding).getOrNull()?.obj()
+            .a("marketplaces").orEmpty().flatMap { market ->
+                market.obj().a("plugins").orEmpty().flatMap pluginEntry@ { entry ->
+                    val plugin = entry.obj() ?: return@pluginEntry emptyList()
+                    val id = plugin.str("id") ?: return@pluginEntry emptyList()
+                    val name = plugin.str("name") ?: return@pluginEntry emptyList()
+                    if (plugin.str("installed") != "true" || plugin.str("enabled") != "true" ||
+                        plugin.str("availability") == "DISABLED_BY_ADMIN" ||
+                        !CodexExtensionSelection.validPluginId(id)) return@pluginEntry emptyList()
+                    val item = ai.antigem.data.remote.SlashCommandItem(
+                        name = name, command = "/plugin:$id",
+                        description = plugin.o("interface").str("shortDescription").orEmpty(),
+                        type = "plugin", pluginName = id, path = "plugin://$id"
+                    )
+                    val starters = plugin.o("interface").a("defaultPrompt").orEmpty()
+                        .mapNotNull { (it as? JsonPrimitive)?.content?.takeIf { prompt -> prompt.isNotBlank() } }
+                    listOf(item) + starters.mapIndexed { index, prompt ->
+                        item.copy(command = "${item.command}:${index + 1}", argumentHint = prompt)
+                    }
+                }
+            }.distinctBy { it.command }
+        val mcp = configuredMcpServers(binding, cwd).getOrNull().orEmpty().mapNotNull { (name, config) ->
+            if (config.obj()?.get("enabled") == JsonPrimitive(false) ||
+                !CodexExtensionSelection.validName(name)) return@mapNotNull null
+            ai.antigem.data.remote.SlashCommandItem(
+                name = name, command = "/mcp:$name", description = "Codex MCP 服务",
+                type = "mcp", path = name
+            )
+        }
+        return plugins + mcp
+    }
+
     /** The slash menu and settings use the same native inventory. */
-    fun refreshSkills(force: Boolean = true) {
+    fun refreshSkills(force: Boolean = true, includeExtensions: Boolean = false) {
         skillsJob?.cancel()
         skillPaths = emptyMap()
         _slashCommands.value = BUILTIN_COMMANDS
         val conversation = store.currentConversation.value
         val origin = modelCatalogScope()
-        skillsJob = backendScope.launch {
-            val skills = nativeSkills(force).getOrNull()?.filter { it.enabled != false }
-                ?.distinctBy { it.name } ?: return@launch
+        fun sameScope(): Boolean {
             val current = store.currentConversation.value
-            if (current?.id != conversation?.id || current?.workingDirectory != conversation?.workingDirectory ||
-                current?.workspaceUri != conversation?.workspaceUri || modelCatalogScope() != origin) return@launch
-            skillPaths = skills.associate { it.name to it.path }
-            _slashCommands.value = BUILTIN_COMMANDS + skills.map { skill ->
+            return current?.id == conversation?.id && current?.workingDirectory == conversation?.workingDirectory &&
+                current?.workspaceUri == conversation?.workspaceUri && modelCatalogScope() == origin
+        }
+        skillsJob = backendScope.launch {
+            val skills = nativeSkills(force).getOrNull().orEmpty().filter { it.enabled != false }
+            if (!sameScope()) return@launch
+            // A typed shortcut is only safe when the native name is unambiguous.
+            skillPaths = skills.groupBy { it.name }.filterValues { it.size == 1 }
+                .mapValues { it.value.single().path }
+            val commands = BUILTIN_COMMANDS + skills.map { skill ->
                 ai.antigem.data.remote.SlashCommandItem(
                     name = skill.name, command = "/${skill.name}",
-                    description = skill.description,
-                    type = "skill", argumentHint = "要做什么"
+                    description = skill.description, pluginName = skill.pluginId, path = skill.path,
+                    type = "skill", argumentHint = skill.defaultPrompt.orEmpty()
                 )
+            }
+            _slashCommands.value = commands
+            if (includeExtensions) {
+                val extensions = nativeExtensionItems()
+                if (sameScope()) _slashCommands.value = commands + extensions
             }
         }
     }
@@ -3517,26 +3578,36 @@ class CodexChatBackend(
     /** Read all pages of the native status snapshot. A returned row is not proof of connection. */
     suspend fun mcpList(threadId: String? = null, expectedTarget: String = mcpSettingsTarget()): Result<List<McpServer>> = runCatching {
         val binding = mcpBinding(threadId, expectedTarget)
-        val cfg = configuredMcpServers(binding).getOrThrow()
+        val cwd = store.currentConversation.value?.takeIf { it.id == threadId }
+            ?.let { executionDirectory(it, binding?.runtime) }
+        val cfg = configuredMcpServers(binding, cwd).getOrThrow()
         val live = mutableMapOf<String, JsonObject>()
         val cursors = mutableSetOf<String>()
         var cursor: String? = null
-        do {
-            val page = client.rpc("mcpServerStatus/list", buildJsonObject {
-                put("detail", "toolsAndAuthOnly")
-                threadId?.let { put("threadId", it) }
-                cursor?.let { put("cursor", it) }
-            }, timeoutMs = 60_000, binding = binding).getOrThrow().obj() ?: error("Invalid MCP status response")
-            val rows = page.a("data") ?: error("Missing MCP status data")
-            rows.mapNotNull { it.obj() }.forEach { row ->
-                val name = row.str("name") ?: return@forEach
-                // Multiple environment registrations with the same name are
-                // ambiguous in this user-configuration view; don't claim a connection.
-                if (name in live) live[name] = JsonObject(emptyMap()) else live[name] = row
-            }
-            cursor = page.str("nextCursor")?.takeIf { it.isNotBlank() }
-            cursor?.let { check(cursors.size < 100 && cursors.add(it)) { "Invalid MCP status pagination" } }
-        } while (cursor != null)
+        var statusError: String? = null
+        try {
+            do {
+                val page = client.rpc("mcpServerStatus/list", buildJsonObject {
+                    put("detail", "toolsAndAuthOnly")
+                    threadId?.let { put("threadId", it) }
+                    cursor?.let { put("cursor", it) }
+                }, timeoutMs = 60_000, binding = binding).getOrThrow().obj() ?: error("Invalid MCP status response")
+                val rows = page.a("data") ?: error("Missing MCP status data")
+                rows.mapNotNull { it.obj() }.forEach { row ->
+                    val name = row.str("name") ?: return@forEach
+                    // Multiple environment registrations with the same name are
+                    // ambiguous in this user-configuration view; don't claim a connection.
+                    if (name in live) live[name] = JsonObject(emptyMap()) else live[name] = row
+                }
+                cursor = page.str("nextCursor")?.takeIf { it.isNotBlank() }
+                cursor?.let { check(cursors.size < 100 && cursors.add(it)) { "Invalid MCP status pagination" } }
+            } while (cursor != null)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (cfg.isEmpty()) throw error
+            statusError = error.message ?: "无法读取 Codex MCP 实时状态"
+        }
         if (threadId == null) checkMcpSettingsBinding(binding, expectedTarget)
         else if (binding != null) check(RustCodexRuntime.isActiveBinding(application, binding)) { "Codex 服务已变化。" }
         (cfg.keys + live.keys).sorted().map { name ->
@@ -3548,7 +3619,7 @@ class CodexChatBackend(
                 name = name,
                 config = config,
                 status = st.str("runtimeStatus") ?: if (config["enabled"] == JsonPrimitive(false)) "disabled" else null,
-                error = st.str("toolsError"),
+                error = st.str("toolsError") ?: statusError.takeIf { st == null },
                 toolCount = st.o("tools")?.size ?: 0,
                 authStatus = st.str("authStatus"),
                 configurable = configurable,
@@ -3577,8 +3648,8 @@ class CodexChatBackend(
     }
 
     /** Names of the MCP servers in Codex's config. */
-    suspend fun configuredMcpServers(binding: RustCodexRuntime.Binding? = null): Result<JsonObject> = runCatching {
-        client.rpc("config/read", buildJsonObject { put("includeLayers", false) }, binding = binding).getOrThrow().obj()
+    suspend fun configuredMcpServers(binding: RustCodexRuntime.Binding? = null, cwd: String? = null): Result<JsonObject> = runCatching {
+        client.rpc("config/read", buildJsonObject { put("includeLayers", false); cwd?.let { put("cwd", it) } }, binding = binding).getOrThrow().obj()
             .o("config").o("mcp_servers") ?: JsonObject(emptyMap())
     }
 

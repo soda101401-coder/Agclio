@@ -99,6 +99,8 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var description by remember { mutableStateOf(initial?.description.orEmpty()) }
     var expansion by remember { mutableStateOf(initial?.expansion.orEmpty()) }
+    var pluginId by remember { mutableStateOf(initial?.pluginId.orEmpty()) }
+    var skill by remember { mutableStateOf(initial?.skill.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -107,7 +109,7 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             else stringResource(R.string.custom_slash_commands_screen_edit, initial.name),
         onBack = onDismiss,
         onSave = {
-            runCatching { CustomSlashCommands.save(CustomSlashCommand(name, description.trim(), expansion.trim(), initial?.pluginId.orEmpty(), initial?.skill.orEmpty()), initial?.name) }
+            runCatching { CustomSlashCommands.save(CustomSlashCommand(name, description.trim(), expansion.trim(), pluginId.trim(), skill.trim()), initial?.name) }
                 .onSuccess { onDismiss() }.onFailure { error = it.message }
         }
     ) {
@@ -136,6 +138,17 @@ private fun CustomSlashCommandEditor(initial: CustomSlashCommand?, onDismiss: ()
             minLines = 4,
             maxLines = 10
         )
+        DsTextField(
+            value = pluginId, onValueChange = { pluginId = it },
+            modifier = Modifier.fillMaxWidth(), label = "插件 ID（可选）",
+            placeholder = "plugin-name@marketplace", singleLine = true
+        )
+        DsTextField(
+            value = skill, onValueChange = { skill = it },
+            modifier = Modifier.fillMaxWidth(), label = "Skill 名称或原生路径（可选）",
+            placeholder = "/path/to/SKILL.md", singleLine = true
+        )
+        DsHintBanner(text = "Codex 使用原生插件详情中的 ID、Skill 列表中的名称或路径。旧绑定不会自动重定向到其他 Agent。")
         error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (initial != null) {
             DsButton(text = stringResource(R.string.browser_screen_delete),
