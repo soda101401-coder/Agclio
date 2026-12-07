@@ -169,22 +169,28 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, onOpen: (Claude
         ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
-        groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_models_execution), stringResource(R.string.settings_group_extensions), stringResource(R.string.settings_group_advanced)),
+        groupLabels = listOf(
+            stringResource(R.string.settings_group_account_service),
+            "权限与扩展"
+        ),
         groups = listOf(
-            listOf(row(ClaudeSettingsPage.ACCOUNT, DsRoundedIcons.Account, accountBadge, accountColor)),
+            listOf(
+                row(ClaudeSettingsPage.ACCOUNT, DsRoundedIcons.Account, accountBadge, accountColor),
+                row(ClaudeSettingsPage.PROVIDERS, DsRoundedIcons.Model, providers.size.takeIf { it > 0 }?.let { "已添加 $it 个" })
+            ),
             listOf(
                 row(ClaudeSettingsPage.DEFAULTS, DsRoundedIcons.Settings),
-                row(ClaudeSettingsPage.PROVIDERS, DsRoundedIcons.Model, providers.size.takeIf { it > 0 }?.let { "已添加 $it 个" }),
-                row(ClaudeSettingsPage.PERMISSIONS, DsRoundedIcons.Security, allowCount.takeIf { it > 0 }?.let { "已允许 $it 条" })
-            ),
-            listOf(
+                row(ClaudeSettingsPage.PERMISSIONS, DsRoundedIcons.Security, allowCount.takeIf { it > 0 }?.let { "已允许 $it 条" }),
                 row(ClaudeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp.size.takeIf { it > 0 }?.let { "$it 个服务" }),
-                row(ClaudeSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
                 row(ClaudeSettingsPage.SKILLS, DsRoundedIcons.Skills),
-                row(ClaudeSettingsPage.MEMORY, DsRoundedIcons.Memory),
-                row(ClaudeSettingsPage.HOOKS, DsRoundedIcons.Code)
-            ),
-            listOf(row(ClaudeSettingsPage.ADVANCED, DsRoundedIcons.Code))
+                row(ClaudeSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
+                row(ClaudeSettingsPage.MEMORY, DsRoundedIcons.Memory)
+            )
+        ),
+        collapsibleLabel = stringResource(R.string.settings_group_advanced),
+        collapsibleItems = listOf(
+            row(ClaudeSettingsPage.HOOKS, DsRoundedIcons.Code),
+            row(ClaudeSettingsPage.ADVANCED, DsRoundedIcons.Code)
         )
     )
 }

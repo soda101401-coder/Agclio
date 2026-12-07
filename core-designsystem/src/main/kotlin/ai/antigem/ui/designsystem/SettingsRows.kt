@@ -12,6 +12,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,7 +51,9 @@ fun SettingsRowList(
     verticalPadding: Dp = AntiGemDesign.spacing.lg,
     groupSpacing: Dp = AntiGemDesign.spacing.xxl,
     edgeToEdgeBottom: Boolean = false,
-    groupLabels: List<String?> = emptyList()
+    groupLabels: List<String?> = emptyList(),
+    collapsibleLabel: String? = null,
+    collapsibleItems: List<SettingsRowItem> = emptyList()
 ) {
     Column(
         modifier.fillMaxSize()
@@ -58,6 +64,27 @@ fun SettingsRowList(
     ) {
         groups.forEachIndexed { index, items ->
             if (items.isNotEmpty()) SettingsRowGroup(items, cardBg, groupLabels.getOrNull(index))
+        }
+        if (collapsibleItems.isNotEmpty()) {
+            var expanded by remember { mutableStateOf(false) }
+            DsSettingsGroup(count = 1, containerColor = cardBg) {
+                Column {
+                    DsSettingsRow(
+                        title = collapsibleLabel ?: "高级选项",
+                        trailingText = "${collapsibleItems.size} 项",
+                        expanded = expanded,
+                        onClick = { expanded = !expanded }
+                    )
+                    DsExpandableContent(expanded = expanded) {
+                        Column {
+                            collapsibleItems.forEach { item ->
+                                DsHairlineDivider(Modifier.padding(horizontal = AntiGemDesign.spacing.lg))
+                                SettingsRow(item)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

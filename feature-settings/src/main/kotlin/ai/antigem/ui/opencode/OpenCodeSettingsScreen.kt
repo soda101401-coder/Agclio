@@ -137,17 +137,20 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (
         ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
-        groupLabels = listOf(stringResource(R.string.settings_group_service), stringResource(R.string.settings_group_models_execution), stringResource(R.string.settings_group_extensions_only)),
+        groupLabels = listOf(
+            stringResource(R.string.settings_group_account_service),
+            "权限与扩展"
+        ),
         groups = listOf(
-            listOf(row(OpenCodeSettingsPage.SERVER, DsRoundedIcons.Server,
-                if (state == OpenCodeState.READY) status?.version ?: state.label else state.label,
-                agentStatusColor(state))),
             listOf(
-                row(OpenCodeSettingsPage.DEFAULTS, DsRoundedIcons.Settings),
+                row(OpenCodeSettingsPage.SERVER, DsRoundedIcons.Server,
+                    if (state == OpenCodeState.READY) status?.version ?: state.label else state.label,
+                    agentStatusColor(state)),
                 row(OpenCodeSettingsPage.PROVIDERS, DsRoundedIcons.Model,
                     connected.size.takeIf { it > 0 }?.let { "已连接 $it 个" } ?: endpoints?.takeIf { it > 0 }?.let { "已配置 $it 个自定义服务" } ?: models.size.takeIf { it > 0 }?.let { "$it 个可选模型" })
             ),
             listOf(
+                row(OpenCodeSettingsPage.DEFAULTS, DsRoundedIcons.Settings),
                 row(OpenCodeSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
                 row(OpenCodeSettingsPage.SKILLS, DsRoundedIcons.Skills)
             )

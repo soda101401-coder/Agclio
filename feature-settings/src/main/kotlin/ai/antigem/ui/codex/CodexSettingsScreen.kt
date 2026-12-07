@@ -121,7 +121,10 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
         ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
-        groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_execution), stringResource(R.string.settings_group_extensions), stringResource(R.string.settings_group_cloud)),
+        groupLabels = listOf(
+            stringResource(R.string.settings_group_account_service),
+            "权限与扩展"
+        ),
         groups = listOf(
             listOf(
                 row(CodexSettingsPage.ACCOUNT, DsRoundedIcons.Account,
@@ -130,24 +133,23 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
                 row(CodexSettingsPage.USAGE, DsRoundedIcons.Usage, limits?.primary?.let { "已用 ${it.usedPercent.toInt()}%" }),
                 row(CodexSettingsPage.SERVER, DsRoundedIcons.Server,
                     if (state == CodexState.NOT_INSTALLED) state.label else status?.version ?: state.label,
-                    agentStatusColor(state))
+                    agentStatusColor(state)),
+                row(CodexSettingsPage.CLOUD, DsRoundedIcons.Cloud)
             ),
             listOf(
                 row(CodexSettingsPage.PERMISSIONS, DsRoundedIcons.Security),
-                row(CodexSettingsPage.RULES, DsRoundedIcons.Security),
-                row(CodexSettingsPage.HOOKS, DsRoundedIcons.Security)
-            ),
-            listOf(
                 row(CodexSettingsPage.MCP, DsRoundedIcons.Mcp, mcp?.takeIf { it > 0 }?.let { "$it 个服务" }),
                 row(CodexSettingsPage.SKILLS, DsRoundedIcons.Skills),
                 row(CodexSettingsPage.PLUGINS, DsRoundedIcons.Extensions),
-                row(CodexSettingsPage.FEATURES, DsRoundedIcons.Extensions),
                 row(CodexSettingsPage.MEMORY, DsRoundedIcons.Memory)
-            ),
-            listOf(
-                row(CodexSettingsPage.CLOUD, DsRoundedIcons.Cloud),
-                row(CodexSettingsPage.REMOTE_CONTROL, DsRoundedIcons.Security)
             )
+        ),
+        collapsibleLabel = stringResource(R.string.settings_group_advanced),
+        collapsibleItems = listOf(
+            row(CodexSettingsPage.RULES, DsRoundedIcons.Security),
+            row(CodexSettingsPage.HOOKS, DsRoundedIcons.Code),
+            row(CodexSettingsPage.FEATURES, DsRoundedIcons.Extensions),
+            row(CodexSettingsPage.REMOTE_CONTROL, DsRoundedIcons.Security)
         )
     )
 }
