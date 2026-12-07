@@ -65,8 +65,6 @@ import ai.antigem.ui.components.LocalFileLinkHandler
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.ScrollState
 import ai.antigem.domain.model.Conversation
@@ -154,17 +152,8 @@ internal fun ChatTimeline(
     val context = LocalContext.current
     val fileLinkHandler = LocalFileLinkHandler.current
     val scope = rememberCoroutineScope()
-    val nativeChildren = if (state.currentConv?.acpProvider == "agy") {
-        val id = state.currentConv.id
-        val nativeChildrenFlow = remember(viewModel, id) {
-            viewModel.activeAcp.map { session ->
-                session?.takeIf { it.transcript.conversation.id == id }?.nativeChildren.orEmpty()
-            }.distinctUntilChanged()
-        }
-        key(id) {
-            nativeChildrenFlow.collectAsStateWithLifecycle(initialValue = emptyList()).value
-        }
-    } else emptyList()
+    val renderExecutionRecord = executionRecordRenderer(viewModel, state, callbacks)
+
 
     val chatFontScale by viewModel.chatFontScale.collectAsState(initial = 1.0f)
 
@@ -188,18 +177,6 @@ internal fun ChatTimeline(
     val isAtTop = state.isAtTop
     val showScrollButton = state.showScrollButton
     val showWorkingRow = state.showWorkingRow
-    // The existing fold projection keeps expanded children directly after their header.
-    val groupedStepKeys = remember(feedItems) {
-        buildSet {
-            feedItems.forEachIndexed { index, item ->
-                if (item is ChatFeedItem.CompletedTools && item.expanded) {
-                    for (childIndex in index + 1 until minOf(feedItems.size, index + 1 + item.count)) {
-                        add(feedItems[childIndex].key)
-                    }
-                }
-            }
-        }
-    }
     // Do not add another running row when the active execution group's star is already visible.
     val activeExecutionGroupKey = remember(feedItems) {
         feedItems.asReversed().asSequence().takeWhile { it !is ChatFeedItem.User || it.message.isSupplement }
@@ -321,7 +298,6 @@ internal fun ChatTimeline(
                                         key = { it.key },
                                         contentType = { it.contentType }
                                     ) { feedItem ->
-                                        val inExecutionGroup = feedItem.key in groupedStepKeys
                                         when (feedItem) {
                                         is ChatFeedItem.Summary -> {
                                             Box(
@@ -377,7 +353,7 @@ internal fun ChatTimeline(
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(start = if (inExecutionGroup) 24.dp else 16.dp, end = 16.dp)
+                                                    .padding(start = 16.dp, end = 16.dp)
                                             ) {
                                                 ThinkingAccordion(
                                                     thoughtText = feedItem.thoughtText,
@@ -408,65 +384,15 @@ internal fun ChatTimeline(
                                                             else expandedToolRuns + feedItem.firstBlockKey
                                                         )
                                                     }
-                                                )
+                                                ) {
+                                                    ExecutionRecordDetails(feedItem.records, renderExecutionRecord,
+                                                        modifier = Modifier.heightIn(max = 420.dp), bounded = true)
+                                                }
                                             }
                                         }
                                         is ChatFeedItem.Structured -> {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(start = if (inExecutionGroup) 24.dp else 16.dp, end = 16.dp, top = if (inExecutionGroup) 0.dp else 3.dp, bottom = if (inExecutionGroup) 0.dp else 3.dp)
-                                            ) {
-                                                when (val sb = feedItem.block) {
-                                                    is ai.antigem.domain.model.StructuredBlock.PlanProgress ->
-                                                        ai.antigem.ui.components.PlanProgressCard(sb)
-                                                    is ai.antigem.domain.model.StructuredBlock.SubagentActivity -> {
-                                                        val acp = state.currentConv?.acpProvider == "agy"
-                                                        val child = nativeChildren.firstOrNull { it.sessionId == sb.childConversationId }
-                                                        val live = child?.toActivity()
-                                                        val openCodeChild = if (state.isOpenCodeChat && !acp)
-                                                            conversations.firstOrNull {
-                                                                it.agent == ai.antigem.domain.model.AgentKind.OPENCODE &&
-                                                                    it.id == sb.childConversationId && it.parentConversationId == currentConv?.id
-                                                            } else null
-                                                        val display = when {
-                                                            openCodeChild?.isRunning == true -> sb.copy(
-                                                                status = ai.antigem.domain.model.ExecutionState.RUNNING)
-                                                            acp && !sb.status.isTerminal && live != null -> sb.copy(
-                                                                status = live.status,
-                                                                role = live.role.ifBlank { sb.role },
-                                                                agentType = live.agentType.ifBlank { sb.agentType },
-                                                                resultSummary = if (state.showToolResults)
-                                                                    live.resultSummary.ifBlank { sb.resultSummary } else sb.resultSummary)
-                                                            else -> sb
-                                                        }
-                                                        ai.antigem.ui.components.SubagentActivityCard(
-                                                            block = display,
-                                                            onOpenChild = when {
-                                                                state.isOpenCodeChat && !acp && currentConv != null ->
-                                                                    { childId -> viewModel.openOpenCodeChild(currentConv.id, childId) }
-                                                                state.isCodexChat && !acp -> callbacks.onOpenCodexNativeChild
-                                                                !acp -> { childId -> viewModel.selectConversation(childId) }
-                                                                child != null && !state.isReadOnlyChat -> callbacks.onOpenAgyNativeChild
-                                                                else -> null
-                                                            }
-                                                        )
-                                                    }
-                                                    is ai.antigem.domain.model.StructuredBlock.FileDiff ->
-                                                        ai.antigem.ui.components.FileDiffCard(sb)
-                                                    is ai.antigem.domain.model.StructuredBlock.ArtifactDelivery ->
-                                                        ai.antigem.ui.components.ArtifactDeliveryCard(
-                                                            block = sb,
-                                                            onOpenUri = { fileLinkHandler.onOpenFile(it) }
-                                                        )
-                                                    is ai.antigem.domain.model.StructuredBlock.CompactionEvent ->
-                                                        ai.antigem.ui.components.CompactionEventBanner(sb)
-                                                    is ai.antigem.domain.model.StructuredBlock.ModelSwitchEvent ->
-                                                        ai.antigem.ui.components.ModelSwitchBanner(sb)
-                                                    is ai.antigem.domain.model.StructuredBlock.RawEventFallback ->
-                                                        ai.antigem.ui.components.RawEventFallbackCard(sb)
-                                                    else -> Unit
-                                                }
+                                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp)) {
+                                                renderExecutionRecord(feedItem, ExecutionDetailTab.STEPS)
                                             }
                                         }
                                         is ChatFeedItem.AssistantBlock -> {
@@ -476,7 +402,7 @@ internal fun ChatTimeline(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(start = if (inExecutionGroup) 24.dp else 16.dp, end = 16.dp, top = verticalPadding, bottom = verticalPadding)
+                                                    .padding(start = 16.dp, end = 16.dp, top = verticalPadding, bottom = verticalPadding)
                                             ) {
                                                 val blockView: @Composable () -> Unit = {
                                                     MarkdownBlockView(

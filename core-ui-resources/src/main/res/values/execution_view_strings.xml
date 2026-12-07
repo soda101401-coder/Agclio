@@ -5,4 +5,12 @@
     <string name="agclio_execution_open_file">Open file</string>
     <string name="agclio_execution_tool_input">Tool input</string>
     <string name="agclio_execution_tool_output">Tool output</string>
+    <string name="agclio_execution_steps">Steps</string>
+    <string name="agclio_execution_changes">Changes</string>
+    <string name="agclio_execution_logs">Logs</string>
+    <string name="agclio_execution_agents">Subagents</string>
+    <string name="agclio_execution_goal">Goal</string>
+    <string name="agclio_execution_no_records">No execution records yet</string>
+    <string name="agclio_execution_details">Run details</string>
+    <string name="agclio_execution_plan">Plan</string>
 </resources>

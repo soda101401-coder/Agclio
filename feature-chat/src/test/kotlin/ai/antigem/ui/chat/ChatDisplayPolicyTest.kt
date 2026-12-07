@@ -44,7 +44,7 @@ class ChatDisplayPolicyTest {
         assertEquals(group.key, finished.key)
         assertFalse(finished.isRunning)
         val expanded = display(listOf(thought, tool(0), notice), ChatDisplayMode.STANDARD, expanded = setOf(group.firstBlockKey))
-        assertEquals(listOf(thought, tool(0), notice), expanded.drop(1))
+        assertEquals(listOf(thought, tool(0), notice), (expanded.single() as ChatFeedItem.CompletedTools).records)
     }
 
     @Test
@@ -73,7 +73,7 @@ class ChatDisplayPolicyTest {
         assertEquals(1, failedGroup.failureCount)
         assertEquals(listOf(image, text), result.drop(3))
         val expanded = display(input, ChatDisplayMode.CONCISE, expanded = setOf(failedGroup.firstBlockKey))
-        assertEquals(failure, expanded[3])
+        assertEquals(listOf(failure), (expanded[2] as ChatFeedItem.CompletedTools).records)
     }
 
     @Test
@@ -86,7 +86,19 @@ class ChatDisplayPolicyTest {
         assertEquals(1, group.failureCount)
         val expanded = display(listOf(failure), ChatDisplayMode.STANDARD,
             expanded = setOf(group.firstBlockKey), policy = policy)
-        assertEquals(failure, expanded.last())
+        assertEquals(listOf(failure), (expanded.single() as ChatFeedItem.CompletedTools).records)
+    }
+
+    @Test
+    fun inspectorProjectsOnlyCurrentTurnAndRetainsCollapsedRecords() {
+        val previous = ChatFeedItem.User(ChatMessage(id = "old", conversationId = "c", role = MessageRole.USER, content = "Old"))
+        val current = ChatFeedItem.User(ChatMessage(id = "new", conversationId = "c", role = MessageRole.USER, content = "New"))
+        val records = listOf(tool(1, status = "FAILED"), tool(2, status = "RUNNING"))
+        val feed = display(listOf(previous, tool(0), current) + records, ChatDisplayMode.STANDARD)
+        assertEquals(records, currentExecutionRecords(feed))
+        assertTrue(ExecutionDetailTab.LOGS in records.first().executionDetailTabs())
+        assertFalse(ExecutionDetailTab.DIFF in records.first().executionDetailTabs())
+        assertEquals(emptyList<ChatFeedItem>(), currentExecutionRecords(records))
     }
 
     @Test

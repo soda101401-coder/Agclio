@@ -54,7 +54,8 @@ sealed class ChatFeedItem(val key: String, val contentType: String) {
         val isRunning: Boolean = false,
         val thinkingCount: Int = 0,
         val noticeCount: Int = 0,
-        val failureCount: Int = 0
+        val failureCount: Int = 0,
+        val records: List<ChatFeedItem> = emptyList()
     ) : ChatFeedItem("completed_tools_$firstBlockKey", "COMPLETED_TOOLS")
     @Immutable
     data class AssistantTyping(val messageId: String, val modelId: String) : ChatFeedItem("active_assistant_typing", "TYPING")
@@ -125,8 +126,8 @@ internal fun applyDisplayPolicyAndFolding(
                         }
                         is StructuredBlock.FileDiff, is StructuredBlock.SubagentActivity,
                         is StructuredBlock.PlanProgress -> {
-                            if (!item.isFoldableStep() || sb.status.isActive || policy.showToolCalls) {
-                                val visible = if (policy.showToolResults || !item.isFoldableStep()) sb else when (sb) {
+                            if (!item.isFoldableStep() || sb.status.isActive || sb.status == ExecutionState.FAILED || policy.showToolCalls) {
+                                val visible = if (policy.showToolResults || !item.isFoldableStep() || sb.status == ExecutionState.FAILED) sb else when (sb) {
                                     is StructuredBlock.FileDiff -> sb.copy(entries = sb.entries.map { it.copy(diffPreview = "") })
                                     is StructuredBlock.SubagentActivity -> sb.copy(resultSummary = "")
                                     else -> sb
@@ -179,7 +180,7 @@ internal fun collectFoldableGroupKeys(items: List<ChatFeedItem>, minimum: Int = 
         forEachFoldRun(items, minimum, onPlain = {}, onGroup = { add(it.first().key) })
     }
 
-/** Keep the original tool/step cards and their keys when a group is expanded. */
+/** Retain the original event records in the disclosure, including while collapsed. */
 internal fun foldCompletedTools(
     items: List<ChatFeedItem>,
     expandedKeys: Set<String>,
@@ -195,12 +196,10 @@ internal fun foldCompletedTools(
             isRunning = slice.any { it.isLiveProcess() },
             thinkingCount = slice.count { it.isThinkingStep() },
             noticeCount = slice.count { it.isSystemNotice() },
-            failureCount = slice.count { (it as? ChatFeedItem.AssistantBlock)?.let { block ->
-                (block.block as? MarkdownBlock.AgentTool)?.toolCall?.isFailedOperation() == true
-            } == true }
+            failureCount = slice.count { it.isFailedExecutionRecord() },
+            records = slice.toList()
         )
         add(group)
-        if (group.expanded) addAll(slice)
     }
 }
 
@@ -279,9 +278,46 @@ private fun ChatFeedItem.isLiveProcess(): Boolean = when (this) {
 
 private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
     is StructuredBlock.FileDiff, is StructuredBlock.SubagentActivity, is StructuredBlock.PlanProgress ->
-        block.status == ExecutionState.SUCCESS || block.status == ExecutionState.RUNNING || block.status == ExecutionState.QUEUED
+        block.status in setOf(ExecutionState.SUCCESS, ExecutionState.RUNNING, ExecutionState.QUEUED, ExecutionState.FAILED)
     is StructuredBlock.CompactionEvent, is StructuredBlock.ModelSwitchEvent -> block.status == ExecutionState.SUCCESS
     else -> false
+}
+
+private fun ChatFeedItem.isFailedExecutionRecord(): Boolean = when (this) {
+    is ChatFeedItem.AssistantBlock -> (block as? MarkdownBlock.AgentTool)?.toolCall?.isFailedOperation() == true
+    is ChatFeedItem.Structured -> block.status == ExecutionState.FAILED
+    else -> false
+}
+
+/** Project the current turn from the same display feed; never include an older user turn. */
+internal fun currentExecutionRecords(items: List<ChatFeedItem>): List<ChatFeedItem> {
+    val start = items.indexOfLast { it is ChatFeedItem.User && !it.message.isSupplement }
+    if (start < 0) return emptyList()
+    return items.subList(start + 1, items.size).flatMap { item ->
+        when {
+            item is ChatFeedItem.CompletedTools -> item.records
+            foldableMessageId(item) != null || item.isFailedExecutionRecord() ||
+                (item is ChatFeedItem.AssistantBlock && item.block is MarkdownBlock.AgentError) -> listOf(item)
+            else -> emptyList()
+        }
+    }
+}
+
+internal enum class ExecutionDetailTab { STEPS, DIFF, LOGS, AGENTS, GOAL, PLAN }
+
+internal fun ChatFeedItem.executionDetailTabs(): Set<ExecutionDetailTab> = when (this) {
+    is ChatFeedItem.Structured -> when (block) {
+        is StructuredBlock.FileDiff -> setOf(ExecutionDetailTab.DIFF)
+        is StructuredBlock.SubagentActivity -> setOf(ExecutionDetailTab.AGENTS)
+        is StructuredBlock.RawEventFallback -> setOf(ExecutionDetailTab.LOGS)
+        else -> emptySet()
+    }
+    is ChatFeedItem.AssistantBlock -> {
+        val tool = (block as? MarkdownBlock.AgentTool)?.toolCall
+        if (block is MarkdownBlock.AgentError || (tool != null && (tool.output.isNotBlank() || tool.isFailedOperation()))) setOf(ExecutionDetailTab.LOGS)
+        else emptySet()
+    }
+    else -> emptySet()
 }
 
 object ChatFeedCache {

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -110,10 +111,11 @@ private fun ExecutionStateGlyph(state: ExecutionState) {
 @Composable
 fun PlanProgressCard(
     block: StructuredBlock.PlanProgress,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initiallyExpanded: Boolean = false
 ) {
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
-    var expanded by remember(block.id, detailed) { mutableStateOf(detailed) }
+    var expanded by remember(block.id, detailed, initiallyExpanded) { mutableStateOf(detailed || initiallyExpanded) }
     val total = block.steps.size
     val done = block.completedCount
     val active = block.steps.any { it.executionState == ExecutionState.RUNNING }
@@ -207,10 +209,11 @@ fun SubagentActivityCard(
 @Composable
 fun FileDiffCard(
     block: StructuredBlock.FileDiff,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initiallyExpanded: Boolean = false
 ) {
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
-    var expanded by remember(block.id, detailed) { mutableStateOf(detailed) }
+    var expanded by remember(block.id, detailed, initiallyExpanded) { mutableStateOf(detailed || initiallyExpanded) }
     val links = LocalFileLinkHandler.current
     val totalAdded = block.entries.sumOf { it.addedLines ?: 0 }
     val totalRemoved = block.entries.sumOf { it.removedLines ?: 0 }
@@ -573,7 +576,8 @@ fun TurnExecutionSummaryCard(
     thinkingCount: Int = 0,
     noticeCount: Int = 0,
     activePhase: AgentRunPhase? = null,
-    failureCount: Int = 0
+    failureCount: Int = 0,
+    content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val countsLabel = remember(categoryCounts, thinkingCount, noticeCount) {
         listOfNotNull(
@@ -586,8 +590,8 @@ fun TurnExecutionSummaryCard(
         if (summaryText.isNotBlank()) {
             summaryText
         } else {
-            val base = if (expanded && countsLabel.isNotBlank()) "执行记录 · $countsLabel" else "执行记录 · $stepCount 项"
-            if (failureCount > 0) "$base · $failureCount 项未通过" else base
+            val base = if (content == null && expanded && countsLabel.isNotBlank()) "执行记录 · $countsLabel" else "执行记录 · $stepCount 项"
+            if (failureCount > 0) "$base · $failureCount 项操作未通过" else base
         }
     }
 
@@ -596,8 +600,10 @@ fun TurnExecutionSummaryCard(
         modifier = modifier, compact = true,
         active = isRunning,
         inlineRow = true,
+        cardWhenExpanded = content != null,
+        content = content,
         headerContentColor = if (isRunning) chatContentColors().runIndicator(activePhase, agentThinkingForeground()) else agentThinkingForeground(),
-        summary = activePhase?.takeIf { isRunning && it.isActive }?.compactLabel(),
+        summary = if (content == null) activePhase?.takeIf { isRunning && it.isActive }?.compactLabel() else null,
         leading = {
             if (isRunning) {
                 AgentWorkingGlyph(runPhase = activePhase)

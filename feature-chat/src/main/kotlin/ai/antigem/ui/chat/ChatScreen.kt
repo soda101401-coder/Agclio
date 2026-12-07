@@ -2437,11 +2437,13 @@ fun ChatScreen(
                                         .onSizeChanged { bottomDockHeight = it.height }
                                 ) {
                                     overlayStatus?.let { snapshot ->
-                                        ai.antigem.ui.components.TurnStatusPill(
+                                        ExecutionStatusPopover(
                                             snapshot = snapshot,
+                                            viewModel = viewModel,
+                                            timelineState = timelineUiState,
+                                            timelineCallbacks = timelineCallbacks,
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                            onClick = composerCallbacks.onOpenChatTelemetry,
-                                            floatingBackdrop = true
+                                            onOpenTelemetry = composerCallbacks.onOpenChatTelemetry
                                         )
                                     }
                                     ChatComposerArea(
@@ -2451,6 +2453,8 @@ fun ChatScreen(
                                         fileLinkHandler = linkHandlers.fileLinkHandler,
                                         state = composerUiState,
                                         callbacks = composerCallbacks,
+                                        timelineState = timelineUiState,
+                                        timelineCallbacks = timelineCallbacks,
                                         composerWidthPx = composerWidthPx,
                                         onComposerWidthChanged = { composerWidthPx = it },
                                         onAttachmentAnchorChanged = { attachmentAnchor = it },

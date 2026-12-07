@@ -79,11 +79,15 @@ internal fun executionStateIcon(state: ExecutionState): androidx.compose.ui.grap
 internal fun AgentExecutionSurface(
     active: Boolean,
     modifier: Modifier = Modifier,
+    showSurface: Boolean = true,
+    cornerRadius: androidx.compose.ui.unit.Dp = AntiGemDesign.radii.cardGroup,
     content: @Composable ColumnScope.() -> Unit
 ) {
     DsCard(
         modifier = modifier,
-        containerColor = if (active) MaterialTheme.colorScheme.surfaceContainerHigh else dsGroupedCardColor(),
+        containerColor = if (!showSurface) Color.Transparent else if (active) MaterialTheme.colorScheme.surfaceContainerHigh else dsGroupedCardColor(),
+        borderColor = if (showSurface) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f) else Color.Transparent,
+        cornerRadius = cornerRadius,
         contentPadding = PaddingValues(0.dp),
         flat = true,
         content = content
@@ -107,6 +111,7 @@ fun AgentExecutionGroup(
     headerContentColor: Color? = null,
     active: Boolean = false,
     inlineRow: Boolean = false,
+    cardWhenExpanded: Boolean = false,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val body: @Composable ColumnScope.() -> Unit = {
@@ -127,7 +132,9 @@ fun AgentExecutionGroup(
             )
         }
     }
-    if (inlineRow) Column(modifier = modifier, content = body)
+    if (cardWhenExpanded) AgentExecutionSurface(active = active, modifier = modifier,
+        showSurface = expanded, cornerRadius = AntiGemDesign.radii.md, content = body)
+    else if (inlineRow) Column(modifier = modifier, content = body)
     else AgentExecutionSurface(active = active, modifier = modifier, content = body)
 }
 

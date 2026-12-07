@@ -165,6 +165,8 @@ internal fun ChatComposerArea(
     fileLinkHandler: FileLinkHandler,
     state: ChatComposerUiState,
     callbacks: ChatComposerCallbacks,
+    timelineState: ChatTimelineUiState,
+    timelineCallbacks: ChatTimelineCallbacks,
     composerWidthPx: Int,
     onComposerWidthChanged: (Int) -> Unit,
     onAttachmentAnchorChanged: (IntRect) -> Unit,
@@ -393,7 +395,7 @@ internal fun ChatComposerArea(
                         it.isActive || (it.phase.isTerminal && (sawActive || showTerminal))
                     }
                 } else null
-                SideEffect { onTurnStatusChanged(visibleRunSnapshot, separateWorkspace) }
+                SideEffect { onTurnStatusChanged(visibleRunSnapshot, separateWorkspace && visibleRunSnapshot != null) }
 
                 val workspaceLabel = stringResource(R.string.project_sidebar_select_project)
                 val cloudLabel = stringResource(R.string.main_ui_cloud)
@@ -436,6 +438,20 @@ internal fun ChatComposerArea(
                     showModelSelector = true,
                     separateWorkspace = separateWorkspace,
                     workspaceStatus = when {
+                        separateWorkspace && visibleRunSnapshot != null -> {
+                            {
+                                ExecutionStatusPopover(
+                                    snapshot = visibleRunSnapshot,
+                                    viewModel = viewModel,
+                                    timelineState = timelineState,
+                                    timelineCallbacks = timelineCallbacks,
+                                    onOpenTelemetry = callbacks.onOpenChatTelemetry,
+                                    compact = true,
+                                    showGoal = state.isCodexChat,
+                                    showNativePlan = !state.isCodexChat
+                                )
+                            }
+                        }
                         separateWorkspace && state.isCodexChat && state.currentConv != null -> {
                             {
                                 val convId = state.currentConv.id

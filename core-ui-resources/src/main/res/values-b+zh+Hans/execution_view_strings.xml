@@ -5,4 +5,12 @@
     <string name="agclio_execution_open_file">打开文件</string>
     <string name="agclio_execution_tool_input">工具输入</string>
     <string name="agclio_execution_tool_output">工具输出</string>
+    <string name="agclio_execution_steps">步骤</string>
+    <string name="agclio_execution_changes">变更</string>
+    <string name="agclio_execution_logs">日志</string>
+    <string name="agclio_execution_agents">子 Agent</string>
+    <string name="agclio_execution_goal">目标</string>
+    <string name="agclio_execution_no_records">暂无执行记录</string>
+    <string name="agclio_execution_details">运行详情</string>
+    <string name="agclio_execution_plan">计划</string>
 </resources>
