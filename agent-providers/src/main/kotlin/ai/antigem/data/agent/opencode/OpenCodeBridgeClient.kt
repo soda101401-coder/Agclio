@@ -610,7 +610,7 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         post("/integration/${segment(integrationId)}/connect/oauth", kotlinx.serialization.json.buildJsonObject {
             put("methodID", kotlinx.serialization.json.JsonPrimitive(methodId))
             if (answer.isNotEmpty()) put("answer", JsonObject(answer))
-            put("label", kotlinx.serialization.json.JsonPrimitive("Added from AntiGem"))
+            put("label", kotlinx.serialization.json.JsonPrimitive("Added from Agclio"))
         }, location).mapCatching { OpenCodeAuth.attempt(it.obj()) ?: error("OpenCode 没有开始登录") }
 
     suspend fun oauthStatus(integrationId: String, attemptId: String, location: McpLocation? = null): Result<OpenCodeAuth.AttemptStatus> =
@@ -631,10 +631,10 @@ class OpenCodeBridgeClient(private val bridge: AgyBridgeService = AgyBridgeServi
         post("/integration/${segment(integrationId)}/connect/external", kotlinx.serialization.json.buildJsonObject {
             put("methodID", kotlinx.serialization.json.JsonPrimitive(methodId))
             if (answer.isNotEmpty()) put("answer", JsonObject(answer))
-            put("label", kotlinx.serialization.json.JsonPrimitive("Added from AntiGem"))
+            put("label", kotlinx.serialization.json.JsonPrimitive("Added from Agclio"))
         }, location).map { }
 
-    suspend fun connectKey(integrationId: String, key: String, answer: Map<String, JsonElement> = emptyMap(), label: String = "Added from AntiGem",
+    suspend fun connectKey(integrationId: String, key: String, answer: Map<String, JsonElement> = emptyMap(), label: String = "Added from Agclio",
         location: McpLocation? = null): Result<Unit> =
         post("/integration/${segment(integrationId)}/connect/key", kotlinx.serialization.json.buildJsonObject {
             put("key", kotlinx.serialization.json.JsonPrimitive(key))

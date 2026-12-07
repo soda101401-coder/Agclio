@@ -35,7 +35,7 @@ object CustomSlashCommands {
                 If that is empty or unclear, first ask the user what they want done, then continue.
 
                 1. Check that you have the Android Automation MCP: its tools start with android_ (server android_automation_mcp), such as android_get_ui_tree, android_screenshot and android_tap. It might not be set up yet. If you don't have these tools, or they return an error saying a permission is missing, stop and tell the user how to set it up:
-                   - Allow it: open AntiGem → Settings → Android Automation, tap "Open Accessibility" and turn on "AntiGem Android Automation". On Android 13+, if the switch is greyed out ("Restricted setting"), tap "Open App info" on that page, then ⋮ (top right) → Allow restricted settings, and try again. If ADB is connected, "Turn on with ADB" on that page does it in one tap.
+                   - Allow it: open Agclio → Settings → Android Automation, tap "Open Accessibility" and turn on "Agclio Android Automation". On Android 13+, if the switch is greyed out ("Restricted setting"), tap "Open App info" on that page, then ⋮ (top right) → Allow restricted settings, and try again. If ADB is connected, "Turn on with ADB" on that page does it in one tap.
                    - Optional: for key presses, installing, uninstalling, force-stopping apps and adb shell commands, connect ADB in AntiGem → Settings → ADB Connect.
                    - Add the MCP. For Antigravity: Settings → MCP Servers & Tools, tap the "Android Automation" preset, and save. For Claude Code: Settings → Claude Code → MCP servers, and tap the "Android Automation" preset.
                    - Then reload the tools or start a new chat, and send this command again.
@@ -88,7 +88,7 @@ object CustomSlashCommands {
     /** Adds [command], or replaces the one named [previousName]. Throws with a readable message if invalid. */
     fun save(command: CustomSlashCommand, previousName: String? = null) {
         require(NAME.matches(command.name)) { "Use 1–48 letters, numbers, underscores or hyphens, starting with a letter or number" }
-        require(!command.name.equals("plu", ignoreCase = true)) { "/plu is reserved for custom AntiGem plugins" }
+        require(!command.name.equals("plu", ignoreCase = true)) { "/plu is reserved for custom Agclio plugins" }
         require(commands.none { it.name.equals(command.name, ignoreCase = true) && !it.name.equals(previousName, ignoreCase = true) }) { "/${command.name} already exists" }
         require(command.expansion.isNotBlank() || command.pluginId.isNotBlank() || command.skill.isNotBlank()) { "Write what the command expands to, or attach a plugin" }
         val index = commands.indexOfFirst { it.name.equals(previousName, ignoreCase = true) }

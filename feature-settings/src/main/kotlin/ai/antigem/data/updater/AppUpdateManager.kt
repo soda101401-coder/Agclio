@@ -340,7 +340,7 @@ class AppUpdateManager(private val context: Context) {
                 .map { (ver, tag, code) -> apkUrl(ver, "-chroot", preferredTag = tag, expectedVersionCode = code) }
                 .firstOrNull { it.isNotBlank() && isPublished(it) }
             if (url != null) Result.success(url)
-            else Result.failure(Exception("The chroot build of AntiGem ${candidates.first().first} is not on GitHub yet. Try again later, or open the releases page."))
+            else Result.failure(Exception("The chroot build of Agclio ${candidates.first().first} is not on GitHub yet. Try again later, or open the releases page."))
         } catch (e: Exception) {
             Log.e(TAG, "Chroot build lookup failed: ${e.message}", e)
             Result.failure(e)

@@ -4,7 +4,7 @@
     <string name="artifacts_drawer_content_generated_files_plans_media">"生成的文件、计划和媒体"</string>
     <string name="artifacts_drawer_content_no_artifacts_generated_yet">"尚未生成任何产物"</string>
     <string name="artifacts_drawer_content_plans_walkthroughs_and_generated_images_will_appear">"计划、操作指南和生成的图片会显示在这里。"</string>
-    <string name="artifacts_drawer_content_download_to_downloads_antigem">"下载到 Downloads/AntiGem"</string>
+    <string name="artifacts_drawer_content_download_to_downloads_antigem">"下载到 Downloads/Agclio"</string>
     <string name="chat_history_drawer_active_cli_process">"活跃 CLI 进程"</string>
     <string name="chat_history_drawer_a_live_antigravity_cli_process_is_running">"此聊天的实时 Antigravity CLI 进程正在后台运行："</string>
     <string name="chat_history_drawer_chat">"聊天：%1$s"</string>

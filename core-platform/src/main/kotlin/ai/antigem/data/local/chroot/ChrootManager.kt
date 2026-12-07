@@ -280,7 +280,7 @@ object ChrootManager {
         val process = try {
             ProcessBuilder("su", "-c", line).start()
         } catch (e: IOException) {
-            return@withContext SuResult(-1, emptyList(), "su 不可用：此手机未 root，或 AntiGem 没有 root 权限")
+            return@withContext SuResult(-1, emptyList(), "su 不可用：此手机未 root，或 Agclio 没有 root 权限")
         }
         val out = Collections.synchronizedList(mutableListOf<String>())
         val err = StringBuffer()
@@ -329,7 +329,7 @@ object ChrootManager {
     suspend fun probe(context: Context): ChrootProbe {
         if (!checkRoot()) {
             return ChrootProbe(false, null, null, false, null, null, null,
-                "没有 root 权限。需要一台已 root 的手机（Magisk、KernelSU 或 APatch），并授予 AntiGem root 权限。").also { _probe.value = it }
+                "没有 root 权限。需要一台已 root 的手机（Magisk、KernelSU 或 APatch），并授予 Agclio root 权限。").also { _probe.value = it }
         }
         val r = runCtl(context, listOf("probe"), timeoutMs = 30_000L)
         val v = r.values()

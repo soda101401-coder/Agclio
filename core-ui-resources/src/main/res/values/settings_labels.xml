@@ -19,7 +19,7 @@
     <string name="settings_section_stem_rendering_title">"Content rendering"</string>
     <string name="settings_section_stem_rendering_subtitle">"Chemistry, graphs, geometry, simulations, circuits and offline Mermaid in chats"</string>
     <string name="settings_section_servers_title">"Runtime environment"</string>
-    <string name="settings_section_servers_subtitle">"This phone (AntiGem or Ubuntu chroot) or your server, and how the app reaches it"</string>
+    <string name="settings_section_servers_subtitle">"This phone (Agclio or Ubuntu chroot) or your server, and how the app reaches it"</string>
     <string name="settings_section_slash_commands_title">"Slash Commands"</string>
     <string name="settings_section_slash_commands_subtitle">"Your own / commands and what they expand to"</string>
     <string name="settings_section_mcp_title">"MCP Servers"</string>
@@ -158,7 +158,7 @@
     <string name="settings_space_manager_failed">"Could not open Space Manager: %1$s"</string>
     <string name="settings_up_to_date">"Agclio is up to date!"</string>
     <string name="settings_update_check_failed">"Update check failed: %1$s"</string>
-    <string name="settings_plugin_saved">"%1$s saved to Downloads/AntiGem"</string>
+    <string name="settings_plugin_saved">"%1$s saved to Downloads/Agclio"</string>
     <string name="settings_plugin_save_failed">"Could not save %1$s: %2$s"</string>
     <string name="settings_history_no_folder">"No project folder"</string>
     <string name="settings_mcp_docs">"%1$s Documentation"</string>

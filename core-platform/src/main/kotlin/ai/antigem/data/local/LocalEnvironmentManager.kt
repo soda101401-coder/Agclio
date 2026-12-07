@@ -209,7 +209,7 @@ object LocalEnvironmentManager {
                 .build()
             val req = Request.Builder()
                 .url(RUNTIME_MANIFEST_URL)
-                .header("User-Agent", "AntiGem-CN-Runtime/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
+                .header("User-Agent", "Agclio-Runtime/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
                 .header("Cache-Control", "no-cache")
                 .build()
             manifestClient.newCall(req).execute().use { resp ->
@@ -594,7 +594,7 @@ object LocalEnvironmentManager {
                 |exec '$prefix/libexec/termux-api.distrib' "${'$'}@"
                 |""" else """
                 |# Mode: AntiGem's Termux:API app, which isn't installed (the app checks when it writes this file).
-                |echo "termux-api：AntiGem 的 Termux:API 应用（$apiApp）未安装。请安装它，或在 $settings 中选择「内置」。" >&2
+                |echo "termux-api：Agclio 的 Termux:API 应用（$apiApp）未安装。请安装它，或在 $settings 中选择「内置」。" >&2
                 |exit 1
                 |"""
             return header + "\n" + route.trimMargin() + "\n"
@@ -605,7 +605,7 @@ object LocalEnvironmentManager {
             |METHOD="${'$'}1"
             |case "${'$'}METHOD" in
 $builtInCase            |    *)
-            |        echo "termux-api：${'$'}METHOD 没有内置在 AntiGem 中。请安装 AntiGem 的 Termux:API 应用，并在 $settings 中选择它。" >&2
+            |        echo "termux-api：${'$'}METHOD 没有内置在 Agclio 中。请安装 Agclio 的 Termux:API 应用，并在 $settings 中选择它。" >&2
             |        exit 1
             |        ;;
             |esac
@@ -960,7 +960,7 @@ $builtInCase            |    *)
                     try {
                         val request = Request.Builder()
                             .url(targetUrl)
-                            .header("User-Agent", "AntiGem-CN-Runtime/${Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64"}")
+                            .header("User-Agent", "Agclio-Runtime/${Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64"}")
                             .build()
 
                         httpClient.newCall(request).execute().use { response ->

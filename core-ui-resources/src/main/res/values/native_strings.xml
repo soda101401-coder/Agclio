@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="native_space_manager">AntiGem Space Manager</string>
+    <string name="native_space_manager">Agclio Space Manager</string>
     <string name="native_could_not_open">Could not open %1$s</string>
     <string name="native_failed_to_open_url">Failed to open URL: %1$s</string>
     <string name="native_file_download_failed">Download failed</string>

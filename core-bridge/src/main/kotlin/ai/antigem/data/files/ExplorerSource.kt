@@ -139,7 +139,7 @@ object PhoneSource : ExplorerSource {
     private fun noAccess(f: File): String {
         val ctx = appContext
         val allowed = ctx != null && ai.antigem.data.local.TermuxStorageSetupManager.hasStoragePermission(ctx)
-        return if (!allowed && f.absolutePath.startsWith("/storage")) "请允许 AntiGem 访问此手机的存储空间，才能查看这些文件。"
+        return if (!allowed && f.absolutePath.startsWith("/storage")) "请允许 Agclio 访问此手机的存储空间，才能查看这些文件。"
         else "无法打开 ${f.absolutePath}"
     }
 

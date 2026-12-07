@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="native_space_manager">AntiGem 存储空间管理</string>
+    <string name="native_space_manager">Agclio 存储空间管理</string>
     <string name="native_could_not_open">无法打开 %1$s</string>
     <string name="native_failed_to_open_url">无法打开网址：%1$s</string>
     <string name="native_file_download_failed">下载失败</string>

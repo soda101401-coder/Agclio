@@ -23,7 +23,7 @@ internal inline fun writePublicDownload(
         put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
         put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
         put(MediaStore.MediaColumns.RELATIVE_PATH,
-            "${Environment.DIRECTORY_DOWNLOADS}/AntiGem" + if (export) "/Exports" else "")
+            "${Environment.DIRECTORY_DOWNLOADS}/Agclio" + if (export) "/Exports" else "")
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
     val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)

@@ -129,7 +129,7 @@ fun ChrootBuildScreen(onClose: () -> Unit) {
                         onClick = { if (s is ChrootBuildStep.Downloaded) install(s.file) else start() }
                     )
                     DsButton(
-                        text = "打开发布页面（AntiGem-v…-chroot.apk）",
+                        text = "打开发布页面（Agclio-v…-chroot.apk）",
                         kind = DsButtonKind.OUTLINE,
                         modifier = Modifier.fillMaxWidth(),
                         minHeight = 46.dp,

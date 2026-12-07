@@ -435,7 +435,7 @@
     <string name="settings_dialog_separate_terminal_app_icon">Separate terminal icon</string>
     <string name="settings_dialog_show_a_dedicated_terminal_icon_on_your">"Show a dedicated terminal icon on your Android home screen and app drawer"</string>
     <string name="settings_dialog_launcher_icon_name_style">"Launcher Icon &amp; Name Style"</string>
-    <string name="settings_dialog_modern_antigem_styled_icon_name">"Modern AntiGem styled icon &amp; name"</string>
+    <string name="settings_dialog_modern_antigem_styled_icon_name">"Modern Agclio styled icon &amp; name"</string>
     <string name="settings_dialog_classic_prompt_icon_name">"Classic &gt;_ prompt icon &amp; name"</string>
     <string name="settings_dialog_added">"Added"</string>
     <string name="settings_dialog_chat_header_icons">"Chat Header Icons"</string>
@@ -522,7 +522,7 @@
     <string name="settings_dialog_encryption_password_optional">"Encryption Password (Optional)"</string>
     <string name="settings_dialog_start_backup">"Start backup"</string>
     <string name="settings_dialog_back_up_environment">"Back up environment"</string>
-    <string name="settings_dialog_saves_the_linux_system_and_your_home">"Saves the Linux system and your home folder to Download/Antigem/backups. Restore it in the installer with \"From a ZIP file\"."</string>
+    <string name="settings_dialog_saves_the_linux_system_and_your_home">"Saves the Linux system and your home folder to Download/Agclio/backups. Restore it in the installer with \"From a ZIP file\"."</string>
     <string name="settings_dialog_include_ssh_keys_and_sign_ins">"Include SSH keys and sign-ins"</string>
     <string name="settings_dialog_ssh_keys_agent_and_github_logins_shell">"SSH keys, agent and GitHub logins, shell history. Useful when moving to a new phone or app."</string>
     <string name="settings_dialog_restore_chats">"Restore chats"</string>

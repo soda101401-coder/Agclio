@@ -432,7 +432,7 @@ class PaseoDaemonClient(context: Context, connectionProbe: Boolean = false) {
         val oldSocket = socket
         socket = null
         isConnected = false
-        oldSocket?.close(1000, "AntiGem closed")
+        oldSocket?.close(1000, "Agclio closed")
         http.dispatcher.cancelAll()
         failPending(IllegalStateException("Paseo client closed"))
     }

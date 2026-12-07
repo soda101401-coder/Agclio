@@ -109,7 +109,7 @@ pub(crate) async fn require_auth(
         StatusCode::UNAUTHORIZED,
         Json(json!({
             "error": "unauthorized",
-            "message": "Missing or invalid AntiGem security token header"
+            "message": "Missing or invalid Agclio security token header"
         })),
     )
         .into_response()

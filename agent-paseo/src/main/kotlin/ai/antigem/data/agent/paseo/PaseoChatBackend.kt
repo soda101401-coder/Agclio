@@ -817,7 +817,7 @@ class PaseoChatBackend(
                     ?: throw IllegalStateException("没有可用 Provider，无法执行验证")
                 val model = profile?.model ?: _providers.value.firstOrNull { it.id == provider }?.models?.firstOrNull { it.isSelectable }?.id
                 createAgent(
-                    title = "AntiGem Paseo 执行验证",
+                    title = "Agclio Paseo 执行验证",
                     cwd = workspace.workspaceDirectory.ifBlank { workspace.projectRootPath },
                     prompt = "请读取当前工作目录，并返回你看到的目录路径、文件列表摘要以及所使用的 Provider 和模型。",
                     settings = profile?.toAgentSettings()?.copy(model = model) ?: PaseoAgentSettings(provider, model),

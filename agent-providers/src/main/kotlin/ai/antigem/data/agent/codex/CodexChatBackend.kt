@@ -1714,7 +1714,7 @@ class CodexChatBackend(
                     cwd?.let { put("cwd", it) }
                     selectedModel.takeIf { it.isNotBlank() }?.let { put("model", it) }
                     threadPermParams.forEach { (k, v) -> put(k, v) }
-                    put("serviceName", "AntiGem")
+                    put("serviceName", "Agclio")
                 }, binding = binding)
                 val tid = r.getOrNull().obj().o("thread").str("id")
                 if (tid == null) {
@@ -3448,7 +3448,7 @@ class CodexChatBackend(
             executionDirectory(conv, newSessionBinding?.runtime)?.let { put("cwd", it) }
             _selectedModelId.value.takeIf { it.isNotBlank() }?.let { put("model", it) }
             threadPermParams.forEach { (k, v) -> put(k, v) }
-            put("serviceName", "AntiGem")
+            put("serviceName", "Agclio")
         }, binding = newSessionBinding)
         val tid = r.getOrNull().obj().o("thread").str("id")
         if (tid == null) {

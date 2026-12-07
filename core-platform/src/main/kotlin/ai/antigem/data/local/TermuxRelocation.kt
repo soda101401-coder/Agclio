@@ -407,7 +407,7 @@ object TermuxRelocation {
             |        grep -rqF "${'$'}OLD" "${'$'}work/pkg" 2>/dev/null
             |        case "${'$'}?" in 1) rm -rf "${'$'}work"; return 0 ;; 0) ;; *) rm -rf "${'$'}work"; return 1 ;; esac
             |    fi
-            |    echo "AntiGem: adapting ${'$'}{1##*/} for ${'$'}NEW"
+            |    echo "Agclio: adapting ${'$'}{1##*/} for ${'$'}NEW"
             |    if [ -d "${'$'}work/pkg/data/data/${'$'}OLD" ]; then
             |        mv "${'$'}work/pkg/data/data/${'$'}OLD" "${'$'}work/pkg/data/data/${'$'}NEW" || { rm -rf "${'$'}work"; return 1; }
             |    fi
@@ -456,7 +456,7 @@ object TermuxRelocation {
             |    if [ "${'$'}APT_MODE" = 1 ]; then
             |        case "${'$'}deb" in */cache/apt/archives/*) ;; *) continue ;; esac
             |    fi
-            |    relocate_deb "${'$'}deb" || { echo "AntiGem: could not adapt ${'$'}deb" >&2; fail=1; }
+            |    relocate_deb "${'$'}deb" || { echo "Agclio: could not adapt ${'$'}deb" >&2; fail=1; }
             |done
             |exit ${'$'}fail
             |""".trimMargin()
@@ -535,7 +535,7 @@ object TermuxRelocation {
         |    shift
         |    i=${'$'}((i + 1))
         |    if needs "${'$'}a"; then
-        |        adapt "${'$'}a" || { echo "dpkg (AntiGem): could not adapt ${'$'}a" >&2; exit 1; }
+        |        adapt "${'$'}a" || { echo "dpkg (Agclio): could not adapt ${'$'}a" >&2; exit 1; }
         |        a=${'$'}adapted
         |    elif [ "${'$'}recursive" = 1 ] && [ -d "${'$'}a" ] && dir_needs "${'$'}a"; then
         |        # a folder with the same .debs: adapted copies of those that need it, links to the others
@@ -544,7 +544,7 @@ object TermuxRelocation {
         |        find -L "${'$'}a" -type f -name '*.deb' > "${'$'}work/list${'$'}i"
         |        while IFS= read -r d; do
         |            if needs "${'$'}d"; then
-        |                adapt "${'$'}d" || { echo "dpkg (AntiGem): could not adapt ${'$'}d" >&2; exit 1; }
+        |                adapt "${'$'}d" || { echo "dpkg (Agclio): could not adapt ${'$'}d" >&2; exit 1; }
         |                mv "${'$'}adapted" "${'$'}dir/"
         |            else
         |                n=${'$'}((n + 1))

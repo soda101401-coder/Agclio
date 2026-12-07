@@ -435,7 +435,7 @@
     <string name="settings_dialog_separate_terminal_app_icon">独立终端图标</string>
     <string name="settings_dialog_show_a_dedicated_terminal_icon_on_your">"在 Android 主屏幕和应用程序抽屉上显示专用终端图标"</string>
     <string name="settings_dialog_launcher_icon_name_style">"启动器图标和名称样式"</string>
-    <string name="settings_dialog_modern_antigem_styled_icon_name">"现代 AntiGem 风格的图标和名称"</string>
+    <string name="settings_dialog_modern_antigem_styled_icon_name">"现代 Agclio 风格的图标和名称"</string>
     <string name="settings_dialog_classic_prompt_icon_name">"经典&gt;_提示图标&amp;名称"</string>
     <string name="settings_dialog_added">"已添加"</string>
     <string name="settings_dialog_chat_header_icons">"聊天标题图标"</string>
@@ -522,7 +522,7 @@
     <string name="settings_dialog_encryption_password_optional">"加密密码（可选）"</string>
     <string name="settings_dialog_start_backup">"开始备份"</string>
     <string name="settings_dialog_back_up_environment">"备份环境"</string>
-    <string name="settings_dialog_saves_the_linux_system_and_your_home">"将 Linux 系统和主目录备份到 Download/Antigem/backups。要恢复备份，请在安装界面选择“从 ZIP 文件安装”。"</string>
+    <string name="settings_dialog_saves_the_linux_system_and_your_home">"将 Linux 系统和主目录备份到 Download/Agclio/backups。要恢复备份，请在安装界面选择“从 ZIP 文件安装”。"</string>
     <string name="settings_dialog_include_ssh_keys_and_sign_ins">"包括 SSH 密钥和登录"</string>
     <string name="settings_dialog_ssh_keys_agent_and_github_logins_shell">"SSH 密钥、智能体和 GitHub 登录、shell 历史记录。当转移到新手机或应用程序时很有用。"</string>
     <string name="settings_dialog_restore_chats">"恢复聊天记录"</string>

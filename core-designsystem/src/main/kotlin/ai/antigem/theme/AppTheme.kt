@@ -71,7 +71,7 @@ object ThemeTokens {
     val app = listOf(
         Token("card", "surface", "Cards and panels (settings cards, pickers, bottom sheets)"),
         Token("selected_surface", "surface", "Selected row / item surface"),
-        Token("text_secondary", "text", "Secondary text in AntiGem's own screens"),
+        Token("text_secondary", "text", "Secondary text in Agclio's own screens"),
         Token("text_tertiary", "text", "Auxiliary / muted caption text"),
         Token("user_bubble", "chat", "Your messages in the chat"),
         Token("thinking_bg", "chat", "Thinking / summary blocks in the chat"),
@@ -93,7 +93,7 @@ object ThemeTokens {
         Token("syntax_control", "code", "Code: control keywords (return, if, for); default = syntax_keyword"),
         Token("syntax_tag", "code", "Code: HTML/XML tags"),
         Token("syntax_attribute", "code", "Code: attributes and properties"),
-        Token("border", "line", "Borders of cards, inputs and chips in AntiGem's own screens"),
+        Token("border", "line", "Borders of cards, inputs and chips in Agclio's own screens"),
         Token("fill", "surface", "Subtle fills: icon circles, inactive chips, hovered rows"),
         Token("success_container", "status", "Soft success background (added files, OK banners)"),
         Token("warning_container", "status", "Soft warning background (modified files, notices)"),

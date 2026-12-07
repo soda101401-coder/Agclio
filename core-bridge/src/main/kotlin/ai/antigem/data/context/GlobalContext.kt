@@ -250,13 +250,13 @@ object GlobalContext {
         if (!sendFirst && every == null) return text to null
         val note = buildString {
             if (clearFirst) {
-                append("[AntiGem app context, updated: the previously supplied first-message App context has been withdrawn. Do not treat that earlier App context as current instructions. Native instructions and the user's actual messages are unchanged.]")
+                append("[Agclio app context, updated: the previously supplied first-message App context has been withdrawn. Do not treat that earlier App context as current instructions. Native instructions and the user's actual messages are unchanged.]")
             } else if (sendFirst) {
                 append(
                     when {
-                        !hasEarlierMessages -> "[AntiGem app context: from the app the user chats through, not written by the user. Follow it for this whole chat; it is not repeated.]"
-                        known != null -> "[AntiGem app context, updated: it replaces the earlier copy in this chat. Follow it from now on.]"
-                        else -> "[AntiGem app context: from the app the user chats through. Follow it from now on in this chat.]"
+                        !hasEarlierMessages -> "[Agclio app context: from the app the user chats through, not written by the user. Follow it for this whole chat; it is not repeated.]"
+                        known != null -> "[Agclio app context, updated: it replaces the earlier copy in this chat. Follow it from now on.]"
+                        else -> "[Agclio app context: from the app the user chats through. Follow it from now on in this chat.]"
                     }
                 ).append("\n\n").append(first)
             }

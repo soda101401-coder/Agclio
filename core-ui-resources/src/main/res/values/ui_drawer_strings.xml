@@ -4,7 +4,7 @@
     <string name="artifacts_drawer_content_generated_files_plans_media">"Generated files, plans &amp; media"</string>
     <string name="artifacts_drawer_content_no_artifacts_generated_yet">"No artifacts generated yet"</string>
     <string name="artifacts_drawer_content_plans_walkthroughs_and_generated_images_will_appear">"Plans, walkthroughs, and generated images will appear here."</string>
-    <string name="artifacts_drawer_content_download_to_downloads_antigem">"Download to Downloads/AntiGem"</string>
+    <string name="artifacts_drawer_content_download_to_downloads_antigem">"Download to Downloads/Agclio"</string>
     <string name="chat_history_drawer_active_cli_process">"Active CLI Process"</string>
     <string name="chat_history_drawer_a_live_antigravity_cli_process_is_running">"A live Antigravity CLI process is running in the background for this chat:"</string>
     <string name="chat_history_drawer_chat">"Chat: %1$s"</string>
