@@ -30,7 +30,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
+import ai.antigem.ui.designsystem.DsProgress
+import ai.antigem.ui.designsystem.DsStatusPill
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -212,7 +213,6 @@ internal fun CodexGoalCardContent(
             "blocked", "usageLimited", "budgetLimited" -> DsStatusTone.WARNING
             else -> DsStatusTone.NEUTRAL
         }
-        val statusColor = dsStatusContentColor(tone)
         val statusLabel = when (goal.status) {
             "active" -> "进行中"
             "paused" -> "已暂停"
@@ -222,7 +222,6 @@ internal fun CodexGoalCardContent(
             "complete" -> "已完成"
             else -> goal.status
         }
-        val pulseAlpha = AppMotion.statusPulseAlpha(active = goal.status == "active")
         val tokText = goal.tokenBudget?.let { "${formatTokensCompact(goal.tokensUsed)} / ${formatTokensCompact(it)}" }
             ?: formatTokensCompact(goal.tokensUsed)
 
@@ -231,22 +230,11 @@ internal fun CodexGoalCardContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
-                    Modifier
-                        .size(7.dp)
-                        .background(statusColor.copy(alpha = pulseAlpha?.value ?: 1f), CircleShape)
-                )
-                Text(
-                    statusLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = statusColor,
-                    fontWeight = FontWeight.Medium
-                )
-            }
+            DsStatusPill(
+                label = statusLabel,
+                tone = tone,
+                lifecycleDot = true
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -281,14 +269,11 @@ internal fun CodexGoalCardContent(
         val tokenLimit = goal.tokenBudget
         if (tokenLimit != null && tokenLimit > 0L) {
             val ratio = (goal.tokensUsed.toFloat() / tokenLimit.toFloat()).coerceIn(0f, 1f)
-            LinearProgressIndicator(
-                progress = { ratio },
-                color = statusColor,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-                    .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+            DsProgress(
+                progress = ratio,
+                tone = tone,
+                trackHeight = 3.dp,
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
