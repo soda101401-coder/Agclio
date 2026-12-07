@@ -323,9 +323,10 @@ pub fn run_apk_cmd(root: &Path, args: &[String]) -> Result<()> {
     fs::create_dir_all(&output_dir)
         .map_err(|e| format!("Failed to create {}: {e}", output_dir.display()))?;
 
-    let mut gradle_cmd = Command::new(root.join("gradlew"));
+    let mut gradle_cmd = Command::new("sh");
     gradle_cmd
         .current_dir(root)
+        .arg(root.join("gradlew"))
         .arg("-p")
         .arg(root)
         .arg(format!(":app:assemble{}", mode.gradle_variant()))

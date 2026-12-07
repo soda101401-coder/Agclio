@@ -51,7 +51,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/agclio-rust-jni
-          key: rust-jni-out-v3-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'version.json', '.cargo/**', 'native/.cargo/**', 'native/proot/source-lock.json', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/local-bridge/build.rs', 'native/xtask/**') }}${{ inputs.release_validation && '-release-validated' || '' }}
+          key: rust-jni-out-v3-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'native/Cargo.lock', 'native/Cargo.toml', 'version.json', '.cargo/**', 'native/.cargo/**', 'native/proot/source-lock.json', 'native/runtime-core/Cargo.toml', 'native/runtime-core/src/**', 'native/runtime-core/build.rs', 'native/local-bridge/Cargo.toml', 'native/local-bridge/src/**', 'native/local-bridge/build.rs', 'native/xtask/src/rust_build.rs', 'native/xtask/src/elf.rs') }}${{ inputs.release_validation && '-release-validated' || '' }}
 
       - name: Restore Rust cargo build cache
         id: rust-cargo-cache
