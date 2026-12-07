@@ -685,10 +685,15 @@ fn cmd_prepare(root: &Path, args: &[String]) -> Result<()> {
     let lock = read_lock(root)?;
     let expected_fp = compute_inputs_fingerprint(root, &lock)?;
 
-    // If only the unified tarball exists in bundle_dir, unpack it first.
+    // If individual component archives are not yet unpacked, extract the unified bundle tarball.
     let manifest_path = bundle_dir.join("native-executors-manifest.json");
     let unified_tar = bundle_dir.join("agclio-native-executors-arm64.tar.gz");
-    if !manifest_path.is_file() && unified_tar.is_file() {
+    let crest_tar = bundle_dir.join("crest.tar.gz");
+    let termux_tar = bundle_dir.join("termux-jni.tar.gz");
+    let proot_tar = bundle_dir.join("proot.tar.gz");
+    if (!manifest_path.is_file() || !crest_tar.is_file() || !termux_tar.is_file() || !proot_tar.is_file())
+        && unified_tar.is_file()
+    {
         untar_gz(&unified_tar, &bundle_dir)?;
     }
 
@@ -707,9 +712,6 @@ fn cmd_prepare(root: &Path, args: &[String]) -> Result<()> {
         return Err("Native executors ABI/NDK mismatch".to_string());
     }
 
-    let crest_tar = bundle_dir.join("crest.tar.gz");
-    let termux_tar = bundle_dir.join("termux-jni.tar.gz");
-    let proot_tar = bundle_dir.join("proot.tar.gz");
     if sha256_file(&crest_tar)? != manifest.crest_tar_sha256 {
         return Err("crest.tar.gz SHA-256 mismatch".to_string());
     }
