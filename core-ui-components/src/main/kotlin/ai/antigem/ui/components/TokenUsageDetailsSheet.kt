@@ -18,11 +18,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -54,6 +51,7 @@ import ai.antigem.ui.designsystem.DsMetricBar
 import ai.antigem.ui.designsystem.DsMetricTile
 import ai.antigem.ui.designsystem.DsStatusTone
 import java.util.Locale
+import ai.antigem.ui.designsystem.DsContentDialog
 
 @Composable
 internal fun ReplyUsageLink(
@@ -100,7 +98,7 @@ internal fun NativeReportedUsageLink(message: ChatMessage, onViewPayload: (() ->
             .sizeIn(minWidth = AntiGemDesign.sizes.touchTarget, minHeight = AntiGemDesign.sizes.touchTarget)
             .wrapContentSize(Alignment.CenterEnd).padding(horizontal = AntiGemDesign.spacing.xs),
         color = MaterialTheme.colorScheme.onSurfaceVariant, style = AntiGemDesign.typography.rowSubtitle)
-    if (show) ai.antigem.ui.designsystem.DsModalDialog(onDismissRequest = { show = false }) {
+    if (show) DsContentDialog(onDismiss = { show = false }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(AntiGemDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
             Text("AGY 原生回合统计", style = MaterialTheme.typography.titleMedium)
@@ -180,7 +178,7 @@ fun TokenUsageDetailsSheet(
         usage.source
     }
 
-    ai.antigem.ui.designsystem.DsModalDialog(onDismissRequest = onDismiss) {
+    DsContentDialog(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -307,7 +305,7 @@ fun TokenUsageDetailsSheet(
                 DsButton(
                     text = stringResource(R.string.token_usage_details_sheet_view_raw_payload),
                     onClick = { onDismiss(); onViewPayload() },
-                    kind = DsButtonKind.OUTLINE,
+                    kind = DsButtonKind.SECONDARY,
                     leadingIcon = DsRoundedIcons.Code,
                     modifier = Modifier.fillMaxWidth()
                 )
