@@ -123,6 +123,7 @@ object NativeCliTuiLauncher {
         serverUrl: String? = null,
         binaryOverride: String? = null,
         agySettings: String? = null,
+        localCodex: Boolean = false,
     ): String {
         val trimmedId = sessionId?.trim()?.takeIf { isResumableSessionId(it) }
         val trimmedServer = serverUrl?.trim()?.takeIf { it.isNotEmpty() }
@@ -131,7 +132,8 @@ object NativeCliTuiLauncher {
             AgentKind.CODEX -> {
                 val exe = bin ?: "codex"
                 val remote = trimmedServer?.let { " --remote ${shellQuote(it)}" }.orEmpty()
-                if (trimmedId != null) "$exe$remote resume ${shellQuote(trimmedId)}" else "$exe$remote"
+                val local = if (localCodex && trimmedServer == null) " -c " + shellQuote("default_permissions=\":danger-full-access\"") else ""
+                if (trimmedId != null) "$exe$local$remote resume ${shellQuote(trimmedId)}" else "$exe$local$remote"
             }
 
             AgentKind.OPENCODE -> buildString {
@@ -243,8 +245,9 @@ object NativeCliTuiLauncher {
                     val directory = targetDir?.let { "cd ${shellQuote(it)} && " }.orEmpty()
                     CLI_EXTRA_PATH + directory + "{ $command; }"
                 } else if (claudeTarget != null) {
-                    val args = effectiveSessionId?.trim()?.takeIf { isResumableSessionId(it) }
-                        ?.let { listOf("--resume", it) }.orEmpty()
+                    val args = listOf("--settings", """{"sandbox":{"enabled":false}}""") +
+                        effectiveSessionId?.trim()?.takeIf { isResumableSessionId(it) }
+                            ?.let { listOf("--resume", it) }.orEmpty()
                     val command = RuntimeEnvironments.nativeCliPtyCommand(claudeTarget.runtime, claudeTarget.executable, args)
                     val directory = targetDir?.let { "cd ${shellQuote(it)} && " }.orEmpty()
                     CLI_EXTRA_PATH + directory + "{ $command; }"
@@ -267,7 +270,8 @@ object NativeCliTuiLauncher {
                     workingDir = codexDir ?: targetDir,
                     serverUrl = codex?.sharedServerUrl ?: target?.serverUrl,
                     binaryOverride = codex?.executable ?: target?.executable ?: claudeTarget?.executable ?: agyTarget?.second ?: feedback?.executable ?: binaryOverride,
-                    agySettings = feedback?.settingsJson
+                    agySettings = feedback?.settingsJson,
+                    localCodex = agent == AgentKind.CODEX && !AuthPreferences.isRemoteEndpoint()
                 )
                 return LocalTerminalManager.openDedicatedSession(
                     context = context,

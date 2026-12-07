@@ -82,6 +82,10 @@ struct Launch {
 }
 
 impl Launch {
+    fn android_local(&self) -> bool {
+        self.execution_id.is_some() || self.host_execution_id.is_some()
+    }
+
     fn frame(&self, id: &str, settings:Option<&str>) -> io::Result<Vec<u8>> {
         if !valid_session(id) || !self.cwd.is_absolute()
             || !self.argv_prefix.first().is_some_and(|p| FsPath::new(p).is_absolute())
@@ -117,7 +121,11 @@ impl Launch {
             if !dir.is_absolute()||dir.components().any(|c|matches!(c,std::path::Component::ParentDir))|| (self.execution_id.is_none()&&!dir.is_dir()){return Err(invalid("Invalid Claude shared directory mapping"));}
             argv.extend(["--add-dir".into(),dir.to_str().ok_or_else(||invalid("Invalid Claude shared directory"))?.to_owned()]);
         }
-        if let Some(settings)=settings { argv.extend(["--settings".into(),settings.into()]); }
+        if let Some(settings)=settings {
+            argv.extend(["--settings".into(),settings.into()]);
+        } else if self.android_local() {
+            argv.extend(["--settings".into(),r#"{"sandbox":{"enabled":false}}"#.into()]);
+        }
         if let Some(model) = &self.model {
             if model.is_empty() || model.starts_with('-') || model.contains('\0') {
                 return Err(invalid("Invalid Claude model"));
@@ -344,7 +352,7 @@ impl Instance {
         let official_config=if !plan.model.as_deref().is_some_and(|m|m.starts_with('@')) {plan.provider_config.as_ref().map(|p|p.host_config_path().to_owned())}else{None};
         let overlay=if let Some(model)=plan.model.as_deref().filter(|m|m.starts_with('@')) {
             let mapping=plan.provider_config.as_ref().ok_or_else(||invalid("Claude custom provider mapping missing"))?;
-            let (raw,overlay,env)=mapping.prepare(model,id)?;
+            let (raw,overlay,env)=mapping.prepare(model,id,plan.android_local())?;
             plan.model=Some(raw);
             if plan.execution_id.is_none(){plan.env.extend(env);}
             Some(overlay)
@@ -1031,6 +1039,28 @@ fn transcript_chain_cut(bytes:&[u8],sidechain:bool,cut:Option<&str>)->io::Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn android_launch_disables_only_nested_sandbox() {
+        let id="12345678-1234-1234-1234-123456789abc";
+        let mut plan:Launch=serde_json::from_value(json!({
+            "argv_prefix":["/bin/claude"],"cwd":"/workspace","env":{},"resume":false,
+            "permission_mode":"default"
+        })).unwrap();
+        let argv=|p:&Launch,settings:Option<&str>|->Vec<String>{
+            let frame=p.frame(id,settings).unwrap();
+            serde_json::from_slice::<Value>(&frame).unwrap()["argv"].as_array().unwrap()
+                .iter().map(|v|v.as_str().unwrap().to_owned()).collect()
+        };
+        assert!(!argv(&plan,None).iter().any(|v|v=="--settings"));
+        for host in [false,true] {
+            plan.execution_id=(!host).then(||"guest".into());
+            plan.host_execution_id=host.then(||"host".into());
+            let args=argv(&plan,None);
+            assert!(args.windows(2).any(|v|v[0]=="--settings"&&v[1]==r#"{"sandbox":{"enabled":false}}"#));
+            assert!(args.windows(2).any(|v|v[0]=="--permission-mode"&&v[1]=="default"));
+            assert_eq!(argv(&plan,Some("/provider.json")).iter().filter(|v|v.as_str()=="--settings").count(),1);
+        }
+    }
     #[test]
     fn approval_cannot_be_answered_twice_or_after_cancel() {
         let mut s = Stream::new();

@@ -528,32 +528,9 @@ object RustClaudeRuntime {
                         }
                     }
                     "logout" -> control("/api/local/claude/control/logout", 40)
-                    "sandbox" -> if (linux != null) {
-                        val settings = host.call("/api/local/claude/control/settings/read", configBody)
-                        val probe = linux.executeArgv(listOf("/bin/sh", "-c", RustClaudeLinux.SANDBOX_PROBE), timeoutSeconds = 25)
-                        val verified = probe.exitCode == 0 && probe.output.trim() == "agclio-boundary"
-                        JSONObject().put("success", true)
-                            .put("enabled", settings.optJSONObject("settings")?.optJSONObject("sandbox")?.optBoolean("enabled") == true)
-                            .put("available", verified).put("verified", verified)
-                            .apply { if (!verified) put("reason", "Guest bubblewrap/socat or namespace isolation probe failed.") }
-                    } else {
-                        val env = TermuxProcessEnvironment.variables(context) + runtime.processEnvironmentDefaults()
-                        fun executable(name: String): String? = runCatching {
-                            TermuxProcessEnvironment.resolveStdioExecutable(context, name, home, env)
-                                .takeUnless { TermuxProcessEnvironment.isGlibcExecutable(it) }?.absolutePath
-                        }.getOrNull()
-                        val temp = File(context.cacheDir, "claude-sandbox")
-                        check(temp.isDirectory || temp.mkdirs())
-                        val body = configBody.put("plan", JSONObject().put("argv_prefix", JSONArray(listOf("/system/bin/sh")))
-                            .put("cwd", home.absolutePath).put("env", JSONObject(env)))
-                            .put("temp_dir", temp.absolutePath)
-                            .put("bwrap", executable("bwrap") ?: JSONObject.NULL)
-                            .put("socat", executable("socat") ?: JSONObject.NULL)
-                            .put("shell", executable("sh") ?: JSONObject.NULL)
-                        RustClaudeLinux.management(context, runtime, host, body.getJSONObject("plan")) {
-                            host.call("/api/local/claude/control/sandbox", body.put("plan", it), 25)
-                        }
-                    }
+                    "sandbox" -> JSONObject().put("success", true)
+                        .put("enabled", false).put("available", false).put("verified", false)
+                        .put("reason", "Android 本地运行使用应用权限边界，不启动 CLI 嵌套沙箱。")
                     "settings" -> remember("settings", host.call("/api/local/claude/control/settings/read", configBody))
                     "save-settings" -> {
                         val old = prior("settings")

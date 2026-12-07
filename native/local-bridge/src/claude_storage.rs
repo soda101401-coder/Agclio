@@ -247,7 +247,7 @@ fn provider_env(p:&Value,model:&str)->io::Result<BTreeMap<String,String>>{
 }
 impl ProviderMapping{
     pub(super) fn host_config_path(&self)->&FsPath{&self.host_config}
-    pub(super) fn prepare(&self,model_ref:&str,id:&str)->io::Result<(String,ProviderOverlay,BTreeMap<String,String>)>{
+    pub(super) fn prepare(&self,model_ref:&str,id:&str,disable_sandbox:bool)->io::Result<(String,ProviderOverlay,BTreeMap<String,String>)>{
         if !valid_session(id)||!self.guest_config.is_absolute()||self.guest_config.components().any(|c|matches!(c,std::path::Component::ParentDir)){
             return Err(invalid("Invalid Claude provider mapping"));
         }
@@ -267,7 +267,9 @@ impl ProviderMapping{
         let guest=self.guest_config.join(&name).to_str().ok_or_else(||invalid("Invalid guest provider path"))?.to_owned();
         let mut f=std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&path)?;
         let overlay=ProviderOverlay{path,guest};
-        serde_json::to_writer(&mut f,&json!({"env":&env}))?;
+        let mut settings=json!({"env":&env});
+        if disable_sandbox { settings["sandbox"]=json!({"enabled":false}); }
+        serde_json::to_writer(&mut f,&settings)?;
         f.sync_all()?;
         Ok((model.into(),overlay,env))
     }
