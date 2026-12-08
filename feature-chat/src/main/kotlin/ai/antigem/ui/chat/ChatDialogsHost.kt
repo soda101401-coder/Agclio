@@ -238,6 +238,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     onDismissAttachFromFiles: () -> Unit,
     showProjectPickerDialog: Boolean,
     onDismissProjectPicker: () -> Unit,
+    onOpenProjectInstructions: (String) -> Unit = {},
     showGitCloneDialog: Boolean,
     onOpenGitClone: () -> Unit,
     onDismissGitClone: () -> Unit,
@@ -426,7 +427,8 @@ internal fun BoxScope.ChatUtilityDialogsHost(
     if (showProjectPickerDialog) {
         ChatWorkspacePicker(
             viewModel, currentConv, conversations, isAgyChat, isPaseoChat, cloudEnabled, cloudProjects, usedProjects,
-            onDismissProjectPicker, onOpenWorkspaceFolderBrowser, onOpenGitClone, onOpenCloudCreate, onOpenCloudProjects
+            onDismissProjectPicker, onOpenWorkspaceFolderBrowser, onOpenGitClone, onOpenCloudCreate, onOpenCloudProjects,
+            onOpenProjectInstructions = onOpenProjectInstructions
         )
     }
 
@@ -639,6 +641,7 @@ internal fun ChatWorkspacePicker(
     onOpenGitClone: () -> Unit,
     onOpenCloudCreate: () -> Unit,
     onOpenCloudProjects: () -> Unit,
+    onOpenProjectInstructions: (String) -> Unit = {},
     inline: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
@@ -689,10 +692,8 @@ internal fun ChatWorkspacePicker(
                 )
             }
         } else null
-    var projectContextWorkspace by remember { mutableStateOf<String?>(null) }
-    val activeWorkspacePath = if (chatCloudId == null) activeProj?.path?.takeIf { it.isNotBlank() } else null
-    val openProjectInstructions: (() -> Unit)? = activeWorkspacePath?.let { path ->
-        { projectContextWorkspace = path }
+    val openProjectInstructions: (ProjectItem) -> Unit = { project ->
+        project.path.takeIf { it.isNotBlank() }?.let(onOpenProjectInstructions)
     }
     if (inline) {
         ai.antigem.ui.components.ProjectPickerContent(
@@ -715,12 +716,6 @@ internal fun ChatWorkspacePicker(
             editable = editable, allowNoWorkspace = !isAcp,
             workingDirectoryContent = workingDirectoryContent,
             onDismiss = onDismissProjectPicker
-        )
-    }
-    projectContextWorkspace?.let { workspace ->
-        ai.antigem.ui.settings.ProjectContextSheet(
-            workspace = workspace,
-            onDismiss = { projectContextWorkspace = null }
         )
     }
 }

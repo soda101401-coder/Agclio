@@ -143,6 +143,7 @@ internal fun ChatHistoryDrawerHost(
     onOpenPaseoSettings: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenProjects: () -> Unit = {},
+    onOpenProjectInstructions: (String) -> Unit = {},
     onNavigateToTerminal: () -> Unit = {},
     onNavigateToFiles: (() -> Unit)? = null,
     isAtBottom: Boolean,
@@ -263,6 +264,10 @@ internal fun ChatHistoryDrawerHost(
                 onAccounts = { onOpenAccounts() },
                 // The project picker is a modal over the drawer, not a chat navigation action.
                 onProjects = onOpenProjects,
+                onOpenProjectInstructions = { workspacePath ->
+                    scope.launch { drawerState.close() }
+                    onOpenProjectInstructions(workspacePath)
+                },
                 onTerminal = {
                     scope.launch { drawerState.close() }
                     onNavigateToTerminal()

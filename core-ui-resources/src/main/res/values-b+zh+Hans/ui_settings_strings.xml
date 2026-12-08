@@ -706,4 +706,12 @@
     <string name="manage_space_activity_confirm_all_body">将清理 %1$d 项旧版 CLI、下载缓存与临时安装残留，释放约 %2$s 空间。</string>
     <string name="manage_space_activity_clean_all">全部清理</string>
     <string name="manage_space_activity_reset_countdown">%1$s（%2$d 秒）</string>
+    <string name="project_context_title">项目指令</string>
+    <string name="project_context_configured_lines">已配置 · %1$d 行</string>
+    <string name="project_context_not_created">未创建</string>
+    <string name="project_context_more_configs">更多项目配置</string>
+    <string name="project_context_copy_path">复制路径</string>
+    <string name="project_context_path_copied">已复制</string>
+    <string name="workspace_folder_create_agents_md">同时创建项目指令（AGENTS.md）</string>
+    <string name="workspace_folder_agents_md_placeholder">可选：输入该项目的初始指令（留空生成基础模板）…</string>
 </resources>

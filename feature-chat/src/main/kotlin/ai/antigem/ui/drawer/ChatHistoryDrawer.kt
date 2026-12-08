@@ -26,7 +26,14 @@ import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -212,6 +219,7 @@ fun ChatHistoryDrawer(
     onClose: () -> Unit = {},
     onAccounts: () -> Unit = {},
     onProjects: () -> Unit = {},
+    onOpenProjectInstructions: ((String) -> Unit)? = null,
     onTerminal: () -> Unit = {},
     onFiles: (() -> Unit)? = null,
     paseoAgents: List<Conversation> = emptyList(),
@@ -368,19 +376,32 @@ fun ChatHistoryDrawer(
     LaunchedEffect(currentConversationId, selectedAncestors) {
         expandedParentIds = expandedParentIds + selectedAncestors
     }
-    var workspaceDetails by remember(isOpen) { mutableStateOf<Pair<String, String>?>(null) }
+    var workspaceDetails by remember(isOpen) { mutableStateOf<Triple<String, String, String?>?>(null) }
+    var swipedWorkspaceKey by remember(isOpen) { mutableStateOf<String?>(null) }
     val workspaceClipboard = LocalClipboardManager.current
-    workspaceDetails?.let { (name, description) ->
+    val copyPathLabel = stringResource(R.string.project_context_copy_path)
+    val projectInstructionsLabel = stringResource(R.string.project_context_title)
+    workspaceDetails?.let { (name, description, localPath) ->
+        val canOpenInstructions = localPath != null && onOpenProjectInstructions != null
         DsConfirmDialog(
             title = name,
             message = description,
-            confirmLabel = stringResource(android.R.string.copy),
-            dismissLabel = stringResource(android.R.string.cancel),
+            confirmLabel = if (canOpenInstructions) projectInstructionsLabel else stringResource(android.R.string.copy),
+            dismissLabel = if (canOpenInstructions) copyPathLabel else stringResource(android.R.string.cancel),
             onConfirm = {
-                workspaceClipboard.setText(AnnotatedString(description))
                 workspaceDetails = null
+                if (canOpenInstructions) {
+                    onOpenProjectInstructions?.invoke(localPath!!)
+                } else {
+                    workspaceClipboard.setText(AnnotatedString(description))
+                }
             },
-            onDismiss = { workspaceDetails = null }
+            onDismiss = {
+                if (canOpenInstructions) {
+                    workspaceClipboard.setText(AnnotatedString(description))
+                }
+                workspaceDetails = null
+            }
         )
     }
     val searching = searchQuery.isNotBlank()
@@ -648,30 +669,48 @@ fun ChatHistoryDrawer(
                             )
                         }
 
-                        Column(
-                            Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val shortcutCount = if (onFiles != null) 4 else 3
-                            DrawerShortcut(DsRoundedIcons.FolderOpen, stringResource(R.string.agy_cloud_ui_projects),
-                                0, shortcutCount, onClick = {
+                            DrawerShortcutTile(
+                                icon = DsRoundedIcons.FolderOpen,
+                                label = stringResource(R.string.agy_cloud_ui_projects),
+                                modifier = Modifier.weight(1f),
+                                onClick = {
                                     focusManager.clearFocus(force = true)
                                     keyboard?.hide()
                                     searchActive = false
                                     onProjects()
-                                })
-                            DrawerShortcut(DsRoundedIcons.Branch, stringResource(R.string.chat_history_drawer_team),
-                                1, shortcutCount, selected = teamsOnly, onClick = {
+                                }
+                            )
+                            DrawerShortcutTile(
+                                icon = DsRoundedIcons.Branch,
+                                label = stringResource(R.string.chat_history_drawer_team),
+                                selected = teamsOnly,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
                                     agentFilter = null
                                     teamsOnly = !teamsOnly
                                     selectedTeamId = null
                                     if (teamsOnly) onRefreshTeams()
                                     if (showArchived) onToggleShowArchived(false)
-                                })
-                            DrawerShortcut(DsRoundedIcons.Terminal, stringResource(R.string.settings_section_terminal_title),
-                                2, shortcutCount, onClick = onTerminal)
-                            onFiles?.let { DrawerShortcut(DsRoundedIcons.Copy, stringResource(R.string.chat_history_drawer_files),
-                                3, shortcutCount, onClick = it) }
+                                }
+                            )
+                            DrawerShortcutTile(
+                                icon = DsRoundedIcons.Terminal,
+                                label = stringResource(R.string.settings_section_terminal_title),
+                                modifier = Modifier.weight(1f),
+                                onClick = onTerminal
+                            )
+                            onFiles?.let {
+                                DrawerShortcutTile(
+                                    icon = DsRoundedIcons.Copy,
+                                    label = stringResource(R.string.chat_history_drawer_files),
+                                    modifier = Modifier.weight(1f),
+                                    onClick = it
+                                )
+                            }
                         }
                     }
                 }
@@ -905,54 +944,181 @@ fun ChatHistoryDrawer(
                                     NO_WORKSPACE_GROUP -> stringResource(R.string.chat_history_drawer_no_workspace)
                                     else -> label
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .padding(top = 5.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .combinedClickable(
-                                            enabled = !searching,
-                                            onClick = {
-                                                manualOpenGroups = if (isOpenGroup) openGroups - groupName
-                                                    else openGroups + groupName
-                                            },
-                                            onLongClick = if (groupName != PINNED_GROUP && groupName != NO_WORKSPACE_GROUP) {
-                                                { workspaceDetails = name to description }
-                                            } else null
-                                        )
-                                        .heightIn(min = 44.dp)
-                                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                val localWorkspacePath = if (groupName.startsWith("path:")) {
+                                    groupName.removePrefix("path:").takeIf { it.isNotBlank() }
+                                } else null
+                                val canSwipe = localWorkspacePath != null && onOpenProjectInstructions != null && !searching
+                                val density = LocalDensity.current
+                                val revealWidthPx = with(density) { 128.dp.toPx() }
+                                var dragOffsetPx by remember(groupName) { mutableFloatStateOf(0f) }
+                                var isDragging by remember(groupName) { mutableStateOf(false) }
+                                val targetOffsetPx = when {
+                                    isDragging -> dragOffsetPx
+                                    swipedWorkspaceKey == groupName -> -revealWidthPx
+                                    else -> 0f
+                                }
+                                val animatedOffsetPx by animateFloatAsState(
+                                    targetValue = targetOffsetPx,
+                                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
+                                    label = "ws_swipe_offset"
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp)
+                                        .clip(RoundedCornerShape(14.dp))
                                 ) {
-                                    Icon(
-                                        if (isOpenGroup) DsRoundedIcons.Down else DsRoundedIcons.Right,
-                                        stringResource(if (isOpenGroup) R.string.chat_history_drawer_collapse_group else R.string.chat_history_drawer_expand_group),
-                                        tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp)
-                                    )
-                                    Icon(
-                                        imageVector = when (groupName) {
-                                            PINNED_GROUP -> DsRoundedIcons.Pin
-                                            NO_WORKSPACE_GROUP -> DsRoundedIcons.FolderOff
-                                            else -> DsRoundedIcons.FolderOpen
-                                        },
-                                        contentDescription = null,
-                                        tint = colors.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(name, style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium, color = colors.onSurface,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        if (disambiguation != null) Text(
-                                            disambiguation, style = MaterialTheme.typography.labelSmall,
-                                            color = colors.onSurfaceVariant, maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
-                                        )
+                                    if (canSwipe && animatedOffsetPx < -2f) {
+                                        Row(
+                                            modifier = Modifier
+                                                .matchParentSize()
+                                                .padding(1.dp)
+                                                .clip(RoundedCornerShape(13.dp))
+                                                .background(card),
+                                            horizontalArrangement = Arrangement.End,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(62.dp)
+                                                    .fillMaxHeight()
+                                                    .background(colors.surfaceVariant)
+                                                    .clickable {
+                                                        swipedWorkspaceKey = null
+                                                        workspaceClipboard.setText(AnnotatedString(description))
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    DsRoundedIcons.Copy,
+                                                    contentDescription = copyPathLabel,
+                                                    tint = colors.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(64.dp)
+                                                    .fillMaxHeight()
+                                                    .background(dsHighContrastFill())
+                                                    .clickable {
+                                                        swipedWorkspaceKey = null
+                                                        onOpenProjectInstructions?.invoke(localWorkspacePath!!)
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    DsRoundedIcons.Context,
+                                                    contentDescription = projectInstructionsLabel,
+                                                    tint = dsOnHighContrastFill(),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
                                     }
-                                    Text(chats.size.toString(), style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onSurfaceVariant)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .offset { IntOffset(animatedOffsetPx.roundToInt(), 0) }
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(canvas)
+                                            .then(
+                                                if (canSwipe) {
+                                                    Modifier.pointerInput(groupName, revealWidthPx) {
+                                                        detectHorizontalDragGestures(
+                                                            onDragStart = {
+                                                                isDragging = true
+                                                                dragOffsetPx = if (swipedWorkspaceKey == groupName) -revealWidthPx else 0f
+                                                            },
+                                                            onHorizontalDrag = { _, dragAmount ->
+                                                                dragOffsetPx = (dragOffsetPx + dragAmount).coerceIn(-revealWidthPx * 1.1f, 0f)
+                                                            },
+                                                            onDragEnd = {
+                                                                isDragging = false
+                                                                swipedWorkspaceKey = if (dragOffsetPx < -revealWidthPx * 0.42f) groupName else null
+                                                                dragOffsetPx = 0f
+                                                            },
+                                                            onDragCancel = {
+                                                                isDragging = false
+                                                                dragOffsetPx = 0f
+                                                            }
+                                                        )
+                                                    }
+                                                } else Modifier
+                                            )
+                                            .combinedClickable(
+                                                enabled = !searching,
+                                                onClick = {
+                                                    if (swipedWorkspaceKey != null) {
+                                                        swipedWorkspaceKey = null
+                                                    } else {
+                                                        manualOpenGroups = if (isOpenGroup) openGroups - groupName
+                                                            else openGroups + groupName
+                                                    }
+                                                },
+                                                onLongClick = if (groupName != PINNED_GROUP && groupName != NO_WORKSPACE_GROUP) {
+                                                    {
+                                                        swipedWorkspaceKey = null
+                                                        workspaceDetails = Triple(name, description, localWorkspacePath)
+                                                    }
+                                                } else null
+                                            )
+                                            .heightIn(min = 52.dp)
+                                            .padding(start = 6.dp, end = if (localWorkspacePath != null && onOpenProjectInstructions != null) 2.dp else 8.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            if (isOpenGroup) DsRoundedIcons.Down else DsRoundedIcons.Right,
+                                            stringResource(if (isOpenGroup) R.string.chat_history_drawer_collapse_group else R.string.chat_history_drawer_expand_group),
+                                            tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp)
+                                        )
+                                        Icon(
+                                            imageVector = when (groupName) {
+                                                PINNED_GROUP -> DsRoundedIcons.Pin
+                                                NO_WORKSPACE_GROUP -> DsRoundedIcons.FolderOff
+                                                else -> DsRoundedIcons.FolderOpen
+                                            },
+                                            contentDescription = null,
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                            Text(
+                                                name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = colors.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (disambiguation != null) {
+                                                Text(
+                                                    disambiguation,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            chats.size.toString(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSurfaceVariant
+                                        )
+                                        if (localWorkspacePath != null && onOpenProjectInstructions != null) {
+                                            DsIconButton(
+                                                icon = DsRoundedIcons.More,
+                                                label = projectInstructionsLabel,
+                                                onClick = {
+                                                    swipedWorkspaceKey = null
+                                                    onOpenProjectInstructions(localWorkspacePath)
+                                                },
+                                                tint = colors.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
@@ -1107,25 +1273,32 @@ private fun DrawerFilter(label: String, selected: Boolean, onClick: () -> Unit, 
 }
 
 @Composable
-private fun DrawerShortcut(
+private fun DrawerShortcutTile(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
-    index: Int,
-    count: Int,
+    modifier: Modifier = Modifier,
     selected: Boolean = false,
     onClick: () -> Unit
 ) {
-    Row(
-        Modifier.fillMaxWidth()
-            .clip(ai.antigem.ui.designsystem.dsGroupedRowShape(index, count, 22.dp, 3.dp))
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
             .background(if (selected) dsSoftSelectedFill() else dsGroupedCardColor())
             .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .heightIn(min = 58.dp)
+            .padding(horizontal = 6.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
     ) {
-        Icon(icon, null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurface)
-        Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+        Icon(icon, null, modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onSurface)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

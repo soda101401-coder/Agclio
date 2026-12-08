@@ -1737,6 +1737,7 @@ fun ChatScreen(
     var showLocalToolsInstallDialog by remember { mutableStateOf(false) }
     var showLocalServerOutputDialog by remember { mutableStateOf(false) }
     var showProjectPickerDialog by remember { mutableStateOf(false) }
+    var projectContextWorkspace by remember { mutableStateOf<String?>(null) }
     var showGitCloneDialog by remember { mutableStateOf(false) }
     var showWorkspaceFolderBrowserDialog by remember { mutableStateOf(false) }
     var showCloudProjects by remember { mutableStateOf(false) }
@@ -2226,6 +2227,7 @@ fun ChatScreen(
                         onOpenPaseoSettings = { settingsRequest = ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.PASEO) },
                         onOpenAccounts = { showAccountsDialog = true },
                         onOpenProjects = { showProjectPickerDialog = true },
+                        onOpenProjectInstructions = { projectContextWorkspace = it },
                         onNavigateToTerminal = onNavigateToTerminal,
                         onNavigateToFiles = onNavigateToFiles,
                         isAtBottom = scrollState.isAtBottom,
@@ -2495,6 +2497,7 @@ fun ChatScreen(
                                                 onOpenGitClone = { showGitCloneDialog = true },
                                                 onOpenCloudCreate = { showCloudCreate = true },
                                                 onOpenCloudProjects = { showCloudProjects = true },
+                                                onOpenProjectInstructions = { projectContextWorkspace = it },
                                                 inline = true
                                             )
                                         }
@@ -2526,6 +2529,12 @@ fun ChatScreen(
                     scrollState.onUserSentMessage()
                 }
             )
+            projectContextWorkspace?.let { workspace ->
+                ai.antigem.ui.settings.ProjectContextSheet(
+                    workspace = workspace,
+                    onDismiss = { projectContextWorkspace = null }
+                )
+            }
             CompositionLocalProvider(
                 ai.antigem.ui.components.LocalChatComposerWidth provides
                     composerWidthPx.takeIf { it > 0 }?.let { with(density) { it.toDp() } }
@@ -2667,6 +2676,7 @@ fun ChatScreen(
                 onDismissAttachFromFiles = { showAttachFromFiles = false },
                 showProjectPickerDialog = showProjectPickerDialog,
                 onDismissProjectPicker = { showProjectPickerDialog = false },
+                onOpenProjectInstructions = { projectContextWorkspace = it },
                 showGitCloneDialog = showGitCloneDialog,
                 onOpenGitClone = { showGitCloneDialog = true },
                 onDismissGitClone = { showGitCloneDialog = false },

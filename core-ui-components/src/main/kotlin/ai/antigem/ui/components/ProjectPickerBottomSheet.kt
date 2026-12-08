@@ -44,7 +44,7 @@ fun ProjectPickerDialog(
     onCloneRepo: (() -> Unit)? = null,
     onCreateCloud: (() -> Unit)? = null,
     onManageWorkspaces: (() -> Unit)? = null,
-    onOpenProjectInstructions: (() -> Unit)? = null,
+    onOpenProjectInstructions: ((ProjectItem) -> Unit)? = null,
     onRefresh: (() -> Unit)? = null,
     /** Extra items at the bottom of the list (the Antigravity cloud projects). */
     cloudSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
@@ -94,7 +94,7 @@ fun ProjectPickerContent(
     onCloneRepo: (() -> Unit)? = null,
     onCreateCloud: (() -> Unit)? = null,
     onManageWorkspaces: (() -> Unit)? = null,
-    onOpenProjectInstructions: (() -> Unit)? = null,
+    onOpenProjectInstructions: ((ProjectItem) -> Unit)? = null,
     onRefresh: (() -> Unit)? = null,
     /** Extra items at the bottom of the list (the Antigravity cloud projects). */
     cloudSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
@@ -115,7 +115,6 @@ fun ProjectPickerContent(
         if (editable) add(Triple(DsRoundedIcons.FolderOpen, openFolderLabel, onBrowseFolder))
         onCloneRepo?.takeIf { editable }?.let { add(Triple(DsRoundedIcons.Download, gitRepoLabel, it)) }
         onCreateCloud?.let { add(Triple(DsRoundedIcons.Cloud, createCloudLabel, it)) }
-        onOpenProjectInstructions?.let { add(Triple(DsRoundedIcons.Context, "项目指令", it)) }
         onManageWorkspaces?.let { add(Triple(DsRoundedIcons.Settings, manageLabel, it)) }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
@@ -171,11 +170,19 @@ fun ProjectPickerContent(
                 )
             }
             itemsIndexed(listedProjects, key = { _, project -> project.path }) { index, project ->
+                val projectInstructionsLabel = stringResource(R.string.project_context_title)
                 WorkspacePickerRow(
                     title = project.name.ifBlank { File(project.path).name.ifBlank { project.path } },
                     description = null, icon = DsRoundedIcons.Folder,
                     selected = !cloudSelected && activeProject?.path == project.path,
-                    index = index, count = listedProjects.size, enabled = editable
+                    index = index, count = listedProjects.size, enabled = editable,
+                    onMoreClick = onOpenProjectInstructions?.let { open ->
+                        {
+                            onDismiss()
+                            open(project)
+                        }
+                    },
+                    moreContentDescription = projectInstructionsLabel
                 ) {
                     if (onSelectProject(project)) onDismiss()
                 }
@@ -220,9 +227,12 @@ fun WorkspacePickerRow(
     @Suppress("UNUSED_PARAMETER") index: Int,
     @Suppress("UNUSED_PARAMETER") count: Int,
     enabled: Boolean = true,
+    onMoreClick: (() -> Unit)? = null,
+    moreContentDescription: String? = null,
     onClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
     DsActionItem(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -244,6 +254,29 @@ fun WorkspacePickerRow(
             }
         },
         leadingIcon = { Icon(icon, null) },
+        trailingIcon = if (onMoreClick != null) {
+            {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (selected) {
+                        Icon(
+                            DsRoundedIcons.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(AntiGemDesign.iconSizes.md),
+                            tint = LocalContentColor.current
+                        )
+                    }
+                    DsIconButton(
+                        icon = DsRoundedIcons.More,
+                        label = moreContentDescription ?: title,
+                        onClick = onMoreClick,
+                        tint = mutedColor
+                    )
+                }
+            }
+        } else null,
         selected = selected,
         enabled = enabled,
         onClick = {

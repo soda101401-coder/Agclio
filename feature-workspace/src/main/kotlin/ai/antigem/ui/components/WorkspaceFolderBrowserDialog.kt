@@ -29,6 +29,7 @@ import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.DsActionPair
 import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsCompactRow
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsEmptyState
@@ -40,7 +41,9 @@ import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPresetChip
 import ai.antigem.ui.designsystem.DsTextField
 import androidx.compose.material.icons.outlined.FolderOpen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
@@ -307,6 +310,8 @@ fun WorkspaceFolderBrowserDialog(
                 else R.string.workspace_storage_internal_hint
             )
         } else null
+        var createAgentsMd by remember(showNewFolderDialog) { mutableStateOf(false) }
+        var initialInstructions by remember(showNewFolderDialog) { mutableStateOf("") }
         DsConfirmDialog(
             title = stringResource(R.string.workspace_folder_browser_dialog_new_folder),
             message = stringResource(R.string.workspace_folder_browser_dialog_create_folder_inside, currentPath.toString()),
@@ -318,11 +323,23 @@ fun WorkspaceFolderBrowserDialog(
                 if (trimmed.isNotBlank()) {
                     isCreatingFolder = true
                     val target = File(currentPath, trimmed).absolutePath
+                    val shouldSeed = createAgentsMd
+                    val seedText = initialInstructions.trim().ifBlank { "# $trimmed\n\n" }
                     scope.launch {
                         val ok = if (useExternalStorage) {
                             PhoneSource.create(currentPath, trimmed, isDir = true).ok
                         } else {
                             IdeApiClient.createDirectory(target)
+                        }
+                        if (ok && shouldSeed) {
+                            val agentsPath = File(target, "AGENTS.md").absolutePath
+                            if (useExternalStorage) {
+                                withContext(Dispatchers.IO) {
+                                    runCatching { File(agentsPath).writeText(seedText) }
+                                }
+                            } else {
+                                runCatching { IdeApiClient.saveFile(agentsPath, seedText, force = true) }
+                            }
                         }
                         isCreatingFolder = false
                         if (ok) {
@@ -334,14 +351,46 @@ fun WorkspaceFolderBrowserDialog(
             },
             onDismiss = { showNewFolderDialog = false }
         ) {
-            DsTextField(
-                value = newFolderName,
-                onValueChange = { newFolderName = it },
-                placeholder = stringResource(R.string.workspace_picker_folder_name),
-                supportingText = scopeHint,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+                DsTextField(
+                    value = newFolderName,
+                    onValueChange = { newFolderName = it },
+                    placeholder = stringResource(R.string.workspace_picker_folder_name),
+                    supportingText = scopeHint,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
+                        .clickable { createAgentsMd = !createAgentsMd }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DsCheckbox(
+                        checked = createAgentsMd,
+                        onCheckedChange = { createAgentsMd = it }
+                    )
+                    Text(
+                        text = stringResource(R.string.workspace_folder_create_agents_md),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                if (createAgentsMd) {
+                    DsTextField(
+                        value = initialInstructions,
+                        onValueChange = { initialInstructions = it },
+                        placeholder = stringResource(R.string.workspace_folder_agents_md_placeholder),
+                        singleLine = false,
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
         }
     }
 }
