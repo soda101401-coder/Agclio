@@ -5,7 +5,7 @@
     <string name="agent_tool_call_card_failed">"失败"</string>
     <string name="agent_tool_call_card_stop_command">"停止命令"</string>
     <string name="agent_tool_call_card_stopped">"已停止"</string>
-    <string name="agent_tool_call_card_exit">"退出 %1$s"</string>
+    <string name="agent_tool_call_card_exit">"退出码：%1$s"</string>
     <string name="agent_tool_call_card_loading_image">"加载图片…"</string>
     <string name="agent_tool_call_card_tap_image_to_enlarge_double_tap_zoom">"点击图像放大 • 双击缩放"</string>
     <string name="agent_tool_call_card_full_view">"全屏查看"</string>
