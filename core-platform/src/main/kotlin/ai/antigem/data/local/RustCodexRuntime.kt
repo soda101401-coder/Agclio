@@ -6,28 +6,19 @@ import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import java.io.File
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Codex owns a runtime binding inside the shared Android Rust host, not the host process. */
 object RustCodexRuntime {
     class CliNotInstalled : java.io.IOException("当前环境未安装可用的 Codex CLI，请在「设置 → 公共组件」中从软件仓库导入。")
-    private class Instance {
-        val startup = RuntimeStartupGate()
-        val lock get() = startup.lock
-        @Volatile var binding: Binding? = null
-    }
-    private val instances = java.util.concurrent.ConcurrentHashMap<String, Instance>()
-    private val _bindingRevision = MutableStateFlow(0L)
-    val bindingRevision = _bindingRevision.asStateFlow()
+    private class Instance : RuntimeBindingSlot<Binding>()
+    private val instances = RuntimeBindingInventory<Binding, Instance, RustLocalBridge.Session>(
+        ::Instance, Binding::session, { it.processExited }, { it.runtime.id }, { it.terminal.get() },
+    )
+    val bindingRevision = instances.bindingRevision
     class Binding internal constructor(
         val session: RustLocalBridge.Session,
         val runtime: RuntimeEnvironment,
@@ -87,26 +78,9 @@ object RustCodexRuntime {
         instances.values.mapNotNull { it.binding?.takeIf { binding -> isActiveBinding(context, binding) } }
 
     // Existing bindings survive host exit until replaced or explicitly stopped.
-    internal fun recoveryRuntimeIds(host: RustLocalBridge.Session?): Set<String> =
-        instances.values.mapNotNull { it.binding }
-            .filter { !it.terminal.get() && (host == null || it.session === host) }
-            .mapTo(mutableSetOf()) { it.runtime.id }
+    internal fun recoveryRuntimeIds(host: RustLocalBridge.Session?): Set<String> = instances.recoveryRuntimeIds(host)
 
-    /** Remove projections of a retired owner, retaining only its recovery targets. */
-    internal suspend fun retireHostBindings(host: RustLocalBridge.Session?) =
-        coroutineScope {
-            instances.values.toList().map { instance ->
-                async {
-                    instance.lock.withLock {
-                        val binding = instance.binding ?: return@withLock
-                        if (binding.session !== host && !binding.session.processExited) return@withLock
-                        instance.binding = null
-                        _bindingRevision.update { it + 1 }
-                    }
-                }
-            }.awaitAll()
-            Unit
-        }
+    internal suspend fun retireHostBindings(host: RustLocalBridge.Session?) = instances.retireHostBindings(host)
 
     fun isActiveBinding(context: Context, binding: Binding): Boolean =
         managesLocal(context) && isAgentEnabled(context) &&
@@ -156,24 +130,10 @@ object RustCodexRuntime {
         stopNativeInstances { !isAgentEnabled(context) }
     }
 
-    private suspend fun stopNativeInstances(shouldStop: () -> Boolean) {
-        if (!shouldStop()) return
-        instances.values.toList().forEach { it.lock.withLock {} }
-        if (!shouldStop()) return
-        val host = LocalServerManager.localHostForCleanup() ?: return
-        val previous = instances.values.mapNotNull { instance ->
-            instance.binding?.takeIf { it.session === host }?.let { instance to it }
+    private suspend fun stopNativeInstances(shouldStop: () -> Boolean) =
+        instances.stopAll(shouldStop, LocalServerManager::localHostForCleanup) { host ->
+            host.call("/api/local/codex/stop-all", org.json.JSONObject(), timeoutSeconds = 65)
         }
-        host.call("/api/local/codex/stop-all", org.json.JSONObject(), timeoutSeconds = 65)
-        previous.forEach { (instance, binding) ->
-            instance.lock.withLock {
-                if (instance.binding === binding) {
-                    instance.binding = null
-                    _bindingRevision.update { it + 1 }
-                }
-            }
-        }
-    }
 
     /** Independent, non-blocking cleanup scoped strictly to the previous runtime. */
     internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) = withContext(Dispatchers.IO) {
@@ -181,15 +141,9 @@ object RustCodexRuntime {
             if (previousRuntime == null) {
                 stopNativeInstances { AuthPreferences.currentRemoteMode }
             } else {
-                val instance = instances.computeIfAbsent(previousRuntime.id) { Instance() }
-                instance.lock.withLock {
-                    if (!AuthPreferences.currentRemoteMode) return@withLock
-                    val host = LocalServerManager.localHostForCleanup() ?: return@withLock
-                    host.call("/api/local/codex/stop", org.json.JSONObject().put("instance_id", previousRuntime.id), timeoutSeconds = 65)
-                    if (instance.binding?.session === host) {
-                        instance.binding = null
-                        _bindingRevision.update { it + 1 }
-                    }
+                val id = previousRuntime.id
+                instances.stopOne(id, { AuthPreferences.currentRemoteMode }, LocalServerManager::localHostForCleanup) { host ->
+                    host.call("/api/local/codex/stop", org.json.JSONObject().put("instance_id", id), timeoutSeconds = 65)
                 }
             }
         }.onFailure {
@@ -201,10 +155,7 @@ object RustCodexRuntime {
         session: RustLocalBridge.Session): Binding? {
         val native = session.codexBinding(runtime.id)
         if (native == null) {
-            if (instance.binding?.session === session) {
-                instance.binding = null
-                _bindingRevision.update { it + 1 }
-            }
+            instances.invalidateOwner(instance, session)
             return null
         }
         instance.binding?.takeIf {
@@ -213,8 +164,7 @@ object RustCodexRuntime {
         return Binding(session, runtime, native.executable, runtime.processEnvironmentDefaults(),
             native.componentVersion, native.sharedServerUrl, native.generation,
             observationEnded = java.util.concurrent.atomic.AtomicBoolean(true)).also {
-            instance.binding = it
-            _bindingRevision.update { revision -> revision + 1 }
+            instances.setBinding(instance, it)
         }
     }
 
@@ -224,7 +174,7 @@ object RustCodexRuntime {
         withContext(Dispatchers.IO) {
             val id = runtimeId ?: RuntimeEnvironments.current(context).id
             check(managesLocal(context) && isAgentEnabled(context)) { "Codex is unavailable." }
-            val instance = instances.computeIfAbsent(id) { Instance() }
+            val instance = instances.instance(id)
             instance.lock.withLock {
                 val host = LocalServerManager.activeRustHost()
                     ?: error("Codex is not running. Open Codex first.")
@@ -251,7 +201,7 @@ object RustCodexRuntime {
         preparedRuntime: RuntimeEnvironment? = null): Binding? =
         withContext(Dispatchers.IO) {
             val id = runtimeId ?: RuntimeEnvironments.current(context).identity.id
-            val instance = instances.computeIfAbsent(id) { Instance() }
+            val instance = instances.instance(id)
             if (!restart && warmupHost == null && !instance.startup.lock.isLocked) {
                 instance.binding?.takeIf { isActiveBinding(context, it) && !it.observationEnded.get() }
                     ?.let { return@withContext it }
@@ -354,7 +304,7 @@ object RustCodexRuntime {
                         // Reuse the existing execution-receipt observer. The
                         // Rust generation remains authoritative on each real call.
                         if (!reused) ticket.watchUntilReaped(session, "codex-stdio-lease", onTerminal = {
-                            if (terminal.compareAndSet(false, true)) _bindingRevision.update { it + 1 }
+                            if (terminal.compareAndSet(false, true)) instances.changed()
                         }, onObservationEnded = {
                             // An uncertain/missing receipt is not proof of exit.
                             // Only this exceptional case falls back to real status.
@@ -364,8 +314,7 @@ object RustCodexRuntime {
                     Binding(session, runtime, native.executable, environment, native.componentVersion,
                         native.sharedServerUrl, native.generation, terminal = terminal,
                         observationEnded = observationEnded).also {
-                        instance.binding = it
-                        _bindingRevision.update { revision -> revision + 1 }
+                        instances.setBinding(instance, it)
                     }
                 }
             }

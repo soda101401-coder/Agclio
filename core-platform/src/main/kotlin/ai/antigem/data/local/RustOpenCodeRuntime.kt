@@ -5,14 +5,8 @@ import ai.antigem.domain.model.AgentKind
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -49,21 +43,19 @@ object RustOpenCodeRuntime {
         val live get() = host.isAlive && !exited.get()
     }
     // Android retains only the runtime-local projection of the native owner.
-    private class Instance {
-        val startup = RuntimeStartupGate()
-        @Volatile var binding: Binding? = null
+    private class Instance : RuntimeBindingSlot<Binding>() {
         @Volatile var starting = false
         @Volatile var error: String? = null
     }
-    private val instances = java.util.concurrent.ConcurrentHashMap<String, Instance>()
-    private fun instanceFor(runtimeId: String) = instances.computeIfAbsent(runtimeId) { Instance() }
-    private val _bindingRevision = MutableStateFlow(0L)
-    val bindingRevision = _bindingRevision.asStateFlow()
+    private val instances = RuntimeBindingInventory<Binding, Instance, RustLocalBridge.Session>(
+        ::Instance, Binding::host, { it.processExited }, { it.connection.runtimeId }, { it.exited.get() },
+    )
+    val bindingRevision = instances.bindingRevision
     private fun projectBinding(runtime: RuntimeEnvironment, host: RustLocalBridge.Session,
         native: JSONObject, exited: AtomicBoolean = AtomicBoolean(),
         observationEnded: AtomicBoolean = AtomicBoolean(true)): Binding {
         val generation = native.getString("generation")
-        val instance = instanceFor(runtime.id)
+        val instance = instances.instance(runtime.id)
         instance.binding?.takeIf {
             it.host === host && it.connection.generation == generation && it.live
         }?.let { return it }
@@ -74,8 +66,7 @@ object RustOpenCodeRuntime {
         return Binding(native.getString("version"),
             Connection(host, generation, runtime.id), terminal,
             exited, observationEnded).also {
-            instance.binding = it
-            _bindingRevision.update { revision -> revision + 1 }
+            instances.setBinding(instance, it)
         }
     }
 
@@ -85,11 +76,8 @@ object RustOpenCodeRuntime {
         val result = host.call("/api/local/opencode/binding",
             JSONObject().put("runtime_id", runtime.id), timeoutSeconds = timeoutSeconds)
         if (result.optBoolean("bound")) return projectBinding(runtime, host, result)
-        val instance = instanceFor(runtime.id)
-        if (instance.binding?.host === host) {
-            instance.binding = null
-            _bindingRevision.update { revision -> revision + 1 }
-        }
+        val instance = instances.instance(runtime.id)
+        instances.invalidateOwner(instance, host)
         return null
     }
 
@@ -172,8 +160,8 @@ object RustOpenCodeRuntime {
             if (action in setOf("providers.list", "mcp.list", "models.fetch")) {
                 return@withContext request(LocalServerManager.ensureRustHost(context))
             }
-            val instance = instanceFor(runtime.id)
-            instance.startup.lock.withLock {
+            val instance = instances.instance(runtime.id)
+            instance.lock.withLock {
                 val host = LocalServerManager.ensureRustHost(context)
                 val binding = instance.binding?.takeIf { it.host === host && it.live && !it.observationEnded.get() }
                     ?: nativeBinding(host, runtime)
@@ -189,8 +177,8 @@ object RustOpenCodeRuntime {
         instances[id]?.binding?.takeIf { it.host === host && it.live && !it.observationEnded.get() }?.let {
             return@withContext it.connection
         }
-        val instance = instanceFor(id)
-        instance.startup.lock.withLock {
+        val instance = instances.instance(id)
+        instance.lock.withLock {
             if (!LocalServerManager.isCurrentRustHost(host)) return@withLock null
             instance.binding?.takeIf { it.host === host && it.live && !it.observationEnded.get() }?.let {
                 return@withLock it.connection
@@ -213,24 +201,9 @@ object RustOpenCodeRuntime {
                 binding.live }?.connection
         }
 
-    internal fun recoveryRuntimeIds(host: RustLocalBridge.Session?): Set<String> =
-        instances.values.mapNotNull { it.binding }.filter { !it.exited.get() && (host == null || it.host === host) }
-            .mapTo(mutableSetOf()) { it.connection.runtimeId }
+    internal fun recoveryRuntimeIds(host: RustLocalBridge.Session?): Set<String> = instances.recoveryRuntimeIds(host)
 
-    internal suspend fun retireHostBindings(host: RustLocalBridge.Session?) =
-        coroutineScope {
-            instances.values.toList().map { instance ->
-                async {
-                    instance.startup.lock.withLock {
-                        val binding = instance.binding ?: return@withLock
-                        if (binding.host !== host && !binding.host.processExited) return@withLock
-                        instance.binding = null
-                        _bindingRevision.update { it + 1 }
-                    }
-                }
-            }.awaitAll()
-            Unit
-        }
+    internal suspend fun retireHostBindings(host: RustLocalBridge.Session?) = instances.retireHostBindings(host)
 
     /** Native PTY socket tickets are single-use and scoped to the current process/location.
      * HTTP remains on the authenticated Rust relay; WebSocket uses its exact private loopback
@@ -240,8 +213,8 @@ object RustOpenCodeRuntime {
         require(id.matches(Regex("pty_[A-Za-z0-9_-]{1,124}")))
         require(directory.startsWith("/") && '\u0000' !in directory)
         require(ticket.isNotBlank() && ticket.length <= 4096 && ticket.none(Char::isISOControl))
-        val instance = instanceFor(connection.runtimeId)
-        instance.startup.lock.withLock {
+        val instance = instances.instance(connection.runtimeId)
+        instance.lock.withLock {
             val binding = instance.binding ?: error("OpenCode server stopped")
             check(binding.connection == connection && binding.host.isAlive && binding.live &&
                 managesLocal(context) && isAgentEnabled(context) &&
@@ -259,24 +232,10 @@ object RustOpenCodeRuntime {
         stopNativeInstances { !isAgentEnabled(context) }
     }
 
-    private suspend fun stopNativeInstances(shouldStop: () -> Boolean) {
-        if (!shouldStop()) return
-        instances.values.toList().forEach { it.startup.lock.withLock {} }
-        if (!shouldStop()) return
-        val host = LocalServerManager.localHostForCleanup() ?: return
-        val previous = instances.values.mapNotNull { instance ->
-            instance.binding?.let { instance to it }
+    private suspend fun stopNativeInstances(shouldStop: () -> Boolean) =
+        instances.stopAll(shouldStop, LocalServerManager::localHostForCleanup) { host ->
+            host.call("/api/local/opencode/stop-all", JSONObject(), timeoutSeconds = 65)
         }
-        host.call("/api/local/opencode/stop-all", JSONObject(), timeoutSeconds = 65)
-        previous.forEach { (instance, binding) ->
-            instance.startup.lock.withLock {
-                if (binding.host === host && instance.binding === binding) {
-                    instance.binding = null
-                    _bindingRevision.update { it + 1 }
-                }
-            }
-        }
-    }
 
     /** Independent, non-blocking cleanup scoped strictly to the previous runtime. */
     internal suspend fun onRuntimeChanged(previousRuntime: RuntimeEnvironmentIdentity? = null) = withContext(Dispatchers.IO) {
@@ -285,15 +244,8 @@ object RustOpenCodeRuntime {
                 stopNativeInstances { ai.antigem.data.preferences.AuthPreferences.currentRemoteMode }
             } else {
                 val id = previousRuntime.id
-                val instance = instanceFor(id)
-                instance.startup.lock.withLock {
-                    if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) return@withLock
-                    val host = LocalServerManager.localHostForCleanup() ?: return@withLock
+                instances.stopOne(id, { ai.antigem.data.preferences.AuthPreferences.currentRemoteMode }, LocalServerManager::localHostForCleanup) { host ->
                     host.call("/api/local/opencode/stop", JSONObject().put("runtime_id", id), timeoutSeconds = 65)
-                    if (instance.binding?.host === host) {
-                        instance.binding = null
-                        _bindingRevision.update { revision -> revision + 1 }
-                    }
                 }
             }
         }.onFailure {
@@ -340,8 +292,8 @@ object RustOpenCodeRuntime {
             checkNotNull(activeConnection(context, runtimeId)) { "OpenCode 服务已停止，请重试。" }
         } else bind(context, restart = false, runtimeId = runtimeId)
         check(expectedGeneration == null || connection.generation == expectedGeneration) { "OpenCode 服务已重启，请重新确认交接。" }
-        val instance = instanceFor(connection.runtimeId)
-        instance.startup.lock.withLock {
+        val instance = instances.instance(connection.runtimeId)
+        instance.lock.withLock {
             val binding = instance.binding ?: error("OpenCode 服务已停止，请重试。")
             check(binding.connection == connection && binding.live &&
                 LocalServerManager.isCurrentRustHost(binding.host)) {
@@ -364,8 +316,8 @@ object RustOpenCodeRuntime {
         warmupHost: (suspend () -> RustLocalBridge.Session)? = null,
         preparedRuntime: RuntimeEnvironment? = null): Connection = withContext(Dispatchers.IO) {
         val id = runtimeId ?: RuntimeEnvironments.current(context).id
-        val instance = instanceFor(id)
-        if (!restart && warmupHost == null && !instance.startup.lock.isLocked &&
+        val instance = instances.instance(id)
+        if (!restart && warmupHost == null && !instance.lock.isLocked &&
             managesLocal(context) && isAgentEnabled(context)) {
             instance.binding?.takeIf {
                 it.live && !it.observationEnded.get() && LocalServerManager.ownsRustHostProcess(it.host)
@@ -383,7 +335,7 @@ object RustOpenCodeRuntime {
             }
             instance.starting = true
             instance.error = null
-            _bindingRevision.update { it + 1 }
+            instances.changed()
             try {
                 val runtime = selected(app, id, preparedRuntime)
                 if (!restart && capturedHost != null) {
@@ -439,7 +391,7 @@ object RustOpenCodeRuntime {
                         result
                     } finally {
                         if (!reused) ticket.watchUntilReaped(host, "opencode-stdio-lease", onTerminal = {
-                            if (exited.compareAndSet(false, true)) _bindingRevision.update { it + 1 }
+                            if (exited.compareAndSet(false, true)) instances.changed()
                         }, onObservationEnded = { observationEnded.set(true) })
                     }
                     projectBinding(runtime, host, native, exited, observationEnded).connection
@@ -451,7 +403,7 @@ object RustOpenCodeRuntime {
                 throw failure
             } finally {
                 instance.starting = false
-                _bindingRevision.update { it + 1 }
+                instances.changed()
             }
         }
     }
