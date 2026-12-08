@@ -4,28 +4,27 @@ import ai.antigem.core.resources.R
 import ai.antigem.data.agent.agy.AgyNativeConfigKind
 import ai.antigem.data.agent.agy.AgyNativeConfigManager
 import ai.antigem.data.agent.agy.AgyNativeConfigTarget
+import ai.antigem.data.context.GlobalContext
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.ui.designsystem.DsBottomSheet
+import ai.antigem.ui.designsystem.DsButton
+import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsContentDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
+import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsRoundedIcons
+import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsSettingsGroup
 import ai.antigem.ui.designsystem.DsSettingsRow
 import ai.antigem.ui.designsystem.DsStatusPill
-import ai.antigem.data.context.GlobalContext
-import ai.antigem.ui.designsystem.DsButton
-import ai.antigem.ui.designsystem.DsButtonKind
-import ai.antigem.ui.designsystem.DsSectionHeader
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsSwitch
-import androidx.compose.runtime.collectAsState
-import ai.antigem.ui.designsystem.dsGroupedCardColor
+import ai.antigem.ui.designsystem.dsGroupedCanvasColor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -37,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,9 +66,10 @@ private data class ProjectFileStatus(
 )
 
 /**
- * Standalone project-scoped instruction editor sheet, shared by the workspace picker
- * and the chat history drawer. Scans workspace config status asynchronously so users
- * can see which instruction files are already configured before opening the editor.
+ * Standalone project-scoped instruction card dialog, shared by the workspace picker
+ * and the chat history drawer. Uses [DsContentDialog] (floating card + M07 modal card motion)
+ * and scans workspace config status asynchronously so users can see which instruction files
+ * are already configured before opening the editor.
  */
 @Composable
 fun ProjectContextSheet(
@@ -142,27 +143,43 @@ fun ProjectContextSheet(
     val copiedLabel = stringResource(R.string.project_context_path_copied)
     val copyPathDesc = stringResource(R.string.project_context_copy_path)
     val moreConfigsTitle = stringResource(R.string.project_context_more_configs)
+    val insetSurfaceColor = dsGroupedCanvasColor()
 
-    DsBottomSheet(onDismissRequest = onDismiss) {
+    DsContentDialog(
+        onDismiss = onDismiss,
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = AntiGemDesign.spacing.screenHorizontal)
-                .padding(bottom = AntiGemDesign.spacing.xl),
+                .padding(AntiGemDesign.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
         ) {
-            Text(
-                text = titleText,
-                style = AntiGemDesign.typography.pageTitle,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+            ) {
+                Text(
+                    text = titleText,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                DsIconButton(
+                    icon = DsRoundedIcons.Close,
+                    label = stringResource(R.string.accounts_ui_close),
+                    onClick = onDismiss,
+                    modifier = Modifier.size(36.dp),
+                    iconSize = DsRoundedIcons.popoverSize
+                )
+            }
             Surface(
                 shape = RoundedCornerShape(AntiGemDesign.radii.sm),
-                color = dsGroupedCardColor(),
+                color = insetSurfaceColor,
                 modifier = Modifier
                     .clip(RoundedCornerShape(AntiGemDesign.radii.sm))
                     .clickable {
@@ -211,7 +228,7 @@ fun ProjectContextSheet(
                 )
             }
             if (projectEntries.isNotEmpty()) {
-                DsSettingsGroup(projectEntries.size) { index ->
+                DsSettingsGroup(projectEntries.size, containerColor = insetSurfaceColor) { index ->
                     val entry = projectEntries[index]
                     DsSettingsRow(
                         title = entry.title.ifBlank { stringResource(R.string.agclio_chat_untitled) },
@@ -230,7 +247,7 @@ fun ProjectContextSheet(
                 }
             }
             DsSectionHeader(title = "工作区原生指令文件")
-            DsSettingsGroup(primaryFiles.size) { index ->
+            DsSettingsGroup(primaryFiles.size, containerColor = insetSurfaceColor) { index ->
                 val item = primaryFiles[index]
                 val status = statuses[item.kind]
                 DsSettingsRow(
@@ -260,7 +277,7 @@ fun ProjectContextSheet(
                 compact = true
             )
             DsExpandableContent(expanded = showMoreConfigs) {
-                DsSettingsGroup(extraFiles.size) { index ->
+                DsSettingsGroup(extraFiles.size, containerColor = insetSurfaceColor) { index ->
                     val item = extraFiles[index]
                     val status = statuses[item.kind]
                     DsSettingsRow(
