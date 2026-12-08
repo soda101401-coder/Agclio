@@ -430,14 +430,8 @@ internal fun ChatComposerArea(
                     quota = if (state.showModelQuota) state.currentQuota else null,
                     showModelSelector = true,
                     separateWorkspace = separateWorkspace,
-                    workspaceStatus = if (separateWorkspace && state.currentConv != null) {
-                        val latestPlan = remember(state.messages) {
-                            state.messages.asReversed().firstNotNullOfOrNull { msg ->
-                                msg.structuredBlocks.asReversed()
-                                    .filterIsInstance<ai.antigem.domain.model.StructuredBlock.PlanProgress>()
-                                    .firstOrNull { it.steps.isNotEmpty() || it.markdownSummary.isNotBlank() }
-                            }
-                        }
+                    workspaceStatus = if (state.currentConv != null) {
+                        val latestPlan = remember(state.messages) { currentTurnPlan(state.messages) }
                         if (latestPlan != null) {
                             {
                                 val convId = state.currentConv.id
@@ -1041,9 +1035,16 @@ private fun ExecutionPlanCapsule(
 ) {
     val total = plan.steps.size
     val completed = plan.completedCount
-    val hasRunningStep = plan.steps.any { it.executionState.isActive }
-    val active = hasRunningStep || (plan.status.isActive && (total == 0 || completed < total))
-    val allDone = (total > 0 && completed == total) || (!active && plan.status == ai.antigem.domain.model.ExecutionState.SUCCESS)
+    val stopped = plan.status in setOf(
+        ai.antigem.domain.model.ExecutionState.FAILED,
+        ai.antigem.domain.model.ExecutionState.REJECTED,
+        ai.antigem.domain.model.ExecutionState.TERMINATED,
+        ai.antigem.domain.model.ExecutionState.CANCELED
+    )
+    val runningStep = plan.steps.firstOrNull { it.executionState == ai.antigem.domain.model.ExecutionState.RUNNING }
+        ?.takeUnless { stopped }
+    val active = !stopped && (runningStep != null || (plan.status.isActive && (total == 0 || completed < total)))
+    val allDone = (total > 0 && completed == total) || (total == 0 && plan.status == ai.antigem.domain.model.ExecutionState.SUCCESS)
     val failed = plan.status == ai.antigem.domain.model.ExecutionState.FAILED ||
         plan.steps.any { it.executionState == ai.antigem.domain.model.ExecutionState.FAILED }
     val statusTone = when {
@@ -1054,7 +1055,7 @@ private fun ExecutionPlanCapsule(
     val dotColor = if (active) MaterialTheme.colorScheme.primary
         else ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
     val pulseAlpha = ai.antigem.theme.AppMotion.statusPulseAlpha(active = active)
-    val activeStepText = plan.steps.firstOrNull { it.executionState.isActive }?.text?.trim().orEmpty()
+    val activeStepText = runningStep?.text?.trim().orEmpty()
     val summary = remember(plan.title, completed, total, activeStepText) {
         when {
             total > 0 && activeStepText.isNotEmpty() -> "$completed/$total · $activeStepText"

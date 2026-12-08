@@ -58,6 +58,15 @@ enum class ToolCallDetailMode(val showInput: Boolean, val showOutput: Boolean) {
     FULL(true, true), STEPS(true, false), LOGS(false, true)
 }
 
+/** Only explicit provider locations; never parse shell commands or stdout to infer files. */
+internal fun ToolCall.reportedLocationSummary(): String? {
+    val paths = filePaths.filter { it.isNotBlank() }.distinct()
+    val path = paths.firstOrNull() ?: return null
+    val name = path.substringAfterLast('/').ifBlank { path }
+    val target = fileLineNumbers[path]?.let { "$name:$it" } ?: name
+    return if (paths.size > 1) "$target +${paths.size - 1}" else target
+}
+
 private val IMAGE_FILE_REGEX = Regex(".*\\.(png|jpe?g|webp|gif)(\\?.*)?$", RegexOption.IGNORE_CASE)
 
 /**
@@ -208,6 +217,11 @@ fun AgentToolCallCard(
     val statusColor = contentColors.executionResultColor(visualState, behaviorColor, neutralColor)
 
     val attention = isPendingApproval || isWaitingInput || isTerminated || isRejected || isImageOutput
+    val reportedTitle = toolCall.actionTitle?.trim()?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
+    val locationSummary = toolCall.reportedLocationSummary()
+    val semanticTitle = if (mode != ToolCallDetailMode.LOGS && !attention && !isFailed && !isCanceled && !isSystemNotice) {
+        reportedTitle ?: locationSummary?.let { "$actionPrefix · $it" } ?: actionPrefix
+    } else actionPrefix
     val highlighted = isPendingApproval || isWaitingInput || isImageOutput
     val container = if (highlighted) modifier
         .clip(RoundedCornerShape(AntiGemDesign.radii.cardGroup))
@@ -235,7 +249,8 @@ fun AgentToolCallCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = actionPrefix,
+                            text = semanticTitle,
+                            modifier = Modifier.weight(1f, fill = false),
                             style = if (attention) AntiGemDesign.typography.sectionTitle else AntiGemDesign.typography.rowSubtitle,
                             color = actionColor,
                             maxLines = 1,
@@ -280,7 +295,9 @@ fun AgentToolCallCard(
                         ToolCallDetailMode.LOGS -> toolName
                         ToolCallDetailMode.STEPS -> when {
                             isPendingApproval || isWaitingInput || isImageOutput -> commandTitle ?: toolName
-                            toolCall.interactionType == "acp" && genericToolTitle != null -> genericToolTitle
+                            reportedTitle != null && semanticTitle == reportedTitle -> locationSummary.orEmpty()
+                            locationSummary != null && semanticTitle == actionPrefix -> locationSummary
+                            toolCall.interactionType == "acp" && reportedTitle == null && genericToolTitle != null -> genericToolTitle
                             toolCall.toolType == ToolType.UNKNOWN && genericToolTitle != null -> genericToolTitle
                             else -> ""
                         }
@@ -288,7 +305,9 @@ fun AgentToolCallCard(
                             isSystemNotice -> shortDiagnosticTitle(toolCall.output) ?: commandTitle ?: toolName
                             isFailed -> toolName
                             attention -> commandTitle ?: toolName
-                            toolCall.interactionType == "acp" && genericToolTitle != null -> genericToolTitle
+                            reportedTitle != null && semanticTitle == reportedTitle -> locationSummary.orEmpty()
+                            locationSummary != null && semanticTitle == actionPrefix -> locationSummary
+                            toolCall.interactionType == "acp" && reportedTitle == null && genericToolTitle != null -> genericToolTitle
                             toolCall.toolType == ToolType.UNKNOWN && genericToolTitle != null -> genericToolTitle
                             else -> ""
                         }
@@ -519,7 +538,7 @@ fun AgentToolCallCard(
                         toolCall.filePaths.distinct().filter { it.isNotBlank() }.forEach { path ->
                             ai.antigem.ui.designsystem.DsCompactRow(
                                 title = path.substringAfterLast('/').ifBlank { path },
-                                subtitle = path,
+                                subtitle = toolCall.fileLineNumbers[path]?.let { "$path:$it" } ?: path,
                                 titleColor = contentColors.linkMuted,
                                 onClick = { links.onOpenFile(path) },
                                 leading = { Icon(DsRoundedIcons.File, null, tint = contentColors.linkMuted, modifier = Modifier.size(DsRoundedIcons.fileTreeSize)) },

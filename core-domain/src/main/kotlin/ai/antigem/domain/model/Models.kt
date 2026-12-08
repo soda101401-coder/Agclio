@@ -47,7 +47,11 @@ data class ToolCall(
     /** Explicit provider-reported file paths, not display labels or inferred shell paths. */
     val filePaths: List<String> = emptyList(),
     /** Native permission scope filter, when the agent declares one. Null means no filter was reported. */
-    val nativeApprovalScopes: List<String>? = null
+    val nativeApprovalScopes: List<String>? = null,
+    /** Human-readable action description reported by the provider. */
+    val actionTitle: String? = null,
+    /** Optional 1-based source lines reported with file locations. */
+    val fileLineNumbers: Map<String, Long> = emptyMap()
 )
 
 @Serializable

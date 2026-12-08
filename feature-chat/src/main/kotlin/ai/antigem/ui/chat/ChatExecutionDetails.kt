@@ -300,11 +300,7 @@ internal fun ExecutionStatusPopover(
                             }
                             val records = remember(timelineState.feedItems) { currentExecutionRecords(timelineState.feedItems) }
                             val latestPlan = remember(timelineState.messages, showNativePlan) {
-                                if (!showNativePlan) null else timelineState.messages.asReversed().firstNotNullOfOrNull { msg ->
-                                    msg.structuredBlocks.asReversed()
-                                        .filterIsInstance<ai.antigem.domain.model.StructuredBlock.PlanProgress>()
-                                        .firstOrNull { it.steps.isNotEmpty() || it.markdownSummary.isNotBlank() }
-                                }
+                                if (!showNativePlan) null else currentTurnPlan(timelineState.messages)
                             }
                             val planOutsideCurrentRecords = latestPlan?.takeUnless { plan ->
                                 records.any { it is ChatFeedItem.Structured && it.block.id == plan.id }

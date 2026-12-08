@@ -297,6 +297,15 @@ private fun ChatFeedItem.isFailedExecutionRecord(): Boolean = when (this) {
     else -> false
 }
 
+/** Use the latest plan of this turn, including explicit empty-plan updates. */
+internal fun currentTurnPlan(messages: List<ChatMessage>): StructuredBlock.PlanProgress? {
+    val start = messages.indexOfLast { it.role == MessageRole.USER && !it.isSupplement }
+    if (start < 0) return null
+    return messages.subList(start + 1, messages.size).asReversed().firstNotNullOfOrNull { message ->
+        message.structuredBlocks.asReversed().filterIsInstance<StructuredBlock.PlanProgress>().firstOrNull()
+    }?.takeIf { it.steps.isNotEmpty() || it.markdownSummary.isNotBlank() }
+}
+
 /** Project the current turn from the same display feed; never include an older user turn. */
 internal fun currentExecutionRecords(items: List<ChatFeedItem>): List<ChatFeedItem> {
     val start = items.indexOfLast { it is ChatFeedItem.User && !it.message.isSupplement }

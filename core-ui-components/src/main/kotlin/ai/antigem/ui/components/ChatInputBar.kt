@@ -175,6 +175,11 @@ fun ChatInputBar(
                         status()
                     }
                 }
+            } else if (workspaceStatus != null) {
+                Box(
+                    Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) { workspaceStatus() }
             }
 
             // Claude-style unified rounded input card (dynamic border glow active only while running)

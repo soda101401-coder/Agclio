@@ -18,6 +18,21 @@ class AcpEventProjectionTest {
     private fun message() = ChatMessage(conversationId = "session", role = MessageRole.ASSISTANT, content = "", isStreaming = true)
 
     @Test
+    fun toolMetadataPreservesDescriptionsAndLocationsAcrossPartialUpdates() {
+        val base = ToolCall(id = "t", command = "edit")
+        val first = projectAcpToolMetadata(base, null, event("""{"title":"Update chat","locations":[{"path":"/src/Chat.kt","line":42},{"path":"/src/Model.kt"}]}"""))
+        assertEquals("Update chat", first.actionTitle)
+        assertEquals(listOf("/src/Chat.kt", "/src/Model.kt"), first.filePaths)
+        assertEquals(mapOf("/src/Chat.kt" to 42L), first.fileLineNumbers)
+        val next = projectAcpToolMetadata(base, first, event("""{"status":"completed"}"""))
+        assertEquals(first, next)
+        val cleared = projectAcpToolMetadata(base, next, event("""{"title":"Done","locations":[]}"""))
+        assertEquals("Done", cleared.actionTitle)
+        assertTrue(cleared.filePaths.isEmpty())
+        assertTrue(cleared.fileLineNumbers.isEmpty())
+    }
+
+    @Test
     fun unrelatedEventsAndEmptyChunksRetainMessageIdentity() {
         val before = message().copy(content = "unchanged")
         assertSame(before, projectAcpBlocks(before, before,

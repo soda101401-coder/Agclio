@@ -3234,16 +3234,12 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     "fetch" -> ToolType.READ_URL
                     else -> old?.toolType ?: ToolType.UNKNOWN
                 }
-                val locations = (event["locations"] as? JsonArray)?.mapNotNull {
-                    (it as? JsonObject)?.str("path")
-                }
-                val tool = ToolCall(id = id, name = title, toolType = type,
+                val tool = projectAcpToolMetadata(ToolCall(id = id, name = title, toolType = type,
                     command = (input as? JsonObject)?.str("command") ?: input?.toString() ?: old?.command ?: title,
                     status = status, output = output,
                     exitCode = (raw?.get("exitCode") as? JsonPrimitive)?.content?.toIntOrNull() ?: old?.exitCode,
                     inputRaw = input?.toString() ?: old?.inputRaw,
-                    filePaths = locations ?: old?.filePaths.orEmpty(),
-                    interactionType = "acp")
+                    interactionType = "acp"), old, event)
                 if (old == tool) message else message.copy(toolCalls = if (old == null) message.toolCalls + tool
                     else message.toolCalls.map { if (it.id == id) tool else it })
             }

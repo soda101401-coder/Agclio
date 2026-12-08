@@ -30,6 +30,16 @@ class ChatDisplayPolicyTest {
         applyDisplayPolicyAndFolding(items, policy, expanded)
 
     @Test
+    fun currentPlanDoesNotLeakAcrossTurnsOrIgnoreEmptyUpdates() {
+        val user = ChatMessage(conversationId = "c", role = MessageRole.USER, content = "task")
+        val plan = StructuredBlock.PlanProgress(id = "plan", markdownSummary = "Inspect")
+        val assistant = ChatMessage(conversationId = "c", role = MessageRole.ASSISTANT, content = "", structuredBlocks = listOf(plan))
+        assertEquals(plan, currentTurnPlan(listOf(user, assistant)))
+        assertNull(currentTurnPlan(listOf(user, assistant, user)))
+        assertNull(currentTurnPlan(listOf(user, assistant.copy(structuredBlocks = listOf(plan, plan.copy(markdownSummary = ""))))))
+    }
+
+    @Test
     fun liveAndCompletedProcessKeepSameDisclosureKey() {
         val thought = ChatFeedItem.AssistantThinking("reply", "thinking", 100L, false)
         val running = tool(0, status = "RUNNING")

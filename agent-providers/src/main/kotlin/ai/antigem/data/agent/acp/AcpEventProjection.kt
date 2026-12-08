@@ -14,6 +14,24 @@ private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.content
 private fun JsonObject.obj(key: String) = get(key) as? JsonObject
 private fun JsonObject.objects(key: String) = (get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
 
+/** ACP updates are partial: omitted titles and locations retain the last reported values. */
+internal fun projectAcpToolMetadata(tool: ToolCall, previous: ToolCall?, event: JsonObject): ToolCall {
+    val locations = event["locations"] as? JsonArray
+    val rows = locations?.filterIsInstance<JsonObject>()
+    val paths = rows?.mapNotNull { it.text("path")?.takeIf(String::isNotBlank) }?.distinct()
+    val lines = rows?.mapNotNull { row ->
+        val path = row.text("path")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+        val line = (row["line"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+            ?.takeIf { it in 1L..4294967295L } ?: return@mapNotNull null
+        path to line
+    }?.distinctBy { it.first }?.toMap()
+    return tool.copy(
+        actionTitle = event.text("title")?.takeIf(String::isNotBlank) ?: previous?.actionTitle,
+        filePaths = paths ?: previous?.filePaths.orEmpty(),
+        fileLineNumbers = lines ?: previous?.fileLineNumbers.orEmpty()
+    )
+}
+
 /** Identity comes from the protocol envelope, not from an ID mentioned in tool content. */
 internal fun acpEnvelopeHasSession(envelope: JsonObject, sessionId: String): Boolean =
     sessionId.isNotBlank() && envelope.obj("params")?.text("sessionId") == sessionId
