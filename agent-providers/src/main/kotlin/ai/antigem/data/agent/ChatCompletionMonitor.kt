@@ -134,7 +134,7 @@ object ChatCompletionMonitor {
                             delay(settleMs(c))
                             pending.remove(c.id)
                             busyState[c.id] = false
-                            lastActiveSnapshot.remove(c.id)
+                            val finishedSnapshot = lastActiveSnapshot.remove(c.id)
                             onFinished(c)
                             val remaining = activeSnapshotsForLiveUpdate()
                             if (remaining.isEmpty()) {
@@ -147,7 +147,9 @@ object ChatCompletionMonitor {
                                 AgentLiveUpdateNotification.showFinished(
                                     app = app,
                                     agent = c.agent,
-                                    phase = phase
+                                    phase = phase,
+                                    conversationId = c.id,
+                                    taskStartedAtMs = finishedSnapshot?.startedAtMs
                                 )
                             } else {
                                 AgentLiveUpdateNotification.update(app, remaining)

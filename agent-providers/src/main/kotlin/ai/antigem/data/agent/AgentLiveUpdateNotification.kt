@@ -8,9 +8,11 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.format.DateUtils
 import android.util.Log
 import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
@@ -23,10 +25,10 @@ import java.util.UUID
  * Android 17 (API 37) Live Update for active agent turns (Dynamic Island / status bar chip / AOD).
  *
  * Uses native API 37 promoted templates without custom RemoteViews:
- * - Action-driven 24dp monochrome [DsRoundedIcons]-aligned small icons with dark neutral / semantic badge color.
- * - No redundant right-side largeIcon so real targetObject (file/command) and chronometer stay crisp and legible.
- * - Multi-segment [Notification.ProgressStyle] for both explicit plans and 3-stage phase progress.
- * - Native action buttons to jump straight into the active conversation or approval prompt.
+ * - Action-driven 24dp monochrome icons with the shared DsRoundedIcons geometry and semantic badge color.
+ * - A round trailing navigation glyph (system large icon) and a single content intent.
+ * - Native progress only for an explicit plan; ordinary phases use a text summary.
+ * - System dismissal remains available without a redundant action row.
  */
 internal object AgentLiveUpdateNotification {
     private const val TAG = "AgentLiveUpdate"
@@ -34,10 +36,12 @@ internal object AgentLiveUpdateNotification {
     private const val NOTIFICATION_ID = 1341
     private const val EXTRA_GENERATION = "agent_live_update_generation"
 
-    private const val COLOR_BADGE_NEUTRAL = 0xFF222734.toInt()
-    private const val COLOR_BADGE_CAUTION = 0xFFB45309.toInt()
-    private const val COLOR_BADGE_SAFE = 0xFF15803D.toInt()
-    private const val COLOR_BADGE_DANGER = 0xFFB91C1C.toInt()
+    private const val COLOR_BADGE_NEUTRAL = 0xFFD8BA91.toInt()
+    private const val COLOR_BADGE_EDIT = 0xFFA5C6A5.toInt()
+    private const val COLOR_BADGE_EXECUTION = 0xFFDFD2AC.toInt()
+    private const val COLOR_BADGE_CAUTION = 0xFFECC078.toInt()
+    private const val COLOR_BADGE_SAFE = 0xFF9BD4AE.toInt()
+    private const val COLOR_BADGE_DANGER = 0xFFE9939C.toInt()
 
     private var lastCount = -1
     private var lastSummaryKey = ""
@@ -137,14 +141,8 @@ internal object AgentLiveUpdateNotification {
                     applyLiveUpdateStyle(this, active, contentText)
                     openPendingIntent?.let { openPi ->
                         setContentIntent(openPi)
-                        val primaryActionLabel = when (singlePhase) {
-                            AgentRunPhase.WAITING_APPROVAL -> "立即审批"
-                            AgentRunPhase.WAITING_INPUT -> "去回复"
-                            else -> "打开会话"
-                        }
-                        addAction(Notification.Action.Builder(null, primaryActionLabel, openPi).build())
+                        setLargeIcon(navigationIcon(app, singlePhase))
                     }
-                    addAction(Notification.Action.Builder(null, "隐藏通知", deleteIntent).build())
                 }
 
             val notification = builder.build()
@@ -166,9 +164,14 @@ internal object AgentLiveUpdateNotification {
     fun showFinished(
         app: Application,
         agent: AgentKind,
-        phase: AgentRunPhase
+        phase: AgentRunPhase,
+        conversationId: String,
+        taskStartedAtMs: Long?
     ) {
         if (!phase.isTerminal) return
+        val elapsed = taskStartedAtMs?.takeIf { it > 0L }?.let {
+            DateUtils.formatElapsedTime(((System.currentTimeMillis() - it) / 1000L).coerceAtLeast(0L))
+        }
         lastCount = 0
         lastSummaryKey = ""
         generation = null
@@ -186,7 +189,7 @@ internal object AgentLiveUpdateNotification {
             val builder = Notification.Builder(app, CHANNEL_ID)
                 .setSmallIcon(actionIconOf(phase))
                 .setColor(badgeColorOf(phase))
-                .setSubText(agentShortLabel(agent))
+                .setSubText(listOfNotNull(agentShortLabel(agent), elapsed).joinToString(" · "))
                 .setContentTitle(buildSemanticContent(phase, phaseLabel))
                 .setContentText(finishedText)
                 .setShortCriticalText(phaseLabel)
@@ -197,7 +200,10 @@ internal object AgentLiveUpdateNotification {
                 .setShowWhen(false)
                 .setTimeoutAfter(if (phase == AgentRunPhase.FAILED) 25_000L else 10_000L)
                 .apply {
-                    buildOpenConversationIntent(app, null)?.let { setContentIntent(it) }
+                    buildOpenConversationIntent(app, conversationId)?.let {
+                        setContentIntent(it)
+                        setLargeIcon(navigationIcon(app, phase))
+                    }
                 }
             manager.notify(NOTIFICATION_ID, builder.build())
         }.onFailure { Log.w(TAG, "Could not show finished agent notification", it) }
@@ -248,38 +254,26 @@ internal object AgentLiveUpdateNotification {
             builder.setStyle(style)
             return
         }
-        // Planless single turn: map real phase onto a 3-stage native progress track (plan -> execute -> finalize).
-        val stageProgress = phaseStageProgress(snap.phase)
-        builder.setStyle(
-            Notification.ProgressStyle()
-                .addProgressSegment(Notification.ProgressStyle.Segment(1).setSemanticStyle(semantic))
-                .addProgressSegment(Notification.ProgressStyle.Segment(1).setSemanticStyle(semantic))
-                .addProgressSegment(Notification.ProgressStyle.Segment(1).setSemanticStyle(semantic))
-                .setProgress(stageProgress)
-                .setStyledByProgress(true)
-        )
+        // Planless phases are not a measurable sequence; don't present invented progress.
+        if (contentText.isNotBlank()) {
+            builder.setStyle(Notification.BigTextStyle().bigText(contentText))
+        }
     }
 
-    private fun phaseStageProgress(phase: AgentRunPhase): Int = when (phase) {
-        AgentRunPhase.QUEUED, AgentRunPhase.WAITING_MODEL, AgentRunPhase.THINKING -> 1
-        AgentRunPhase.READING, AgentRunPhase.SEARCHING, AgentRunPhase.EDITING,
-        AgentRunPhase.RUNNING_COMMAND, AgentRunPhase.CALLING_MCP, AgentRunPhase.TESTING_BUILDING,
-        AgentRunPhase.DELEGATING, AgentRunPhase.WAITING_APPROVAL, AgentRunPhase.WAITING_INPUT,
-        AgentRunPhase.COMPACTING, AgentRunPhase.RETRYING, AgentRunPhase.RATE_LIMITED,
-        AgentRunPhase.RECONNECTING -> 2
-        AgentRunPhase.GENERATING, AgentRunPhase.COMPLETED -> 3
-        else -> 1
-    }
+    // ui-native: the right-side glyph is the platform large icon, not a second action.
+    // The entire card opens the same conversation; OEM rendering owns its position and size.
+    private fun navigationIcon(app: Application, phase: AgentRunPhase?): Icon =
+        Icon.createWithResource(
+            app,
+            if (phase == AgentRunPhase.WAITING_APPROVAL || phase == AgentRunPhase.WAITING_INPUT)
+                R.drawable.ic_live_update_continue
+            else
+                R.drawable.ic_live_update_open
+        )
 
     private fun buildSubText(active: List<AgentRunSnapshot>): String {
         val snap = active.singleOrNull() ?: return "${active.size} 个任务"
-        val total = snap.totalSteps?.takeIf { it > 0 }
-        val base = agentShortLabel(snap.agent)
-        return if (total != null && !snap.phase.needsAttention) {
-            "$base · ${snap.completedSteps.coerceIn(0, total)}/$total"
-        } else {
-            base
-        }
+        return agentShortLabel(snap.agent)
     }
 
     private fun buildContentTitle(
@@ -288,11 +282,7 @@ internal object AgentLiveUpdateNotification {
     ): String {
         val snap = active.singleOrNull()
         if (snap != null) {
-            val phaseLabel = snap.phase.compactLabel()
-            val target = snap.targetObject?.trim()?.takeIf { it.isNotBlank() }?.let { raw ->
-                if (raw.length > 36) raw.take(35) + "…" else raw
-            }
-            return if (target != null) "$phaseLabel · $target" else "${agentShortLabel(snap.agent)} · $phaseLabel"
+            return snap.phase.defaultLabel()
         }
         return app.resources.getQuantityString(R.plurals.agent_live_update_count, active.size, active.size)
     }
@@ -305,6 +295,9 @@ internal object AgentLiveUpdateNotification {
         if (snap.phase.needsAttention && notice != null) return notice
 
         val parts = mutableListOf<String>()
+        snap.targetObject?.trim()?.takeIf { it.isNotBlank() }?.let { target ->
+            parts += if (target.length > 36) target.take(35) + "…" else target
+        }
         val total = snap.totalSteps?.takeIf { it > 0 }
         if (total != null && !snap.phase.needsAttention) {
             parts += app.getString(R.string.agent_live_update_steps, snap.completedSteps.coerceIn(0, total), total)
@@ -325,7 +318,11 @@ internal object AgentLiveUpdateNotification {
             .take((3 - parts.size).coerceAtLeast(0))
             .forEach { parts += app.getString(operationLabel(it.category), it.count) }
         if (parts.isEmpty() && notice != null) return notice
-        return parts.joinToString(" · ").ifBlank { snap.effectiveLabel }
+        return parts.joinToString(" · ").ifBlank {
+            snap.effectiveLabel.takeUnless {
+                it == snap.phase.defaultLabel() || it == snap.phase.compactLabel()
+            } ?: app.getString(R.string.agent_live_update_background)
+        }
     }
 
     private fun operationLabel(category: ToolSemanticCategory): Int = when (category) {
@@ -371,14 +368,16 @@ internal object AgentLiveUpdateNotification {
     }
 
     private fun actionIconOf(phase: AgentRunPhase?): Int = when (phase) {
-        AgentRunPhase.THINKING, AgentRunPhase.WAITING_MODEL, AgentRunPhase.GENERATING,
+        AgentRunPhase.THINKING -> R.drawable.ic_live_update_reasoning
+        AgentRunPhase.WAITING_MODEL, AgentRunPhase.GENERATING,
         AgentRunPhase.COMPACTING -> R.drawable.ic_live_update_thinking
         AgentRunPhase.SEARCHING -> R.drawable.ic_live_update_search
         AgentRunPhase.READING -> R.drawable.ic_live_update_reading
         AgentRunPhase.EDITING -> R.drawable.ic_live_update_editing
         AgentRunPhase.CALLING_MCP -> R.drawable.ic_live_update_mcp
         AgentRunPhase.DELEGATING -> R.drawable.ic_live_update_branch
-        AgentRunPhase.WAITING_APPROVAL, AgentRunPhase.WAITING_INPUT, AgentRunPhase.RATE_LIMITED,
+        AgentRunPhase.WAITING_INPUT -> R.drawable.ic_live_update_question
+        AgentRunPhase.WAITING_APPROVAL, AgentRunPhase.RATE_LIMITED,
         AgentRunPhase.RETRYING, AgentRunPhase.RECONNECTING -> R.drawable.ic_live_update_waiting
         AgentRunPhase.COMPLETED -> R.drawable.ic_live_update_done
         AgentRunPhase.FAILED, AgentRunPhase.CANCELED, AgentRunPhase.INTERRUPTED -> R.drawable.ic_live_update_stopped
@@ -391,6 +390,8 @@ internal object AgentLiveUpdateNotification {
         AgentRunPhase.RATE_LIMITED,
         AgentRunPhase.RETRYING,
         AgentRunPhase.RECONNECTING -> COLOR_BADGE_CAUTION
+        AgentRunPhase.EDITING -> COLOR_BADGE_EDIT
+        AgentRunPhase.RUNNING_COMMAND, AgentRunPhase.TESTING_BUILDING -> COLOR_BADGE_EXECUTION
         AgentRunPhase.COMPLETED -> COLOR_BADGE_SAFE
         AgentRunPhase.FAILED,
         AgentRunPhase.CANCELED,
@@ -406,7 +407,7 @@ internal object AgentLiveUpdateNotification {
         AgentRunPhase.RECONNECTING -> Notification.SEMANTIC_STYLE_CAUTION
         AgentRunPhase.FAILED -> Notification.SEMANTIC_STYLE_DANGER
         AgentRunPhase.COMPLETED -> Notification.SEMANTIC_STYLE_SAFE
-        // Normal running states strictly stay monochrome (white/gray), matching AntiGem design principles.
+        // Keep ordinary title text neutral; the phase icon carries the behavior color.
         else -> Notification.SEMANTIC_STYLE_UNSPECIFIED
     }
 

@@ -20,4 +20,8 @@
     <string name="agent_live_update_tool">Tools %1$d</string>
     <string name="agent_live_update_web">Web %1$d</string>
     <string name="agent_live_update_chip_count">%1$d tasks</string>
+    <string name="agent_live_update_background">Running in background</string>
+    <string name="agent_live_update_finished_done">View task results</string>
+    <string name="agent_live_update_finished_failed">View execution details</string>
+    <string name="agent_live_update_finished_stopped">View conversation</string>
 </resources>

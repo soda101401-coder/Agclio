@@ -19,4 +19,8 @@
     <string name="agent_live_update_tool">工具 %1$d</string>
     <string name="agent_live_update_web">联网 %1$d</string>
     <string name="agent_live_update_chip_count">%1$d 个任务</string>
+    <string name="agent_live_update_background">后台运行</string>
+    <string name="agent_live_update_finished_done">点击查看执行结果</string>
+    <string name="agent_live_update_finished_failed">点击查看执行详情</string>
+    <string name="agent_live_update_finished_stopped">点击查看会话</string>
 </resources>
