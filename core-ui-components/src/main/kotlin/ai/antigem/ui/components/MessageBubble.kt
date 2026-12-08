@@ -135,7 +135,7 @@ fun MessageBubble(
                         .widthIn(max = 320.dp)
                         .clip(userBubbleShape)
                         .background(ai.antigem.theme.AppColors.userBubble)
-                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), userBubbleShape)
+                        .then(if (ai.antigem.theme.isAppInDarkTheme()) Modifier.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), userBubbleShape) else Modifier)
                         .clickable { showUserActions = !showUserActions }
                         .padding(horizontal = 16.dp, vertical = 11.dp)
                 ) {
@@ -333,7 +333,7 @@ fun UserMessageBubble(
                 .bringIntoViewRequester(bubbleBringIntoView)
                 .clip(userBubbleShape)
                 .background(if (supplement) MaterialTheme.colorScheme.surfaceContainerLow else AppColors.userBubble)
-                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), userBubbleShape)
+                .then(if (supplement || ai.antigem.theme.isAppInDarkTheme()) Modifier.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), userBubbleShape) else Modifier)
                 .clickable { showUserActions = !showUserActions }
                 .padding(horizontal = if (supplement) 12.dp else 16.dp, vertical = if (supplement) 8.dp else 11.dp)
         ) {
