@@ -431,7 +431,7 @@ internal fun ChatComposerArea(
                     showModelSelector = true,
                     separateWorkspace = separateWorkspace,
                     workspaceStatus = if (state.currentConv != null) {
-                        val latestPlan = remember(state.messages) { currentTurnPlan(state.messages) }
+                        val latestPlan = remember(state.messages) { activeSessionPlan(state.messages) }
                         if (latestPlan != null) {
                             {
                                 val convId = state.currentConv.id

@@ -720,34 +720,140 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
 
     // ------------------------------------------------------------------ output
 
-    fun toChatMessages(): List<ChatMessage> = turns.map { turn ->
-        val cached = turn.cached
-        if (cached != null && turn.cachedVersion == turn.version) return@map cached
-        val msg = when (turn) {
-            is UserTurn -> ChatMessage(
-                id = "user_${turn.uuid}",
-                conversationId = conversationId,
-                role = MessageRole.USER,
-                content = turn.text,
-                attachments = turn.attachments,
-                stepIndex = turn.stepIndex,
-                createdAt = turn.createdAt
-            )
-            is AssistantTurn -> assistantMessage(turn)
-            is SummaryTurn -> ChatMessage(
-                id = turn.id,
-                conversationId = conversationId,
-                role = MessageRole.SUMMARY,
-                content = turn.text,
-                contextSummary = turn.text
-            )
+    fun toChatMessages(): List<ChatMessage> {
+        val sessionTasks = linkedMapOf<String, PlanStepItem>()
+        val nextTaskId = intArrayOf(1)
+        return turns.map { turn ->
+            val cached = turn.cached
+            if (cached != null && turn.cachedVersion == turn.version) {
+                if (turn is AssistantTurn) advanceTaskState(turn, sessionTasks, nextTaskId)
+                return@map cached
+            }
+            val msg = when (turn) {
+                is UserTurn -> ChatMessage(
+                    id = "user_${turn.uuid}",
+                    conversationId = conversationId,
+                    role = MessageRole.USER,
+                    content = turn.text,
+                    attachments = turn.attachments,
+                    stepIndex = turn.stepIndex,
+                    createdAt = turn.createdAt
+                )
+                is AssistantTurn -> assistantMessage(turn, sessionTasks, nextTaskId)
+                is SummaryTurn -> ChatMessage(
+                    id = turn.id,
+                    conversationId = conversationId,
+                    role = MessageRole.SUMMARY,
+                    content = turn.text,
+                    contextSummary = turn.text
+                )
+            }
+            turn.cached = msg
+            turn.cachedVersion = turn.version
+            msg
         }
-        turn.cached = msg
-        turn.cachedVersion = turn.version
-        msg
     }
 
-    private fun assistantMessage(turn: AssistantTurn): ChatMessage {
+    private fun advanceTaskState(
+        turn: AssistantTurn,
+        sessionTasks: LinkedHashMap<String, PlanStepItem>,
+        nextTaskId: IntArray
+    ) {
+        val seen = hashSetOf<String>()
+        for (part in turn.parts) {
+            if (part !is Part.Tool) continue
+            val tool = tools[part.toolUseId] ?: continue
+            if (!seen.add(tool.id)) continue
+            val status = ExecutionState.fromLegacyStatus(tool.status)
+            if (status != ExecutionState.FAILED && status != ExecutionState.WAITING_APPROVAL) {
+                applyTaskTool(tool, sessionTasks, nextTaskId)
+            }
+        }
+    }
+
+    private fun applyTaskTool(
+        tool: ToolState,
+        sessionTasks: LinkedHashMap<String, PlanStepItem>,
+        nextTaskId: IntArray
+    ): List<PlanStepItem>? {
+        val input = tool.input ?: return null
+        return when (tool.name) {
+            "TodoWrite" -> {
+                val arr = input["todos"] as? JsonArray ?: return null
+                val parsed = arr.mapNotNull { entry ->
+                    val todo = entry as? JsonObject ?: return@mapNotNull null
+                    val text = (todo["content"] as? JsonPrimitive)?.contentOrNull?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: (todo["subject"] as? JsonPrimitive)?.contentOrNull?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                        ?: return@mapNotNull null
+                    val st = (todo["status"] as? JsonPrimitive)?.contentOrNull?.trim()
+                        ?.takeIf { it.isNotBlank() } ?: "pending"
+                    PlanStepItem(text, st)
+                }
+                sessionTasks.clear()
+                parsed.forEachIndexed { idx, item -> sessionTasks["todo_$idx"] = item }
+                sessionTasks.values.toList()
+            }
+            "TaskCreate" -> {
+                val subject = (input["subject"] as? JsonPrimitive)?.contentOrNull?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: (input["activeForm"] as? JsonPrimitive)?.contentOrNull?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                    ?: (input["description"] as? JsonPrimitive)?.contentOrNull?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                    ?: return null
+                val extractedId = extractTaskIdFromOutput(tool.output)
+                val taskId = if (extractedId != null) {
+                    extractedId.toIntOrNull()?.let { num ->
+                        if (num >= nextTaskId[0]) nextTaskId[0] = num + 1
+                    }
+                    extractedId
+                } else {
+                    (nextTaskId[0]++).toString()
+                }
+                val st = (input["status"] as? JsonPrimitive)?.contentOrNull?.trim()
+                    ?.takeIf { it.isNotBlank() } ?: "pending"
+                sessionTasks[taskId] = PlanStepItem(subject, st)
+                sessionTasks.values.toList()
+            }
+            "TaskUpdate" -> {
+                val taskId = (input["taskId"] as? JsonPrimitive)?.contentOrNull?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: (input["id"] as? JsonPrimitive)?.contentOrNull?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                    ?: return null
+                val st = (input["status"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase()
+                if (st == "deleted") {
+                    sessionTasks.remove(taskId)
+                    return sessionTasks.values.toList()
+                }
+                val existing = sessionTasks[taskId]
+                val subject = (input["subject"] as? JsonPrimitive)?.contentOrNull?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: existing?.text
+                    ?: "Task #$taskId"
+                val nextStatus = st?.takeIf { it.isNotBlank() } ?: existing?.status ?: "pending"
+                sessionTasks[taskId] = PlanStepItem(subject, nextStatus)
+                sessionTasks.values.toList()
+            }
+            else -> null
+        }
+    }
+
+    private fun extractTaskIdFromOutput(output: String): String? {
+        val trimmed = output.trim()
+        if (trimmed.isEmpty()) return null
+        val match = TASK_ID_REGEX.find(trimmed) ?: return null
+        return match.groupValues.getOrNull(1)?.takeIf { it.isNotBlank() }
+            ?: match.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }
+    }
+
+    private fun assistantMessage(
+        turn: AssistantTurn,
+        sessionTasks: LinkedHashMap<String, PlanStepItem>,
+        nextTaskId: IntArray
+    ): ChatMessage {
         val contentParts = mutableListOf<String>()
         val thoughts = mutableListOf<String>()
         val toolCalls = mutableListOf<ToolCall>()
@@ -783,17 +889,13 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
                         toolCalls.add(call)
                         contentParts.add("<!-- tool_call:${tool.id} -->")
                         val status = ExecutionState.fromLegacyStatus(call.status)
-                        val steps = if (tool.name == "TodoWrite") {
-                            (tool.input?.get("todos") as? JsonArray).orEmpty().mapNotNull { entry ->
-                                val todo = entry as? JsonObject ?: return@mapNotNull null
-                                val text = (todo["content"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
-                                PlanStepItem(text, (todo["status"] as? JsonPrimitive)?.contentOrNull ?: "pending")
-                            }
-                        } else emptyList()
-                        blocks += if (steps.isNotEmpty() && status == ExecutionState.SUCCESS) {
+                        val taskSteps = if (status != ExecutionState.FAILED && status != ExecutionState.WAITING_APPROVAL) {
+                            applyTaskTool(tool, sessionTasks, nextTaskId)
+                        } else null
+                        blocks += if (taskSteps != null) {
                             StructuredBlock.PlanProgress(blockId, sequence = index,
                                 nativeEventId = tool.id, timestampMs = tool.startedAt,
-                                status = status, steps = steps, title = "任务计划")
+                                status = status, steps = taskSteps, title = "任务计划")
                         } else if (tool.name in setOf("Agent", "Task") && status != ExecutionState.WAITING_APPROVAL) {
                             val taskDescription = tool.taskDescription
                                 ?: (tool.input?.get("description") as? JsonPrimitive)?.contentOrNull
@@ -872,6 +974,7 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
     }
 
     companion object {
+        private val TASK_ID_REGEX = Regex("(?:\\b(?:taskId|task_id|id)\\b[\"'\\s]*[:=][\"'\\s]*([A-Za-z0-9_-]+)|\\btask\\s*#?(\\d+)\\b)", RegexOption.IGNORE_CASE)
         /** A Claude Code subagent's transcript id ("agent-<agentId>", listed by the bridge): read-only. */
         fun isSubagentId(id: String?): Boolean = id?.startsWith("agent-") == true
 

@@ -305,6 +305,30 @@ internal fun currentTurnPlan(messages: List<ChatMessage>): StructuredBlock.PlanP
     }?.takeIf { it.steps.isNotEmpty() || it.markdownSummary.isNotBlank() }
 }
 
+/**
+ * Session-scoped plan projection for the composer capsule:
+ * prefers the current turn's plan (including explicit empty-plan clears), and otherwise
+ * retains the latest unfinished plan across follow-up turns until all tasks complete.
+ */
+internal fun activeSessionPlan(messages: List<ChatMessage>): StructuredBlock.PlanProgress? {
+    val start = messages.indexOfLast { it.role == MessageRole.USER && !it.isSupplement }
+    if (start >= 0) {
+        val currentTurnLatest = messages.subList(start + 1, messages.size).asReversed().firstNotNullOfOrNull { message ->
+            message.structuredBlocks.asReversed().filterIsInstance<StructuredBlock.PlanProgress>().firstOrNull()
+        }
+        if (currentTurnLatest != null) {
+            return currentTurnLatest.takeIf { it.steps.isNotEmpty() || it.markdownSummary.isNotBlank() }
+        }
+    }
+    val sessionLatest = messages.asReversed().firstNotNullOfOrNull { message ->
+        message.structuredBlocks.asReversed().filterIsInstance<StructuredBlock.PlanProgress>().firstOrNull()
+    } ?: return null
+    if (sessionLatest.steps.isEmpty()) return null
+    return sessionLatest.takeIf { plan ->
+        plan.steps.any { it.executionState != ExecutionState.SUCCESS }
+    }
+}
+
 /** Current-turn child activities retain native identities and do not absorb old completed tasks. */
 internal fun planSubagents(
     messages: List<ChatMessage>,

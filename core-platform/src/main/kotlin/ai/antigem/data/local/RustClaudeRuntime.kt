@@ -280,10 +280,16 @@ object RustClaudeRuntime {
         val plan = if (linux != null) RustClaudeLinux.launch(linux, cwd)
         else RustClaudeLinux.protocolPlan(runtime.buildLaunchPlan(RuntimeLaunchRequest(
             listOf(termuxClaudeExecutable(context)), directory.absolutePath)))
-        plan.optJSONObject("env")?.put(
-            "AGCLIO_LOCAL_CLI_SANDBOX",
-            if (LocalCliSandboxPrefs.isEnabled(context)) "1" else "0"
-        )
+        plan.optJSONObject("env")?.let { env ->
+            env.put(
+                "AGCLIO_LOCAL_CLI_SANDBOX",
+                if (LocalCliSandboxPrefs.isEnabled(context)) "1" else "0"
+            )
+            // Claude Code v2.1.268+ disables TaskCreate/TaskUpdate/TodoWrite by default on newer/custom models.
+            if (!env.has("CLAUDE_CODE_ENABLE_TODO_TOOLS")) {
+                env.put("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1")
+            }
+        }
         val guestHome = if (linux != null) runtime.homePath else home.absolutePath
         plan.put("resume", nativeFile.isFile).put("transcript_dir", transcriptDir.absolutePath)
             .put("provider_config", JSONObject().put("host_config", config.absolutePath).put("guest_config", "$guestHome/.claude"))
