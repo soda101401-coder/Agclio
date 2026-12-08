@@ -25,10 +25,28 @@ data class AgyNativePlugin(
 data class AgyNativePluginSnapshot(val runtimeId: String, val plugins: List<AgyNativePlugin>)
 
 /** The two marketplaces documented by Google; no arbitrary source injection. */
-enum class AgyPluginMarketplace(val source: String) {
-    GOOGLE("antigravity-plugins-official"),
-    PARTNER("antigravity-plugins-partners")
+enum class AgyPluginMarketplace(val source: String, val catalogUrl: String) {
+    GOOGLE(
+        "antigravity-plugins-official",
+        "https://www.gstatic.com/antigravity/plugins/marketplace.json"
+    ),
+    PARTNER(
+        "antigravity-plugins-partners",
+        "https://www.gstatic.com/antigravity/plugins-partners/marketplace.json"
+    )
 }
+
+data class AgyMarketplacePlugin(
+    val name: String,
+    val displayName: String,
+    val description: String,
+    val version: String?,
+    val logoUrl: String?,
+    val author: String?,
+    val category: String?,
+    val keywords: List<String>,
+    val marketplace: AgyPluginMarketplace
+)
 
 /** Official CLI administration only. No prompt, custom agent or injected MCP. */
 class AgyNativePluginManager(context: Context) {
@@ -145,6 +163,24 @@ class AgyNativePluginManager(context: Context) {
             }
         }
 
+    suspend fun fetchMarketplaceCatalog(marketplace: AgyPluginMarketplace): List<AgyMarketplacePlugin> =
+        withContext(Dispatchers.IO) {
+            val conn = (java.net.URL(marketplace.catalogUrl).openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15_000
+                readTimeout = 15_000
+                setRequestProperty("Accept", "application/json")
+            }
+            try {
+                val code = conn.responseCode
+                check(code in 200..299) { "拉取官方插件目录失败（HTTP $code）。" }
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                parseMarketplaceCatalog(body, marketplace)
+            } finally {
+                conn.disconnect()
+            }
+        }
+
     suspend fun installOfficial(snapshot: AgyNativePluginSnapshot, name: String,
         marketplace: AgyPluginMarketplace = AgyPluginMarketplace.GOOGLE): AgyNativePluginSnapshot =
         withContext(Dispatchers.IO) {
@@ -202,4 +238,35 @@ internal fun parseNativePlugins(output: String): List<AgyNativePlugin> {
         AgyNativePlugin(name, item.text("version"), (item["enabled"] as? JsonPrimitive)?.booleanOrNull,
             item.text("source"), components)
     }.also { check(it.map { plugin -> plugin.name }.distinct().size == it.size) { "AGY 返回重复插件名称。" } }
+}
+
+internal fun parseMarketplaceCatalog(raw: String, marketplace: AgyPluginMarketplace): List<AgyMarketplacePlugin> {
+    val root = Json.parseToJsonElement(raw.trim()) as? JsonObject ?: error("官方插件目录 JSON 格式无效。")
+    val array = root["plugins"] as? JsonArray ?: error("官方插件目录缺少 plugins 字段。")
+    fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
+    val seen = LinkedHashSet<String>()
+    return array.mapNotNull { entry ->
+        val obj = entry as? JsonObject ?: return@mapNotNull null
+        val name = obj.text("name")?.takeIf { AgyNativePluginManager.validName(it) } ?: return@mapNotNull null
+        if (!seen.add(name)) return@mapNotNull null
+        val author = when (val a = obj["author"]) {
+            is JsonObject -> a.text("name")
+            is JsonPrimitive -> a.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
+            else -> null
+        }
+        val keywords = (obj["keywords"] as? JsonArray).orEmpty().mapNotNull {
+            (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim()?.takeIf { s -> s.isNotEmpty() }
+        }
+        AgyMarketplacePlugin(
+            name = name,
+            displayName = obj.text("displayName") ?: name,
+            description = obj.text("description").orEmpty(),
+            version = obj.text("version"),
+            logoUrl = obj.text("logo"),
+            author = author,
+            category = obj.text("category"),
+            keywords = keywords,
+            marketplace = marketplace
+        )
+    }
 }
