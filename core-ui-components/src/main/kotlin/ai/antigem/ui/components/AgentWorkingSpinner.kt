@@ -8,7 +8,6 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.chatContentColors
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -24,7 +23,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
@@ -125,12 +123,12 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
         verticalAlignment = Alignment.CenterVertically
     ) {
         AgentWorkingGlyph(active = active && !needsAttention, runPhase = snapshot?.phase)
-        Column(Modifier.weight(1f)) {
-            Text(text = label, style = textStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            snapshot?.targetObject?.trim()?.takeIf { it.isNotBlank() && it != label }?.let { target ->
-                Text(text = target, style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        Text(
+            text = label,
+            style = textStyle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
