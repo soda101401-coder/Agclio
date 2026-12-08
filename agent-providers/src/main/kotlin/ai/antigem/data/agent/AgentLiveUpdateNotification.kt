@@ -35,9 +35,7 @@ internal object AgentLiveUpdateNotification {
     private const val NOTIFICATION_ID = 1341
     private const val EXTRA_GENERATION = "agent_live_update_generation"
 
-    private const val COLOR_BADGE_NEUTRAL = 0xFFD8BA91.toInt()
-    private const val COLOR_BADGE_EDIT = 0xFFA5C6A5.toInt()
-    private const val COLOR_BADGE_EXECUTION = 0xFFDFD2AC.toInt()
+    private const val COLOR_BADGE_NEUTRAL = 0xFF535353.toInt()
     private const val COLOR_BADGE_CAUTION = 0xFFECC078.toInt()
     private const val COLOR_BADGE_SAFE = 0xFF9BD4AE.toInt()
     private const val COLOR_BADGE_DANGER = 0xFFE9939C.toInt()
@@ -345,8 +343,6 @@ internal object AgentLiveUpdateNotification {
         AgentRunPhase.RATE_LIMITED,
         AgentRunPhase.RETRYING,
         AgentRunPhase.RECONNECTING -> COLOR_BADGE_CAUTION
-        AgentRunPhase.EDITING -> COLOR_BADGE_EDIT
-        AgentRunPhase.RUNNING_COMMAND, AgentRunPhase.TESTING_BUILDING -> COLOR_BADGE_EXECUTION
         AgentRunPhase.COMPLETED -> COLOR_BADGE_SAFE
         AgentRunPhase.FAILED,
         AgentRunPhase.CANCELED,
