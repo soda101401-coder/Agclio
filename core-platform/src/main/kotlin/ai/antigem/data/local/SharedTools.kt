@@ -20,7 +20,7 @@ enum class SharedTool(val id: String, val title: String, val source: String, val
     GO("go", "Go", "go.dev"),
     RUST("rust", "Rust / Cargo", "static.rust-lang.org", "rustc"),
     JAVA("java", "Java 21 / JDK", "Eclipse Adoptium"),
-    GIT("git", "Git / Git LFS", "GitHub Desktop · Dugite"),
+    GIT("git", "Git", "系统原生软件包"),
     CODEX_ACP("codex-acp", "Codex ACP", "Agent Client Protocol"),
     RIPGREP("rg", "ripgrep", "BurntSushi/ripgrep"),
     JQ("jq", "jq", "jqlang/jq"),
@@ -299,6 +299,10 @@ object SharedTools {
     fun install(context: Context, tool: SharedTool, acceptedSdkLicense: Boolean = false,
         requestedVersion: String? = null) {
         val app = context.applicationContext
+        if (tool == SharedTool.GIT && NativeToolPackages.supports(RuntimeEnvironments.current(app), tool)) {
+            installNative(app, tool)
+            return
+        }
         if (!supported(app) || (tool.sdkData && !acceptedSdkLicense)) return
         if (requestedVersion != null && (!tool.onlineVersions || !segment.matches(requestedVersion))) return
         val failureState = SharedToolState(retryInstall = true, requestedVersion = requestedVersion)
