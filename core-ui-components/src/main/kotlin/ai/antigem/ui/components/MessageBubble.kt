@@ -170,7 +170,7 @@ fun MessageBubble(
                                 showUserActions = false
                             },
                             modifier = Modifier.size(32.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = DsRoundedIcons.foreground(),
                             iconSize = DsRoundedIcons.messageSize
                         )
 
@@ -200,7 +200,7 @@ fun MessageBubble(
                                 showUserActions = false
                             },
                             modifier = Modifier.size(32.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = DsRoundedIcons.foreground(),
                             iconSize = DsRoundedIcons.messageSize
                         )
 
@@ -215,7 +215,7 @@ fun MessageBubble(
                                     showUserActions = false
                                 },
                                 modifier = Modifier.size(32.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = DsRoundedIcons.foreground(),
                                 iconSize = DsRoundedIcons.messageSize
                             )
                         }
@@ -513,7 +513,7 @@ fun UserMessageBubble(
                         AppToastHelper.showToast(context.getString(R.string.message_bubble_copied_prompt), ChatToastType.SUCCESS)
                         showUserActions = false
                     },
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = DsRoundedIcons.foreground(),
                     iconSize = DsRoundedIcons.messageSize,
                     modifier = Modifier.size(32.dp)
                 )
@@ -527,7 +527,7 @@ fun UserMessageBubble(
                         showFullPrompt = true
                         showUserActions = false
                     },
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = DsRoundedIcons.foreground(),
                     iconSize = DsRoundedIcons.messageSize,
                     modifier = Modifier.size(32.dp)
                 )
@@ -556,7 +556,7 @@ fun UserMessageBubble(
                             onRestoreCheckpoint(message)
                             showUserActions = false
                         },
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = DsRoundedIcons.foreground(),
                         iconSize = DsRoundedIcons.messageSize,
                         modifier = Modifier.size(32.dp)
                     )
@@ -572,7 +572,7 @@ fun UserMessageBubble(
                             onViewRawPayload?.invoke(payloadToShow)
                             showUserActions = false
                         },
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = DsRoundedIcons.foreground(),
                         iconSize = DsRoundedIcons.messageSize,
                         modifier = Modifier.size(32.dp)
                     )
@@ -590,7 +590,7 @@ internal fun MessageActionIcon(
     onClick: () -> Unit
 ) {
     DsIconButton(icon = icon, label = label, onClick = onClick,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant, iconSize = DsRoundedIcons.messageSize,
+        tint = DsRoundedIcons.foreground(), iconSize = DsRoundedIcons.messageSize,
         modifier = Modifier.size(32.dp))
 }
 
@@ -684,7 +684,7 @@ fun AssistantMessageFooter(
                 icon = DsRoundedIcons.Code,
                 label = stringResource(R.string.message_bubble_view_raw_request_payload),
                 onClick = viewPayload,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = DsRoundedIcons.foreground(),
                 iconSize = DsRoundedIcons.messageSize,
                 modifier = Modifier.size(32.dp)
             )
