@@ -328,7 +328,7 @@ internal fun MessageAnchorScrubber(
     LaunchedEffect(listState.isScrollInProgress, dragging, panelOpen, interaction) {
         if (listState.isScrollInProgress || dragging || panelOpen) visible = true
         else {
-            delay(1500)
+            delay(2400)
             visible = false
         }
     }
@@ -362,7 +362,14 @@ internal fun MessageAnchorScrubber(
         modifier = modifier.padding(end = maxOf(6.dp, safeEnd)).fillMaxHeight(),
         contentAlignment = Alignment.CenterEnd
     ) {
-        val railHeight = (maxHeight - 64.dp).coerceAtLeast(1.dp)
+        val maxErgonomicRail = minOf(maxHeight * 0.46f, 248.dp)
+            .coerceAtMost((maxHeight - 64.dp).coerceAtLeast(1.dp))
+        val naturalRailHeight = 40.dp + 20.dp * displayedAnchors.lastIndex.coerceAtLeast(1)
+        val railHeight by animateDpAsState(
+            targetValue = minOf(naturalRailHeight, maxErgonomicRail).coerceAtLeast(1.dp),
+            animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
+            label = "message_anchor_rail_height"
+        )
         val travel = (railHeight - 40.dp).coerceAtLeast(1.dp)
         val thumbY = 20.dp + travel * (position / displayedAnchors.lastIndex.coerceAtLeast(1))
         val panelWidth = (screenWidth * .76f).coerceAtMost(280.dp)
@@ -371,12 +378,14 @@ internal fun MessageAnchorScrubber(
         val panelListHeight = (panelHeight - 48.dp).coerceAtLeast(48.dp)
         val panelY = (20.dp + travel * (panelSelection.toFloat() / anchors.lastIndex.coerceAtLeast(1)) -
             panelHeight / 2).coerceIn(0.dp, (railHeight - panelHeight).coerceAtLeast(0.dp))
-        val previewWidth = minOf(280.dp, screenWidth * .74f, (maxWidth - 44.dp).coerceAtLeast(1.dp))
-        val hitTop = if (railActive) 0.dp else (thumbY - 22.dp).coerceIn(0.dp, (railHeight - 44.dp).coerceAtLeast(0.dp))
-        val hitHeight = if (railActive) railHeight else minOf(44.dp, railHeight)
+        val previewWidth = minOf(280.dp, screenWidth * .74f, (maxWidth - 52.dp).coerceAtLeast(1.dp))
+        val idleHitHeight = minOf(64.dp, railHeight)
+        val hitTop = if (railActive) 0.dp else (thumbY - idleHitHeight / 2).coerceIn(0.dp, (railHeight - idleHitHeight).coerceAtLeast(0.dp))
+        val hitHeight = if (railActive) railHeight else idleHitHeight
         val latestHitTop by rememberUpdatedState(hitTop)
         val latestTravel by rememberUpdatedState(travel)
-        Box(Modifier.height(railHeight).width(32.dp)) {
+        val latestRailActive by rememberUpdatedState(railActive)
+        Box(Modifier.height(railHeight).width(40.dp)) {
             val accessible = Modifier.semantics {
                 contentDescription = description
                 customActions = listOf(
@@ -429,7 +438,7 @@ internal fun MessageAnchorScrubber(
                     }
                     detectTapGestures(
                         onTap = {
-                            if (latestHitTop > 0.dp || size.height <= 44.dp.toPx()) visible = true
+                            if (!latestRailActive) visible = true
                             else latestAnchors.getOrNull(indexAt(it.y))?.let { anchor -> latestJump(anchor.key) }
                             interaction++
                         },
@@ -527,7 +536,7 @@ internal fun MessageAnchorScrubber(
             DsFloatingPopover(
                 modifier = Modifier.align(Alignment.CenterEnd)
                     .offset { IntOffset(0, centerOffset) }
-                    .padding(end = 36.dp)
+                    .padding(end = 44.dp)
                     .width(previewWidth)
                     .onSizeChanged { previewHeightPx = it.height }
                     .animateContentSize(
