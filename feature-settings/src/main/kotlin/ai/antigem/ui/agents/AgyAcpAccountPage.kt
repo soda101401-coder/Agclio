@@ -26,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import androidx.compose.material3.Icon
 
 @Composable
 internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {}) {
@@ -195,9 +196,11 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 else DsSettingsGroup(inventory.releases.size) { index ->
                     val release = inventory.releases[index]
                     val selected = release.version == inventory.active
-                    DsSettingsRow(title = release.version, subtitle = if (selected) "当前选中" else "${release.bytes / (1024 * 1024)} MB",
+                    DsSettingsRow(title = release.version, subtitle = "${release.bytes / (1024 * 1024)} MB",
                         icon = DsRoundedIcons.Download, enabled = !selected && !busy && terminal == null,
-                        showChevron = !selected, onClick = { confirmVersion = release.version })
+                        showChevron = false,
+                        trailing = { if (selected) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) },
+                        onClick = { confirmVersion = release.version })
                 }
             }
         }

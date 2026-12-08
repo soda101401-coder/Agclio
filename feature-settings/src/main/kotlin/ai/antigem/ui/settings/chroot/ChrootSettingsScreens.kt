@@ -81,6 +81,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 
 // ===================================================================== Where agents run: the phone's two runtimes
 
@@ -117,9 +119,10 @@ fun ChrootRuntimeCard(
             DsSettingsRow(title = inst.name, leading = { LinuxDistroBrandLogo(LinuxTerminalRuntime.UBUNTU.name) },
                 subtitle = listOfNotNull("${inst.os} · ${inst.user}", status, if (inst.legacy) "第一版" else null).joinToString(" · "),
                 trailing = {
-                    if (installs.size > 1) DsRadioButton(selected = selected, onClick = { ChrootManager.setSelected(context, inst.path) })
-                    else if (selected) Text("已选择", style = AntiGemDesign.typography.rowSubtitle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (selected) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface)
+                    else if (installs.size > 1) DsButton(text = "切换", kind = DsButtonKind.TEXT,
+                        onClick = { ChrootManager.setSelected(context, inst.path) })
+                    else Spacer(Modifier.size(24.dp))
                 }, showChevron = true, onClick = { onManage(inst.path) })
         }
         if (installs.size > 1) ChrootNote("切换环境后，在 Ubuntu 管理中重启桥接使其生效。")

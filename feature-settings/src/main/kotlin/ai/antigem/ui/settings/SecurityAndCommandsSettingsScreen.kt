@@ -524,12 +524,9 @@ private fun CommandsSubScreen(
                         DsSettingsRow(
                             title = title,
                             subtitle = desc,
-                            leading = {
-                                DsRadioButton(
-                                    selected = isSelected,
-                                    onClick = selectPreset,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                            trailing = {
+                                if (isSelected) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface)
+                                else Spacer(Modifier.size(24.dp))
                             },
                             expanded = if (presetKey == "CUSTOM") (customExpanded || isSelected) else null,
                             onClick = selectPreset

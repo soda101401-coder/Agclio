@@ -49,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 
 /**
  * Settings → Terminal: self-contained vertical slice backed directly by [AuthPreferences].
@@ -413,7 +415,6 @@ private fun TerminalShellSettings() {
                 SettingsDetailRow(
                     title = if (auto) stringResource(R.string.settings_terminal_shell_auto) else choice.title,
                     description = if (auto) "使用环境原有默认值" else if (available) "已安装" else "未安装",
-                    value = if (selected) "当前" else null,
                     showChevron = false,
                     onClick = if (available && !selected && !busy && !saving) ({
                         val target = runtime
@@ -432,14 +433,18 @@ private fun TerminalShellSettings() {
                             } finally { saving = false }
                         }
                     }) else null,
-                    trailing = if (!available && current.canInstall &&
-                        choice != ai.antigem.data.local.TerminalShells.Choice.SH) ({
-                        DsButton(text = "安装", kind = DsButtonKind.TEXT, enabled = !busy && !saving,
-                            onClick = {
-                                error = if (shells.install(context, runtime, choice)) null
-                                    else "当前环境已有软件包任务，请稍后重试。"
-                            })
-                    }) else null
+                    trailing = when {
+                        selected -> ({ Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) })
+                        !available && current.canInstall &&
+                            choice != ai.antigem.data.local.TerminalShells.Choice.SH -> ({
+                            DsButton(text = "安装", kind = DsButtonKind.TEXT, enabled = !busy && !saving,
+                                onClick = {
+                                    error = if (shells.install(context, runtime, choice)) null
+                                        else "当前环境已有软件包任务，请稍后重试。"
+                                })
+                        })
+                        else -> ({ Spacer(Modifier.size(24.dp)) })
+                    }
                 )
             }
         }

@@ -586,11 +586,14 @@ private fun MirrorChooser(selected: RootfsMirror, onSelect: (RootfsMirror) -> Un
         DsSettingsRow(
             title = mirror.label,
             modifier = Modifier.selectable(selected = mirror == selected, role = Role.RadioButton, onClick = { onSelect(mirror) }),
-            leading = { DsRadioButton(selected = mirror == selected, onClick = null) },
             trailing = {
-                DsIconButton(icon = DsRoundedIcons.External,
-                    label = stringResource(R.string.full_screen_local_tools_installer_open_the_download_page, mirror.label.toString()),
-                    onClick = { runCatching { uriHandler.openUri(LocalEnvironmentManager.rootfsPage(mirror)) } })
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (mirror == selected) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface)
+                    else Spacer(Modifier.size(24.dp))
+                    DsIconButton(icon = DsRoundedIcons.External,
+                        label = stringResource(R.string.full_screen_local_tools_installer_open_the_download_page, mirror.label.toString()),
+                        onClick = { runCatching { uriHandler.openUri(LocalEnvironmentManager.rootfsPage(mirror)) } })
+                }
             }
         )
     }
@@ -618,7 +621,7 @@ internal fun SourceOption(
                 icon = icon,
                 leading = leading,
                 subtitle = tag,
-                trailing = if (selectable) { { DsRadioButton(selected = selected, onClick = null) } } else null,
+                trailing = if (selectable) { { if (selected) Icon(DsRoundedIcons.Check, null, tint = MaterialTheme.colorScheme.onSurface) else Spacer(Modifier.size(24.dp)) } } else null,
                 showChevron = !selectable
             )
             Column(Modifier.fillMaxWidth().padding(start = AntiGemDesign.spacing.lg, end = AntiGemDesign.spacing.lg, bottom = AntiGemDesign.spacing.md),
