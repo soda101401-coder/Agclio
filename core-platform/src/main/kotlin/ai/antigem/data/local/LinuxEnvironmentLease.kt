@@ -15,6 +15,10 @@ import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.READ
 import java.nio.file.StandardOpenOption.WRITE
 
+class LinuxEnvironmentBusyException internal constructor(message: String) : IOException(message)
+class LinuxEnvironmentUnconfirmedException internal constructor() :
+    IOException("Unconfirmed execution remains; maintenance refused")
+
 /** JVM fcntl locks, not PRoot-Distro flock or Rust session lease files.
  * One channel per inode per process (closing any fcntl descriptor can release
  * process locks). Execution owners share owner/use; maintenance holds both
@@ -38,7 +42,7 @@ internal object LinuxEnvironmentLease {
         val channel = FileChannel.open(file.toPath(), setOf(CREATE, READ, WRITE, NOFOLLOW_LINKS))
         try {
             val obtained = channel.tryLock(0L, Long.MAX_VALUE, shared)
-                ?: throw IOException(when (file.name) {
+                ?: throw LinuxEnvironmentBusyException(when (file.name) {
                     "owner.lock" -> "Independent Linux environment has another execution or maintenance owner"
                     "dns.lock" -> "Independent Linux resolver writer is in use"
                     else -> "Independent Linux environment is in use"
@@ -111,7 +115,7 @@ internal object LinuxEnvironmentLease {
     internal fun recoverTermuxTickets(context: Context) {
         val dir = directory(context, "termux")
         acquireMaintenanceDirectory(dir, allowTickets = true).use {
-            recoverDirectoryTickets(context, dir)
+            recoverDirectoryTickets(dir, cleanupAttestation(context))
         }
     }
 
@@ -311,7 +315,7 @@ internal object LinuxEnvironmentLease {
         dnsWriteDirectory(prepareTermuxPersistenceLease(context))
 
     private fun dnsWriteDirectory(dir: File): Closeable = synchronized(lock) {
-        check(dir !in dnsHolders) { "Environment DNS writer or maintenance is active" }
+        if (dir in dnsHolders) throw LinuxEnvironmentBusyException("Independent Linux resolver writer is in use")
         val held = acquire(File(dir, "dns.lock"), false)
         dnsHolders.add(dir)
         var closed = false
@@ -437,31 +441,43 @@ internal object LinuxEnvironmentLease {
 
     /** Explicit recovery takes the same exclusive owner/use locks and the DNS
      * writer gate. Only native outer-cleanup proof plus an inactive lease admits
-     * deletion of that exact ticket. All old or uncertain records remain. */
-    fun recoverTickets(context: Context, distro: LinuxTerminalRuntime) {
-        val dir = directory(context, distro)
+     * deletion of that exact ticket. Unconfirmed records remain. */
+    fun recoverTickets(context: Context, distro: LinuxTerminalRuntime) =
+        withRecoveredMaintenance(context, distro) {}
+
+    internal fun <T> withRecoveredMaintenance(context: Context, distro: LinuxTerminalRuntime,
+        action: () -> T): T =
+        withRecoveredMaintenanceDirectory(directory(context, distro), cleanupAttestation(context), action)
+
+    internal fun <T> withRecoveredMaintenanceDirectory(dir: File, confirmsCleanup: (String, Boolean) -> Boolean,
+        action: () -> T): T =
         acquireMaintenanceDirectory(dir, allowTickets = true).use {
-            dnsWrite(context, distro).use {
-                recoverDirectoryTickets(context, dir)
+            dnsWriteDirectory(dir).use {
+                recoverDirectoryTickets(dir, confirmsCleanup)
+                action()
             }
         }
+
+    private fun cleanupAttestation(context: Context): (String, Boolean) -> Boolean = { id, stdio ->
+        val record = if (stdio) RustTerminalRuntime.inspectStdio(context, id)
+            else RustTerminalRuntime.inspect(context, id)
+        record?.confirmsCleanup(id, record.exitCode, stdio) == true ||
+            (record == null && RustTerminalRuntime.sealUnstarted(context, id, stdio))
     }
 
     /** Called with exclusive owner/use locks held. */
-    private fun recoverDirectoryTickets(context: Context, dir: File) {
-        val tickets = outstanding(dir).sorted()
-        require(tickets.size <= 64) { "Too many unknown tickets; manual inspection required" }
-        for (name in tickets) {
+    private fun recoverDirectoryTickets(dir: File, confirmsCleanup: (String, Boolean) -> Boolean) {
+        // Check native evidence even when many historical tickets have accumulated.
+        for (name in outstanding(dir)) {
             val path = File(dir, name).toPath()
             runCatching {
                 val ticket = readTicket(path)
-                val record = inspectTicket(context, ticket)
-                val confirmed = canRecover(ticket, record) ||
-                    (record == null && RustTerminalRuntime.sealUnstarted(context, ticket.id, ticket.transport == "stdio"))
-                if (confirmed && readTicket(path) == ticket) Files.delete(path)
+                if (confirmsCleanup(ticket.id, ticket.transport == "stdio") && readTicket(path) == ticket) {
+                    Files.delete(path)
+                }
             }
         }
-        require(outstanding(dir).isEmpty()) { "Unconfirmed execution remains; maintenance refused" }
+        if (outstanding(dir).isNotEmpty()) throw LinuxEnvironmentUnconfirmedException()
     }
 
     /** A worker's terminal record does not by itself prove that the outer Rust
@@ -487,7 +503,7 @@ internal object LinuxEnvironmentLease {
         acquireMaintenanceDirectory(dir, allowTickets = false)
 
     private fun acquireMaintenanceDirectory(dir: File, allowTickets: Boolean): Closeable = synchronized(lock) {
-        check(dir !in holders) { "Independent Linux environment is in use" }
+        if (dir in holders) throw LinuxEnvironmentBusyException("Independent Linux environment is in use")
         val owner = acquire(File(dir, "owner.lock"), false)
         var use: HeldLock? = null
         try {

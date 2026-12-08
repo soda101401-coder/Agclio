@@ -17,7 +17,9 @@ import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.theme.AntiGemDesign
 
 import ai.antigem.core.resources.R
+import ai.antigem.data.local.LinuxEnvironmentBusyException
 import ai.antigem.data.local.LinuxEnvironmentManager
+import ai.antigem.data.local.LinuxEnvironmentUnconfirmedException
 import ai.antigem.data.local.LinuxExecPolicy
 import ai.antigem.data.local.LinuxExecutorPreference
 import ai.antigem.data.local.LinuxInstallPhase
@@ -176,6 +178,9 @@ private fun IndependentLinuxDetail(
     val executorScope = rememberCoroutineScope()
     var savingExecutor by remember(selected) { mutableStateOf(false) }
     var executorError by remember(selected) { mutableStateOf<String?>(null) }
+    fun executorFailureMessage(failure: Exception): String? =
+        if (failure is LinuxEnvironmentUnconfirmedException) context.getString(R.string.linux_maintenance_unconfirmed)
+        else failure.message
     val canInstall = LinuxEnvironmentManager.canInstall()
     var pendingInstall by remember(selected) { mutableStateOf(installRequested) }
     var page by remember(selected) { mutableStateOf(LinuxDetailPage.OVERVIEW) }
@@ -317,14 +322,14 @@ private fun IndependentLinuxDetail(
                                 }
                                 openPolicy = null
                                 preference = choice
+                                refresh++
                             } catch (cancelled: CancellationException) { throw cancelled }
+                            catch (_: LinuxEnvironmentBusyException) {
+                                pendingForceExecutor = choice
+                            }
                             catch (failure: Exception) {
-                                val msg = failure.message.orEmpty()
-                                if (msg.contains("in use", ignoreCase = true) || msg.contains("占用")) {
-                                    pendingForceExecutor = choice
-                                } else {
-                                    executorError = failure.message
-                                }
+                                executorError = executorFailureMessage(failure)
+                                refresh++
                             }
                             finally { savingExecutor = false }
                         }
@@ -476,8 +481,12 @@ private fun IndependentLinuxDetail(
                             refresh++
                         } catch (cancelled: CancellationException) {
                             throw cancelled
+                        } catch (_: LinuxEnvironmentBusyException) {
+                            executorError = context.getString(R.string.linux_maintenance_occupied)
+                            refresh++
                         } catch (failure: Exception) {
-                            executorError = failure.message
+                            executorError = executorFailureMessage(failure)
+                            refresh++
                         } finally {
                             savingExecutor = false
                         }

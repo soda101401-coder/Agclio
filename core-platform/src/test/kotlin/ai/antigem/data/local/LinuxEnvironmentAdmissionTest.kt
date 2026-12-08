@@ -1,5 +1,6 @@
 package ai.antigem.data.local
 
+import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -7,6 +8,63 @@ import org.junit.rules.TemporaryFolder
 
 class LinuxEnvironmentAdmissionTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test fun largeBacklogOfConfirmedTicketsDoesNotBlockMaintenance() {
+        val dir = temporary.newFolder("lease")
+        val recoverable = (1..70).associate { number ->
+            val lease = LinuxEnvironmentLease.useDirectory(dir)
+            val id = "%032x".format(number)
+            lease.use { it.arm("stdio", id, "proot") }
+            id to lease.ticket
+        }
+        val inspected = mutableSetOf<String>()
+
+        LinuxEnvironmentLease.withRecoveredMaintenanceDirectory(dir, { id, stdio ->
+            assertTrue(stdio)
+            inspected.add(id)
+            id in recoverable
+        }) {
+            assertEquals("MAINTENANCE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+            assertTrue(recoverable.values.none { File(dir, it).exists() })
+            assertTrue(runCatching { LinuxEnvironmentLease.useDirectory(dir).close() }.isFailure)
+        }
+
+        assertEquals(recoverable.keys, inspected)
+        assertEquals("IDLE", LinuxEnvironmentLease.admissionDirectory(dir).state)
+    }
+
+    @Test fun recoveryPreservesUnconfirmedTicketsAndRefusesMaintenance() {
+        val dir = temporary.newFolder("lease")
+        val confirmed = LinuxEnvironmentLease.useDirectory(dir)
+        val uncertain = LinuxEnvironmentLease.useDirectory(dir)
+        confirmed.use { it.arm("pty", "1".repeat(32), "proot") }
+        uncertain.use { it.arm("stdio", "2".repeat(32), "proot") }
+        val invalid = File(dir, "unexpected-record").apply { writeText("unrecognized") }
+
+        val failure = runCatching {
+            LinuxEnvironmentLease.withRecoveredMaintenanceDirectory(dir, { id, stdio ->
+                id == "1".repeat(32) && !stdio
+            }) { error("Maintenance cannot begin") }
+        }.exceptionOrNull()
+
+        assertTrue(failure is LinuxEnvironmentUnconfirmedException)
+        assertFalse(File(dir, confirmed.ticket).exists())
+        assertTrue(invalid.exists())
+        assertEquals(setOf(uncertain.ticket, invalid.name), LinuxEnvironmentLease.admissionDirectory(dir).tickets.toSet())
+    }
+
+    @Test fun activeExecutionIsReportedBeforeAttemptingTicketRecovery() {
+        val dir = temporary.newFolder("lease")
+        LinuxEnvironmentLease.useDirectory(dir).use { lease ->
+            lease.arm("pty", "1".repeat(32), "proot")
+            val failure = runCatching {
+                LinuxEnvironmentLease.withRecoveredMaintenanceDirectory(dir, { _, _ ->
+                    error("Cannot inspect tickets while execution is active")
+                }) { error("Cannot start maintenance while execution is active") }
+            }.exceptionOrNull()
+            assertTrue(failure is LinuxEnvironmentBusyException)
+        }
+    }
 
     @Test fun localActiveTicketIsNotMistakenForUnconfirmedPriorExecution() {
         val dir = temporary.newFolder("lease")

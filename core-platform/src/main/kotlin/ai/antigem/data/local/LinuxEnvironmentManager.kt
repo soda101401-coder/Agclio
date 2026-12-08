@@ -92,12 +92,13 @@ object LinuxEnvironmentManager {
         }
         if (requested != null && installed(context, distro) && LinuxSystemBindings.executorOwner(root) != requested) {
             // A format change must not race an already-pinned terminal or Agent.
-            LinuxEnvironmentLease.recoverTickets(context, distro)
-            LinuxEnvironmentLease.maintenance(context, distro).use {
-                require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
-                    "This Linux filesystem already uses a different hardlink format"
+            LinuxEnvironmentLease.withRecoveredMaintenance(context, distro) {
+                if (LinuxSystemBindings.executorOwner(root) != requested) {
+                    require(LinuxSystemBindings.hardlinkMetadata(root) == LinuxSystemBindings.HardlinkMetadata.CLEAR) {
+                        "This Linux filesystem already uses a different hardlink format"
+                    }
+                    LinuxSystemBindings.writeExecutorOwner(root, requested)
                 }
-                LinuxSystemBindings.writeExecutorOwner(root, requested)
                 publishPreference()
             }
         } else publishPreference()
@@ -119,11 +120,8 @@ object LinuxEnvironmentManager {
                 setExecutorPreference(app, distro, preference)
             }
             return
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (first: Exception) {
-            val msg = first.message.orEmpty()
-            if (!msg.contains("in use", ignoreCase = true) && !msg.contains("占用")) throw first
+        } catch (_: LinuxEnvironmentBusyException) {
+            // The caller confirmed stopping sessions if the lease is still busy.
         }
 
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -134,34 +132,23 @@ object LinuxEnvironmentManager {
         }
         runCatching { LocalServerManager.stopServerCompletely() }
 
-        var lastError: Exception? = null
-        repeat(12) { attempt ->
-            try {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    setExecutorPreference(app, distro, preference)
-                }
-                if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-                    LocalServerManager.restartServer(app)
-                }
-                return
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (err: Exception) {
-                lastError = err
-                val msg = err.message.orEmpty()
-                if (!msg.contains("in use", ignoreCase = true) && !msg.contains("占用")) {
-                    if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-                        LocalServerManager.restartServer(app)
+        try {
+            for (attempt in 1..12) {
+                try {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        setExecutorPreference(app, distro, preference)
                     }
-                    throw err
+                    return
+                } catch (busy: LinuxEnvironmentBusyException) {
+                    if (attempt == 12) throw busy
+                    kotlinx.coroutines.delay(250L)
                 }
-                if (attempt < 11) kotlinx.coroutines.delay(250L)
+            }
+        } finally {
+            if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                LocalServerManager.restartServer(app)
             }
         }
-        if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
-            LocalServerManager.restartServer(app)
-        }
-        throw lastError ?: IllegalStateException("Independent Linux environment is still in use")
     }
 
     fun canExecute(context: Context, preference: LinuxExecutorPreference): Boolean = when (preference) {
