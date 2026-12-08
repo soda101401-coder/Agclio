@@ -2411,6 +2411,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                         evictIdleBackgroundDaemons()
                     }
             }
+            ai.antigem.data.local.LocalAgentLifecycleSignal.onReleaseForRuntimeSwitch = {
+                runCatching { claudeBackend.stop() }
+                runCatching { openCodeBackend.stop() }
+                runCatching { codexBackend.stop() }
+            }
+            ai.antigem.data.local.LocalAgentLifecycleSignal.onRestoreAfterRuntimeSwitch = {
+                if (isClaudeEnabled) runCatching { claudeBackend.start() }
+                if (isOpenCodeEnabled) runCatching { openCodeBackend.start() }
+                if (isCodexEnabled) runCatching { codexBackend.start() }
+            }
             launch {
                 ai.antigem.data.local.LocalAgentLifecycleSignal.trimMemoryEvents.collect {
                     evictIdleBackgroundDaemons()

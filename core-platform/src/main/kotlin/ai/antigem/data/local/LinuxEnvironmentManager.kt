@@ -124,7 +124,10 @@ object LinuxEnvironmentManager {
             // The caller confirmed stopping sessions if the lease is still busy.
         }
 
+        runCatching { LocalAgentLifecycleSignal.releaseForRuntimeSwitch() }
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { RustOpenCodeRuntime.stopIdle { true } }
+            runCatching { RustCodexRuntime.stopIdle { true } }
             runCatching { LocalTerminalManager.closeAll() }
             RuntimeHostClient.snapshot.value?.generation?.let { gen ->
                 runCatching { RuntimeHostClient.stopAll(app, gen) }
@@ -147,6 +150,7 @@ object LinuxEnvironmentManager {
         } finally {
             if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
                 LocalServerManager.restartServer(app)
+                runCatching { LocalAgentLifecycleSignal.restoreAfterRuntimeSwitch() }
             }
         }
     }
