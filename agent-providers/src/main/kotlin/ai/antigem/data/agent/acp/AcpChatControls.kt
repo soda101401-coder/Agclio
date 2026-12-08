@@ -146,8 +146,7 @@ internal fun AcpChatBackend.SessionState.mapControls(
             if (trigger != null) "自动审查升级：$trigger" else "自动审查已升级为人工确认"
         }
         val rawDetail = tool?.get("rawInput")?.toString()
-        val detail = listOfNotNull(autoReviewNote, rawDetail).joinToString("
-").takeIf { it.isNotBlank() }
+        val detail = listOfNotNull(autoReviewNote, rawDetail).joinToString("\n\n").takeIf { it.isNotBlank() }
         AgentApproval(
             this.approval?.id.orEmpty(),
             attributedTitle,

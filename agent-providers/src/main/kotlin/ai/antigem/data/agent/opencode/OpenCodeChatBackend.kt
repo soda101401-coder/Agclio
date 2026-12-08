@@ -1668,9 +1668,6 @@ class OpenCodeChatBackend(
         _selectedModelId.value = prefs.model.value.takeIf { p -> _availableModels.value.any { it.id == p } }
             ?: defaultModelId?.takeIf { d -> _availableModels.value.any { it.id == d } }
             ?: _availableModels.value.firstOrNull()?.id.orEmpty()
-        if (client.usesRustRuntime() && (_state.value != OpenCodeState.READY || settingsCatalogLocation == null)) {
-            retryConnections()
-        }
         _agent.value = prefs.agent.value
         draftVariantChoice.value = preferredVariantChoice(_selectedModelId.value)
         _variant.value = rememberedVariant(_selectedModelId.value)
@@ -1691,6 +1688,14 @@ class OpenCodeChatBackend(
             formScope = null
             transcript.reset(id)
             emitNow()
+        }
+        if (_state.value != OpenCodeState.READY || settingsCatalogLocation == null) {
+            backendScope.launch {
+                if (client.usesRustRuntime() && store.currentConversation.value?.id == id &&
+                    (_state.value != OpenCodeState.READY || settingsCatalogLocation == null)) {
+                    retryConnections()
+                }
+            }
         }
     }
 

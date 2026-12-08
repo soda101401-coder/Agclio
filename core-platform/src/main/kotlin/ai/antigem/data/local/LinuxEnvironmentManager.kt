@@ -291,6 +291,11 @@ object LinuxEnvironmentManager {
     private fun location(context: Context, distro: LinuxTerminalRuntime) = File(base(context), distro.container)
     internal fun rootfs(context: Context, distro: LinuxTerminalRuntime) = File(location(context, distro), "rootfs")
 
+    /** Host directory for an installed independent runtime's fixed Linux home. */
+    fun installedHomeDirectory(context: Context, distro: LinuxTerminalRuntime): File? =
+        if (installed(context, distro)) File(rootfs(context, distro), "root").takeIf { it.isDirectory }
+        else null
+
     /**
      * A fixed, app-managed service directory inside an independent guest.
      * The service can retain its own data without mapping the app HOME or

@@ -695,7 +695,7 @@ internal fun ChatTopBar(
                                                 else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f)
                                             },
                                             animationSpec = AppMotion.standardTween(
-                                                durationMillis = AppMotion.Durations.NORMAL,
+                                                durationMs = AppMotion.Durations.NORMAL,
                                                 reducedMotion = reducedMotion
                                             ),
                                             label = "swipe_capsule_dot_c"

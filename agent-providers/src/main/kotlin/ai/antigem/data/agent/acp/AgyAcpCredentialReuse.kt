@@ -2,7 +2,9 @@ package ai.antigem.data.agent.acp
 
 import ai.antigem.data.local.LinuxEnvironmentManager
 import ai.antigem.data.local.LinuxTerminalRuntime
+import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.local.RuntimeEnvironment
+import ai.antigem.data.local.RuntimeEnvironmentType
 import ai.antigem.data.local.RuntimeEnvironments
 import android.content.Context
 import android.system.Os
@@ -66,13 +68,9 @@ internal object AgyAcpCredentialReuse {
 
     private fun localHomeDir(context: Context, runtime: RuntimeEnvironment): File? {
         val distro = RuntimeEnvironments.independentDistro(runtime)
-        if (distro != null) {
-            if (!LinuxEnvironmentManager.installed(context, distro)) return null
-            val root = LinuxEnvironmentManager.rootfs(context, distro)
-            return File(root, "root").takeIf { it.isDirectory }
-        }
-        if (runtime is RuntimeEnvironment.Termux) {
-            return File(context.filesDir, "home").takeIf { it.isDirectory }
+        if (distro != null) return LinuxEnvironmentManager.installedHomeDirectory(context, distro)
+        if (runtime.identity.type == RuntimeEnvironmentType.TERMUX) {
+            return LocalEnvironmentManager.getHomeDir(context).takeIf { it.isDirectory }
         }
         return null
     }
@@ -80,14 +78,12 @@ internal object AgyAcpCredentialReuse {
     private fun otherLocalHomeDirs(context: Context, target: RuntimeEnvironment): List<File> {
         val targetDistro = RuntimeEnvironments.independentDistro(target)
         return buildList {
-            if (target !is RuntimeEnvironment.Termux) {
-                File(context.filesDir, "home").takeIf { it.isDirectory }?.let(::add)
+            if (target.identity.type != RuntimeEnvironmentType.TERMUX) {
+                LocalEnvironmentManager.getHomeDir(context).takeIf { it.isDirectory }?.let(::add)
             }
             for (distro in LinuxTerminalRuntime.entries) {
                 if (distro == targetDistro) continue
-                if (!LinuxEnvironmentManager.installed(context, distro)) continue
-                File(LinuxEnvironmentManager.rootfs(context, distro), "root")
-                    .takeIf { it.isDirectory }?.let(::add)
+                LinuxEnvironmentManager.installedHomeDirectory(context, distro)?.let(::add)
             }
         }
     }

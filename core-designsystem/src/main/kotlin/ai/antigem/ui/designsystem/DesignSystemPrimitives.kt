@@ -642,7 +642,8 @@ fun DsPresetChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    leadingIcon: ImageVector? = null
+    leadingIcon: ImageVector? = null,
+    enabled: Boolean = true
 ) {
     val interaction = remember { MutableInteractionSource() }
     val fill by dsAnimatedSelectionFill(selected, unselectedColor = dsGroupedCardColor())
@@ -650,6 +651,7 @@ fun DsPresetChip(
     val iconTint = dsReadableForeground(fill, MaterialTheme.colorScheme.onSurfaceVariant, 3f)
     Surface(
         onClick = onClick,
+        enabled = enabled,
         interactionSource = interaction,
         shape = RoundedCornerShape(AntiGemDesign.radii.pill),
         color = fill,

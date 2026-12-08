@@ -284,7 +284,7 @@ private fun mergeTurnFileDiffs(records: List<ChatFeedItem>): List<ChatFeedItem> 
         entries = mergedEntries,
         summary = "本轮文件变更汇总（${mergedEntries.size} 个文件）"
     )
-    val mergedRecord = firstItem.copy(key = "merged_diff_${firstItem.key}", block = mergedBlock)
+    val mergedRecord = firstItem.copy(block = mergedBlock)
     val others = records.filterNot { item ->
         item is ChatFeedItem.Structured && item.block is ai.antigem.domain.model.StructuredBlock.FileDiff
     }

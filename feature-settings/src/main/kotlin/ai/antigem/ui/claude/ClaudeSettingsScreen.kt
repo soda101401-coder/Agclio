@@ -1,5 +1,6 @@
 package ai.antigem.ui.claude
 
+import ai.antigem.data.preferences.AuthPreferences
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues

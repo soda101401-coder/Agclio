@@ -1311,7 +1311,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             val dispatched = runCatching {
                 paseoBackend.sendMessage(content, paseoTurnBehavior, batchAttachments) { server, id ->
                     val gc = ai.antigem.data.context.GlobalContext
-                    val ctxAgent = origin.agent.name
+                    val ctxAgent = origin.agent?.name
                     val ctxModel = selectedModelId.value.takeIf { it.isNotBlank() }
                     val ctxWorkspace = currentConversation.value?.workspaceUri
                     val (prompt, fp) = gc.prepare(
@@ -1382,7 +1382,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         val localFacts = facts != null
         // Expanded custom prompts are model input, not a CLI slash operation.
         val nativeSlash = typed.trimStart().startsWith("/") && (typed == content || origin.agent == AgentKind.AGY)
-        val ctxAgent = origin.agent.name
+        val ctxAgent = origin.agent?.name
         val ctxModel = backendRegistry.backendOf(origin.agent).selectedModelId.value.takeIf { it.isNotBlank() }
         val ctxWorkspace = currentConversation.value?.workspaceUri
         val (prompt, fp) = if (nativeSlash) expanded to null else
@@ -2390,22 +2390,22 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 if (AuthPreferences.isRemoteEndpoint()) return
                 val activeAgent = backendRegistry.nativeAgentOf(store.currentConversation.value)
                 if (activeAgent != AgentKind.OPENCODE &&
-                    !openCodeBackend.conversations.value.hasRunningChat() &&
+                    openCodeBackend.conversations.value.none { it.isRunning } &&
                     !openCodeBackend.isCurrentChatActivelyRunning.value
                 ) {
                     ai.antigem.data.local.RustOpenCodeRuntime.stopIdle {
                         backendRegistry.nativeAgentOf(store.currentConversation.value) != AgentKind.OPENCODE &&
-                            !openCodeBackend.conversations.value.hasRunningChat() &&
+                            openCodeBackend.conversations.value.none { it.isRunning } &&
                             !openCodeBackend.isCurrentChatActivelyRunning.value
                     }
                 }
                 if (activeAgent != AgentKind.CODEX &&
-                    !codexBackend.conversations.value.hasRunningChat() &&
+                    codexBackend.conversations.value.none { it.isRunning } &&
                     !codexBackend.isCurrentChatActivelyRunning.value
                 ) {
                     ai.antigem.data.local.RustCodexRuntime.stopIdle {
                         backendRegistry.nativeAgentOf(store.currentConversation.value) != AgentKind.CODEX &&
-                            !codexBackend.conversations.value.hasRunningChat() &&
+                            codexBackend.conversations.value.none { it.isRunning } &&
                             !codexBackend.isCurrentChatActivelyRunning.value
                     }
                 }

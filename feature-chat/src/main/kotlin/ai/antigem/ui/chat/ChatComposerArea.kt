@@ -83,6 +83,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 
 
@@ -510,7 +511,7 @@ internal fun ChatComposerArea(
                             val capsuleOverlayAlpha by animateFloatAsState(
                                 targetValue = if (capsulePressed) 0.055f else 0f,
                                 animationSpec = AppMotion.standardTween(
-                                    durationMillis = if (capsulePressed) 60 else 140,
+                                    durationMs = if (capsulePressed) 60 else 140,
                                     reducedMotion = reducedMotion
                                 ),
                                 label = "workspace_capsule_highlight"
@@ -1168,7 +1169,7 @@ private fun ExecutionPlanCapsule(
     val capsuleOverlayAlpha by animateFloatAsState(
         targetValue = if (pressed) 0.055f else 0f,
         animationSpec = AppMotion.standardTween(
-            durationMillis = if (pressed) 60 else 140,
+            durationMs = if (pressed) 60 else 140,
             reducedMotion = reducedMotion
         ),
         label = "plan_capsule_highlight"

@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.ui.text.font.FontWeight
 import ai.antigem.data.agent.agy.AgyMarketplacePlugin
 import ai.antigem.data.agent.agy.AgyNativePluginManager
 import ai.antigem.data.agent.agy.AgyNativePluginSnapshot

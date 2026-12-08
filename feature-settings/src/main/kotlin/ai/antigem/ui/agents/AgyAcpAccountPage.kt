@@ -1,5 +1,6 @@
 package ai.antigem.ui.agents
 
+import androidx.compose.material3.MaterialTheme
 import android.app.Application
 import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.local.LocalPtySession
@@ -187,7 +188,9 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 DsSettingsRow(title = "管理已安装 CLI 版本", subtitle = "切换已校验的本地版本，不清除账户或历史",
                     icon = DsRoundedIcons.Settings, enabled = !busy && terminal == null,
                     expanded = releases != null, onClick = {
-                        releases = if (releases != null) null else LocalCliJobs.installedReleases(context, "agy")
+                        if (releases != null) releases = null else run {
+                            releases = LocalCliJobs.installedReleases(context, "agy")
+                        }
                     })
             }
             releases?.let { inventory ->

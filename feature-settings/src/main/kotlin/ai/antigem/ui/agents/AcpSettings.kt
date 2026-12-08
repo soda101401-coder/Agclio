@@ -593,7 +593,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
         val parsedCommand = remember(commandLine) { parseAcpCommandLine(commandLine) }
         val servers = if (mcp.isBlank()) JsonArray(emptyList()) else runCatching { Json.parseToJsonElement(mcp) as? JsonArray }.getOrNull()
         val lines = environment.lineSequence().filter(String::isNotBlank).toList()
-        val valid = servers != null && servers.all { it is JsonObject } && name.isNotBlank() && parsedCommand.isNotEmpty() &&
+        val valid = servers != null && servers.all { it is JsonObject } && name.isNotBlank() && !parsedCommand.isNullOrEmpty() && parsedCommand.first().isNotBlank() &&
             (directory.isBlank() || directory.startsWith("/")) &&
             lines.all { it.substringBefore('=').matches(Regex("[A-Za-z_][A-Za-z0-9_]*")) && '=' in it }
         DsConfirmDialog(
@@ -603,14 +603,15 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             confirmEnabled = valid,
             onDismiss = { editing = null },
             onConfirm = {
+                val command = parsedCommand ?: return@DsConfirmDialog
                 val overrides = lines.associate { it.substringBefore('=') to it.substringAfter('=') }
                 preferences.save(
                     custom.copy(
                         name = name.trim(),
-                        command = parsedCommand,
+                        command = command,
                         directory = directory.trim(),
                         environment = overrides,
-                        usesAgyAccount = custom.usesAgyAccount && parsedCommand == custom.command && overrides == custom.environment,
+                        usesAgyAccount = custom.usesAgyAccount && command == custom.command && overrides == custom.environment,
                         mcpServers = servers ?: JsonArray(emptyList()),
                     )
                 )
@@ -633,6 +634,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     value = commandLine,
                     onValueChange = { commandLine = it },
                     label = "启动命令（自动拆参数）",
+                    isError = parsedCommand == null,
+                    supportingText = if (parsedCommand == null) stringResource(R.string.acp_invalid_command_format) else null,
                     singleLine = false,
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = "例如 gemini --acp 或 npx -y @kilocode/cli acp",
@@ -695,41 +698,64 @@ fun AgyAcpPermissionControl() {
 }
 
 
-private fun formatAcpCommandLine(command: List<String>): String =
+internal fun formatAcpCommandLine(command: List<String>): String =
     command.joinToString(" ") { arg ->
-        if (arg.any { it.isWhitespace() || it == '"' || it == '\'' }) {
-            "\"${arg.replace("\"", "\\\"")}\""
+        val slash = '\\'
+        val doubleQuote = '"'
+        val singleQuote = '\''
+        if (arg.isEmpty() || arg.any { it.isWhitespace() || it == doubleQuote || it == singleQuote || it == slash }) {
+            buildString {
+                append(doubleQuote)
+                arg.forEach { ch ->
+                    if (ch == slash || ch == doubleQuote) append(slash)
+                    append(ch)
+                }
+                append(doubleQuote)
+            }
         } else arg
     }
 
-private fun parseAcpCommandLine(input: String): List<String> {
+internal fun parseAcpCommandLine(input: String): List<String>? {
     val result = mutableListOf<String>()
     val current = StringBuilder()
+    val slash = '\\'
+    val doubleQuote = '"'
+    val singleQuote = '\''
     var quote: Char? = null
     var escape = false
-    for (ch in input) {
-        if (escape) {
-            current.append(ch)
-            escape = false
-            continue
-        }
-        if (ch == '\\' && quote != '\'') {
-            escape = true
-            continue
-        }
-        if (quote != null) {
-            if (ch == quote) quote = null else current.append(ch)
-            continue
-        }
-        when {
-            ch == '"' || ch == '\'' -> quote = ch
-            ch.isWhitespace() -> if (current.isNotEmpty()) {
-                result += current.toString()
-                current.setLength(0)
-            }
-            else -> current.append(ch)
+    var tokenStarted = false
+    fun finishToken() {
+        if (tokenStarted) {
+            result += current.toString()
+            current.setLength(0)
+            tokenStarted = false
         }
     }
-    if (current.isNotEmpty()) result += current.toString()
+    for (ch in input) {
+        when {
+            escape -> {
+                current.append(ch)
+                escape = false
+            }
+            ch == slash && quote != singleQuote -> {
+                escape = true
+                tokenStarted = true
+            }
+            quote != null -> {
+                if (ch == quote) quote = null else current.append(ch)
+            }
+            ch == doubleQuote || ch == singleQuote -> {
+                quote = ch
+                tokenStarted = true
+            }
+            ch.isWhitespace() -> finishToken()
+            else -> {
+                current.append(ch)
+                tokenStarted = true
+            }
+        }
+    }
+    if (quote != null || escape) return null
+    finishToken()
     return result
 }

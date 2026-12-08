@@ -37,4 +37,5 @@
     <string name="agent_approval_panel_deny">"拒绝"</string>
     <string name="accounts_ui_manage">管理</string>
     <string name="accounts_ui_no_agents">暂无已启用的 Agent</string>
+    <string name="acp_invalid_command_format">请闭合引号，或补全启动命令末尾的转义。</string>
 </resources>

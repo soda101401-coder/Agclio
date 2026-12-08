@@ -37,4 +37,5 @@
     <string name="agent_approval_panel_deny">"Deny"</string>
     <string name="accounts_ui_manage">Manage</string>
     <string name="accounts_ui_no_agents">No enabled agents</string>
+    <string name="acp_invalid_command_format">Close the quotes or finish the escape in the launch command.</string>
 </resources>

@@ -219,7 +219,8 @@ fun SettingsDialog(
             initialCodexPage?.let { codexPage = it }
         }
     }
-    LaunchedEffect(enabledAgents) {
+    val useNativeAgyForSettings = agySettingsUseAcp ?: usesNativeAgySettings()
+    LaunchedEffect(enabledAgents, useNativeAgyForSettings) {
         when {
             currentSection == SettingsSection.CLAUDE_PAGE && ai.antigem.domain.model.AgentKind.CLAUDE !in enabledAgents ->
                 currentSection = SettingsSection.CLAUDE
@@ -228,7 +229,7 @@ fun SettingsDialog(
             currentSection == SettingsSection.OPENCODE_PAGE && ai.antigem.domain.model.AgentKind.OPENCODE !in enabledAgents ->
                 currentSection = SettingsSection.OPENCODE
         }
-        if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents && !(agySettingsUseAcp ?: usesNativeAgySettings())) {
+        if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents && !useNativeAgyForSettings) {
             securityManager.loadSecurityAndProjectSettings()
         }
     }

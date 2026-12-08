@@ -243,11 +243,12 @@ private fun MainSettingsMenu(
             valueColor = valueColor
         ) { onNavigate(section) }
 
+    val agentRowTint = MaterialTheme.colorScheme.primary
     fun agentRow(kind: ai.antigem.domain.model.AgentKind, section: SettingsSection): SettingsRowItem {
         val on = kind in enabledAgents
         return SettingsRowItem(
             icon = DsIconKind.Agent.vector,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = agentRowTint,
             title = resources.getString(section.titleRes),
             value = if (on) resources.getString(R.string.agclio_agent_enabled) else resources.getString(R.string.agclio_agent_disabled),
             valueColor = if (on) QuotaGreen else null,
@@ -285,7 +286,7 @@ private fun MainSettingsMenu(
                 agentRow(ai.antigem.domain.model.AgentKind.CLAUDE, SettingsSection.CLAUDE),
                 agentRow(ai.antigem.domain.model.AgentKind.CODEX, SettingsSection.CODEX),
                 agentRow(ai.antigem.domain.model.AgentKind.OPENCODE, SettingsSection.OPENCODE),
-                row(SettingsSection.PASEO, DsRoundedIcons.Team, c.info),
+                row(SettingsSection.PASEO, DsRoundedIcons.Hub, c.info),
                 SettingsRowItem(DsRoundedIcons.Hub, MaterialTheme.colorScheme.primary, "自定义 ACP",
                     acpProviders.size.takeIf { it > 0 }?.let { "$it 个提供商" }) { onNavigate(SettingsSection.AGENTS) },
                 row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),

@@ -2,6 +2,12 @@
 
 package ai.antigem.ui.settings
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.material3.MaterialTheme
 import ai.antigem.core.resources.R
 import ai.antigem.data.local.*
 import ai.antigem.data.files.ExplorerNav

@@ -1,5 +1,6 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.ui.Alignment
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.*

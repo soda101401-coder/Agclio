@@ -1,5 +1,7 @@
 package ai.antigem.ui.settings
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.Icon
 import ai.antigem.ui.designsystem.DsActionItem
 import ai.antigem.ui.designsystem.DsAnchoredPopup
 import ai.antigem.ui.designsystem.DsPresetChip
