@@ -278,20 +278,13 @@ fun AgentToolCallCard(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = contentColors.error
                             )
-                        } else if (toolCall.exitCode != null && (mode == ToolCallDetailMode.LOGS || toolCall.exitCode != 0) && !state.isActive && !isRejected && !isCanceled) {
-                            Spacer(modifier = Modifier.width(AntiGemDesign.spacing.xs))
-                            Text(
-                                text = stringResource(R.string.agent_tool_call_card_exit, toolCall.exitCode.toString()),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (toolCall.exitCode == 0) neutralColor else contentColors.error
-                            )
                         }
                     }
 
                     val toolName = shortDiagnosticTitle(toolCall.name).orEmpty()
                     val commandTitle = shortDiagnosticTitle(toolCall.command)
                     val genericToolTitle = toolName.takeIf { it.isNotBlank() && it != "ACP" }
-                    val summary = when (mode) {
+                    val summary = if (isFailed && !isSystemNotice) "" else when (mode) {
                         ToolCallDetailMode.LOGS -> toolName
                         ToolCallDetailMode.STEPS -> when {
                             isPendingApproval || isWaitingInput || isImageOutput -> commandTitle ?: toolName
@@ -303,7 +296,6 @@ fun AgentToolCallCard(
                         }
                         ToolCallDetailMode.FULL -> when {
                             isSystemNotice -> shortDiagnosticTitle(toolCall.output) ?: commandTitle ?: toolName
-                            isFailed -> toolName
                             attention -> commandTitle ?: toolName
                             reportedTitle != null && semanticTitle == reportedTitle -> locationSummary.orEmpty()
                             locationSummary != null && semanticTitle == actionPrefix -> locationSummary
@@ -483,6 +475,25 @@ fun AgentToolCallCard(
                         .fillMaxWidth()
                         .padding(AntiGemDesign.spacing.md)
                 ) {
+                    // Technical failure metadata belongs to the expanded detail, not the compact status row.
+                    if (isFailed && !isSystemNotice && toolCall.name.isNotBlank()) {
+                        Text(
+                            text = toolCall.name,
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = neutralColor,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Spacer(Modifier.height(AntiGemDesign.spacing.xs))
+                    }
+                    val exitCode = toolCall.exitCode
+                    if (exitCode != null && !state.isActive && !isRejected && !isCanceled && !isTerminated) {
+                        Text(
+                            text = stringResource(R.string.agent_tool_call_card_exit, exitCode.toString()),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (exitCode == 0) neutralColor else contentColors.error
+                        )
+                        Spacer(Modifier.height(AntiGemDesign.spacing.xs))
+                    }
                     // Use existing expanded content labels and code headers for actions, never an extra footer.
                     val commandHasCodeBlock = '\n' in toolCall.command || toolCall.command.length > 120
                     val commandPrefix = when {
