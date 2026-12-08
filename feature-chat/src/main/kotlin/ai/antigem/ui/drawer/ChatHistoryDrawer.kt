@@ -594,7 +594,8 @@ fun ChatHistoryDrawer(
         if (selectedTeamId != null) selectedTeamId = null else teamsOnly = false
     }
     val drawerBackProgress = rememberAppPredictiveBackProgress(
-        enabled = isOpen && !searchActive && !teamsOnly
+        enabled = isOpen && !searchActive && !teamsOnly,
+        holdOffscreenAfterCommit = true
     ) { previewed ->
         scope.launch {
             if (previewed) drawerState.snapTo(DrawerValue.Closed) else drawerState.close()

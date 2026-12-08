@@ -237,7 +237,8 @@ fun SettingsDialog(
         }.toList().asReversed()
     }
     val rootBackProgress = rememberAppPredictiveBackProgress(
-        enabled = isActive && currentSection == SettingsSection.MAIN
+        enabled = isActive && currentSection == SettingsSection.MAIN,
+        holdOffscreenAfterCommit = true
     ) { previewed ->
         if (previewed && onPredictiveDismiss != null) onPredictiveDismiss()
         else onDismiss()

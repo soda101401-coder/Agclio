@@ -31,6 +31,9 @@ class AppPredictiveBackState internal constructor() : State<Float> {
     private val previewActive = mutableStateOf(false)
     // A disabled host or a newer gesture invalidates an older settling animation.
     private var gestureId = 0L
+    internal var isCommitted: Boolean = false
+        private set
+
     internal fun beginGesture(): Long {
         reset()
         return ++gestureId
@@ -38,9 +41,15 @@ class AppPredictiveBackState internal constructor() : State<Float> {
 
     internal fun ownsGesture(id: Long): Boolean = gestureId == id
 
-    internal fun invalidateGesture() {
+    internal fun invalidateGesture(preserveCommitted: Boolean = false) {
         gestureId++
-        reset()
+        if (!preserveCommitted || !isCommitted) reset()
+    }
+
+    internal fun markCommitted() {
+        isCommitted = true
+        releaseTravel.floatValue = 1f
+        completion.floatValue = 1f
     }
 
     internal val direction = mutableFloatStateOf(1f)
@@ -59,6 +68,7 @@ class AppPredictiveBackState internal constructor() : State<Float> {
     }
 
     internal fun reset() {
+        isCommitted = false
         progress.floatValue = 0f
         previewActive.value = false
         direction.floatValue = 1f
@@ -70,16 +80,23 @@ class AppPredictiveBackState internal constructor() : State<Float> {
 
 /** Preview is reversible. Only the platform's committed gesture changes navigation. */
 @Composable
-fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Unit): AppPredictiveBackState {
+fun rememberAppPredictiveBackProgress(
+    enabled: Boolean,
+    holdOffscreenAfterCommit: Boolean = false,
+    onBack: (Boolean) -> Unit
+): AppPredictiveBackState {
     val state = remember { AppPredictiveBackState() }
     val scope = rememberCoroutineScope()
     val latestBack by rememberUpdatedState(onBack)
     val reducedMotion by rememberUpdatedState(LocalReducedMotion.current)
     val latestEnabled by rememberUpdatedState(enabled)
+    val latestHold by rememberUpdatedState(holdOffscreenAfterCommit)
     val cancellation = remember { arrayOfNulls<Job>(1) }
     LaunchedEffect(enabled, reducedMotion) {
-        if (!enabled || reducedMotion) {
-            if (!enabled) state.invalidateGesture() else state.reset()
+        if (enabled && !reducedMotion) {
+            if (state.isCommitted) state.reset()
+        } else {
+            if (!enabled) state.invalidateGesture(preserveCommitted = latestHold) else state.reset()
             cancellation[0]?.cancelAndJoin()
         }
     }
@@ -138,8 +155,8 @@ fun rememberAppPredictiveBackProgress(enabled: Boolean, onBack: (Boolean) -> Uni
                 }
             }
             if (ownsGesture()) {
+                if (latestHold && !reducedMotion) state.markCommitted() else state.reset()
                 latestBack(!reducedMotion)
-                state.reset()
             }
         } catch (cancelled: CancellationException) {
             if (!ownsGesture()) throw cancelled
