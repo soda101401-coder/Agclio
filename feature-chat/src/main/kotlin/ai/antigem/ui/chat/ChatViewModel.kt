@@ -2369,8 +2369,51 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 if (isClaudeEnabled) {
                     val defaultAvailable = ai.antigem.data.local.RustClaudeRuntime.managesLocal()
                     if (defaultAvailable) claudeAccount.refreshStatus()
-                    if (defaultAvailable || (focused?.agent == AgentKind.CLAUDE && claudeBackend.nativeRuntimeId(focused.id) != null))
+                    // Keep cold startup lightweight: only connect Claude automatically when Claude is focused or recovering.
+                    if (focused?.agent == AgentKind.CLAUDE && (defaultAvailable || claudeBackend.nativeRuntimeId(focused.id) != null))
                         claudeBackend.retryConnections()
+                }
+            }
+        }
+        // Lightweight single-active-window process pool: retire idle, non-focused local Agent daemons
+        // after an idle grace window (3 min) or immediately on Android memory-trim pressure.
+        viewModelScope.launch {
+            suspend fun evictIdleBackgroundDaemons() {
+                if (AuthPreferences.isRemoteEndpoint()) return
+                val activeAgent = backendRegistry.nativeAgentOf(store.currentConversation.value)
+                if (activeAgent != AgentKind.OPENCODE &&
+                    !openCodeBackend.conversations.value.hasRunningChat() &&
+                    !openCodeBackend.isCurrentChatActivelyRunning.value
+                ) {
+                    ai.antigem.data.local.RustOpenCodeRuntime.stopIdle {
+                        backendRegistry.nativeAgentOf(store.currentConversation.value) != AgentKind.OPENCODE &&
+                            !openCodeBackend.conversations.value.hasRunningChat() &&
+                            !openCodeBackend.isCurrentChatActivelyRunning.value
+                    }
+                }
+                if (activeAgent != AgentKind.CODEX &&
+                    !codexBackend.conversations.value.hasRunningChat() &&
+                    !codexBackend.isCurrentChatActivelyRunning.value
+                ) {
+                    ai.antigem.data.local.RustCodexRuntime.stopIdle {
+                        backendRegistry.nativeAgentOf(store.currentConversation.value) != AgentKind.CODEX &&
+                            !codexBackend.conversations.value.hasRunningChat() &&
+                            !codexBackend.isCurrentChatActivelyRunning.value
+                    }
+                }
+            }
+            launch {
+                store.currentConversation
+                    .map { backendRegistry.nativeAgentOf(it) }
+                    .distinctUntilChanged()
+                    .collectLatest {
+                        kotlinx.coroutines.delay(180_000L)
+                        evictIdleBackgroundDaemons()
+                    }
+            }
+            launch {
+                ai.antigem.data.local.LocalAgentLifecycleSignal.trimMemoryEvents.collect {
+                    evictIdleBackgroundDaemons()
                 }
             }
         }

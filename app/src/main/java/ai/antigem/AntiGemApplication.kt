@@ -172,6 +172,16 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        ) {
+            ai.antigem.data.local.LocalAgentLifecycleSignal.notifyTrimMemory(level)
+        }
+    }
+
     private inline fun runStartupStep(name: String, block: () -> Unit) {
         try {
             block()

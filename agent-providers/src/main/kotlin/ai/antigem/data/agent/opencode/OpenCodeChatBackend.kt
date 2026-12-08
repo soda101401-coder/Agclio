@@ -1004,7 +1004,7 @@ class OpenCodeChatBackend(
                     _toasts.tryEmit(failure.message ?: "无法连接 OpenCode 服务")
                 }
             }
-            refreshStatus(showProgress = true)
+            backendScope.launch { refreshStatus(showProgress = true) }
             if (!client.usesRustRuntime() || !isFocusedNativeChat() || isFocusedDefaultChat()) refreshModels()
             if (!client.usesRustRuntime() || (isFocusedNativeChat() && !isFocusedDefaultChat())) refreshChatModels()
             refreshSessions()
@@ -1180,7 +1180,7 @@ class OpenCodeChatBackend(
                         val first = client.get("/model", location)
                         // Cold plugin activation may initially return an empty catalogue. Events remain authoritative.
                         if (first.getOrNull().obj().a("data")?.isEmpty() == true) {
-                            delay(800)
+                            delay(250)
                             client.get("/model", location)
                         } else first
                     }
@@ -1275,6 +1275,7 @@ class OpenCodeChatBackend(
                             _allModels.value = list
                             defaultModelId = defaultId
                             publishModels()
+                            saveCachedModels(origin, list, defaultId)
                             _isRefreshingModels.value = false
                         }
                         // Publish optional native metadata independently of the initial model result.
@@ -1579,11 +1580,82 @@ class OpenCodeChatBackend(
 
     // ------------------------------------------------------------------ AgentChatBackend
 
+    private val catalogCachePrefs by lazy {
+        application.getSharedPreferences("opencode_catalog_cache", android.content.Context.MODE_PRIVATE)
+    }
+
+    private fun currentCatalogOrigin(): String =
+        if (AuthPreferences.isRemoteEndpoint()) "remote:" + AuthPreferences.currentBridgeHttpUrl
+        else ai.antigem.data.local.RuntimeEnvironments.current(application).id
+
+    private fun saveCachedModels(origin: String, models: List<AiModel>, defaultId: String?) {
+        if (models.isEmpty()) return
+        runCatching {
+            val arr = org.json.JSONArray()
+            models.take(120).forEach { m ->
+                arr.put(
+                    org.json.JSONObject()
+                        .put("id", m.id)
+                        .put("name", m.displayName)
+                        .put("family", m.family.name)
+                        .put("desc", m.description)
+                        .put("base", m.baseName)
+                        .put("thinking", m.supportsThinking)
+                        .put("images", m.supportsImages == true)
+                        .put("def", m.id == defaultId)
+                )
+            }
+            val payload = org.json.JSONObject()
+                .put("defaultId", defaultId ?: "")
+                .put("models", arr)
+                .toString()
+            catalogCachePrefs.edit().putString("catalog:$origin", payload).apply()
+        }
+    }
+
+    private fun restoreCachedModelsIfEmpty(origin: String) {
+        if (_availableModels.value.isNotEmpty()) return
+        runCatching {
+            val raw = catalogCachePrefs.getString("catalog:$origin", null) ?: return
+            val root = org.json.JSONObject(raw)
+            val savedDefault = root.optString("defaultId").takeIf { it.isNotBlank() }
+            val arr = root.optJSONArray("models") ?: return
+            val restored = buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    val family = runCatching {
+                        ai.antigem.domain.model.ModelFamily.valueOf(o.optString("family", "OTHER"))
+                    }.getOrDefault(ai.antigem.domain.model.ModelFamily.OTHER)
+                    add(
+                        AiModel(
+                            id = id,
+                            displayName = o.optString("name", id),
+                            family = family,
+                            description = o.optString("desc", ""),
+                            isDefault = o.optBoolean("def", false) || id == savedDefault,
+                            key = id,
+                            baseName = o.optString("base", ""),
+                            supportsThinking = o.optBoolean("thinking", false),
+                            supportsImages = o.optBoolean("images", false)
+                        )
+                    )
+                }
+            }
+            if (restored.isNotEmpty()) {
+                _allModels.value = restored
+                if (defaultModelId == null) defaultModelId = savedDefault
+                publishModels()
+            }
+        }
+    }
+
     override fun startNewChat() {
         childInteractionRefresh.cancel()
         _childInteractions.value = emptyList()
         _nativeInbox.value = NativeInboxState()
         _nativeRevert.value = null
+        restoreCachedModelsIfEmpty(currentCatalogOrigin())
         val id = newId("ses", descending = true)
         val conv = Conversation(
             id = id,
@@ -1596,6 +1668,9 @@ class OpenCodeChatBackend(
         _selectedModelId.value = prefs.model.value.takeIf { p -> _availableModels.value.any { it.id == p } }
             ?: defaultModelId?.takeIf { d -> _availableModels.value.any { it.id == d } }
             ?: _availableModels.value.firstOrNull()?.id.orEmpty()
+        if (client.usesRustRuntime() && (_state.value != OpenCodeState.READY || settingsCatalogLocation == null)) {
+            retryConnections()
+        }
         _agent.value = prefs.agent.value
         draftVariantChoice.value = preferredVariantChoice(_selectedModelId.value)
         _variant.value = rememberedVariant(_selectedModelId.value)

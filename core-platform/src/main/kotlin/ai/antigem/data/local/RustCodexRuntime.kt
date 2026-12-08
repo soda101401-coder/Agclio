@@ -130,6 +130,12 @@ object RustCodexRuntime {
         stopNativeInstances { !isAgentEnabled(context) }
     }
 
+    /** Gracefully retires idle local Codex daemons when not focused and not running a task. */
+    suspend fun stopIdle(shouldStop: () -> Boolean) = withContext(Dispatchers.IO) {
+        runCatching { stopNativeInstances(shouldStop) }
+            .onFailure { android.util.Log.w("RustCodexRuntime", "Idle Codex cleanup failed", it) }
+    }
+
     private suspend fun stopNativeInstances(shouldStop: () -> Boolean) =
         instances.stopAll(shouldStop, LocalServerManager::localHostForCleanup) { host ->
             host.call("/api/local/codex/stop-all", org.json.JSONObject(), timeoutSeconds = 65)

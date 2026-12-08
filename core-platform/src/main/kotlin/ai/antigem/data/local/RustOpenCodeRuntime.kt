@@ -232,6 +232,12 @@ object RustOpenCodeRuntime {
         stopNativeInstances { !isAgentEnabled(context) }
     }
 
+    /** Gracefully retires idle local OpenCode daemons when not focused and not running a task. */
+    suspend fun stopIdle(shouldStop: () -> Boolean) = withContext(Dispatchers.IO) {
+        runCatching { stopNativeInstances(shouldStop) }
+            .onFailure { android.util.Log.w("RustOpenCodeRuntime", "Idle OpenCode cleanup failed", it) }
+    }
+
     private suspend fun stopNativeInstances(shouldStop: () -> Boolean) =
         instances.stopAll(shouldStop, LocalServerManager::localHostForCleanup) { host ->
             host.call("/api/local/opencode/stop-all", JSONObject(), timeoutSeconds = 65)
