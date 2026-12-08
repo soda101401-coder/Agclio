@@ -168,7 +168,7 @@ fun AgentChoiceDialog(step: Int = 1, total: Int = 1, onConfirm: (Set<AgentKind>)
     }
 }
 
-/** Settings → Agents: edit the enabled set and open configuration independently. */
+/** Settings → Enable & ACP management: toggle enabled agents and configure ACP inline. */
 @Composable
 fun AgentsSettingsPage(
     enabled: Set<AgentKind>,
@@ -176,25 +176,17 @@ fun AgentsSettingsPage(
     onSelectionChange: (Set<AgentKind>) -> Unit,
     isApplying: Boolean,
     onApply: (Set<AgentKind>) -> Unit,
-    onOpenAgent: (AgentKind) -> Unit,
-    onOpenAcp: () -> Unit,
     modifier: Modifier = Modifier,
-    paseoRow: SettingsRowItem? = null
 ) {
     var confirm by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val cardBg = dsGroupedCardColor()
     val hasChanges = selected != enabled
-    val actionRows = buildList {
-        add(SettingsRowItem(DsRoundedIcons.Hub, colors.onSurface,
-            stringResource(R.string.agclio_agent_acp), onClick = onOpenAcp))
-        if (paseoRow != null) add(paseoRow)
-    }
     Column(modifier.fillMaxSize()
         .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
         .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
-        ai.antigem.ui.designsystem.DsSectionHeader(stringResource(R.string.settings_section_agents_title))
+        ai.antigem.ui.designsystem.DsSectionHeader("启用的智能体")
         DsSettingsGroup(AGENT_OPTIONS.size, containerColor = cardBg) { index ->
             val option = AGENT_OPTIONS[index]
             val actual = option.agent in enabled
@@ -205,23 +197,16 @@ fun AgentsSettingsPage(
             Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clickable(enabled = !isApplying) { onOpenAgent(option.agent) },
-                    verticalAlignment = Alignment.CenterVertically) {
-                    AgentBrandLogo(agent = option.agent, size = ai.antigem.ui.components.BrandLogoSizes.Settings, tone = BrandLogoTone.BrandColor)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(option.title, style = AntiGemDesign.typography.rowTitle, color = colors.onSurface)
-                            Icon(DsRoundedIcons.Right, contentDescription = null,
-                                tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(stateColor))
-                            Spacer(Modifier.width(5.dp))
-                            Text(stringResource(if (pending) R.string.agclio_agent_pending
-                                else if (actual) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled),
-                                style = AntiGemDesign.typography.rowSubtitle, color = stateColor)
-                        }
+                AgentBrandLogo(agent = option.agent, size = ai.antigem.ui.components.BrandLogoSizes.Settings, tone = BrandLogoTone.BrandColor)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(option.title, style = AntiGemDesign.typography.rowTitle, color = colors.onSurface)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(stateColor))
+                        Spacer(Modifier.width(5.dp))
+                        Text(stringResource(if (pending) R.string.agclio_agent_pending
+                            else if (actual) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled),
+                            style = AntiGemDesign.typography.rowSubtitle, color = stateColor)
                     }
                 }
                 DsSwitch(checked, { next ->
@@ -230,8 +215,6 @@ fun AgentsSettingsPage(
                 }, enabled = !isApplying && (!checked || selected.size > 1))
             }
         }
-        SettingsRowGroup(items = actionRows, cardBg = cardBg,
-            label = stringResource(R.string.settings_group_integrations))
         if (hasChanges || isApplying) {
             DsButton(
                 text = stringResource(if (isApplying) R.string.agents_setup_ui_restarting else R.string.agents_setup_ui_apply_and_restart_app),
@@ -240,6 +223,7 @@ fun AgentsSettingsPage(
                 loading = isApplying, modifier = Modifier.fillMaxWidth()
             )
         }
+        AcpSettings(enabled)
     }
     if (confirm) {
         DsConfirmDialog(

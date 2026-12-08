@@ -289,6 +289,7 @@ fun SettingsDialog(
                         isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
                         isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
                         isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
+                        section == SettingsSection.AGENTS -> "启用与 ACP 管理"
                         section == SettingsSection.AGENTS_ACP -> "ACP 管理"
                         else -> stringResource(section.titleRes)
                     }
@@ -464,26 +465,7 @@ fun SettingsDialog(
                             selected = selectedAgents,
                             onSelectionChange = { selectedAgents = it },
                             isApplying = isApplyingAgents,
-                            onApply = onApplyAgents,
-                            onOpenAgent = { kind ->
-                                currentSection = when (kind) {
-                                    ai.antigem.domain.model.AgentKind.AGY -> SettingsSection.ANTIGRAVITY
-                                    ai.antigem.domain.model.AgentKind.CLAUDE -> SettingsSection.CLAUDE
-                                    ai.antigem.domain.model.AgentKind.OPENCODE -> SettingsSection.OPENCODE
-                                    ai.antigem.domain.model.AgentKind.CODEX -> SettingsSection.CODEX
-                                }
-                            },
-                            onOpenAcp = { currentSection = SettingsSection.AGENTS_ACP },
-                            paseoRow = if (paseo != null) {
-                                val paseoConnected by paseo.connected.collectAsState()
-                                SettingsRowItem(
-                                    icon = DsRoundedIcons.Server,
-                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
-                                    title = "Paseo",
-                                    value = stringResource(if (paseoConnected) R.string.agclio_agent_connected else R.string.agclio_agent_disconnected),
-                                    valueColor = if (paseoConnected) QuotaGreen else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                ) { currentSection = SettingsSection.PASEO }
-                            } else null
+                            onApply = onApplyAgents
                         )
 
                         SettingsSection.AGENTS_ACP -> Column(
