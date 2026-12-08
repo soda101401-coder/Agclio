@@ -25,8 +25,10 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.net.Inet4Address
 import org.json.JSONArray
 import org.json.JSONObject
 import org.apache.commons.compress.archivers.ar.ArArchiveEntry
@@ -121,6 +123,27 @@ object LocalEnvironmentManager {
     const val ROOTFS_SIZE_LABEL = "~314 MB"
     /** Only our own GitHub release is used by default; upstream mirrors must never be silently used as fallback. */
     val ROOTFS_MIRRORS: List<RootfsMirror> = listOf(RootfsMirror.GITHUB)
+
+    internal data class RuntimeDownloadRoute(val label: String, val url: String)
+
+    /**
+     * Verified GitHub release acceleration proxies used ONLY as automatic failover for our own
+     * SHA-256-verified release artifacts when direct GitHub access stalls or times out.
+     */
+    private val GITHUB_ACCELERATION_MIRRORS: List<Pair<String, String>> = listOf(
+        "GitHub 加速 1 (gh-proxy.com)" to "https://gh-proxy.com/",
+        "GitHub 加速 2 (hk.gh-proxy.com)" to "https://hk.gh-proxy.com/",
+        "GitHub 加速 3 (ghfast.top)" to "https://ghfast.top/"
+    )
+
+    internal fun buildRuntimeDownloadRoutes(directUrl: String): List<RuntimeDownloadRoute> = buildList {
+        add(RuntimeDownloadRoute("GitHub 直连", directUrl))
+        if (directUrl.startsWith("https://github.com/") || directUrl.startsWith("https://raw.githubusercontent.com/")) {
+            GITHUB_ACCELERATION_MIRRORS.forEach { (label, prefix) ->
+                add(RuntimeDownloadRoute(label, prefix + directUrl))
+            }
+        }
+    }
     // Page where the user can download the same zip by hand (then install it with "From a ZIP file")
     const val GITHUB_ROOTFS_PAGE = "https://github.com/$FORK_REPO/releases/tag/$HARDCODED_ROOTFS_TAG"
 
@@ -203,21 +226,30 @@ object LocalEnvironmentManager {
      * to our built-in `Soda14615/Agclio` Android 17 ARM64 release when offline or unreachable.
      */
     internal fun resolveRuntimeArtifact(): RuntimeArtifact? {
-        return runCatching {
-            val manifestClient = httpClient.newBuilder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(15, TimeUnit.SECONDS)
-                .build()
-            val req = Request.Builder()
-                .url(RUNTIME_MANIFEST_URL)
-                .header("User-Agent", "Agclio-Runtime/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
-                .header("Cache-Control", "no-cache")
-                .build()
-            manifestClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) null
-                else parseRuntimeArtifact(resp.body?.string().orEmpty())
-            }
-        }.getOrNull() ?: DEFAULT_RUNTIME_ARTIFACT.takeIf {
+        val manifestClient = httpClient.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+        val candidateUrls = listOf(
+            RUNTIME_MANIFEST_URL,
+            GITHUB_ACCELERATION_MIRRORS.first().second + RUNTIME_MANIFEST_URL
+        )
+        for (manifestUrl in candidateUrls) {
+            val resolved = runCatching {
+                val req = Request.Builder()
+                    .url(manifestUrl)
+                    .header("User-Agent", "Agclio-Runtime/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
+                    .header("Cache-Control", "no-cache")
+                    .build()
+                manifestClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) null
+                    else parseRuntimeArtifact(resp.body?.string().orEmpty())
+                }
+            }.getOrNull()
+            if (resolved != null) return resolved
+        }
+        return DEFAULT_RUNTIME_ARTIFACT.takeIf {
             ai.antigem.data.preferences.AppBuildConfig.targetAbi == "arm64" &&
                 ai.antigem.data.preferences.AppBuildConfig.versionCode >= it.minApkVersionCode &&
                 (it.maxApkVersionCode == null || ai.antigem.data.preferences.AppBuildConfig.versionCode <= it.maxApkVersionCode) &&
@@ -339,12 +371,27 @@ object LocalEnvironmentManager {
     @Volatile
     private var lastNotificationTime = 0L
 
+    private val ipv4PreferredDns = Dns { hostname ->
+        Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
+    }
+
     private val httpClient = OkHttpClient.Builder()
+        .dns(ipv4PreferredDns)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(180, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .retryOnConnectionFailure(true)
+        .build()
+
+    /** Shorter connect/read timeouts without hidden retries so stalled routes fail over quickly. */
+    private val runtimeDownloadClient = OkHttpClient.Builder()
+        .dns(ipv4PreferredDns)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(false)
         .build()
 
     private val _installerState = MutableStateFlow<LocalInstallerState>(LocalInstallerState.Idle)
@@ -932,9 +979,10 @@ $builtInCase            |    *)
 
             // Downloads are app-cache work; do not stop other environments or
             // create live Termux directories before the maintenance admission.
-            val tempZipFile = File(appContext.cacheDir, "bootstrap-$arch-download.zip")
-            if (tempZipFile.exists()) {
-                tempZipFile.delete()
+            val tempZipFile = if (source is BootstrapSource.Auto && autoRuntime != null) {
+                File(appContext.cacheDir, "bootstrap-$arch-${autoRuntime.sha256.take(12)}.zip")
+            } else {
+                File(appContext.cacheDir, "bootstrap-$arch-download.zip").also { if (it.exists()) it.delete() }
             }
 
             var downloadSucceeded = false
@@ -943,106 +991,167 @@ $builtInCase            |    *)
             when (source) {
                 is BootstrapSource.Auto -> {
                     val artifact = checkNotNull(autoRuntime)
-                    val targetUrl = artifact.downloadUrl
                     val targetAsset = "${artifact.assetName} · ${artifact.releaseTag}"
                     val targetSizeBytes = artifact.sizeBytes
                     val titlePrefix = appContext.getString(R.string.notification_rootfs_release_name, source.mirror.label)
                     log("Resolved runtime manifest: version=${artifact.runtimeVersion}, tag=${artifact.releaseTag}, asset=${artifact.assetName}")
 
-                    _installerState.value = LocalInstallerState.Downloading(
-                        bytesDownloaded = 0L,
-                        totalBytes = targetSizeBytes,
-                        progressFraction = 0.02f,
-                        speedText = appContext.getString(R.string.notification_rootfs_connecting),
-                        currentPackageName = targetAsset
-                    )
-                    updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_download_title, titlePrefix), appContext.getString(R.string.notification_rootfs_connecting), -1)
+                    // Reuse an already-downloaded archive if it passes integrity + SHA-256 verification.
+                    if (tempZipFile.exists()) {
+                        val cachedLen = tempZipFile.length()
+                        if (cachedLen == targetSizeBytes && validateArchiveIntegrity(tempZipFile) && verifyFileSha256(tempZipFile, artifact.sha256)) {
+                            log("✓ Reusing verified cached archive (${formatFileSize(cachedLen)})")
+                            finalDownloadedSize = cachedLen
+                            downloadSucceeded = true
+                        } else if (cachedLen > targetSizeBytes) {
+                            tempZipFile.delete()
+                        }
+                    }
 
-                    try {
-                        val request = Request.Builder()
-                            .url(targetUrl)
-                            .header("User-Agent", "Agclio-Runtime/${Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64"}")
-                            .build()
+                    val routes = buildRuntimeDownloadRoutes(artifact.downloadUrl)
+                    var lastRouteError: String? = null
+                    var lastHttpCode: Int? = null
 
-                        httpClient.newCall(request).execute().use { response ->
-                            if (!response.isSuccessful) {
-                                val errorMsg = if (response.code == 404) {
-                                    "Agclio 在线运行环境暂不可用（HTTP 404，仓库可能处于私有或未发布状态）。请使用「从 ZIP 文件安装」导入本地运行环境包。"
-                                } else {
-                                    appContext.getString(R.string.notification_rootfs_download_http_error, response.code)
+                    if (!downloadSucceeded) {
+                        for ((routeIndex, route) in routes.withIndex()) {
+                            if (!coroutineContext.isActive) break
+                            val existingBytes = if (tempZipFile.exists() && tempZipFile.length() in 1 until targetSizeBytes) {
+                                tempZipFile.length()
+                            } else {
+                                0L
+                            }
+                            val routeHint = "${route.label} (${routeIndex + 1}/${routes.size})"
+                            log("Connecting [$routeHint]" + if (existingBytes > 0L) " (resume from ${formatFileSize(existingBytes)})" else "")
+
+                            _installerState.value = LocalInstallerState.Downloading(
+                                bytesDownloaded = existingBytes,
+                                totalBytes = targetSizeBytes,
+                                progressFraction = if (existingBytes > 0L && targetSizeBytes > 0L) {
+                                    (existingBytes.toFloat() / targetSizeBytes.toFloat()).coerceIn(0.02f, 0.95f)
+                                } else 0.02f,
+                                speedText = if (routeIndex == 0) appContext.getString(R.string.notification_rootfs_connecting) else routeHint,
+                                currentPackageName = targetAsset
+                            )
+                            updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_download_title, titlePrefix), routeHint, -1)
+
+                            try {
+                                val reqBuilder = Request.Builder()
+                                    .url(route.url)
+                                    .header("User-Agent", "Agclio-Runtime/${Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64"}")
+                                if (existingBytes > 0L) {
+                                    reqBuilder.header("Range", "bytes=$existingBytes-")
                                 }
-                                updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_failed), errorMsg, -2, ongoing = false, force = true)
-                                _installerState.value = LocalInstallerState.Error(errorMessage = errorMsg, canRetry = true)
-                                return@withContext false
-                            }
 
-                            val body = response.body
-                            if (body == null) {
-                                val errorMsg = appContext.getString(R.string.notification_rootfs_download_empty_response)
-                                updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_failed), errorMsg, -2, ongoing = false, force = true)
-                                _installerState.value = LocalInstallerState.Error(errorMessage = errorMsg, canRetry = true)
-                                return@withContext false
-                            }
+                                runtimeDownloadClient.newCall(reqBuilder.build()).execute().use { response ->
+                                    if (response.code == 416 && tempZipFile.exists()) {
+                                        tempZipFile.delete()
+                                        lastRouteError = "HTTP 416 Range mismatch"
+                                        log("Route ${route.label} returned HTTP 416; cleared partial cache and trying next route")
+                                        return@use
+                                    }
+                                    if (!response.isSuccessful) {
+                                        lastHttpCode = response.code
+                                        lastRouteError = "HTTP ${response.code}"
+                                        log("Route failed (${route.label}): HTTP ${response.code}")
+                                        return@use
+                                    }
 
-                            val contentLength = body.contentLength()
-                            val expectedTotal = if (contentLength > 0) contentLength else targetSizeBytes
-                            var bytesReadTotal = 0L
-                            val startTime = System.currentTimeMillis()
+                                    val body = response.body
+                                    if (body == null) {
+                                        lastRouteError = appContext.getString(R.string.notification_rootfs_download_empty_response)
+                                        log("Route failed (${route.label}): empty response body")
+                                        return@use
+                                    }
 
-                            val buffer = ByteArray(64 * 1024)
-                            FileOutputStream(tempZipFile).use { outStream ->
-                                body.byteStream().use { inStream ->
-                                    var read: Int
-                                    var lastUpdate = System.currentTimeMillis()
-                                    while (inStream.read(buffer).also { read = it } != -1) {
-                                        outStream.write(buffer, 0, read)
-                                        bytesReadTotal += read
+                                    val isPartialResume = response.code == 206 && existingBytes > 0L
+                                    val startOffset = if (isPartialResume) existingBytes else 0L
+                                    val contentLength = body.contentLength()
+                                    val expectedTotal = when {
+                                        isPartialResume && contentLength > 0L -> startOffset + contentLength
+                                        contentLength > 0L -> contentLength
+                                        else -> targetSizeBytes
+                                    }
+                                    if (!isPartialResume && expectedTotal in 1 until MIN_BOOTSTRAP_SIZE_BYTES) {
+                                        lastRouteError = "Invalid payload size ($expectedTotal bytes)"
+                                        log("Route rejected (${route.label}): unexpected content length $expectedTotal bytes")
+                                        return@use
+                                    }
 
-                                        val now = System.currentTimeMillis()
-                                        if (now - lastUpdate > 120) {
-                                            val elapsedSec = (now - startTime) / 1000.0
-                                            val speed = if (elapsedSec > 0) bytesReadTotal / elapsedSec else 0.0
-                                            val speedFormatted = "${formatFileSize(speed.toLong())}/s"
-                                            val fraction = (bytesReadTotal.toFloat() / expectedTotal.toFloat()).coerceIn(0.05f, 0.95f)
+                                    log("Connected via ${route.label} (HTTP ${response.code}, ${formatFileSize(expectedTotal)})")
+                                    var bytesReadTotal = startOffset
+                                    var sessionBytesRead = 0L
+                                    val startTime = System.currentTimeMillis()
 
-                                            _installerState.value = LocalInstallerState.Downloading(
-                                                bytesDownloaded = bytesReadTotal,
-                                                totalBytes = expectedTotal,
-                                                progressFraction = fraction,
-                                                speedText = speedFormatted,
-                                                currentPackageName = targetAsset
-                                            )
-                                            val pct = (fraction * 100).toInt()
-                                            updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_download_title_pct, titlePrefix, pct), "$speedFormatted • $targetAsset", pct)
-                                            lastUpdate = now
+                                    val buffer = ByteArray(64 * 1024)
+                                    FileOutputStream(tempZipFile, isPartialResume).use { outStream ->
+                                        body.byteStream().use { inStream ->
+                                            var read: Int
+                                            var lastUpdate = System.currentTimeMillis()
+                                            while (inStream.read(buffer).also { read = it } != -1) {
+                                                outStream.write(buffer, 0, read)
+                                                bytesReadTotal += read
+                                                sessionBytesRead += read
+
+                                                val now = System.currentTimeMillis()
+                                                if (now - lastUpdate > 120) {
+                                                    val elapsedSec = (now - startTime) / 1000.0
+                                                    val speed = if (elapsedSec > 0) sessionBytesRead / elapsedSec else 0.0
+                                                    val speedFormatted = "${formatFileSize(speed.toLong())}/s"
+                                                    val fraction = (bytesReadTotal.toFloat() / expectedTotal.toFloat()).coerceIn(0.05f, 0.95f)
+
+                                                    _installerState.value = LocalInstallerState.Downloading(
+                                                        bytesDownloaded = bytesReadTotal,
+                                                        totalBytes = expectedTotal,
+                                                        progressFraction = fraction,
+                                                        speedText = speedFormatted,
+                                                        currentPackageName = targetAsset
+                                                    )
+                                                    val pct = (fraction * 100).toInt()
+                                                    updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_download_title_pct, titlePrefix, pct), "$speedFormatted • $targetAsset", pct)
+                                                    lastUpdate = now
+                                                }
+                                            }
                                         }
                                     }
+
+                                    finalDownloadedSize = tempZipFile.length()
+                                    if (finalDownloadedSize < MIN_BOOTSTRAP_SIZE_BYTES || !validateArchiveIntegrity(tempZipFile)) {
+                                        tempZipFile.delete()
+                                        lastRouteError = appContext.getString(R.string.notification_rootfs_corrupted)
+                                        log("Archive integrity check failed via ${route.label}; trying next route")
+                                        return@use
+                                    }
+                                    if (!verifyFileSha256(tempZipFile, artifact.sha256)) {
+                                        tempZipFile.delete()
+                                        lastRouteError = "SHA-256 校验失败"
+                                        log("❌ SHA-256 mismatch via ${route.label}; discarded file and trying next route")
+                                        return@use
+                                    }
+                                    log("✓ Verified runtime archive SHA-256 (${artifact.sha256.take(12)}...) via ${route.label}")
+                                    downloadSucceeded = true
                                 }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                val reason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                                lastRouteError = reason
+                                Log.w(TAG, "Download attempt failed from ${route.url}: $reason")
+                                log("Route failed (${route.label}): $reason")
                             }
 
-                            finalDownloadedSize = tempZipFile.length()
-                            if (finalDownloadedSize < MIN_BOOTSTRAP_SIZE_BYTES || !validateArchiveIntegrity(tempZipFile)) {
-                                tempZipFile.delete()
-                                val errorMsg = appContext.getString(R.string.notification_rootfs_corrupted)
-                                updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_failed), errorMsg, -2, ongoing = false, force = true)
-                                _installerState.value = LocalInstallerState.Error(errorMessage = errorMsg, canRetry = true)
-                                return@withContext false
-                            }
-                            if (!verifyFileSha256(tempZipFile, artifact.sha256)) {
-                                tempZipFile.delete()
-                                val errorMsg = "运行环境压缩包 SHA-256 校验失败，已中止安装以保护本地环境。"
-                                log("❌ $errorMsg")
-                                updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_failed), errorMsg, -2, ongoing = false, force = true)
-                                _installerState.value = LocalInstallerState.Error(errorMessage = errorMsg, canRetry = true)
-                                return@withContext false
-                            }
-                            log("✓ Verified runtime archive SHA-256 (${artifact.sha256.take(12)}...)")
-                            downloadSucceeded = true
+                            if (downloadSucceeded) break
                         }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Download attempt failed from $targetUrl: ${e.message}")
-                        if (tempZipFile.exists()) tempZipFile.delete()
-                        val errorMsg = appContext.getString(R.string.notification_rootfs_download_exception, e.message ?: appContext.getString(R.string.notification_rootfs_network_error))
+                    }
+
+                    if (!downloadSucceeded) {
+                        val errorMsg = if (lastHttpCode == 404 && lastRouteError == "HTTP 404") {
+                            "Agclio 在线运行环境暂不可用（HTTP 404，仓库可能处于私有或未发布状态）。请使用「从 ZIP 文件安装」导入本地运行环境包。"
+                        } else {
+                            appContext.getString(
+                                R.string.notification_rootfs_download_exception,
+                                lastRouteError ?: appContext.getString(R.string.notification_rootfs_network_error)
+                            )
+                        }
                         updateInstallNotification(appContext, appContext.getString(R.string.notification_rootfs_failed), errorMsg, -2, ongoing = false, force = true)
                         _installerState.value = LocalInstallerState.Error(errorMessage = errorMsg, canRetry = true)
                         return@withContext false
