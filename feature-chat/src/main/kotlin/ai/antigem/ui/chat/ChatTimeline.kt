@@ -189,11 +189,12 @@ internal fun ChatTimeline(
     val isAtTop = state.isAtTop
     val showScrollButton = state.showScrollButton
     val showWorkingRow = state.showWorkingRow
-    // Do not add another running row when the active execution group's star is already visible.
+    // A live current-turn disclosure already shows the running indicator.
     val activeExecutionGroupKey = remember(feedItems) {
         feedItems.asReversed().asSequence().takeWhile { it !is ChatFeedItem.User || it.message.isSupplement }
             .filterIsInstance<ChatFeedItem.CompletedTools>().firstOrNull { it.isRunning }?.key
     }
+    val hasLiveDisclosure = remember(feedItems) { hasLiveExecutionDisclosure(feedItems) }
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
     val scrollDirection = state.scrollDirection
 
@@ -407,7 +408,7 @@ internal fun ChatTimeline(
                                                 CompositionLocalProvider(
                                                     ai.antigem.ui.components.LocalDiagnosticActionsInFooter provides (feedItem.messageId in diagnosticFooterIds)
                                                 ) {
-                                                    renderExecutionRecord(feedItem, ExecutionDetailTab.STEPS)
+                                                    renderExecutionRecord(feedItem, null)
                                                 }
                                             }
                                         }
@@ -507,7 +508,7 @@ internal fun ChatTimeline(
                                         }
                                     }
 
-                                    if (showWorkingRow && activeExecutionGroupKey == null) {
+                                    if (showWorkingRow && !hasLiveDisclosure) {
                                         item(key = "working_spinner", contentType = "working_spinner") {
                                             ai.antigem.ui.components.AgentWorkingSpinner(
                                                 snapshot = state.visibleRunSnapshot,

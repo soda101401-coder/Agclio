@@ -107,10 +107,13 @@ private fun ExecutionStateGlyph(state: ExecutionState) {
 fun PlanProgressCard(
     block: StructuredBlock.PlanProgress,
     modifier: Modifier = Modifier,
-    initiallyExpanded: Boolean = false
+    initiallyExpanded: Boolean = false,
+    showDiffPreview: Boolean = true
 ) {
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
-    var expanded by remember(block.id, detailed, initiallyExpanded) { mutableStateOf(detailed || initiallyExpanded) }
+    var expanded by remember(block.id, detailed, initiallyExpanded, showDiffPreview) {
+        mutableStateOf(showDiffPreview && (detailed || initiallyExpanded))
+    }
     val total = block.steps.size
     val done = block.completedCount
     val active = block.steps.any { it.executionState == ExecutionState.RUNNING }
@@ -224,7 +227,8 @@ fun FileDiffCard(
         if (totalRemoved > 0) add("-$totalRemoved")
     }.joinToString(" ").ifBlank { null }
 
-    val title = shortDiagnosticTitle(block.summary) ?: "文件变更（${block.entries.size} 个文件）"
+    val title = if (showDiffPreview) shortDiagnosticTitle(block.summary) ?: "文件变更（${block.entries.size} 个文件）"
+        else "文件变更（${block.entries.size} 个文件）"
     AgentExecutionGroup(
         title = title,
         expanded = expanded, onToggle = { expanded = !expanded },
@@ -232,11 +236,12 @@ fun FileDiffCard(
         headerContentColor = chatContentColors().editing,
         leading = { Icon(DsRoundedIcons.Diff, null, tint = chatContentColors().editing, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) }
     ) {
-        if (block.summary.isNotBlank() && shortDiagnosticTitle(block.summary) == null) {
+        if (showDiffPreview && block.summary.isNotBlank() && shortDiagnosticTitle(block.summary) == null) {
             Text(block.summary, style = AntiGemDesign.typography.rowSubtitle)
         }
         block.entries.forEach { entry ->
-            FileDiffEntrySection(entry = entry, eventId = block.id, links = links)
+            FileDiffEntrySection(entry = if (showDiffPreview) entry else entry.copy(diffPreview = ""),
+                eventId = block.id, links = links)
         }
     }
 }
@@ -322,6 +327,9 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
             )
             entry.addedLines?.takeIf { it > 0 }?.let { DiffStatBadge("+$it", chatContentColors().success) }
             entry.removedLines?.takeIf { it > 0 }?.let { DiffStatBadge("-$it", chatContentColors().error) }
+            if (entry.diffPreview.isNotBlank()) {
+                MessageContentActionBar(text = entry.diffPreview, quoteText = "${entry.path}\n${entry.diffPreview}", fillWidth = false)
+            }
         }
         if (entry.path.isNotBlank()) {
             Row(horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
@@ -377,7 +385,6 @@ private fun FileDiffEntrySection(entry: FileDiffEntry, eventId: String, links: F
                     }
                 }
             }
-            MessageContentActionBar(text = entry.diffPreview, quoteText = "${entry.path}\n${entry.diffPreview}")
         }
     }
 }
@@ -524,14 +531,24 @@ val LocalDiagnosticActionsInFooter = androidx.compose.runtime.staticCompositionL
 
 /** Complete diagnostic content, bounded on screen and copyable without truncation. */
 @Composable
-internal fun ExecutionDiagnosticDetails(details: String) {
+internal fun ExecutionDiagnosticDetails(details: String, compactActions: Boolean = false) {
+    val showActions = !LocalDiagnosticActionsInFooter.current && details.isNotBlank()
+    if (compactActions && showActions) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.agclio_execution_tool_output), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            MessageContentActionBar(text = details, quoteText = details,
+                copyLabel = R.string.markdown_content_copy_error_details,
+                copiedLabel = R.string.markdown_content_error_details_copied, fillWidth = false)
+        }
+    }
     SelectionContainer {
         Text(
             text = details, style = AntiGemDesign.typography.codeBlock,
             modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())
         )
     }
-    if (!LocalDiagnosticActionsInFooter.current && details.isNotBlank()) {
+    if (!compactActions && showActions) {
         MessageContentActionBar(text = details, quoteText = details,
             copyLabel = R.string.markdown_content_copy_error_details,
             copiedLabel = R.string.markdown_content_error_details_copied)
@@ -559,7 +576,7 @@ fun RawEventFallbackCard(
         modifier = modifier, compact = true, inlineRow = true,
         leading = { Icon(DsRoundedIcons.Code, null, modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon)) }
     ) {
-        ExecutionDiagnosticDetails(block.diagnosticText())
+        ExecutionDiagnosticDetails(block.diagnosticText(), compactActions = true)
     }
 }
 

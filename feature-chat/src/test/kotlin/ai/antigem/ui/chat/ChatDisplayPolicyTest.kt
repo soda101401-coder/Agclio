@@ -50,6 +50,19 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
+    fun liveDisclosureOnlyOwnsCurrentTurnStatus() {
+        val thought = ChatFeedItem.AssistantThinking("reply", "thinking", null, true)
+        val running = tool(0, status = "RUNNING")
+        val prompt = ChatFeedItem.User(ChatMessage(id = "prompt", conversationId = "c", role = MessageRole.USER, content = "New"))
+        assertTrue(hasLiveExecutionDisclosure(listOf(thought)))
+        assertTrue(hasLiveExecutionDisclosure(listOf(running)))
+        assertTrue(hasLiveExecutionDisclosure(display(listOf(thought, running), ChatDisplayMode.STANDARD)))
+        assertFalse(hasLiveExecutionDisclosure(listOf(thought, prompt)))
+        assertFalse(hasLiveExecutionDisclosure(listOf(thought.copy(isStreaming = false), tool(0))))
+        assertTrue(hasLiveExecutionDisclosure(listOf(thought, prompt.copy(message = prompt.message.copy(isSupplement = true)))))
+    }
+
+    @Test
     fun routineNotificationIsNotAStandaloneSystemCard() {
         val notice = tool(0, ToolType.SYSTEM_NOTIFICATION)
         for (mode in listOf(ChatDisplayMode.CONCISE, ChatDisplayMode.STANDARD)) {

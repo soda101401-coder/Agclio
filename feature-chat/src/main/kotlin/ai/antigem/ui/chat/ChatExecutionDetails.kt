@@ -38,7 +38,7 @@ internal fun executionRecordRenderer(
     state: ChatTimelineUiState,
     callbacks: ChatTimelineCallbacks,
     beforeOpenChild: () -> Unit = {}
-): @Composable (ChatFeedItem, ExecutionDetailTab) -> Unit {
+): @Composable (ChatFeedItem, ExecutionDetailTab?) -> Unit {
     val currentConv = state.currentConv
     val conversations = state.conversations
     val fileLinkHandler = LocalFileLinkHandler.current
@@ -119,7 +119,8 @@ internal fun executionRecordRenderer(
                         )
                     }
                     is ai.antigem.domain.model.StructuredBlock.FileDiff ->
-                        ai.antigem.ui.components.FileDiffCard(sb, initiallyExpanded = tab == ExecutionDetailTab.DIFF)
+                        ai.antigem.ui.components.FileDiffCard(sb, initiallyExpanded = tab == ExecutionDetailTab.DIFF,
+                            showDiffPreview = tab != ExecutionDetailTab.STEPS)
                     is ai.antigem.domain.model.StructuredBlock.ArtifactDelivery ->
                         ai.antigem.ui.components.ArtifactDeliveryCard(
                             block = sb,

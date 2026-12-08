@@ -602,13 +602,14 @@ internal fun MessageContentActionBar(
     quoteText: String? = null,
     copyLabel: Int = R.string.copy_text,
     copiedLabel: Int = R.string.code_block_copied,
+    fillWidth: Boolean = true,
     trailing: @Composable RowScope.() -> Unit = {}
 ) {
     val context = LocalContext.current
     val quote = LocalAgentQuoteHandler.current
     var showSelectText by remember { mutableStateOf(false) }
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+    Row(if (fillWidth) modifier.fillMaxWidth() else modifier, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (fillWidth) AntiGemDesign.spacing.xs else 0.dp)) {
         if (text.isNotBlank()) {
             MessageActionIcon(DsIconKind.Copy.vector, stringResource(copyLabel)) {
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

@@ -1249,7 +1249,7 @@ fun AgentErrorCard(
         }
     ) {
         if (detailMode.showOutput) {
-            ExecutionDiagnosticDetails(details.ifBlank { title })
+            ExecutionDiagnosticDetails(details.ifBlank { title }, compactActions = detailMode == ToolCallDetailMode.LOGS)
         } else if (stepSummary != null) {
             Text(stepSummary, style = AntiGemDesign.typography.rowSubtitle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -2029,6 +2029,13 @@ fun ChatScreen(
     val canOpenCodexSessionActions = !isReadOnlyChat && mode.isCodex &&
         currentConv?.sessionId?.isNotBlank() == true && currentConv?.isCloud != true
 
+    // The dock remains available when scrolling away from the active records, but does not duplicate
+    // the timeline's live disclosure while following the current turn.
+    val hasLiveDisclosure = remember(feedItems) { hasLiveExecutionDisclosure(feedItems) }
+    val overlayRunSnapshot = visibleRunSnapshot?.takeIf {
+        !statusInWorkspace && !isReadOnlyChat && draftState.slashTrigger == null &&
+            draftState.mentionTrigger == null && (!scrollState.isAtBottom || !hasLiveDisclosure || !it.isActive)
+    }
     val timelineUiState = ChatTimelineUiState(
         currentConv = currentConv,
         conversations = conversations,
@@ -2059,7 +2066,7 @@ fun ChatScreen(
         isAtBottom = scrollState.isAtBottom,
         isAtTop = scrollState.isAtTop,
         showScrollButton = scrollState.showScrollButton,
-        showWorkingRow = showWorkingRow,
+        showWorkingRow = showWorkingRow && overlayRunSnapshot == null,
         scrollDirection = scrollState.scrollDirection,
         visibleRunSnapshot = visibleRunSnapshot,
         dockedQuestionId = dockedQuestionId,
@@ -2417,9 +2424,7 @@ fun ChatScreen(
                                 Text(conversationError.orEmpty(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
-                            val overlayStatus = visibleRunSnapshot?.takeIf {
-                                !statusInWorkspace && !isReadOnlyChat && draftState.slashTrigger == null && draftState.mentionTrigger == null
-                            }
+                            val overlayStatus = overlayRunSnapshot
                             val overlayPadding = with(density) { bottomDockHeight.toDp() }
                             val capsuleDragFraction = (abs(smoothTopCapsuleDragPx) / with(density) { 84.dp.toPx() }).coerceIn(0f, 1f)
                             Box(

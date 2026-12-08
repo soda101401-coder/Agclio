@@ -267,6 +267,12 @@ private fun ChatFeedItem.isSystemNotice(): Boolean {
     return tool.toolType == ToolType.SYSTEM_NOTIFICATION || tool.name == "system_notice"
 }
 
+/** Ignore previous turns: only visible active records in the current turn own its running indicator. */
+internal fun hasLiveExecutionDisclosure(items: List<ChatFeedItem>): Boolean =
+    items.asReversed().asSequence()
+        .takeWhile { it !is ChatFeedItem.User || it.message.isSupplement }
+        .any { it is ChatFeedItem.CompletedTools && it.isRunning || it.isLiveProcess() }
+
 private fun ChatFeedItem.isLiveProcess(): Boolean = when (this) {
     is ChatFeedItem.AssistantThinking -> isStreaming
     is ChatFeedItem.AssistantBlock -> when (val b = block) {

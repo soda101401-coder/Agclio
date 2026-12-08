@@ -149,6 +149,9 @@ fun AgentToolCallCard(
     val isSuccess = !isFailed && (state == ExecutionState.SUCCESS ||
         (state == ExecutionState.UNKNOWN && toolCall.exitCode == 0))
 
+    val runPhase = AgentRunPhase.fromToolCategory(
+        toolCall.toolType.toSemanticCategory(toolCall.name, toolCall.command)
+    )
     val actionPrefix = when {
         isQueued -> "等待执行"
         isWaitingInput -> "等待回复"
@@ -164,6 +167,7 @@ fun AgentToolCallCard(
         isRunning && isGenImg -> "正在生成图片…"
         isRunning && isMcp -> "正在执行 MCP 工具…"
         isRunning && isSystemNotice -> "系统事件…"
+        isRunning && runPhase == AgentRunPhase.TESTING_BUILDING -> "测试 / 构建"
         isRunning && isBash -> "执行命令"
         isRunning -> "执行工具"
 
@@ -177,20 +181,18 @@ fun AgentToolCallCard(
         isSuccess && (isFind || isGrep) -> "已搜索代码"
         isSuccess && isGenImg -> "已生成图片"
         isSuccess && isMcp -> "MCP 工具"
+        isSuccess && runPhase == AgentRunPhase.TESTING_BUILDING -> "已测试 / 构建"
         isSuccess && isBash -> "已执行命令"
         isSuccess -> "已执行工具"
 
         isCanceled -> "已取消"
-        isTerminated -> "已停止："
-        isRejected -> "已拒绝："
-        isFailed -> "失败："
+        isTerminated -> "已停止：${runPhase.compactLabel()}"
+        isRejected -> "已拒绝：${runPhase.compactLabel()}"
+        isFailed -> "失败：${runPhase.compactLabel()}"
         else -> "工具："
     }
 
     val contentColors = chatContentColors()
-    val runPhase = AgentRunPhase.fromToolCategory(
-        toolCall.toolType.toSemanticCategory(toolCall.name, toolCall.command)
-    )
     val neutralColor = MaterialTheme.colorScheme.onSurfaceVariant
     val behaviorColor = contentColors.runIndicator(runPhase, neutralColor)
     val visualState = when {
@@ -275,7 +277,7 @@ fun AgentToolCallCard(
                     val commandTitle = shortDiagnosticTitle(toolCall.command)
                     val summary = when (mode) {
                         ToolCallDetailMode.LOGS -> toolName
-                        ToolCallDetailMode.STEPS -> if (isFailed) toolName else commandTitle ?: toolName
+                        ToolCallDetailMode.STEPS -> if (isPendingApproval || isWaitingInput || isImageOutput) commandTitle ?: toolName else ""
                         ToolCallDetailMode.FULL -> when {
                             isSystemNotice -> shortDiagnosticTitle(toolCall.output) ?: commandTitle ?: toolName
                             isFailed -> toolName
@@ -454,7 +456,7 @@ fun AgentToolCallCard(
                         .fillMaxWidth()
                         .padding(AntiGemDesign.spacing.md)
                 ) {
-                    // Headline is a label; content actions belong after the input/output.
+                    // Use existing expanded content labels and code headers for actions, never an extra footer.
                     val commandHasCodeBlock = '\n' in toolCall.command || toolCall.command.length > 120
                     val commandPrefix = when {
                         !mode.showInput -> stringResource(R.string.agclio_execution_tool_output)
@@ -472,20 +474,26 @@ fun AgentToolCallCard(
                         isMcp -> "MCP：${toolCall.command}"
                         else -> if (isBash) "$ ${toolCall.command}" else toolCall.command
                     }
-                    Text(
-                        text = if (isViewFile || isEditFile || isListDir || isReader) rememberLinkedOutput(commandPrefix.substringBefore('\n')) else androidx.compose.ui.text.AnnotatedString(commandPrefix.substringBefore('\n')),
-                        fontFamily = if (mode.showInput && (isBash || isMcp)) FontFamily.Monospace else FontFamily.Default,
-                        style = AntiGemDesign.typography.sectionTitle,
-                        color = if (mode.showInput && technicalCommand) behaviorColor else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (isViewFile || isEditFile || isListDir || isReader) rememberLinkedOutput(commandPrefix.substringBefore('\n')) else androidx.compose.ui.text.AnnotatedString(commandPrefix.substringBefore('\n')),
+                            fontFamily = if (mode.showInput && (isBash || isMcp)) FontFamily.Monospace else FontFamily.Default,
+                            style = AntiGemDesign.typography.sectionTitle,
+                            color = if (mode.showInput && technicalCommand) behaviorColor else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (mode.showInput && toolCall.command.isNotBlank() && !commandHasCodeBlock) {
+                            MessageContentActionBar(text = toolCall.command, copyLabel = R.string.code_block_copy_code, fillWidth = false)
+                        } else if (!mode.showInput && toolCall.output.isNotBlank()) {
+                            MessageContentActionBar(text = toolCall.output,
+                                quoteText = if (!isImageOutput) "${toolCall.name}: ${toolCall.command}\n${toolCall.output}" else null,
+                                copyLabel = R.string.agent_tool_call_card_copy_output, fillWidth = false)
+                        }
+                    }
 
                     if (mode.showInput) {
                         if (commandHasCodeBlock) {
-                            CodeBlock(toolCall.command, language = toolCommandLanguage(toolCall.command, isBash), readOnly = true, plainText = !isBash, showInlineCopy = false)
-                            if (mode.showOutput && toolCall.output.isNotBlank()) {
-                                MessageContentActionBar(text = toolCall.command, copyLabel = R.string.code_block_copy_code)
-                            }
+                            CodeBlock(toolCall.command, language = toolCommandLanguage(toolCall.command, isBash), readOnly = true, plainText = !isBash)
                         }
                         Spacer(modifier = Modifier.height(AntiGemDesign.spacing.xs))
                         val input = toolCall.inputRaw?.takeIf { it.isNotBlank() && it != toolCall.command }
@@ -497,8 +505,7 @@ fun AgentToolCallCard(
                             )
                             ai.antigem.ui.designsystem.DsExpandableContent(showInput) {
                                 val json = input.trimStart().let { it.startsWith("{") || it.startsWith("[") }
-                                CodeBlock(input, language = if (json) "json" else "text", readOnly = true, plainText = !json, showInlineCopy = false)
-                                MessageContentActionBar(text = input, copyLabel = R.string.code_block_copy_code)
+                                CodeBlock(input, language = if (json) "json" else "text", readOnly = true, plainText = !json)
                             }
                         }
                         toolCall.filePaths.distinct().filter { it.isNotBlank() }.forEach { path ->
@@ -517,8 +524,15 @@ fun AgentToolCallCard(
                             Spacer(Modifier.height(AntiGemDesign.spacing.sm))
                             ai.antigem.ui.designsystem.DsHairlineDivider()
                             Spacer(Modifier.height(AntiGemDesign.spacing.sm))
-                            Text(stringResource(R.string.agclio_execution_tool_output), style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(R.string.agclio_execution_tool_output), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                if (toolCall.output.isNotBlank()) {
+                                    MessageContentActionBar(text = toolCall.output,
+                                        quoteText = if (!isImageOutput) "${toolCall.name}: ${toolCall.command}\n${toolCall.output}" else null,
+                                        copyLabel = R.string.agent_tool_call_card_copy_output, fillWidth = false)
+                                }
+                            }
                         }
                         if (toolCall.output.isEmpty()) {
                             val emptyMessage = when {
@@ -549,13 +563,6 @@ fun AgentToolCallCard(
                                 }
                             }
                         }
-                    }
-                    val copyOutput = mode.showOutput && toolCall.output.isNotBlank()
-                    val copyText = if (copyOutput) toolCall.output else if (mode.showInput) toolCall.command else ""
-                    if (copyText.isNotBlank()) {
-                        MessageContentActionBar(text = copyText,
-                            quoteText = if (copyOutput && !isImageOutput) "${toolCall.name}: ${toolCall.command}\n${toolCall.output}" else null,
-                            copyLabel = if (copyOutput) R.string.agent_tool_call_card_copy_output else R.string.code_block_copy_code)
                     }
                 }
             }
