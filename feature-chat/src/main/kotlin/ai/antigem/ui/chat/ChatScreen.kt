@@ -1488,47 +1488,64 @@ private fun ChatAccountsDialogHost(
         serverRestarting = if (statuses.nativeOpenCode) statuses.rustRestarting else statuses.serverRestarting,
         onSetup = {}, onRestartServer = {}, onRetry = {}
     )
+    val runtimeGate = statuses.localRuntimeEntry
+    fun gated(entry: ai.antigem.ui.agents.AgentStatusEntry?): ai.antigem.ui.agents.AgentStatusEntry? =
+        entry?.takeIf { it.agent in statuses.enabledAgents }?.let {
+            runtimeGate?.copy(agent = it.agent) ?: it
+        }
+    val openRuntimeSetup = {
+        scope.launch { drawerState.close() }
+        onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.SERVERS))
+    }
     ai.antigem.ui.agents.AccountsDialog(
-        agy = overviewAgy?.takeIf { it.agent in statuses.enabledAgents },
-        agyIdentity = if (statuses.selectedAgyAcpMode) acpAccount?.email else if (statuses.agyAuthInfo.isLoggedIn)
+        agy = gated(overviewAgy),
+        agyIdentity = if (runtimeGate != null) null else if (statuses.selectedAgyAcpMode) acpAccount?.email else if (statuses.agyAuthInfo.isLoggedIn)
             listOf(statuses.agyAuthInfo.email, statuses.agyAuthInfo.userTier.ifBlank { statuses.agyAuthInfo.planName })
                 .filter { it.isNotBlank() }.joinToString(" · ") else null,
-        onAgySettings = {
-            scope.launch { drawerState.close() }
-            onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGY_CLI))
+        onAgySettings = if (runtimeGate != null) openRuntimeSetup else {
+            {
+                scope.launch { drawerState.close() }
+                onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGY_CLI))
+            }
         },
-        claude = statuses.claudeEntry?.takeIf { it.agent in statuses.enabledAgents },
-        claudeIdentity = statuses.claudeStatus?.auth?.takeIf { it.loggedIn }?.email,
-        onClaudeSettings = {
-            scope.launch { drawerState.close() }
-            onOpenSettings(ChatSettingsRequest(
-                section = ai.antigem.ui.settings.SettingsSection.CLAUDE_PAGE,
-                claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT
-            ))
+        claude = gated(statuses.claudeEntry),
+        claudeIdentity = if (runtimeGate != null) null else statuses.claudeStatus?.auth?.takeIf { it.loggedIn }?.email,
+        onClaudeSettings = if (runtimeGate != null) openRuntimeSetup else {
+            {
+                scope.launch { drawerState.close() }
+                onOpenSettings(ChatSettingsRequest(
+                    section = ai.antigem.ui.settings.SettingsSection.CLAUDE_PAGE,
+                    claudePage = ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT
+                ))
+            }
         },
-        codex = statuses.codexEntry?.takeIf { it.agent in statuses.enabledAgents },
-        codexIdentity = statuses.codexAccount?.let { account ->
+        codex = gated(statuses.codexEntry),
+        codexIdentity = if (runtimeGate != null) null else statuses.codexAccount?.let { account ->
             listOfNotNull(account.email, account.plan?.replaceFirstChar { it.uppercase() })
                 .filter { it.isNotBlank() }.joinToString(" · ")
         },
-        onCodexSettings = {
-            scope.launch { drawerState.close() }
-            onOpenSettings(ChatSettingsRequest(
-                section = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE,
-                codexPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
-            ))
+        onCodexSettings = if (runtimeGate != null) openRuntimeSetup else {
+            {
+                scope.launch { drawerState.close() }
+                onOpenSettings(ChatSettingsRequest(
+                    section = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE,
+                    codexPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
+                ))
+            }
         },
-        openCode = overviewOpenCode.takeIf { it.agent in statuses.enabledAgents },
-        openCodeIdentity = overviewProviders.takeIf { it.isNotEmpty() }?.let {
+        openCode = gated(overviewOpenCode),
+        openCodeIdentity = if (runtimeGate != null) null else overviewProviders.takeIf { it.isNotEmpty() }?.let {
             if (it.size <= 2) it.joinToString(", ") else stringResource(R.string.main_ui_providers, it.size)
         },
-        onOpenCodeSettings = {
-            scope.launch { drawerState.close() }
-            onOpenSettings(ChatSettingsRequest(
-                section = ai.antigem.ui.settings.SettingsSection.OPENCODE_PAGE,
-                openCodePage = if (overviewOpenCode.isReady) ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS
-                    else ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER
-            ))
+        onOpenCodeSettings = if (runtimeGate != null) openRuntimeSetup else {
+            {
+                scope.launch { drawerState.close() }
+                onOpenSettings(ChatSettingsRequest(
+                    section = ai.antigem.ui.settings.SettingsSection.OPENCODE_PAGE,
+                    openCodePage = if (overviewOpenCode.isReady) ai.antigem.ui.opencode.OpenCodeSettingsPage.PROVIDERS
+                        else ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER
+                ))
+            }
         },
         onDismiss = onDismiss
     )
