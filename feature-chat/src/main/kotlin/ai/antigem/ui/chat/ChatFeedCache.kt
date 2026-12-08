@@ -305,6 +305,47 @@ internal fun currentTurnPlan(messages: List<ChatMessage>): StructuredBlock.PlanP
     }?.takeIf { it.steps.isNotEmpty() || it.markdownSummary.isNotBlank() }
 }
 
+/** Current-turn child activities retain native identities and do not absorb old completed tasks. */
+internal fun planSubagents(
+    messages: List<ChatMessage>,
+    liveChildren: List<StructuredBlock.SubagentActivity>
+): List<StructuredBlock.SubagentActivity> {
+    val start = messages.indexOfLast { it.role == MessageRole.USER && !it.isSupplement }
+    val current = if (start < 0) emptyList() else messages.subList(start + 1, messages.size)
+        .flatMap { it.structuredBlocks.filterIsInstance<StructuredBlock.SubagentActivity>() }
+    val byIdentity = linkedMapOf<String, StructuredBlock.SubagentActivity>()
+    for (child in current) {
+        val identity = child.childConversationId?.takeIf(String::isNotBlank)?.let { "child:$it" }
+            ?: "event:" + (child.nativeEventId ?: child.id)
+        val previous = byIdentity[identity]
+        byIdentity[identity] = child.copy(
+            taskPrompt = child.taskPrompt.ifBlank { previous?.taskPrompt.orEmpty() },
+            role = child.role.ifBlank { previous?.role.orEmpty() },
+            agentType = child.agentType.ifBlank { previous?.agentType.orEmpty() }
+        )
+    }
+    val unmatchedLive = liveChildren.any { it.status.isActive && !it.childConversationId.isNullOrBlank() &&
+        "child:${it.childConversationId}" !in byIdentity }
+    // The status panel favors registered live children; unlinked invocation records remain in history.
+    if (unmatchedLive) byIdentity.entries.removeAll { it.value.childConversationId.isNullOrBlank() }
+    for (live in liveChildren) {
+        val id = live.childConversationId?.takeIf(String::isNotBlank) ?: continue
+        val identity = "child:$id"
+        val previous = byIdentity[identity]
+        if (previous == null) {
+            if (live.status.isActive) byIdentity[identity] = live
+        } else {
+            byIdentity[identity] = previous.copy(
+                status = if (live.status == ExecutionState.UNKNOWN && previous.status.isTerminal) previous.status else live.status,
+                role = live.role.ifBlank { previous.role },
+                agentType = previous.agentType.ifBlank { live.agentType },
+                resultSummary = live.resultSummary.ifBlank { previous.resultSummary }
+            )
+        }
+    }
+    return byIdentity.values.toList()
+}
+
 /** The composer owns the current plan; older plans are independent historical snapshots. */
 internal fun withoutCurrentTurnPlans(items: List<ChatFeedItem>): List<ChatFeedItem> {
     val start = items.indexOfLast { it is ChatFeedItem.User && !it.message.isSupplement }

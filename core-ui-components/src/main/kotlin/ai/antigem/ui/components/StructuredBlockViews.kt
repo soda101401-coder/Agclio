@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -109,7 +111,8 @@ fun PlanProgressCard(
     modifier: Modifier = Modifier,
     initiallyExpanded: Boolean = false,
     showDiffPreview: Boolean = true,
-    animateProgress: Boolean = true
+    animateProgress: Boolean = true,
+    showStatusCounts: Boolean = false
 ) {
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
     var expanded by remember(block.id, detailed, initiallyExpanded, showDiffPreview) {
@@ -145,6 +148,21 @@ fun PlanProgressCard(
         if (total > 0) {
             DsProgress(progress = (done.toFloat() / total).coerceIn(0f, 1f),
                 color = chatContentColors().success)
+            if (showStatusCounts) {
+                val counts = block.steps.groupingBy { it.executionState }.eachCount()
+                val statusText = listOf(ExecutionState.SUCCESS, ExecutionState.RUNNING, ExecutionState.QUEUED,
+                    ExecutionState.WAITING_APPROVAL, ExecutionState.WAITING_INPUT, ExecutionState.FAILED,
+                    ExecutionState.REJECTED, ExecutionState.TERMINATED, ExecutionState.CANCELED, ExecutionState.UNKNOWN)
+                    .mapNotNull { state -> counts[state]?.takeIf { it > 0 }?.let { count ->
+                        "$count ${when (state) {
+                            ExecutionState.QUEUED -> "待执行"
+                            ExecutionState.RUNNING -> "进行中"
+                            else -> executionStateLabel(state)
+                        }}"
+                    } }.joinToString(" · ")
+                Text(statusText, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             block.steps.forEach { step ->
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                     ExecutionStateGlyph(step.executionState, animate = active)
@@ -163,6 +181,41 @@ fun PlanProgressCard(
                 Text(block.markdownSummary, style = AntiGemDesign.typography.rowSubtitle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+    }
+}
+
+/** Compact status row shared by the plan popup's root and native child activities. */
+@Composable
+fun PlanAgentStatusRow(
+    title: String,
+    detail: String,
+    status: ExecutionState,
+    statusLabel: String = executionStateLabel(status),
+    mainAgent: Boolean = false
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = AntiGemDesign.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+    ) {
+        Box(Modifier.size(32.dp).clip(RoundedCornerShape(AntiGemDesign.radii.md))
+            .background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+            Icon(if (mainAgent) DsRoundedIcons.Agent else DsRoundedIcons.Branch,
+                contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(AntiGemDesign.sizes.agentExecutionIcon))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = AntiGemDesign.typography.rowSubtitle, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            Text(detail.trim().ifBlank { statusLabel }, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            ExecutionStateGlyph(status)
+            if (detail.isNotBlank()) Text(statusLabel, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 90.dp))
         }
     }
 }

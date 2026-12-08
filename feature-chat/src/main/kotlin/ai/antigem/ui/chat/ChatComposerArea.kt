@@ -59,6 +59,8 @@ import ai.antigem.domain.model.ChatMessage
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
+import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.theme.*
 import ai.antigem.ui.components.ChatInputBar
@@ -463,14 +465,25 @@ internal fun ChatComposerArea(
                                                     cornerRadius = AntiGemDesign.radii.popover,
                                                     backdrop = true
                                                 ) {
-                                                    Box(
+                                                    Column(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .verticalScroll(rememberScrollState())
+                                                            .verticalScroll(rememberScrollState()),
+                                                        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
                                                     ) {
                                                         ai.antigem.ui.components.PlanProgressCard(
                                                             block = latestPlan,
-                                                            initiallyExpanded = true
+                                                            initiallyExpanded = true,
+                                                            showStatusCounts = true
+                                                        )
+                                                        ai.antigem.ui.designsystem.DsHairlineDivider()
+                                                        ExecutionPlanAgentStatus(
+                                                            viewModel = viewModel,
+                                                            conversation = state.currentConv,
+                                                            messages = state.messages,
+                                                            snapshot = visibleRunSnapshot ?: state.activeRunState
+                                                                .takeIf { it.conversationId == convId },
+                                                            nativeConversations = chatSubagents
                                                         )
                                                     }
                                                 }
@@ -1022,6 +1035,89 @@ private fun nativeComposerSections(
     }
     ComposerCardSections(quotaWindows = windows, controlGroups = controlGroups)
 }
+}
+
+/** Read-only projection inside the existing plan popup; no extra agent state store. */
+@Composable
+private fun ExecutionPlanAgentStatus(
+    viewModel: ChatViewModel,
+    conversation: Conversation,
+    messages: List<ChatMessage>,
+    snapshot: AgentRunSnapshot?,
+    nativeConversations: List<Conversation>
+) {
+    val acpChildren = if (conversation.acpProvider != null) key(conversation.id) {
+        val flow = remember(viewModel, conversation.id) {
+            viewModel.activeAcp.map { session ->
+                session?.takeIf { it.transcript.conversation.id == conversation.id }?.nativeChildren.orEmpty()
+            }.distinctUntilChanged()
+        }
+        flow.collectAsStateWithLifecycle(initialValue = emptyList()).value
+    } else emptyList()
+    val children = remember(messages, acpChildren, nativeConversations) {
+        val live = acpChildren.map { it.toActivity() } + nativeConversations.map { child ->
+            StructuredBlock.SubagentActivity(
+                id = child.id, childConversationId = child.id,
+                status = when {
+                    child.runPhase == AgentRunPhase.WAITING_APPROVAL -> ExecutionState.WAITING_APPROVAL
+                    child.runPhase == AgentRunPhase.WAITING_INPUT -> ExecutionState.WAITING_INPUT
+                    child.runPhase == AgentRunPhase.COMPLETED -> ExecutionState.SUCCESS
+                    child.runPhase == AgentRunPhase.FAILED -> ExecutionState.FAILED
+                    child.runPhase == AgentRunPhase.CANCELED -> ExecutionState.CANCELED
+                    child.runPhase == AgentRunPhase.INTERRUPTED -> ExecutionState.TERMINATED
+                    child.runPhase.isActive || child.isRunning -> ExecutionState.RUNNING
+                    else -> ExecutionState.UNKNOWN
+                },
+                role = child.subagentRole.orEmpty().ifBlank { child.title },
+                agentType = child.subagentTypeName.orEmpty(),
+                resultSummary = child.runSummary.orEmpty()
+            )
+        }
+        planSubagents(messages, live)
+    }
+    val agentName = conversation.acpProviderName?.takeIf(String::isNotBlank)
+        ?: if (conversation.paseo) "Paseo" else when (conversation.agent) {
+            AgentKind.AGY -> "AGY"
+            AgentKind.CODEX -> "Codex"
+            AgentKind.OPENCODE -> "OpenCode"
+            AgentKind.CLAUDE -> "Claude Code"
+        }
+    val phase = snapshot?.phase
+    val mainState = when (phase) {
+        AgentRunPhase.WAITING_APPROVAL -> ExecutionState.WAITING_APPROVAL
+        AgentRunPhase.WAITING_INPUT -> ExecutionState.WAITING_INPUT
+        AgentRunPhase.COMPLETED -> ExecutionState.SUCCESS
+        AgentRunPhase.FAILED -> ExecutionState.FAILED
+        AgentRunPhase.CANCELED -> ExecutionState.CANCELED
+        AgentRunPhase.INTERRUPTED -> ExecutionState.TERMINATED
+        AgentRunPhase.QUEUED, AgentRunPhase.WAITING_MODEL -> ExecutionState.QUEUED
+        null, AgentRunPhase.IDLE -> ExecutionState.UNKNOWN
+        else -> ExecutionState.RUNNING
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Agent 状态", style = AntiGemDesign.typography.sectionTitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            snapshot?.takeIf { it.activeSubagentCountKnown == true && it.activeSubagentCount > 0 }?.activeSubagentCount?.let {
+                Text("$it 个子 Agent 运行中", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        ai.antigem.ui.components.PlanAgentStatusRow(
+            title = "$agentName · 主 Agent",
+            detail = snapshot?.targetObject.orEmpty(),
+            status = mainState,
+            statusLabel = snapshot?.effectiveLabel ?: "状态未报告",
+            mainAgent = true
+        )
+        children.forEach { child ->
+            ai.antigem.ui.components.PlanAgentStatusRow(
+                title = child.role.ifBlank { child.agentType }.ifBlank { "子 Agent" },
+                detail = child.taskPrompt.ifBlank { child.resultSummary },
+                status = child.status
+            )
+        }
+    }
 }
 
 @Composable

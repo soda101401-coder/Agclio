@@ -40,6 +40,26 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
+    fun planChildrenUseLatestIdentityAndNativeLifecycleWithoutOldTasks() {
+        val user = ChatMessage(conversationId = "c", role = MessageRole.USER, content = "task")
+        val old = StructuredBlock.SubagentActivity(id = "old", childConversationId = "old-child", status = ExecutionState.SUCCESS)
+        val started = StructuredBlock.SubagentActivity(id = "start", childConversationId = "child",
+            taskPrompt = "Inspect source", status = ExecutionState.RUNNING)
+        val complete = started.copy(id = "end", taskPrompt = "", status = ExecutionState.SUCCESS)
+        val reply = ChatMessage(conversationId = "c", role = MessageRole.ASSISTANT, content = "")
+        val messages = listOf(user, reply.copy(structuredBlocks = listOf(old)), user,
+            reply.copy(structuredBlocks = listOf(started, complete)))
+        val displayed = planSubagents(messages, listOf(complete.copy(status = ExecutionState.RUNNING)))
+        assertEquals(1, displayed.size)
+        assertEquals("Inspect source", displayed.single().taskPrompt)
+        assertEquals(ExecutionState.RUNNING, displayed.single().status)
+        val unlinked = started.copy(childConversationId = null)
+        val registered = planSubagents(listOf(user, reply.copy(structuredBlocks = listOf(unlinked))),
+            listOf(started))
+        assertEquals(listOf("child"), registered.map { it.childConversationId })
+    }
+
+    @Test
     fun plansAreSeparateFromExecutionRecordsAndOnlyCurrentPlanMovesToComposer() {
         val oldPrompt = ChatFeedItem.User(ChatMessage(id = "old", conversationId = "c", role = MessageRole.USER, content = "old"))
         val prompt = ChatFeedItem.User(ChatMessage(id = "new", conversationId = "c", role = MessageRole.USER, content = "new"))
