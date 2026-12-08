@@ -942,9 +942,21 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
         }
         if (turnEnd && !t.unifiedDiff.isNullOrBlank() && items.none { it.type == "fileChange" }) {
             val diffText = t.unifiedDiff!!
-            val lines = diffText.lines()
-            val added = lines.count { it.startsWith("+") && !it.startsWith("+++") }
-            val removed = lines.count { it.startsWith("-") && !it.startsWith("---") }
+            val parsedEntries = parseUnifiedDiffEntries(diffText)
+            val entries = if (parsedEntries.isNotEmpty()) parsedEntries else {
+                val lines = diffText.lines()
+                val added = lines.count { it.startsWith("+") && !it.startsWith("+++") }
+                val removed = lines.count { it.startsWith("-") && !it.startsWith("---") }
+                listOf(
+                    FileDiffEntry(
+                        path = "变更汇总",
+                        changeType = "modify",
+                        addedLines = added.takeIf { it > 0 || diffText.isNotEmpty() },
+                        removedLines = removed.takeIf { it > 0 || diffText.isNotEmpty() },
+                        diffPreview = diffText
+                    )
+                )
+            }
             blocks.add(
                 StructuredBlock.FileDiff(
                     id = "diff_${safeId(t.id)}",
@@ -952,16 +964,8 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
                     timestampMs = t.completedAt ?: t.startedAt ?: System.currentTimeMillis(),
                     status = if (running) ExecutionState.RUNNING else ExecutionState.SUCCESS,
                     nativeEventId = "${t.id}_diff",
-                    entries = listOf(
-                        FileDiffEntry(
-                            path = "变更汇总",
-                            changeType = "modify",
-                            addedLines = added.takeIf { it > 0 || diffText.isNotEmpty() },
-                            removedLines = removed.takeIf { it > 0 || diffText.isNotEmpty() },
-                            diffPreview = diffText
-                        )
-                    ),
-                    summary = "本轮文件变更汇总"
+                    entries = entries,
+                    summary = if (entries.size > 1) "本轮文件变更汇总（${entries.size} 个文件）" else "本轮文件变更汇总"
                 )
             )
         }
@@ -1497,5 +1501,51 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
 
         fun errorMarker(title: String, message: String, details: String?): String =
             ChatErrorPresentation(title, message, fullError = details.orEmpty()).marker()
+    }
+}
+
+private fun parseUnifiedDiffEntries(diffText: String): List<FileDiffEntry> {
+    val rawLines = diffText.lines()
+    val sections = mutableListOf<MutableList<String>>()
+    for (line in rawLines) {
+        if (line.startsWith("diff --git ")) {
+            sections.add(mutableListOf(line))
+        } else if (sections.isNotEmpty()) {
+            sections.last().add(line)
+        } else if (line.startsWith("--- ") && sections.isEmpty()) {
+            sections.add(mutableListOf(line))
+        }
+    }
+    if (sections.isEmpty()) return emptyList()
+    return sections.mapNotNull { sec ->
+        val text = sec.joinToString("\n").trimEnd()
+        if (text.isBlank()) return@mapNotNull null
+        val gitHeader = sec.firstOrNull { it.startsWith("diff --git ") }
+        val plusLine = sec.firstOrNull { it.startsWith("+++ ") }?.removePrefix("+++ ")?.trim()
+        val minusLine = sec.firstOrNull { it.startsWith("--- ") }?.removePrefix("--- ")?.trim()
+        val rawPath = when {
+            !plusLine.isNullOrBlank() && plusLine != "/dev/null" -> plusLine.removePrefix("b/")
+            !minusLine.isNullOrBlank() && minusLine != "/dev/null" -> minusLine.removePrefix("a/")
+            gitHeader != null -> gitHeader.removePrefix("diff --git ").substringAfter(" b/", "").ifBlank {
+                gitHeader.removePrefix("diff --git ").substringAfter(" ", "").removePrefix("b/")
+            }
+            else -> ""
+        }.trim().trim('"')
+        if (rawPath.isBlank()) return@mapNotNull null
+        val changeType = when {
+            sec.any { it.startsWith("new file mode") } || minusLine == "/dev/null" -> "add"
+            sec.any { it.startsWith("deleted file mode") } || plusLine == "/dev/null" -> "delete"
+            sec.any { it.startsWith("rename from ") || it.startsWith("rename to ") } -> "rename"
+            else -> "modify"
+        }
+        val added = sec.count { it.startsWith("+") && !it.startsWith("+++") }
+        val removed = sec.count { it.startsWith("-") && !it.startsWith("---") }
+        FileDiffEntry(
+            path = rawPath,
+            changeType = changeType,
+            addedLines = added.takeIf { it > 0 || text.isNotEmpty() },
+            removedLines = removed.takeIf { it > 0 || text.isNotEmpty() },
+            diffPreview = text
+        )
     }
 }

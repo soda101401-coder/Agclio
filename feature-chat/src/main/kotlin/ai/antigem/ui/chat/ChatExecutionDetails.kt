@@ -210,8 +210,11 @@ internal fun ExecutionRecordDetails(
             }
         }
         Box(if (bounded) Modifier.weight(1f, fill = false) else Modifier) {
-            val visible = if (tab == ExecutionDetailTab.STEPS) records.filterNot { it.isTechnicalLogOnly() }
+            val rawVisible = if (tab == ExecutionDetailTab.STEPS) records.filterNot { it.isTechnicalLogOnly() }
                 else records.filter { tab in it.executionDetailTabs() }
+            val visible = remember(tab, rawVisible) {
+                if (tab == ExecutionDetailTab.DIFF) mergeTurnFileDiffs(rawVisible) else rawVisible
+            }
             if (visible.isEmpty()) {
                 Text(stringResource(R.string.agclio_execution_no_records),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -232,3 +235,58 @@ internal fun ExecutionRecordDetails(
     }
 }
 
+private fun mergeTurnFileDiffs(records: List<ChatFeedItem>): List<ChatFeedItem> {
+    val diffItems = records.mapNotNull { item ->
+        val structured = item as? ChatFeedItem.Structured ?: return@mapNotNull null
+        val diff = structured.block as? ai.antigem.domain.model.StructuredBlock.FileDiff ?: return@mapNotNull null
+        structured to diff
+    }
+    if (diffItems.size <= 1) return records
+    val grouped = LinkedHashMap<String, MutableList<ai.antigem.domain.model.FileDiffEntry>>()
+    diffItems.forEach { (_, diff) ->
+        diff.entries.forEach { entry ->
+            val key = entry.path.trim().ifBlank { "未命名文件" }
+            grouped.getOrPut(key) { mutableListOf() }.add(entry)
+        }
+    }
+    val mergedEntries = grouped.map { (path, list) ->
+        val first = list.first()
+        val last = list.last()
+        val changeType = when {
+            last.changeType == "delete" -> "delete"
+            first.changeType == "add" -> "add"
+            else -> last.changeType.ifBlank { first.changeType }
+        }
+        val anyAdded = list.any { it.addedLines != null }
+        val anyRemoved = list.any { it.removedLines != null }
+        val previews = list.map { it.diffPreview.trimEnd() }.filter { it.isNotBlank() }
+        ai.antigem.domain.model.FileDiffEntry(
+            path = path,
+            changeType = changeType,
+            addedLines = if (anyAdded) list.sumOf { it.addedLines ?: 0 } else null,
+            removedLines = if (anyRemoved) list.sumOf { it.removedLines ?: 0 } else null,
+            diffPreview = previews.joinToString("\n")
+        )
+    }
+    val firstItem = diffItems.first().first
+    val firstBlock = diffItems.first().second
+    val lastBlock = diffItems.last().second
+    val mergedStatus = when {
+        diffItems.any { it.second.status.isActive } -> ai.antigem.domain.model.ExecutionState.RUNNING
+        diffItems.any { it.second.status == ai.antigem.domain.model.ExecutionState.FAILED } -> ai.antigem.domain.model.ExecutionState.FAILED
+        else -> lastBlock.status
+    }
+    val mergedBlock = ai.antigem.domain.model.StructuredBlock.FileDiff(
+        id = "merged_diff_${firstBlock.id}",
+        sequence = firstBlock.sequence,
+        timestampMs = lastBlock.timestampMs,
+        status = mergedStatus,
+        entries = mergedEntries,
+        summary = "本轮文件变更汇总（${mergedEntries.size} 个文件）"
+    )
+    val mergedRecord = firstItem.copy(key = "merged_diff_${firstItem.key}", block = mergedBlock)
+    val others = records.filterNot { item ->
+        item is ChatFeedItem.Structured && item.block is ai.antigem.domain.model.StructuredBlock.FileDiff
+    }
+    return listOf(mergedRecord) + others
+}
