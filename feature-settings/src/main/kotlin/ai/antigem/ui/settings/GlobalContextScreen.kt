@@ -63,27 +63,6 @@ import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsSoftSelectedFill
 
-/** The row on Settings → Agents that opens [GlobalContextScreen]. */
-@Composable
-fun GlobalContextEntryRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val builtInOn by GlobalContext.builtInEnabled.collectAsState()
-    val entries by GlobalContext.entries.collectAsState()
-    val own = entries.count { it.enabled }
-    DsGroupedCard(modifier = modifier) {
-        DsSettingsRow(
-            title = stringResource(R.string.global_context_screen_global_context),
-            subtitle = stringResource(
-                R.string.global_context_screen_built_in_of_yours_on,
-                (if (builtInOn) "on" else "off").toString(),
-                own.toString()
-            ),
-            icon = DsRoundedIcons.Context,
-            showChevron = true,
-            onClick = onClick
-        )
-    }
-}
-
 /**
  * Settings → Agents → Global context: the app's editable built-in context and the user's own
  * entries, each sent in the first message of a chat or with every message.

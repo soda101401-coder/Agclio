@@ -676,7 +676,7 @@ private fun ProjectMemoryIndexPanel(
                 DsSettingsRow(title = item.target.label,
                     subtitle = item.error ?: if (item.unresolved.isEmpty()) "已分配 ${item.references.size} 条"
                         else "已分配 ${item.references.size} 条 · ${item.unresolved.size} 条未匹配",
-                    showChevron = true, enabled = !busy, onClick = { destination = item.target })
+                    showChevron = false, enabled = !busy, onClick = { destination = item.target })
             }
         } else if (inventoryError != null) DsHintBanner(text = inventoryError.orEmpty(), tone = DsStatusTone.DANGER)
         else if (!busy) DsLoadingRow("正在核验各目标索引…")

@@ -167,7 +167,7 @@ internal fun AgyNativeConfigScreen(
                         Text("${state.runtimeId} · ${state.path}", style = MaterialTheme.typography.bodySmall)
                         Text(if (state.exists) "原生配置已读取" else "尚无文件 · 保存时创建",
                             style = MaterialTheme.typography.bodySmall)
-                        DsSettingsRow(title = "高级配置（settings.json）", expanded = showEditor,
+                        DsSettingsRow(title = "高级配置（${state.path.substringAfterLast('/').ifBlank { "settings.json" }}）", expanded = showEditor,
                             onClick = { showEditor = !showEditor })
                         DsExpandableContent(expanded = showEditor) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

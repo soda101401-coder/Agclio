@@ -84,7 +84,8 @@ fun StemRenderingScreen() {
                     subtitle = mb(RenderBundle.BUNDLE_SIZE) + " · " +
                         stringResource(if (installed) R.string.claude_settings_screen_installed else R.string.agclio_chat_not_installed),
                     icon = DsRoundedIcons.Download,
-                    showChevron = true,
+                    expanded = showBundle || status is RenderBundle.Status.Downloading ||
+                        status == RenderBundle.Status.Extracting || status is RenderBundle.Status.Failed,
                     onClick = { showBundle = !showBundle }
                 )
                 DsExpandableContent(expanded = showBundle || status is RenderBundle.Status.Downloading ||

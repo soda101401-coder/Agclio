@@ -415,7 +415,6 @@ private fun GitHubSignOut(state: GitHubManager.State, cardBg: Color) {
             showChevron = false
         )
     }
-    state.busy?.let { Busy(it, onCancel = null) }
     if (confirmLogout) {
         DsConfirmDialog(
             title = stringResource(R.string.git_hub_screen_sign_out_of_github),

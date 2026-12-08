@@ -433,12 +433,6 @@ private fun AgentSkillsScopedContent(agent: AgentKind?, accent: Color, showAdd: 
     }
 }
 
-/** Separate import and local management pages reuse the same backend. */
-@Composable
-fun AgentSkillsDialog(agent: AgentKind, accent: Color, title: String, onDismiss: () -> Unit) {
-    AgentSkillsSubPage(agent, accent, title, onDismiss = onDismiss)
-}
-
 @Composable
 internal fun AgentSkillsSubPage(agent: AgentKind?, accent: Color, title: String, addOnly: Boolean = false,
     manageOnly: Boolean = false, onDismiss: () -> Unit) {
@@ -528,21 +522,4 @@ fun AgyGitHubPluginDialog(accent: Color, onInstalled: () -> Unit, onDismiss: () 
     }
 }
 
-/** A slim row at the top of a list: what it adds, and a button that opens the GitHub dialog. */
-@Composable
-fun GitHubActionRow(title: String, subtitle: String, button: String, accent: Color, onClick: () -> Unit) {
-    DsGroupedCard {
-        Row(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = AntiGemDesign.typography.rowTitle)
-                Text(subtitle, style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.width(AntiGemDesign.spacing.sm))
-            DsButton(
-                text = button,
-                onClick = onClick,
-                kind = DsButtonKind.SECONDARY
-            )
-        }
-    }
-}
+

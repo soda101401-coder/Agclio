@@ -186,8 +186,8 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
             DsSettingsGroup(1) {
                 DsSettingsRow(title = "管理已安装 CLI 版本", subtitle = "切换已校验的本地版本，不清除账户或历史",
                     icon = DsRoundedIcons.Settings, enabled = !busy && terminal == null,
-                    showChevron = true, onClick = {
-                        run { releases = LocalCliJobs.installedReleases(context, "agy") }
+                    expanded = releases != null, onClick = {
+                        releases = if (releases != null) null else LocalCliJobs.installedReleases(context, "agy")
                     })
             }
             releases?.let { inventory ->

@@ -34,20 +34,6 @@ private fun pairs(text: String, delimiter: Char): Map<String, String> =
     }
 
 @Composable
-internal fun SharedMcpSubPage(
-    agy: AgyMcpManager,
-    claude: ClaudeConfigManager?,
-    codex: CodexChatBackend?,
-    openCode: OpenCodeChatBackend?,
-    agents: Set<AgentKind>,
-    onDismiss: () -> Unit
-) {
-    SettingsSubPage(title = stringResource(R.string.shared_mcp_title), onBack = onDismiss) {
-        SharedMcpContent(agy, claude, codex, openCode, agents)
-    }
-}
-
-@Composable
 internal fun SharedMcpContent(
     agy: AgyMcpManager,
     claude: ClaudeConfigManager?,

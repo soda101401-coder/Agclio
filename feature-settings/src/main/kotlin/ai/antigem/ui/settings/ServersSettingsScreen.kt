@@ -1049,15 +1049,6 @@ internal fun ServersSubScreen(
                     Text("认证凭据", style = AntiGemDesign.typography.rowTitle)
                     SettingsSegments(listOf("password" to "密码", "key" to "私钥"), authTab, { authTab = it })
                     if (authTab == "password") {
-                    DsPasswordField(
-                        value = sshPass,
-                        onValueChange = { sshPass = it; sshTestStatus = null; saveFeedback = null },
-                        label = stringResource(R.string.servers_settings_screen_password_optional_when_a_key_is_set),
-                        showDescription = "显示密码",
-                        hideDescription = "隐藏密码",
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
                         if (sshKey.isNotBlank()) {
                             Hint("已配置私钥，连接时仍可使用私钥。")
                             DsSettingsRow(title = "移除私钥", destructive = true, onClick = {

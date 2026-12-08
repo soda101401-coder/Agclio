@@ -136,32 +136,6 @@ fun ChrootRuntimeCard(
     }
 }
 
-/** Where agents run → This phone · Termux: installed or not, install, and the full app wipe. */
-@Composable
-fun TermuxRuntimeCard(
-    cardBg: Color,
-    cardBorder: BorderStroke,
-    onInstall: () -> Unit,
-    onInstalled: () -> Unit = {}
-) {
-    val context = LocalContext.current
-    val installerState by LocalEnvironmentManager.installerState.collectAsState()
-    val installed = remember(installerState) { LocalEnvironmentManager.isTermuxInstalled(context) }
-    LaunchedEffect(installerState) {
-        if (installerState is ai.antigem.data.local.LocalInstallerState.Success) onInstalled()
-    }
-    ChrootSection(
-        "Agclio",
-        if (installed) stringResource(R.string.agclio_ui_runtime_installed)
-        else stringResource(R.string.agclio_ui_runtime_not_installed),
-        DsRoundedIcons.Terminal, AppColors.accentIndigo, cardBg, cardBorder
-    ) {
-        if (!installed) {
-            DsButton(text = "安装 Agclio 的环境", onClick = onInstall)
-        }
-    }
-}
-
 private enum class ChrootManagePage(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     CONFIG("挂载与网络设置", DsRoundedIcons.Settings),
     PACKAGES("软件包", DsRoundedIcons.Package),
