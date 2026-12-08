@@ -66,7 +66,10 @@ object LinuxEnvironmentManager {
     /** Read from disk so the UI and separate runtime service share one preference. */
     fun executorPreference(context: Context, distro: LinuxTerminalRuntime): LinuxExecutorPreference {
         val file = executorPreferenceFile(context, distro)
-        if (!file.exists()) return LinuxExecutorPreference.AUTO
+        if (!file.exists()) {
+            return if (canExecute(context, LinuxExecPolicy.DEFAULT)) LinuxExecutorPreference.CREST
+            else LinuxExecutorPreference.AUTO
+        }
         return LinuxExecutorPreference.valueOf(file.readText().trim())
     }
 

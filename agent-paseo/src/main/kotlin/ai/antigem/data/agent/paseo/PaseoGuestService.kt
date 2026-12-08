@@ -19,7 +19,7 @@ internal class PaseoGuestService(private val context: Context) {
         val home: File get() = File(directory, "state")
         val guestHome: String get() = "$guestRoot/state"
         fun runtime(context: Context): RuntimeEnvironment =
-            RuntimeEnvironments.independentLinux(context, distro, LinuxExecutorPreference.AUTO)
+            RuntimeEnvironments.independentLinux(context, distro, LinuxEnvironmentManager.executorPreference(context, distro))
     }
 
     fun locationFor(runtime: RuntimeEnvironment): Location? =
