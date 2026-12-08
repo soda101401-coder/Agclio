@@ -171,7 +171,6 @@
     <string name="claude_settings_screen_refresh_usage">"刷新使用情况"</string>
     <string name="claude_settings_screen_could_not_update">"无法更新：%1$s"</string>
     <string name="claude_settings_screen_plan_limits_are_not_available_for_this">"此帐户没有计划限制（API 计费没有 5 小时/每周限制）。"</string>
-    <string name="claude_settings_screen_these_apply_to_new_claude_chats_saved">"这些适用于新的 Claude 聊天（保存在 ~/.claude/settings.json 中，与终端 CLI 共享）。"</string>
     <string name="claude_settings_screen_default_model">"默认模型"</string>
     <string name="claude_settings_screen_default_effort">"默认努力"</string>
     <string name="claude_settings_screen_reason_before_answering">"回答前启用推理"</string>
@@ -209,7 +208,6 @@
     <string name="claude_settings_screen_searching">"正在寻找…"</string>
     <string name="claude_settings_screen_plugin_s">"%1$s 插件"</string>
     <string name="claude_settings_screen_install">"安装"</string>
-    <string name="claude_settings_screen_a_marketplace_is_a_catalog_of_plugins">"市场是插件的目录（带有 marketplace.json 的 git 仓库）。点击其中一个即可查看其插件并在此处安装它们；Discover 列出了每个市场的插件。刷新即可获取最新的插件。"</string>
     <string name="claude_settings_screen_add_a_marketplace">"添加市场"</string>
     <string name="claude_settings_screen_github_owner_repo_a_git_url_or">"GitHub 所有者/仓库、git URL 或 URL 到 marketplace.json"</string>
     <string name="claude_settings_screen_hide_plugins">"隐藏插件"</string>
@@ -223,15 +221,12 @@
     <string name="claude_settings_screen_disabling">"禁用…"</string>
     <string name="claude_settings_screen_working">"工作…"</string>
     <string name="claude_settings_screen_instructions_claude_md">"使用说明（CLAUDE.md）"</string>
-    <string name="claude_settings_screen_rules_claude_follows_in_every_chat_new">"每次聊天都遵循 Claude 规则。新的聊天记录会立即阅读；已经运行的聊天会在下次 Claude 进程启动时读取它们。"</string>
     <string name="claude_settings_screen_all_projects">"所有项目"</string>
     <string name="claude_settings_screen_instructions_claude_follows_in_every_chat_prefer"># Claude 在每次聊天中遵循的说明\n- 优先使用 Kotlin 协程\n- 提交前运行 ./gradlew test</string>
     <string name="claude_settings_screen_claude_s_memory">"Claude 的记忆 · %1$s"</string>
-    <string name="claude_settings_screen_notes_claude_saved_by_itself_while_working">"Claude 在处理此项目时自行保存的笔记。你询问 Claude 记得什么时，它会查阅这些笔记。"</string>
     <string name="claude_settings_screen_no_notes_yet_ask_claude_to_remember">"还没有笔记。要求 Claude 记住一些内容，它会将其保存在这里。"</string>
     <string name="claude_settings_screen_delete">"删除 %1$s 吗？"</string>
     <string name="claude_settings_screen_claude_forgets_what_this_note_says">"Claude 会忘记这条备注的内容。"</string>
-    <string name="claude_settings_screen_every_claude_code_setting_lives_here_permissions">"在这里设置 Claude Code 的权限、钩子、环境变量、模型和状态栏等内容。更改会应用到新的 Claude 聊天。"</string>
     <string name="claude_settings_screen_validate_save">"验证并保存"</string>
     <string name="claude_status_views_the_first_message_of_a_chat_starts">"聊天的第一条消息以 Claude Code 开头，这在电话上可能需要一些时间。"</string>
     <string name="claude_permission_panel_review_plan">"审核计划"</string>

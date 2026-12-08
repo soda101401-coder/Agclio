@@ -83,7 +83,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.launch
 
-/** Settings → 聊天：显示偏好、历史组织、全局上下文、记忆与扩展。 */
+/** Settings → 聊天：消息显示、工作区分组、通知反馈与内容渲染。 */
 @Composable
 internal fun ChatSettingsScreen(
     authPrefs: AuthPreferences,
@@ -170,10 +170,13 @@ internal fun ChatSettingsScreen(
         NotificationsSettingsGroup(cardBg)
 
         DsSettingsGroup(1, containerColor = cardBg) {
-            DsSettingsRow(stringResource(SettingsSection.STEM_RENDERING.titleRes),
+            DsSettingsRow(
+                title = stringResource(SettingsSection.STEM_RENDERING.titleRes),
+                subtitle = stringResource(SettingsSection.STEM_RENDERING.subtitleRes),
                 icon = DsRoundedIcons.Code, showChevron = true,
                 trailingText = if (stemInstalled) stringResource(R.string.claude_settings_screen_installed) else null,
-                onClick = { onNavigate(SettingsSection.STEM_RENDERING) })
+                onClick = { onNavigate(SettingsSection.STEM_RENDERING) }
+            )
         }
     }
 }
@@ -268,7 +271,7 @@ internal fun ExtensionsMenuScreen(
     }
 }
 
-/** Settings → 数据与安全：备份恢复、项目检查点与数据保护。 */
+/** Settings → 数据与安全：备份恢复、项目检查点、旧记忆与历史档案及数据保护。 */
 @Composable
 internal fun DataAndSecurityMenuScreen(
     isLocalToolsInstalled: Boolean,
@@ -281,14 +284,19 @@ internal fun DataAndSecurityMenuScreen(
 
     SettingsRowList(
         cardBg = cardBg,
-        groupLabels = listOf(stringResource(R.string.settings_group_backup), stringResource(R.string.settings_group_protection)),
+        groupLabels = listOf(
+            stringResource(R.string.settings_group_backup),
+            stringResource(R.string.settings_group_legacy_archive),
+            stringResource(R.string.settings_group_protection)
+        ),
         groups = listOf(
             listOfNotNull(
                 if (isLocalToolsInstalled && !AuthPreferences.currentRemoteMode) {
                     SettingsRowItem(
                         DsRoundedIcons.BackupRestore,
                         c.info,
-                        stringResource(SettingsSection.BACKUPS.titleRes)
+                        stringResource(SettingsSection.BACKUPS.titleRes),
+                        subtitle = stringResource(SettingsSection.BACKUPS.subtitleRes)
                     ) { onNavigate(SettingsSection.BACKUPS) }
                 } else null,
                 SettingsRowItem(
@@ -301,14 +309,24 @@ internal fun DataAndSecurityMenuScreen(
                         null -> null
                         else -> stringResource(R.string.settings_off)
                     },
-                    valueColor = if (checkpointSettings?.isOn == true) QuotaGreen else null
+                    valueColor = if (checkpointSettings?.isOn == true) QuotaGreen else null,
+                    subtitle = stringResource(SettingsSection.PROJECT_CHECKPOINTS.subtitleRes)
                 ) { onNavigate(SettingsSection.PROJECT_CHECKPOINTS) }
+            ),
+            listOf(
+                SettingsRowItem(
+                    DsRoundedIcons.Memory,
+                    c.accentAlt,
+                    stringResource(SettingsSection.AGENT_MEMORY.titleRes),
+                    subtitle = stringResource(SettingsSection.AGENT_MEMORY.subtitleRes)
+                ) { onNavigate(SettingsSection.AGENT_MEMORY) }
             ),
             listOf(
                 SettingsRowItem(
                     DsRoundedIcons.Security,
                     c.success,
-                    stringResource(SettingsSection.DATA_PROTECTION.titleRes)
+                    stringResource(SettingsSection.DATA_PROTECTION.titleRes),
+                    subtitle = stringResource(SettingsSection.DATA_PROTECTION.subtitleRes)
                 ) { onNavigate(SettingsSection.DATA_PROTECTION) }
             )
         )

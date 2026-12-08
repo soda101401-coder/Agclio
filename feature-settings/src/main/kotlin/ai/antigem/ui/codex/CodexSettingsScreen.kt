@@ -644,8 +644,7 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
         ai.antigem.ui.settings.SettingsSection(
-            title = "原生记忆接口",
-            footer = "记忆由 Codex 自己生成。通过官方配置接口管理生成与使用，不启动额外模型、不改写原生记忆文件。旧版 CLI 可能不支持。"
+            title = "原生记忆接口"
         ) {
             SettingsContentCard {
                 Row(

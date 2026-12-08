@@ -323,7 +323,6 @@ private fun IndependentLinuxDetail(
                     }
                 })
         }
-        SettingsSectionFooter(stringResource(R.string.linux_executor_new_processes))
         executorError?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val actions = mutableListOf<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>>()
         val maintenance = mutableListOf<Pair<String, LinuxMaintenanceOperation>>()
@@ -442,7 +441,6 @@ private fun IndependentLinuxDetail(
                         Text("$name · $label", style = AntiGemDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Hint(stringResource(R.string.linux_tool_probe_boundary))
                 }
             }
         }

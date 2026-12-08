@@ -171,7 +171,6 @@ fun AdbConnectScreen(cardBg: Color) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.adb_connect_screen_reconnect_automatically), style = AntiGemDesign.typography.rowTitle)
-                    Hint(stringResource(R.string.adb_connect_screen_when_wireless_debugging_turns_on_again_for))
                 }
                 Spacer(Modifier.width(AntiGemDesign.spacing.sm))
                 DsSwitch(checked = state.autoReconnect, onCheckedChange = AdbConnectManager::setAutoReconnect)
@@ -191,15 +190,6 @@ fun AdbConnectScreen(cardBg: Color) {
             })
         }
 
-        if (connected != null) {
-            SettingsSection(title = stringResource(R.string.adb_connect_screen_use_it_in_the_terminal)) {
-                DsGroupedCard(containerColor = cardBg) {
-                    Column(Modifier.padding(SettingsDesign.PageGutter)) {
-                        Mono("adb devices\nadb shell\nadb install app.apk")
-                    }
-                }
-            }
-        }
     }
     page?.let { selected ->
         SettingsSubPage(title = selected, onBack = { page = null }) {
@@ -260,13 +250,12 @@ fun AdbConnectScreen(cardBg: Color) {
             }
             CheckRow("开发者选项", devOptionsOn)
             CheckRow("无线调试", wirelessOn)
-            Hint(
-                when {
-                    !devOptionsOn -> stringResource(R.string.adb_connect_screen_open_about_phone_and_tap_build_number)
-                    !wirelessOn -> stringResource(R.string.adb_connect_screen_in_developer_options_turn_on_wireless_debugging)
-                    else -> stringResource(R.string.adb_connect_screen_ready_wireless_debugging_uses_a_new_port)
-                }
-            )
+            if (!devOptionsOn || !wirelessOn) {
+                Hint(
+                    if (!devOptionsOn) stringResource(R.string.adb_connect_screen_open_about_phone_and_tap_build_number)
+                    else stringResource(R.string.adb_connect_screen_in_developer_options_turn_on_wireless_debugging)
+                )
+            }
             if (!wirelessReady) {
                 DsButton(
                     text = if (devOptionsOn) stringResource(R.string.adb_connect_screen_open_wireless_debugging) else stringResource(R.string.adb_connect_screen_open_about_phone),
@@ -376,14 +365,20 @@ internal fun StepCard(
 
 @Composable
 private fun PairingSteps() {
+    var expanded by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-        listOf(
-            "点「开始配对」。会出现一条通知，并打开无线调试。",
-            "点「使用配对码配对设备」。",
-            "下拉通知栏，把 6 位配对码填进 Agclio 的通知里。",
-        ).forEachIndexed { i, text -> Hint("${i + 1}. $text") }
-        DsHintBanner(text = stringResource(R.string.adb_connect_screen_stay_in_settings_while_you_do_this),
-            tone = DsStatusTone.WARNING)
+        DsDisclosureHeader(title = "配对步骤", expanded = expanded, onToggle = { expanded = !expanded }, compact = true)
+        DsExpandableContent(expanded = expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                listOf(
+                    "点「开始配对」。会出现一条通知，并打开无线调试。",
+                    "点「使用配对码配对设备」。",
+                    "下拉通知栏，把 6 位配对码填进 Agclio 的通知里。",
+                ).forEachIndexed { i, text -> Hint("${i + 1}. $text") }
+                DsHintBanner(text = stringResource(R.string.adb_connect_screen_stay_in_settings_while_you_do_this),
+                    tone = DsStatusTone.WARNING)
+            }
+        }
     }
 }
 

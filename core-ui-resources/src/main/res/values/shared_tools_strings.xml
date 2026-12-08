@@ -5,7 +5,6 @@
     <string name="shared_tools_install">Install</string>
     <string name="shared_tools_retry">Retry</string>
     <string name="shared_tools_cancel">Installing · Tap to cancel</string>
-    <string name="shared_tools_scope">Experimental: independent ARM64 glibc Linux sessions using Crest only. Termux, PRoot, Alpine and existing Agent defaults are unchanged.</string>
     <string name="shared_tools_languages">Languages &amp; runtimes</string>
     <string name="shared_tools_commands">Command-line tools</string>
     <string name="shared_tools_build">Build tools</string>
@@ -34,7 +33,6 @@
     <string name="shared_tools_clear_cache">Clear download cache</string>
     <string name="shared_tools_choose_version">Choose version</string>
     <string name="shared_tools_online_versions">%1$s versions</string>
-    <string name="shared_tools_online_note">Recent compatible publisher releases. Older releases may no longer receive security updates.</string>
     <string name="shared_tools_online_installed">Installed</string>
     <string name="shared_tools_no_online_versions">No compatible versions returned</string>
 </resources>

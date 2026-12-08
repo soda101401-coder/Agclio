@@ -14,7 +14,6 @@
     <string name="adb_connect_screen_wireless_debugging_needs_android_11_or_newer">"无线调试需要 Android 11 或更高版本。在此手机上，从计算机运行一次“adb tcpip 5555”，然后连接到下面的 localhost 端口 5555。"</string>
     <string name="adb_connect_screen_open_about_phone_and_tap_build_number">"打开“关于手机”并点击“版本号”7 次以解锁“开发者选项”。"</string>
     <string name="adb_connect_screen_in_developer_options_turn_on_wireless_debugging">"在开发者选项中，打开无线调试。你的手机必须连接 Wi-Fi。"</string>
-    <string name="adb_connect_screen_ready_wireless_debugging_uses_a_new_port">"准备好。无线调试每次开启时都会使用一个新端口；Agclio 为你找到它。"</string>
     <string name="adb_connect_screen_open_wireless_debugging">"打开无线调试"</string>
     <string name="adb_connect_screen_open_about_phone">"打开关于手机"</string>
     <string name="adb_connect_screen_pair_this_device">"与此设备配对"</string>
@@ -28,8 +27,6 @@
     <string name="adb_connect_screen_auto">"自动"</string>
     <string name="adb_connect_screen_leave_the_port_empty_to_find_it">"将端口留空即可自动找到它（仅限此手机）。对于其他设备，输入其 IP 和端口。"</string>
     <string name="adb_connect_screen_reconnect_automatically">"自动重新连接"</string>
-    <string name="adb_connect_screen_when_wireless_debugging_turns_on_again_for">"当无线调试再次打开时，例如 Wi-Fi 重新连接后，Agclio 会找到新端口并在运行时进行连接。"</string>
-    <string name="adb_connect_screen_use_it_in_the_terminal">"在终端中使用它"</string>
     <string name="adb_connect_screen_stay_in_settings_while_you_do_this">"执行此操作时请留在“设置”中。一旦你离开，Android 就会关闭配对对话框。"</string>
     <string name="adb_connect_screen_hide_manual_pairing">"隐藏手动配对"</string>
     <string name="adb_connect_screen_pair_manually_instead">"改为手动配对"</string>
@@ -48,7 +45,6 @@
     <string name="agent_history_screen_the_agents_can_no_longer_look_it">"智能体无法再查找，并且该聊天记录不会再次保存。聊天本身会保留。"</string>
     <string name="agent_memory_screen_saved_chats">"保存的聊天记录"</string>
     <string name="agent_memory_screen_memories">"回忆"</string>
-    <string name="agent_memory_screen_kept_while_memory_is_off_agents_do">"关闭记忆时仍会保留；智能体无法获取这些记忆"</string>
     <string name="agent_memory_screen_search_memories_and_past_chats">"搜索记忆和过去的聊天记录"</string>
     <string name="agent_memory_screen_nothing_found">"什么也没找到。"</string>
     <string name="agent_memory_screen_new_memory">"新记忆"</string>
@@ -125,7 +121,6 @@
     <string name="git_hub_screen_install_guide">"安装指南"</string>
     <string name="git_hub_screen_install_gh">"安装 gh"</string>
     <string name="git_hub_screen_sign_in_to_github">"登录 GitHub"</string>
-    <string name="git_hub_screen_sign_in_with_your_browser_github_shows">"使用浏览器登录：GitHub 显示一个简短的代码进行确认，然后 git、终端和你的智能体可以使用你的仓库，也可以是私有仓库。"</string>
     <string name="git_hub_screen_sign_in_with_browser">"使用浏览器登录"</string>
     <string name="git_hub_screen_your_one_time_code">"你的一次性代码"</string>
     <string name="git_hub_screen_1_tap_the_button_below_the_code">"1. 点击下面的按钮：复制代码并打开 GitHub。\n2. 粘贴代码并批准 Agclio 的访问。\n3.回到这里；登录自行完成。"</string>
@@ -155,7 +150,6 @@
     <string name="git_hub_screen_set_up_git">"设置 Git"</string>
     <string name="git_hub_screen_commit_identity">"提交身份"</string>
     <string name="git_hub_screen_not_set_yet_git_won_t_commit">"尚未设置：git 在知道你是谁之前不会提交。"</string>
-    <string name="git_hub_screen_new_commits_are_signed_as">"新提交被签名为 %1$s &lt; %2$s &gt;。"</string>
     <string name="git_hub_screen_your_github_email_is_private_keeps_it">"你的 GitHub 电子邮件是私人的；%1$s 保持其私密性，并且仍然将提交链接到你。"</string>
     <string name="git_hub_screen_reload_repositories">"重新加载仓库"</string>
     <string name="git_hub_screen_no_repositories_yet">"还没有仓库。"</string>
@@ -196,9 +190,6 @@
     <string name="manage_space_activity_wipe_all_app_data">"擦除所有应用程序数据"</string>
     <string name="manage_space_activity_confirm_full_reset">"确认完全重置"</string>
     <string name="manage_space_activity_are_you_sure_you_want_to_wipe">"你确定要擦除所有 Agclio 数据吗？这将永久删除所有 Linux 包、工作区、帐户和聊天。"</string>
-    <string name="manage_space_activity_proceed_to_confirmation">"继续确认"</string>
-    <string name="manage_space_activity_confirm_destruction">"确认销毁"</string>
-    <string name="manage_space_activity_to_confirm_and_permanently_wipe_all_app">"要确认并永久擦除所有应用程序数据和本地 Linux 存储，请准确输入如下所示的确认短语："</string>
     <string name="manage_space_activity_delete_everything">"删除所有内容"</string>
     <string name="plugin_repositories_tab_update_available">"可用更新：%1$s → %2$s"</string>
     <string name="servers_settings_screen_unsaved_server_settings">"未保存的服务器设置"</string>
@@ -233,7 +224,6 @@
     <string name="servers_settings_screen_generate">"生成"</string>
     <string name="servers_settings_screen_copy_nginx_rule">"复制 nginx 规则"</string>
     <string name="servers_settings_screen_ssh_access">"SSH 接入"</string>
-    <string name="servers_settings_screen_used_to_install_start_and_stop_the">"用于安装、启动和停止桥接器，用于终端以及让服务器的智能体使用本手机的 MCP 工具。"</string>
     <string name="servers_settings_screen_ssh_host">"SSH 主机"</string>
     <string name="servers_settings_screen_server_host_or_ip">"服务器主机或 IP"</string>
     <string name="servers_settings_screen_user">"用户"</string>
@@ -245,7 +235,6 @@
     <string name="servers_settings_screen_key_passphrase_if_it_has_one">"私钥口令（如有）"</string>
     <string name="servers_settings_screen_test_ssh">"测试 SSH"</string>
     <string name="servers_settings_screen_forget_host_key">"忘记主机密钥"</string>
-    <string name="servers_settings_screen_the_server_s_ssh_key_is_pinned">"首次连接时会保存服务器的 SSH 主机密钥。此后如果密钥不匹配，将拒绝连接。"</string>
     <string name="servers_settings_screen_bridge_folder_in_the_server_home">"Bridge 文件夹（在服务器主目录中）"</string>
     <string name="servers_settings_screen_security_token_header_obfuscation">"安全令牌（标头混淆）"</string>
     <string name="servers_settings_screen_the_secret_that_protects_the_bridge_the">"保护桥接服务的秘密。该应用程序用它启动服务器。通过 SSH 隧道进行加密；它仍然将服务器的其他用户排除在桥接服务之外。"</string>
@@ -269,7 +258,6 @@
     <string name="settings_dialog_configured_servers">"配置的服务器（%1$s）"</string>
     <string name="settings_dialog_loading_mcp_servers">"正在加载 MCP 服务器…"</string>
     <string name="settings_dialog_unable_to_load_mcp_servers">"无法加载 MCP 服务器"</string>
-    <string name="settings_dialog_could_not_retrieve_mcp_server_states_ensure">"无法检索 MCP 服务器状态。确保 Antigravity 守护程序在此设备上运行或可在配置的集线器 URL 上进行访问。"</string>
     <string name="settings_dialog_retry_connection">"重试连接"</string>
     <string name="settings_dialog_no_mcp_servers_configured">"未配置 MCP 服务器"</string>
     <string name="settings_dialog_headers">"标头：%1$s"</string>
@@ -296,10 +284,7 @@
     <string name="settings_dialog_http_headers_header_value_per_line">"HTTP 标头（标头：每行值）"</string>
     <string name="settings_dialog_x_goog_api_key_aq_ab8rn6_authorization">X-Goog-Api-Key: AQ.Ab8RN6...\nAuthorization: Bearer token</string>
     <string name="settings_dialog_set_custom_headers_like_api_keys_or">"设置远程端点所需的自定义标头，例如 API 密钥或令牌。"</string>
-    <string name="settings_dialog_ssh_host">"SSH 主机"</string>
-    <string name="settings_dialog_password">"密码"</string>
     <string name="settings_dialog_test_ssh_connection">"测试 SSH 连接"</string>
-    <string name="settings_dialog_save_ssh_settings">"保存 SSH 设置"</string>
     <string name="settings_dialog_terminal_customization">"终端定制"</string>
     <string name="settings_dialog_font_size">"字体大小"</string>
     <string name="settings_dialog_cursor_style">"光标样式"</string>
@@ -520,7 +505,6 @@
     <string name="agclio_chat_show_context_usage">显示上下文用量</string>
     <string name="agclio_chat_history">历史记录</string>
     <string name="agclio_chat_group_workspace">按工作区分组</string>
-    <string name="agclio_chat_global_scope">发送给智能体的全局指令，不在聊天中显示。</string>
     <string name="agclio_chat_view_prompt">查看发送内容</string>
     <string name="agclio_chat_custom_context">自定义上下文</string>
     <string name="agclio_chat_no_context">暂无自定义上下文</string>

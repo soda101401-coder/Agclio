@@ -37,6 +37,8 @@ import ai.antigem.ui.components.label
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsSearchField
 import ai.antigem.ui.designsystem.DsStatusTone
@@ -135,11 +137,6 @@ private fun AgentMemoryScopedScreen(storageScope: String,
     }
 
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal)) {
-        ai.antigem.ui.designsystem.DsHintBanner(
-            text = "Agent 原生记忆由各 CLI 管理。选中的公共记忆可通过全局或项目原生索引按需读取，不会自动发送完整记忆与聊天记录。",
-            tone = ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
-        )
-        Spacer(Modifier.height(AntiGemDesign.spacing.md))
         if (onOpenHistory != null) {
             DsSettingsGroup(1) {
                 DsSettingsRow(
@@ -199,8 +196,6 @@ private fun AgentMemoryScopedScreen(storageScope: String,
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.agent_memory_screen_memories), style = AntiGemDesign.typography.rowTitle)
-                Text(stringResource(R.string.agent_memory_screen_kept_while_memory_is_off_agents_do),
-                    style = AntiGemDesign.typography.rowSubtitle, color = muted)
             }
             DsButton(
                 text = stringResource(R.string.browser_screen_add),
@@ -510,9 +505,6 @@ private fun MemoryEditor(
             }
             if (!isNew) {
                 Spacer(Modifier.height(8.dp))
-                if (onOpenDistribution != null) {
-                    DsHintBanner(text = "原生索引按文件路径引用记忆。修改正文保留原路径；删除、改名或迁移前需要先撤销现有分配。")
-                }
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -651,13 +643,19 @@ private fun ProjectMemoryIndexPanel(
             DsSettingsRow(title = "返回公共记忆", enabled = !busy, onClick = onClose)
         }
         Text(if (global) "全局知识" else project, style = AntiGemDesign.typography.rowSubtitle)
-        DsHintBanner(text = if (global) "仅将选中的全局记忆路径发布到当前环境的 Agent 原生全局指令；正文按需读取，不包含项目记忆。可为多个 Agent 独立发布或撤销。"
-            else "仅更新目标原生文件的 Agclio 管理区块，不复制正文。公共：AGENTS.md；AGY：GEMINI.md；Claude：.claude/rules/agclio-project-memory.md；OpenCode：原生 instructions。专属索引与公共索引避免重复分配；分配不是文件访问权限。文件名可能随 Git 公开。")
-        if (!global && destination == ai.antigem.data.memory.ProjectMemoryTarget.CLAUDE) {
-            DsHintBanner(text = "Claude 专属规则不会替换 CLAUDE.md。公共 AGENTS.md 是否加载取决于 CLI 版本和原生设置；旧版可在现有 CLAUDE.md 中使用 @AGENTS.md 引用。")
-        }
-        if (!global && destination == ai.antigem.data.memory.ProjectMemoryTarget.OPENCODE) {
-            DsHintBanner(text = "仅追加专属索引路径到官方 instructions。保留用户原有条目；撤销时清空索引，保留路径注册。CLI 的配置发现和实际加载仍由原生服务决定。")
+        var showDistGuide by remember(global, destination) { mutableStateOf(false) }
+        DsDisclosureHeader(title = "原生索引路径说明", expanded = showDistGuide, onToggle = { showDistGuide = !showDistGuide }, compact = true)
+        DsExpandableContent(expanded = showDistGuide) {
+            Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                DsHintBanner(text = if (global) "将选中的全局记忆路径写入当前环境的 Agent 全局指令文件，正文按需读取。"
+                    else "仅更新目标原生文件的 Agclio 管理区块：公共 AGENTS.md；AGY GEMINI.md；Claude .claude/rules/agclio-project-memory.md；OpenCode 原生 instructions。文件名可能随 Git 公开。")
+                if (!global && destination == ai.antigem.data.memory.ProjectMemoryTarget.CLAUDE) {
+                    DsHintBanner(text = "Claude 专属规则不会替换 CLAUDE.md；旧版可在 CLAUDE.md 中使用 @AGENTS.md 引用。")
+                }
+                if (!global && destination == ai.antigem.data.memory.ProjectMemoryTarget.OPENCODE) {
+                    DsHintBanner(text = "追加专属索引路径到官方 instructions，保留用户原有条目。")
+                }
+            }
         }
         ai.antigem.ui.designsystem.DsSlidingSelector(
             options = targets.map {

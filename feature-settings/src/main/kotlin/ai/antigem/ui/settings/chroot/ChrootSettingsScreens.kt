@@ -34,6 +34,8 @@ import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsLoadingRow
 import ai.antigem.ui.designsystem.DsPasswordField
@@ -374,7 +376,13 @@ fun ChrootManageScreen(
                     (if (free >= 0) " · /data 可用 ${formatBytes(free)}" else ""),
                 style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 2.dp)
             )
-            if (install.legacy) ChrootNote("由第一版 chroot 安装。通过“智能体运行位置 → 安装另一个 / 查找已有的 → 接管”，可让 Agclio 完整管理它。", AppColors.warning)
+            if (install.legacy) {
+                var showLegacyAdopt by remember { mutableStateOf(false) }
+                DsDisclosureHeader(title = "第一版安装 · 查看接管步骤", expanded = showLegacyAdopt, onToggle = { showLegacyAdopt = !showLegacyAdopt }, compact = true)
+                DsExpandableContent(expanded = showLegacyAdopt) {
+                    ChrootNote("通过“智能体运行位置 → 安装另一个 / 查找已有的 → 接管”，可让 Agclio 完整管理它。", AppColors.warning)
+                }
+            }
             message?.let { (text, isError) ->
                 Spacer(Modifier.height(6.dp))
                 DsHintBanner(
@@ -731,7 +739,6 @@ private fun ChrootConfigSection(install: ChrootInstall, conf: ChrootConfig, card
             else "/storage/… 下的所有卷，也包括 chroot 运行时插入的驱动器",
             storage && !sdcardRo, enabled = !sdcardRo
         ) { storage = it }
-        ChrootNote("用于 OTG 上 fastboot / adb / 串口的 USB 设备：/dev/bus/usb，${install.user} 可使用（Android 的 usb 组；旧版安装请先运行一次修复）。")
         ChrootSwitchRow("自动 DNS", "每次启动都使用手机的 DNS 服务器", dnsAuto) { dnsAuto = it }
         if (!dnsAuto) DsTextField(value = dns, onValueChange = { dns = it }, label = "DNS 服务器", singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = "例如 1.1.1.1, 8.8.8.8", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
         DsTextField(
@@ -826,7 +833,7 @@ private fun ChrootUserSection(install: ChrootInstall, cardBg: Color, cardBorder:
     var password by remember { mutableStateOf("") }
     ChrootSection(
         "用户 ${install.user}",
-        "它的 uid 就是 Agclio 自己的（${android.os.Process.myUid()}），因此它与 App 共享的文件同时属于两者",
+        null,
         DsRoundedIcons.Account, AppColors.accentPink, cardBg, cardBorder
     ) {
         DsPasswordField(

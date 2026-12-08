@@ -3,6 +3,7 @@ package ai.antigem.ui.settings
 import androidx.compose.foundation.layout.navigationBarsPadding
 import ai.antigem.ui.designsystem.DsEmptyState
 
+import ai.antigem.ui.designsystem.DsDisclosureHeader
 import ai.antigem.ui.designsystem.DsExpandableContent
 
 import ai.antigem.ui.designsystem.DsIndeterminateProgress
@@ -184,8 +185,6 @@ internal fun SharedToolsScreen(cardBg: Color) {
         val installed = inventory?.get(tool)
         DsActionSheet(onDismiss = { versionTool = null }) { launch ->
             DsSectionHeader(stringResource(R.string.shared_tools_online_versions, tool.title))
-            Text(stringResource(R.string.shared_tools_online_note), modifier = Modifier.padding(SettingsDesign.PageGutter),
-                style = AntiGemDesign.typography.rowSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val result = choices
             when {
                 result == null -> DsLoadingRow(stringResource(R.string.shared_tools_loading), modifier = Modifier.padding(horizontal = SettingsDesign.PageGutter))
@@ -228,8 +227,6 @@ internal fun SharedToolsScreen(cardBg: Color) {
         }
     }
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter), verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
-        Text(stringResource(R.string.shared_tools_description), style = AntiGemDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (inventoryResult == null) DsLoadingRow(stringResource(R.string.shared_tools_loading))
         inventoryResult?.exceptionOrNull()?.let { error ->
             DsHintBanner(text = error.message.orEmpty(), tone = DsStatusTone.DANGER)
@@ -276,8 +273,12 @@ internal fun SharedToolsScreen(cardBg: Color) {
         groups.forEach { (label, tools) ->
             DsSectionHeader(stringResource(label))
             if (label == R.string.shared_tools_android) {
-                Text(stringResource(R.string.shared_tools_android_note), style = AntiGemDesign.typography.rowSubtitle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                var showSdkNote by remember { mutableStateOf(false) }
+                DsDisclosureHeader(title = "Android SDK / NDK 说明", expanded = showSdkNote, onToggle = { showSdkNote = !showSdkNote }, compact = true)
+                DsExpandableContent(expanded = showSdkNote) {
+                    Text(stringResource(R.string.shared_tools_android_note), style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 val sdk = sdkStatus
                 val missing = sdk?.missing.orEmpty()
                 val canImportSdk = SharedTools.canImportAndroidSdk(context, runtime.id)
@@ -425,8 +426,6 @@ internal fun SharedToolsScreen(cardBg: Color) {
                 }
             }
         }
-        Text(stringResource(R.string.shared_tools_scope), style = AntiGemDesign.typography.rowSubtitle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

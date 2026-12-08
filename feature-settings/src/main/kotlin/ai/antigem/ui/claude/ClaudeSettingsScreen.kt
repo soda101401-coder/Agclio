@@ -274,7 +274,6 @@ private fun HooksPage(deps: ClaudeSettingsDeps) {
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     LaunchedEffect(deps.config) { deps.config.loadSettings() }
 
-    Hint("仅编辑当前运行环境的 Claude 用户级 settings.json 中的 hooks。项目、插件和托管策略的钩子仍由 Claude 自己加载。")
     AgentCliPath(path, title = "配置文件路径")
     error?.let { Text(it, color = QuotaRed, style = AntiGemDesign.typography.rowSubtitle) }
     if (settings != null && error == null) {
@@ -472,7 +471,6 @@ private fun DefaultsPage(deps: ClaudeSettingsDeps) {
     val model = (settings?.get("model") as? JsonPrimitive)?.content ?: "default"
     val mode = deps.config.defaultMode().orEmpty()
 
-    Hint(stringResource(R.string.claude_settings_screen_these_apply_to_new_claude_chats_saved))
     ai.antigem.ui.components.AgentCapabilitySettings(controls) { id, choice ->
         deps.backend.selectDefaultChatOption(deps.config, id, choice)
     }
@@ -1060,9 +1058,6 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                     }
                 }
                 else -> {
-                    item(key = "about") {
-                        Hint(stringResource(R.string.claude_settings_screen_a_marketplace_is_a_catalog_of_plugins))
-                    }
                     item(key = "add") {
                         SettingsContentCard {
                             SectionTitle(stringResource(R.string.claude_settings_screen_add_a_marketplace))
@@ -1222,7 +1217,6 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
     // ---- CLAUDE.md
     SettingsContentCard {
         SectionTitle(stringResource(R.string.claude_settings_screen_instructions_claude_md))
-        Hint(stringResource(R.string.claude_settings_screen_rules_claude_follows_in_every_chat_new))
         Spacer(Modifier.height(8.dp))
         ai.antigem.ui.settings.SettingsSegments(
             listOf("user" to stringResource(R.string.claude_settings_screen_all_projects), "project" to projectName),
@@ -1263,7 +1257,6 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
 
     SettingsContentCard {
         SectionTitle("自动记忆配置")
-        Hint("Claude 用户级原生设置；项目或托管设置可能覆盖此值。")
         val native = settings
         val raw = native?.get("autoMemoryEnabled")
         val selected = when (raw) {
@@ -1291,7 +1284,6 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 SectionTitle(stringResource(R.string.claude_settings_screen_claude_s_memory, projectName.toString()))
-                Hint(stringResource(R.string.claude_settings_screen_notes_claude_saved_by_itself_while_working))
             }
             DsIconButton(icon = DsRoundedIcons.Refresh, label = stringResource(R.string.agent_sheet_ui_refresh), onClick = { deps.config.loadAutoMemory(cwd) })
         }
@@ -1388,7 +1380,6 @@ private fun AdvancedPage(deps: ClaudeSettingsDeps) {
     LaunchedEffect(Unit) { deps.config.loadSettings() }
     LaunchedEffect(settings) { settings?.let { text = prettyJson.encodeToString(JsonObject.serializer(), it) } }
 
-    Hint(stringResource(R.string.claude_settings_screen_every_claude_code_setting_lives_here_permissions))
     AgentCliPath(path, title = "配置文件路径")
     val snapshot = settings
     if (snapshot != null) {

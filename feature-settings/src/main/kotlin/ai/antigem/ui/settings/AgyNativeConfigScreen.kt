@@ -80,9 +80,6 @@ internal fun AgyNativeConfigScreen(
         LaunchedEffect(Unit) { perform(false) }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
             verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
-            if (kind.markdown) {
-                DsHintBanner(text = "由 AGY 直接加载的 Markdown 指令文件。")
-            }
             if (kind == AgyNativeConfigKind.SETTINGS && showAcpControls && !historical) {
                 val backend = remember(context) {
                     ai.antigem.data.agent.acp.AcpChatBackend.get(context.applicationContext as android.app.Application)
@@ -146,7 +143,7 @@ internal fun AgyNativeConfigScreen(
                     }
                 } else if (kind == AgyNativeConfigKind.MCP) {
                     DsEmptyState(icon = DsRoundedIcons.Mcp, title = "当前作用域没有 MCP 服务器",
-                        subtitle = "其他来源不在此列表中。", kind = DsEmptyStateKind.INLINE)
+                        kind = DsEmptyStateKind.INLINE)
                 }
                 if (kind == AgyNativeConfigKind.MCP) AgyNativeMcpUsePanel(state, null,
                     configuredServers = entries.orEmpty().map { it.name }.toSet())

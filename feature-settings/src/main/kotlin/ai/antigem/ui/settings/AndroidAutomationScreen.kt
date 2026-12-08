@@ -17,6 +17,8 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsGroupedCard
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsStatusTone
 import android.content.Intent
@@ -70,7 +72,7 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
     var enablingViaRoot by remember { mutableStateOf(false) }
     var pendingEnableAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var showGuide by remember { mutableStateOf(false) }
-    var showAuthorization by remember { mutableStateOf(!running) }
+    var showAuthorization by remember { mutableStateOf(false) }
     val enabling = enablingViaAdb || enablingViaShizuku || enablingViaRoot
     val adbDevice = adb.connectedDevice
 
@@ -192,20 +194,26 @@ fun AndroidAutomationScreen(cardBg: Color, cardBorder: BorderStroke, onOpenAdbCo
                 Hint(shizuku.label)
                 shizukuError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER) }
                 adbError?.let { DsHintBanner(text = it, icon = DsRoundedIcons.Error, tone = DsStatusTone.DANGER) }
-                if (android.os.Build.VERSION.SDK_INT >= 33) DsHintBanner(
-                    text = stringResource(R.string.agclio_ui_restricted_settings),
-                    icon = DsRoundedIcons.About,
-                    tone = DsStatusTone.WARNING,
-                    actionLabel = stringResource(R.string.android_automation_screen_open_app_info),
-                    onAction = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        }
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    var showRestrictedGuide by remember { mutableStateOf(false) }
+                    DsDisclosureHeader(title = "Android 13+ 受限设置步骤", expanded = showRestrictedGuide, onToggle = { showRestrictedGuide = !showRestrictedGuide }, compact = true)
+                    DsExpandableContent(expanded = showRestrictedGuide) {
+                        DsHintBanner(
+                            text = stringResource(R.string.agclio_ui_restricted_settings),
+                            icon = DsRoundedIcons.About,
+                            tone = DsStatusTone.WARNING,
+                            actionLabel = stringResource(R.string.android_automation_screen_open_app_info),
+                            onAction = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            }
+                        )
                     }
-                )
+                }
             } else {
                 AgentSettingAction(title = stringResource(R.string.android_automation_screen_turn_off_in_accessibility),
                     icon = DsRoundedIcons.Settings, onClick = { AndroidAutomation.openAccessibilitySettings(context) })

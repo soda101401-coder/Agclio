@@ -367,7 +367,6 @@ private fun McpSubScreen(
                                 icon = DsRoundedIcons.Disconnected,
                                 tone = DsStatusTone.DANGER
                             )
-                            Hint(stringResource(R.string.settings_dialog_could_not_retrieve_mcp_server_states_ensure))
                             DsButton(
                                 text = stringResource(R.string.settings_dialog_retry_connection),
                                 kind = DsButtonKind.SECONDARY,

@@ -72,10 +72,10 @@ enum class SettingsSection(
 ) {
     MAIN("Settings & Preferences", "Configure your Agclio experience", R.string.settings_section_main_title, R.string.settings_section_main_subtitle),
     APPEARANCE("Appearance", "Theme, colors and chat text size", R.string.settings_section_appearance_title, R.string.settings_section_appearance_subtitle),
-    CHAT("Chat", "Messages, history, context, memory & commands", R.string.settings_section_chat_title, R.string.settings_section_chat_subtitle),
+    CHAT("Chat", "Chat message display, workspace grouping, notifications & rendering", R.string.settings_section_chat_title, R.string.settings_section_chat_subtitle),
     STEM_RENDERING("STEM & diagrams", "Chemistry, graphs, geometry, simulations, circuits and offline Mermaid in chats", R.string.settings_section_stem_rendering_title, R.string.settings_section_stem_rendering_subtitle),
     SERVERS("Where agents run", "This phone (built-in environment or Ubuntu chroot) or your server, and how the app reaches it", R.string.settings_section_servers_title, R.string.settings_section_servers_subtitle),
-    EXTENSIONS("Extensions", "MCP servers & skills", R.string.settings_section_extensions_title, R.string.settings_section_extensions_subtitle),
+    EXTENSIONS("Shared extensions", "Shared MCP servers & skills assigned across agents (per-agent configs stay separate)", R.string.settings_section_extensions_title, R.string.settings_section_extensions_subtitle),
     SLASH_COMMANDS("Slash Commands", "Your own / commands and what they expand to", R.string.settings_section_slash_commands_title, R.string.settings_section_slash_commands_subtitle),
     MCP("MCP Servers", "Model Context Protocol tools & integrations", R.string.settings_section_mcp_title, R.string.settings_section_mcp_subtitle),
     SKILLS_PLUGINS("Skills & Plugins", "Agent capabilities, Google plugins, and extensions", R.string.settings_section_skills_plugins_title, R.string.settings_section_skills_plugins_subtitle),
@@ -83,7 +83,7 @@ enum class SettingsSection(
     UBUNTU_CHROOT("Ubuntu chroot", "Status, mounts, shared folders, storage, packages and settings of the rooted Ubuntu", R.string.settings_section_ubuntu_chroot_title, R.string.settings_section_ubuntu_chroot_subtitle),
     /** Not a page: shown in place of a Termux-only page while the Ubuntu chroot is the phone's runtime. */
     TERMUX_ONLY("Termux only", "Works with the Termux environment", R.string.settings_section_termux_only_title, R.string.settings_section_termux_only_subtitle),
-    DATA_SECURITY("Data & Security", "Backups, checkpoints & data protection", R.string.settings_section_data_security_title, R.string.settings_section_data_security_subtitle),
+    DATA_SECURITY("Data & Security", "Backups, project checkpoints, legacy memory archive & data protection", R.string.settings_section_data_security_title, R.string.settings_section_data_security_subtitle),
     BACKUPS("Backups & Restore", "Backup rootfs environment and AGY chat histories", R.string.settings_section_backups_title, R.string.settings_section_backups_subtitle),
     DATA_PROTECTION("Data Loss Protection", "Uninstall shield & App Info clear data protection", R.string.settings_section_data_protection_title, R.string.settings_section_data_protection_subtitle),
     PROJECT_CHECKPOINTS("Project checkpoints", "Go back to before any chat message: files restored with a preview", R.string.settings_section_project_checkpoints_title, R.string.settings_section_project_checkpoints_subtitle),
@@ -101,11 +101,11 @@ enum class SettingsSection(
     /** One Codex page (which one: the dialog's codexPage). */
     CODEX_PAGE("Codex", "Account & CLI, usage limits, permissions, MCP", R.string.settings_section_codex_title, R.string.settings_section_codex_subtitle),
     PASEO("Paseo", "Daemon connection, workspaces, providers, models and execution", R.string.settings_section_paseo_title, R.string.settings_section_paseo_subtitle),
-    AGENTS("Agents", "Run Antigravity, Claude Code, OpenCode, Codex or several", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
-    GLOBAL_CONTEXT("Global context", "What every chat is told about this app, and your own instructions", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
-    AGENT_MEMORY("Agent memory & history", "Preserved historical memories and saved chats (legacy auto-sync paused)", R.string.settings_section_agent_memory_title, R.string.settings_section_agent_memory_subtitle),
-    AGENT_HISTORY("Saved chats", "Preserved historical chats: read, edit or remove", R.string.settings_section_agent_history_title, R.string.settings_section_agent_history_subtitle),
-    SHARED_TOOLS("Shared tools", "Independent tool versions", R.string.shared_tools_title, R.string.shared_tools_description),
+    AGENTS("Agents & ACP", "Enable or disable agents and configure ACP runtime modes", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
+    GLOBAL_CONTEXT("Global context", "App message prefixes and user-level CLI global instructions (excludes project files)", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
+    AGENT_MEMORY("Legacy memory & history", "View, export or migrate preserved legacy memories and chats (auto-sync paused)", R.string.settings_section_agent_memory_title, R.string.settings_section_agent_memory_subtitle),
+    AGENT_HISTORY("Preserved legacy chats", "View, edit or remove preserved legacy chat copies (separate from native sessions)", R.string.settings_section_agent_history_title, R.string.settings_section_agent_history_subtitle),
+    SHARED_TOOLS("Components & tools", "Manage versioned dev toolchains mounted into compatible independent Linux sessions", R.string.shared_tools_title, R.string.shared_tools_description),
     GITHUB("GitHub", "Sign in with the GitHub CLI, your repositories and git credentials", R.string.settings_section_github_title, R.string.settings_section_github_subtitle),
     ADB_CONNECT("ADB Connect", "Connect the terminal's adb to this phone over Wireless debugging", R.string.settings_section_adb_connect_title, R.string.settings_section_adb_connect_subtitle),
     ANDROID_AUTOMATION("Android Automation", "Let AI agents see and control this phone", R.string.settings_section_android_automation_title, R.string.settings_section_android_automation_subtitle),
@@ -122,7 +122,7 @@ enum class SettingsSection(
         OPENCODE_PAGE -> OPENCODE
         CODEX_PAGE -> CODEX
         UBUNTU_CHROOT -> SERVERS
-        BACKUPS, PROJECT_CHECKPOINTS, DATA_PROTECTION -> DATA_SECURITY
+        BACKUPS, PROJECT_CHECKPOINTS, DATA_PROTECTION, AGENT_MEMORY -> DATA_SECURITY
         else -> MAIN
     }
 }
@@ -281,7 +281,6 @@ fun SettingsDialog(
                         isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
                         isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
                         isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
-                        section == SettingsSection.AGENTS -> "启用与 ACP 管理"
                         else -> stringResource(section.titleRes)
                     }
                     val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||

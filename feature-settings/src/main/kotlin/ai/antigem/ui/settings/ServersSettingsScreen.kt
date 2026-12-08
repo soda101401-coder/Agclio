@@ -1014,7 +1014,6 @@ internal fun ServersSubScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(R.string.servers_settings_screen_ssh_access), style = AntiGemDesign.typography.rowTitle)
-                            Text(stringResource(R.string.servers_settings_screen_used_to_install_start_and_stop_the), style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
@@ -1152,7 +1151,6 @@ internal fun ServersSubScreen(
                             }
                         )
                     }
-                    Hint(stringResource(R.string.servers_settings_screen_the_server_s_ssh_key_is_pinned))
 
                 }
             }
@@ -1166,7 +1164,6 @@ internal fun ServersSubScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(R.string.servers_settings_screen_proxy_access_header_second_layer), style = AntiGemDesign.typography.rowTitle)
-                            Text("可选：为发往反向代理的请求附加校验头，不校验请留空。", style = AntiGemDesign.typography.rowSubtitle, color = subtle)
                         }
                     }
                     DsTextField(
@@ -1398,7 +1395,6 @@ private fun PortForwardsCard(cardBg: Color, subtle: Color, reservedPorts: Set<In
         Text("转发规则（${list.size}）", style = AntiGemDesign.typography.rowTitle, modifier = Modifier.weight(1f))
         DsIconButton(icon = DsRoundedIcons.Add, label = "添加转发", onClick = { edit(-1) })
     }
-    Hint("修改立即生效。")
     if (list.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Server, title = "暂无端口转发")
     else DsSettingsGroup(list.size, containerColor = cardBg) { index ->
         val f = list[index]

@@ -171,7 +171,6 @@
     <string name="claude_settings_screen_refresh_usage">"Refresh usage"</string>
     <string name="claude_settings_screen_could_not_update">"Could not update: %1$s"</string>
     <string name="claude_settings_screen_plan_limits_are_not_available_for_this">"Plan limits are not available for this account (API billing has no 5-hour / weekly limits)."</string>
-    <string name="claude_settings_screen_these_apply_to_new_claude_chats_saved">"These apply to new Claude chats (saved in ~/.claude/settings.json, shared with the terminal CLI)."</string>
     <string name="claude_settings_screen_default_model">"Default model"</string>
     <string name="claude_settings_screen_default_effort">"Default effort"</string>
     <string name="claude_settings_screen_reason_before_answering">"Reason before answering"</string>
@@ -209,7 +208,6 @@
     <string name="claude_settings_screen_searching">"Searching…"</string>
     <string name="claude_settings_screen_plugin_s">"%1$s plugin(s)"</string>
     <string name="claude_settings_screen_install">"Install"</string>
-    <string name="claude_settings_screen_a_marketplace_is_a_catalog_of_plugins">"A marketplace is a catalog of plugins (a git repo with a marketplace.json). Tap one to see its plugins and install them here; Discover lists the plugins of every marketplace. Refresh one to get its newest plugins."</string>
     <string name="claude_settings_screen_add_a_marketplace">"Add a marketplace"</string>
     <string name="claude_settings_screen_github_owner_repo_a_git_url_or">"GitHub owner/repo, a git URL, or a URL to marketplace.json"</string>
     <string name="claude_settings_screen_hide_plugins">"Hide plugins"</string>
@@ -223,15 +221,12 @@
     <string name="claude_settings_screen_disabling">"Disabling…"</string>
     <string name="claude_settings_screen_working">"Working…"</string>
     <string name="claude_settings_screen_instructions_claude_md">"Instructions (CLAUDE.md)"</string>
-    <string name="claude_settings_screen_rules_claude_follows_in_every_chat_new">"Rules Claude follows in every chat. New chats read them right away; a chat that is already running reads them the next time its Claude process starts."</string>
     <string name="claude_settings_screen_all_projects">"All projects"</string>
     <string name="claude_settings_screen_instructions_claude_follows_in_every_chat_prefer">"# Instructions Claude follows in every chat\n- Prefer Kotlin coroutines\n- Run ./gradlew test before committing"</string>
     <string name="claude_settings_screen_claude_s_memory">"Claude's memory · %1$s"</string>
-    <string name="claude_settings_screen_notes_claude_saved_by_itself_while_working">"Notes Claude saved by itself while working in this project. This is what Claude checks when you ask what it remembers."</string>
     <string name="claude_settings_screen_no_notes_yet_ask_claude_to_remember">"No notes yet. Ask Claude to remember something and it saves it here."</string>
     <string name="claude_settings_screen_delete">"Delete %1$s?"</string>
     <string name="claude_settings_screen_claude_forgets_what_this_note_says">"Claude forgets what this note says."</string>
-    <string name="claude_settings_screen_every_claude_code_setting_lives_here_permissions">"Every Claude Code setting lives here: permissions, hooks, env, model, statusLine… Changes apply to new Claude chats."</string>
     <string name="claude_settings_screen_validate_save">"Validate &amp; save"</string>
     <string name="claude_status_views_the_first_message_of_a_chat_starts">"The first message of a chat starts Claude Code, which can take a little while on a phone."</string>
     <string name="claude_permission_panel_review_plan">"Review the plan"</string>

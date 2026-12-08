@@ -47,6 +47,8 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
+import ai.antigem.ui.designsystem.DsDisclosureHeader
+import ai.antigem.ui.designsystem.DsExpandableContent
 import ai.antigem.ui.designsystem.DsHintBanner
 import ai.antigem.ui.designsystem.DsIconButton
 import ai.antigem.ui.designsystem.DsLoadingRow
@@ -257,7 +259,6 @@ private fun SignInCard(state: GitHubManager.State, cardBg: Color) {
         state.authProblem?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         when (val login = state.login) {
             Login.Idle, is Login.Failed -> {
-                Hint(stringResource(R.string.git_hub_screen_sign_in_with_your_browser_github_shows))
                 if (login is Login.Failed) {
                     DsHintBanner(text = login.message, tone = DsStatusTone.DANGER)
                 }
@@ -278,7 +279,11 @@ private fun SignInCard(state: GitHubManager.State, cardBg: Color) {
                         modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
                 }
-                Hint(stringResource(R.string.git_hub_screen_1_tap_the_button_below_the_code))
+                var stepsExpanded by remember { mutableStateOf(false) }
+                DsDisclosureHeader(title = "登录步骤", expanded = stepsExpanded, onToggle = { stepsExpanded = !stepsExpanded }, compact = true)
+                DsExpandableContent(expanded = stepsExpanded) {
+                    Hint(stringResource(R.string.git_hub_screen_1_tap_the_button_below_the_code))
+                }
                 DsButton(
                     text = stringResource(R.string.git_hub_screen_copy_code_open_github),
                     onClick = {
@@ -443,10 +448,7 @@ private fun GitSetupCard(state: GitHubManager.State, cardBg: Color) {
                 return@Column
             }
             CheckRow("git 使用你的 GitHub 登录", state.gitCredentialHelper)
-            if (state.gitCredentialHelper) {
-                Hint("通过 https://github.com 进行的 git clone、pull 和 push 都会使用此账号，包括终端、IDE 以及智能体命令" +
-                    (if (GitHubManager.remote) "（在服务器上）。" else "。"))
-            } else {
+            if (!state.gitCredentialHelper) {
                 Hint(stringResource(R.string.git_hub_screen_without_this_git_asks_for_a_password))
                 DsButton(
                     text = stringResource(R.string.git_hub_screen_set_up_git),
@@ -457,8 +459,9 @@ private fun GitSetupCard(state: GitHubManager.State, cardBg: Color) {
             }
             DsHairlineDivider()
             Text(stringResource(R.string.git_hub_screen_commit_identity), style = AntiGemDesign.typography.rowTitle)
-            Hint(if (state.gitUserName == null || state.gitUserEmail == null) stringResource(R.string.git_hub_screen_not_set_yet_git_won_t_commit)
-                else stringResource(R.string.git_hub_screen_new_commits_are_signed_as, state.gitUserName.toString(), state.gitUserEmail.toString()))
+            if (state.gitUserName == null || state.gitUserEmail == null) {
+                Hint(stringResource(R.string.git_hub_screen_not_set_yet_git_won_t_commit))
+            }
             DsTextField(value = name, onValueChange = { name = it }, label = "user.name", singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = "你的 Git 用户名")
             DsTextField(
                 value = email,

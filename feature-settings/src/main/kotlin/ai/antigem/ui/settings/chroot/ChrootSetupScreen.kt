@@ -446,7 +446,7 @@ fun ChrootSetupScreen(
                 }
 
                 // ---------------- location
-                ChrootSection("位置", "rootfs 需要 Linux 权限，因此存放在 /data（绝不会放在 /sdcard）", DsRoundedIcons.Runtime) {
+                ChrootSection("位置", null, DsRoundedIcons.Runtime) {
                     ChrootRadioRow("${ChrootManager.BASE_DIR}/<name>", "卸载 Agclio 或清除其数据后仍会保留，重装后也能重新找到。",
                         location == LocationChoice.DEFAULT, tag = "推荐") { location = LocationChoice.DEFAULT }
                     ChrootRadioRow("Agclio 的应用存储", "随应用一起删除（卸载或清除数据）。仅使用私有挂载命名空间。",
@@ -466,7 +466,7 @@ fun ChrootSetupScreen(
                 }
 
                 // ---------------- user
-                ChrootSection("用户", "桥接、智能体和终端所使用的普通用户（它会获得 Agclio 自己的 uid）", DsRoundedIcons.Account) {
+                ChrootSection("用户", null, DsRoundedIcons.Account) {
                     if (source == SourceChoice.FILE) ChrootNote("还原 Agclio 备份时会保留备份中的用户（及其设置）：这些字段仅用于其他 rootfs 文件。", AppColors.info)
                     DsTextField(
                         value = user,
@@ -502,7 +502,6 @@ fun ChrootSetupScreen(
                         else "所有卷都挂载到 /storage/…，也包括 chroot 启动后插入的驱动器",
                         mountStorage && !sdcardRo, enabled = !sdcardRo
                     ) { mountStorage = it }
-                    ChrootNote("USB 设备（fastboot、adb、通过 OTG 连接的串口适配器）始终可以在 /dev/bus/usb 访问；该用户已加入 Android 的 usb 用户组。")
                     ChrootSwitchRow("自动 DNS", "每次启动都使用手机的 DNS 服务器（否则使用自定义服务器）", dnsAuto) { dnsAuto = it }
                     if (!dnsAuto) {
                         Spacer(Modifier.height(6.dp))

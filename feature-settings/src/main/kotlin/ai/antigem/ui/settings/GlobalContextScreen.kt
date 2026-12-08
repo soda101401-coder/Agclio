@@ -92,9 +92,6 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.lg)
     ) {
-        Text(stringResource(R.string.agclio_chat_global_scope),
-            style = AntiGemDesign.typography.rowSubtitle, color = muted)
-
         DsSettingsGroup(4) { index ->
             when (index) {
                 0 -> DsSettingsRow(
@@ -201,7 +198,6 @@ private fun DeliveryContextPreview(onDismiss: () -> Unit) {
     val tellAgents by ai.antigem.data.render.RenderBundle.tellAgents.collectAsState()
     val preview = remember(runtime, enabled, template, entries, active, tellAgents) { GlobalContext.previewNewChat() }
     SettingsSubPage(title = "应用实际注入预览", onBack = onDismiss) {
-        DsHintBanner(text = "这是当前环境新会话的应用消息前缀预览，不包含 CLI 自行加载的原生指令、历史或模型服务端指令。旧会话只发送需要更新的部分。")
         if (preview.isBlank()) DsEmptyState(icon = DsRoundedIcons.File, title = "没有应用注入内容")
         else SettingsContentCard { SelectionContainer { Text(preview, style = AntiGemDesign.typography.rowSubtitle) } }
     }
@@ -312,10 +308,13 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
         snapshot?.let { state ->
             DsSectionHeader(if (state.exists) "原生文件" else "尚无文件 · 保存时创建",
                 subtitle = state.path)
-            DsHintBanner(text = "直接编辑当前环境所选作用域的原生文件。CLI 自定义路径和加载结果以 CLI 为准；全局同步操作仅重建 Agclio 管理区块。")
             SettingsSegments(listOf(true to "预览", false to "编辑"), previewMode) { previewMode = it }
             if (!state.kind.markdown) {
-                DsHintBanner(text = "OpenCode 原生配置：instructions 为额外指令文件，agents 的 system（旧版 agent 的 prompt）为 Agent 提示词。字段编辑保留其他原生设置；原始配置可能含密钥。")
+                var showOpenCodeGuide by remember { mutableStateOf(false) }
+                DsDisclosureHeader(title = "OpenCode 配置字段说明", expanded = showOpenCodeGuide, onToggle = { showOpenCodeGuide = !showOpenCodeGuide }, compact = true)
+                DsExpandableContent(expanded = showOpenCodeGuide) {
+                    DsHintBanner(text = "instructions 为额外指令文件，agents 的 system（旧版 agent 的 prompt）为 Agent 提示词。字段编辑保留其他原生设置；原始配置可能含密钥。")
+                }
                 val fields = remember(state.kind, draft) {
                     runCatching { nativeOpenCodeInstructionFields(state.kind, draft) }.getOrNull()
                 }
@@ -331,7 +330,6 @@ internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarge
             }
             if (previewMode) {
                 if (state.kind.markdown) ContextMarkdownPreview(draft)
-                else DsHintBanner(text = "选择上方字段进行编辑，或切换到编辑查看原始配置。")
             } else DsTextField(value = draft, onValueChange = { draft = it },
                 placeholder = if (state.kind.markdown) "输入原生指令文件内容…" else "编辑原生 JSON / JSONC 配置…",
                 enabled = !busy && sameRuntime, singleLine = false, minLines = 10, maxLines = 24,
@@ -499,9 +497,7 @@ private fun NativeGlobalContextRuntimePage(
         DsSettingsGroup(1) {
             DsSettingsRow(title = "返回全局上下文", enabled = !busy, onClick = onBack)
         }
-        ai.antigem.ui.designsystem.DsHintBanner(text = "仅同步标记为原生文件的启用指令，当前 ${entries.count { it.nativeOnly && it.enabled && it.text.isNotBlank() }} 条。不包含应用内置提示、每轮指令或历史。原生文件可被同一运行环境的其他 CLI 使用，不能视为账户隔离。")
-        ai.antigem.ui.designsystem.DsHintBanner(text = "此处管理默认用户级路径；自定义配置、CLI 启动参数及真实加载状态以原生客户端为准。每个目标独立发布；停用、修改、删除指令后请重新同步已发布目标。")
-        DsSectionHeader("原生指令同步状态", subtitle = "当前运行环境 · 按实际文件核验，不代表 CLI 已加载")
+        DsSectionHeader("原生指令同步状态", subtitle = "当前运行环境 · 已启用 ${entries.count { it.nativeOnly && it.enabled && it.text.isNotBlank() }} 条原生指令")
         if (checking && !busy) ai.antigem.ui.designsystem.DsLoadingRow("正在核验各目标文件…")
         DsSettingsGroup(NativeGlobalContextTarget.entries.size) { index ->
             val destination = NativeGlobalContextTarget.entries[index]

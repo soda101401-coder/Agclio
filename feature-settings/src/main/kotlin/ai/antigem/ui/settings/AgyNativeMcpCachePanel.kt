@@ -25,7 +25,7 @@ internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: S
     var error by remember(snapshot, server) { mutableStateOf<String?>(null) }
     var detail by remember(snapshot, server) { mutableStateOf<AgyCachedMcpTool?>(null) }
     var instructions by remember(snapshot, server) { mutableStateOf(false) }
-    DsSectionHeader("原生工具缓存", subtitle = "历史定义 · 连接及当前会话可调用状态未知")
+    DsSectionHeader("原生工具缓存")
     DsSettingsGroup(1) {
         DsSettingsRow(title = "读取原生工具定义",
             icon = DsRoundedIcons.Refresh, enabled = enabled && !busy, onClick = {
@@ -41,7 +41,7 @@ internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: S
     cache?.let { result ->
         if (result.tools.isEmpty()) DsEmptyState(icon = DsRoundedIcons.Mcp,
             title = "未发现可读取的定义", kind = DsEmptyStateKind.INLINE)
-        else DsSectionHeader("已发现缓存 ${result.tools.size} 项", subtitle = "历史记录，不代表当前可调用")
+        else DsSectionHeader("已发现缓存 ${result.tools.size} 项")
         if (result.invalidCount > 0) DsHintBanner(text = "无法解析 ${result.invalidCount} 项", tone = DsStatusTone.WARNING)
         val hasInstructions = result.instructions != null
         val count = result.tools.size + if (hasInstructions) 1 else 0
@@ -57,7 +57,7 @@ internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: S
     }
     AgyNativeMcpUsePanel(snapshot, server)
     detail?.let { tool ->
-        AgyMcpReadOnlyDialog(title = tool.name, notice = "历史缓存 · 当前连接及权限未知", onDismiss = { detail = null }) {
+        AgyMcpReadOnlyDialog(title = tool.name, onDismiss = { detail = null }) {
             SelectionContainer { Text(tool.description ?: "未返回说明", style = MaterialTheme.typography.bodyMedium) }
             DsSectionHeader("参数 Schema")
             val schema = tool.parameters
@@ -67,19 +67,18 @@ internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: S
         }
     }
     if (instructions) AgyMcpReadOnlyDialog(title = "服务器 Instructions",
-        notice = "只读历史缓存，不执行其中的指令。", onDismiss = { instructions = false }) {
+        onDismiss = { instructions = false }) {
         SelectionContainer { Text(cache?.instructions.orEmpty(), style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
 @Composable
-private fun AgyMcpReadOnlyDialog(title: String, notice: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun AgyMcpReadOnlyDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     DsContentDialog(onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DsHintBanner(text = notice)
                 content()
             }
             DsButton(text = "关闭", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
@@ -101,11 +100,10 @@ internal fun AgyNativeMcpUsePanel(snapshot: AgyNativeConfigSnapshot, server: Str
             else it.call.server == server && it.call.tool != null
         }.take(24)
     }
-    DsSectionHeader(if (server == null) "其他来源或归属未确认的 MCP 调用" else "实际工具调用观测",
-        subtitle = "按账号、环境及会话区分 · 连接和当前可调用状态未知")
+    DsSectionHeader(if (server == null) "其他来源或归属未确认的 MCP 调用" else "实际工具调用观测")
     if (records.isEmpty()) {
         DsEmptyState(icon = DsRoundedIcons.Mcp, title = "暂无可确认的调用记录",
-            subtitle = "不代表工具未使用或服务器未连接。", kind = DsEmptyStateKind.INLINE)
+            kind = DsEmptyStateKind.INLINE)
         return
     }
     DsSettingsGroup(records.size) { index ->
@@ -182,7 +180,6 @@ internal fun AgyNativeMcpCliPanel(snapshot: AgyNativeConfigSnapshot, enabled: Bo
     if (open) DsContentDialog(onDismiss = { if (!loading) open = false }) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("AGY 原生 MCP", style = MaterialTheme.typography.titleLarge)
-            DsHintBanner(text = "来源：agy mcp list。使用列表中的原生名称，不将插件服务器复制到配置文件。现有会话是否刷新由 CLI 确认。")
             if (loading) DsLoadingRow(label = "正在执行 AGY 原生命令…")
             error?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
             output?.let { raw ->
