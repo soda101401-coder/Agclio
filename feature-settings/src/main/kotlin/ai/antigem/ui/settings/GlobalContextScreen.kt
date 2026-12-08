@@ -108,7 +108,6 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
         return
     }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val project by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsState()
 
     Column(
         Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal),
@@ -162,39 +161,13 @@ fun GlobalContextScreen(codex: ai.antigem.data.agent.codex.CodexChatBackend? = n
                 )
             }
         }
-        DsSectionHeader("CLI 原生指令")
-        val nativeTargets = NativeGlobalContextTarget.entries.map { it.label to it.kind } +
-            listOf("Claude 用户指令" to AgyNativeConfigKind.CLAUDE_USER_MD,
-                "Codex 覆盖指令" to AgyNativeConfigKind.CODEX_USER_OVERRIDE,
-                "AGY GEMINI.md" to AgyNativeConfigKind.GEMINI_MD,
-                "AGY config/AGENTS.md" to AgyNativeConfigKind.CONFIG_AGENTS_MD,
-                "AGY config/GEMINI.md" to AgyNativeConfigKind.CONFIG_GEMINI_MD,
-                "OpenCode 用户配置（默认 JSON 路径）" to AgyNativeConfigKind.OPENCODE_USER_JSON,
-                "OpenCode 用户配置（默认 JSONC 路径）" to AgyNativeConfigKind.OPENCODE_USER_JSONC)
+        DsSectionHeader("CLI 全局指令")
+        val nativeTargets = NativeGlobalContextTarget.entries
         DsSettingsGroup(nativeTargets.size) { index ->
             val item = nativeTargets[index]
-            DsSettingsRow(title = item.first, subtitle = "~/" + item.second.relativePath,
-                icon = DsRoundedIcons.File, showChevron = true, onClick = { nativeFile = item.first to AgyNativeConfigTarget(item.second) })
+            DsSettingsRow(title = item.label, subtitle = "~/" + item.kind.relativePath,
+                icon = DsRoundedIcons.File, showChevron = true, onClick = { nativeFile = item.label to AgyNativeConfigTarget(item.kind) })
         }
-        DsSectionHeader("项目原生指令")
-        val workspace = project?.path?.takeIf { it.isNotBlank() }
-        if (workspace != null) {
-            val projectKinds = listOf("AGENTS.md · Codex / AGY / OpenCode" to AgyNativeConfigKind.AGENTS_MD,
-                "AGENTS.override.md · Codex" to AgyNativeConfigKind.CODEX_PROJECT_OVERRIDE,
-                "GEMINI.md · AGY" to AgyNativeConfigKind.GEMINI_MD,
-                "CLAUDE.md · Claude" to AgyNativeConfigKind.CLAUDE_PROJECT_MD,
-                ".claude/CLAUDE.md · Claude" to AgyNativeConfigKind.CLAUDE_PROJECT_DIR_MD,
-                "opencode.json" to AgyNativeConfigKind.OPENCODE_PROJECT_JSON,
-                "opencode.jsonc" to AgyNativeConfigKind.OPENCODE_PROJECT_JSONC,
-                ".opencode/opencode.json" to AgyNativeConfigKind.OPENCODE_DIR_JSON,
-                ".opencode/opencode.jsonc" to AgyNativeConfigKind.OPENCODE_DIR_JSONC)
-            Text(workspace, style = AntiGemDesign.typography.rowSubtitle, color = muted)
-            DsSettingsGroup(projectKinds.size) { index ->
-                val item = projectKinds[index]
-                DsSettingsRow(title = item.first, icon = DsRoundedIcons.File, showChevron = true,
-                    onClick = { nativeFile = item.first to AgyNativeConfigTarget(item.second, workspace = workspace) })
-            }
-        } else DsHintBanner(text = "打开项目后可编辑其原生指令文件。")
         SettingsSection(title = "高级与同步") {
             DsSettingsGroup(if (codex != null) 2 else 1) { index ->
                 if (codex != null && index == 0) {
@@ -305,7 +278,7 @@ private fun ContextMarkdownPreview(text: String) {
 }
 
 @Composable
-private fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarget, onDismiss: () -> Unit) {
+internal fun NativeContextFileEditor(label: String, target: AgyNativeConfigTarget, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val manager = remember(context) { AgyNativeConfigManager(context) }
     val runtime by remember(context) { ai.antigem.data.local.RuntimeEnvironments.observeCurrent(context) }

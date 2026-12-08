@@ -681,11 +681,17 @@ internal fun ChatWorkspacePicker(
                 )
             }
         } else null
+    var projectContextWorkspace by remember { mutableStateOf<String?>(null) }
+    val activeWorkspacePath = if (chatCloudId == null) activeProj?.path?.takeIf { it.isNotBlank() } else null
+    val openProjectInstructions: (() -> Unit)? = activeWorkspacePath?.let { path ->
+        { projectContextWorkspace = path }
+    }
     if (inline) {
         ai.antigem.ui.components.ProjectPickerContent(
             projects = usedProjects, activeProject = if (chatCloudId != null) null else activeProj,
             onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
+            onOpenProjectInstructions = openProjectInstructions,
             onRefresh = refresh, cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
             editable = editable, allowNoWorkspace = !isAcp,
             workingDirectoryContent = workingDirectoryContent,
@@ -696,10 +702,17 @@ internal fun ChatWorkspacePicker(
             projects = usedProjects, activeProject = if (chatCloudId != null) null else activeProj,
             onSelectProject = onSelect, onBrowseFolder = onOpenWorkspaceFolderBrowser,
             onCloneRepo = onOpenGitClone, onCreateCloud = createCloud, onManageWorkspaces = manageCloud,
+            onOpenProjectInstructions = openProjectInstructions,
             onRefresh = refresh, cloudSection = cloudPickerSection, cloudSelected = chatCloudId != null,
             editable = editable, allowNoWorkspace = !isAcp,
             workingDirectoryContent = workingDirectoryContent,
             onDismiss = onDismissProjectPicker
+        )
+    }
+    projectContextWorkspace?.let { workspace ->
+        ai.antigem.ui.settings.ProjectContextSheet(
+            workspace = workspace,
+            onDismiss = { projectContextWorkspace = null }
         )
     }
 }

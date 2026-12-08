@@ -44,6 +44,7 @@ fun ProjectPickerDialog(
     onCloneRepo: (() -> Unit)? = null,
     onCreateCloud: (() -> Unit)? = null,
     onManageWorkspaces: (() -> Unit)? = null,
+    onOpenProjectInstructions: (() -> Unit)? = null,
     onRefresh: (() -> Unit)? = null,
     /** Extra items at the bottom of the list (the Antigravity cloud projects). */
     cloudSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
@@ -73,7 +74,8 @@ fun ProjectPickerDialog(
                 ProjectPickerContent(
                     projects = projects, activeProject = activeProject, onSelectProject = onSelectProject,
                     onBrowseFolder = onBrowseFolder, onCloneRepo = onCloneRepo, onCreateCloud = onCreateCloud,
-                    onManageWorkspaces = onManageWorkspaces, onRefresh = onRefresh, cloudSection = cloudSection,
+                    onManageWorkspaces = onManageWorkspaces, onOpenProjectInstructions = onOpenProjectInstructions,
+                    onRefresh = onRefresh, cloudSection = cloudSection,
                     cloudSelected = cloudSelected, editable = editable,
                     allowNoWorkspace = allowNoWorkspace, workingDirectoryContent = workingDirectoryContent,
                     onDismiss = onDismiss
@@ -92,6 +94,7 @@ fun ProjectPickerContent(
     onCloneRepo: (() -> Unit)? = null,
     onCreateCloud: (() -> Unit)? = null,
     onManageWorkspaces: (() -> Unit)? = null,
+    onOpenProjectInstructions: (() -> Unit)? = null,
     onRefresh: (() -> Unit)? = null,
     /** Extra items at the bottom of the list (the Antigravity cloud projects). */
     cloudSection: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
@@ -112,6 +115,7 @@ fun ProjectPickerContent(
         if (editable) add(Triple(DsRoundedIcons.FolderOpen, openFolderLabel, onBrowseFolder))
         onCloneRepo?.takeIf { editable }?.let { add(Triple(DsRoundedIcons.Download, gitRepoLabel, it)) }
         onCreateCloud?.let { add(Triple(DsRoundedIcons.Cloud, createCloudLabel, it)) }
+        onOpenProjectInstructions?.let { add(Triple(DsRoundedIcons.Context, "项目指令", it)) }
         onManageWorkspaces?.let { add(Triple(DsRoundedIcons.Settings, manageLabel, it)) }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
