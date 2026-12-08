@@ -131,8 +131,10 @@ internal fun ChatTopBar(
         }
     }
         val isDark = isAppInDarkTheme()
-        val circleBtnBg = dsMaterialCardColor(MaterialTheme.colorScheme.surfaceVariant)
-        val circleBtnBorder = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+        val topControlBase = MaterialTheme.colorScheme.surfaceVariant
+        val topControlGlass = dsMaterialHasBackdrop()
+        val topControlFill = if (topControlGlass) Color.Transparent else dsMaterialCardColor(topControlBase)
+        val topControlBorder = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.45f))
         DsWorkspaceTopBar(
             expandedHeight = 60.dp,
             title = {
@@ -311,9 +313,10 @@ internal fun ChatTopBar(
                         Box(contentAlignment = Alignment.Center) {
                         Surface(
                             shape = CircleShape,
-                            color = circleBtnBg,
-                            border = circleBtnBorder,
-                            shadowElevation = 0.dp
+                            color = topControlFill,
+                            border = topControlBorder,
+                            shadowElevation = 0.dp,
+                            modifier = Modifier.dsMaterialBackdrop(CircleShape, topControlBase)
                         ) {
                             AnimatedContent(
                                 targetState = capsuleExpanded && canExpandCapsule,
@@ -450,8 +453,6 @@ internal fun ChatTopBar(
                         }
                     }
 
-                    val hasGlassBackdrop = dsMaterialHasBackdrop()
-                    val capsuleBaseColor = MaterialTheme.colorScheme.surfaceVariant
                     val capsuleSpecularBrush = remember(isDark, isDragging, crossedThreshold) {
                         if (isDark) {
                             val topAlpha = when {
@@ -497,11 +498,8 @@ internal fun ChatTopBar(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (hasGlassBackdrop) Color.Transparent else dsMaterialCardColor(capsuleBaseColor),
-                                border = BorderStroke(
-                                    width = if (isDragging) AntiGemDesign.borders.thin else AntiGemDesign.borders.hairline,
-                                    brush = capsuleSpecularBrush
-                                ),
+                                color = topControlFill,
+                                border = if (isDragging) BorderStroke(AntiGemDesign.borders.thin, capsuleSpecularBrush) else topControlBorder,
                                 shadowElevation = 0.dp,
                                 modifier = Modifier
                                     .graphicsLayer {
@@ -510,7 +508,7 @@ internal fun ChatTopBar(
                                         scaleX = s
                                         scaleY = s
                                     }
-                                    .dsMaterialBackdrop(CircleShape, capsuleBaseColor)
+                                    .dsMaterialBackdrop(CircleShape, topControlBase)
                                     .then(
                                         if (canSwipe) {
                                             Modifier.pointerInput(orderedAgents, activeAgent) {
@@ -904,8 +902,9 @@ internal fun ChatTopBar(
                             else scope.launch { drawerState.open() }
                         },
                         modifier = Modifier.padding(start = 12.dp, end = 6.dp),
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.45f)),
+                        containerColor = topControlBase,
+                        border = topControlBorder,
+                        shadowElevation = 0.dp,
                         separatedSurface = true,
                         onLongClick = openRecent,
                         longClickLabel = stringResource(R.string.agclio_gesture_recent)
@@ -926,8 +925,9 @@ internal fun ChatTopBar(
                             onClearConversationBackStack()
                             viewModel.startNewChat()
                         },
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(AntiGemDesign.borders.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.45f)),
+                        containerColor = topControlBase,
+                        border = topControlBorder,
+                        shadowElevation = 0.dp,
                         separatedSurface = true,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     )
