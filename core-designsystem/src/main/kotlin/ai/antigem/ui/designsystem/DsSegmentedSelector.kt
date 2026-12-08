@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -292,6 +293,7 @@ fun <T> DsSlidingSelector(
             .background(containerColor)
             .then(if (border != null) Modifier.border(border, shape) else Modifier)
             .selectableGroup()
+            .systemGestureExclusion()
             .pointerInput(enabled, interactionEnabled, startInset) {
                 if (!enabled || !interactionEnabled) return@pointerInput
                 val startInsetPx = startInset.toPx()
@@ -315,16 +317,40 @@ fun <T> DsSlidingSelector(
                     val touchSlop = viewConfiguration.touchSlop
                     // Grabbing the pill should feel immediate; other areas keep normal tap slop.
                     val horizontalSlop = if (pressedIndicator) touchSlop * 0.5f else touchSlop
-                    var tapAllowed = !down.isConsumed
+                    var tapAllowed = true
                     var lastPreview: T? = currentSelected
                     var committed = false
+                    fun commitSelection(target: T?) {
+                        if (target == null) return
+                        committed = true
+                        pendingSettleTarget = target
+                        commitNonce++
+                        if (target != currentSelected) currentSelect(target)
+                    }
                     try {
                         while (true) {
                             // Resolve direction before ancestor scrollables consume the Main pass.
                             // Once horizontal ownership is acquired, keep it until release.
                             val change = awaitPointerEvent(PointerEventPass.Initial).changes
-                                .firstOrNull { it.id == down.id } ?: break
-                            if (change.isConsumed && (dragging || !pressedIndicator)) break
+                                .firstOrNull { it.id == down.id }
+                            if (change == null) {
+                                if (dragging) {
+                                    val fallback = previewValue ?: if (!dragX.isNaN()) {
+                                        nearestEnabledSegment(dragX, currentOptions, bounds)
+                                    } else null
+                                    commitSelection(fallback)
+                                }
+                                break
+                            }
+                            if (change.isConsumed && (dragging || !pressedIndicator)) {
+                                if (dragging) {
+                                    val fallback = previewValue ?: if (!dragX.isNaN()) {
+                                        nearestEnabledSegment(dragX, currentOptions, bounds)
+                                    } else null
+                                    commitSelection(fallback)
+                                }
+                                break
+                            }
                             if (!change.pressed) {
                                 val target = if (dragging) {
                                     change.consume()
@@ -332,12 +358,12 @@ fun <T> DsSlidingSelector(
                                     releaseVelocityX = (velocityTracker.calculateVelocity().x * 0.65f)
                                         .coerceIn(-1800f, 1800f)
                                     dragX = change.position.x - startInsetPx
-                                    nearestEnabledSegment(dragX, currentOptions, bounds)
+                                    nearestEnabledSegment(dragX, currentOptions, bounds) ?: previewValue
                                 } else {
                                     releaseVelocityX = 0f
                                     // A tap still respects child gesture consumption in Main.
                                     val up = awaitPointerEvent(PointerEventPass.Main).changes
-                                        .firstOrNull { it.id == down.id } ?: break
+                                        .firstOrNull { it.id == down.id } ?: change
                                     if (tapAllowed && !up.isConsumed &&
                                         (up.position - down.position).getDistance() <= touchSlop
                                     ) {
@@ -350,12 +376,7 @@ fun <T> DsSlidingSelector(
                                             }
                                     } else null
                                 }
-                                if (target != null) {
-                                    committed = true
-                                    pendingSettleTarget = target
-                                    commitNonce++
-                                    if (target != currentSelected) currentSelect(target)
-                                }
+                                commitSelection(target)
                                 break
                             }
                             if (!dragging) {

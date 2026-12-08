@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -437,10 +438,15 @@ private fun ControlSelector(
             localPendingId = null
         }
     }
+    val latestOptions by rememberUpdatedState(options)
+    val latestSelectedId by rememberUpdatedState(selectedId)
+    val latestRequestedId by rememberUpdatedState(requestedId)
+    val latestConfirmedWrite by rememberUpdatedState(confirmedWrite)
     fun select(id: String) {
-        if (id == (if (confirmedWrite) requestedId ?: selectedId else selectedId)) return
-        val option = options.firstOrNull { it.id == id } ?: return
-        if (!confirmedWrite) localPendingId = id
+        val currentId = if (latestConfirmedWrite) latestRequestedId ?: latestSelectedId else latestSelectedId
+        if (id == currentId) return
+        val option = latestOptions.firstOrNull { it.id == id } ?: return
+        if (!latestConfirmedWrite) localPendingId = id
         option.onSelect()
     }
     if (booleanToggle) {
