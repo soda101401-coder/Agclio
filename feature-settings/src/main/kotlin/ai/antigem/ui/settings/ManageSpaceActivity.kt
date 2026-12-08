@@ -354,7 +354,6 @@ internal fun ManageSpaceScreen(
 
     LaunchedEffect(showResetConfirmation) {
         if (!showResetConfirmation) return@LaunchedEffect
-        resetCountdown = 5
         while (resetCountdown > 0) {
             delay(1000L)
             resetCountdown--
@@ -407,13 +406,13 @@ internal fun ManageSpaceScreen(
             }
             Hint(stringResource(R.string.manage_space_activity_safe_to_clear_removes_temporary_logs_and))
 
-            DsSectionHeader("残留工具与 CLI 清理")
+            DsSectionHeader(stringResource(R.string.manage_space_activity_cleanup_title))
             DsActionGroup(actions = buildList {
-                add(DsAction("重新扫描", { refreshSizes() }, DsButtonKind.TEXT, enabled = !isCalculating,
+                add(DsAction(stringResource(R.string.manage_space_activity_rescan), { refreshSizes() }, DsButtonKind.TEXT, enabled = !isCalculating,
                     leadingIcon = DsRoundedIcons.Refresh))
                 if (residualItems.isNotEmpty()) {
                     add(DsAction(
-                        "一键清理 (${Formatter.formatFileSize(context, residualTotalBytes)})",
+                        stringResource(R.string.manage_space_activity_clean_all_size, Formatter.formatFileSize(context, residualTotalBytes)),
                         { confirmCleanAllResiduals = true },
                         DsButtonKind.SECONDARY,
                         enabled = !isCalculating
@@ -421,12 +420,12 @@ internal fun ManageSpaceScreen(
                 }
             })
             if (isCalculating && residualItems.isEmpty()) {
-                DsLoadingRow(label = "正在扫描应用目录中的旧版 CLI 与工具残留…")
+                DsLoadingRow(label = stringResource(R.string.manage_space_activity_scanning))
             } else if (residualItems.isEmpty()) {
                 DsEmptyState(
                     icon = DsRoundedIcons.Storage,
-                    title = "未发现旧版 CLI 或工具残留",
-                    subtitle = "当前激活的 CLI 与运行环境均受保护，不会被扫描清理。",
+                    title = stringResource(R.string.manage_space_activity_empty),
+                    subtitle = stringResource(R.string.manage_space_activity_review),
                     kind = DsEmptyStateKind.INLINE
                 )
             } else {
@@ -438,7 +437,7 @@ internal fun ManageSpaceScreen(
                         icon = DsRoundedIcons.Terminal,
                         trailing = {
                             DsButton(
-                                text = "清理",
+                                text = stringResource(R.string.manage_space_activity_clean_item),
                                 kind = DsButtonKind.TEXT,
                                 minHeight = 32.dp,
                                 enabled = !isCalculating,
@@ -456,7 +455,10 @@ internal fun ManageSpaceScreen(
                     icon = DsRoundedIcons.Delete,
                     destructive = true,
                     showChevron = true,
-                    onClick = { showResetConfirmation = true }
+                    onClick = {
+                        resetCountdown = 5
+                        showResetConfirmation = true
+                    }
                 )
             }
             Hint(stringResource(R.string.manage_space_activity_performs_a_complete_wipe_of_all_app))
@@ -469,9 +471,9 @@ internal fun ManageSpaceScreen(
 
     pendingDeleteItem?.let { item ->
         DsConfirmDialog(
-            title = "清理 ${item.title}？",
-            message = "将删除 ${item.subtitle}，释放约 ${Formatter.formatFileSize(context, item.bytes)} 空间，不影响当前激活的 CLI 与项目文件。",
-            confirmLabel = "清理",
+            title = stringResource(R.string.manage_space_activity_confirm_item, item.title),
+            message = stringResource(R.string.manage_space_activity_confirm_item_body, item.subtitle, Formatter.formatFileSize(context, item.bytes)),
+            confirmLabel = stringResource(R.string.manage_space_activity_clean_item),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onConfirm = {
@@ -489,9 +491,9 @@ internal fun ManageSpaceScreen(
     if (confirmCleanAllResiduals) {
         val snapshot = residualItems
         DsConfirmDialog(
-            title = "清理全部残留项？",
-            message = "将清理 ${snapshot.size} 项旧版 CLI、下载缓存与临时安装残留，释放约 ${Formatter.formatFileSize(context, residualTotalBytes)} 空间。",
-            confirmLabel = "全部清理",
+            title = stringResource(R.string.manage_space_activity_confirm_all),
+            message = stringResource(R.string.manage_space_activity_confirm_all_body, snapshot.size, Formatter.formatFileSize(context, residualTotalBytes)),
+            confirmLabel = stringResource(R.string.manage_space_activity_clean_all),
             dismissLabel = stringResource(R.string.accounts_ui_cancel),
             destructive = true,
             onConfirm = {
@@ -508,7 +510,7 @@ internal fun ManageSpaceScreen(
 
     if (showResetConfirmation) {
         val confirmText = if (resetCountdown > 0) {
-            "${stringResource(R.string.manage_space_activity_delete_everything)} (${resetCountdown}s)"
+            stringResource(R.string.manage_space_activity_reset_countdown, stringResource(R.string.manage_space_activity_delete_everything), resetCountdown)
         } else {
             stringResource(R.string.manage_space_activity_delete_everything)
         }

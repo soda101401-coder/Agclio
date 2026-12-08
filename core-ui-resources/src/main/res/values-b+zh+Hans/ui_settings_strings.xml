@@ -709,4 +709,17 @@
     <string name="agclio_component_current_newer">当前版本比 %1$s 更新</string>
     <string name="agclio_component_version_unknown">当前版本无法比较；可用发行版本：%1$s</string>
     <string name="agclio_ui_nav_swipe_capsule">滑动胶囊</string>
+    <string name="manage_space_activity_cleanup_title">残留工具与 CLI 清理</string>
+    <string name="manage_space_activity_rescan">重新扫描</string>
+    <string name="manage_space_activity_clean_all_size">一键清理（%1$s）</string>
+    <string name="manage_space_activity_scanning">正在扫描应用目录中的旧版 CLI 与工具残留…</string>
+    <string name="manage_space_activity_empty">未发现旧版 CLI 或工具残留</string>
+    <string name="manage_space_activity_review">清理前请检查旧版本和临时文件是否还在使用。</string>
+    <string name="manage_space_activity_clean_item">清理</string>
+    <string name="manage_space_activity_confirm_item">清理 %1$s？</string>
+    <string name="manage_space_activity_confirm_item_body">将删除 %1$s，释放约 %2$s 空间。</string>
+    <string name="manage_space_activity_confirm_all">清理全部残留项？</string>
+    <string name="manage_space_activity_confirm_all_body">将清理 %1$d 项旧版 CLI、下载缓存与临时安装残留，释放约 %2$s 空间。</string>
+    <string name="manage_space_activity_clean_all">全部清理</string>
+    <string name="manage_space_activity_reset_countdown">%1$s（%2$d 秒）</string>
 </resources>

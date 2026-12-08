@@ -709,4 +709,17 @@
     <string name="agclio_component_current_newer">Installed version is newer than %1$s</string>
     <string name="agclio_component_version_unknown">Installed version cannot be compared. Available release: %1$s</string>
     <string name="agclio_ui_nav_swipe_capsule">Swipe capsule</string>
+    <string name="manage_space_activity_cleanup_title">Tool and CLI leftovers</string>
+    <string name="manage_space_activity_rescan">Scan again</string>
+    <string name="manage_space_activity_clean_all_size">Clean all (%1$s)</string>
+    <string name="manage_space_activity_scanning">Scanning for tool and CLI leftovers…</string>
+    <string name="manage_space_activity_empty">No old CLI or tool leftovers found</string>
+    <string name="manage_space_activity_review">Review old versions and temporary files before removing them.</string>
+    <string name="manage_space_activity_clean_item">Clean</string>
+    <string name="manage_space_activity_confirm_item">Clean %1$s?</string>
+    <string name="manage_space_activity_confirm_item_body">Remove %1$s to free about %2$s.</string>
+    <string name="manage_space_activity_confirm_all">Clean all leftovers?</string>
+    <string name="manage_space_activity_confirm_all_body">Remove %1$d old CLI, cache, or temporary items to free about %2$s.</string>
+    <string name="manage_space_activity_clean_all">Clean all</string>
+    <string name="manage_space_activity_reset_countdown">%1$s (%2$d s)</string>
 </resources>
