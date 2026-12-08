@@ -41,6 +41,7 @@ internal fun AgentConnectionStrip(
     val missingExecutable = remember(connectionError) { extractMissingExecutable(connectionError) }
     val installGuide = remember(agent, missingExecutable) { acpInstallGuide(agent, missingExecutable) }
     if (connection == AgentConnection.READY) return
+    if (connection == AgentConnection.DISCONNECTED && connectionError.isNullOrBlank()) return
     val noticeModifier = modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp)
     when (connection) {
         AgentConnection.DISCONNECTED -> ai.antigem.ui.designsystem.DsConnectionNotice(

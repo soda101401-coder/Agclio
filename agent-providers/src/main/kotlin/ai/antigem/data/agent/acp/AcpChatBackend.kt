@@ -307,7 +307,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         }
     }
 
-    private fun scheduleIdlePause(delayMs: Long = 15_000L) {
+    private fun scheduleIdlePause(delayMs: Long = 60_000L) {
         if (foregroundAcpActive || idlePauseJob?.isActive == true) return
         if (executors.isEmpty() && agyTransports.isEmpty()) return
         idlePauseJob = scope.launch {

@@ -220,6 +220,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
                 owner == AgentBackendRegistry.Owner.ACP || acpDraft
             }.distinctUntilChanged().collect { acpActive ->
                 acpBackend.updateForegroundFocus(acpActive)
+                if (acpActive) {
+                    store.currentConversation.value
+                        ?.takeIf { backendRegistry.ownerOf(it) == AgentBackendRegistry.Owner.ACP }
+                        ?.id?.let(acpBackend::ensureConnected)
+                }
             }
         }
     }
