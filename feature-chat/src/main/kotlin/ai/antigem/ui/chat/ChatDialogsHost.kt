@@ -55,7 +55,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import ai.antigem.ui.components.AttachmentSelectorBottomSheet
 import ai.antigem.ui.components.RawPayloadDialog
 import ai.antigem.ui.components.LocalTerminalDialog
-import ai.antigem.ui.settings.LocalToolsInstallDialog
 import ai.antigem.ui.components.parseMarkdownBlocks
 import ai.antigem.ui.components.FileDetailsDialog
 import ai.antigem.ui.components.MarkdownDocViewerModal
@@ -304,13 +303,21 @@ internal fun BoxScope.ChatUtilityDialogsHost(
         )
     }
 
-    // Local Tools Setup & Progress Dialog
+    // Local Tools Setup & Progress Dialog (unified with FullScreenLocalToolsInstaller)
     if (showLocalToolsInstallDialog) {
-        LocalToolsInstallDialog(
-            authPreferences = viewModel.authPreferences,
-            onOpenTerminal = onNavigateToTerminal,
-            onDismiss = { onDismissLocalToolsInstall() }
-        )
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { onDismissLocalToolsInstall() },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            ai.antigem.ui.settings.FullScreenLocalToolsInstaller(
+                authPreferences = viewModel.authPreferences,
+                onSkip = { onDismissLocalToolsInstall() },
+                onComplete = { onDismissLocalToolsInstall() }
+            )
+        }
     }
 
     // Raw Request Payload Inspector Dialog (Developer Mode)

@@ -452,10 +452,6 @@ fun OpenCodeSettingsScreen(
     }
 }
 
-@Composable
-private fun SectionTitle(text: String) {
-    DsSectionHeader(text)
-}
 
 /** Which of a provider's models the list shows. */
 private enum class ModelFilter(val label: String) { ALL("全部"), ADDED("已添加"), IMAGES("图片"), REASONING("推理") }

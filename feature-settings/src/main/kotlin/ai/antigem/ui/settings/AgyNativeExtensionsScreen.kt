@@ -57,7 +57,7 @@ private fun AgyNativeCustomizationsScreen() {
         val namedKinds = if (workspace != null) listOf(Kind.SKILL, Kind.RULE, Kind.AGENT_MD, Kind.AGENT_DIR_MD)
             else listOf(Kind.SKILL, Kind.CLI_SKILL, Kind.LEGACY_SKILL, Kind.RULE, Kind.CLI_RULE, Kind.AGENT_MD, Kind.AGENT_DIR_MD)
         val fixedKinds = if (workspace != null) listOf(Kind.AGENTS_MD, Kind.GEMINI_MD, Kind.HOOKS,
-            Kind.SKILLS_MANIFEST, Kind.RULES_MANIFEST, Kind.MCP)
+            Kind.SKILLS_MANIFEST, Kind.RULES_MANIFEST)
             else listOf(Kind.AGENTS_MD, Kind.GEMINI_MD, Kind.CONFIG_AGENTS_MD, Kind.CONFIG_GEMINI_MD,
                 Kind.HOOKS, Kind.SKILLS_MANIFEST, Kind.RULES_MANIFEST)
         LaunchedEffect(workspace, revision, selected) {

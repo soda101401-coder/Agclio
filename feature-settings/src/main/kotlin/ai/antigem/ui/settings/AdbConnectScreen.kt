@@ -108,8 +108,9 @@ fun AdbConnectScreen(cardBg: Color) {
         DevToolMenu(listOf(
             DevToolEntry("ADB 工具", DsRoundedIcons.Terminal,
                 if (installed) "已安装" else if (state.adbBroken != null) "需修复" else "未安装", installed) { page = "ADB 工具" },
-            DevToolEntry("开发者选项", DsRoundedIcons.Settings, if (devOptionsOn) "已开启" else "未开启", devOptionsOn) { page = "无线调试" },
-            DevToolEntry("无线调试", DsRoundedIcons.Network, if (wirelessOn) "已开启" else "未开启", wirelessOn) { page = "无线调试" },
+            DevToolEntry("无线调试", DsRoundedIcons.Network,
+                when { wirelessOn -> "已开启"; devOptionsOn -> "开发者选项已开 · 待开启无线调试"; else -> "未开启" },
+                wirelessOn) { page = "无线调试" },
             DevToolEntry("设备配对", DsRoundedIcons.Link, if (state.pairedOnce) "已配对" else "未配对", state.pairedOnce) { page = "设备配对" }
         ), cardBg)
 

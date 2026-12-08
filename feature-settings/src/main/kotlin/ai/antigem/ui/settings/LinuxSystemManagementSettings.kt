@@ -18,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.*
 import java.text.DateFormat
 import java.util.Date
+import ai.antigem.ui.designsystem.DsExpandableContent
 
 private enum class SystemSection(val label: Int) {
     OVERVIEW(R.string.linux_system_overview), PACKAGES(R.string.linux_system_packages),
@@ -204,25 +205,26 @@ private fun LinuxSystemSection(cardBg: Color, distro: LinuxTerminalRuntime, poli
                 DsSectionHeader(stringResource(R.string.linux_settings_package_history))
                 DsSettingsGroup(jobs.size, containerColor = cardBg) { index ->
                     val task = jobs[index]
-                    DsSettingsRow(
-                        title = listOfNotNull(task.packageAction, task.packageName?.takeIf { it.isNotBlank() }).joinToString(" "),
-                        subtitle = (if (!connected && task.phase.active) "UNKNOWN" else task.phase.name) +
-                            " · " + DateFormat.getDateTimeInstance().format(Date(task.startedAt)),
-                        icon = DsRoundedIcons.History, showChevron = true,
-                        onClick = { selectedPackageJob = task.requestId }
-                    )
-                }
-            }
-            selectedPackageJob?.let { id ->
-                val task = packageJobs.firstOrNull { it.requestId == id }
-                SettingsSubPage(title = stringResource(R.string.linux_settings_package_history),
-                    onBack = { selectedPackageJob = null }) {
-                    if (task == null) Hint(stringResource(R.string.runtime_host_unknown))
-                    else {
-                        Text(task.requestId + " · " + task.phase.name +
-                            (task.exitCode?.let { " · exit=" + it } ?: ""), style = AntiGemDesign.typography.rowSubtitle)
-                        task.detail?.let { Hint(it) }
-                        if (task.outputTail.isNotBlank()) LogBox(task.outputTail.lines())
+                    val isExpanded = selectedPackageJob == task.requestId
+                    Column(Modifier.fillMaxWidth()) {
+                        DsSettingsRow(
+                            title = listOfNotNull(task.packageAction, task.packageName?.takeIf { it.isNotBlank() }).joinToString(" "),
+                            subtitle = (if (!connected && task.phase.active) "UNKNOWN" else task.phase.name) +
+                                " · " + DateFormat.getDateTimeInstance().format(Date(task.startedAt)),
+                            icon = DsRoundedIcons.History, expanded = isExpanded,
+                            onClick = { selectedPackageJob = if (isExpanded) null else task.requestId }
+                        )
+                        DsExpandableContent(expanded = isExpanded) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = AntiGemDesign.spacing.lg, vertical = AntiGemDesign.spacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)
+                            ) {
+                                Text(task.requestId + " · " + task.phase.name +
+                                    (task.exitCode?.let { " · exit=" + it } ?: ""), style = AntiGemDesign.typography.rowSubtitle)
+                                task.detail?.let { Hint(it) }
+                                if (task.outputTail.isNotBlank()) LogBox(task.outputTail.lines())
+                            }
+                        }
                     }
                 }
             }

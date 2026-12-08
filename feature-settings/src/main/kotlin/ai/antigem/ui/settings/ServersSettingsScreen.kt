@@ -433,8 +433,8 @@ internal fun ServersSubScreen(
 
     if (showProfileMenu) {
         val list = remember(profileTick) { authPrefs.listProfiles(true) + authPrefs.listProfiles(false) }
-        SettingsEditor(title = stringResource(R.string.agclio_ui_saved_profiles),
-            onBack = { showProfileMenu = false }, onSave = { showProfileMenu = false }) {
+        SettingsSubPage(title = stringResource(R.string.agclio_ui_saved_profiles),
+            onBack = { showProfileMenu = false }) {
             if (list.isEmpty()) {
                 DsEmptyState(icon = DsRoundedIcons.Folder, title = "暂无配置")
             } else {
@@ -825,7 +825,7 @@ internal fun ServersSubScreen(
             SettingsSubPage(title = stringResource(R.string.rust_host_title), onBack = { runtimePage = null }) {
                 RustHostControls()
             }
-        } else SettingsEditor(title = page.title, onBack = { runtimePage = null }, onSave = { runtimePage = null }) {
+        } else SettingsSubPage(title = page.title, onBack = { runtimePage = null }) {
             when (page) {
                 RuntimePage.LINUX, RuntimePage.HOST_TASKS -> Unit // Separate pages handled above.
                 RuntimePage.CONNECTION -> {
