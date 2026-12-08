@@ -336,7 +336,6 @@ internal fun AntigravitySettingsMenu(
 ) {
     val context = LocalContext.current
     val nativeSettings = usesNativeAgySettings()
-    var showNativeTools by remember { mutableStateOf(false) }
     val acpPreferences = remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context) }
     val fullAccess by acpPreferences.agyFullAccessState.collectAsState()
     val hubSettings by securityManager.globalSecuritySettings.collectAsState()
@@ -380,7 +379,7 @@ internal fun AntigravitySettingsMenu(
             ),
             listOf(
                 SettingsRowItem(DsRoundedIcons.Security, c.warning, stringResource(SettingsSection.COMMANDS.titleRes), policyValue, policyColor) {
-                    if (nativeSettings) showNativeTools = true else onNavigate(SettingsSection.COMMANDS)
+                    onNavigate(SettingsSection.COMMANDS)
                 }
             ),
             listOf(
@@ -393,17 +392,6 @@ internal fun AntigravitySettingsMenu(
             )
         )
     )
-    if (showNativeTools) SettingsSubPage(
-        title = stringResource(SettingsSection.COMMANDS.titleRes),
-        onBack = { showNativeTools = false },
-        scrollContent = false,
-        titleLeading = { ai.antigem.ui.components.AgentBrandLogo(ai.antigem.domain.model.AgentKind.AGY, size = 24.dp) }
-    ) {
-        AgyNativeConfigScreen(
-            ai.antigem.data.agent.agy.AgyNativeConfigKind.SETTINGS,
-            showAcpControls = nativeSettings
-        )
-    }
 }
 
 /** The GitHub row, with the sign-in state. */

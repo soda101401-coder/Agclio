@@ -118,24 +118,6 @@ import ai.antigem.data.daemon.IdeApiClient
 /**
  * Settings → Themes: self-contained slice backed directly by [AuthPreferences].
  */
-@Composable
-internal fun ThemesSettingsScreen(
-    authPrefs: AuthPreferences,
-    cardBg: Color,
-    cardBorder: BorderStroke
-) {
-    val themeMode by authPrefs.themeMode.collectAsStateWithLifecycle(initialValue = authPrefs.getThemeModeSync())
-
-    ThemesSubScreen(
-        themeMode = themeMode,
-        cardBg = cardBg,
-        cardBorder = cardBorder,
-        onSetThemeMode = { mode ->
-            settingsWriteScope.launch { authPrefs.saveThemeMode(mode) }
-        }
-    )
-}
-
 /**
  * Settings → Appearance: self-contained slice backed directly by [AuthPreferences].
  * Chat display preferences are shared with the active chat screen.
@@ -144,8 +126,7 @@ internal fun ThemesSettingsScreen(
 internal fun AppearanceSettingsScreen(
     authPrefs: AuthPreferences,
     cardBg: Color,
-    cardBorder: BorderStroke,
-    onOpenThemes: () -> Unit = {}
+    cardBorder: BorderStroke
 ) {
     val chatFontScale by authPrefs.chatFontScale.collectAsStateWithLifecycle(initialValue = 1.0f)
     val themeMode by authPrefs.themeMode.collectAsStateWithLifecycle(initialValue = authPrefs.getThemeModeSync())
@@ -158,7 +139,6 @@ internal fun AppearanceSettingsScreen(
         chatFontScale = chatFontScale,
         cardBg = cardBg,
         cardBorder = cardBorder,
-        onOpenThemes = onOpenThemes,
         onSetChatFontScale = { scale ->
             settingsWriteScope.launch { authPrefs.saveChatFontScale(scale) }
         }
@@ -169,56 +149,12 @@ internal fun AppearanceSettingsScreen(
 // SUB-SCREEN: THEMES (light / dark mode, theme gallery)
 // ==========================================
 @Composable
-private fun ThemesSubScreen(
-    themeMode: String,
-    cardBg: Color,
-    cardBorder: BorderStroke,
-    onSetThemeMode: (String) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
-            .padding(SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)
-    ) {
-        val themes = listOf(
-            Triple("SYSTEM", stringResource(R.string.review_ui_theme_system), DsRoundedIcons.SystemTheme),
-            Triple("LIGHT", stringResource(R.string.review_ui_theme_light), DsRoundedIcons.Sun),
-            Triple("DARK", stringResource(R.string.review_ui_theme_dark), DsRoundedIcons.Theme)
-        )
-        val themeOptions = remember(themes) {
-            themes.map { (mode, label, _) ->
-                ai.antigem.ui.designsystem.DsSegmentOption(value = mode, label = label)
-            }
-        }
-        val normalizedThemeMode = remember(themeMode) {
-            when {
-                themeMode.equals("LIGHT", ignoreCase = true) -> "LIGHT"
-                themeMode.equals("DARK", ignoreCase = true) -> "DARK"
-                else -> "SYSTEM"
-            }
-        }
-
-        ai.antigem.ui.designsystem.DsGroupedCard {
-            Box(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md)) {
-                SettingsSegments(themeOptions.map { it.value to it.label }, normalizedThemeMode, onSetThemeMode)
-            }
-        }
-    }
-}
-
-// ==========================================
-// SUB-SCREEN 1: APPEARANCE
-// ==========================================
-@Composable
 private fun AppearanceSubScreen(
     themeMode: String,
     onSetThemeMode: (String) -> Unit,
     chatFontScale: Float,
     cardBg: Color,
     cardBorder: BorderStroke,
-    onOpenThemes: () -> Unit,
     onSetChatFontScale: (Float) -> Unit
 ) {
     val navCtx = LocalContext.current
@@ -250,7 +186,7 @@ private fun AppearanceSubScreen(
             themeMode.equals("DARK", ignoreCase = true) -> "DARK"
             else -> "SYSTEM"
         }
-        DsSectionHeader(stringResource(SettingsSection.THEMES.titleRes))
+        DsSectionHeader(stringResource(R.string.settings_section_themes_title))
         ai.antigem.ui.designsystem.DsGroupedCard {
             Box(Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md)) {
                 SettingsSegments(themeOptions, normalizedThemeMode, onSetThemeMode)

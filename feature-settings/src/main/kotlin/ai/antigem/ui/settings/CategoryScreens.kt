@@ -166,7 +166,7 @@ internal fun ChatSettingsScreen(
             )
         }
 
-        DsSectionHeader(stringResource(SettingsSection.NOTIFICATIONS.titleRes))
+        DsSectionHeader(stringResource(R.string.settings_section_notifications_title))
         NotificationsSettingsGroup(cardBg)
 
         DsSettingsGroup(1, containerColor = cardBg) {
@@ -229,24 +229,11 @@ internal fun NotificationsSettingsGroup(cardBg: Color) {
     }
 }
 
-/** Settings → 通知与反馈：任务完成振动与系统通知权限。 */
-@Composable
-internal fun NotificationsSettingsScreen(cardBg: Color) {
-    Column(
-        Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
-            .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
-        verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
-    ) {
-        NotificationsSettingsGroup(cardBg)
-    }
-}
-
 /** Settings → 扩展：单页分段切换共享 MCP 与共享 Skills，避免二次弹窗嵌套与斜杠命令重复入口。 */
 @Composable
 internal fun ExtensionsMenuScreen(
     mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
     cardBg: Color,
-    onNavigate: (SettingsSection) -> Unit,
     claude: ai.antigem.data.agent.claude.ClaudeConfigManager?,
     codex: ai.antigem.data.agent.codex.CodexChatBackend?,
     openCode: ai.antigem.data.agent.opencode.OpenCodeChatBackend?,
@@ -279,40 +266,6 @@ internal fun ExtensionsMenuScreen(
             AgentSkillsContent(null, c.primary, showAdd = true, showInstalled = true)
         }
     }
-}
-
-/** Settings → 开发工具：GitHub、ADB、Android 自动化与 Termux:API。 */
-@Composable
-internal fun DevToolsMenuScreen(
-    cardBg: Color,
-    onNavigate: (SettingsSection) -> Unit
-) {
-    val context = LocalContext.current
-    val deviceTools = rememberDeviceToolRows(onNavigate)
-    val githubRow = rememberGitHubRow(onNavigate)
-    val apiMode = if (ai.antigem.data.local.LocalEnvironmentManager.getTermuxApiProvider(context) ==
-        ai.antigem.data.local.LocalEnvironmentManager.TERMUX_API_PROVIDER_EXTERNAL
-    ) stringResource(R.string.settings_termux_api_app) else stringResource(R.string.custom_slash_commands_screen_built_in)
-
-    SettingsRowList(
-        cardBg = cardBg,
-        groupLabels = listOf(stringResource(R.string.settings_group_integrations), stringResource(R.string.settings_group_device)),
-        groups = listOf(
-            listOfNotNull(githubRow),
-            listOfNotNull(
-                deviceTools.automation,
-                deviceTools.adb,
-                if (!chrootRunsPhone()) {
-                    SettingsRowItem(
-                        DsRoundedIcons.Cable,
-                        AppColors.accentTeal,
-                        stringResource(SettingsSection.TERMUX_API.titleRes),
-                        value = apiMode
-                    ) { onNavigate(SettingsSection.TERMUX_API) }
-                } else null
-            )
-        )
-    )
 }
 
 /** Settings → 数据与安全：备份恢复、项目检查点与数据保护。 */

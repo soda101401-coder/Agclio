@@ -71,10 +71,8 @@ enum class SettingsSection(
     @StringRes val subtitleRes: Int
 ) {
     MAIN("Settings & Preferences", "Configure your Agclio experience", R.string.settings_section_main_title, R.string.settings_section_main_subtitle),
-    THEMES("Themes", "Light, dark and system theme", R.string.settings_section_themes_title, R.string.settings_section_themes_subtitle),
     APPEARANCE("Appearance", "Theme, colors and chat text size", R.string.settings_section_appearance_title, R.string.settings_section_appearance_subtitle),
     CHAT("Chat", "Messages, history, context, memory & commands", R.string.settings_section_chat_title, R.string.settings_section_chat_subtitle),
-    NOTIFICATIONS("Notifications & Feedback", "Completion haptics and notification permissions", R.string.settings_section_notifications_title, R.string.settings_section_notifications_subtitle),
     STEM_RENDERING("STEM & diagrams", "Chemistry, graphs, geometry, simulations, circuits and offline Mermaid in chats", R.string.settings_section_stem_rendering_title, R.string.settings_section_stem_rendering_subtitle),
     SERVERS("Where agents run", "This phone (built-in environment or Ubuntu chroot) or your server, and how the app reaches it", R.string.settings_section_servers_title, R.string.settings_section_servers_subtitle),
     EXTENSIONS("Extensions", "MCP servers & skills", R.string.settings_section_extensions_title, R.string.settings_section_extensions_subtitle),
@@ -104,25 +102,20 @@ enum class SettingsSection(
     CODEX_PAGE("Codex", "Account & CLI, usage limits, permissions, MCP", R.string.settings_section_codex_title, R.string.settings_section_codex_subtitle),
     PASEO("Paseo", "Daemon connection, workspaces, providers, models and execution", R.string.settings_section_paseo_title, R.string.settings_section_paseo_subtitle),
     AGENTS("Agents", "Run Antigravity, Claude Code, OpenCode, Codex or several", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
-    AGENTS_ACP("ACP 管理", "", R.string.settings_section_agents_title, R.string.settings_section_agents_subtitle),
     GLOBAL_CONTEXT("Global context", "What every chat is told about this app, and your own instructions", R.string.settings_section_global_context_title, R.string.settings_section_global_context_subtitle),
     AGENT_MEMORY("Agent memory & history", "Preserved historical memories and saved chats (legacy auto-sync paused)", R.string.settings_section_agent_memory_title, R.string.settings_section_agent_memory_subtitle),
     AGENT_HISTORY("Saved chats", "Preserved historical chats: read, edit or remove", R.string.settings_section_agent_history_title, R.string.settings_section_agent_history_subtitle),
-    DEV_TOOLS("Developer Tools", "GitHub, ADB, automation & Termux:API", R.string.settings_section_dev_tools_title, R.string.settings_section_dev_tools_subtitle),
     SHARED_TOOLS("Shared tools", "Independent tool versions", R.string.shared_tools_title, R.string.shared_tools_description),
     GITHUB("GitHub", "Sign in with the GitHub CLI, your repositories and git credentials", R.string.settings_section_github_title, R.string.settings_section_github_subtitle),
     ADB_CONNECT("ADB Connect", "Connect the terminal's adb to this phone over Wireless debugging", R.string.settings_section_adb_connect_title, R.string.settings_section_adb_connect_subtitle),
     ANDROID_AUTOMATION("Android Automation", "Let AI agents see and control this phone", R.string.settings_section_android_automation_title, R.string.settings_section_android_automation_subtitle),
     TERMUX_API("Termux:API", "How termux-api commands are handled", R.string.settings_section_termux_api_title, R.string.settings_section_termux_api_subtitle),
-    CHANGELOG("What's new", "Every Agclio version and what changed", R.string.settings_section_changelog_title, R.string.settings_section_changelog_subtitle),
     ABOUT("About", "App version, updates & repository", R.string.settings_section_about_title, R.string.settings_section_about_subtitle);
 
     /** Where Back goes from this section. */
     val parent: SettingsSection get() = when (this) {
-        THEMES -> APPEARANCE
         STEM_RENDERING -> CHAT
         AGENT_HISTORY -> AGENT_MEMORY
-        AGENTS_ACP -> AGENTS
         AGY_CLI, AGY_CLOUD, COMMANDS -> ANTIGRAVITY
         MCP, SKILLS_PLUGINS -> ANTIGRAVITY
         CLAUDE_PAGE -> CLAUDE
@@ -130,7 +123,6 @@ enum class SettingsSection(
         CODEX_PAGE -> CODEX
         UBUNTU_CHROOT -> SERVERS
         BACKUPS, PROJECT_CHECKPOINTS, DATA_PROTECTION -> DATA_SECURITY
-        CHANGELOG -> ABOUT
         else -> MAIN
     }
 }
@@ -290,7 +282,6 @@ fun SettingsDialog(
                         isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
                         isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
                         section == SettingsSection.AGENTS -> "启用与 ACP 管理"
-                        section == SettingsSection.AGENTS_ACP -> "ACP 管理"
                         else -> stringResource(section.titleRes)
                     }
                     val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
@@ -360,17 +351,10 @@ fun SettingsDialog(
 
                         SettingsSection.PASEO -> if (paseo != null) PaseoSettingsScreen(paseo)
 
-                        SettingsSection.THEMES -> ThemesSettingsScreen(
-                            authPrefs = authPreferences,
-                            cardBg = cardBg,
-                            cardBorder = cardBorder
-                        )
-
                         SettingsSection.APPEARANCE -> AppearanceSettingsScreen(
                             authPrefs = authPreferences,
                             cardBg = cardBg,
-                            cardBorder = cardBorder,
-                            onOpenThemes = { currentSection = SettingsSection.THEMES }
+                            cardBorder = cardBorder
                         )
 
                         SettingsSection.CHAT -> ChatSettingsScreen(
@@ -379,19 +363,11 @@ fun SettingsDialog(
                             onNavigate = { currentSection = it }
                         )
 
-                        SettingsSection.NOTIFICATIONS -> NotificationsSettingsScreen(cardBg = cardBg)
-
                         SettingsSection.EXTENSIONS -> ExtensionsMenuScreen(
                             mcpManager = mcpManager,
                             cardBg = cardBg,
-                            onNavigate = { currentSection = it },
                             claude = claude?.config, codex = codex, openCode = openCode,
                             enabledAgents = enabledAgents
-                        )
-
-                        SettingsSection.DEV_TOOLS -> DevToolsMenuScreen(
-                            cardBg = cardBg,
-                            onNavigate = { currentSection = it }
                         )
 
                         SettingsSection.SHARED_TOOLS -> SharedToolsScreen(cardBg)
@@ -467,16 +443,6 @@ fun SettingsDialog(
                             isApplying = isApplyingAgents,
                             onApply = onApplyAgents
                         )
-
-                        SettingsSection.AGENTS_ACP -> Column(
-                            Modifier
-                                .fillMaxSize()
-                                .bouncyVerticalScroll(rememberScrollState())
-                                .navigationBarsPadding()
-                                .padding(SettingsDesign.PageGutter)
-                        ) {
-                            ai.antigem.ui.agents.AcpSettings(enabledAgents)
-                        }
 
                         SettingsSection.GLOBAL_CONTEXT -> GlobalContextScreen(codex)
                         SettingsSection.AGENT_MEMORY -> AgentMemoryScreen(
@@ -558,7 +524,7 @@ fun SettingsDialog(
 
                         SettingsSection.GITHUB -> GitHubScreen(
                             cardBg = cardBg,
-                            onBack = { currentSection = SettingsSection.DEV_TOOLS },
+                            onBack = { currentSection = SettingsSection.GITHUB.parent },
                             onOpenProject = { project ->
                                 onOpenProject(project)
                                 onDismiss()
@@ -579,11 +545,6 @@ fun SettingsDialog(
                         )
 
                         SettingsSection.ABOUT -> AboutSubScreen(cardBg = cardBg)
-
-                        SettingsSection.CHANGELOG -> ai.antigem.ui.components.CodeBlockHooks.changelogScreen?.invoke(
-                            cardBg,
-                            cardBorder
-                        )
                     }
                     }
                 }

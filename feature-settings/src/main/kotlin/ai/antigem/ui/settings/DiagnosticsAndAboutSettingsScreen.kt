@@ -113,47 +113,45 @@ internal fun AboutSubScreen(
         DsSectionHeader(stringResource(R.string.agclio_about_project))
         DsSettingsGroup(4, containerColor = cardBg) { index ->
             when (index) {
-                0 -> DsSettingsRow(buildTitle, icon = DsRoundedIcons.About, showChevron = true, onClick = { showBuild = !showBuild })
+                0 -> DsSettingsRow(buildTitle, icon = DsRoundedIcons.About, showChevron = true, onClick = { showBuild = true })
                 1 -> DsSettingsRow(stringResource(R.string.settings_dialog_github_repository),
                     leading = { ai.antigem.ui.components.ProviderBrandLogo("github", size = 24.dp) },
                     showChevron = true, onClick = { openUrl(PROJECT_URL) })
                 2 -> DsSettingsRow(stringResource(R.string.settings_dialog_release_changelogs), icon = DsRoundedIcons.History, showChevron = true, onClick = { openUrl("$PROJECT_URL/releases") })
-                else -> DsSettingsRow(licenseTitle, icon = DsRoundedIcons.File, showChevron = true, onClick = { showLicense = !showLicense })
+                else -> DsSettingsRow(licenseTitle, icon = DsRoundedIcons.File, showChevron = true, onClick = { showLicense = true })
             }
         }
-        DsExpandableContent(expanded = showBuild) {
-            Column(verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
-                DsSectionHeader(buildTitle)
-                val bridgeVersion by BridgeInfo.version.collectAsState()
-                val bv = bridgeVersion
-                val values = listOf(
-                    stringResource(R.string.agclio_about_version) to AppBuildConfig.versionName,
-                    stringResource(R.string.agclio_about_build_number) to AppBuildConfig.versionCode.toString(),
-                    stringResource(R.string.settings_dialog_ide_bridge_connected) to when {
-                        bv == null -> stringResource(R.string.settings_dialog_not_connected)
-                        BridgeInfo.compareBridgeToApp(bv) == 0 -> "v$bv"
-                        else -> stringResource(R.string.settings_dialog_v_app_is_v, bv.toString(), AppBuildConfig.versionName)
-                    },
-                    stringResource(R.string.settings_dialog_application_id) to AppBuildConfig.applicationId,
-                    stringResource(R.string.settings_dialog_build_type) to if (AppBuildConfig.isDebug) "DEBUG" else "RELEASE",
-                    stringResource(R.string.settings_dialog_native_architecture) to (Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
-                )
-                DsSettingsGroup(values.size, containerColor = cardBg) { index ->
-                    DsSettingsRow(values[index].first, trailingText = values[index].second)
-                }
+    }
+    if (showBuild) {
+        SettingsSubPage(title = buildTitle, onBack = { showBuild = false }) {
+            val bridgeVersion by BridgeInfo.version.collectAsState()
+            val bv = bridgeVersion
+            val values = listOf(
+                stringResource(R.string.agclio_about_version) to AppBuildConfig.versionName,
+                stringResource(R.string.agclio_about_build_number) to AppBuildConfig.versionCode.toString(),
+                stringResource(R.string.settings_dialog_ide_bridge_connected) to when {
+                    bv == null -> stringResource(R.string.settings_dialog_not_connected)
+                    BridgeInfo.compareBridgeToApp(bv) == 0 -> "v$bv"
+                    else -> stringResource(R.string.settings_dialog_v_app_is_v, bv.toString(), AppBuildConfig.versionName)
+                },
+                stringResource(R.string.settings_dialog_application_id) to AppBuildConfig.applicationId,
+                stringResource(R.string.settings_dialog_build_type) to if (AppBuildConfig.isDebug) "DEBUG" else "RELEASE",
+                stringResource(R.string.settings_dialog_native_architecture) to (Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a")
+            )
+            DsSettingsGroup(values.size, containerColor = cardBg) { index ->
+                DsSettingsRow(values[index].first, trailingText = values[index].second)
             }
         }
-        DsExpandableContent(expanded = showLicense) {
-            Column(verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
-                DsSectionHeader(licenseTitle)
-                DsSettingsGroup(3, containerColor = cardBg) { index ->
-                    when (index) {
-                        0 -> DsSettingsRow("GNU GPL v3", subtitle = "GNU General Public License, version 3", icon = DsRoundedIcons.File, showChevron = true,
-                            onClick = { openUrl("https://www.gnu.org/licenses/gpl-3.0.html") })
-                        1 -> DsSettingsRow("AntiGem", subtitle = "santoshkurmi/antigem", icon = DsRoundedIcons.Code, showChevron = true, onClick = { openUrl(UPSTREAM_URL) })
-                        else -> DsSettingsRow("Lobe Icons", subtitle = stringResource(R.string.agclio_about_third_party), icon = DsRoundedIcons.File, showChevron = true,
-                            onClick = { openUrl("$PROJECT_URL/blob/main/third_party/lobe-icons/LICENSE") })
-                    }
+    }
+    if (showLicense) {
+        SettingsSubPage(title = licenseTitle, onBack = { showLicense = false }) {
+            DsSettingsGroup(3, containerColor = cardBg) { index ->
+                when (index) {
+                    0 -> DsSettingsRow("GNU GPL v3", subtitle = "GNU General Public License, version 3", icon = DsRoundedIcons.File, showChevron = true,
+                        onClick = { openUrl("https://www.gnu.org/licenses/gpl-3.0.html") })
+                    1 -> DsSettingsRow("AntiGem", subtitle = "santoshkurmi/antigem", icon = DsRoundedIcons.Code, showChevron = true, onClick = { openUrl(UPSTREAM_URL) })
+                    else -> DsSettingsRow("Lobe Icons", subtitle = stringResource(R.string.agclio_about_third_party), icon = DsRoundedIcons.File, showChevron = true,
+                        onClick = { openUrl("$PROJECT_URL/blob/main/third_party/lobe-icons/LICENSE") })
                 }
             }
         }
