@@ -430,129 +430,65 @@ internal fun ChatComposerArea(
                     quota = if (state.showModelQuota) state.currentQuota else null,
                     showModelSelector = true,
                     separateWorkspace = separateWorkspace,
-                    workspaceStatus = when {
-                        separateWorkspace && visibleRunSnapshot != null -> {
-                            {
-                                ExecutionStatusPopover(
-                                    snapshot = visibleRunSnapshot,
-                                    viewModel = viewModel,
-                                    timelineState = timelineState,
-                                    timelineCallbacks = timelineCallbacks,
-                                    onOpenTelemetry = callbacks.onOpenChatTelemetry,
-                                    compact = true,
-                                    showGoal = state.isCodexChat,
-                                    showNativePlan = !state.isCodexChat
-                                )
+                    workspaceStatus = if (separateWorkspace && state.currentConv != null) {
+                        val latestPlan = remember(state.messages) {
+                            state.messages.asReversed().firstNotNullOfOrNull { msg ->
+                                msg.structuredBlocks.asReversed()
+                                    .filterIsInstance<ai.antigem.domain.model.StructuredBlock.PlanProgress>()
+                                    .firstOrNull { it.steps.isNotEmpty() || it.markdownSummary.isNotBlank() }
                             }
                         }
-                        separateWorkspace && state.isCodexChat && state.currentConv != null -> {
+                        if (latestPlan != null) {
                             {
                                 val convId = state.currentConv.id
-                                val goalSnapshot by viewModel.codexBackend.goal.collectAsState()
-                                var goalAnchor by remember { mutableStateOf<IntRect?>(null) }
-                                var goalExpanded by remember(convId) { mutableStateOf(false) }
-                                val goalTransition = remember { androidx.compose.animation.core.MutableTransitionState(false) }
-                                LaunchedEffect(goalExpanded) { goalTransition.targetState = goalExpanded }
-                                LaunchedEffect(convId) {
-                                    viewModel.codexBackend.goalAction("status", quiet = true)
-                                }
-                                val activeGoal = goalSnapshot?.takeIf { it.threadId == convId }
+                                var planAnchor by remember { mutableStateOf<IntRect?>(null) }
+                                var planExpanded by remember(convId) { mutableStateOf(false) }
+                                val planTransition = remember { androidx.compose.animation.core.MutableTransitionState(false) }
+                                LaunchedEffect(planExpanded) { planTransition.targetState = planExpanded }
                                 Box {
-                                    ExecutionGoalCapsule(
-                                        goal = activeGoal,
-                                        expanded = goalExpanded,
-                                        modifier = Modifier.dsReportButtonAnchor { goalAnchor = it },
-                                        onClick = { goalExpanded = !goalExpanded }
+                                    ExecutionPlanCapsule(
+                                        plan = latestPlan,
+                                        expanded = planExpanded,
+                                        modifier = Modifier.dsReportButtonAnchor { planAnchor = it },
+                                        onClick = { planExpanded = !planExpanded }
                                     )
-                                    val anchor = goalAnchor
-                                    if (anchor != null && (goalExpanded || goalTransition.currentState || !goalTransition.isIdle)) {
+                                    val anchor = planAnchor
+                                    if (anchor != null && (planExpanded || planTransition.currentState || !planTransition.isIdle)) {
                                         DsButtonAnchoredPopup(
                                             anchor = anchor,
-                                            onDismissRequest = { goalExpanded = false },
+                                            onDismissRequest = { planExpanded = false },
                                             horizontalAlignment = Alignment.End
                                         ) {
                                             DsAnchoredPopupMotion(
-                                                visibleState = goalTransition,
+                                                visibleState = planTransition,
                                                 origin = androidx.compose.ui.graphics.TransformOrigin(0.85f, 1f)
                                             ) {
                                                 ai.antigem.ui.designsystem.DsFloatingPopover(
                                                     modifier = Modifier
                                                         .widthIn(min = 280.dp, max = 356.dp)
                                                         .heightIn(max = 420.dp),
-                                                    contentPadding = PaddingValues(0.dp),
+                                                    contentPadding = PaddingValues(AntiGemDesign.spacing.sm),
                                                     cornerRadius = AntiGemDesign.radii.popover,
                                                     backdrop = true
                                                 ) {
-                                                    CodexGoalCardContent(
-                                                        backend = viewModel.codexBackend,
-                                                        conversationId = convId,
-                                                        onDismiss = { goalExpanded = false }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        separateWorkspace && !state.isCodexChat && state.currentConv != null -> {
-                            val latestPlan = remember(state.messages) {
-                                state.messages.asReversed().firstNotNullOfOrNull { msg ->
-                                    msg.structuredBlocks.asReversed()
-                                        .filterIsInstance<ai.antigem.domain.model.StructuredBlock.PlanProgress>()
-                                        .firstOrNull { it.steps.isNotEmpty() || it.markdownSummary.isNotBlank() }
-                                }
-                            }
-                            if (latestPlan != null) {
-                                {
-                                    val convId = state.currentConv.id
-                                    var planAnchor by remember { mutableStateOf<IntRect?>(null) }
-                                    var planExpanded by remember(convId) { mutableStateOf(false) }
-                                    val planTransition = remember { androidx.compose.animation.core.MutableTransitionState(false) }
-                                    LaunchedEffect(planExpanded) { planTransition.targetState = planExpanded }
-                                    Box {
-                                        ExecutionPlanCapsule(
-                                            plan = latestPlan,
-                                            expanded = planExpanded,
-                                            modifier = Modifier.dsReportButtonAnchor { planAnchor = it },
-                                            onClick = { planExpanded = !planExpanded }
-                                        )
-                                        val anchor = planAnchor
-                                        if (anchor != null && (planExpanded || planTransition.currentState || !planTransition.isIdle)) {
-                                            DsButtonAnchoredPopup(
-                                                anchor = anchor,
-                                                onDismissRequest = { planExpanded = false },
-                                                horizontalAlignment = Alignment.End
-                                            ) {
-                                                DsAnchoredPopupMotion(
-                                                    visibleState = planTransition,
-                                                    origin = androidx.compose.ui.graphics.TransformOrigin(0.85f, 1f)
-                                                ) {
-                                                    ai.antigem.ui.designsystem.DsFloatingPopover(
+                                                    Box(
                                                         modifier = Modifier
-                                                            .widthIn(min = 280.dp, max = 356.dp)
-                                                            .heightIn(max = 420.dp),
-                                                        contentPadding = PaddingValues(AntiGemDesign.spacing.sm),
-                                                        cornerRadius = AntiGemDesign.radii.popover,
-                                                        backdrop = true
+                                                            .fillMaxWidth()
+                                                            .verticalScroll(rememberScrollState())
                                                     ) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .verticalScroll(rememberScrollState())
-                                                        ) {
-                                                            ai.antigem.ui.components.PlanProgressCard(block = latestPlan)
-                                                        }
+                                                        ai.antigem.ui.components.PlanProgressCard(
+                                                            block = latestPlan,
+                                                            initiallyExpanded = true
+                                                        )
                                                     }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            } else null
-                        }
-                        else -> null
-                    },
+                            }
+                        } else null
+                    } else null,
                     workspaceAction = if (showBottomWorkspace) {
                         {
                             val workspaceDotInteraction = remember { MutableInteractionSource() }
@@ -1060,82 +996,6 @@ private fun nativeComposerSections(
 }
 
 @Composable
-private fun ExecutionGoalCapsule(
-    goal: ai.antigem.data.agent.codex.CodexChatBackend.NativeGoal?,
-    expanded: Boolean = false,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val statusTone = when (goal?.status) {
-        "complete" -> ai.antigem.ui.designsystem.DsStatusTone.SUCCESS
-        "blocked", "usageLimited", "budgetLimited" -> ai.antigem.ui.designsystem.DsStatusTone.WARNING
-        else -> ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
-    }
-    val dotColor = when {
-        goal == null -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-        goal.status == "active" -> MaterialTheme.colorScheme.primary
-        else -> ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
-    }
-    val pulseAlpha = ai.antigem.theme.AppMotion.statusPulseAlpha(active = goal?.status == "active")
-    val summary = remember(goal?.objective, goal?.status) {
-        val line = goal?.objective?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
-        when {
-            goal == null -> "执行目标"
-            line.isNotEmpty() -> line
-            goal.status == "active" -> "目标进行中"
-            goal.status == "paused" -> "目标已暂停"
-            goal.status == "blocked" -> "目标受阻"
-            goal.status == "usageLimited" -> "额度受限"
-            goal.status == "budgetLimited" -> "预算受限"
-            goal.status == "complete" -> "目标已完成"
-            else -> "执行目标"
-        }
-    }
-    val pillShape = RoundedCornerShape(AntiGemDesign.radii.pill)
-    val pillBase = if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
-        else MaterialTheme.colorScheme.surfaceVariant
-    val pillGlass = dsMaterialHasBackdrop()
-    Surface(
-        shape = pillShape,
-        color = if (pillGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(pillBase),
-        border = BorderStroke(
-            AntiGemDesign.borders.hairline,
-            if (expanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-        ),
-        modifier = modifier
-            .widthIn(max = 172.dp)
-            .then(if (pillGlass) Modifier.dsMaterialBackdrop(pillShape, pillBase) else Modifier)
-            .clip(pillShape)
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 32.dp)
-                .padding(horizontal = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .background(
-                        dotColor.copy(alpha = pulseAlpha?.value ?: dotColor.alpha),
-                        androidx.compose.foundation.shape.CircleShape
-                    )
-            )
-            Text(
-                text = summary,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (goal == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
 private fun ExecutionPlanCapsule(
     plan: ai.antigem.domain.model.StructuredBlock.PlanProgress,
     expanded: Boolean = false,
@@ -1157,9 +1017,13 @@ private fun ExecutionPlanCapsule(
     val dotColor = if (active) MaterialTheme.colorScheme.primary
         else ai.antigem.ui.designsystem.dsStatusContentColor(statusTone)
     val pulseAlpha = ai.antigem.theme.AppMotion.statusPulseAlpha(active = active)
-    val summary = remember(plan.title, completed, total) {
-        if (total > 0) "计划 $completed/$total"
-        else plan.title.ifBlank { "执行计划" }
+    val activeStepText = plan.steps.firstOrNull { it.executionState.isActive }?.text?.trim().orEmpty()
+    val summary = remember(plan.title, completed, total, activeStepText) {
+        when {
+            total > 0 && activeStepText.isNotEmpty() -> "$completed/$total · $activeStepText"
+            total > 0 -> "任务 $completed/$total"
+            else -> plan.title.ifBlank { "任务清单" }
+        }
     }
     val pillShape = RoundedCornerShape(AntiGemDesign.radii.pill)
     val pillBase = if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
@@ -1174,7 +1038,7 @@ private fun ExecutionPlanCapsule(
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
         ),
         modifier = modifier
-            .widthIn(max = 172.dp)
+            .widthIn(max = 204.dp)
             .then(if (pillGlass) Modifier.dsMaterialBackdrop(pillShape, pillBase) else Modifier)
             .clip(pillShape)
             .clickable(onClick = onClick)
