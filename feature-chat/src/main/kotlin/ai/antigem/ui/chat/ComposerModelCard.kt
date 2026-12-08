@@ -357,10 +357,6 @@ private fun ControlOptions(
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             ControlSelector(options, Modifier, booleanToggle = true)
         }
-        options.firstOrNull { it.selected }?.description?.takeIf { it.isNotBlank() }?.let {
-            Text(it, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        }
         return
     }
     Column(Modifier.fillMaxWidth()) {
@@ -408,10 +404,6 @@ private fun ControlOptions(
                 ControlSelector(options, Modifier.fillMaxWidth().padding(horizontal = 4.dp), compactPermissionLabels)
             }
         }
-    }
-    options.firstOrNull { it.selected }?.description?.takeIf { it.isNotBlank() }?.let { description ->
-        Text(description, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }
     }
 }
