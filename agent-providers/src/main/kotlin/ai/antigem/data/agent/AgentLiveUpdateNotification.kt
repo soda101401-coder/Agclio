@@ -18,7 +18,6 @@ import ai.antigem.core.resources.R
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.AgentRunPhase
 import ai.antigem.domain.model.AgentRunSnapshot
-import ai.antigem.domain.model.ToolSemanticCategory
 import java.util.UUID
 
 /**
@@ -74,12 +73,12 @@ internal object AgentLiveUpdateNotification {
         val count = active.size
         val primary = active.firstOrNull()
         val titleText = buildContentTitle(app, active)
-        val contentText = buildContentText(app, active)
+        val contentText = buildContentText(active)
         val chipText = buildShortChipText(app, active)
         val subText = buildSubText(active)
         val summaryKey = when (count) {
             0 -> ""
-            1 -> "${primary!!.conversationId}|${primary.phase}|${primary.targetObject}|${primary.notice}|${primary.completedSteps}/${primary.totalSteps}|${primary.activeSubagentCount}|$titleText|$contentText|$chipText"
+            1 -> "${primary!!.conversationId}|${primary.phase}|${primary.completedSteps}/${primary.totalSteps}|$titleText|$contentText|$chipText"
             else -> "multi|$count|$titleText|$contentText|$subText"
         }
         if (count == lastCount && summaryKey == lastSummaryKey) return
@@ -287,57 +286,13 @@ internal object AgentLiveUpdateNotification {
         return app.resources.getQuantityString(R.plurals.agent_live_update_count, active.size, active.size)
     }
 
-    private fun buildContentText(app: Application, active: List<AgentRunSnapshot>): String {
-        val snap = active.singleOrNull() ?: return active.take(2).joinToString(" · ") {
+    private fun buildContentText(active: List<AgentRunSnapshot>): String {
+        // The single-task title already describes the current phase.
+        // Keep tool targets, commands and operation statistics in the conversation.
+        if (active.size <= 1) return ""
+        return active.take(2).joinToString(" · ") {
             "${agentShortLabel(it.agent)}: ${it.phase.compactLabel()}"
         }
-        val notice = snap.notice?.trim()?.takeIf { it.isNotBlank() }
-        if (snap.phase.needsAttention && notice != null) return notice
-
-        val parts = mutableListOf<String>()
-        snap.targetObject?.trim()?.takeIf { it.isNotBlank() }?.let { target ->
-            parts += if (target.length > 36) target.take(35) + "…" else target
-        }
-        val total = snap.totalSteps?.takeIf { it > 0 }
-        if (total != null && !snap.phase.needsAttention) {
-            parts += app.getString(R.string.agent_live_update_steps, snap.completedSteps.coerceIn(0, total), total)
-        }
-        if (snap.activeSubagentCount > 0) {
-            parts += "子任务 ${snap.activeSubagentCount} 个"
-        }
-        // Counts are observed tool operations, not plan steps or inferred progress.
-        snap.operationCounts.filter { it.count > 0 }
-            .sortedBy {
-                when (it.category) {
-                    ToolSemanticCategory.READ_FILE -> 0
-                    ToolSemanticCategory.EDIT_FILE -> 1
-                    ToolSemanticCategory.RUN_COMMAND -> 2
-                    else -> 3
-                }
-            }
-            .take((3 - parts.size).coerceAtLeast(0))
-            .forEach { parts += app.getString(operationLabel(it.category), it.count) }
-        if (parts.isEmpty() && notice != null) return notice
-        return parts.joinToString(" · ").ifBlank {
-            snap.effectiveLabel.takeUnless {
-                it == snap.phase.defaultLabel() || it == snap.phase.compactLabel()
-            } ?: app.getString(R.string.agent_live_update_background)
-        }
-    }
-
-    private fun operationLabel(category: ToolSemanticCategory): Int = when (category) {
-        ToolSemanticCategory.READ_FILE -> R.string.agent_live_update_read
-        ToolSemanticCategory.EDIT_FILE -> R.string.agent_live_update_edit
-        ToolSemanticCategory.RUN_COMMAND -> R.string.agent_live_update_command
-        ToolSemanticCategory.SEARCH -> R.string.agent_live_update_search
-        ToolSemanticCategory.WEB -> R.string.agent_live_update_web
-        ToolSemanticCategory.TEST_BUILD -> R.string.agent_live_update_test
-        ToolSemanticCategory.MCP -> R.string.agent_live_update_mcp
-        ToolSemanticCategory.SUBAGENT -> R.string.agent_live_update_subagent
-        ToolSemanticCategory.PLAN -> R.string.agent_live_update_plan
-        ToolSemanticCategory.INTERACTION -> R.string.agent_live_update_interaction
-        ToolSemanticCategory.IMAGE -> R.string.agent_live_update_image
-        ToolSemanticCategory.OTHER -> R.string.agent_live_update_tool
     }
 
     private fun buildSemanticContent(phase: AgentRunPhase, content: String): CharSequence {
