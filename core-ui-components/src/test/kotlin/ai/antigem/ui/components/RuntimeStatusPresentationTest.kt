@@ -52,8 +52,8 @@ class RuntimeStatusPresentationTest {
         assertEquals(DsStatusTone.WARNING, LocalServerStatus.Starting.toDsStatusTone())
         assertEquals(DsStatusTone.WARNING, LocalServerStatus.Stopping.toDsStatusTone())
         assertEquals(DsStatusTone.DANGER, LocalServerStatus.Error("boom").toDsStatusTone())
-        assertEquals(DsStatusTone.NEUTRAL, LocalServerStatus.Stopped(stopTimeMs = 2L).toDsStatusTone())
-        assertEquals(DsStatusTone.NEUTRAL, LocalServerStatus.Idle.toDsStatusTone())
+        assertEquals(DsStatusTone.DANGER, LocalServerStatus.Stopped(stopTimeMs = 2L).toDsStatusTone())
+        assertEquals(DsStatusTone.DANGER, LocalServerStatus.Idle.toDsStatusTone())
     }
 
     @Test
@@ -63,9 +63,9 @@ class RuntimeStatusPresentationTest {
         assertEquals(DsStatusTone.WARNING, RuntimeHostPhase.STOPPING.toDsStatusTone())
         assertEquals(DsStatusTone.DANGER, RuntimeHostPhase.FAILED.toDsStatusTone())
         assertEquals(DsStatusTone.DANGER, RuntimeHostPhase.NONZERO.toDsStatusTone())
-        assertEquals(DsStatusTone.NEUTRAL, RuntimeHostPhase.EXITED.toDsStatusTone())
-        assertEquals(DsStatusTone.NEUTRAL, RuntimeHostPhase.CANCELLED.toDsStatusTone())
-        assertEquals(DsStatusTone.NEUTRAL, RuntimeHostPhase.UNKNOWN.toDsStatusTone())
+        assertEquals(DsStatusTone.DANGER, RuntimeHostPhase.EXITED.toDsStatusTone())
+        assertEquals(DsStatusTone.DANGER, RuntimeHostPhase.CANCELLED.toDsStatusTone())
+        assertEquals(DsStatusTone.DANGER, RuntimeHostPhase.UNKNOWN.toDsStatusTone())
     }
 
     @Test
@@ -90,12 +90,12 @@ class RuntimeStatusPresentationTest {
 
     @Test
     fun workspaceRuntimeDotReflectsCombinedTruthStreams() {
-        assertEquals(DsStatusTone.NEUTRAL, workspaceRuntimeTone(null, LocalServerStatus.Running(startTimeMs = 1L), true))
+        assertEquals(DsStatusTone.DANGER, workspaceRuntimeTone(null, LocalServerStatus.Running(startTimeMs = 1L), true))
         assertEquals(DsStatusTone.DANGER, workspaceRuntimeTone("app:termux", LocalServerStatus.Error("err"), true))
         assertEquals(DsStatusTone.SUCCESS, workspaceRuntimeTone("app:termux", LocalServerStatus.Running(startTimeMs = 1L), true))
         assertEquals(DsStatusTone.WARNING, workspaceRuntimeTone("app:termux", LocalServerStatus.Running(startTimeMs = 1L), false))
         assertEquals(DsStatusTone.WARNING, workspaceRuntimeTone("app:termux", LocalServerStatus.Stopped(stopTimeMs = 2L), true))
-        assertEquals(DsStatusTone.NEUTRAL, workspaceRuntimeTone("app:termux", LocalServerStatus.Stopped(stopTimeMs = 2L), false))
+        assertEquals(DsStatusTone.DANGER, workspaceRuntimeTone("app:termux", LocalServerStatus.Stopped(stopTimeMs = 2L), false))
     }
 
     @Test

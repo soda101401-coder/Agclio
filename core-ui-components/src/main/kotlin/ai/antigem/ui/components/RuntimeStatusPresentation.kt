@@ -25,7 +25,7 @@ fun LocalServerStatus.toVisualStatus(): RuntimeStatusVisual = when (this) {
     is LocalServerStatus.Stopping -> RuntimeStatusVisual(R.string.runtime_host_stopping, DsStatusTone.WARNING)
     is LocalServerStatus.Error -> RuntimeStatusVisual(R.string.runtime_host_failed, DsStatusTone.DANGER)
     is LocalServerStatus.Idle, is LocalServerStatus.Stopped ->
-        RuntimeStatusVisual(R.string.workspace_runtime_not_connected, DsStatusTone.NEUTRAL)
+        RuntimeStatusVisual(R.string.workspace_runtime_not_connected, DsStatusTone.DANGER)
 }
 
 fun RuntimeHostPhase.toDsStatusTone(): DsStatusTone = toVisualStatus().tone
@@ -34,12 +34,12 @@ fun RuntimeHostPhase.toVisualStatus(): RuntimeStatusVisual = when (this) {
     RuntimeHostPhase.STARTING -> RuntimeStatusVisual(R.string.runtime_host_starting, DsStatusTone.WARNING)
     RuntimeHostPhase.RUNNING -> RuntimeStatusVisual(R.string.runtime_host_running, DsStatusTone.SUCCESS)
     RuntimeHostPhase.STOPPING -> RuntimeStatusVisual(R.string.runtime_host_stopping, DsStatusTone.WARNING)
-    RuntimeHostPhase.EXITED -> RuntimeStatusVisual(R.string.runtime_host_exited, DsStatusTone.NEUTRAL)
+    RuntimeHostPhase.EXITED -> RuntimeStatusVisual(R.string.runtime_host_exited, DsStatusTone.DANGER)
     RuntimeHostPhase.NONZERO -> RuntimeStatusVisual(R.string.runtime_host_nonzero, DsStatusTone.DANGER)
-    RuntimeHostPhase.CANCELLED -> RuntimeStatusVisual(R.string.runtime_host_cancelled, DsStatusTone.NEUTRAL)
+    RuntimeHostPhase.CANCELLED -> RuntimeStatusVisual(R.string.runtime_host_cancelled, DsStatusTone.DANGER)
     RuntimeHostPhase.FAILED -> RuntimeStatusVisual(R.string.runtime_host_failed, DsStatusTone.DANGER)
     RuntimeHostPhase.LOST, RuntimeHostPhase.UNKNOWN ->
-        RuntimeStatusVisual(R.string.runtime_host_unknown, DsStatusTone.NEUTRAL)
+        RuntimeStatusVisual(R.string.runtime_host_unknown, DsStatusTone.DANGER)
 }
 
 /** Native service evidence differs from host process state: unknown service evidence is a warning. */
@@ -59,12 +59,12 @@ fun workspaceRuntimeTone(
     rustStatus: LocalServerStatus,
     terminalConnected: Boolean
 ): DsStatusTone = when {
-    runtimeId == null -> DsStatusTone.NEUTRAL
+    runtimeId == null -> DsStatusTone.DANGER
     rustStatus is LocalServerStatus.Error -> DsStatusTone.DANGER
     rustStatus is LocalServerStatus.Running && terminalConnected -> DsStatusTone.SUCCESS
     rustStatus is LocalServerStatus.Starting || rustStatus is LocalServerStatus.Stopping ||
         rustStatus is LocalServerStatus.Running || terminalConnected -> DsStatusTone.WARNING
-    else -> DsStatusTone.NEUTRAL
+    else -> DsStatusTone.DANGER
 }
 
 fun terminalServiceVisualStatus(
@@ -75,7 +75,7 @@ fun terminalServiceVisualStatus(
     connecting -> RuntimeStatusVisual(R.string.workspace_runtime_connecting, DsStatusTone.WARNING)
     connected -> RuntimeStatusVisual(R.string.workspace_runtime_connected, DsStatusTone.SUCCESS)
     hasError -> RuntimeStatusVisual(R.string.workspace_runtime_not_connected, DsStatusTone.DANGER)
-    else -> RuntimeStatusVisual(R.string.workspace_runtime_not_connected, DsStatusTone.NEUTRAL)
+    else -> RuntimeStatusVisual(R.string.workspace_runtime_not_connected, DsStatusTone.DANGER)
 }
 
 fun AgentRunPhase.toDsStatusTone(): DsStatusTone = when (this) {

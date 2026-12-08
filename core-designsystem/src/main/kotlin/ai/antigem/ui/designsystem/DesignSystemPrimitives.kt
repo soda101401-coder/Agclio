@@ -738,7 +738,7 @@ fun DsStatusPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            if (lifecycleDot && tone in listOf(DsStatusTone.NEUTRAL, DsStatusTone.SUCCESS)) {
+            if (lifecycleDot) {
                 Box(Modifier.size(7.dp).background(iconColor, CircleShape))
             } else if (statusIcon != null) {
                 Icon(
