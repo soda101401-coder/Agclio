@@ -229,6 +229,17 @@ private fun IndependentLinuxDetail(
                 trailing = { DsIconButton(icon = DsRoundedIcons.Refresh,
                     label = stringResource(R.string.runtime_host_refresh), onClick = { refresh++ }) })
         }
+        if (selectedStatus?.phase?.busy == true) {
+            if (selectedStatus.phase == LinuxInstallPhase.DOWNLOADING && selectedStatus.percent > 0) {
+                ai.antigem.ui.designsystem.DsProgress(
+                    progress = (selectedStatus.percent / 100f).coerceIn(0f, 1f),
+                    label = selectedStatus.detail ?: stringResource(R.string.linux_independent_downloading, selectedStatus.percent),
+                    showPercent = true
+                )
+            } else {
+                ai.antigem.ui.designsystem.DsIndeterminateProgress(statusLabel)
+            }
+        }
         inspected?.detail?.let { DsHintBanner(text = it, tone = DsStatusTone.WARNING) }
         val busy = selectedStatus?.phase?.busy == true || backupBusy
         val idle = inspected?.admission == "IDLE" && !busy

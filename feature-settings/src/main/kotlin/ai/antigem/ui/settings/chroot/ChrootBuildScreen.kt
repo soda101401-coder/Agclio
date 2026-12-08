@@ -156,7 +156,7 @@ fun ChrootBuildScreen(onClose: () -> Unit) {
                 ChrootBuildStep.Idle -> Unit
                 ChrootBuildStep.Looking -> DsLoadingRow("正在 GitHub 上查找 chroot 版本…")
                 is ChrootBuildStep.Downloading -> if (s.total > 0) {
-                    DsProgress(progress = s.progress, label = "正在下载 chroot 版本：${mb(s.done)} / ${mb(s.total)}")
+                    DsProgress(progress = s.progress, label = "正在下载 chroot 版本：${mb(s.done)} / ${mb(s.total)}", showPercent = true)
                 } else {
                     DsLoadingRow("正在下载 chroot 版本：${mb(s.done)}")
                 }

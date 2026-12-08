@@ -188,12 +188,38 @@ fun DsProgress(
     label: String? = null,
     tone: DsStatusTone = DsStatusTone.NEUTRAL,
     trackHeight: Dp = 5.dp,
-    color: Color = if (tone == DsStatusTone.NEUTRAL) dsHighContrastFill() else dsStatusContentColor(tone)
+    color: Color = if (tone == DsStatusTone.NEUTRAL) dsHighContrastFill() else dsStatusContentColor(tone),
+    showPercent: Boolean = false
 ) {
     val fill by dsAnimatedProgress(progress)
+    val percent = (dsProgressFraction(progress) * 100).toInt()
     val trackColor = dsSoftSelectedFill()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-        if (label != null) Text(label, style = AntiGemDesign.typography.rowSubtitle)
+        if (label != null || showPercent) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (label != null) {
+                    Text(
+                        text = label,
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                if (showPercent) {
+                    Text(
+                        text = "$percent%",
+                        style = AntiGemDesign.typography.rowSubtitle,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
         Box(Modifier.fillMaxWidth().height(trackHeight).clip(CircleShape)
             .background(trackColor).semantics {
                 progressBarRangeInfo = ProgressBarRangeInfo(dsProgressFraction(progress), 0f..1f)

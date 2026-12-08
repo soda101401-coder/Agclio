@@ -249,8 +249,11 @@ fun AppUpdateDialog(
                         ) {
                             if (state.totalBytes > 0L) {
                                 val progress = state.progress.coerceIn(0f, 1f)
-                                DsProgress(progress = progress, label =
-                                    stringResource(R.string.app_update_dialog_downloading) + " · " + "${(progress * 100).toInt()}%")
+                                DsProgress(
+                                    progress = progress,
+                                    label = stringResource(R.string.app_update_dialog_downloading),
+                                    showPercent = true
+                                )
                                 Text(
                                     text = "${formatSize(state.downloadedBytes)} / ${formatSize(state.totalBytes)}",
                                     style = AntiGemDesign.typography.rowSubtitle,

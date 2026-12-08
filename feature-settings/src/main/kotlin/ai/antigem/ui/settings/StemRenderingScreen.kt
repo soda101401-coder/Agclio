@@ -93,8 +93,15 @@ fun StemRenderingScreen() {
                         verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
                         when (val st = status) {
                             is RenderBundle.Status.Downloading -> {
-                                DsProgress(progress = if (st.total > 0) (st.done.toFloat() / st.total).coerceIn(0f, 1f) else 0f,
-                                    label = stringResource(R.string.stem_rendering_screen_downloading_of, mb(st.done), mb(st.total)))
+                                if (st.total > 0) {
+                                    DsProgress(
+                                        progress = (st.done.toFloat() / st.total).coerceIn(0f, 1f),
+                                        label = stringResource(R.string.stem_rendering_screen_downloading_of, mb(st.done), mb(st.total)),
+                                        showPercent = true
+                                    )
+                                } else {
+                                    ai.antigem.ui.designsystem.DsIndeterminateProgress(stringResource(R.string.stem_rendering_screen_downloading_of, mb(st.done), mb(st.total)))
+                                }
                                 DsButton(text = stringResource(R.string.accounts_ui_cancel),
                                     onClick = { RenderBundle.cancel() }, kind = DsButtonKind.TEXT)
                             }

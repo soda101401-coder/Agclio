@@ -637,7 +637,8 @@ internal fun AgentCliJobFeedback(kind: String?, running: Boolean, exitCode: Int?
                 fraction != null && downloaded != null && total != null -> {
                     ai.antigem.ui.designsystem.DsProgress(
                         progress = fraction,
-                        label = "${stringResource(R.string.agclio_cli_running, title)} · ${(fraction * 100).toInt()}%"
+                        label = stringResource(R.string.agclio_cli_running, title),
+                        showPercent = true
                     )
                     Text(
                         "${android.text.format.Formatter.formatFileSize(context, downloaded)} / ${android.text.format.Formatter.formatFileSize(context, total)}",

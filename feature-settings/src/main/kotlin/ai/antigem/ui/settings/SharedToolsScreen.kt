@@ -355,7 +355,8 @@ internal fun SharedToolsScreen(cardBg: Color) {
                                 DsProgress(
                                     progress = downloadFraction,
                                     label = "${Formatter.formatFileSize(context, downloadedBytes)} / ${Formatter.formatFileSize(context, totalBytes)}",
-                                    modifier = barModifier
+                                    modifier = barModifier,
+                                    showPercent = true
                                 )
                             else -> DsIndeterminateProgress(status, modifier = barModifier)
                         }
@@ -570,7 +571,7 @@ private fun CliRepositoryImportSection(
                     .padding(horizontal = SettingsDesign.PageGutter)
                     .padding(bottom = AntiGemDesign.spacing.sm)
                 if (cliFraction != null) {
-                    DsProgress(progress = cliFraction, modifier = barModifier)
+                    DsProgress(progress = cliFraction, label = subtitle, modifier = barModifier, showPercent = true)
                 } else {
                     DsIndeterminateProgress(subtitle, modifier = barModifier)
                 }

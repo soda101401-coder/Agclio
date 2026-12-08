@@ -215,8 +215,9 @@ internal fun AgyAcpAccountPage(embedded: Boolean = false, onBack: () -> Unit = {
                 extracting -> DsIndeterminateProgress("正在校验并解压 AGY CLI…", modifier = Modifier.fillMaxWidth())
                 fraction != null && downloaded != null && total != null -> DsProgress(
                     progress = fraction,
-                    label = "正在下载 AGY CLI · ${(fraction * 100).toInt()}%（${android.text.format.Formatter.formatFileSize(context, downloaded)} / ${android.text.format.Formatter.formatFileSize(context, total)}）",
-                    modifier = Modifier.fillMaxWidth()
+                    label = "正在下载 AGY CLI（${android.text.format.Formatter.formatFileSize(context, downloaded)} / ${android.text.format.Formatter.formatFileSize(context, total)}）",
+                    modifier = Modifier.fillMaxWidth(),
+                    showPercent = true
                 )
                 downloaded != null -> DsIndeterminateProgress(
                     "已下载 ${android.text.format.Formatter.formatFileSize(context, downloaded)}",
