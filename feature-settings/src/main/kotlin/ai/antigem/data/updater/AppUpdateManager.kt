@@ -24,13 +24,14 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "AppUpdateManager"
-private const val FORK_REPO = "Soda14615/Agclio"
+private const val FORK_REPO = "soda101401-coder/Agclio"
+private val ALLOWED_FORK_REPOS = listOf(FORK_REPO, "Soda14615/Agclio")
 private const val DEFAULT_VERSION_URL = "https://raw.githubusercontent.com/$FORK_REPO/main/version.json"
 private const val FORK_RELEASES_API_BASE = "https://api.github.com/repos/$FORK_REPO/releases"
 private const val FORK_RELEASES_PER_PAGE = 100
 private const val FORK_RELEASES_MAX_PAGES = 5
 private const val FORK_RELEASE_TAG_API = "https://api.github.com/repos/$FORK_REPO/releases/tags"
-private const val FORK_DOWNLOAD_PREFIX = "https://github.com/$FORK_REPO/releases/download/"
+private val ALLOWED_DOWNLOAD_PREFIXES = ALLOWED_FORK_REPOS.map { "https://github.com/$it/releases/download/" }
 
 data class AppUpdateInfo(
     val versionCode: Int,
@@ -52,10 +53,8 @@ sealed class DownloadState {
 
 class AppUpdateManager(private val context: Context) {
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private val httpClient: OkHttpClient
+        get() = ai.antigem.data.local.GitHubNetworkHelper.apiClient
 
 
     /**
@@ -66,23 +65,12 @@ class AppUpdateManager(private val context: Context) {
         forceCheck: Boolean = false
     ): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
         try {
-            val request = Request.Builder()
-                .url(versionJsonUrl)
-                .header("User-Agent", "Agclio-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
-                .header("Cache-Control", "no-cache")
-                .build()
-
-            val response = httpClient.newCall(request).execute()
-            if (!response.isSuccessful) {
-                val errorMsg = when (response.code) {
-                    404 -> "Agclio update source is unavailable (HTTP 404). The repository may be private or not yet published."
-                    403 -> "GitHub rate limit exceeded or access forbidden (HTTP 403)."
-                    else -> "Failed to fetch version info: HTTP ${response.code} (${response.message})"
-                }
-                return@withContext Result.failure(Exception(errorMsg))
+            val rawJson = ai.antigem.data.local.GitHubNetworkHelper.fetchTextWithFailover(
+                directUrl = versionJsonUrl,
+                userAgent = "Agclio-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}"
+            ).getOrElse { err ->
+                return@withContext Result.failure(err)
             }
-
-            val rawJson = response.body?.string() ?: return@withContext Result.failure(Exception("Empty version response from server"))
 
             val json = JSONObject(rawJson)
             val remoteVersionCode = json.optInt("version_code", 0)
@@ -277,7 +265,7 @@ class AppUpdateManager(private val context: Context) {
                 .mapNotNull { it as? JsonObject }
                 .firstOrNull { it["name"]?.jsonPrimitive?.contentOrNull == expectedName }
                 ?.get("browser_download_url")?.jsonPrimitive?.contentOrNull
-                ?.takeIf { it.startsWith(FORK_DOWNLOAD_PREFIX) }
+                ?.takeIf { url -> ALLOWED_DOWNLOAD_PREFIXES.any { url.startsWith(it) } }
                 ?: return null
             return ApkReleaseCandidate(tagName = tag, revision = revision, downloadUrl = url)
         }
@@ -296,16 +284,11 @@ class AppUpdateManager(private val context: Context) {
     }
 
     /** Whether the release file is on GitHub (a release is published before CI has uploaded its APKs). */
-    private fun isPublished(url: String): Boolean = try {
-        val probe = Request.Builder()
-            .url(url)
-            .head()
-            .header("User-Agent", "antiGem-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
-            .build()
-        httpClient.newCall(probe).execute().use { it.isSuccessful || it.isRedirect }
-    } catch (_: Exception) {
-        false
-    }
+    private fun isPublished(url: String): Boolean =
+        ai.antigem.data.local.GitHubNetworkHelper.headProbeWithFailover(
+            directUrl = url,
+            userAgent = "antiGem-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}"
+        )
 
     /**
      * The chroot build (AntiGem-v<version>-chroot.apk) for an install of the normal build, which has no Ubuntu chroot:
@@ -355,45 +338,25 @@ class AppUpdateManager(private val context: Context) {
         onProgress: (Float, Long, Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         try {
-            val request = Request.Builder()
-                .url(downloadUrl)
-                .header("User-Agent", "antiGem-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
-                .build()
-
-            val response = httpClient.newCall(request).execute()
-            if (!response.isSuccessful) {
-                return@withContext Result.failure(Exception("Download failed: HTTP ${response.code}"))
-            }
-
-            val body = response.body ?: return@withContext Result.failure(Exception("Empty download body"))
-            val totalBytes = body.contentLength()
-
             val targetDir = context.externalCacheDir ?: context.cacheDir
             val targetFile = File(targetDir, "antiGem_update_${System.currentTimeMillis()}.apk")
-
-            body.byteStream().use { input ->
-                targetFile.outputStream().use { output ->
-                    val buffer = ByteArray(32 * 1024)
-                    var bytesRead: Int
-                    var downloadedBytes = 0L
-
-                    while (input.read(buffer).also { bytesRead = it } != -1) {
-                        output.write(buffer, 0, bytesRead)
-                        downloadedBytes += bytesRead
-
-                        val progress = if (totalBytes > 0) {
-                            (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                        withContext(Dispatchers.Main) {
-                            onProgress(progress, downloadedBytes, totalBytes)
-                        }
+            var lastUiUpdate = 0L
+            ai.antigem.data.local.GitHubNetworkHelper.downloadFileWithFailover(
+                directUrl = downloadUrl,
+                destination = targetFile,
+                userAgent = "antiGem-Updater/${ai.antigem.data.preferences.AppBuildConfig.versionName}"
+            ) { downloadedBytes, totalBytes ->
+                val now = System.currentTimeMillis()
+                if (now - lastUiUpdate >= 100L || (totalBytes > 0L && downloadedBytes >= totalBytes)) {
+                    lastUiUpdate = now
+                    val progress = if (totalBytes > 0L) {
+                        (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        onProgress(progress, downloadedBytes, totalBytes)
                     }
-                    output.flush()
                 }
             }
-
             Result.success(targetFile)
         } catch (e: Exception) {
             Log.e(TAG, "Download APK error: ${e.message}", e)

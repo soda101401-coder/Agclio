@@ -25,10 +25,8 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
-import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.net.Inet4Address
 import org.json.JSONArray
 import org.json.JSONObject
 import org.apache.commons.compress.archivers.ar.ArArchiveEntry
@@ -124,26 +122,8 @@ object LocalEnvironmentManager {
     /** Only our own GitHub release is used by default; upstream mirrors must never be silently used as fallback. */
     val ROOTFS_MIRRORS: List<RootfsMirror> = listOf(RootfsMirror.GITHUB)
 
-    internal data class RuntimeDownloadRoute(val label: String, val url: String)
-
-    /**
-     * Verified GitHub release acceleration proxies used ONLY as automatic failover for our own
-     * SHA-256-verified release artifacts when direct GitHub access stalls or times out.
-     */
-    private val GITHUB_ACCELERATION_MIRRORS: List<Pair<String, String>> = listOf(
-        "GitHub 加速 1 (gh-proxy.com)" to "https://gh-proxy.com/",
-        "GitHub 加速 2 (hk.gh-proxy.com)" to "https://hk.gh-proxy.com/",
-        "GitHub 加速 3 (ghfast.top)" to "https://ghfast.top/"
-    )
-
-    internal fun buildRuntimeDownloadRoutes(directUrl: String): List<RuntimeDownloadRoute> = buildList {
-        add(RuntimeDownloadRoute("GitHub 直连", directUrl))
-        if (directUrl.startsWith("https://github.com/") || directUrl.startsWith("https://raw.githubusercontent.com/")) {
-            GITHUB_ACCELERATION_MIRRORS.forEach { (label, prefix) ->
-                add(RuntimeDownloadRoute(label, prefix + directUrl))
-            }
-        }
-    }
+    internal fun buildRuntimeDownloadRoutes(directUrl: String): List<GitHubNetworkHelper.Route> =
+        GitHubNetworkHelper.buildRoutes(directUrl)
     // Page where the user can download the same zip by hand (then install it with "From a ZIP file")
     const val GITHUB_ROOTFS_PAGE = "https://github.com/$FORK_REPO/releases/tag/$HARDCODED_ROOTFS_TAG"
 
@@ -226,29 +206,11 @@ object LocalEnvironmentManager {
      * to our built-in `Soda14615/Agclio` Android 17 ARM64 release when offline or unreachable.
      */
     internal fun resolveRuntimeArtifact(): RuntimeArtifact? {
-        val manifestClient = httpClient.newBuilder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(false)
-            .build()
-        val candidateUrls = listOf(
-            RUNTIME_MANIFEST_URL,
-            GITHUB_ACCELERATION_MIRRORS.first().second + RUNTIME_MANIFEST_URL
-        )
-        for (manifestUrl in candidateUrls) {
-            val resolved = runCatching {
-                val req = Request.Builder()
-                    .url(manifestUrl)
-                    .header("User-Agent", "Agclio-Runtime/${ai.antigem.data.preferences.AppBuildConfig.versionName}")
-                    .header("Cache-Control", "no-cache")
-                    .build()
-                manifestClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) null
-                    else parseRuntimeArtifact(resp.body?.string().orEmpty())
-                }
-            }.getOrNull()
-            if (resolved != null) return resolved
-        }
+        val fetched = GitHubNetworkHelper.fetchTextWithFailover(
+            directUrl = RUNTIME_MANIFEST_URL,
+            userAgent = "Agclio-Runtime/${ai.antigem.data.preferences.AppBuildConfig.versionName}"
+        ).getOrNull()?.let { parseRuntimeArtifact(it) }
+        if (fetched != null) return fetched
         return DEFAULT_RUNTIME_ARTIFACT.takeIf {
             ai.antigem.data.preferences.AppBuildConfig.targetAbi == "arm64" &&
                 ai.antigem.data.preferences.AppBuildConfig.versionCode >= it.minApkVersionCode &&
@@ -371,12 +333,9 @@ object LocalEnvironmentManager {
     @Volatile
     private var lastNotificationTime = 0L
 
-    private val ipv4PreferredDns = Dns { hostname ->
-        Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
-    }
-
     private val httpClient = OkHttpClient.Builder()
-        .dns(ipv4PreferredDns)
+        .connectionPool(GitHubNetworkHelper.sharedConnectionPool)
+        .dns(GitHubNetworkHelper.ipv4PreferredDns)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(180, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -384,15 +343,8 @@ object LocalEnvironmentManager {
         .retryOnConnectionFailure(true)
         .build()
 
-    /** Shorter connect/read timeouts without hidden retries so stalled routes fail over quickly. */
-    private val runtimeDownloadClient = OkHttpClient.Builder()
-        .dns(ipv4PreferredDns)
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .retryOnConnectionFailure(false)
-        .build()
+    private val runtimeDownloadClient: OkHttpClient
+        get() = GitHubNetworkHelper.downloadClient
 
     private val _installerState = MutableStateFlow<LocalInstallerState>(LocalInstallerState.Idle)
     val installerState: StateFlow<LocalInstallerState> = _installerState.asStateFlow()

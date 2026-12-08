@@ -330,37 +330,21 @@ internal object NativeToolPackages {
         }
     }
 
-    private fun openGitHubConnection(url: String): HttpURLConnection {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = 20_000
-            readTimeout = 60_000
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "Agclio-Android")
+    private fun fetchUtf8(url: String): String =
+        GitHubNetworkHelper.fetchTextWithFailover(
+            directUrl = url,
+            userAgent = "Agclio-Android",
+            acceptHeader = "application/vnd.github+json"
+        ).getOrElse { err ->
+            error("请求 $url 失败：${err.message ?: err.javaClass.simpleName}")
         }
-        val code = conn.responseCode
-        check(code in 200..299) { "请求 $url 失败 (HTTP $code)" }
-        return conn
-    }
-
-    private fun fetchUtf8(url: String): String {
-        val conn = openGitHubConnection(url)
-        return try {
-            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } finally {
-            conn.disconnect()
-        }
-    }
 
     private fun downloadFile(url: String, destination: File) {
-        val conn = openGitHubConnection(url)
-        try {
-            conn.inputStream.buffered().use { input ->
-                destination.outputStream().buffered().use { output -> input.copyTo(output) }
-            }
-        } finally {
-            conn.disconnect()
-        }
+        GitHubNetworkHelper.downloadFileWithFailover(
+            directUrl = url,
+            destination = destination,
+            userAgent = "Agclio-Android"
+        )
     }
 
     private suspend fun installPackage(context: Context, origin: RuntimeEnvironment, tool: SharedTool?,
