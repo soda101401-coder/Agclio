@@ -56,6 +56,8 @@ internal fun WorkspaceRuntimeDot(
     val rust by LocalServerManager.rustHostStatus.collectAsState()
     val terminalConnected by RuntimeHostClient.connected.collectAsState()
     val color = dsStatusContentColor(workspaceRuntimeTone(runtimeId, rust, terminalConnected))
+    val pulsing = rust is LocalServerStatus.Starting || rust is LocalServerStatus.Stopping
+    val pulseAlpha = ai.antigem.theme.AppMotion.statusPulseAlpha(active = pulsing)
     val label = stringResource(R.string.workspace_runtime_tab)
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -77,6 +79,7 @@ internal fun WorkspaceRuntimeDot(
                     val s = if (pressed) 1.2f else 1f
                     scaleX = s
                     scaleY = s
+                    alpha = pulseAlpha?.value ?: 1f
                 }
                 .background(color, CircleShape)
         )

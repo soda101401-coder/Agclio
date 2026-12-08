@@ -220,7 +220,7 @@ private fun DrawScope.drawNormalizedPolyline(points: List<Offset>, color: Color,
 
 @Composable
 private fun PulsingStatusDot(color: Color, animated: Boolean) {
-    val alpha = AppMotion.statusPulseAlpha(animated, minimumAlpha = 0.35f)
+    val alpha = AppMotion.statusPulseAlpha(animated)
     Box(
         modifier = Modifier
             .size(6.dp)

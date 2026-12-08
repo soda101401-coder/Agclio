@@ -718,7 +718,14 @@ fun DsStatusPill(
 ) {
     val bgColor = dsTonalActionFill(dsGroupedCardColor(), MaterialTheme.colorScheme.onSurface, lightweight = true)
     val contentColor = dsReadableForeground(bgColor, MaterialTheme.colorScheme.onSurface)
-    val iconColor = dsReadableForeground(bgColor, dsStatusContentColor(tone), 3f)
+    val semanticColor = dsStatusContentColor(tone)
+    // Preserve semantic status hues (e.g. green SUCCESS dot on light neutral pills) instead of
+    // clamping slightly-below-3:1 greens/ambers to black.
+    val iconColor = if (tone == DsStatusTone.NEUTRAL) {
+        dsReadableForeground(bgColor, semanticColor, 3f)
+    } else {
+        semanticColor
+    }
     val statusIcon = if (preserveIcon && icon != null) icon
         else if (tone != DsStatusTone.NEUTRAL || icon != null) dsFeedbackIcon(tone, icon) else null
     Surface(
