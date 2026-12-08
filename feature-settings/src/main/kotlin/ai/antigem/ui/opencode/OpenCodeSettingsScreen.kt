@@ -117,7 +117,7 @@ enum class OpenCodeSettingsPage(val titleRes: Int, val subtitleRes: Int) {
     DEFAULTS(R.string.app_permissions_dialog_permissions, R.string.agent_settings_what_opencode_asks_before_acting_and_the_agent_of_new_chats),
     PROVIDERS(R.string.agent_settings_custom_providers, R.string.agent_settings_sign_in_or_add_an_api_key_or_add_any_openai_or_anthropic_com),
     MCP(R.string.agent_settings_mcp_servers, R.string.agent_settings_tools_opencode_can_call_presets_and_your_own_servers),
-    SKILLS(R.string.agent_settings_skills, R.string.agent_settings_add_skills_from_github_update_or_remove_them)
+    SKILLS(R.string.settings_section_skills_plugins_title, R.string.agent_settings_add_skills_from_github_update_or_remove_them)
 }
 
 /** Settings → OpenCode: one row per page, each with its current state. */

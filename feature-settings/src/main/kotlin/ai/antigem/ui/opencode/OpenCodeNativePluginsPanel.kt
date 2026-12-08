@@ -43,6 +43,9 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend) {
     val busy by pageOperation.busy
     var failure by remember(backend, project?.path) { mutableStateOf<String?>(null) }
     var confirm by remember(backend, project?.path) { mutableStateOf<OpenCodeBridgeClient.NativePlugin?>(null) }
+    var showAddPlugin by remember(backend, project?.path) { mutableStateOf(false) }
+    var pluginSpec by remember(backend, project?.path) { mutableStateOf("") }
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
 
     suspend fun reload(checkUpdates: Boolean = false) {
         failure = null
@@ -62,10 +65,12 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend) {
     SettingsContentCard {
         DsSectionHeader("OpenCode 原生插件", subtitle = inventory?.directory ?: "当前选中的工作区")
         DsActionGroup(actions = buildList {
+            add(DsAction("添加 npm 插件", { pluginSpec = ""; showAddPlugin = true }, DsButtonKind.SECONDARY,
+                enabled = !busy && inventory != null, leadingIcon = DsRoundedIcons.Add))
+            if (inventory?.canCheck == true) add(DsAction("检查更新", { scope.launch { pageOperation.run { reload(checkUpdates = true) } } },
+                DsButtonKind.TEXT, enabled = !busy))
             add(DsAction("刷新", { scope.launch { pageOperation.run { reload() } } }, DsButtonKind.TEXT, enabled = !busy,
                 leadingIcon = DsRoundedIcons.Refresh))
-            if (inventory?.canCheck == true) add(DsAction("检查更新", { scope.launch { pageOperation.run { reload(checkUpdates = true) } } },
-                DsButtonKind.SECONDARY, enabled = !busy))
         })
         failure?.let { DsHintBanner(text = it, tone = DsStatusTone.DANGER) }
         if (busy) DsLoadingRow(label = "正在与 OpenCode 同步插件…")
@@ -111,8 +116,58 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend) {
                 }
             }
         }
+        DsSettingsGroup(1) {
+            DsSettingsRow(
+                title = "浏览 OpenCode 社区插件目录",
+                subtitle = "awesome-opencode（npm 包与生态插件索引）",
+                icon = DsRoundedIcons.External,
+                onClick = { uriHandler.openUri("https://github.com/awesome-opencode/awesome-opencode") }
+            )
+        }
         Text("此处显示 OpenCode 自身加载的插件。共享 Skills 仍在下方管理。桌面 GUI 插件不会在 Android 执行。",
             style = AntiGemDesign.typography.rowSubtitle)
+    }
+    if (showAddPlugin) {
+        val trimmed = pluginSpec.trim()
+        val validSpec = trimmed.length in 1..214 &&
+            trimmed.matches(Regex("^(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*(@[A-Za-z0-9._^~-]+)?$"))
+        DsConfirmDialog(
+            title = "添加 OpenCode npm 插件",
+            message = "将通过 opencode plugin add 安装并写入当前工作区插件配置。第三方插件可执行代码，请先确认来源可信。",
+            confirmLabel = "安装",
+            dismissLabel = "取消",
+            confirmEnabled = !busy && validSpec,
+            onDismiss = { showAddPlugin = false },
+            onConfirm = {
+                val before = inventory
+                val spec = trimmed
+                showAddPlugin = false
+                if (before != null) {
+                    scope.launch {
+                        pageOperation.run {
+                            backend.installNativePlugin(before, spec)
+                                .onSuccess {
+                                    AppToastHelper.showToast("已安装 OpenCode 插件：$spec", ChatToastType.SUCCESS)
+                                }
+                                .onFailure { e ->
+                                    AppToastHelper.showToast(e.message ?: "安装插件失败。", ChatToastType.ERROR)
+                                }
+                            reload()
+                        }
+                    }
+                }
+            },
+            content = {
+                DsTextField(
+                    value = pluginSpec,
+                    onValueChange = { pluginSpec = it },
+                    label = "npm 插件包名",
+                    placeholder = "例如 @tavily/opencode-plugin 或 opencode-mem",
+                    singleLine = true,
+                    colors = dsTextFieldColors(dsGroupedCardColor())
+                )
+            }
+        )
     }
 
     confirm?.let { plugin ->

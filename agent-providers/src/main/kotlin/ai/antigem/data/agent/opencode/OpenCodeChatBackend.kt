@@ -2282,6 +2282,36 @@ class OpenCodeChatBackend(
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
+    suspend fun installNativePlugin(snapshot: NativePluginInventory, packageSpec: String): Result<Unit> =
+        withContext(worker) {
+            runCatching {
+                val spec = packageSpec.trim()
+                require(spec.length in 1..214 &&
+                    spec.matches(Regex("^(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*(@[A-Za-z0-9._^~-]+)?$"))) {
+                    "请输入有效的 npm 插件包名（例如 @tavily/opencode-plugin 或 opencode-mem）。"
+                }
+                check(!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                    "远程模式暂不支持直接安装 npm 插件，请在远程终端运行 opencode plugin add $spec。"
+                }
+                val runtime = ai.antigem.data.local.RuntimeEnvironments.current(application)
+                check(runtime.isInstalled && runtime.supportsStdio) { "本地 OpenCode 运行环境不可用。" }
+                check(nativeTransferDirectory() == snapshot.directory) { "工作区已切换，请刷新后重试。" }
+                val binary = ai.antigem.data.local.RuntimeEnvironments.resolveManagedCli(runtime, "opencode")
+                    ?: runtime.resolveExecutable("opencode", runtime.homePath, emptyMap())
+                val result = runtime.executeArgv(
+                    listOf(binary, "plugin", "add", spec),
+                    timeoutSeconds = 180,
+                    workingDir = snapshot.directory
+                )
+                check(result.exitCode == 0) {
+                    val detail = result.output.trim().lines().lastOrNull { it.isNotBlank() }?.take(160)
+                    if (detail.isNullOrBlank()) "安装插件失败（退出码 ${result.exitCode}）。"
+                    else "安装插件失败：$detail"
+                }
+                _nativePluginRevision.value += 1
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        }
+
     /** Messages of a chat that is not open (export / share from the sidebar). */
     suspend fun loadMessages(id: String): List<ChatMessage> {
         val scope = client.mcpLocation(null, id)
