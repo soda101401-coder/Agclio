@@ -616,8 +616,11 @@ fun ChatHistoryDrawer(
             val isEngineConnecting = agyEnabled && (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.STARTING ||
                     systemConnectionState.status == ai.antigem.data.remote.SystemStatus.ACQUIRING_CSRF ||
                     (systemConnectionState.status == ai.antigem.data.remote.SystemStatus.OFFLINE && isInitialGracePeriod)) && conversations.isEmpty()
+            val agyCanSync = agyEnabled &&
+                (agentFilter == null || agentFilter == AgentKind.AGY) &&
+                systemConnectionState.status == ai.antigem.data.remote.SystemStatus.READY
             val showSkeleton =
-                agyEnabled && (!hasReceivedInitialSync || isLoading) && conversations.isEmpty() && errorMessage.isNullOrBlank()
+                (isLoading || (agyCanSync && !hasReceivedInitialSync)) && conversations.isEmpty() && errorMessage.isNullOrBlank()
 
             val state = when {
                 isEngineConnecting -> "engine_warming"
