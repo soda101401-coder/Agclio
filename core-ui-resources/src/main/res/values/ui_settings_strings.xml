@@ -1045,4 +1045,5 @@
     <string name="agclio_component_up_to_date">Already up to date (%1$s)</string>
     <string name="agclio_component_current_newer">Installed version is newer than %1$s</string>
     <string name="agclio_component_version_unknown">Installed version cannot be compared. Available release: %1$s</string>
+    <string name="agclio_ui_nav_swipe_capsule">Swipe capsule</string>
 </resources>

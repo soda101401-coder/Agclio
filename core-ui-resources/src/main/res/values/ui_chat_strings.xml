@@ -192,4 +192,5 @@
         <item>Hello, World.</item>
         <item>You found the little secret.</item>
     </string-array>
+    <string name="agclio_composer_send_while_running">Send while running</string>
 </resources>

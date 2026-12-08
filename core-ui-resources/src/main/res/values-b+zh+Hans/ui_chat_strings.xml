@@ -192,4 +192,5 @@
         <item>Hello, World.</item>
         <item>你发现了这个小秘密。</item>
     </string-array>
+    <string name="agclio_composer_send_while_running">运行中发送</string>
 </resources>

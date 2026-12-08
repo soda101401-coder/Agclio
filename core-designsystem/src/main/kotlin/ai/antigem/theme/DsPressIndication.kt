@@ -50,7 +50,7 @@ private class DsPressIndicationNode(
                         launch {
                             highlightAlpha.animateTo(
                                 targetValue = pressedAlpha,
-                                animationSpec = tween(durationMillis = 60, easing = FastOutSlowInEasing)
+                                animationSpec = tween(durationMillis = AppMotion.Durations.PRESS_HIGHLIGHT_IN, easing = FastOutSlowInEasing)
                             )
                         }
                     }
@@ -59,7 +59,7 @@ private class DsPressIndicationNode(
                         launch {
                             highlightAlpha.animateTo(
                                 targetValue = 0f,
-                                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                                animationSpec = tween(durationMillis = AppMotion.Durations.PRESS_HIGHLIGHT_OUT, easing = FastOutSlowInEasing)
                             )
                         }
                     }

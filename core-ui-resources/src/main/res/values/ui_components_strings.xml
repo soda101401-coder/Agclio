@@ -346,4 +346,6 @@
     <string name="agclio_reader_formatted">Formatted</string>
     <string name="agclio_reader_read">Read</string>
     <string name="agclio_reader_source">Source</string>
+    <string name="reply_usage_native_total">Provider-reported total</string>
+    <string name="reply_usage_native_counting">Cache and reasoning counts may already be included in input or output totals. Do not add them again.</string>
 </resources>

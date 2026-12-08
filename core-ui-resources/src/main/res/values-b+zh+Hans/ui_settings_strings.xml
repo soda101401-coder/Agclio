@@ -1045,4 +1045,5 @@
     <string name="agclio_component_up_to_date">已是最新版（%1$s）</string>
     <string name="agclio_component_current_newer">当前版本比 %1$s 更新</string>
     <string name="agclio_component_version_unknown">当前版本无法比较；可用发行版本：%1$s</string>
+    <string name="agclio_ui_nav_swipe_capsule">滑动胶囊</string>
 </resources>

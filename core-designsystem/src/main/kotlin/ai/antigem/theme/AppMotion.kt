@@ -93,6 +93,8 @@ object AppMotion {
     object Durations {
         const val INSTANT = 0
         const val MICRO = 110
+        const val PRESS_HIGHLIGHT_IN = 60
+        const val PRESS_HIGHLIGHT_OUT = 140
         const val FAST = 160
         const val NORMAL = 220
         const val EMPHASIZED = 300

@@ -346,4 +346,6 @@
     <string name="agclio_reader_formatted">格式化</string>
     <string name="agclio_reader_read">阅读</string>
     <string name="agclio_reader_source">源码</string>
+    <string name="reply_usage_native_total">原生总量</string>
+    <string name="reply_usage_native_counting">原生协议口径：缓存与思考计数可能已包含在输入或输出内，不重复相加。</string>
 </resources>

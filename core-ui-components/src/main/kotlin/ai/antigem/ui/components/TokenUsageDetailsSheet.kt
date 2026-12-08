@@ -200,7 +200,7 @@ fun TokenUsageDetailsSheet(
                             "cachedReadTokens" to stringResource(R.string.reply_usage_cache_read),
                             "cachedWriteTokens" to stringResource(R.string.reply_usage_cache_write),
                             "thoughtTokens" to stringResource(R.string.reply_usage_reasoning),
-                            "totalTokens" to "原生总量"
+                            "totalTokens" to stringResource(R.string.reply_usage_native_total)
                         ).forEach { (key, label) ->
                             val raw = nativeCounters[key]
                             if (raw != null) {
@@ -213,7 +213,7 @@ fun TokenUsageDetailsSheet(
                     }
                 }
                 Text(
-                    text = "原生协议口径：缓存与思考计数可能已包含在输入/输出内，不重复相加。",
+                    text = stringResource(R.string.reply_usage_native_counting),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

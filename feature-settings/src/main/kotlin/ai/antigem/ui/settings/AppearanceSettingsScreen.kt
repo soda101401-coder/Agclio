@@ -291,11 +291,11 @@ private fun AppearanceSubScreen(
                             ),
                             ai.antigem.ui.designsystem.DsSegmentOption(
                                 ai.antigem.data.preferences.ChatNavStyle.COLLAPSIBLE_CAPSULE_BOTTOM_WORKSPACE,
-                                "折叠胶囊"
+                                stringResource(R.string.agclio_ui_nav_capsule)
                             ),
                             ai.antigem.ui.designsystem.DsSegmentOption(
                                 ai.antigem.data.preferences.ChatNavStyle.GESTURE_SWIPE_CAPSULE,
-                                "滑动胶囊"
+                                stringResource(R.string.agclio_ui_nav_swipe_capsule)
                             )
                         )
                     SettingsSegments(navStyleOptions.map { it.value to it.label }, navStyle, { style -> ai.antigem.data.preferences.ChatNavStylePrefs.setStyle(navCtx, style) })

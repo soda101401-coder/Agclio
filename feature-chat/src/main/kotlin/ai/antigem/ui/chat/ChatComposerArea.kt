@@ -431,6 +431,20 @@ internal fun ChatComposerArea(
                     showModelSelector = true,
                     separateWorkspace = separateWorkspace,
                     workspaceStatus = when {
+                        separateWorkspace && visibleRunSnapshot != null -> {
+                            {
+                                ExecutionStatusPopover(
+                                    snapshot = visibleRunSnapshot,
+                                    viewModel = viewModel,
+                                    timelineState = timelineState,
+                                    timelineCallbacks = timelineCallbacks,
+                                    onOpenTelemetry = callbacks.onOpenChatTelemetry,
+                                    compact = true,
+                                    showGoal = state.isCodexChat,
+                                    showNativePlan = !state.isCodexChat
+                                )
+                            }
+                        }
                         separateWorkspace && state.isCodexChat && state.currentConv != null -> {
                             {
                                 val convId = state.currentConv.id
@@ -868,7 +882,7 @@ private fun ChatComposerModelControls(
             add(
                 ComposerOptionGroup(
                     category = ai.antigem.data.agent.AgentControlCategory.OTHER,
-                    title = "运行中发送",
+                    title = stringResource(R.string.agclio_composer_send_while_running),
                     advanced = false,
                     id = "paseo-turn-behavior",
                     options = listOf(

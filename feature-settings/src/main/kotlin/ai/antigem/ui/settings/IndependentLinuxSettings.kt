@@ -1,6 +1,16 @@
 package ai.antigem.ui.settings
 
 import ai.antigem.ui.designsystem.DsStatusTone
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 
 import ai.antigem.ui.designsystem.DsHintBanner
 
@@ -247,7 +257,7 @@ private fun IndependentLinuxDetail(
         val installed = inspected?.installedImage != null
         val interrupted = inspected?.state == "INTERRUPTED"
         DsSectionHeader(stringResource(R.string.linux_executor_title))
-        DsSettingsGroup(LinuxExecutorPreference.entries.size, containerColor = cardBg) { index ->
+        DsSettingsGroup(LinuxExecutorPreference.entries.size, modifier = Modifier.selectableGroup(), containerColor = cardBg) { index ->
             val choice = LinuxExecutorPreference.entries[index]
             val packaged = LinuxEnvironmentManager.canExecute(context, choice)
             val available = LinuxEnvironmentManager.canSelectExecutor(context, selected, choice)
@@ -257,6 +267,10 @@ private fun IndependentLinuxDetail(
                 LinuxExecutorPreference.PROOT -> "PRoot"
             }
             DsSettingsRow(title = title,
+                modifier = Modifier.semantics {
+                    role = Role.RadioButton
+                    this.selected = preference == choice
+                },
                 subtitle = when {
                     !packaged -> stringResource(R.string.linux_executor_not_available)
                     !available -> stringResource(R.string.linux_executor_format_incompatible)
@@ -266,10 +280,13 @@ private fun IndependentLinuxDetail(
                     else stringResource(R.string.linux_executor_auto_description)
                     else -> stringResource(R.string.linux_executor_explicit_description)
                 },
-                trailing = if (preference == choice) ({
-                    Text(stringResource(R.string.linux_executor_selected),
-                        style = AntiGemDesign.typography.rowSubtitle)
-                }) else null,
+                trailing = {
+                    if (preference == choice) {
+                        Icon(DsRoundedIcons.Check, contentDescription = null, modifier = Modifier.size(24.dp))
+                    } else {
+                        Spacer(Modifier.size(24.dp))
+                    }
+                },
                 enabled = available && !busy && !savingExecutor,
                 onClick = {
                     if (choice != preference && !savingExecutor) {

@@ -24,6 +24,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -168,7 +171,8 @@ internal fun ExecutionRecordDetails(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalScroll(rememberScrollState())
+                        .selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -184,23 +188,32 @@ internal fun ExecutionRecordDetails(
                         })
                         Box(
                             modifier = Modifier
-                                .height(24.dp)
-                                .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
-                                .background(
-                                    if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f)
-                                    else Color.Transparent
+                                .defaultMinSize(
+                                    minWidth = AntiGemDesign.sizes.touchTarget,
+                                    minHeight = AntiGemDesign.sizes.touchTarget
                                 )
-                                .clickable { selected = item }
-                                .padding(horizontal = 9.dp),
+                                .selectable(selected = isSelected, role = Role.Tab) { selected = item },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = label,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 24.dp)
+                                    .clip(RoundedCornerShape(AntiGemDesign.radii.pill))
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f)
+                                        else Color.Transparent
+                                    )
+                                    .padding(horizontal = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
