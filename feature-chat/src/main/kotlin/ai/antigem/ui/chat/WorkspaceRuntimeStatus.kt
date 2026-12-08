@@ -141,13 +141,11 @@ internal fun WorkspaceRuntimePanel(runtimeId: String?, onOpenTerminal: () -> Uni
         if (environment == null) emptyList() else {
             val tabIds = targetTabs.map { it.id }.toSet()
             snapshot?.sessions.orEmpty().filter {
-                it.environment == environment &&
+                it.phase.active &&
+                    it.environment == environment &&
                     it.kind in setOf(RuntimeHostKind.ANDROID_PTY, RuntimeHostKind.LINUX_PTY, RuntimeHostKind.TERMUX_PTY) &&
                     "hosted-${it.requestId}" !in tabIds
-            }.sortedWith(compareByDescending<ai.antigem.data.local.RuntimeHostSession> { it.phase.active }
-                .thenByDescending { it.startedAt }).let { records ->
-                    records.filter { it.phase.active } + records.filterNot { it.phase.active }.take(8)
-                }
+            }.sortedByDescending { it.startedAt }
         }
     }
     Column(

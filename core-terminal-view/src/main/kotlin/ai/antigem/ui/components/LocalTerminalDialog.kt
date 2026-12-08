@@ -706,6 +706,52 @@ fun LocalTerminalContent(
                 }
             }
 
+            // Visible status & one-tap recovery strip when a hosted PTY disconnects, drops input, or exits
+            val terminalNotice = hostStatus ?: if (isExited) "终端会话已结束" else null
+            if (terminalNotice != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.92f),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = terminalNotice,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (customSession == null) {
+                            Surface(
+                                onClick = {
+                                    val deadId = activeSession.id
+                                    LocalTerminalManager.createNewSession(context)
+                                    if (isExited || hostStatus != null) {
+                                        LocalTerminalManager.closeSession(deadId)
+                                    }
+                                },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = "重建会话",
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // EXTRA-KEYS TOOLBAR (Physical visual click feedback, auto-repeat for arrows, one-shot/lock modifiers)
             Column(
                 modifier = Modifier
@@ -901,16 +947,27 @@ fun LocalTerminalContent(
                         }
                         DsHairlineDivider()
 
-                        if (AndroidHostRuntime.available()) {
-                            DsActionItem(
-                                text = { Text("Android · Shell") },
-                                onClick = {
-                                    isTabsMenuExpanded = false
-                                    LocalTerminalManager.openAndroidTerminal(context)
-                                }
-                            )
-                        }
-                        if (LocalEnvironmentManager.isTermuxInstalled(context)) {
+                        val independent = LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
+                        val policies = LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }
+                        val hasIndependent = independent.isNotEmpty() && policies.isNotEmpty()
+                        val hasTermux = LocalEnvironmentManager.isTermuxInstalled(context)
+                        val hasAndroidShell = AndroidHostRuntime.available()
+                        val legacy = if (!activeSession.isSsh && hasTermux &&
+                            android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
+                            LinuxTerminalRuntime.entries.filter { it.legacyInstalled(context) }
+                        } else emptyList()
+
+                        if (hasIndependent) {
+                            independent.forEach { distro ->
+                                DsActionItem(
+                                    text = { Text(distro.title) },
+                                    onClick = {
+                                        isTabsMenuExpanded = false
+                                        LocalTerminalManager.openDefaultLinuxTerminal(context, distro)
+                                    }
+                                )
+                            }
+                        } else if (hasTermux) {
                             DsActionItem(
                                 text = { Text("Termux") },
                                 onClick = {
@@ -919,62 +976,64 @@ fun LocalTerminalContent(
                                 }
                             )
                         }
-                        val independent = LinuxTerminalRuntime.entries.filter { LinuxEnvironmentManager.installed(context, it) }
-                        val policies = LinuxExecPolicy.entries.filter { LinuxEnvironmentManager.canExecute(context, it) }
-                        if (policies.isNotEmpty()) independent.forEach { distro ->
+
+                        val hasExtraOptions = hasIndependent || hasAndroidShell || (hasIndependent && hasTermux) || legacy.isNotEmpty()
+                        if (hasExtraOptions) {
                             DsActionItem(
-                                text = { Text(distro.title) },
-                                onClick = {
-                                    isTabsMenuExpanded = false
-                                    LocalTerminalManager.openDefaultLinuxTerminal(context, distro)
-                                }
-                            )
-                        }
-                        if (independent.isNotEmpty() && policies.isNotEmpty()) {
-                            DsActionItem(
-                                text = { Text(if (showAdvancedTerminals) "收起高级终端选项" else "高级终端选项") },
+                                text = { Text(if (showAdvancedTerminals) "收起其他环境与调试" else "其他环境与调试") },
                                 onClick = { showAdvancedTerminals = !showAdvancedTerminals }
                             )
-                            if (showAdvancedTerminals) independent.forEach { distro ->
-                                policies.forEach { policy ->
-                                    val executorName = if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
+                            if (showAdvancedTerminals) {
+                                if (hasIndependent && hasTermux) {
                                     DsActionItem(
-                                        text = { Text("${distro.title} · $executorName") },
+                                        text = { Text("Termux") },
                                         onClick = {
                                             isTabsMenuExpanded = false
-                                            LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, policy)
+                                            LocalTerminalManager.openTermuxTerminal(context)
                                         }
                                     )
-                                    if (AndroidHostRuntime.rustAvailable(context)) {
+                                }
+                                if (hasAndroidShell) {
+                                    DsActionItem(
+                                        text = { Text("Android · Shell") },
+                                        onClick = {
+                                            isTabsMenuExpanded = false
+                                            LocalTerminalManager.openAndroidTerminal(context)
+                                        }
+                                    )
+                                }
+                                if (hasIndependent) independent.forEach { distro ->
+                                    policies.forEach { policy ->
+                                        val executorName = if (policy == LinuxExecPolicy.KERNEL_EXEC) "PRoot" else "Crest"
                                         DsActionItem(
-                                            text = { Text("${distro.title} · $executorName · 后台持久") },
+                                            text = { Text("${distro.title} · $executorName") },
                                             onClick = {
                                                 isTabsMenuExpanded = false
-                                                LocalTerminalManager.openPersistentLinuxTerminal(context, distro, policy)
+                                                LocalTerminalManager.openStandaloneLinuxTerminal(context, distro, policy)
                                             }
                                         )
+                                        if (AndroidHostRuntime.rustAvailable(context)) {
+                                            DsActionItem(
+                                                text = { Text("${distro.title} · $executorName · 后台持久") },
+                                                onClick = {
+                                                    isTabsMenuExpanded = false
+                                                    LocalTerminalManager.openPersistentLinuxTerminal(context, distro, policy)
+                                                }
+                                            )
+                                        }
                                     }
                                 }
-                            }
-                        }
-
-                        if (!activeSession.isSsh && LocalEnvironmentManager.isTermuxInstalled(context) &&
-                            android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")) {
-                            val legacy = LinuxTerminalRuntime.entries.filter { it.legacyInstalled(context) }
-                            if (legacy.isNotEmpty()) {
-                                DsActionItem(
-                                    text = { Text(if (showLegacyTerminals) "收起旧环境" else "旧环境 · 兼容入口") },
-                                    onClick = { showLegacyTerminals = !showLegacyTerminals }
-                                )
-                                if (showLegacyTerminals) legacy.forEach { distro ->
-                                    LinuxExecutor.entries.filter { LinuxTerminalRuntime.isLegacyExecutorAvailable(context, it) }.forEach { executor ->
-                                        DsActionItem(
-                                            text = { Text("${distro.title} · ${executor.title} (旧环境)") },
-                                            onClick = {
-                                                isTabsMenuExpanded = false
-                                                LocalTerminalManager.openLinuxTerminal(context, distro, executor)
-                                            }
-                                        )
+                                if (legacy.isNotEmpty()) {
+                                    legacy.forEach { distro ->
+                                        LinuxExecutor.entries.filter { LinuxTerminalRuntime.isLegacyExecutorAvailable(context, it) }.forEach { executor ->
+                                            DsActionItem(
+                                                text = { Text("${distro.title} · ${executor.title} (旧环境)") },
+                                                onClick = {
+                                                    isTabsMenuExpanded = false
+                                                    LocalTerminalManager.openLinuxTerminal(context, distro, executor)
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
