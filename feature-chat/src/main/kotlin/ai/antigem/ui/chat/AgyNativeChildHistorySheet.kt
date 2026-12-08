@@ -55,6 +55,7 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
     initialLiveChildId: String? = null, onOpenTasksTerminal: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val sessions by backend.sessions.collectAsState()
     val session = sessions[conversationId]
+    val isAgy = session?.transcript?.provider?.id == "agy" && !ai.antigem.data.preferences.AuthPreferences.currentRemoteMode
     val liveChildren = session?.nativeChildren.orEmpty()
     var liveChildId by remember(conversationId, initialLiveChildId) { mutableStateOf(initialLiveChildId) }
     var childId by remember(conversationId) { mutableStateOf<String?>(null) }
@@ -66,18 +67,21 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
     var taskFailure by remember(conversationId) { mutableStateOf<String?>(null) }
     var taskRefresh by remember(conversationId) { mutableIntStateOf(0) }
     var taskLoading by remember(conversationId) { mutableStateOf(false) }
-    LaunchedEffect(conversationId, session?.connected, taskRefresh) {
+    LaunchedEffect(conversationId, isAgy, session?.connected, taskRefresh) {
         taskSnapshot = null
         taskFailure = null
-        if (session?.connected != true) return@LaunchedEffect
+        if (!isAgy || session?.connected != true) return@LaunchedEffect
         taskLoading = true
         try { taskSnapshot = backend.inspectAgyNativeTasks(conversationId) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { taskFailure = failure.message ?: "任务记录不可读取" }
         finally { taskLoading = false }
     }
-    LaunchedEffect(conversationId, childId, refresh, liveChildId) {
-        if (liveChildId != null) return@LaunchedEffect
+    LaunchedEffect(conversationId, isAgy, childId, refresh, liveChildId) {
+        if (!isAgy || liveChildId != null) {
+            loading = false
+            return@LaunchedEffect
+        }
         snapshot = null
         loading = true
         failure = null
@@ -94,8 +98,8 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
     DsBottomSheet(onDismiss = onDismiss, skipPartiallyExpanded = true) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("原生子 Agent 与后台任务", style = MaterialTheme.typography.titleLarge)
-            if (liveChildId == null && childId == null) {
+            Text(if (isAgy) "原生子 Agent 与后台任务" else "ACP 子会话", style = MaterialTheme.typography.titleLarge)
+            if (isAgy && liveChildId == null && childId == null) {
                 DsSectionHeader("原生后台任务")
                 DsHintBanner(text = "原生记录与 Hook 观测，不是完整实时任务目录。官方 /tasks 可核实状态并控制任务。独立终端不接管当前 ACP。")
                 DsActionGroup(actions = buildList {
@@ -152,7 +156,13 @@ internal fun AgyNativeChildHistorySheet(backend: AcpChatBackend, conversationId:
                 session?.nativeSessionMessages.orEmpty().forEach { message ->
                     AcpDirectedMessageCard(message, liveChildren, onOpenChild = { liveChildId = it })
                 }
-                Text("本地记录（独立兼容来源）", style = AntiGemDesign.typography.rowTitle)
+                if (isAgy) Text("本地记录（独立兼容来源）", style = AntiGemDesign.typography.rowTitle)
+            }
+            if (!isAgy) {
+                if (liveChildren.isEmpty() && session?.nativeSessionMessages.isNullOrEmpty()) {
+                    DsEmptyState(icon = DsRoundedIcons.History, title = "当前 ACP 会话暂无子会话记录", kind = DsEmptyStateKind.INLINE)
+                }
+                return@Column
             }
             Text("只读本地记录 · 不启动或修改会话", style = AntiGemDesign.typography.rowSubtitle)
             DsActionGroup(actions = buildList {

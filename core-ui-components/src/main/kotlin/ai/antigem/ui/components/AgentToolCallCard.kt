@@ -275,13 +275,21 @@ fun AgentToolCallCard(
 
                     val toolName = shortDiagnosticTitle(toolCall.name).orEmpty()
                     val commandTitle = shortDiagnosticTitle(toolCall.command)
+                    val genericToolTitle = toolName.takeIf { it.isNotBlank() && it != "ACP" }
                     val summary = when (mode) {
                         ToolCallDetailMode.LOGS -> toolName
-                        ToolCallDetailMode.STEPS -> if (isPendingApproval || isWaitingInput || isImageOutput) commandTitle ?: toolName else ""
+                        ToolCallDetailMode.STEPS -> when {
+                            isPendingApproval || isWaitingInput || isImageOutput -> commandTitle ?: toolName
+                            toolCall.interactionType == "acp" && genericToolTitle != null -> genericToolTitle
+                            toolCall.toolType == ToolType.UNKNOWN && genericToolTitle != null -> genericToolTitle
+                            else -> ""
+                        }
                         ToolCallDetailMode.FULL -> when {
                             isSystemNotice -> shortDiagnosticTitle(toolCall.output) ?: commandTitle ?: toolName
                             isFailed -> toolName
                             attention -> commandTitle ?: toolName
+                            toolCall.interactionType == "acp" && genericToolTitle != null -> genericToolTitle
+                            toolCall.toolType == ToolType.UNKNOWN && genericToolTitle != null -> genericToolTitle
                             else -> ""
                         }
                     }
@@ -519,7 +527,8 @@ fun AgentToolCallCard(
                             )
                         }
                     }
-                    if (mode.showOutput) {
+                    val showEmptyOutputNotice = state.isActive || isFailed || isPendingApproval || isWaitingInput || !mode.showInput
+                    if (mode.showOutput && (toolCall.output.isNotEmpty() || showEmptyOutputNotice)) {
                         if (mode.showInput) {
                             Spacer(Modifier.height(AntiGemDesign.spacing.sm))
                             ai.antigem.ui.designsystem.DsHairlineDivider()

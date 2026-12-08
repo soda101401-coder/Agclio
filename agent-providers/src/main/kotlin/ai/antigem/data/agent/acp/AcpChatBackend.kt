@@ -3198,8 +3198,15 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 val blocks = event["content"] as? JsonArray
                 val textOutput = blocks?.mapNotNull { block ->
                     val item = block as? JsonObject ?: return@mapNotNull null
-                    item.obj("content")?.str("text")
+                    when (item.str("type")) {
+                        "diff", "session" -> null
+                        "terminal" -> item.str("terminalId")?.takeIf { it.isNotBlank() }?.let { "terminal: $it" }
+                        else -> item.obj("content")?.str("text") ?: item.str("text")
+                    }
                 }?.takeIf { it.isNotEmpty() }?.joinToString("\n")
+                val nonStructuredBlocks = blocks?.filterNot { block ->
+                    (block as? JsonObject)?.str("type") in setOf("diff", "session")
+                }?.takeIf { it.isNotEmpty() }
                 val output = when {
                     rawOutput is JsonPrimitive && rawOutput.isString -> rawOutput.content
                     raw?.str("output") != null -> raw.str("output")
@@ -3207,7 +3214,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                         listOfNotNull(raw?.str("stdout"), raw?.str("stderr")).joinToString("\n")
                     textOutput != null -> textOutput
                     rawOutput != null && rawOutput != JsonNull -> rawOutput.toString()
-                    blocks != null && blocks.isNotEmpty() -> blocks.toString()
+                    nonStructuredBlocks != null -> JsonArray(nonStructuredBlocks).toString()
                     else -> old?.output.orEmpty()
                 }.orEmpty()
                 val type = when (event.str("kind")) {

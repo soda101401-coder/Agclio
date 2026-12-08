@@ -45,7 +45,7 @@ internal fun executionRecordRenderer(
     val currentConv = state.currentConv
     val conversations = state.conversations
     val fileLinkHandler = LocalFileLinkHandler.current
-    val nativeChildren = if (state.currentConv?.acpProvider == "agy") {
+    val nativeChildren = if (state.currentConv?.acpProvider != null) {
         val id = state.currentConv.id
         val nativeChildrenFlow = remember(viewModel, id) {
             viewModel.activeAcp.map { session ->
@@ -90,7 +90,7 @@ internal fun executionRecordRenderer(
                     is ai.antigem.domain.model.StructuredBlock.PlanProgress ->
                         ai.antigem.ui.components.PlanProgressCard(sb)
                     is ai.antigem.domain.model.StructuredBlock.SubagentActivity -> {
-                        val acp = state.currentConv?.acpProvider == "agy"
+                        val acp = state.currentConv?.acpProvider != null
                         val child = nativeChildren.firstOrNull { it.sessionId == sb.childConversationId }
                         val live = child?.toActivity()
                         val openCodeChild = if (state.isOpenCodeChat && !acp)

@@ -1637,7 +1637,7 @@ private fun ChatNativeOverlaysHost(
         }
     }
     nativeChildrenConversation?.takeIf { it == currentConv?.id }?.let { conversationId ->
-        if (statuses.isAgyAcpChat) {
+        if (mode.isAcp) {
             AgyNativeChildHistorySheet(
                 viewModel.acpBackend, conversationId,
                 initialLiveChildId = nativeLiveChildId,
@@ -2092,7 +2092,7 @@ fun ChatScreen(
             else -> null
         },
         onOpenAgyNativeChild = { childId ->
-            if (statuses.isAgyAcpChat && !isReadOnlyChat) {
+            if (mode.isAcp && !isReadOnlyChat) {
                 nativeLiveChildId = childId
                 nativeChildrenConversation = currentConv?.id
             }
@@ -2662,7 +2662,7 @@ fun ChatScreen(
                 },
                 onOpenNativeCli = null,
                 onOpenNativeChildren = if (!isReadOnlyChat && currentConv?.sessionId?.isNotBlank() == true &&
-                    currentConv?.isCloud != true && (mode.isCodex || (statuses.isAgyAcpChat && !AuthPreferences.currentRemoteMode))) {
+                    currentConv?.isCloud != true && (mode.isCodex || mode.isAcp)) {
                     { nativeLiveChildId = null; nativeChildrenConversation = currentConv?.id }
                 } else null,
                 onOpenCodexGoal = if (canOpenCodexSessionActions) {
