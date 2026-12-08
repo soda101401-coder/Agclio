@@ -2,7 +2,6 @@ package ai.antigem.ui.chat
 
 import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AntiGemDesign
-import ai.antigem.theme.AppMotion
 import ai.antigem.ui.designsystem.DsBottomSheet
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
@@ -13,21 +12,14 @@ import ai.antigem.ui.designsystem.DsRoundedIcons
 import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsTextField
 import ai.antigem.ui.designsystem.dsGroupedCardColor
-import ai.antigem.ui.designsystem.dsStatusContentColor
 import ai.antigem.ui.designsystem.dsTextFieldColors
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import ai.antigem.ui.designsystem.DsProgress
@@ -38,17 +30,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-
-internal enum class GoalNodeState { DONE, ACTIVE, FAILED, PENDING }
-
-internal data class GoalNode(
-    val label: String,
-    val state: GoalNodeState
-)
 
 private fun formatElapsedCompact(seconds: Long): String {
     if (seconds <= 0L) return "0s"
@@ -68,57 +51,8 @@ private fun formatTokensCompact(count: Long): String = when {
     else -> count.toString()
 }
 
-private fun buildGoalNodes(goal: CodexChatBackend.NativeGoal): List<GoalNode> {
-    val lines = goal.objective.lineSequence()
-        .map { it.trim().removePrefix("-").removePrefix("•").removePrefix("*").trim() }
-        .filter { it.isNotBlank() }
-        .toList()
-    if (lines.size >= 2) {
-        return lines.take(5).mapIndexed { idx, line ->
-            val st = when (goal.status) {
-                "complete" -> GoalNodeState.DONE
-                "blocked", "usageLimited", "budgetLimited" ->
-                    if (idx == lines.lastIndex) GoalNodeState.FAILED else GoalNodeState.DONE
-                "paused" -> if (idx == 0) GoalNodeState.DONE else GoalNodeState.PENDING
-                else -> when {
-                    idx == 0 -> GoalNodeState.ACTIVE
-                    else -> GoalNodeState.PENDING
-                }
-            }
-            GoalNode(line, st)
-        }
-    }
-    return when (goal.status) {
-        "complete" -> listOf(
-            GoalNode("目标已设定并执行", GoalNodeState.DONE),
-            GoalNode("达成完成条件", GoalNodeState.DONE)
-        )
-        "blocked" -> listOf(
-            GoalNode("目标已启动", GoalNodeState.DONE),
-            GoalNode("当前执行受阻，等待介入", GoalNodeState.FAILED)
-        )
-        "budgetLimited" -> listOf(
-            GoalNode("已消耗 ${formatTokensCompact(goal.tokensUsed)} Token", GoalNodeState.DONE),
-            GoalNode("已达 Token 预算上限", GoalNodeState.FAILED)
-        )
-        "usageLimited" -> listOf(
-            GoalNode("目标已启动", GoalNodeState.DONE),
-            GoalNode("触发额度限制，等待恢复", GoalNodeState.FAILED)
-        )
-        "paused" -> listOf(
-            GoalNode("目标已启动", GoalNodeState.DONE),
-            GoalNode("已暂停，可随时恢复继续", GoalNodeState.PENDING)
-        )
-        else -> listOf(
-            GoalNode("目标已启动", GoalNodeState.DONE),
-            GoalNode("持续推进并验证结果中", GoalNodeState.ACTIVE)
-        )
-    }
-}
-
 /**
- * Floating-card execution goal panel (方案 1 极简聚焦 + 方案 2 节点账本).
- * Hosted inside [DsButtonAnchoredPopup] + [DsFloatingPopover] above the goal capsule.
+ * Native goal management. Checklist progress is reported independently by the agent.
  */
 @Composable
 internal fun CodexGoalCardContent(
@@ -175,7 +109,7 @@ internal fun CodexGoalCardContent(
             DsTextField(
                 value = objective,
                 onValueChange = { objective = it },
-                label = "执行目标（多行可按节点展示）",
+                label = "执行目标",
                 placeholder = "描述要解决的问题与可验证的完成条件…",
                 singleLine = false,
                 minLines = 3,
@@ -277,46 +211,6 @@ internal fun CodexGoalCardContent(
             )
         }
 
-        // Execution node ledger (方案 2 节点)
-        val nodes = remember(goal.objective, goal.status, goal.tokensUsed) { buildGoalNodes(goal) }
-        Surface(
-            shape = RoundedCornerShape(AntiGemDesign.radii.md),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-            border = BorderStroke(
-                AntiGemDesign.borders.hairline,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                nodes.forEach { node ->
-                    val (glyph, glyphColor, textColor, weight) = when (node.state) {
-                        GoalNodeState.DONE -> Quad("✓", dsStatusContentColor(DsStatusTone.SUCCESS), MaterialTheme.colorScheme.onSurfaceVariant, FontWeight.Normal)
-                        GoalNodeState.ACTIVE -> Quad("●", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onSurface, FontWeight.Medium)
-                        GoalNodeState.FAILED -> Quad("!", dsStatusContentColor(DsStatusTone.DANGER), dsStatusContentColor(DsStatusTone.DANGER), FontWeight.Medium)
-                        GoalNodeState.PENDING -> Quad("○", MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f), FontWeight.Normal)
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(glyph, style = MaterialTheme.typography.labelMedium, color = glyphColor)
-                        Text(
-                            node.label,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = textColor,
-                            fontWeight = weight,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-
         // Compact bottom action bar with inline two-tap clear confirmation
         Row(
             Modifier.fillMaxWidth(),
@@ -373,8 +267,6 @@ internal fun CodexGoalCardContent(
         }
     }
 }
-
-private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

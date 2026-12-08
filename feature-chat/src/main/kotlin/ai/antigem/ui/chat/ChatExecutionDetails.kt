@@ -1,14 +1,11 @@
 package ai.antigem.ui.chat
 
 import ai.antigem.core.resources.R
-import ai.antigem.domain.model.AgentRunSnapshot
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.components.*
 import ai.antigem.ui.designsystem.*
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -17,13 +14,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
@@ -88,7 +83,7 @@ internal fun executionRecordRenderer(
             is ChatFeedItem.Structured -> {
                 when (val sb = record.block) {
                     is ai.antigem.domain.model.StructuredBlock.PlanProgress ->
-                        ai.antigem.ui.components.PlanProgressCard(sb)
+                        ai.antigem.ui.components.PlanProgressCard(sb, animateProgress = false)
                     is ai.antigem.domain.model.StructuredBlock.SubagentActivity -> {
                         val acp = state.currentConv?.acpProvider != null
                         val child = nativeChildren.firstOrNull { it.sessionId == sb.childConversationId }
@@ -149,18 +144,14 @@ internal fun ExecutionRecordDetails(
     records: List<ChatFeedItem>,
     renderRecord: @Composable (ChatFeedItem, ExecutionDetailTab) -> Unit,
     modifier: Modifier = Modifier,
-    bounded: Boolean = false,
-    goalContent: (@Composable () -> Unit)? = null,
-    planContent: (@Composable () -> Unit)? = null
+    bounded: Boolean = false
 ) {
-    val available = remember(records, goalContent != null, planContent != null) {
+    val available = remember(records) {
         buildList {
             if (records.isEmpty() || records.any { !it.isTechnicalLogOnly() }) add(ExecutionDetailTab.STEPS)
             for (tab in listOf(ExecutionDetailTab.DIFF, ExecutionDetailTab.LOGS, ExecutionDetailTab.AGENTS)) {
                 if (records.any { tab in it.executionDetailTabs() }) add(tab)
             }
-            if (goalContent != null) add(ExecutionDetailTab.GOAL)
-            if (planContent != null) add(ExecutionDetailTab.PLAN)
         }
     }
     var selected by remember { mutableStateOf(ExecutionDetailTab.STEPS) }
@@ -183,8 +174,6 @@ internal fun ExecutionRecordDetails(
                             ExecutionDetailTab.DIFF -> R.string.agclio_execution_changes
                             ExecutionDetailTab.LOGS -> R.string.agclio_execution_logs
                             ExecutionDetailTab.AGENTS -> R.string.agclio_execution_agents
-                            ExecutionDetailTab.GOAL -> R.string.agclio_execution_goal
-                            ExecutionDetailTab.PLAN -> R.string.agclio_execution_plan
                         })
                         Box(
                             modifier = Modifier
@@ -221,104 +210,25 @@ internal fun ExecutionRecordDetails(
             }
         }
         Box(if (bounded) Modifier.weight(1f, fill = false) else Modifier) {
-            if (tab == ExecutionDetailTab.GOAL) {
-                goalContent?.invoke()
-            } else if (tab == ExecutionDetailTab.PLAN) {
-                Column(if (bounded) Modifier.verticalScroll(rememberScrollState()) else Modifier) { planContent?.invoke() }
-            } else {
-                val visible = if (tab == ExecutionDetailTab.STEPS) records.filterNot { it.isTechnicalLogOnly() }
-                    else records.filter { tab in it.executionDetailTabs() }
-                if (visible.isEmpty()) {
-                    Text(stringResource(R.string.agclio_execution_no_records),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else if (bounded) {
-                    key(tab) {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-                            items(visible, key = { it.key }, contentType = { it.contentType }) { record ->
-                                renderRecord(record, tab)
-                            }
+            val visible = if (tab == ExecutionDetailTab.STEPS) records.filterNot { it.isTechnicalLogOnly() }
+                else records.filter { tab in it.executionDetailTabs() }
+            if (visible.isEmpty()) {
+                Text(stringResource(R.string.agclio_execution_no_records),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else if (bounded) {
+                key(tab) {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                        items(visible, key = { it.key }, contentType = { it.contentType }) { record ->
+                            renderRecord(record, tab)
                         }
                     }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-                        visible.forEach { record -> key(tab, record.key) { renderRecord(record, tab) } }
-                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
+                    visible.forEach { record -> key(tab, record.key) { renderRecord(record, tab) } }
                 }
             }
         }
     }
 }
 
-/** One live status entry. Details are anchored to the existing pill, not a separate run state. */
-@Composable
-internal fun ExecutionStatusPopover(
-    snapshot: AgentRunSnapshot,
-    viewModel: ChatViewModel,
-    timelineState: ChatTimelineUiState,
-    timelineCallbacks: ChatTimelineCallbacks,
-    onOpenTelemetry: () -> Unit,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false,
-    showGoal: Boolean = false,
-    showNativePlan: Boolean = false
-) {
-    var anchor by remember(snapshot.conversationId) { mutableStateOf<IntRect?>(null) }
-    var expanded by remember(snapshot.conversationId) { mutableStateOf(false) }
-    val transition = remember(snapshot.conversationId) { MutableTransitionState(false) }
-    LaunchedEffect(expanded) { transition.targetState = expanded }
-    LaunchedEffect(snapshot.isActive) { if (!snapshot.isActive) expanded = false }
-    Box(modifier) {
-        TurnStatusPill(
-            snapshot = snapshot,
-            modifier = Modifier.then(if (compact) Modifier.widthIn(max = 172.dp).heightIn(min = 32.dp) else Modifier)
-                .dsReportButtonAnchor { anchor = it },
-            onClick = { if (snapshot.isActive) expanded = !expanded else onOpenTelemetry() },
-            floatingBackdrop = true,
-            compact = compact
-        )
-        val bounds = anchor
-        if (bounds != null && (expanded || transition.currentState || !transition.isIdle)) {
-            DsButtonAnchoredPopup(anchor = bounds, onDismissRequest = { expanded = false },
-                horizontalAlignment = Alignment.End) {
-                DsAnchoredPopupMotion(visibleState = transition,
-                    origin = androidx.compose.ui.graphics.TransformOrigin(0.85f, 1f)) {
-                    DsFloatingPopover(
-                        modifier = Modifier.widthIn(min = 260.dp, max = 356.dp).heightIn(max = 420.dp),
-                        contentPadding = PaddingValues(AntiGemDesign.spacing.sm),
-                        cornerRadius = AntiGemDesign.radii.popover,
-                        backdrop = true
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.xs)) {
-                            Text(snapshot.effectiveLabel, style = MaterialTheme.typography.titleSmall)
-                            snapshot.targetObject?.takeIf { it.isNotBlank() }?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            }
-                            snapshot.notice?.takeIf { it.isNotBlank() }?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            }
-                            val records = remember(timelineState.feedItems) { currentExecutionRecords(timelineState.feedItems) }
-                            val latestPlan = remember(timelineState.messages, showNativePlan) {
-                                if (!showNativePlan) null else currentTurnPlan(timelineState.messages)
-                            }
-                            val planOutsideCurrentRecords = latestPlan?.takeUnless { plan ->
-                                records.any { it is ChatFeedItem.Structured && it.block.id == plan.id }
-                            }
-                            val renderRecord = executionRecordRenderer(viewModel, timelineState, timelineCallbacks) { expanded = false }
-                            ExecutionRecordDetails(records, renderRecord, modifier = Modifier.weight(1f, fill = false), bounded = true,
-                                    goalContent = if (showGoal && timelineState.currentConv != null) {
-                                        { CodexGoalCardContent(viewModel.codexBackend, timelineState.currentConv.id) { expanded = false } }
-                                    } else null,
-                                    planContent = if (planOutsideCurrentRecords != null) {
-                                        { PlanProgressCard(planOutsideCurrentRecords, initiallyExpanded = true) }
-                                    } else null)
-                            DsButton(text = stringResource(R.string.agclio_execution_details),
-                                kind = DsButtonKind.TEXT, onClick = { expanded = false; onOpenTelemetry() })
-                        }
-                    }
-                }
-            }
-        }
-    }
-}

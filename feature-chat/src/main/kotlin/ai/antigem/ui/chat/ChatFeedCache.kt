@@ -228,7 +228,6 @@ private fun summarizeCategories(items: List<ChatFeedItem>): List<OperationSummar
                 is StructuredBlock.ToolExecution -> item.block.category
                 is StructuredBlock.FileDiff -> ToolSemanticCategory.EDIT_FILE
                 is StructuredBlock.SubagentActivity -> ToolSemanticCategory.SUBAGENT
-                is StructuredBlock.PlanProgress -> ToolSemanticCategory.PLAN
                 else -> ToolSemanticCategory.OTHER
             }
             else -> ToolSemanticCategory.OTHER
@@ -280,12 +279,12 @@ private fun ChatFeedItem.isLiveProcess(): Boolean = when (this) {
         is MarkdownBlock.AgentTool -> ExecutionState.fromLegacyStatus(b.toolCall.status).isActive
         else -> false
     }
-    is ChatFeedItem.Structured -> block.status.isActive
+    is ChatFeedItem.Structured -> block !is StructuredBlock.PlanProgress && block.status.isActive
     else -> false
 }
 
 private fun ChatFeedItem.Structured.isFoldableStep(): Boolean = when (block) {
-    is StructuredBlock.FileDiff, is StructuredBlock.SubagentActivity, is StructuredBlock.PlanProgress ->
+    is StructuredBlock.FileDiff, is StructuredBlock.SubagentActivity ->
         block.status in setOf(ExecutionState.SUCCESS, ExecutionState.RUNNING, ExecutionState.QUEUED, ExecutionState.FAILED)
     is StructuredBlock.CompactionEvent, is StructuredBlock.ModelSwitchEvent -> block.status == ExecutionState.SUCCESS
     else -> false
@@ -306,12 +305,22 @@ internal fun currentTurnPlan(messages: List<ChatMessage>): StructuredBlock.PlanP
     }?.takeIf { it.steps.isNotEmpty() || it.markdownSummary.isNotBlank() }
 }
 
+/** The composer owns the current plan; older plans are independent historical snapshots. */
+internal fun withoutCurrentTurnPlans(items: List<ChatFeedItem>): List<ChatFeedItem> {
+    val start = items.indexOfLast { it is ChatFeedItem.User && !it.message.isSupplement }
+    if (start < 0) return items
+    return items.filterIndexed { index, item ->
+        index <= start || item !is ChatFeedItem.Structured || item.block !is StructuredBlock.PlanProgress
+    }
+}
+
 /** Project the current turn from the same display feed; never include an older user turn. */
 internal fun currentExecutionRecords(items: List<ChatFeedItem>): List<ChatFeedItem> {
     val start = items.indexOfLast { it is ChatFeedItem.User && !it.message.isSupplement }
     if (start < 0) return emptyList()
     return items.subList(start + 1, items.size).flatMap { item ->
         when {
+            item is ChatFeedItem.Structured && item.block is StructuredBlock.PlanProgress -> emptyList()
             item is ChatFeedItem.CompletedTools -> item.records
             foldableMessageId(item) != null || item.isFailedExecutionRecord() ||
                 (item is ChatFeedItem.AssistantBlock && item.block is MarkdownBlock.AgentError) -> listOf(item)
@@ -323,7 +332,7 @@ internal fun currentExecutionRecords(items: List<ChatFeedItem>): List<ChatFeedIt
 internal fun ChatFeedItem.isTechnicalLogOnly(): Boolean =
     this is ChatFeedItem.Structured && block is StructuredBlock.RawEventFallback
 
-internal enum class ExecutionDetailTab { STEPS, DIFF, LOGS, AGENTS, GOAL, PLAN }
+internal enum class ExecutionDetailTab { STEPS, DIFF, LOGS, AGENTS }
 
 internal fun ChatFeedItem.executionDetailTabs(): Set<ExecutionDetailTab> = when (this) {
     is ChatFeedItem.Structured -> when (block) {

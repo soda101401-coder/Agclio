@@ -248,6 +248,7 @@ private data class FeedInput(
     val policy: ai.antigem.domain.model.ChatDisplayPolicy,
     val expanded: Set<String>,
     val minimum: Int,
+    val planInComposer: Boolean,
 )
 
 /** Own the message projection and cache warming for one conversation. */
@@ -275,7 +276,9 @@ private fun rememberChatFeedItems(convKey: String, input: FeedInput): State<List
                         policy = input.policy,
                         expandedKeys = input.expanded,
                         foldMinimum = input.minimum
-                    )
+                    ).let { displayed ->
+                        if (input.planInComposer) withoutCurrentTurnPlans(displayed) else displayed
+                    }
                 }
             }
         }
@@ -355,7 +358,10 @@ private fun rememberChatTailWorkingRow(
 
     // The Claude Code-style working row: under the reply for as long as the agent works, but not while it waits for
     // the user (an approval or a question)
-    val waitingForUser = activeRunState.phase.needsAttention || pendingNativeInteraction ||
+    val waitingForUser = activeRunState.phase in setOf(
+        ai.antigem.domain.model.AgentRunPhase.WAITING_APPROVAL,
+        ai.antigem.domain.model.AgentRunPhase.WAITING_INPUT
+    ) || pendingNativeInteraction ||
         lastToolCalls.any { it.status == "PENDING_APPROVAL" || it.status == "AWAITING_CHOICE" }
     return (isRunningOrStreaming || holdingTail) && !waitingForUser && !footerShown &&
         (!activeRunState.phase.isTerminal || activeRunState.phase == ai.antigem.domain.model.AgentRunPhase.COMPLETED)
@@ -1871,7 +1877,6 @@ fun ChatScreen(
     var showAttachFromFiles by remember(currentConv?.id) { mutableStateOf(false) }
     var showStopConfirmDialog by remember(currentConv?.id) { mutableStateOf(false) }
     var visibleRunSnapshot by remember(currentConv?.id) { mutableStateOf<ai.antigem.domain.model.AgentRunSnapshot?>(null) }
-    var statusInWorkspace by remember(currentConv?.id) { mutableStateOf(false) }
     var dockedQuestionId by remember(currentConv?.id) { mutableStateOf<String?>(null) }
     var bottomDockHeight by remember { mutableIntStateOf(0) }
     var pendingMessageAction by remember(currentConv?.id) { mutableStateOf<PendingMessageAction?>(null) }
@@ -2007,7 +2012,8 @@ fun ChatScreen(
     val foldMinimum = if (defaultFoldMinimum <= 0) 0 else defaultFoldMinimum
     var expandedToolRuns by remember(convKey) { mutableStateOf(emptySet<String>()) }
     val feedItems by rememberChatFeedItems(
-        convKey, FeedInput(messages, selectedModelId, modelNameOf, chatDisplayPolicy, expandedToolRuns, foldMinimum)
+        convKey, FeedInput(messages, selectedModelId, modelNameOf, chatDisplayPolicy, expandedToolRuns, foldMinimum,
+            planInComposer = currentConv != null && !isReadOnlyChat)
     )
     val scrollState = rememberChatListScrollState(convKey, feedItems)
     val showWorkingRow = rememberChatTailWorkingRow(
@@ -2134,13 +2140,6 @@ fun ChatScreen(
     val canOpenCodexSessionActions = !isReadOnlyChat && mode.isCodex &&
         currentConv?.sessionId?.isNotBlank() == true && currentConv?.isCloud != true
 
-    // The dock remains available when scrolling away from the active records, but does not duplicate
-    // the timeline's live disclosure while following the current turn.
-    val hasLiveDisclosure = remember(feedItems) { hasLiveExecutionDisclosure(feedItems) }
-    val overlayRunSnapshot = visibleRunSnapshot?.takeIf {
-        !statusInWorkspace && !isReadOnlyChat && draftState.slashTrigger == null &&
-            draftState.mentionTrigger == null && (!scrollState.isAtBottom || !hasLiveDisclosure || !it.isActive)
-    }
     val timelineUiState = ChatTimelineUiState(
         currentConv = currentConv,
         conversations = conversations,
@@ -2171,7 +2170,7 @@ fun ChatScreen(
         isAtBottom = scrollState.isAtBottom,
         isAtTop = scrollState.isAtTop,
         showScrollButton = scrollState.showScrollButton,
-        showWorkingRow = showWorkingRow && overlayRunSnapshot == null,
+        showWorkingRow = showWorkingRow && !isReadOnlyChat,
         scrollDirection = scrollState.scrollDirection,
         visibleRunSnapshot = visibleRunSnapshot,
         dockedQuestionId = dockedQuestionId,
@@ -2533,7 +2532,6 @@ fun ChatScreen(
                                 Text(conversationError.orEmpty(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
-                            val overlayStatus = overlayRunSnapshot
                             val overlayPadding = with(density) { bottomDockHeight.toDp() }
                             val capsuleDragFraction = (abs(smoothTopCapsuleDragPx) / with(density) { 84.dp.toPx() }).coerceIn(0f, 1f)
                             Box(
@@ -2569,16 +2567,6 @@ fun ChatScreen(
                                         .fillMaxWidth()
                                         .onSizeChanged { bottomDockHeight = it.height }
                                 ) {
-                                    overlayStatus?.let { snapshot ->
-                                        ExecutionStatusPopover(
-                                            snapshot = snapshot,
-                                            viewModel = viewModel,
-                                            timelineState = timelineUiState,
-                                            timelineCallbacks = timelineCallbacks,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                            onOpenTelemetry = composerCallbacks.onOpenChatTelemetry
-                                        )
-                                    }
                                     ChatComposerArea(
                                         viewModel = viewModel,
                                         inputState = draftState.inputState,
@@ -2586,16 +2574,11 @@ fun ChatScreen(
                                         fileLinkHandler = linkHandlers.fileLinkHandler,
                                         state = composerUiState,
                                         callbacks = composerCallbacks,
-                                        timelineState = timelineUiState,
-                                        timelineCallbacks = timelineCallbacks,
                                         composerWidthPx = composerWidthPx,
                                         onComposerWidthChanged = { composerWidthPx = it },
                                         onAttachmentAnchorChanged = { attachmentAnchor = it },
                                         onDockedQuestionChanged = { dockedQuestionId = it },
-                                        onTurnStatusChanged = { snapshot, inWorkspace ->
-                                            visibleRunSnapshot = snapshot
-                                            statusInWorkspace = inWorkspace
-                                        },
+                                        onTurnStatusChanged = { visibleRunSnapshot = it },
                                         workspacePicker = { close ->
                                             ChatWorkspacePicker(
                                                 viewModel, currentConv, conversations, mode.isAgy, mode.isPaseo, cloudEnabled,

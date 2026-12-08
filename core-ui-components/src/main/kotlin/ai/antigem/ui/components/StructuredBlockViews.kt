@@ -91,9 +91,9 @@ private fun executionStateColor(state: ExecutionState): Color =
     chatContentColors().executionActionColor(state, agentThinkingForeground(state == ExecutionState.RUNNING), agentThinkingForeground())
 
 @Composable
-private fun ExecutionStateGlyph(state: ExecutionState) {
+private fun ExecutionStateGlyph(state: ExecutionState, animate: Boolean = true) {
     if (state == ExecutionState.RUNNING) {
-        AgentWorkingGlyph()
+        AgentWorkingGlyph(active = animate)
     } else {
         val icon = executionStateIcon(state) ?: DsRoundedIcons.Clock
         Icon(icon, contentDescription = executionStateLabel(state),
@@ -108,7 +108,8 @@ fun PlanProgressCard(
     block: StructuredBlock.PlanProgress,
     modifier: Modifier = Modifier,
     initiallyExpanded: Boolean = false,
-    showDiffPreview: Boolean = true
+    showDiffPreview: Boolean = true,
+    animateProgress: Boolean = true
 ) {
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
     var expanded by remember(block.id, detailed, initiallyExpanded, showDiffPreview) {
@@ -116,7 +117,9 @@ fun PlanProgressCard(
     }
     val total = block.steps.size
     val done = block.completedCount
-    val active = block.steps.any { it.executionState == ExecutionState.RUNNING }
+    val active = animateProgress && block.status !in setOf(
+        ExecutionState.FAILED, ExecutionState.REJECTED, ExecutionState.TERMINATED, ExecutionState.CANCELED
+    ) && block.steps.any { it.executionState == ExecutionState.RUNNING }
     val attention = block.steps.firstOrNull {
         it.executionState in setOf(ExecutionState.FAILED, ExecutionState.REJECTED,
             ExecutionState.WAITING_APPROVAL, ExecutionState.WAITING_INPUT)
@@ -144,7 +147,7 @@ fun PlanProgressCard(
                 color = chatContentColors().success)
             block.steps.forEach { step ->
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                    ExecutionStateGlyph(step.executionState)
+                    ExecutionStateGlyph(step.executionState, animate = active)
                     Text(step.text, modifier = Modifier.weight(1f),
                         style = AntiGemDesign.typography.rowSubtitle,
                         color = when (step.executionState) {

@@ -194,7 +194,6 @@ internal fun ChatTimeline(
         feedItems.asReversed().asSequence().takeWhile { it !is ChatFeedItem.User || it.message.isSupplement }
             .filterIsInstance<ChatFeedItem.CompletedTools>().firstOrNull { it.isRunning }?.key
     }
-    val hasLiveDisclosure = remember(feedItems) { hasLiveExecutionDisclosure(feedItems) }
     val reducedMotion = ai.antigem.theme.LocalReducedMotion.current
     val scrollDirection = state.scrollDirection
 
@@ -508,7 +507,7 @@ internal fun ChatTimeline(
                                         }
                                     }
 
-                                    if (showWorkingRow && !hasLiveDisclosure) {
+                                    if (showWorkingRow) {
                                         item(key = "working_spinner", contentType = "working_spinner") {
                                             ai.antigem.ui.components.AgentWorkingSpinner(
                                                 snapshot = state.visibleRunSnapshot,

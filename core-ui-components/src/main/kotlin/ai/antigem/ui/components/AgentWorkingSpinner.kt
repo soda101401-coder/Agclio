@@ -8,6 +8,7 @@ import ai.antigem.theme.AppMotion
 import ai.antigem.theme.chatContentColors
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,6 +23,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
@@ -80,13 +83,13 @@ internal fun AgentWorkingGlyph(
     }
 }
 
-/** Fallback for a working turn that has no visible active execution group yet. */
+/** Live turn status at the timeline tail, independent of historical execution groups and plans. */
 @Composable
 fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapshot? = null) {
     val active = snapshot?.isActive ?: true
     val needsAttention = snapshot?.phase?.needsAttention == true
     val isAnimating = active && !needsAttention && !AntiGemDesign.reducedMotion
-    val label = snapshot?.phase?.compactLabel()
+    val label = snapshot?.effectiveLabel
         ?: stringResource(R.string.agent_working_spinner_running)
     val foreground = workingForeground(active, snapshot?.phase)
     val shimmerPhase = AppMotion.repeatingPhase(isAnimating, 2100, "agent_label_shimmer")
@@ -122,6 +125,12 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
         verticalAlignment = Alignment.CenterVertically
     ) {
         AgentWorkingGlyph(active = active && !needsAttention, runPhase = snapshot?.phase)
-        Text(text = label, style = textStyle)
+        Column(Modifier.weight(1f)) {
+            Text(text = label, style = textStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            snapshot?.targetObject?.trim()?.takeIf { it.isNotBlank() && it != label }?.let { target ->
+                Text(text = target, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }

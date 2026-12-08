@@ -172,12 +172,10 @@ internal fun ChatComposerArea(
     fileLinkHandler: FileLinkHandler,
     state: ChatComposerUiState,
     callbacks: ChatComposerCallbacks,
-    timelineState: ChatTimelineUiState,
-    timelineCallbacks: ChatTimelineCallbacks,
     composerWidthPx: Int,
     onComposerWidthChanged: (Int) -> Unit,
     onAttachmentAnchorChanged: (IntRect) -> Unit,
-    onTurnStatusChanged: (AgentRunSnapshot?, Boolean) -> Unit,
+    onTurnStatusChanged: (AgentRunSnapshot?) -> Unit,
     onDockedQuestionChanged: (String?) -> Unit,
     workspacePicker: @Composable (onDismiss: () -> Unit) -> Unit
 ) {
@@ -400,7 +398,7 @@ internal fun ChatComposerArea(
                         it.isActive || (it.phase.isTerminal && (sawActive || showTerminal))
                     }
                 } else null
-                SideEffect { onTurnStatusChanged(visibleRunSnapshot, separateWorkspace && visibleRunSnapshot != null) }
+                SideEffect { onTurnStatusChanged(visibleRunSnapshot) }
 
                 val workspaceLabel = stringResource(R.string.project_sidebar_select_project)
                 val cloudLabel = stringResource(R.string.main_ui_cloud)

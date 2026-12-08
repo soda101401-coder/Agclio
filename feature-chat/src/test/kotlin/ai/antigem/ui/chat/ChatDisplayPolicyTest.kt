@@ -40,6 +40,20 @@ class ChatDisplayPolicyTest {
     }
 
     @Test
+    fun plansAreSeparateFromExecutionRecordsAndOnlyCurrentPlanMovesToComposer() {
+        val oldPrompt = ChatFeedItem.User(ChatMessage(id = "old", conversationId = "c", role = MessageRole.USER, content = "old"))
+        val prompt = ChatFeedItem.User(ChatMessage(id = "new", conversationId = "c", role = MessageRole.USER, content = "new"))
+        val oldPlan = ChatFeedItem.Structured("old-reply", StructuredBlock.PlanProgress(id = "older"))
+        val plan = ChatFeedItem.Structured("reply", StructuredBlock.PlanProgress(id = "current", status = ExecutionState.RUNNING))
+        val input = listOf(oldPrompt, oldPlan, prompt, plan)
+        val rendered = display(input, ChatDisplayMode.STANDARD)
+        assertTrue(rendered.contains(plan))
+        assertFalse(hasLiveExecutionDisclosure(rendered))
+        assertTrue(currentExecutionRecords(rendered).isEmpty())
+        assertEquals(listOf(oldPrompt, oldPlan, prompt), withoutCurrentTurnPlans(rendered))
+    }
+
+    @Test
     fun liveAndCompletedProcessKeepSameDisclosureKey() {
         val thought = ChatFeedItem.AssistantThinking("reply", "thinking", 100L, false)
         val running = tool(0, status = "RUNNING")
