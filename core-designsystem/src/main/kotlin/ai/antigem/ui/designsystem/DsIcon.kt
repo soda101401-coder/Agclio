@@ -93,6 +93,7 @@ object DsRoundedIcons {
     val Success by lazy { outline("Success", "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM7.5 12L10.5 15L16.5 9", stroke = 1.8f) }
     val Warning by lazy { outline("Warning", "M8.8 5.8Q12 0.8 15.2 5.8L20.4 15.8Q23 20.5 17.7 20.5H6.3Q1 20.5 3.6 15.8ZM12 9V13.5", dot = "M13 17A1 1 0 1 1 11 17A1 1 0 1 1 13 17Z") }
     val Error by lazy { outline("Error", "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM12 6.5V13M12 17H12.01", stroke = 1.8f) }
+    val ExecutionFailed by lazy { outline("ExecutionFailed", "M20.1 8.2A9 9 0 1 1 15.8 3.9M9 9L15 15M15 9L9 15") }
     val Check by lazy { outline("Check", "M5 12L10 17L19 7") }
     val Down by lazy { outline("Down", "M5.5 9L12 15.5L18.5 9") }
     val Up by lazy { outline("Up", "M5.5 15L12 8.5L18.5 15") }
