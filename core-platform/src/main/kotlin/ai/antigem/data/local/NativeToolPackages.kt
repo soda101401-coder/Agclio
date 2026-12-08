@@ -67,7 +67,7 @@ internal object NativeToolPackages {
         }
 
     internal fun packages(tool: SharedTool, manager: String, termux: Boolean): List<String> = when (tool) {
-        SharedTool.GIT -> listOf("git")
+        SharedTool.GIT -> if (termux) listOf("git") else listOf("git", "ca-certificates")
         SharedTool.NODE -> listOf("nodejs", "npm")
         SharedTool.PYTHON -> when {
             termux -> listOf("python", "python-pip")

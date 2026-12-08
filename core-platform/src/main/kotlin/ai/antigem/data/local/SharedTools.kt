@@ -405,9 +405,9 @@ object SharedTools {
             val missing = requirements.sharedTools.filter { it !in nativeTools && guestRoot(it).isBlank() }
             require(missing.isEmpty()) { "Required shared components unavailable: " + missing.joinToString { it.id } }
         }
-        fun path(base: String): String = (privateTools.values.map { "$it/bin" } + mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
+        fun path(base: String): String = (privateTools.filterKeys { it !in nativeTools }.values.map { "$it/bin" } + mounts.map(Mount::pathEntry) + listOfNotNull(sdk?.let { "${it.guestRoot}/build-tools/36.0.0" }) + base).joinToString(":")
         fun encodedMounts(): String = (mounts + sdk?.mounts.orEmpty()).joinToString("\n") { "${it.source}:${it.guest}" }
-        fun guestRoot(tool: SharedTool): String = privateTools[tool] ?: mounts.firstOrNull {
+        fun guestRoot(tool: SharedTool): String = if (tool in nativeTools) "" else privateTools[tool] ?: mounts.firstOrNull {
             it.guest == "/opt/agclio/tools/${tool.id}"
         }?.guest.orEmpty()
     }

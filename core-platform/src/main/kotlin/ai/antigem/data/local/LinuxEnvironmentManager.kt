@@ -1357,6 +1357,11 @@ object LinuxEnvironmentManager {
                 put("GIT_EXEC_PATH", "$it/libexec/git-core")
                 put("GIT_TEMPLATE_DIR", "$it/share/git-core/templates")
                 put("GIT_SSL_CAINFO", "$it/ssl/cacert.pem")
+                val bundledLib = File(root, "${it.removePrefix("/")}/lib")
+                if (bundledLib.isDirectory) {
+                    val existingLd = request.environment["LD_LIBRARY_PATH"].orEmpty()
+                    put("LD_LIBRARY_PATH", if (existingLd.isBlank()) "$it/lib" else "$it/lib:$existingLd")
+                }
             }
             tools.sdk?.let { sdk ->
                 put("ANDROID_HOME", sdk.guestRoot)
