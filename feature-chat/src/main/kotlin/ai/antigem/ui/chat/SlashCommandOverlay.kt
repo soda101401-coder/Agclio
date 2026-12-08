@@ -62,10 +62,12 @@ fun SlashCommandOverlay(
         .sortedBy { (type, _) -> order.indexOf(type).let { if (it < 0) order.size else it } }
 
     ai.antigem.ui.designsystem.DsFloatingPopover(
-        modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(0.dp),
+        backdrop = true
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
             contentPadding = PaddingValues(vertical = 6.dp)
         ) {
             grouped.forEach { (type, list) ->

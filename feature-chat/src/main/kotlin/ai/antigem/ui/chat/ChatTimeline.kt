@@ -587,11 +587,15 @@ internal fun ChatTimeline(
                         systemConnectionState = state.systemConnectionState,
                         agyHubUrl = state.agyHubUrl,
                         activeConversationKey = state.activeConversationKey,
+                        bottomOverlayPadding = bottomOverlayPadding,
+                        topOverlayPadding = topOverlayPadding,
                         callbacks = callbacks
                     )
                     TimelineMentionSuggestions(
                         inputState = inputState,
-                        mention = state.mentionTrigger
+                        mention = state.mentionTrigger,
+                        bottomOverlayPadding = bottomOverlayPadding,
+                        topOverlayPadding = topOverlayPadding
                     )
                 }
 
@@ -619,6 +623,8 @@ private fun BoxScope.TimelineSlashSuggestions(
     systemConnectionState: ai.antigem.data.remote.SystemConnectionState,
     agyHubUrl: String,
     activeConversationKey: String,
+    bottomOverlayPadding: Dp,
+    topOverlayPadding: Dp,
     callbacks: ChatTimelineCallbacks
 ) {
     val context = LocalContext.current
@@ -700,7 +706,7 @@ private fun BoxScope.TimelineSlashSuggestions(
         expanded = slashSuggestions.isNotEmpty(),
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(start = 12.dp, end = 12.dp, top = topOverlayPadding + 8.dp, bottom = bottomOverlayPadding + 6.dp)
     ) {
         SlashCommandOverlay(
             items = slashSuggestions,
@@ -754,7 +760,9 @@ private fun BoxScope.TimelineSlashSuggestions(
 @Composable
 private fun BoxScope.TimelineMentionSuggestions(
     inputState: TextFieldState,
-    mention: MentionTrigger?
+    mention: MentionTrigger?,
+    bottomOverlayPadding: Dp,
+    topOverlayPadding: Dp
 ) {
     val activeChatProject by ai.antigem.data.daemon.IdeDaemonManager.activeProject.collectAsStateWithLifecycle()
     val mentionProjectPath = activeChatProject?.path
@@ -780,7 +788,7 @@ private fun BoxScope.TimelineMentionSuggestions(
         expanded = fileSuggestions.isNotEmpty(),
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .padding(start = 14.dp, end = 14.dp, top = topOverlayPadding + 8.dp, bottom = bottomOverlayPadding + 6.dp)
     ) {
         ai.antigem.ui.designsystem.DsFloatingPopover(
             modifier = Modifier.fillMaxWidth(),
