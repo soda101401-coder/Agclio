@@ -13,6 +13,7 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
      */
     override fun newImageLoader(): coil.ImageLoader {
         val client = okhttp3.OkHttpClient.Builder()
+            .dns(ai.antigem.data.local.GitHubNetworkHelper.ipv4PreferredDns)
             .addInterceptor { chain ->
                 val req = chain.request()
                 ai.antigem.data.local.RustPublicServices.route(req)?.let { return@addInterceptor chain.proceed(it) }

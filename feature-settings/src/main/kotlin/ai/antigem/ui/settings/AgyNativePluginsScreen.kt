@@ -196,29 +196,10 @@ internal fun AgyNativePluginsScreen() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(
-                                Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (!item.logoUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = item.logoUrl,
-                                        contentDescription = item.displayName,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                } else {
-                                    Icon(
-                                        DsRoundedIcons.Skills,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
+                            AgyPluginIcon(
+                                displayName = item.displayName,
+                                logoUrl = item.logoUrl
+                            )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = item.displayName,
@@ -440,5 +421,54 @@ internal fun AgyNativePluginsScreen() {
                 if (before != null) perform { manager.change(before, target, action) }
             }
         )
+    }
+}
+
+private val AgyPluginAccentPalette = listOf(
+    androidx.compose.ui.graphics.Color(0xFF4285F4),
+    androidx.compose.ui.graphics.Color(0xFF34A853),
+    androidx.compose.ui.graphics.Color(0xFFFBBC05),
+    androidx.compose.ui.graphics.Color(0xFFEA4335),
+    androidx.compose.ui.graphics.Color(0xFF8B5CF6),
+    androidx.compose.ui.graphics.Color(0xFF0EA5E9),
+    androidx.compose.ui.graphics.Color(0xFF14B8A6),
+    androidx.compose.ui.graphics.Color(0xFFF97316)
+)
+
+@Composable
+private fun AgyPluginIcon(displayName: String, logoUrl: String?) {
+    val cleanUrl = logoUrl?.trim()?.takeIf { it.isNotEmpty() }
+    var loadFailed by remember(cleanUrl) { mutableStateOf(false) }
+    val accent = remember(displayName) {
+        val idx = (displayName.hashCode() and 0x7FFFFFFF) % AgyPluginAccentPalette.size
+        AgyPluginAccentPalette[idx]
+    }
+    val showFallback = cleanUrl == null || loadFailed
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (showFallback) accent.copy(alpha = 0.14f)
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!showFallback) {
+            AsyncImage(
+                model = cleanUrl,
+                contentDescription = displayName,
+                contentScale = ContentScale.Fit,
+                onError = { loadFailed = true },
+                modifier = Modifier.size(26.dp).clip(RoundedCornerShape(6.dp))
+            )
+        } else {
+            val initial = displayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "P"
+            Text(
+                text = initial,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = accent
+            )
+        }
     }
 }
