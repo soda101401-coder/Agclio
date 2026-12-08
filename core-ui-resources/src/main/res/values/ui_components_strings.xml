@@ -5,7 +5,7 @@
     <string name="agent_tool_call_card_failed">"Failed"</string>
     <string name="agent_tool_call_card_stop_command">"Stop command"</string>
     <string name="agent_tool_call_card_stopped">"stopped"</string>
-    <string name="agent_tool_call_card_exit">"exit %1$s"</string>
+    <string name="agent_tool_call_card_exit">"Exit code: %1$s"</string>
     <string name="agent_tool_call_card_loading_image">"Loading image..."</string>
     <string name="agent_tool_call_card_tap_image_to_enlarge_double_tap_zoom">"Tap image to enlarge • Double-tap zoom"</string>
     <string name="agent_tool_call_card_full_view">"Full view"</string>
