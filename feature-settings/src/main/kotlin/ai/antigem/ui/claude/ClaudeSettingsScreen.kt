@@ -145,7 +145,7 @@ private val prettyJson = Json { prettyPrint = true }
 
 /** Claude Code's own settings page: a list of rows, each opening one page (Settings → Claude Code). */
 @Composable
-fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, onOpen: (ClaudeSettingsPage) -> Unit) {
+fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, header: (@Composable () -> Unit)? = null, onOpen: (ClaudeSettingsPage) -> Unit) {
     val status by deps.account.status.collectAsState()
     val settings by deps.config.settings.collectAsState()
     val mcp by deps.config.mcpServers.collectAsState()
@@ -172,6 +172,7 @@ fun ClaudeSettingsGroup(deps: ClaudeSettingsDeps, cardBg: Color, onOpen: (Claude
         ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
+        header = header,
         groupLabels = listOf(
             stringResource(R.string.settings_group_account_service),
             "权限与扩展"

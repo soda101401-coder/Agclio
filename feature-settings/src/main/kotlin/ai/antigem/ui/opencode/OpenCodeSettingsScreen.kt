@@ -123,7 +123,7 @@ enum class OpenCodeSettingsPage(val titleRes: Int, val subtitleRes: Int) {
 
 /** Settings → OpenCode: one row per page, each with its current state. */
 @Composable
-fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (OpenCodeSettingsPage) -> Unit) {
+fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, header: (@Composable () -> Unit)? = null, onOpen: (OpenCodeSettingsPage) -> Unit) {
     val state by backend.state.collectAsState()
     val status by backend.status.collectAsState()
     val connected by backend.connectedProviders.collectAsState()
@@ -145,6 +145,7 @@ fun OpenCodeSettingsGroup(backend: OpenCodeChatBackend, cardBg: Color, onOpen: (
         ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
+        header = header,
         groupLabels = listOf(
             stringResource(R.string.settings_group_account_service),
             "权限与扩展"

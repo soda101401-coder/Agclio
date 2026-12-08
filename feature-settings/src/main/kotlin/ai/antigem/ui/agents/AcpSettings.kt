@@ -102,8 +102,91 @@ private fun builtInAcpDownloadInfo(agent: AgentKind): BuiltInAcpDownloadInfo? = 
     else -> null
 }
 
+/** Per-agent transport mode row (Native / ACP) embedded inside each Agent's own settings hub. */
 @Composable
-internal fun AcpSettings(enabled: Set<AgentKind>) {
+internal fun AgentTransportModeSection(agent: AgentKind) {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val preferences = remember(context) { AcpPreferences.get(context) }
+    val backend = remember(context) { AcpChatBackend.get(context.applicationContext as Application) }
+    val providers by preferences.providers.collectAsState()
+    val builtIn = AcpPreferences.builtIn(agent)
+    val options = buildList {
+        add("" to "原生")
+        if (builtIn != null) add("acp" to "ACP")
+        if (agent != AgentKind.AGY) providers.firstOrNull {
+            it.id == "custom" && it.enabled && !it.usesAgyAccount
+        }?.let { add(it.id to it.name) }
+    }
+    if (options.size <= 1) return
+
+    val runtime by remember(context) { RuntimeEnvironments.observeCurrent(context) }
+        .collectAsState(initial = RuntimeEnvironments.current(context))
+    val cliJobs by remember(context) { LocalCliJobs.observe(context) }.collectAsState(initial = emptyMap())
+    val managedAgy = LocalCliJobs.available(context) &&
+        RuntimeEnvironments.independentDistro(runtime)?.libc == RuntimeLibc.GLIBC
+    var selected by remember(preferences, agent) { mutableStateOf(preferences.selection(agent)) }
+    val agyCompletion = cliJobs["agy"]?.takeUnless { it.running }.takeIf { agent == AgentKind.AGY }
+    val builtInInstalled by produceState<Boolean?>(null, builtIn, runtime, selected, agyCompletion) {
+        value = null
+        val bin = builtIn?.command?.firstOrNull()
+        if (selected == "acp" && bin != null) {
+            value = withContext(Dispatchers.IO) {
+                val executor = runtime
+                executor.isInstalled && executor.supportsStdio && try {
+                    executor.resolveExecutable(bin, executor.homePath)
+                    true
+                } catch (_: java.io.IOException) {
+                    false
+                }
+            }
+        }
+    }
+
+    DsHairlineDivider(Modifier.padding(horizontal = 16.dp))
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "传输模式",
+                style = AntiGemDesign.typography.rowTitle,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(12.dp))
+            DsSlidingSelector(
+                options = options.map { (id, label) -> DsSegmentOption(id, label) },
+                selected = selected.takeIf { value -> options.any { it.first == value } } ?: "",
+                onSelect = { id ->
+                    preferences.select(agent, id)
+                    selected = id
+                    if (agent == AgentKind.AGY && id == "acp") backend.prepareAgyConnection()
+                },
+                style = DsSlidingSelectorStyle.HighContrast,
+                modifier = Modifier.weight(1f),
+                equalWidth = true
+            )
+        }
+        if (selected == "acp" && builtInInstalled == false &&
+            !(agent == AgentKind.AGY && managedAgy)) {
+            val guide = builtInAcpDownloadInfo(agent)
+            if (guide != null) {
+                Spacer(Modifier.height(8.dp))
+                ai.antigem.ui.designsystem.DsConnectionNotice(
+                    title = stringResource(R.string.agclio_connection_disconnected),
+                    detail = stringResource(R.string.agclio_connection_missing_service, guide.binary),
+                    actionLabel = stringResource(R.string.agclio_connection_install_guide),
+                    onAction = { runCatching { uriHandler.openUri(guide.url) } }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = true) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val preferences = remember(context) { AcpPreferences.get(context) }
@@ -133,10 +216,10 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
         }
     }
 
-    val enabledList = AgentKind.entries.filter { it in enabled }
-    if (enabledList.isEmpty() && providers.isEmpty()) return
+    val enabledList = if (showBuiltInModes) AgentKind.entries.filter { it in enabled } else emptyList()
+    if (showBuiltInModes && enabledList.isEmpty() && providers.isEmpty()) return
 
-    Spacer(Modifier.height(16.dp))
+    if (showBuiltInModes) Spacer(Modifier.height(16.dp))
     DsGroupedCard {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -145,7 +228,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "传输模式（ACP）",
+                        text = if (showBuiltInModes) "传输模式（ACP）" else "自定义 ACP 提供商",
                         style = AntiGemDesign.typography.rowTitle,
                         color = MaterialTheme.colorScheme.onSurface,
                     )

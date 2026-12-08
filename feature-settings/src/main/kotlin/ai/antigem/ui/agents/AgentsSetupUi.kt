@@ -168,7 +168,91 @@ fun AgentChoiceDialog(step: Int = 1, total: Int = 1, onConfirm: (Set<AgentKind>)
     }
 }
 
-/** Settings → Enable & ACP management: toggle enabled agents and configure ACP inline. */
+/** Top status & transport-mode card embedded directly inside each Agent's own settings hub. */
+@Composable
+fun AgentHubControlCard(
+    agent: AgentKind,
+    enabled: Set<AgentKind>,
+    isApplying: Boolean,
+    onApply: (Set<AgentKind>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val actual = agent in enabled
+    val canTurnOff = enabled.size > 1
+    var pendingTarget by remember(agent, enabled) { mutableStateOf<Set<AgentKind>?>(null) }
+    val colors = MaterialTheme.colorScheme
+    val cardBg = dsGroupedCardColor()
+    val stateColor = if (actual) QuotaGreen else colors.onSurfaceVariant.copy(alpha = 0.6f)
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        DsSettingsGroup(count = 1, containerColor = cardBg) {
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AgentBrandLogo(
+                        agent = agent,
+                        size = ai.antigem.ui.components.BrandLogoSizes.Settings,
+                        tone = BrandLogoTone.BrandColor
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "启用 ${agent.label()}",
+                            style = AntiGemDesign.typography.rowTitle,
+                            color = colors.onSurface
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(stateColor))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (!actual) stringResource(R.string.agclio_agent_disabled)
+                                else if (!canTurnOff) "${stringResource(R.string.agclio_agent_enabled)} · 至少保留一个智能体"
+                                else stringResource(R.string.agclio_agent_enabled),
+                                style = AntiGemDesign.typography.rowSubtitle,
+                                color = stateColor
+                            )
+                        }
+                    }
+                    DsSwitch(
+                        checked = actual,
+                        onCheckedChange = { next ->
+                            if (next != actual && (next || canTurnOff)) {
+                                pendingTarget = if (next) enabled + agent else enabled - agent
+                            }
+                        },
+                        enabled = !isApplying && (!actual || canTurnOff)
+                    )
+                }
+                if (actual) {
+                    AgentTransportModeSection(agent)
+                }
+            }
+        }
+        if (!actual) {
+            ai.antigem.ui.designsystem.DsHintBanner(
+                text = "当前智能体未启用。开启上方开关并重启应用后，即可配置账号、CLI 与模型。",
+                tone = ai.antigem.ui.designsystem.DsStatusTone.NEUTRAL
+            )
+        }
+    }
+
+    pendingTarget?.let { nextSet ->
+        DsConfirmDialog(
+            title = stringResource(R.string.agents_setup_ui_restart_to_apply),
+            message = stringResource(R.string.main_ui_the_local_server_stops_and_the_app),
+            confirmLabel = stringResource(R.string.agents_setup_ui_restart_app),
+            dismissLabel = stringResource(R.string.accounts_ui_cancel),
+            onConfirm = { pendingTarget = null; onApply(nextSet) },
+            onDismiss = { pendingTarget = null }
+        )
+    }
+}
+
+/** Settings → Custom ACP: manage third-party ACP providers and local agent discovery. */
 @Composable
 fun AgentsSettingsPage(
     enabled: Set<AgentKind>,
@@ -178,62 +262,11 @@ fun AgentsSettingsPage(
     onApply: (Set<AgentKind>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var confirm by remember { mutableStateOf(false) }
-    val colors = MaterialTheme.colorScheme
-    val cardBg = dsGroupedCardColor()
-    val hasChanges = selected != enabled
     Column(modifier.fillMaxSize()
         .bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding()
         .padding(horizontal = SettingsDesign.PageGutter, vertical = SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)) {
-        ai.antigem.ui.designsystem.DsSectionHeader("启用的智能体")
-        DsSettingsGroup(AGENT_OPTIONS.size, containerColor = cardBg) { index ->
-            val option = AGENT_OPTIONS[index]
-            val actual = option.agent in enabled
-            val checked = option.agent in selected
-            val pending = actual != checked
-            val stateColor = if (pending) ai.antigem.theme.AppColors.warning
-                else if (actual) QuotaGreen else colors.onSurfaceVariant.copy(alpha = 0.6f)
-            Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = AntiGemDesign.sizes.settingsRowMinHeight)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                AgentBrandLogo(agent = option.agent, size = ai.antigem.ui.components.BrandLogoSizes.Settings, tone = BrandLogoTone.BrandColor)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(option.title, style = AntiGemDesign.typography.rowTitle, color = colors.onSurface)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(stateColor))
-                        Spacer(Modifier.width(5.dp))
-                        Text(stringResource(if (pending) R.string.agclio_agent_pending
-                            else if (actual) R.string.agclio_agent_enabled else R.string.agclio_agent_disabled),
-                            style = AntiGemDesign.typography.rowSubtitle, color = stateColor)
-                    }
-                }
-                DsSwitch(checked, { next ->
-                    val newSet = if (next) selected + option.agent else selected - option.agent
-                    if (newSet.isNotEmpty()) onSelectionChange(newSet)
-                }, enabled = !isApplying && (!checked || selected.size > 1))
-            }
-        }
-        if (hasChanges || isApplying) {
-            DsButton(
-                text = stringResource(if (isApplying) R.string.agents_setup_ui_restarting else R.string.agents_setup_ui_apply_and_restart_app),
-                onClick = { confirm = true },
-                kind = DsButtonKind.PRIMARY, enabled = hasChanges && !isApplying,
-                loading = isApplying, modifier = Modifier.fillMaxWidth()
-            )
-        }
-        AcpSettings(enabled)
-    }
-    if (confirm) {
-        DsConfirmDialog(
-            title = stringResource(R.string.agents_setup_ui_restart_to_apply),
-            message = stringResource(R.string.main_ui_the_local_server_stops_and_the_app),
-            confirmLabel = stringResource(R.string.agents_setup_ui_restart_app),
-            dismissLabel = stringResource(R.string.accounts_ui_cancel),
-            onConfirm = { confirm = false; onApply(selected) },
-            onDismiss = { confirm = false }
-        )
+        AcpSettings(enabled, showBuiltInModes = false)
     }
 }
 

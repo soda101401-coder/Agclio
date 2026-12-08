@@ -96,7 +96,7 @@ enum class CodexSettingsPage(val titleRes: Int, val subtitleRes: Int) {
 
 /** Settings → Codex: one row per page, each with its current state. */
 @Composable
-fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexSettingsPage) -> Unit) {
+fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, header: (@Composable () -> Unit)? = null, onOpen: (CodexSettingsPage) -> Unit) {
     val state by backend.state.collectAsState()
     val status by backend.status.collectAsState()
     val account by backend.account.collectAsState()
@@ -115,6 +115,7 @@ fun CodexSettingsGroup(backend: CodexChatBackend, cardBg: Color, onOpen: (CodexS
         ) { onOpen(page) }
     SettingsRowList(
         cardBg = cardBg,
+        header = header,
         groupLabels = listOf(
             stringResource(R.string.settings_group_account_service),
             "权限与扩展"

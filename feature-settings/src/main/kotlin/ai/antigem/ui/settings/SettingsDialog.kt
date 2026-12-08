@@ -293,6 +293,7 @@ fun SettingsDialog(
                         isClaudePage -> "Claude Code · ${stringResource(claudePage.titleRes)}"
                         isOpenCodePage -> "OpenCode · ${stringResource(openCodePage.titleRes)}"
                         isCodexPage -> "Codex · ${stringResource(codexPage.titleRes)}"
+                        section == SettingsSection.AGENTS -> "自定义 ACP"
                         else -> stringResource(section.titleRes)
                     }
                     val hasOwnHeader = section == SettingsSection.PROJECT_CHECKPOINTS ||
@@ -470,12 +471,33 @@ fun SettingsDialog(
                         SettingsSection.AGENT_HISTORY -> AgentHistoryScreen()
                         SettingsSection.STEM_RENDERING -> StemRenderingScreen()
 
-                        SettingsSection.ANTIGRAVITY -> AntigravitySettingsMenu(
-                            securityManager = securityManager,
-                            mcpManager = mcpManager,
-                            cardBg = cardBg,
-                            onNavigate = { currentSection = it }
-                        )
+                        SettingsSection.ANTIGRAVITY -> if (ai.antigem.domain.model.AgentKind.AGY in enabledAgents) {
+                            AntigravitySettingsMenu(
+                                securityManager = securityManager,
+                                mcpManager = mcpManager,
+                                cardBg = cardBg,
+                                header = {
+                                    ai.antigem.ui.agents.AgentHubControlCard(
+                                        agent = ai.antigem.domain.model.AgentKind.AGY,
+                                        enabled = enabledAgents,
+                                        isApplying = isApplyingAgents,
+                                        onApply = onApplyAgents
+                                    )
+                                },
+                                onNavigate = { currentSection = it }
+                            )
+                        } else {
+                            Column(
+                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
+                            ) {
+                                ai.antigem.ui.agents.AgentHubControlCard(
+                                    agent = ai.antigem.domain.model.AgentKind.AGY,
+                                    enabled = enabledAgents,
+                                    isApplying = isApplyingAgents,
+                                    onApply = onApplyAgents
+                                )
+                            }
+                        }
 
                         SettingsSection.AGY_CLI -> AgyCliSettingsRoute(
                             agyBackend = agyBackend,
@@ -488,37 +510,91 @@ fun SettingsDialog(
                             ai.antigem.ui.cloud.AgyCloudSettingsCard()
                         }
 
-                        SettingsSection.CLAUDE -> if (claude != null) {
-                            ai.antigem.ui.claude.ClaudeSettingsGroup(claude, cardBg) { page ->
+                        SettingsSection.CLAUDE -> if (ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents && claude != null) {
+                            ai.antigem.ui.claude.ClaudeSettingsGroup(
+                                deps = claude,
+                                cardBg = cardBg,
+                                header = {
+                                    ai.antigem.ui.agents.AgentHubControlCard(
+                                        agent = ai.antigem.domain.model.AgentKind.CLAUDE,
+                                        enabled = enabledAgents,
+                                        isApplying = isApplyingAgents,
+                                        onApply = onApplyAgents
+                                    )
+                                }
+                            ) { page ->
                                 claudePage = page
                                 currentSection = SettingsSection.CLAUDE_PAGE
                             }
                         } else {
-                            DsEmptyState(icon = DsRoundedIcons.Settings,
-                                title = stringResource(R.string.agclio_agent_config_unavailable),
-                                subtitle = stringResource(R.string.agclio_agent_enable_first))
+                            Column(
+                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
+                            ) {
+                                ai.antigem.ui.agents.AgentHubControlCard(
+                                    agent = ai.antigem.domain.model.AgentKind.CLAUDE,
+                                    enabled = enabledAgents,
+                                    isApplying = isApplyingAgents,
+                                    onApply = onApplyAgents
+                                )
+                            }
                         }
 
-                        SettingsSection.OPENCODE -> if (openCode != null) {
-                            ai.antigem.ui.opencode.OpenCodeSettingsGroup(openCode, cardBg) { page ->
+                        SettingsSection.OPENCODE -> if (ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents && openCode != null) {
+                            ai.antigem.ui.opencode.OpenCodeSettingsGroup(
+                                backend = openCode,
+                                cardBg = cardBg,
+                                header = {
+                                    ai.antigem.ui.agents.AgentHubControlCard(
+                                        agent = ai.antigem.domain.model.AgentKind.OPENCODE,
+                                        enabled = enabledAgents,
+                                        isApplying = isApplyingAgents,
+                                        onApply = onApplyAgents
+                                    )
+                                }
+                            ) { page ->
                                 openCodePage = page
                                 currentSection = SettingsSection.OPENCODE_PAGE
                             }
                         } else {
-                            DsEmptyState(icon = DsRoundedIcons.Settings,
-                                title = stringResource(R.string.agclio_agent_config_unavailable),
-                                subtitle = stringResource(R.string.agclio_agent_enable_first))
+                            Column(
+                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
+                            ) {
+                                ai.antigem.ui.agents.AgentHubControlCard(
+                                    agent = ai.antigem.domain.model.AgentKind.OPENCODE,
+                                    enabled = enabledAgents,
+                                    isApplying = isApplyingAgents,
+                                    onApply = onApplyAgents
+                                )
+                            }
                         }
 
-                        SettingsSection.CODEX -> if (codex != null) {
-                            ai.antigem.ui.codex.CodexSettingsGroup(codex, cardBg) { page ->
+                        SettingsSection.CODEX -> if (ai.antigem.domain.model.AgentKind.CODEX in enabledAgents && codex != null) {
+                            ai.antigem.ui.codex.CodexSettingsGroup(
+                                backend = codex,
+                                cardBg = cardBg,
+                                header = {
+                                    ai.antigem.ui.agents.AgentHubControlCard(
+                                        agent = ai.antigem.domain.model.AgentKind.CODEX,
+                                        enabled = enabledAgents,
+                                        isApplying = isApplyingAgents,
+                                        onApply = onApplyAgents
+                                    )
+                                }
+                            ) { page ->
                                 codexPage = page
                                 currentSection = SettingsSection.CODEX_PAGE
                             }
                         } else {
-                            DsEmptyState(icon = DsRoundedIcons.Settings,
-                                title = stringResource(R.string.agclio_agent_config_unavailable),
-                                subtitle = stringResource(R.string.agclio_agent_enable_first))
+                            Column(
+                                Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter)
+                            ) {
+                                ai.antigem.ui.agents.AgentHubControlCard(
+                                    agent = ai.antigem.domain.model.AgentKind.CODEX,
+                                    enabled = enabledAgents,
+                                    isApplying = isApplyingAgents,
+                                    onApply = onApplyAgents
+                                )
+                            }
                         }
 
                         SettingsSection.CODEX_PAGE -> if (codex != null) {

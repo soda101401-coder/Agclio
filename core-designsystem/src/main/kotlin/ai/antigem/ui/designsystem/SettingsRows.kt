@@ -53,7 +53,8 @@ fun SettingsRowList(
     edgeToEdgeBottom: Boolean = true,
     groupLabels: List<String?> = emptyList(),
     collapsibleLabel: String? = null,
-    collapsibleItems: List<SettingsRowItem> = emptyList()
+    collapsibleItems: List<SettingsRowItem> = emptyList(),
+    header: (@Composable () -> Unit)? = null
 ) {
     Column(
         modifier.fillMaxSize()
@@ -62,6 +63,7 @@ fun SettingsRowList(
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalArrangement = Arrangement.spacedBy(groupSpacing)
     ) {
+        header?.invoke()
         groups.forEachIndexed { index, items ->
             if (items.isNotEmpty()) SettingsRowGroup(items, cardBg, groupLabels.getOrNull(index))
         }

@@ -257,6 +257,7 @@ private fun MainSettingsMenu(
         ) { onNavigate(section) }
     }
 
+    val acpProviders by remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context).providers }.collectAsState()
     val deviceTools = rememberDeviceToolRows(onNavigate)
     val githubRow = rememberGitHubRow(onNavigate)
     val apiMode = if (ai.antigem.data.local.LocalEnvironmentManager.getTermuxApiProvider(context) ==
@@ -287,8 +288,9 @@ private fun MainSettingsMenu(
                 agentRow(ai.antigem.domain.model.AgentKind.CODEX, SettingsSection.CODEX),
                 agentRow(ai.antigem.domain.model.AgentKind.OPENCODE, SettingsSection.OPENCODE),
                 row(SettingsSection.PASEO, DsRoundedIcons.Team, c.info),
-                row(SettingsSection.AGENTS, DsRoundedIcons.Hub, MaterialTheme.colorScheme.primary,
-                    stringResource(R.string.settings_agent_count, enabledAgents.size)),
+                SettingsRowItem(DsRoundedIcons.Hub, MaterialTheme.colorScheme.primary, "自定义 ACP",
+                    acpProviders.size.takeIf { it > 0 }?.let { "$it 个提供商" },
+                    subtitle = "添加、发现与管理第三方 ACP 提供商") { onNavigate(SettingsSection.AGENTS) },
                 row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),
                 row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
                 row(SettingsSection.SLASH_COMMANDS, DsRoundedIcons.Slash, c.accentAlt)
@@ -334,6 +336,7 @@ internal fun AntigravitySettingsMenu(
     securityManager: ai.antigem.data.agent.agy.AgySecuritySettingsManager,
     mcpManager: ai.antigem.data.agent.agy.AgyMcpManager,
     cardBg: Color,
+    header: (@Composable () -> Unit)? = null,
     onNavigate: (SettingsSection) -> Unit
 ) {
     val context = LocalContext.current
@@ -372,6 +375,7 @@ internal fun AntigravitySettingsMenu(
     val cloudOn by ai.antigem.data.agent.agy.AgyCloud.enabled.collectAsState()
     SettingsRowList(
         cardBg = cardBg,
+        header = header,
         groupLabels = listOf(stringResource(R.string.settings_group_account_service), stringResource(R.string.settings_group_execution), stringResource(R.string.settings_group_extensions), stringResource(R.string.settings_group_cloud)),
         groups = listOf(
             listOf(
