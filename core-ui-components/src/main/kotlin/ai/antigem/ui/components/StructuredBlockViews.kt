@@ -110,14 +110,11 @@ fun PlanProgressCard(
     block: StructuredBlock.PlanProgress,
     modifier: Modifier = Modifier,
     initiallyExpanded: Boolean = false,
-    showDiffPreview: Boolean = true,
     animateProgress: Boolean = true,
     showStatusCounts: Boolean = false
 ) {
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
-    var expanded by remember(block.id, detailed, initiallyExpanded, showDiffPreview) {
-        mutableStateOf(showDiffPreview && (detailed || initiallyExpanded))
-    }
+    var expanded by remember(block.id, detailed, initiallyExpanded) { mutableStateOf(detailed || initiallyExpanded) }
     val total = block.steps.size
     val done = block.completedCount
     val active = animateProgress && block.status !in setOf(
@@ -271,10 +268,13 @@ fun SubagentActivityCard(
 fun FileDiffCard(
     block: StructuredBlock.FileDiff,
     modifier: Modifier = Modifier,
-    initiallyExpanded: Boolean = false
+    initiallyExpanded: Boolean = false,
+    showDiffPreview: Boolean = true
 ) {
     val detailed = LocalChatDisplayMode.current == ai.antigem.domain.model.ChatDisplayMode.DETAILED
-    var expanded by remember(block.id, detailed, initiallyExpanded) { mutableStateOf(detailed || initiallyExpanded) }
+    var expanded by remember(block.id, detailed, initiallyExpanded, showDiffPreview) {
+        mutableStateOf(showDiffPreview && (detailed || initiallyExpanded))
+    }
     val links = LocalFileLinkHandler.current
     val totalAdded = block.entries.sumOf { it.addedLines ?: 0 }
     val totalRemoved = block.entries.sumOf { it.removedLines ?: 0 }

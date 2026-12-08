@@ -87,8 +87,12 @@ fun AgentWorkingSpinner(modifier: Modifier = Modifier, snapshot: AgentRunSnapsho
     val active = snapshot?.isActive ?: true
     val needsAttention = snapshot?.phase?.needsAttention == true
     val isAnimating = active && !needsAttention && !AntiGemDesign.reducedMotion
-    val label = snapshot?.effectiveLabel
-        ?: stringResource(R.string.agent_working_spinner_running)
+    // Keep tool details in the execution history, but distinguish automatic review from user approval.
+    val label = when (snapshot?.phase) {
+        null -> stringResource(R.string.agent_working_spinner_running)
+        AgentRunPhase.WAITING_APPROVAL -> snapshot.effectiveLabel
+        else -> snapshot.phase.defaultLabel()
+    }
     val foreground = workingForeground(active, snapshot?.phase)
     val shimmerPhase = AppMotion.repeatingPhase(isAnimating, 2100, "agent_label_shimmer")
     val textStyle = if (isAnimating && shimmerPhase != null) {
