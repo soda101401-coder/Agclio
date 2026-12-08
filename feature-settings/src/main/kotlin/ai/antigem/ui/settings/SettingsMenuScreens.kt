@@ -232,13 +232,29 @@ private fun MainSettingsMenu(
     onNavigate: (SettingsSection) -> Unit
 ) {
     val c = ai.antigem.theme.AppColors
+    val context = LocalContext.current
     val resources = LocalResources.current
     fun row(section: SettingsSection, icon: ImageVector, tint: Color, value: String? = null, valueColor: Color? = null) =
         SettingsRowItem(icon, tint, resources.getString(section.titleRes), value, valueColor) { onNavigate(section) }
 
-    val claudeOn = ai.antigem.domain.model.AgentKind.CLAUDE in enabledAgents
-    val openCodeOn = ai.antigem.domain.model.AgentKind.OPENCODE in enabledAgents
-    val codexOn = ai.antigem.domain.model.AgentKind.CODEX in enabledAgents
+    fun agentRow(kind: ai.antigem.domain.model.AgentKind, section: SettingsSection): SettingsRowItem {
+        val on = kind in enabledAgents
+        val label = resources.getString(section.titleRes)
+        return SettingsRowItem(
+            icon = DsIconKind.Agent.vector,
+            tint = MaterialTheme.colorScheme.primary,
+            title = label,
+            value = if (on) resources.getString(R.string.agclio_agent_enabled) else resources.getString(R.string.agclio_agent_disabled),
+            valueColor = if (on) QuotaGreen else null,
+            leading = { ai.antigem.ui.components.AgentBrandLogo(kind, size = 24.dp) }
+        ) { onNavigate(section) }
+    }
+
+    val deviceTools = rememberDeviceToolRows(onNavigate)
+    val githubRow = rememberGitHubRow(onNavigate)
+    val apiMode = if (ai.antigem.data.local.LocalEnvironmentManager.getTermuxApiProvider(context) ==
+        ai.antigem.data.local.LocalEnvironmentManager.TERMUX_API_PROVIDER_EXTERNAL
+    ) stringResource(R.string.settings_termux_api_app) else stringResource(R.string.custom_slash_commands_screen_built_in)
 
     SettingsRowList(
         scrollState = scrollState,
@@ -257,25 +273,15 @@ private fun MainSettingsMenu(
                 row(SettingsSection.APPEARANCE, DsIconKind.Appearance.vector, c.accentIndigo, ai.antigem.theme.ThemeManager.current.name),
                 row(SettingsSection.CHAT, DsIconKind.Chat.vector, c.accentAlt)
             ),
-            // 2. Agents (models, global context, memory, MCP/skills, slash commands)
+            // 2. Agents: direct 1-tap access to each agent + shared agent capabilities
             listOf(
-                row(SettingsSection.AGENTS, DsIconKind.Agent.vector, MaterialTheme.colorScheme.primary, when {
-                    enabledAgents.size == ai.antigem.domain.model.AgentKind.entries.size -> stringResource(R.string.settings_all_agents)
-                    enabledAgents.size >= 3 -> stringResource(R.string.settings_agent_count, enabledAgents.size)
-                    enabledAgents.size == 2 -> ai.antigem.domain.model.AgentKind.entries.filter { it in enabledAgents }
-                        .joinToString(" + ") {
-                            when (it) {
-                                ai.antigem.domain.model.AgentKind.AGY -> "AGY"
-                                ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
-                                ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
-                                ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
-                            }
-                        }
-                    claudeOn -> "Claude Code"
-                    openCodeOn -> "OpenCode"
-                    codexOn -> "Codex"
-                    else -> "Antigravity"
-                }),
+                agentRow(ai.antigem.domain.model.AgentKind.AGY, SettingsSection.ANTIGRAVITY),
+                agentRow(ai.antigem.domain.model.AgentKind.CLAUDE, SettingsSection.CLAUDE),
+                agentRow(ai.antigem.domain.model.AgentKind.CODEX, SettingsSection.CODEX),
+                agentRow(ai.antigem.domain.model.AgentKind.OPENCODE, SettingsSection.OPENCODE),
+                row(SettingsSection.PASEO, DsRoundedIcons.Team, c.info),
+                row(SettingsSection.AGENTS, DsIconKind.Agent.vector, MaterialTheme.colorScheme.primary,
+                    stringResource(R.string.settings_agent_count, enabledAgents.size)),
                 row(SettingsSection.GLOBAL_CONTEXT, DsRoundedIcons.Context, c.accentAlt),
                 row(SettingsSection.AGENT_MEMORY, DsRoundedIcons.Memory, c.accentAlt),
                 row(SettingsSection.EXTENSIONS, DsIconKind.Extensions.vector, c.accentAlt),
@@ -291,10 +297,20 @@ private fun MainSettingsMenu(
                     if (useSshTerminal || ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) "SSH" else stringResource(R.string.settings_local)
                 )
             ),
-            // 4. Tools (shared CLI tools & sandbox, dev/device tools)
-            listOf(
+            // 4. Tools: flat direct access without an extra Developer Tools wrapper
+            listOfNotNull(
                 row(SettingsSection.SHARED_TOOLS, DsRoundedIcons.Download, c.accentTeal),
-                row(SettingsSection.DEV_TOOLS, DsIconKind.Code.vector, c.accentTeal)
+                githubRow,
+                deviceTools.automation,
+                deviceTools.adb,
+                if (!chrootRunsPhone()) {
+                    SettingsRowItem(
+                        DsRoundedIcons.Cable,
+                        AppColors.accentTeal,
+                        stringResource(SettingsSection.TERMUX_API.titleRes),
+                        value = apiMode
+                    ) { onNavigate(SettingsSection.TERMUX_API) }
+                } else null
             ),
             // 5. System (data security & about)
             listOf(
