@@ -21,25 +21,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-/**
- * Safely parses base64 data URIs ("data:image/jpeg;base64,...") into ByteArray for Coil,
- * or returns original string for standard HTTP/HTTPS URLs.
- */
-fun parseProfileAvatarModel(profilePictureUrl: String?): Any? {
-    if (profilePictureUrl.isNullOrBlank()) return null
-    if (profilePictureUrl.startsWith("data:image/", ignoreCase = true)) {
-        try {
-            val commaIdx = profilePictureUrl.indexOf(',')
-            if (commaIdx != -1) {
-                val base64Part = profilePictureUrl.substring(commaIdx + 1).trim()
-                return android.util.Base64.decode(base64Part, android.util.Base64.DEFAULT)
-            }
-        } catch (_: Exception) {}
-    }
-    return profilePictureUrl
-}
-
-
 private data class AccountOverviewItem(
     val entry: AgentStatusEntry,
     val identity: String?,

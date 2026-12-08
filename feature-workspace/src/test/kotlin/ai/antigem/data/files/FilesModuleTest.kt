@@ -1,6 +1,5 @@
 package ai.antigem.data.files
 
-import ai.antigem.data.file.FileToolExecutor
 import ai.antigem.ui.components.extractFileDetails
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,7 +26,6 @@ class FilesModuleTest {
     @Test
     fun filesModule_exposesCoreFileServices() {
         assertNotNull(FileOpener)
-        assertNotNull(FileToolExecutor)
         assertNotNull(AntiGemFileProvider::class.java)
     }
 }

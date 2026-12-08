@@ -250,7 +250,7 @@ internal fun TerminalSettingsScreen(
                         sshTestTone = DsStatusTone.NEUTRAL
                         sshTestStatus = "正在测试到 $hostState 的 SSH 连接…"
                         coroutineScope.launch {
-                            val res = ai.antigem.data.ssh.SshSessionManager.testConnection(
+                            val res = ai.antigem.data.ssh.SshSessionFactory.testConnection(
                                 host = hostState.trim(),
                                 port = portState.toIntOrNull() ?: sshPort,
                                 user = userState.trim(),

@@ -3,13 +3,19 @@ package ai.antigem.data.ssh
 import android.content.Context
 import android.util.Log
 import ai.antigem.data.preferences.AuthPreferences
+import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.UserInfo
 import java.util.Base64
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.util.Properties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * The one place that builds SSH connections (terminal, file tools, server management, port forwards).
@@ -86,6 +92,47 @@ object SshSessionFactory {
         }
         session.connect(connectTimeoutMs)
         return session
+    }
+
+    /** Tests SSH connectivity and basic command execution without retaining a persistent session. */
+    suspend fun testConnection(
+        host: String,
+        port: Int,
+        user: String,
+        pass: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        var session: Session? = null
+        var channel: ChannelExec? = null
+        try {
+            val opened = open(host, port, user, pass, connectTimeoutMs = 10_000)
+            session = opened
+            val exec = opened.openChannel("exec") as ChannelExec
+            channel = exec
+            exec.setCommand("uname -a && uptime && whoami")
+            val inStream = exec.inputStream
+            exec.connect(5000)
+
+            val reader = BufferedReader(InputStreamReader(inStream))
+            val output = StringBuilder()
+            val buffer = CharArray(512)
+            var count = 0
+            while (count < 20 && (!exec.isClosed || inStream.available() > 0)) {
+                while (inStream.available() > 0) {
+                    val read = reader.read(buffer)
+                    if (read > 0) output.append(buffer, 0, read)
+                }
+                if (exec.isClosed) break
+                delay(50)
+                count++
+            }
+            Result.success(output.toString().ifEmpty { "Connected to Termux SSH successfully." })
+        } catch (e: Exception) {
+            Log.e(TAG, "[SSH] Connection test failed", e)
+            Result.failure(e)
+        } finally {
+            runCatching { channel?.disconnect() }
+            runCatching { session?.disconnect() }
+        }
     }
 
     /** Forget the pinned key of a server (after the server was reinstalled and its key legitimately changed). */
