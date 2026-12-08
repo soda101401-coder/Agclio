@@ -1025,6 +1025,22 @@ private fun ExecutionPlanCapsule(
             else -> plan.title.ifBlank { "任务清单" }
         }
     }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val reducedMotion = AntiGemDesign.reducedMotion
+    val capsuleScale by animateFloatAsState(
+        targetValue = if (pressed && !reducedMotion) 0.98f else 1f,
+        animationSpec = if (reducedMotion) snap() else AppMotion.Springs.pressFeedback(),
+        label = "plan_capsule_scale"
+    )
+    val capsuleOverlayAlpha by animateFloatAsState(
+        targetValue = if (pressed) 0.055f else 0f,
+        animationSpec = AppMotion.standardTween(
+            durationMillis = if (pressed) 60 else 140,
+            reducedMotion = reducedMotion
+        ),
+        label = "plan_capsule_highlight"
+    )
     val pillShape = RoundedCornerShape(AntiGemDesign.radii.pill)
     val pillBase = if (expanded) MaterialTheme.colorScheme.surfaceContainerHigh
         else MaterialTheme.colorScheme.surfaceVariant
@@ -1034,21 +1050,29 @@ private fun ExecutionPlanCapsule(
         color = if (pillGlass) Color.Transparent else ai.antigem.ui.designsystem.dsMaterialCardColor(pillBase),
         border = BorderStroke(
             AntiGemDesign.borders.hairline,
-            if (expanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
         ),
         modifier = modifier
             .widthIn(max = 204.dp)
+            .graphicsLayer {
+                scaleX = capsuleScale
+                scaleY = capsuleScale
+            }
             .then(if (pillGlass) Modifier.dsMaterialBackdrop(pillShape, pillBase) else Modifier)
-            .clip(pillShape)
-            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
                 .heightIn(min = 32.dp)
-                .padding(horizontal = 11.dp),
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = capsuleOverlayAlpha))
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick
+                )
+                .graphicsLayer { alpha = if (pressed) 0.68f else 1f }
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
         ) {
             Box(
                 modifier = Modifier
@@ -1060,10 +1084,19 @@ private fun ExecutionPlanCapsule(
             )
             Text(
                 text = summary,
-                style = MaterialTheme.typography.labelMedium,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Icon(
+                imageVector = if (expanded) DsRoundedIcons.Up else DsRoundedIcons.Down,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
