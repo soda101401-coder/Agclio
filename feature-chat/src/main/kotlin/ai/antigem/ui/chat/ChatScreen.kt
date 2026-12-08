@@ -463,10 +463,12 @@ private class ChatAgentStatuses(
     val codexPending: List<ai.antigem.data.agent.codex.CodexPending>,
     val openClaudeChatLogin: () -> Unit,
     val openClaudeSettings: (ai.antigem.ui.claude.ClaudeSettingsPage) -> Unit,
+    val localRuntimeEntry: ai.antigem.ui.agents.AgentStatusEntry? = null,
 ) {
     val openClaudeSetup: () -> Unit = { openClaudeSettings(ai.antigem.ui.claude.ClaudeSettingsPage.ACCOUNT) }
 
     fun engineStatus(mode: ChatAgentMode): ai.antigem.ui.agents.AgentStatusEntry? = when {
+        localRuntimeEntry != null -> localRuntimeEntry
         isAgyAcpChat && agyAcpAccount?.state == "unauthenticated" -> agyEntry
         mode.isAgy -> agyEntry
         mode.isClaude -> claudeSessionEntry?.takeUnless { claudeChatState != claudeOwnerState && !serverRestarting }
@@ -683,6 +685,9 @@ private fun rememberChatAgentStatuses(
             onInstall = {
                 ai.antigem.data.remote.BridgeInfo.installAgy()
                 onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGY_CLI))
+            },
+            onOpenSettings = {
+                onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.AGY_CLI))
             }
         )
     } else null
@@ -735,7 +740,10 @@ private fun rememberChatAgentStatuses(
                     error?.let { AppToastHelper.showToast(it, ChatToastType.INFO) }
                 } else restartLocalServer()
             },
-            onRetry = { openCodeBackend.retryConnections() }
+            onRetry = { openCodeBackend.retryConnections() },
+            onOpenSettings = {
+                onOpenSettings(ChatSettingsRequest(openCodePage = ai.antigem.ui.opencode.OpenCodeSettingsPage.SERVER))
+            }
         )
     } else null
     val codexEntry = if (mode.isCodex || AgentKind.CODEX in enabledAgents) {
@@ -759,22 +767,77 @@ private fun rememberChatAgentStatuses(
                     error?.let { AppToastHelper.showToast(it, ChatToastType.INFO) }
                 } else restartLocalServer()
             },
-            onRetry = { codexBackend.retryConnections() }
+            onRetry = { codexBackend.retryConnections() },
+            onOpenSettings = {
+                onOpenSettings(ChatSettingsRequest(
+                    section = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE,
+                    codexPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
+                ))
+            }
         )
     } else null
-    val codexSessionEntry = if (codexOwner != null) {
+    val openCodexAccountSettings = {
+        onOpenSettings(ChatSettingsRequest(
+            section = ai.antigem.ui.settings.SettingsSection.CODEX_PAGE,
+            codexPage = ai.antigem.ui.codex.CodexSettingsPage.ACCOUNT
+        ))
+    }
+    val codexSessionEntry = if (codexOwner != null && !codexInSelectedRuntime) {
         val state = scopedCodexState ?: ai.antigem.data.agent.codex.CodexState.CHECKING
-        ai.antigem.ui.agents.AgentStatusEntry(
-            agent = AgentKind.CODEX,
-            label = state.label,
-            color = if (state == ai.antigem.data.agent.codex.CodexState.READY) AppColors.success
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-            detail = listOfNotNull(scopedCodexAccount?.email, scopedCodexAccount?.plan).joinToString(" · ").ifBlank { null },
-            pending = state == ai.antigem.data.agent.codex.CodexState.CHECKING,
-            isReady = state == ai.antigem.data.agent.codex.CodexState.READY,
-            isSignedOut = state == ai.antigem.data.agent.codex.CodexState.SIGNED_OUT
+        ai.antigem.ui.agents.codexStatusEntry(
+            state = state,
+            status = null,
+            account = scopedCodexAccount,
+            serverRestarting = false,
+            onSetup = openCodexAccountSettings,
+            onSignIn = openCodexAccountSettings,
+            onRestartServer = { codexBackend.retryConnections() },
+            onRetry = { codexBackend.retryConnections() },
+            onOpenSettings = openCodexAccountSettings
         )
     } else codexEntry
+    val linuxInstallStates by ai.antigem.data.local.LinuxEnvironmentManager.states.collectAsStateWithLifecycle()
+    val activeLinuxInstall = linuxInstallStates.values.firstOrNull { it.phase.busy }
+    val isLocalRuntimeMissing = !AuthPreferences.currentRemoteMode &&
+        currentConv?.isCloud != true &&
+        !mode.isPaseo &&
+        !runtimeSelection.isInstalled
+    val localRuntimeEntry = if (isLocalRuntimeMissing) {
+        val currentAgent = currentConv?.agent ?: when {
+            mode.isClaude -> AgentKind.CLAUDE
+            mode.isOpenCode -> AgentKind.OPENCODE
+            mode.isCodex -> AgentKind.CODEX
+            else -> AgentKind.AGY
+        }
+        val agentName = when (currentAgent) {
+            AgentKind.CLAUDE -> "Claude"
+            AgentKind.CODEX -> "Codex"
+            AgentKind.OPENCODE -> "OpenCode"
+            AgentKind.AGY -> "AGY"
+        }
+        val installing = activeLinuxInstall != null
+        val percent = activeLinuxInstall?.percent?.takeIf { it > 0 }
+        val openRuntimeSetup = {
+            onOpenSettings(ChatSettingsRequest(section = ai.antigem.ui.settings.SettingsSection.SERVERS))
+        }
+        ai.antigem.ui.agents.AgentStatusEntry(
+            agent = currentAgent,
+            label = if (installing) "正在安装运行环境" else "尚未安装运行环境",
+            color = if (installing) MaterialTheme.colorScheme.onSurfaceVariant else AppColors.warning,
+            detail = if (installing) {
+                percent?.let { "正在下载并初始化内置 Linux 运行环境（$it%）…" } ?: "正在下载并初始化内置 Linux 运行环境…"
+            } else {
+                "本地使用 $agentName 需要先安装内置 Linux 运行环境，或切换到远程服务器。"
+            },
+            action = ai.antigem.ui.agents.AgentStatusAction(
+                if (installing) "查看安装进度" else "安装运行环境",
+                openRuntimeSetup
+            ),
+            pending = installing,
+            isReady = false,
+            secondaryAction = if (installing) null else ai.antigem.ui.agents.AgentStatusAction("连接远程服务器", openRuntimeSetup)
+        )
+    } else null
     val agentEntries = listOfNotNull(agyEntry, claudeEntry, openCodeEntry, codexSessionEntry)
         .filter { it.agent in enabledAgents }
 
@@ -823,6 +886,7 @@ private fun rememberChatAgentStatuses(
         codexPending = codexPending,
         openClaudeChatLogin = openClaudeChatLogin,
         openClaudeSettings = openClaudeSettings,
+        localRuntimeEntry = localRuntimeEntry,
     )
 }
 

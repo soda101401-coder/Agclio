@@ -63,12 +63,24 @@ fun agyStatusEntry(
     onRetry: () -> Unit,
     onRestartServer: () -> Unit,
     notInstalled: Boolean = false,
-    onInstall: () -> Unit = {}
+    onInstall: () -> Unit = {},
+    onOpenSettings: (() -> Unit)? = null
 ): AgentStatusEntry {
     val status = state.status
     val defaultColor = statusColor(status)
-    fun entry(label: String, color: Color = defaultColor, detail: String? = null, action: AgentStatusAction? = null, pending: Boolean = false) =
-        AgentStatusEntry(AgentKind.AGY, label, color, detail, action, pending, isReady = status == SystemStatus.READY && !pending && !notInstalled)
+    fun entry(
+        label: String,
+        color: Color = defaultColor,
+        detail: String? = null,
+        action: AgentStatusAction? = null,
+        pending: Boolean = false,
+        secondaryAction: AgentStatusAction? = null
+    ) = AgentStatusEntry(
+        AgentKind.AGY, label, color, detail, action, pending,
+        isReady = status == SystemStatus.READY && !pending && !notInstalled,
+        secondaryAction = secondaryAction
+    )
+    val settingsAction = onOpenSettings?.let { AgentStatusAction("前往配置", it) }
     return when {
         serverRestarting -> entry(stringResource(R.string.main_ui_restarting), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_the_local_server_is_restarting), pending = true)
         isAuthBusy -> entry(stringResource(R.string.claude_settings_screen_signing_in), MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.main_ui_finish_signing_in_with_google_in_your), AgentStatusAction(stringResource(R.string.android_dev_screen_check), onCheckAuth), pending = true)
@@ -77,12 +89,14 @@ fun agyStatusEntry(
         status == SystemStatus.OFFLINE && state is SystemConnectionState.Connected -> entry(
             stringResource(R.string.settings_offline),
             detail = stringResource(R.string.main_ui_the_antigravity_hub_is_stopped),
-            action = AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer)
+            action = AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer),
+            secondaryAction = settingsAction
         )
         status == SystemStatus.OFFLINE -> entry(
             stringResource(R.string.settings_offline),
             detail = stringResource(R.string.main_ui_the_local_server_is_not_running),
-            action = AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer)
+            action = AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer),
+            secondaryAction = settingsAction
         )
         status == SystemStatus.STARTING -> entry(stringResource(R.string.main_ui_starting), detail = stringResource(R.string.main_ui_the_antigravity_hub_is_starting), pending = true)
         status == SystemStatus.ACQUIRING_CSRF -> entry(stringResource(R.string.notification_connecting), detail = stringResource(R.string.main_ui_getting_a_session_token_from_the_hub), pending = true)
@@ -100,7 +114,8 @@ fun agyStatusEntry(
         else -> entry(
             stringResource(R.string.markdown_content_error),
             detail = (state as? SystemConnectionState.Connected)?.error ?: (state as? SystemConnectionState.Error)?.message,
-            action = if (state is SystemConnectionState.Connected) AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer) else AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry)
+            action = if (state is SystemConnectionState.Connected) AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer) else AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry),
+            secondaryAction = settingsAction
         )
     }
 }
@@ -142,8 +157,10 @@ fun claudeStatusEntry(
         pending = state == ClaudeStatus.CHECKING || state == ClaudeStatus.SIGNING_IN,
         isReady = state == ClaudeStatus.READY,
         isSignedOut = state == ClaudeStatus.SIGNED_OUT,
-        secondaryAction = retryAction.takeIf {
-            state == ClaudeStatus.NOT_INSTALLED || state == ClaudeStatus.BRIDGE_OUTDATED || state == ClaudeStatus.BRIDGE_OFFLINE
+        secondaryAction = when (state) {
+            ClaudeStatus.NOT_INSTALLED, ClaudeStatus.BRIDGE_OUTDATED -> retryAction
+            ClaudeStatus.BRIDGE_OFFLINE, ClaudeStatus.ERROR -> AgentStatusAction("前往配置", onSetup)
+            else -> null
         }
     )
     return when (state) {
@@ -168,7 +185,8 @@ fun openCodeStatusEntry(
     serverRestarting: Boolean,
     onSetup: () -> Unit,
     onRestartServer: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null
 ): AgentStatusEntry {
     val color = agentStatusColor(state)
     if (serverRestarting) {
@@ -183,19 +201,21 @@ fun openCodeStatusEntry(
             OpenCodeState.OFFLINE -> R.string.main_ui_server_offline
             OpenCodeState.ERROR -> R.string.markdown_content_error
         })
-    fun entry(detail: String? = null, action: AgentStatusAction? = null) = AgentStatusEntry(
+    fun entry(detail: String? = null, action: AgentStatusAction? = null, secondaryAction: AgentStatusAction? = null) = AgentStatusEntry(
         AgentKind.OPENCODE, label, color, detail, action,
         pending = state == OpenCodeState.CHECKING,
-        isReady = state == OpenCodeState.READY
+        isReady = state == OpenCodeState.READY,
+        secondaryAction = secondaryAction
     )
+    val settingsAction = onOpenSettings?.let { AgentStatusAction("前往配置", it) }
     return when (state) {
         OpenCodeState.CHECKING -> entry(stringResource(R.string.main_ui_starting_waiting_for_the_server))
         OpenCodeState.READY -> entry(listOfNotNull(status?.version?.let { "OpenCode $it" }, if (status?.running == true) stringResource(R.string.claude_chat_controls_running_2) else stringResource(R.string.main_ui_starts_with_the_first_message)).joinToString(" · "))
         OpenCodeState.NOT_INSTALLED -> entry(stringResource(R.string.main_ui_opencode_is_not_installed_yet_the_app), AgentStatusAction(stringResource(R.string.claude_settings_screen_install), onSetup))
         OpenCodeState.DISABLED -> entry(stringResource(R.string.main_ui_the_server_was_started_with_opencode_off), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
         OpenCodeState.OUTDATED -> entry(stringResource(R.string.main_ui_this_server_has_no_opencode_support_yet), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
-        OpenCodeState.OFFLINE -> entry(stringResource(R.string.main_ui_the_server_is_not_running), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer))
-        OpenCodeState.ERROR -> entry(status?.error, AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry))
+        OpenCodeState.OFFLINE -> entry(stringResource(R.string.main_ui_the_server_is_not_running), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer), settingsAction)
+        OpenCodeState.ERROR -> entry(status?.error, AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry), settingsAction)
     }
 }
 
@@ -208,7 +228,8 @@ fun codexStatusEntry(
     onSetup: () -> Unit,
     onSignIn: () -> Unit,
     onRestartServer: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null
 ): AgentStatusEntry {
     val color = agentStatusColor(state)
     if (serverRestarting) {
@@ -224,12 +245,14 @@ fun codexStatusEntry(
             CodexState.OFFLINE -> R.string.main_ui_server_offline
             CodexState.ERROR -> R.string.markdown_content_error
         })
-    fun entry(detail: String? = null, action: AgentStatusAction? = null) = AgentStatusEntry(
+    fun entry(detail: String? = null, action: AgentStatusAction? = null, secondaryAction: AgentStatusAction? = null) = AgentStatusEntry(
         AgentKind.CODEX, label, color, detail, action,
         pending = state == CodexState.CHECKING,
         isReady = state == CodexState.READY,
-        isSignedOut = state == CodexState.SIGNED_OUT
+        isSignedOut = state == CodexState.SIGNED_OUT,
+        secondaryAction = secondaryAction
     )
+    val settingsAction = onOpenSettings?.let { AgentStatusAction("前往配置", it) }
     return when (state) {
         CodexState.CHECKING -> entry(stringResource(R.string.main_ui_starting_waiting_for_the_server))
         CodexState.READY -> entry(
@@ -244,8 +267,8 @@ fun codexStatusEntry(
         )
         CodexState.DISABLED -> entry(stringResource(R.string.main_ui_the_server_was_started_with_codex_off), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
         CodexState.OUTDATED -> entry(stringResource(R.string.main_ui_this_server_has_no_codex_support_yet), AgentStatusAction(stringResource(R.string.codex_settings_screen_restart), onRestartServer))
-        CodexState.OFFLINE -> entry(stringResource(R.string.main_ui_the_server_is_not_running), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer))
-        CodexState.ERROR -> entry(status?.error, AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry))
+        CodexState.OFFLINE -> entry(stringResource(R.string.main_ui_the_server_is_not_running), AgentStatusAction(stringResource(R.string.servers_settings_screen_start), onRestartServer), settingsAction)
+        CodexState.ERROR -> entry(status?.error, AgentStatusAction(stringResource(R.string.chat_screen_retry), onRetry), settingsAction)
     }
 }
 

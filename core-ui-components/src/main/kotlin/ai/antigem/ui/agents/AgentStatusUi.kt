@@ -24,6 +24,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -209,10 +212,17 @@ fun AgentSetupPrompt(
         entry.secondaryAction?.let { action ->
             DsButton(text = action.label, onClick = action.onClick, kind = DsButtonKind.TEXT)
         }
-        DsButton(
-            text = stringResource(R.string.agent_status_ui_server_logs),
-            onClick = onServerLogs,
-            kind = DsButtonKind.TEXT
-        )
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val showDevDebug by remember(context) {
+            ai.antigem.data.preferences.DeveloperDebugPrefs.ensureInit(context)
+            ai.antigem.data.preferences.DeveloperDebugPrefs.enabled
+        }.collectAsState()
+        if (showDevDebug) {
+            DsButton(
+                text = stringResource(R.string.agent_status_ui_server_logs),
+                onClick = onServerLogs,
+                kind = DsButtonKind.TEXT
+            )
+        }
     }
 }
