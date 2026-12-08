@@ -266,6 +266,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
             (before - independentAgents) == (agents - independentAgents)
         agentPrefs.setEnabled(agents)
         if (newChatAgent.value !in agents) claudePrefs.setNewChatAgent(if (AgentKind.AGY in agents) AgentKind.AGY else agents.first())
+        if (AgentKind.AGY in agents && AgentKind.AGY !in before) agyBackend.start()
         if (AgentKind.CLAUDE in agents) {
             claudeBackend.start()
             claudeAccount.refreshStatus()
