@@ -651,7 +651,6 @@ internal fun ServersSubScreen(
             if (remote) add(RuntimePage.SSH)
             if (remote && !tunnel) add(RuntimePage.PROXY)
             if (remote) add(RuntimePage.FORWARDS)
-            add(RuntimePage.SECURITY)
         }
         DsSettingsGroup(pages.size, containerColor = cardBg) { index ->
             val page = pages[index]
@@ -792,7 +791,7 @@ internal fun ServersSubScreen(
                     }
                     savedSnapshot = snapshot()
                     saveFeedback = if (switchingLocalRuntime && !remote) "已保存新任务的默认运行环境。"
-                        else "服务器、连接和安全设置已保存。"
+                        else "服务器与连接设置已保存。"
                     saveIsError = false
                     if (!switchingLocalRuntime) showRestartDialog = true
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -1214,63 +1213,6 @@ internal fun ServersSubScreen(
 
 
                 }
-                RuntimePage.SECURITY -> {
-        // ----- Security token -----
-        DsGroupedCard(containerColor = cardBg) {
-            Column(Modifier.padding(AntiGemDesign.spacing.lg), verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.md)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(DsRoundedIcons.Security, null, tint = subtle, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.servers_settings_screen_security_token_header_obfuscation), style = AntiGemDesign.typography.rowTitle)
-                        Text(
-                            if (remote && tunnel) stringResource(R.string.servers_settings_screen_the_secret_that_protects_the_bridge_the)
-                            else if (remote) stringResource(R.string.servers_settings_screen_the_secret_that_protects_the_bridge_the_2)
-                            else stringResource(R.string.servers_settings_screen_12_char_token_framing_localhost_requests_to),
-                            style = AntiGemDesign.typography.rowSubtitle, color = subtle
-                        )
-                    }
-                }
-                DsPasswordField(
-                    value = securityToken,
-                    onValueChange = {
-                        securityToken = it.take(AuthPreferences.TOKEN_LENGTH).filter { c -> c.isLetterOrDigit() }
-                        saveFeedback = null
-                    },
-                    label = stringResource(R.string.servers_settings_screen_12_character_secret_token),
-                    modifier = Modifier.fillMaxWidth(),
-                    showDescription = "显示令牌",
-                    hideDescription = "隐藏令牌",
-                    supportingText = "${securityToken.length}/12 位字符"
-                )
-                val framedHeader = AuthPreferences.buildFramedHeader(securityToken)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)) {
-                    DsButton(
-                        text = stringResource(R.string.servers_settings_screen_randomize),
-                        kind = DsButtonKind.SECONDARY,
-                        leadingIcon = DsRoundedIcons.RouteSwitch,
-                        modifier = Modifier.weight(1f),
-                        minHeight = AntiGemDesign.sizes.touchTarget,
-                        onClick = { securityToken = AuthPreferences.generateRandomToken(); saveFeedback = null }
-                    )
-                    DsButton(
-                        text = stringResource(R.string.servers_settings_screen_copy_header),
-                        kind = DsButtonKind.SECONDARY,
-                        leadingIcon = DsRoundedIcons.Copy,
-                        modifier = Modifier.weight(1f),
-                        minHeight = AntiGemDesign.sizes.touchTarget,
-                        onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Framed Security Header", framedHeader))
-                            AppToastHelper.showToast("已复制认证请求头", ChatToastType.SUCCESS)
-                        }
-                    )
-                }
-            }
-        }
-
-
-                }
                 RuntimePage.FORWARDS -> {
             val reservedPorts = buildSet {
                 if (tunnel) {
@@ -1342,7 +1284,6 @@ private enum class RuntimePage(val title: String, val icon: androidx.compose.ui.
     SSH("SSH 配置", DsRoundedIcons.Lock),
     PROXY("代理访问头", DsRoundedIcons.Security),
     FORWARDS("端口转发", DsRoundedIcons.Ethernet),
-    SECURITY("安全设置", DsRoundedIcons.Security),
     UBUNTU("Ubuntu 管理", DsRoundedIcons.Runtime),
     LINUX("Linux", DsRoundedIcons.Runtime)
 }

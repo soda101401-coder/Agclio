@@ -236,13 +236,6 @@
     <string name="servers_settings_screen_test_ssh">"Test SSH"</string>
     <string name="servers_settings_screen_forget_host_key">"Forget host key"</string>
     <string name="servers_settings_screen_bridge_folder_in_the_server_home">"Bridge folder (in the server home)"</string>
-    <string name="servers_settings_screen_security_token_header_obfuscation">"Security Token (Header Obfuscation)"</string>
-    <string name="servers_settings_screen_the_secret_that_protects_the_bridge_the">"The secret that protects the bridge. The app starts the server with it. Through the SSH tunnel it is encrypted; it still keeps other users of the server out of the bridge."</string>
-    <string name="servers_settings_screen_the_secret_that_protects_the_bridge_the_2">"The secret that protects the bridge. The app starts the server with it. Use https:// on the internet: over plain http it is visible on the network."</string>
-    <string name="servers_settings_screen_12_char_token_framing_localhost_requests_to">"12-char token framing localhost requests to prevent unauthorized app access"</string>
-    <string name="servers_settings_screen_12_character_secret_token">"12-Character Secret Token"</string>
-    <string name="servers_settings_screen_randomize">"Randomize"</string>
-    <string name="servers_settings_screen_copy_header">"Copy Header"</string>
     <string name="servers_settings_screen_server_control">"Server control"</string>
     <string name="servers_settings_screen_ssh_tunnels">"SSH tunnels:"</string>
     <string name="servers_settings_screen_start">"Start"</string>

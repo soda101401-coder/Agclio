@@ -236,13 +236,6 @@
     <string name="servers_settings_screen_test_ssh">"测试 SSH"</string>
     <string name="servers_settings_screen_forget_host_key">"忘记主机密钥"</string>
     <string name="servers_settings_screen_bridge_folder_in_the_server_home">"Bridge 文件夹（在服务器主目录中）"</string>
-    <string name="servers_settings_screen_security_token_header_obfuscation">"安全令牌（标头混淆）"</string>
-    <string name="servers_settings_screen_the_secret_that_protects_the_bridge_the">"保护桥接服务的秘密。该应用程序用它启动服务器。通过 SSH 隧道进行加密；它仍然将服务器的其他用户排除在桥接服务之外。"</string>
-    <string name="servers_settings_screen_the_secret_that_protects_the_bridge_the_2">"保护桥接服务的秘密。该应用程序用它启动服务器。在互联网上使用 https://：通过普通 http，它在网络上可见。"</string>
-    <string name="servers_settings_screen_12_char_token_framing_localhost_requests_to">"12 字符令牌框架 localhost 请求以防止未经授权的应用程序访问"</string>
-    <string name="servers_settings_screen_12_character_secret_token">"12 字符秘密令牌"</string>
-    <string name="servers_settings_screen_randomize">"随机化"</string>
-    <string name="servers_settings_screen_copy_header">"复制标题"</string>
     <string name="servers_settings_screen_server_control">"服务器控制"</string>
     <string name="servers_settings_screen_ssh_tunnels">"SSH 隧道："</string>
     <string name="servers_settings_screen_start">"启动"</string>
