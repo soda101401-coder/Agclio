@@ -782,29 +782,67 @@ private fun ChatComposerModelControls(
         }
         return !switchingTeam
     }
+    val enabledAgents by viewModel.enabledAgents.collectAsStateWithLifecycle()
+    val fallbackTeamAgent = enabledAgents.firstOrNull { ai.antigem.data.agent.paseo.teamProviderId(it) != null }
+    val isAgyNonCloud = primaryAgent == AgentKind.AGY && currentConv?.isCloud != true
     val executionModes = buildList {
-        if (!isPaseoChat || primaryAgent != null) {
-            add(ComposerControlOption("native-solo", "Solo", !isPaseoChat) {
-                if (canSwitchOwner() && isPaseoChat) {
-                    if (viewModel.leaveTeamMode(currentConv?.id)) callbacks.onSetModelPopoverOpen(false)
-                }
-            })
-        }
-        if (isPaseoChat || teamSupported && currentConv?.isCloud != true) {
-            add(ComposerControlOption("paseo-team", if (switchingTeam) "Team…" else "Team", isPaseoChat) {
-                if (canSwitchOwner() && primaryAgent != null) {
-                    switchingTeam = true
-                    teamSwitchScope.launch {
-                        try {
-                            if (viewModel.enterTeamMode(currentConv?.id, primaryAgent, selectedModelId)) {
-                                callbacks.onSetModelPopoverOpen(false)
-                            }
-                        } finally {
-                            switchingTeam = false
-                        }
+        if (isAgyNonCloud && !isPaseoChat) {
+            add(ComposerControlOption("agy-hub", "Hub", !isAgyAcp) {
+                if (canSwitchOwner() && isAgyAcp) {
+                    if (viewModel.switchAgyProtocol(currentConv?.id, useAcp = false)) {
+                        callbacks.onSetModelPopoverOpen(false)
                     }
                 }
             })
+            if (!ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+                add(ComposerControlOption("agy-acp", "ACP", isAgyAcp) {
+                    if (canSwitchOwner() && !isAgyAcp) {
+                        if (viewModel.switchAgyProtocol(currentConv?.id, useAcp = true)) {
+                            callbacks.onSetModelPopoverOpen(false)
+                        }
+                    }
+                })
+            }
+            if (fallbackTeamAgent != null) {
+                add(ComposerControlOption("paseo-team", if (switchingTeam) "Team…" else "Team", false) {
+                    if (canSwitchOwner()) {
+                        switchingTeam = true
+                        teamSwitchScope.launch {
+                            try {
+                                if (viewModel.enterTeamMode(currentConv?.id, fallbackTeamAgent, "")) {
+                                    callbacks.onSetModelPopoverOpen(false)
+                                }
+                            } finally {
+                                switchingTeam = false
+                            }
+                        }
+                    }
+                })
+            }
+        } else {
+            if (!isPaseoChat || primaryAgent != null) {
+                add(ComposerControlOption("native-solo", "Solo", !isPaseoChat) {
+                    if (canSwitchOwner() && isPaseoChat) {
+                        if (viewModel.leaveTeamMode(currentConv?.id)) callbacks.onSetModelPopoverOpen(false)
+                    }
+                })
+            }
+            if (isPaseoChat || teamSupported && currentConv?.isCloud != true) {
+                add(ComposerControlOption("paseo-team", if (switchingTeam) "Team…" else "Team", isPaseoChat) {
+                    if (canSwitchOwner() && primaryAgent != null) {
+                        switchingTeam = true
+                        teamSwitchScope.launch {
+                            try {
+                                if (viewModel.enterTeamMode(currentConv?.id, primaryAgent, selectedModelId)) {
+                                    callbacks.onSetModelPopoverOpen(false)
+                                }
+                            } finally {
+                                switchingTeam = false
+                            }
+                        }
+                    }
+                })
+            }
         }
     }
 

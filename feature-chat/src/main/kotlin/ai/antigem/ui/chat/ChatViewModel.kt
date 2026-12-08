@@ -881,6 +881,30 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
         restoreAttachmentsFor(null)
         backendRegistry.backendOf(agent).startNewChat()
     }
+    /** Switch an unsent AGY session between native Hub and official ACP (`agy acp`). */
+    fun switchAgyProtocol(expectedId: String?, useAcp: Boolean): Boolean {
+        val current = store.currentConversation.value
+        val isFresh = current?.id == expectedId && current?.paseo != true && current?.isCloud != true &&
+            messages.value.isEmpty() && !isCurrentChatActivelyRunning.value &&
+            !isLoadingConversation.value && _attachments.value.isEmpty() && !_isUploadingAttachment.value
+        if (!isFresh) {
+            agentUiHooks.onErrorMessage("请新建会话后切换运行方式。")
+            return false
+        }
+        if (useAcp && ai.antigem.data.preferences.AuthPreferences.currentRemoteMode) {
+            agentUiHooks.onErrorMessage("远程模式下暂不支持切换本机 AGY ACP。")
+            return false
+        }
+        val workspace = current?.workspaceUri?.removePrefix("file://").orEmpty()
+        acpPrefs.select(AgentKind.AGY, if (useAcp) "acp" else "")
+        claudePrefs.setNewChatAgent(AgentKind.AGY)
+        startNewChat(AgentKind.AGY, nativeOnly = !useAcp)
+        if (workspace.isNotBlank() && store.currentConversation.value?.paseo != true) {
+            onProjectChanged(workspace)
+        }
+        return true
+    }
+
     /** Select Team before the first send. The configured Paseo daemon owns the actual Agent. */
     suspend fun enterTeamMode(expectedId: String?, agent: AgentKind, modelId: String): Boolean {
         val origin = store.currentConversation.value
