@@ -88,6 +88,7 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
         /** The model that wrote this reply, as the API reported it (`assistant.message.model`). */
         var model: String? = null
         var resultUsage: TokenUsage? = null
+        var responseDurationMs: Long? = null
     }
 
     private sealed class Part {
@@ -512,6 +513,7 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
         }
         if (turn != null) {
             turn.isStreaming = false
+            turn.responseDurationMs = r.duration_ms.takeIf { it > 0L }
             r.usage?.toTokenUsage(r.duration_ms, turnCost)?.let { turn.resultUsage = it }
             val interrupted = r.terminal_reason?.startsWith("aborted") == true
             terminalPhase = when {
@@ -804,6 +806,7 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
             toolCalls = toolCalls,
             isStreaming = turn.isStreaming,
             tokenUsage = if (turn.isStreaming) null else usage,
+            responseDurationMs = turn.responseDurationMs.takeUnless { turn.isStreaming },
             modelId = turn.model,
             structuredBlocks = blocks,
             nativeTurnId = turn.id

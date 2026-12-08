@@ -700,7 +700,7 @@ fun AssistantMessageFooter(
                 modifier = Modifier.size(32.dp)
             )
         }
-        if (message.nativeReportedTokens != null || usage != null) {
+        if (message.nativeReportedTokens != null || usage != null || message.replyDurationMs != null) {
             Spacer(Modifier.weight(1f))
             ReplyUsageLink(message, usage, viewPayload)
         }

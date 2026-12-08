@@ -7,6 +7,17 @@ import org.junit.Test
 
 class DomainModelTest {
     @Test
+    fun replyDurationIsIndependentOfTokenAccounting() {
+        val reply = ChatMessage(conversationId = "session", role = MessageRole.ASSISTANT, content = "Done")
+        assertEquals(null, reply.replyDurationMs)
+        assertEquals(4200L, reply.copy(responseDurationMs = 4200L).replyDurationMs)
+        assertEquals(3100L, reply.copy(tokenUsage = TokenUsage(durationMs = 3100L)).replyDurationMs)
+        assertEquals(4200L, reply.copy(responseDurationMs = 4200L,
+            tokenUsage = TokenUsage(durationMs = 3100L)).replyDurationMs)
+        assertEquals(null, reply.copy(responseDurationMs = 0L).replyDurationMs)
+    }
+
+    @Test
     fun composerKeepsHighFrequencyControlsAndRetainsNativeChoices() {
         val choices = listOf("inherit", "manual", "smart", "wide", "auto").map {
             ai.antigem.data.agent.AgentControlChoice(it, it)

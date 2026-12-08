@@ -123,8 +123,15 @@ data class ChatMessage(
     /** Native AGY ACP prompt-result counters; absent fields stay absent, scopes are not combined. */
     val nativeReportedTokens: Map<String, Long>? = null,
     /** A provider-echoed in-flight instruction; not the beginning of a new chat turn. */
-    val isSupplement: Boolean = false
-)
+    val isSupplement: Boolean = false,
+    /** Foreground reply duration, independent of token accounting. Null when unavailable. */
+    val responseDurationMs: Long? = null
+) {
+    val replyDurationMs: Long?
+        get() = responseDurationMs?.takeIf { it > 0L }
+            ?: turnUsage?.durationMs?.takeIf { it > 0L }
+            ?: tokenUsage?.durationMs?.takeIf { it > 0L }
+}
 
 @Serializable
 data class ChatAttachment(

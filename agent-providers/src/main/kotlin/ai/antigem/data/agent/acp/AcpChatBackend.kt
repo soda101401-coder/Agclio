@@ -1622,6 +1622,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         // transport error must not also resurrect it as an unsent draft.
         retained()
         executor.backgroundMessageId = null
+        val promptStartedAt = android.os.SystemClock.elapsedRealtime()
         val result = if (current.provider.id == "agy" && client.supportsAgyPromptSteering) coroutineScope {
             val chain = AgyAcpPromptChain(
                 scope = this,
@@ -1654,6 +1655,10 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             change(id) { it.copy(canSteer = client.supportsSteeringExtension) }
             client.prompt(current.conversation.sessionId, blocks)
         }
+        // ACP v1 ends the foreground turn when session/prompt returns.
+        // Measure the whole visible turn, including steering and permission waits.
+        val responseDurationMs = (android.os.SystemClock.elapsedRealtime() - promptStartedAt)
+            .takeIf { it > 0L }
         if (result.str("stopReason") == "end_turn") {
             context.second?.let {
                 ai.antigem.data.context.GlobalContext.markAccepted(
@@ -1672,6 +1677,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                     finishAcpMessage(message, terminateUnfinishedWork =
                         current.provider.id != "agy" || result.str("stopReason") != "end_turn"
                     ).copy(rawPayload = result.toString(),
+                        responseDurationMs = responseDurationMs,
                         nativeReportedTokens = if (current.provider.id == "agy") usage?.let { native ->
                             listOf("inputTokens", "outputTokens", "cachedReadTokens", "cachedWriteTokens",
                                 "totalTokens", "thoughtTokens").mapNotNull { key ->

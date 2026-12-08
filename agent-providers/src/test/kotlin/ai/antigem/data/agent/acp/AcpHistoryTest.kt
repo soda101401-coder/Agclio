@@ -8,6 +8,16 @@ import org.junit.Test
 
 class AcpHistoryTest {
     @Test
+    fun replayKeepsMeasuredReplyDurationWithoutTokenUsage() {
+        val user = message(MessageRole.USER, "question")
+        val reply = message(MessageRole.ASSISTANT, "answer").copy(responseDurationMs = 4200L)
+        val replay = listOf(user.copy(id = "remote-user"), reply.copy(id = "remote-reply", responseDurationMs = null))
+        val restored = reconcileAcpHistory(listOf(user, reply), replay)
+        assertEquals(4200L, restored.last().replyDurationMs)
+        assertEquals(null, restored.last().tokenUsage)
+    }
+
+    @Test
     fun replayExtendsInterruptedMessageAndAddsLaterTurn() {
         val user = message(MessageRole.USER, "first question")
         val partial = message(MessageRole.ASSISTANT, "part")

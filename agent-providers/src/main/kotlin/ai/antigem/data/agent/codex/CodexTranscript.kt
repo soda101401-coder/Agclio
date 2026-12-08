@@ -1030,6 +1030,7 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
             modelId = turnModel,
             structuredBlocks = blocks,
             turnUsage = liveTurnUsage,
+            responseDurationMs = if (turnEnd && !running) t.durationMs else null,
             nativeTurnId = t.id,
             nativeEventId = items.firstOrNull()?.id
         )

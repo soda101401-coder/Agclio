@@ -60,12 +60,10 @@ internal fun ReplyUsageLink(
     onViewPayload: (() -> Unit)?
 ) {
     val nativeCounters = message.nativeReportedTokens
-    if (nativeCounters == null && usage == null) return
+    val responseDurationMs = message.replyDurationMs
+    if (nativeCounters == null && usage == null && responseDurationMs == null) return
     var showDetails by remember(message.id) { mutableStateOf(false) }
-    val duration = remember(usage?.durationMs) {
-        val ms = usage?.durationMs ?: 0L
-        if (ms > 0L) formatTelemetryDuration(ms) else ""
-    }
+    val duration = responseDurationMs?.let { formatTelemetryDuration(it) }.orEmpty()
     Text(
         text = duration.ifBlank { stringResource(R.string.reply_usage_short) },
         modifier = Modifier
@@ -86,7 +84,8 @@ internal fun ReplyUsageLink(
             onViewPayload = onViewPayload,
             onDismiss = { showDetails = false },
             stepCount = usage?.stepCount ?: 0,
-            nativeCounters = nativeCounters
+            nativeCounters = nativeCounters,
+            responseDurationMs = responseDurationMs
         )
     }
 }
@@ -143,7 +142,8 @@ fun TokenUsageDetailsSheet(
     onViewPayload: (() -> Unit)?,
     onDismiss: () -> Unit,
     stepCount: Int = 0,
-    nativeCounters: Map<String, out Number>? = null
+    nativeCounters: Map<String, out Number>? = null,
+    responseDurationMs: Long? = usage?.durationMs?.takeIf { it > 0L }
 ) {
     val context = LocalContext.current
     val effectiveSource = usage?.let {
@@ -207,7 +207,7 @@ fun TokenUsageDetailsSheet(
                                 CleanStatRow(label, String.format(Locale.US, "%,d", raw.toLong()) + " tokens")
                             }
                         }
-                        usage?.durationMs?.takeIf { it > 0L }?.let { ms ->
+                        responseDurationMs?.takeIf { it > 0L }?.let { ms ->
                             CleanStatRow(stringResource(R.string.reply_usage_elapsed), formatTelemetryDuration(ms))
                         }
                     }
@@ -270,8 +270,8 @@ fun TokenUsageDetailsSheet(
                             CleanStatRow(label = stringResource(R.string.reply_usage_provider_label), value = model.substringBefore('/'))
                         }
                     }
-                    if (usage.durationMs > 0) {
-                        CleanStatRow(label = stringResource(R.string.reply_usage_elapsed), value = formatTelemetryDuration(usage.durationMs))
+                    responseDurationMs?.takeIf { it > 0L }?.let { ms ->
+                        CleanStatRow(label = stringResource(R.string.reply_usage_elapsed), value = formatTelemetryDuration(ms))
                     }
                     usage.firstTokenLatencyMs?.takeIf { it > 0 }?.let { ttft ->
                         CleanStatRow(label = stringResource(R.string.reply_usage_first_token), value = formatTelemetryDuration(ttft))
@@ -316,6 +316,12 @@ fun TokenUsageDetailsSheet(
                     }
                 }
             }
+            } else if (responseDurationMs != null && responseDurationMs > 0L) {
+                DsGroupedCard {
+                    Column(Modifier.padding(horizontal = AntiGemDesign.spacing.md, vertical = AntiGemDesign.spacing.xs)) {
+                        CleanStatRow(stringResource(R.string.reply_usage_elapsed), formatTelemetryDuration(responseDurationMs))
+                    }
+                }
             }
 
             if (onViewPayload != null) {

@@ -967,6 +967,7 @@ class OpenCodeTranscript(var sessionId: String = "", private val attachmentConte
             modelId = model,
             structuredBlocks = blocks,
             turnUsage = turnUsageStats,
+            responseDurationMs = durationMs.takeIf { !active && it > 0L },
             nativeTurnId = first.id,
             nativeEventId = first.id
         )

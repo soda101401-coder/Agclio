@@ -362,14 +362,12 @@ internal fun MessageAnchorScrubber(
         modifier = modifier.padding(end = maxOf(6.dp, safeEnd)).fillMaxHeight(),
         contentAlignment = Alignment.CenterEnd
     ) {
-        val maxErgonomicRail = minOf(maxHeight * 0.46f, 248.dp)
+        // Scrubbing uses a stable physical travel range, even for a short conversation.
+        // The number of prompts determines only the tick positions, not the rail length.
+        val railHeight = minOf(maxHeight * 0.62f, 420.dp)
             .coerceAtMost((maxHeight - 64.dp).coerceAtLeast(1.dp))
-        val naturalRailHeight = 40.dp + 20.dp * displayedAnchors.lastIndex.coerceAtLeast(1)
-        val railHeight by animateDpAsState(
-            targetValue = minOf(naturalRailHeight, maxErgonomicRail).coerceAtLeast(1.dp),
-            animationSpec = AppMotion.standardTween(AppMotion.Durations.FAST, reduced),
-            label = "message_anchor_rail_height"
-        )
+            .coerceAtLeast(1.dp)
+        val railWidth = AntiGemDesign.sizes.touchTarget
         val travel = (railHeight - 40.dp).coerceAtLeast(1.dp)
         val thumbY = 20.dp + travel * (position / displayedAnchors.lastIndex.coerceAtLeast(1))
         val panelWidth = (screenWidth * .76f).coerceAtMost(280.dp)
@@ -378,14 +376,14 @@ internal fun MessageAnchorScrubber(
         val panelListHeight = (panelHeight - 48.dp).coerceAtLeast(48.dp)
         val panelY = (20.dp + travel * (panelSelection.toFloat() / anchors.lastIndex.coerceAtLeast(1)) -
             panelHeight / 2).coerceIn(0.dp, (railHeight - panelHeight).coerceAtLeast(0.dp))
-        val previewWidth = minOf(280.dp, screenWidth * .74f, (maxWidth - 52.dp).coerceAtLeast(1.dp))
+        val previewWidth = minOf(280.dp, screenWidth * .74f, (maxWidth - railWidth - 12.dp).coerceAtLeast(1.dp))
         val idleHitHeight = minOf(64.dp, railHeight)
         val hitTop = if (railActive) 0.dp else (thumbY - idleHitHeight / 2).coerceIn(0.dp, (railHeight - idleHitHeight).coerceAtLeast(0.dp))
         val hitHeight = if (railActive) railHeight else idleHitHeight
         val latestHitTop by rememberUpdatedState(hitTop)
         val latestTravel by rememberUpdatedState(travel)
         val latestRailActive by rememberUpdatedState(railActive)
-        Box(Modifier.height(railHeight).width(40.dp)) {
+        Box(Modifier.height(railHeight).width(railWidth)) {
             val accessible = Modifier.semantics {
                 contentDescription = description
                 customActions = listOf(
@@ -536,7 +534,7 @@ internal fun MessageAnchorScrubber(
             DsFloatingPopover(
                 modifier = Modifier.align(Alignment.CenterEnd)
                     .offset { IntOffset(0, centerOffset) }
-                    .padding(end = 44.dp)
+                    .padding(end = railWidth + 4.dp)
                     .width(previewWidth)
                     .onSizeChanged { previewHeightPx = it.height }
                     .animateContentSize(
