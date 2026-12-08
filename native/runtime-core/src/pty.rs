@@ -55,8 +55,8 @@ fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-fn poll(fields: &mut [libc::pollfd]) -> io::Result<()> {
-    let result = unsafe { libc::poll(fields.as_mut_ptr(), fields.len() as libc::nfds_t, POLL_MS) };
+fn poll(fields: &mut [libc::pollfd], timeout_ms: libc::c_int) -> io::Result<()> {
+    let result = unsafe { libc::poll(fields.as_mut_ptr(), fields.len() as libc::nfds_t, timeout_ms) };
     if result < 0 {
         let error = io::Error::last_os_error();
         if error.kind() != io::ErrorKind::Interrupted {
@@ -68,7 +68,7 @@ fn poll(fields: &mut [libc::pollfd]) -> io::Result<()> {
 
 fn watch(fd: RawFd, events: libc::c_short) -> libc::pollfd {
     libc::pollfd {
-        fd: if events == 0 { -1 } else { fd },
+        fd: if events == 0 || fd < 0 { -1 } else { fd },
         events,
         revents: 0,
     }
@@ -76,7 +76,7 @@ fn watch(fd: RawFd, events: libc::c_short) -> libc::pollfd {
 
 pub(crate) fn readable(fd: RawFd) -> io::Result<bool> {
     let mut field = [watch(fd, libc::POLLIN)];
-    poll(&mut field)?;
+    poll(&mut field, POLL_MS)?;
     Ok(field[0].revents != 0)
 }
 
@@ -233,6 +233,7 @@ fn relay(
     let mut unread = 0..0;
     let mut open = true;
     let mut exited = None;
+    let exit_fd = child.open_exit_fd();
     loop {
         if cancelled() {
             return Ok((Phase::Cancelled, 143));
@@ -287,11 +288,31 @@ fn relay(
                 },
             ),
             watch(output.0, if unread.is_empty() { 0 } else { libc::POLLOUT }),
+            watch(
+                if exited.is_none() {
+                    exit_fd.as_ref().map(|f| f.as_raw_fd()).unwrap_or(-1)
+                } else {
+                    -1
+                },
+                if exited.is_none() && exit_fd.is_some() {
+                    libc::POLLIN
+                } else {
+                    0
+                },
+            ),
         ];
         if exited.is_none() && !pending_input.is_empty() {
             fields[0].fd = input.0;
         }
-        poll(&mut fields)?;
+        let timeout_ms = if let Some((_, deadline)) = exited {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            remaining.as_millis().min(POLL_MS as u128) as libc::c_int
+        } else if tty_size.is_some() || exit_fd.is_none() {
+            POLL_MS
+        } else {
+            -1
+        };
+        poll(&mut fields, timeout_ms)?;
         if !pending_input.is_empty() && fields[0].revents & libc::POLLHUP != 0 {
             return Ok((Phase::Cancelled, 143));
         }

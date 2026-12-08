@@ -210,7 +210,7 @@ fun LocalTerminalContent(
     val initialFontSizeSp = remember { authPreferences.getTerminalFontSizeSync() }
     val savedFontSize by authPreferences.terminalFontSize.collectAsState(initial = initialFontSizeSp)
     val savedCursorStyle by authPreferences.terminalCursorStyle.collectAsState(initial = "BAR")
-    val savedBufferSize by authPreferences.terminalBufferSize.collectAsState(initial = 20000)
+    val savedBufferSize by authPreferences.terminalBufferSize.collectAsState(initial = 5000)
 
     val density = androidx.compose.ui.platform.LocalDensity.current
     val coroutineScope = rememberCoroutineScope()

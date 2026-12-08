@@ -470,7 +470,7 @@ class AuthPreferences(context: Context) {
         style
     }
     val terminalBufferSize: Flow<Int> = context.dataStore.data.map { prefs ->
-        val size = prefs[TERMINAL_BUFFER_SIZE] ?: 20000
+        val size = prefs[TERMINAL_BUFFER_SIZE] ?: 5000
         if (syncPrefs.getInt("terminal_buffer_size", 20000) != size) {
             syncPrefs.edit().putInt("terminal_buffer_size", size).apply()
         }

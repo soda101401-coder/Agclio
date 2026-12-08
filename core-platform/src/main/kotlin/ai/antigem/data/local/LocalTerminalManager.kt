@@ -1383,7 +1383,7 @@ object LocalTerminalManager {
     var lastKnownHeightPx: Int = 1500
 
     var currentCursorStyleInt: Int = 2 // 0 = BLOCK, 1 = UNDERLINE, 2 = BAR
-    var currentBufferSize: Int = 20000
+    var currentBufferSize: Int = 5000
 
     fun updatePreferences(cursorStyle: String, bufferSize: Int) {
         currentCursorStyleInt = when (cursorStyle.uppercase()) {

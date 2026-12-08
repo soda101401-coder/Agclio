@@ -91,7 +91,7 @@ internal fun TerminalSettingsScreen(
     var fontSizeState by remember { mutableIntStateOf(persistedFontSize ?: 14) }
     var isDraggingFontSlider by remember { mutableStateOf(false) }
     var cursorStyleState by remember { mutableStateOf(persistedCursorStyle ?: "BAR") }
-    var bufferSizeState by remember { mutableIntStateOf(persistedBufferSize ?: 20000) }
+    var bufferSizeState by remember { mutableIntStateOf(persistedBufferSize ?: 5000) }
     var themeState by remember { mutableStateOf(persistedTheme ?: "DEFAULT") }
 
     // Hydrate editable SSH fields from DataStore on initial load and external updates,

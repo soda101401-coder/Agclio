@@ -67,6 +67,10 @@ impl SupervisedChild {
         })
     }
 
+    pub fn open_exit_fd(&self) -> Option<OwnedFd> {
+        open_pidfd(self.pid)
+    }
+
     pub fn exited(&mut self) -> io::Result<bool> {
         // WNOWAIT pins the group leader's PID until the group signal.
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
