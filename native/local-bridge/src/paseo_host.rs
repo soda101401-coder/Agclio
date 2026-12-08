@@ -142,7 +142,7 @@ impl Host {
                 Err(io::Error::other(format!("Paseo exited during startup: {status}")))),
             _ = wait_for_shutdown(self.shutdown.clone()) => Err(io::Error::other("Bridge is stopping")),
             result = tokio::time::timeout(Duration::from_secs(90), async {
-                let mut delay_ms: u64 = 50;
+                let mut delay_ms: u64 = 30;
                 loop {
                     let check_home = home.clone();
                     let ready = tokio::task::spawn_blocking(move || daemon_ready(owner, &check_home))
@@ -150,7 +150,7 @@ impl Host {
                         .unwrap_or(false);
                     if ready { break; }
                     tokio::time::sleep(Duration::from_millis(delay_ms)).await;
-                    delay_ms = (delay_ms * 2).min(500);
+                    delay_ms = (delay_ms * 2).min(150);
                 }
             }) => result.map_err(|_| io::Error::other("Paseo did not publish a matching native daemon lock and local credential")),
         };

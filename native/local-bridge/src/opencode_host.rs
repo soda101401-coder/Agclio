@@ -191,7 +191,7 @@ impl Host {
                         return version;
                     }
                     tokio::time::sleep(Duration::from_millis(delay_ms)).await;
-                    delay_ms = (delay_ms * 2).min(250);
+                    delay_ms = (delay_ms * 2).min(120);
                 }
             }) => result.map_err(|_| io::Error::other("OpenCode native readiness timed out")),
         };

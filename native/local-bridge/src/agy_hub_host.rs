@@ -545,16 +545,15 @@ async fn observe_hub(
             auth_unknown_probes = auth_unknown_probes.saturating_add(1);
         }
         let interval = if last_ready_csrf.is_none() {
-            Duration::from_millis(100)
+            Duration::from_millis(80)
         } else if !rpc_ready {
-            Duration::from_millis(500)
+            Duration::from_millis(300)
         } else if !auth_known {
             match auth_unknown_probes {
-                1 => Duration::from_millis(300),
-                2 => Duration::from_millis(600),
-                3 => Duration::from_millis(1200),
-                4 => Duration::from_millis(2500),
-                _ => Duration::from_secs(5),
+                1..=6 => Duration::from_millis(200),
+                7..=10 => Duration::from_millis(400),
+                11..=14 => Duration::from_millis(800),
+                _ => Duration::from_secs(3),
             }
         } else {
             Duration::from_secs(30)

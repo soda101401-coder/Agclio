@@ -1,6 +1,7 @@
 package ai.antigem
 
 import android.app.Application
+import kotlinx.coroutines.launch
 import ai.antigem.data.adb.AdbConnectManager
 import ai.antigem.data.updater.UpdateCheckWorker
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -153,6 +154,15 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory {
         runStartupStep("SshSessionFactory") { ai.antigem.data.ssh.SshSessionFactory.init(this) }
         // the cloud project new Antigravity chats start in (Remote Agents), before the first chat is created
         runStartupStep("AgyCloud") { ai.antigem.data.agent.agy.AgyCloud.init(this) }
+        // Pre-warm the shared Rust host and enabled local Agent services (AGY/Codex/OpenCode)
+        // in parallel with MainActivity creation and first-frame rendering.
+        kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+        ).launch {
+            runStartupStep("LocalServerManagerPrewarm") {
+                ai.antigem.data.local.LocalServerManager.autoStartOnAppLaunch(applicationContext)
+            }
+        }
     }
 
     private inline fun runStartupStep(name: String, block: () -> Unit) {
