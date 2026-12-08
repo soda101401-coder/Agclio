@@ -2277,7 +2277,10 @@ fun ChatScreen(
         onOpenCloudRunCommand = { showCloudRunCommand = true },
         onOpenModelSelector = { showModelSelector = true },
         onSetModelPopoverOpen = { showModelPopover = it },
-        onOpenAttachmentSelector = { showAttachmentSelector = true },
+        onOpenAttachmentSelector = {
+            showModelPopover = false
+            showAttachmentSelector = !showAttachmentSelector
+        },
         onOpenStopConfirm = { showStopConfirmDialog = true },
         onSetPaseoDelegateParent = { paseoDelegateParent = it },
         onSetPaseoFoldOverride = { fold ->

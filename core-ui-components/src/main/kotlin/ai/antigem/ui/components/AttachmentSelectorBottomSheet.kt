@@ -3,6 +3,7 @@ package ai.antigem.ui.components
 import ai.antigem.ui.designsystem.DsRoundedIcons
 
 import android.view.Gravity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import ai.antigem.ui.designsystem.ApplyPlainPopoverWindow
@@ -113,7 +114,13 @@ fun AttachmentSelectorBottomSheet(
         }
     }
     if (anchor != null) {
-        DsButtonAnchoredPopup(anchor, onDismissRequest = { close() }, horizontalAlignment = Alignment.Start) {
+        BackHandler(enabled = afterClose == null) { close() }
+        DsButtonAnchoredPopup(
+            anchor = anchor,
+            onDismissRequest = { close() },
+            horizontalAlignment = Alignment.Start,
+            focusable = false
+        ) {
             menu()
         }
     } else {
