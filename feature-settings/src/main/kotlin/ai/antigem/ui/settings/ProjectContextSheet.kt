@@ -208,26 +208,11 @@ fun ProjectContextSheet(
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DsSectionHeader(
-                    title = "项目上下文（最高优先级）",
-                    subtitle = "覆盖全局与模型上下文，对所有 Agent 均生效",
-                    modifier = Modifier.weight(1f)
-                )
-                DsButton(
-                    text = stringResource(R.string.browser_screen_add),
-                    onClick = {
-                        editingProjectEntry = GlobalContext.Entry(
-                            title = "",
-                            text = "",
-                            workspaceUri = GlobalContext.normalizeWorkspace(workspace)
-                        )
-                    },
-                    kind = DsButtonKind.TEXT,
-                    leadingIcon = DsRoundedIcons.Add
-                )
-            }
             if (projectEntries.isNotEmpty()) {
+                DsSectionHeader(
+                    title = "已保存的项目上下文（旧版）",
+                    subtitle = "推荐优先维护下方工作区原生 AGENTS.md 指令文件"
+                )
                 DsSettingsGroup(projectEntries.size, containerColor = insetSurfaceColor) { index ->
                     val entry = projectEntries[index]
                     DsSettingsRow(

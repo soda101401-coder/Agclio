@@ -144,6 +144,7 @@ impl PublicServices {
         let shared_router = Router::new()
             .route("/api/local/archive/restore", post(mcp_memory::archive_restore))
             .route("/api/mcp/config", any(mcp_memory::mcp_config))
+            .route("/api/mcp/memory", post(mcp_memory::memory_mcp))
             .route("/api/memory/{*route}", any(mcp_memory::memory_dispatch)
                 .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)))
             .route(

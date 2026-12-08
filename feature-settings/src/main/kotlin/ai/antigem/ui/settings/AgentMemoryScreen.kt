@@ -136,7 +136,43 @@ private fun AgentMemoryScopedScreen(storageScope: String,
         return
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val acpPreferences = remember(context) { ai.antigem.data.agent.acp.AcpPreferences.get(context) }
+    val autoInjectMemoryMcp by acpPreferences.memoryMcpAutoInjectState.collectAsState()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val mcpEndpoint = remember {
+        ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/mcp/memory"
+    }
+    var mcpCopied by remember { mutableStateOf(false) }
+
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal)) {
+        DsSettingsGroup(2) {
+            DsSettingsRow(
+                title = "自动注入共享记忆 MCP",
+                subtitle = "支持 HTTP MCP 的 ACP 会话自动获得按需检索与写入能力",
+                icon = DsRoundedIcons.Hub,
+                showChevron = false,
+                trailing = {
+                    DsSwitch(
+                        checked = autoInjectMemoryMcp,
+                        onCheckedChange = { acpPreferences.memoryMcpAutoInject = it }
+                    )
+                },
+                onClick = { acpPreferences.memoryMcpAutoInject = !autoInjectMemoryMcp }
+            )
+            DsSettingsRow(
+                title = "本地 Memory MCP 地址",
+                subtitle = if (mcpCopied) "已复制：$mcpEndpoint" else "$mcpEndpoint · memory_search / read / save / delete",
+                icon = DsRoundedIcons.Copy,
+                trailingText = if (mcpCopied) "已复制" else "复制",
+                showChevron = false,
+                onClick = {
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(mcpEndpoint))
+                    mcpCopied = true
+                }
+            )
+        }
+        Spacer(Modifier.height(AntiGemDesign.spacing.md))
         if (onOpenHistory != null) {
             DsSettingsGroup(1) {
                 DsSettingsRow(

@@ -58,6 +58,15 @@ class AcpPreferences private constructor(context: Context) {
             mutableAgyFullAccess.value = value
         }
 
+    private val mutableMemoryMcpAutoInject = MutableStateFlow(prefs.getBoolean("memory_mcp_auto_inject", false))
+    val memoryMcpAutoInjectState = mutableMemoryMcpAutoInject.asStateFlow()
+    var memoryMcpAutoInject: Boolean
+        get() = mutableMemoryMcpAutoInject.value
+        set(value) {
+            prefs.edit().putBoolean("memory_mcp_auto_inject", value).apply()
+            mutableMemoryMcpAutoInject.value = value
+        }
+
     fun selection(agent: AgentKind): String {
         // Keep an explicitly chosen protocol, including the old native Hub.
         prefs.getString(agent.name, null)?.let { saved ->

@@ -1242,51 +1242,6 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
     LaunchedEffect(memory) { memory?.let { text = it.content } }
     LaunchedEffect(cwd) { deps.config.loadAutoMemory(cwd); deps.config.loadSettings() }
 
-    // ---- CLAUDE.md
-    SettingsContentCard {
-        SectionTitle(stringResource(R.string.claude_settings_screen_instructions_claude_md))
-        Spacer(Modifier.height(8.dp))
-        ai.antigem.ui.settings.SettingsSegments(
-            listOf("user" to stringResource(R.string.claude_settings_screen_all_projects), "project" to projectName),
-            scope, { next ->
-                if (next != scope) {
-                    text = ""
-                    deps.config.loadMemory(next, if (next == "project") cwd else null)
-                    scope = next
-                }
-            })
-        Spacer(Modifier.height(8.dp))
-        val m = memory
-        if (m == null) {
-            if (memoryError != null) {
-                DsHintBanner(text = memoryError.orEmpty(), tone = DsStatusTone.DANGER)
-            } else {
-                DsLoadingRow(stringResource(R.string.bridge_ui_checking))
-            }
-        } else {
-            Hint(
-                (if (scope == "user") "所有项目都在用 · " else "只在 $projectName 里用 · ") +
-                    m.path + if (!m.exists) "（保存时创建）" else ""
-            )
-            Spacer(Modifier.height(6.dp))
-            DsTextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = stringResource(R.string.claude_settings_screen_instructions_claude_follows_in_every_chat_prefer),
-                singleLine = false,
-                minLines = 8,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-            DsButton(
-                text = stringResource(R.string.claude_providers_page_save),
-                onClick = { deps.config.saveMemory(scope, if (scope == "project") cwd else null, text) },
-                kind = DsButtonKind.PRIMARY,
-                enabled = text != m.content
-            )
-        }
-    }
-
     SettingsContentCard {
         SectionTitle("自动记忆配置")
         val native = settings
@@ -1359,6 +1314,51 @@ private fun MemoryPage(deps: ClaudeSettingsDeps) {
                     }
                 }
             }
+        }
+    }
+
+    // ---- CLAUDE.md
+    SettingsContentCard {
+        SectionTitle(stringResource(R.string.claude_settings_screen_instructions_claude_md))
+        Spacer(Modifier.height(8.dp))
+        ai.antigem.ui.settings.SettingsSegments(
+            listOf("user" to stringResource(R.string.claude_settings_screen_all_projects), "project" to projectName),
+            scope, { next ->
+                if (next != scope) {
+                    text = ""
+                    deps.config.loadMemory(next, if (next == "project") cwd else null)
+                    scope = next
+                }
+            })
+        Spacer(Modifier.height(8.dp))
+        val m = memory
+        if (m == null) {
+            if (memoryError != null) {
+                DsHintBanner(text = memoryError.orEmpty(), tone = DsStatusTone.DANGER)
+            } else {
+                DsLoadingRow(stringResource(R.string.bridge_ui_checking))
+            }
+        } else {
+            Hint(
+                (if (scope == "user") "所有项目都在用 · " else "只在 $projectName 里用 · ") +
+                    m.path + if (!m.exists) "（保存时创建）" else ""
+            )
+            Spacer(Modifier.height(6.dp))
+            DsTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = stringResource(R.string.claude_settings_screen_instructions_claude_follows_in_every_chat_prefer),
+                singleLine = false,
+                minLines = 8,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp)
+            )
+            Spacer(Modifier.height(8.dp))
+            DsButton(
+                text = stringResource(R.string.claude_providers_page_save),
+                onClick = { deps.config.saveMemory(scope, if (scope == "project") cwd else null, text) },
+                kind = DsButtonKind.PRIMARY,
+                enabled = text != m.content
+            )
         }
     }
 

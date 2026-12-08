@@ -617,37 +617,48 @@ private fun CodexNativeSkillsPanel(backend: CodexChatBackend, inventoryRevision:
 @Composable
 private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
     val scope = rememberCoroutineScope()
-    var status by remember(backend) { mutableStateOf<CodexChatBackend.NativeMemoryStatus?>(null) }
-    var summary by remember(backend) { mutableStateOf<CodexChatBackend.NativeMemorySummary?>(null) }
-    var statusError by remember(backend) { mutableStateOf<String?>(null) }
-    var summaryError by remember(backend) { mutableStateOf<String?>(null) }
-    var settings by remember(backend) { mutableStateOf<CodexChatBackend.NativeMemorySettings?>(null) }
-    var settingsNotice by remember(backend) { mutableStateOf<String?>(null) }
-    var pendingSetting by remember(backend) { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
-    var shareSource by remember(backend) { mutableStateOf<CodexChatBackend.NativeMemorySummary?>(null) }
-    var excerpt by remember(backend) { mutableStateOf("") }
-    var shareNotice by remember(backend) { mutableStateOf<String?>(null) }
-    var loading by remember(backend) { mutableStateOf(false) }
-    val account by backend.account.collectAsState()
-    LaunchedEffect(account) {
-        status = null
-        summary = null
+    var loading by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf<CodexNativeMemorySettings?>(null) }
+    var settingsNotice by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<CodexNativeMemoryStatus?>(null) }
+    var statusError by remember { mutableStateOf<String?>(null) }
+    var summary by remember { mutableStateOf<CodexNativeMemorySummary?>(null) }
+    var summaryError by remember { mutableStateOf<String?>(null) }
+    var pendingSetting by remember { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
+    var shareSource by remember { mutableStateOf<CodexNativeMemorySummary?>(null) }
+    var excerpt by remember { mutableStateOf("") }
+    var shareNotice by remember { mutableStateOf<String?>(null) }
+
+    fun refreshAll() {
+        if (loading) return
+        loading = true
+        settingsNotice = null
         statusError = null
         summaryError = null
-        settings = null
-        settingsNotice = null
-        pendingSetting = null
-        shareSource = null
-        excerpt = ""
-        shareNotice = null
+        scope.launch {
+            try {
+                backend.nativeMemorySettings()
+                    .onSuccess { settings = it }
+                    .onFailure { settingsNotice = it.message ?: "无法读取 Codex 记忆设置。" }
+                backend.nativeMemoryStatus()
+                    .onSuccess { status = it }
+                    .onFailure { statusError = it.message }
+                backend.nativeMemorySummary()
+                    .onSuccess { summary = it }
+                    .onFailure { summaryError = it.message }
+            } finally {
+                loading = false
+            }
+        }
     }
+
+    LaunchedEffect(Unit) { refreshAll() }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(SettingsDesign.PageGutter),
         verticalArrangement = Arrangement.spacedBy(SettingsDesign.GroupSpacing)
     ) {
-        ai.antigem.ui.settings.SettingsSection(
-            title = "原生记忆接口"
-        ) {
+        ai.antigem.ui.settings.SettingsSection(title = "记忆开关") {
             SettingsContentCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -655,32 +666,28 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("原生记忆设置", style = AntiGemDesign.typography.rowTitle)
+                        Text("Codex 原生记忆", style = AntiGemDesign.typography.rowTitle)
                         Text(
                             settings?.let { st ->
-                                "功能：${when (st.featureEnabled) { true -> "已启用"; false -> "已停用"; null -> "未声明" }}"
-                            } ?: "管理记忆使用与新会话生成",
+                                when (st.featureEnabled) {
+                                    true -> "功能已启用"
+                                    false -> "功能未启用"
+                                    null -> "遵循 CLI 默认配置"
+                                }
+                            } ?: if (loading) "正在读取…" else "未获取到配置",
                             style = AntiGemDesign.typography.rowSubtitle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    DsButton(
-                        text = "读取",
-                        kind = DsButtonKind.SECONDARY,
-                        minHeight = 36.dp,
+                    ai.antigem.ui.designsystem.DsIconButton(
+                        icon = DsRoundedIcons.Refresh,
+                        label = "刷新",
                         enabled = !loading,
-                        onClick = {
-                            loading = true
-                            settingsNotice = null
-                            settings = null
-                            scope.launch {
-                                try {
-                                    backend.nativeMemorySettings().onSuccess { settings = it }
-                                        .onFailure { settingsNotice = it.message ?: "无法读取原生记忆设置。" }
-                                } finally { loading = false }
-                            }
-                        }
+                        onClick = { refreshAll() }
                     )
+                }
+                if (loading && settings == null) {
+                    DsLoadingRow("正在读取 Codex 记忆状态…")
                 }
                 settings?.let { state ->
                     ai.antigem.ui.designsystem.DsHairlineDivider()
@@ -722,102 +729,45 @@ private fun CodexNativeMemoryPage(backend: CodexChatBackend) {
                             onCheckedChange = { pendingSetting = true to it }
                         )
                     }
+                }
+                settingsNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
+            }
+        }
+
+        ai.antigem.ui.settings.SettingsSection(title = "已存记忆") {
+            SettingsContentCard {
+                status?.let { st ->
                     Text(
-                        "配置为用户级设置；当前已加载会话的行为仍由 Codex 决定。",
+                        "已归纳 ${st.consolidatedThreads} 个会话 · ${if (st.ready) "就绪" else "未就绪"}",
                         style = AntiGemDesign.typography.rowSubtitle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                settingsNotice?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
-
-                ai.antigem.ui.designsystem.DsHairlineDivider()
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("原生记忆状态", style = AntiGemDesign.typography.rowTitle)
-                        Text(
-                            status?.let {
-                                "已归纳 ${it.consolidatedThreads} 个会话 · ${if (it.ready) "V2 已就绪" else "V2 未就绪"}"
-                            } ?: "查询归纳会话数与 V2 就绪状态",
-                            style = AntiGemDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    DsButton(
-                        text = "查询",
-                        kind = DsButtonKind.SECONDARY,
-                        minHeight = 36.dp,
-                        enabled = !loading,
-                        onClick = {
-                            loading = true
-                            status = null
-                            statusError = null
-                            scope.launch {
-                                try {
-                                    backend.nativeMemoryStatus().onSuccess { status = it }
-                                        .onFailure { statusError = it.message ?: "原生记忆状态不可用。" }
-                                } finally { loading = false }
-                            }
+                val summaryText = summary?.summary?.takeIf { it.isNotBlank() }
+                when {
+                    loading && summary == null && status == null -> DsLoadingRow("正在读取已存记忆…")
+                    summaryText != null -> {
+                        SelectionContainer {
+                            Text(summaryText, style = MaterialTheme.typography.bodyMedium)
                         }
-                    )
-                }
-                statusError?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
-
-                ai.antigem.ui.designsystem.DsHairlineDivider()
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("当前会话记忆摘要", style = AntiGemDesign.typography.rowTitle)
-                        Text(
-                            "仅查询已连接会话；不会自动创建或恢复会话。",
-                            style = AntiGemDesign.typography.rowSubtitle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    DsButton(
-                        text = "读取",
-                        kind = DsButtonKind.SECONDARY,
-                        minHeight = 36.dp,
-                        enabled = !loading,
-                        onClick = {
-                            loading = true
-                            summary = null
-                            summaryError = null
-                            scope.launch {
-                                try {
-                                    backend.nativeMemorySummary().onSuccess { summary = it }
-                                        .onFailure { summaryError = it.message ?: "原生记忆摘要不可用。" }
-                                } finally { loading = false }
-                            }
-                        }
-                    )
-                }
-                summaryError?.let { DsHintBanner(text = it, tone = DsStatusTone.NEUTRAL) }
-                summary?.let {
-                    Text("会话：${it.threadId}", style = AntiGemDesign.typography.rowSubtitle)
-                    SelectionContainer {
-                        Text(it.summary ?: "未返回摘要：可能已关闭记忆，或摘要尚未生成。")
-                    }
-                    if (!it.summary.isNullOrBlank()) {
                         DsButton(
-                            text = "提取公共记忆片段",
+                            text = "复制到公共记忆",
                             kind = DsButtonKind.SECONDARY,
                             minHeight = 36.dp,
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !loading,
                             onClick = {
-                                shareSource = it
+                                shareSource = summary
                                 excerpt = ""
                                 shareNotice = null
                             }
+                        )
+                    }
+                    else -> {
+                        Text(
+                            summaryError ?: statusError ?: "暂无已生成的记忆内容",
+                            style = AntiGemDesign.typography.rowSubtitle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

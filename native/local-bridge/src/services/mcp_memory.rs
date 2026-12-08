@@ -492,3 +492,182 @@ pub async fn skills_dispatch(
             .into_response(),
     }
 }
+
+
+// ============================================================================
+// Built-in Local Memory MCP (/api/mcp/memory) — JSON-RPC 2.0 Streamable HTTP
+// Shared across all CLIs (Claude Code, Codex, OpenCode, Antigravity, ACP).
+// Modeled after basic-memory (Markdown SoT) + claude-mem (progressive search).
+// ============================================================================
+
+fn mcp_json_ok(id: Value, result: Value) -> Response {
+    (StatusCode::OK, Json(json!({ "jsonrpc": "2.0", "id": id, "result": result }))).into_response()
+}
+
+fn mcp_json_err(id: Value, code: i64, message: &str) -> Response {
+    (StatusCode::OK, Json(json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": { "code": code, "message": message }
+    }))).into_response()
+}
+
+fn mcp_tool_result(id: Value, text: String, is_error: bool) -> Response {
+    mcp_json_ok(id, json!({
+        "content": [{ "type": "text", "text": text }],
+        "isError": is_error
+    }))
+}
+
+fn mcp_memory_tools_schema() -> Value {
+    json!({
+        "tools": [
+            {
+                "name": "memory_search",
+                "description": "Search shared local Markdown memories (returns compact index with id, scope, project, description, snippet). Call memory_read with an id to load full text.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "Keyword or phrase to search (empty lists recent memories)" },
+                        "project": { "type": "string", "description": "Optional project name filter" },
+                        "limit": { "type": "integer", "description": "Max results (default 10, max 30)" }
+                    }
+                }
+            },
+            {
+                "name": "memory_read",
+                "description": "Read the full Markdown content of one shared memory by its id (e.g. 'global/preferences.md' or 'projects/Agclio/notes.md').",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "type": "string", "description": "Exact memory id returned by memory_search" }
+                    },
+                    "required": ["id"]
+                }
+            },
+            {
+                "name": "memory_save",
+                "description": "Create or update a shared Markdown memory in ~/.antigem/memory so all CLIs can access it.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "type": "string", "description": "Existing memory id when updating" },
+                        "file": { "type": "string", "description": "Filename (e.g. 'workflow.md')" },
+                        "description": { "type": "string", "description": "Short 1-line summary of this memory" },
+                        "text": { "type": "string", "description": "Markdown body content" },
+                        "scope": { "type": "string", "enum": ["global", "project"], "description": "Memory scope (default: global)" },
+                        "project": { "type": "string", "description": "Project name when scope is 'project'" }
+                    },
+                    "required": ["text"]
+                }
+            },
+            {
+                "name": "memory_delete",
+                "description": "Delete a shared memory by its exact id.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "type": "string", "description": "Exact memory id to delete" }
+                    },
+                    "required": ["id"]
+                }
+            }
+        ]
+    })
+}
+
+pub async fn memory_mcp(
+    State(state): State<SharedStoreState>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<Value>,
+) -> Response {
+    let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+    let id = req.get("id").cloned();
+
+    if id.is_none() || method.starts_with("notifications/") {
+        return StatusCode::ACCEPTED.into_response();
+    }
+    let id = id.unwrap_or(Value::Null);
+
+    match method {
+        "initialize" => mcp_json_ok(id, json!({
+            "protocolVersion": "2025-03-26",
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "agclio-memory", "version": "1.0.0" },
+            "instructions": "Agclio shared local Markdown memory across all CLIs. Use memory_search first to get compact IDs, memory_read for full details, and memory_save to persist durable preferences or project findings."
+        })),
+        "ping" => mcp_json_ok(id, json!({})),
+        "tools/list" => mcp_json_ok(id, mcp_memory_tools_schema()),
+        "tools/call" => {
+            let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+            let tool_name = params.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
+            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+
+            let outcome = tokio::task::spawn_blocking(move || {
+                persistence_scope::with_scope(&state, &headers, |state| {
+                    legacy_persistence::locked(state, || match tool_name.as_str() {
+                        "memory_search" => {
+                            let q = args.get("query").and_then(Value::as_str).unwrap_or("").trim().to_lowercase();
+                            let proj = args.get("project").and_then(Value::as_str).unwrap_or("").trim().to_lowercase();
+                            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(10).clamp(1, 30) as usize;
+                            let items = collect_memories(&state.memory_root())?;
+                            let hits: Vec<Value> = items.into_iter().filter(|m| {
+                                if !proj.is_empty() && m.project.to_lowercase() != proj && m.project_dir.to_lowercase() != proj {
+                                    return false;
+                                }
+                                if q.is_empty() { return true; }
+                                m.id.to_lowercase().contains(&q)
+                                    || m.description.to_lowercase().contains(&q)
+                                    || m.text.to_lowercase().contains(&q)
+                                    || m.project.to_lowercase().contains(&q)
+                            }).take(limit).map(|m| {
+                                let snippet: String = m.text.chars().take(180).collect();
+                                json!({
+                                    "id": m.id,
+                                    "scope": m.scope,
+                                    "project": m.project,
+                                    "description": m.description,
+                                    "updated": m.updated,
+                                    "snippet": snippet
+                                })
+                            }).collect();
+                            Ok(serde_json::to_string_pretty(&json!({ "count": hits.len(), "memories": hits })).unwrap_or_default())
+                        }
+                        "memory_read" => {
+                            let target_id = args.get("id").and_then(Value::as_str).unwrap_or("").trim();
+                            if target_id.is_empty() {
+                                return Err(io::Error::new(io::ErrorKind::InvalidInput, "id is required"));
+                            }
+                            let items = collect_memories(&state.memory_root())?;
+                            let found = items.into_iter().find(|m| m.id == target_id)
+                                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("memory not found: {target_id}")))?;
+                            Ok(serde_json::to_string_pretty(&json!({
+                                "id": found.id,
+                                "scope": found.scope,
+                                "project": found.project,
+                                "description": found.description,
+                                "updated": found.updated,
+                                "text": found.text
+                            })).unwrap_or_default())
+                        }
+                        "memory_save" => {
+                            let res = legacy_persistence::memory_write(state, "save", &args)?;
+                            Ok(serde_json::to_string_pretty(&res).unwrap_or_default())
+                        }
+                        "memory_delete" => {
+                            let res = legacy_persistence::memory_write(state, "delete", &args)?;
+                            Ok(serde_json::to_string_pretty(&res).unwrap_or_default())
+                        }
+                        _ => Err(io::Error::new(io::ErrorKind::NotFound, format!("unknown tool: {tool_name}"))),
+                    })
+                })
+            }).await.unwrap_or_else(|e| Err(io::Error::other(e)));
+
+            match outcome {
+                Ok(text) => mcp_tool_result(id, text, false),
+                Err(err) => mcp_tool_result(id, err.to_string(), true),
+            }
+        }
+        _ => mcp_json_err(id, -32601, "Method not found"),
+    }
+}

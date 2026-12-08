@@ -23,6 +23,9 @@ class AcpClient private constructor(
     val capabilities: JsonObject
         get() = initialization["agentCapabilities"] as? JsonObject ?: JsonObject(emptyMap())
 
+    val supportsHttpMcp: Boolean
+        get() = ((capabilities["mcpCapabilities"] as? JsonObject)?.get("http") as? JsonPrimitive)?.booleanOrNull == true
+
     val canCloseSession: Boolean
         get() = (capabilities["sessionCapabilities"] as? JsonObject)?.get("close") is JsonObject
 

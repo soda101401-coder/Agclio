@@ -711,6 +711,25 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
 
     private data class LaunchConfig(val command: List<String>, val environment: Map<String, String>)
 
+
+    private fun effectiveMcpServers(provider: AcpProvider, client: AcpClient): JsonArray {
+        if (provider.id == "agy") return JsonArray(emptyList())
+        val base = provider.mcpServers
+        if (!preferences.memoryMcpAutoInject || AuthPreferences.isRemoteEndpoint() || !client.supportsHttpMcp) {
+            return base
+        }
+        val alreadyPresent = base.any { (it as? JsonObject)?.str("name") == "agclio-memory" }
+        if (alreadyPresent) return base
+        val url = AuthPreferences.currentBridgeHttpUrl.trimEnd('/') + "/api/mcp/memory"
+        val entry = buildJsonObject {
+            put("type", "http")
+            put("name", "agclio-memory")
+            put("url", url)
+            put("headers", JsonArray(emptyList()))
+        }
+        return JsonArray(base + entry)
+    }
+
     private fun launchConfig(
         runtime: RuntimeEnvironment,
         provider: AcpProvider,
@@ -2125,8 +2144,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 }
             }
             verify()
-            val result = client.forkSession(nativeId, cwd,
-                if (record.provider.id == "agy") JsonArray(emptyList()) else record.provider.mcpServers)
+            val result = client.forkSession(nativeId, cwd, effectiveMcpServers(record.provider, client))
             val forkId = result.str("sessionId")?.takeIf { it.isNotBlank() && it != nativeId }
                 ?: error("ACP 未返回独立原生分叉标识。")
             check(mutableSessions.value.values.none { it.transcript.provider.id == record.provider.id &&
@@ -2638,8 +2656,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
             executor.replay.clear()
             // AGY owns its tools, MCP configuration and permissions. Do not send
             // third-party filter metadata or inject client tools, even on restore.
-            val mcpServers = if (record.provider.id == "agy") JsonArray(emptyList())
-                else record.provider.mcpServers
+            val mcpServers = effectiveMcpServers(record.provider, client)
             // RESUME does not replay history. Keep its early events for the live reducer.
             // LOAD replays until its successful response, which is observed on the
             // transport reader before any following notification.
