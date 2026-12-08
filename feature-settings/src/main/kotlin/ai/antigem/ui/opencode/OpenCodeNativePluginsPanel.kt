@@ -8,6 +8,7 @@ import ai.antigem.ui.components.AppToastHelper
 import ai.antigem.ui.components.ChatToastType
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.PluginMonogramBadge
 import ai.antigem.ui.settings.rememberSettingsOperation
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -79,9 +80,15 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstal
             title = "当前没有原生插件", kind = DsEmptyStateKind.INLINE)
         items.orEmpty().forEachIndexed { index, plugin ->
             if (index > 0) DsHairlineDivider()
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val pluginTitle = plugin.id ?: plugin.target ?: plugin.path ?: plugin.sourceType
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                PluginMonogramBadge(name = pluginTitle, seed = pluginTitle)
                 Column(Modifier.weight(1f)) {
-                    Text(plugin.id ?: plugin.target ?: plugin.path ?: plugin.sourceType,
+                    Text(pluginTitle,
                         style = AntiGemDesign.typography.rowTitle)
                     val source = when (plugin.sourceType) {
                         "package" -> "包插件"

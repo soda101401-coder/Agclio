@@ -36,6 +36,7 @@ import ai.antigem.theme.AppColors
 
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.PluginMonogramBadge
 import androidx.compose.ui.res.stringResource
 import ai.antigem.ui.components.bouncyVerticalScroll
 import androidx.activity.compose.BackHandler
@@ -996,7 +997,11 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                         val p = d.plugins.installed[i]
                         val op = ops[p.key]
                         SettingsContentCard {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                PluginMonogramBadge(name = p.name.ifBlank { p.key }, seed = p.key)
                                 Column(Modifier.weight(1f)) {
                                     Text(p.name.ifBlank { p.key }, style = AntiGemDesign.typography.rowTitle)
                                     Hint(listOfNotNull(p.version?.let { "v$it" }, p.scope, p.key.substringAfter('@', "").takeIf { it.isNotBlank() }).joinToString(" · "))
@@ -1050,7 +1055,11 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                         val p = results[i]
                         val op = ops[p.key]
                         SettingsContentCard {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                PluginMonogramBadge(name = p.name, seed = p.key)
                                 Column(Modifier.weight(1f)) {
                                     Text(p.name, style = AntiGemDesign.typography.rowTitle)
                                     Hint(listOfNotNull(p.category, p.key.substringAfter('@', "").takeIf { it.isNotBlank() }).joinToString(" · "))
@@ -1151,7 +1160,11 @@ private fun PluginsPage(deps: ClaudeSettingsDeps) {
                                 val p = shown[j]
                                 val pop = ops[p.key]
                                 SettingsContentCard(Modifier.padding(start = 12.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        PluginMonogramBadge(name = p.name, seed = p.key)
                                         Column(Modifier.weight(1f)) {
                                             Text(p.name, style = AntiGemDesign.typography.rowTitle)
                                             p.category?.let { Hint(it) }
