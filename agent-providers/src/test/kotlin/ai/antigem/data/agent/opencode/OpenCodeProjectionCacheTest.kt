@@ -13,6 +13,30 @@ class OpenCodeProjectionCacheTest {
         transcript.toChatMessages("chat").filter { it.role == MessageRole.ASSISTANT }
 
     @Test
+    fun nativeEditMetadataSuppliesPatchAndCounts() {
+        val transcript = OpenCodeTranscript("chat")
+        transcript.loadHistory(listOf(obj("""{"id":"a","type":"assistant","time":{"created":1,"completed":2},"content":[
+            {"type":"tool","id":"w","name":"edit","state":{"status":"completed","input":{"path":"/tmp/sample.txt"},"metadata":{"metadata":{"files":[{"file":"sample.txt","patch":"@@ -2,1 +2,1 @@\n-beta\n+delta","status":"modified","additions":1,"deletions":1}]}}}}
+        ]}""")), false)
+        val entry = replies(transcript).single().structuredBlocks.filterIsInstance<StructuredBlock.FileDiff>().single().entries.single()
+        assertEquals("/tmp/sample.txt", entry.path)
+        assertEquals(1, entry.addedLines)
+        assertEquals(1, entry.removedLines)
+        assertEquals("@@ -2,1 +2,1 @@\n-beta\n+delta", entry.diffPreview)
+    }
+
+    @Test
+    fun nativeReadOffsetAndToolTitleAreProjectedFromStructuredFields() {
+        val transcript = OpenCodeTranscript("chat")
+        transcript.loadHistory(listOf(obj("""{"id":"a","type":"assistant","time":{"created":1,"completed":2},"content":[
+            {"type":"tool","id":"r","name":"read","state":{"status":"completed","title":"Inspect fixture header","input":{"path":"/tmp/sample.txt","offset":2,"limit":1}}}
+        ]}""")), false)
+        val tool = replies(transcript).single().toolCalls.single()
+        assertEquals("Inspect fixture header", tool.actionTitle)
+        assertEquals(mapOf("/tmp/sample.txt" to 2L), tool.fileLineNumbers)
+    }
+
+    @Test
     fun completedRepliesReusedDuringLiveDeltaAndLateEventsInvalidateThem() {
         val transcript = OpenCodeTranscript("chat")
         transcript.loadHistory(listOf(

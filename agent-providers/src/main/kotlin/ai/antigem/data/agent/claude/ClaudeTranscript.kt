@@ -108,6 +108,10 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
         var status = "RUNNING"
         var output = ""
         var progress: String? = null
+        var taskDescription: String? = null
+        var taskType: String? = null
+        var taskRunId: String? = null
+        var taskStatus: ExecutionState? = null
         var exitCode: Int? = null
         var startedAt = System.currentTimeMillis()
         var durationMs: Long? = null
@@ -304,6 +308,7 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
                         afterCompactBoundary = true
                         cacheInfo = cacheInfo?.copy(compacted = true)
                     }
+                    "task_started", "task_progress", "task_updated", "task_notification" -> onSystem(sys)
                 }
             }
         }
@@ -557,20 +562,30 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
                 val text = s.message?.substringBefore(" IMPORTANT:")?.trim().orEmpty()
                 if (text.isNotBlank()) addNotice(text)
             }
-            "task_started" -> {
-                val toolId = s.tool_use_id ?: return
-                s.task_id?.let { taskToTool[it] = toolId }
-                tools[toolId]?.let {
-                    it.progress = "Running: ${s.description.orEmpty()}".trimEnd(':', ' ')
-                    touch(it.turn)
-                }
-            }
-            "task_notification" -> {
+            "task_started", "task_progress", "task_updated", "task_notification" -> {
+                if (s.ambient == true) return
                 val toolId = s.tool_use_id ?: s.task_id?.let { taskToTool[it] } ?: return
-                tools[toolId]?.let {
-                    it.progress = listOfNotNull(s.status?.replaceFirstChar { c -> c.uppercase() }, s.summary).joinToString(": ")
-                    touch(it.turn)
+                val tool = tools[toolId] ?: return
+                if (s.subtype == "task_started") {
+                    s.task_id?.let { taskToTool[it] = toolId }
+                    tool.taskRunId = s.run_id
+                    tool.taskStatus = ExecutionState.RUNNING
+                    tool.progress = null
+                } else if (s.run_id != null && tool.taskRunId != null && s.run_id != tool.taskRunId) {
+                    return
                 }
+                val description = s.description ?: (s.patch?.get("description") as? JsonPrimitive)?.contentOrNull
+                description?.takeIf(String::isNotBlank)?.let { tool.taskDescription = it }
+                s.subagent_type?.takeIf(String::isNotBlank)?.let { tool.taskType = it }
+                s.summary?.takeIf(String::isNotBlank)?.let { tool.progress = it }
+                val taskStatus = s.status ?: (s.patch?.get("status") as? JsonPrimitive)?.contentOrNull
+                taskStatus?.let {
+                    tool.taskStatus = when (it) {
+                        "stopped", "killed" -> ExecutionState.CANCELED
+                        else -> ExecutionState.fromLegacyStatus(it)
+                    }
+                }
+                touch(tool.turn)
             }
         }
     }
@@ -663,7 +678,7 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
         val text = contentText(r.content)
         val isError = r.is_error == true
         tool.output = toolOutput(tool, text, structured)
-        tool.progress = null
+        if (tool.taskStatus == null) tool.progress = null
         tool.status = when {
             !isError -> "SUCCESS"
             text.contains("rejected", ignoreCase = true) || text.contains("denied", ignoreCase = true) ||
@@ -779,6 +794,16 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
                             StructuredBlock.PlanProgress(blockId, sequence = index,
                                 nativeEventId = tool.id, timestampMs = tool.startedAt,
                                 status = status, steps = steps, title = "任务计划")
+                        } else if (tool.name in setOf("Agent", "Task") && status != ExecutionState.WAITING_APPROVAL) {
+                            val taskDescription = tool.taskDescription
+                                ?: (tool.input?.get("description") as? JsonPrimitive)?.contentOrNull
+                                ?: (tool.input?.get("prompt") as? JsonPrimitive)?.contentOrNull
+                            val type = tool.taskType
+                                ?: (tool.input?.get("subagent_type") as? JsonPrimitive)?.contentOrNull
+                            StructuredBlock.SubagentActivity(blockId, sequence = index, nativeEventId = tool.id,
+                                timestampMs = tool.startedAt, status = tool.taskStatus ?: status,
+                                agentType = type.orEmpty(), taskPrompt = taskDescription.orEmpty(),
+                                resultSummary = tool.progress ?: tool.output.take(240), durationMs = tool.durationMs)
                         } else {
                             StructuredBlock.ToolExecution(blockId, sequence = index,
                                 nativeEventId = tool.id, timestampMs = tool.startedAt,
@@ -821,10 +846,15 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
             name == "ExitPlanMode" -> (obj["plan"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             else -> progress.orEmpty()
         }
+        val type = toolTypeFor(name)
+        val path = if (type == ToolType.VIEW_FILE || type == ToolType.EDIT_FILE)
+            (obj["file_path"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) else null
+        val line = if (name == "Read") (obj["offset"] as? JsonPrimitive)
+            ?.takeUnless { it.isString }?.longOrNull?.takeIf { it > 0 } else null
         return ToolCall(
             id = id,
             name = name,
-            toolType = toolTypeFor(name),
+            toolType = type,
             command = describeTool(name, obj),
             status = status,
             output = shownOutput,
@@ -834,9 +864,10 @@ class ClaudeTranscript(private val attachmentContext: android.content.Context? =
             interactionType = "claude",
             questionnaire = if (name == "AskUserQuestion") questionnaireFrom(obj) else null,
             inputRaw = input?.toString(),
-            filePaths = if (toolTypeFor(name) in setOf(ToolType.VIEW_FILE, ToolType.EDIT_FILE)) {
-                listOfNotNull((obj["file_path"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() })
-            } else emptyList()
+            filePaths = listOfNotNull(path),
+            fileLineNumbers = if (path != null && line != null) mapOf(path to line) else emptyMap(),
+            actionTitle = (obj["description"] as? JsonPrimitive)?.takeIf { it.isString }
+                ?.contentOrNull?.takeIf(String::isNotBlank) ?: taskDescription
         )
     }
 

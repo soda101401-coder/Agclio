@@ -1,6 +1,7 @@
 package ai.antigem.data.agent.claude
 
 import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.ExecutionState
 import ai.antigem.domain.model.StructuredBlock
 import ai.antigem.domain.model.ToolType
 import kotlinx.serialization.json.Json
@@ -15,6 +16,25 @@ class ClaudeSubagentTranscriptTest {
         """{"type":"user","uuid":"s1","parentUuid":null,"isSidechain":true,"message":{"role":"user","content":"find the files"}}""",
         """{"type":"assistant","uuid":"s2","parentUuid":"s1","isSidechain":true,"message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"found them"}]}}"""
     ).map { Json.parseToJsonElement(it).jsonObject }
+
+    @Test
+    fun nativeBackgroundTaskStatusOutlivesTheLaunchResult() {
+        val t = ClaudeTranscript().apply { reset("root") }
+        fun live(text: String) = t.applyLive(Json.parseToJsonElement(text).jsonObject)
+        fun child() = t.toChatMessages().flatMap { it.structuredBlocks }
+            .filterIsInstance<StructuredBlock.SubagentActivity>().single()
+        live("""{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"tool","name":"Agent","input":{"description":"Check fixture","subagent_type":"Explore"}}]}}""")
+        live("""{"type":"system","subtype":"task_started","task_id":"child","run_id":"run","tool_use_id":"tool","description":"Check fixture"}""")
+        live("""{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool","content":"Started"}]}}""")
+        assertEquals(ExecutionState.RUNNING, child().status)
+        live("""{"type":"system","subtype":"task_progress","task_id":"child","run_id":"run","description":"Check fixture","summary":"Read line two"}""")
+        assertEquals("Read line two", child().resultSummary)
+        live("""{"type":"system","subtype":"task_notification","task_id":"child","run_id":"older","status":"failed","summary":"Old run"}""")
+        assertEquals(ExecutionState.RUNNING, child().status)
+        live("""{"type":"system","subtype":"task_notification","task_id":"child","run_id":"run","status":"completed","summary":"Confirmed beta"}""")
+        assertEquals(ExecutionState.SUCCESS, child().status)
+        assertEquals("Confirmed beta", child().resultSummary)
+    }
 
     @Test
     fun subagentTranscriptShowsItsSidechain() {

@@ -33,6 +33,82 @@ class AcpEventProjectionTest {
     }
 
     @Test
+    fun agyToolSummaryTakesPrecedenceOverTheShellCommand() {
+        val base = ToolCall(id = "t", name = "run_command", command = "printf beta")
+        val started = projectAcpToolMetadata(base, null, event("""{"name":"run_command","title":"printf beta","rawInput":{"CommandLine":"printf beta","toolSummary":"Print the sample marker"}}"""), "agy")
+        assertEquals("Print the sample marker", started.actionTitle)
+        val completed = projectAcpToolMetadata(base, started, event("""{"status":"completed","title":"printf beta"}"""), "agy")
+        assertEquals(started.actionTitle, completed.actionTitle)
+    }
+
+    @Test
+    fun agyCompletedStepSnapshotUpdatesCurrentTurnPlan() {
+        val before = message()
+        val started = event("""{"sessionUpdate":"tool_call","toolCallId":"t","name":"update_steps","status":"in_progress","rawInput":{"steps":[{"title":"Read","status":"in_progress"},{"title":"Check","status":"pending"}]}}""")
+        val running = ToolCall(id = "t", name = "update_steps", command = "Run update_steps")
+        val first = projectAcpBlocks(before, before.copy(toolCalls = listOf(running)), started, providerId = "agy")
+        assertTrue(first.structuredBlocks.none { it is StructuredBlock.PlanProgress })
+        val completed = event("""{"sessionUpdate":"tool_call_update","toolCallId":"t","name":"update_steps","status":"completed","rawInput":{"steps":[{"title":"Read","status":"done"},{"title":"Check","status":"in_progress"}]}}""")
+        val tool = running.copy(status = "SUCCESS")
+        val second = projectAcpBlocks(first, first.copy(toolCalls = listOf(tool)), completed, providerId = "agy")
+        val plan = second.structuredBlocks.filterIsInstance<StructuredBlock.PlanProgress>().single()
+        assertEquals(listOf("Read", "Check"), plan.steps.map { it.text })
+        assertEquals(listOf("completed", "in_progress"), plan.steps.map { it.status })
+        assertEquals(ExecutionState.RUNNING, plan.status)
+    }
+
+    @Test
+    fun acpNativeReadArgumentsFillMissingLocationLine() {
+        val base = ToolCall(id = "t", name = "read_file", command = "File sample.txt")
+        val agy = projectAcpToolMetadata(base, null, event("""{"name":"read_file","title":"File sample.txt","locations":[{"path":"/tmp/sample.txt"}],"rawInput":{"Path":"/tmp/sample.txt","StartLine":2,"EndLine":2}}"""), "agy")
+        assertEquals(mapOf("/tmp/sample.txt" to 2L), agy.fileLineNumbers)
+        val next = projectAcpToolMetadata(base, agy, event("""{"status":"completed","locations":[{"path":"/tmp/sample.txt"}]}"""), "agy")
+        assertEquals(agy.fileLineNumbers, next.fileLineNumbers)
+        val openCode = projectAcpToolMetadata(base.copy(name = "read"), null,
+            event("""{"locations":[{"path":"/tmp/sample.txt","line":7}],"rawInput":{"path":"sample.txt","offset":2,"limit":1}}"""), "opencode")
+        assertEquals(mapOf("/tmp/sample.txt" to 7L), openCode.fileLineNumbers)
+    }
+
+    @Test
+    fun acpSubagentToolPreservesTaskAndLifecycleWithoutInventingSessionIdentity() {
+        val before = message()
+        val tool = ToolCall(id = "t", name = "subagent", command = "subagent", status = "SUCCESS",
+            inputRaw = """{"agent":"general","description":"Confirm sample contents","prompt":"Read line 2"}""")
+        val projected = projectAcpBlocks(before, before.copy(toolCalls = listOf(tool)),
+            event("""{"sessionUpdate":"tool_call_update","toolCallId":"t","status":"completed"}"""), providerId = "opencode")
+        val child = projected.structuredBlocks.filterIsInstance<StructuredBlock.SubagentActivity>().single()
+        assertEquals("Confirm sample contents", child.taskPrompt)
+        assertEquals("general", child.agentType)
+        assertEquals(null, child.childConversationId)
+        assertEquals(ExecutionState.SUCCESS, child.status)
+    }
+
+    @Test
+    fun openCodeBackgroundChildRemainsRunningWhenLaunchReturns() {
+        val before = message()
+        val tool = ToolCall(id = "t", name = "subagent", command = "subagent", status = "SUCCESS")
+        val projected = projectAcpBlocks(before, before.copy(toolCalls = listOf(tool)),
+            event("""{"sessionUpdate":"tool_call_update","toolCallId":"t","status":"completed","rawOutput":{"metadata":{"sessionID":"child","status":"running"}}}"""),
+            providerId = "opencode")
+        val child = projected.structuredBlocks.filterIsInstance<StructuredBlock.SubagentActivity>().single()
+        assertEquals(ExecutionState.RUNNING, child.status)
+        assertEquals(null, child.childConversationId)
+    }
+
+    @Test
+    fun acpFullFileSnapshotsProduceAChangedLineHunkAndKeepItOnPartialUpdate() {
+        val before = message()
+        val tool = ToolCall(id = "t", name = "edit", command = "edit", status = "SUCCESS")
+        val edit = event("""{"sessionUpdate":"tool_call_update","toolCallId":"t","status":"completed","content":[{"type":"diff","path":"/tmp/sample.txt","oldText":"alpha\nbeta\ngamma\n","newText":"alpha\ndelta\ngamma\n"}]}""")
+        val result = projectAcpBlocks(before, before.copy(toolCalls = listOf(tool)), edit)
+        val diff = result.structuredBlocks.filterIsInstance<StructuredBlock.FileDiff>().single()
+        assertEquals("@@ -2,1 +2,1 @@\n-beta\n+delta", diff.entries.single().diffPreview)
+        val next = projectAcpBlocks(result, result,
+            event("""{"sessionUpdate":"tool_call_update","toolCallId":"t","status":"completed"}"""))
+        assertEquals(diff, next.structuredBlocks.filterIsInstance<StructuredBlock.FileDiff>().single())
+    }
+
+    @Test
     fun unrelatedEventsAndEmptyChunksRetainMessageIdentity() {
         val before = message().copy(content = "unchanged")
         assertSame(before, projectAcpBlocks(before, before,
@@ -180,7 +256,7 @@ class AcpEventProjectionTest {
         m = projectAcpBlocks(m, m.copy(toolCalls = listOf(tool)), event("""{"sessionUpdate":"tool_call_update","toolCallId":"edit","content":[{"type":"diff","path":"/a","oldText":"old","newText":"new"}]}"""))
         val diff = m.structuredBlocks.filterIsInstance<StructuredBlock.FileDiff>().single().entries.single()
         assertEquals("/a", diff.path)
-        assertEquals("-old\n+new", diff.diffPreview)
+        assertEquals("@@ -1,1 +1,1 @@\n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file", diff.diffPreview)
     }
     @Test
     fun openCodeNativeRetryAndCompactionMarkersPreserveRootActivity() {

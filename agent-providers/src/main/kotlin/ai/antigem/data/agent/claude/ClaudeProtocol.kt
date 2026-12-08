@@ -249,6 +249,10 @@ data class ClaudeSystemEvent(
     val message: String? = null,
     val tool_name: String? = null,
     val task_id: String? = null,
+    val run_id: String? = null,
+    val patch: JsonObject? = null,
+    val subagent_type: String? = null,
+    val ambient: Boolean? = null,
     val tool_use_id: String? = null,
     val description: String? = null,
     val summary: String? = null

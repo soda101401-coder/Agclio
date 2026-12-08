@@ -13,22 +13,76 @@ import kotlinx.serialization.json.*
 private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
 private fun JsonObject.obj(key: String) = get(key) as? JsonObject
 private fun JsonObject.objects(key: String) = (get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+private fun JsonObject.line(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }
+    ?.longOrNull?.takeIf { it in 1L..4294967295L }
+
+private fun acpDiffPreview(oldText: String?, newText: String): String {
+    fun lines(text: String): List<String> {
+        if (text.isEmpty()) return emptyList()
+        val rows = text.removeSuffix("\n").split('\n')
+        return rows.mapIndexed { index, row ->
+            if (index < rows.lastIndex || text.endsWith('\n')) "$row\n" else row
+        }
+    }
+    val old = lines(oldText.orEmpty())
+    val new = lines(newText)
+    val shared = minOf(old.size, new.size)
+    var prefix = 0
+    while (prefix < shared && old[prefix] == new[prefix]) prefix++
+    var suffix = 0
+    while (suffix < shared - prefix && old[old.lastIndex - suffix] == new[new.lastIndex - suffix]) suffix++
+    if (prefix == old.size && prefix == new.size) return ""
+    val removed = old.subList(prefix, old.size - suffix)
+    val added = new.subList(prefix, new.size - suffix)
+    val oldStart = prefix + if (removed.isEmpty()) 0 else 1
+    val newStart = prefix + if (added.isEmpty()) 0 else 1
+    return buildString {
+        append("@@ -$oldStart,${removed.size} +$newStart,${added.size} @@")
+        fun appendLines(mark: Char, lines: List<String>) {
+            for (line in lines) {
+                append('\n').append(mark).append(line.removeSuffix("\n"))
+                if (!line.endsWith('\n')) append("\n\\ No newline at end of file")
+            }
+        }
+        appendLines('-', removed)
+        appendLines('+', added)
+    }
+}
 
 /** ACP updates are partial: omitted titles and locations retain the last reported values. */
-internal fun projectAcpToolMetadata(tool: ToolCall, previous: ToolCall?, event: JsonObject): ToolCall {
+internal fun projectAcpToolMetadata(tool: ToolCall, previous: ToolCall?, event: JsonObject, providerId: String? = null): ToolCall {
+    val name = event.text("name")?.takeIf(String::isNotBlank) ?: tool.name
     val locations = event["locations"] as? JsonArray
     val rows = locations?.filterIsInstance<JsonObject>()
+    val input = event.obj("rawInput")
+    val (pathKey, lineKey) = when {
+        providerId == "agy" && name in setOf("read_file", "edit_file") -> "Path" to "StartLine"
+        providerId == "opencode" && name == "read" -> "path" to "offset"
+        else -> null to null
+    }
+    val inputPath = pathKey?.let { input?.text(it)?.takeIf(String::isNotBlank) }
     val paths = rows?.mapNotNull { it.text("path")?.takeIf(String::isNotBlank) }?.distinct()
+        ?: previous?.filePaths?.takeIf { it.isNotEmpty() } ?: listOfNotNull(inputPath)
     val lines = rows?.mapNotNull { row ->
         val path = row.text("path")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-        val line = (row["line"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
-            ?.takeIf { it in 1L..4294967295L } ?: return@mapNotNull null
+        val line = row.line("line") ?: return@mapNotNull null
         path to line
-    }?.distinctBy { it.first }?.toMap()
+    }?.distinctBy { it.first }?.toMap().orEmpty()
+    val inputLine = lineKey?.let { input?.line(it) }
+    val inputLocation = paths.singleOrNull()?.takeIf { inputPath != null &&
+        (it == inputPath || (!inputPath.startsWith('/') && it.endsWith("/${inputPath.removePrefix("./")}"))) }
+    val fallback = if (inputLocation != null && inputLine != null) mapOf(inputLocation to inputLine)
+        else previous?.fileLineNumbers.orEmpty().filterKeys { it in paths && (locations == null || pathKey != null) }
+    val summary = if (providerId == "agy") input?.text("toolSummary")?.takeIf(String::isNotBlank) else null
+    val title = event.text("title")?.takeIf { it.isNotBlank() && (providerId != "opencode" || it != name) }
+    val actionTitle = summary ?: title?.takeUnless {
+        providerId == "agy" && previous?.actionTitle != null && it == tool.command
+    } ?: previous?.actionTitle
     return tool.copy(
-        actionTitle = event.text("title")?.takeIf(String::isNotBlank) ?: previous?.actionTitle,
-        filePaths = paths ?: previous?.filePaths.orEmpty(),
-        fileLineNumbers = lines ?: previous?.fileLineNumbers.orEmpty()
+        name = name,
+        actionTitle = actionTitle,
+        filePaths = paths,
+        fileLineNumbers = fallback + lines
     )
 }
 
@@ -91,7 +145,7 @@ internal fun stageAcpSetupUpdate(pending: List<JsonObject>, envelope: JsonObject
 }
 
 internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: JsonObject,
-    knownChild: (String) -> Boolean = { false }): ChatMessage {
+    knownChild: (String) -> Boolean = { false }, providerId: String? = null): ChatMessage {
     val type = event.text("sessionUpdate")
     val delta = event.obj("content")?.text("text").orEmpty()
     when (type) {
@@ -117,6 +171,15 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
     fun put(block: StructuredBlock) {
         val index = blocks.indexOfFirst { it.id == block.id }
         if (index < 0) blocks += block else blocks[index] = block
+    }
+    fun putPlan(steps: List<PlanStepItem>, toolId: String? = null) {
+        val id = "${before.id}:plan"
+        val previous = blocks.firstOrNull { it.id == id }
+        if (toolId != null && previous != null && previous.nativeEventId == null) return
+        put(StructuredBlock.PlanProgress(id, sequence = previous?.sequence ?: blocks.size,
+            nativeEventId = toolId,
+            status = if (steps.isEmpty() || steps.all { it.status == "completed" })
+                ExecutionState.SUCCESS else ExecutionState.RUNNING, steps = steps))
     }
     fun closeNarration(intermediate: Boolean) {
         val index = blocks.lastIndex
@@ -152,11 +215,46 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
             val id = event.text("toolCallId") ?: return after
             val tool = after.toolCalls.firstOrNull { it.id == id } ?: return after
             val blockId = "${before.id}:tool:$id"
-            val old = blocks.firstOrNull { it.id == blockId } as? StructuredBlock.ToolExecution
+            val old = blocks.firstOrNull { it.id == blockId }
             if (old == null) closeNarration(true)
-            put(StructuredBlock.ToolExecution(blockId, sequence = old?.sequence ?: blocks.size,
-                nativeEventId = id, status = ExecutionState.fromLegacyStatus(tool.status),
-                toolCallId = id, toolCall = tool, argumentsRaw = tool.inputRaw))
+            val status = ExecutionState.fromLegacyStatus(tool.status)
+            val input by lazy {
+                event.obj("rawInput") ?: tool.inputRaw?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+            }
+            val sequence = old?.sequence ?: blocks.size
+            when {
+                providerId == "agy" && tool.name == "invoke_subagent" -> {
+                    put(StructuredBlock.SubagentActivity(blockId, sequence = sequence, nativeEventId = id,
+                        status = status, role = input?.text("Role").orEmpty(),
+                        agentType = input?.text("TypeName").orEmpty(), taskPrompt = input?.text("Prompt").orEmpty()))
+                }
+                providerId == "opencode" && tool.name == "subagent" -> {
+                    val previous = old as? StructuredBlock.SubagentActivity
+                    val metadata = event.obj("rawOutput")?.obj("metadata")
+                    val childId = metadata?.text("sessionID")?.takeIf(knownChild) ?: previous?.childConversationId
+                    val childStatus = metadata?.text("status")?.let(ExecutionState::fromLegacyStatus)
+                    put(StructuredBlock.SubagentActivity(blockId, sequence = sequence, nativeEventId = id,
+                        status = childStatus ?: previous?.status?.takeIf {
+                            event.text("status") == null && it.isActive
+                        } ?: status, childConversationId = childId, agentType = input?.text("agent").orEmpty(),
+                        taskPrompt = (input?.text("description") ?: input?.text("prompt")).orEmpty()))
+                }
+                else -> put(StructuredBlock.ToolExecution(blockId, sequence = sequence,
+                    nativeEventId = id, status = status, toolCallId = id, toolCall = tool, argumentsRaw = tool.inputRaw))
+            }
+            // AGY 1.5 publishes an accepted checklist as a native tool result on ACP.
+            if (providerId == "agy" && tool.name == "update_steps" && event.text("status") == "completed" &&
+                input?.get("steps") is JsonArray) {
+                putPlan(input?.objects("steps").orEmpty().mapNotNull { entry ->
+                    val text = entry.text("title") ?: return@mapNotNull null
+                    val stepStatus = when (val raw = entry.text("status")) {
+                        "done" -> "completed"
+                        null -> "unknown"
+                        else -> raw
+                    }
+                    PlanStepItem(text, stepStatus)
+                }, toolId = id)
+            }
             // Session content is a display reference only. It never registers
             // a child or grants control. A supplied array replaces prior links.
             val referenceContent = event["content"] as? JsonArray
@@ -184,10 +282,7 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
                     val oldText = diff.text("oldText")
                     val newText = diff.text("newText") ?: return@mapNotNull null
                     FileDiffEntry(path, changeType = if (oldText == null) "add" else "modify",
-                        diffPreview = buildString {
-                            if (oldText != null) append(oldText.lineSequence().joinToString("\n") { "-$it" }).append('\n')
-                            append(newText.lineSequence().joinToString("\n") { "+$it" })
-                        })
+                        diffPreview = acpDiffPreview(oldText, newText))
                 }
             val diffId = "${before.id}:diff:$id"
             val previous = blocks.firstOrNull { it.id == diffId } as? StructuredBlock.FileDiff
@@ -204,11 +299,7 @@ internal fun projectAcpBlocks(before: ChatMessage, after: ChatMessage, event: Js
                 val text = entry.text("content") ?: return@mapNotNull null
                 PlanStepItem(text, entry.text("status") ?: "unknown")
             }
-            val id = "${before.id}:plan"
-            val previous = blocks.firstOrNull { it.id == id }
-            put(StructuredBlock.PlanProgress(id, sequence = previous?.sequence ?: blocks.size,
-                status = if (steps.isNotEmpty() && steps.all { it.status == "completed" })
-                    ExecutionState.SUCCESS else ExecutionState.RUNNING, steps = steps))
+            putPlan(steps)
         }
         else -> return after
     }

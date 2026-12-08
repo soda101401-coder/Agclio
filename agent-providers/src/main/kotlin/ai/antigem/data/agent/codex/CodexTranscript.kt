@@ -94,6 +94,7 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
         var durationMs: Long? = null
         /** Codex's todo list for this turn (`turn/plan/updated`). */
         var plan: List<Pair<String, String>>? = null
+        var planExplanation: String? = null
         /** Model reroute events (`model/rerouted`) recorded during this turn. */
         val reroutes = mutableListOf<ModelReroute>()
         /** Latest aggregated unified diff for this turn (`turn/diff/updated`). */
@@ -233,7 +234,7 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
                         if (stored.completedAt == null) stored.streaming = live.streaming
                     }
                 }
-                if (turn.plan == null) turn.plan = p.plan
+                if (turn.plan == null) { turn.plan = p.plan; turn.planExplanation = p.planExplanation }
             }
         }
         if (!active) {
@@ -259,6 +260,7 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
         replacement.requestCount = previous.requestCount
         replacement.model = previous.model
         replacement.plan = previous.plan
+        replacement.planExplanation = previous.planExplanation
         replacement.reroutes.addAll(previous.reroutes)
         if (replacement.unifiedDiff == null) replacement.unifiedDiff = previous.unifiedDiff
         replacement.projectionVersion = previous.projectionVersion + 1
@@ -540,6 +542,7 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
                 val t = turns[turnId ?: return false] ?: return false
                 t.projectionVersion++
                 t.plan = p.a("plan").orEmpty().mapNotNull { s -> s.obj()?.let { (it.str("step").orEmpty()) to (it.str("status") ?: "pending") } }
+                t.planExplanation = p.str("explanation")
                 // the plan card sits where the plan first came
                 if (t.items[planKey(t.id)] == null) {
                     t.items[planKey(t.id)] = Item(planKey(t.id), PLAN_TYPE, JsonObject(emptyMap()))
@@ -1066,9 +1069,6 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
             }
             "subAgentActivity" -> {
                 val j = item.json
-                val promptInfo = listOfNotNull(j.str("model"), j.str("reasoningEffort"))
-                    .joinToString(" · ")
-                    .ifBlank { j.str("prompt").orEmpty() }
                 StructuredBlock.SubagentActivity(
                     id = call.id,
                     sequence = sequence,
@@ -1078,7 +1078,7 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
                     childConversationId = j.str("agentThreadId") ?: j.str("threadId") ?: j.str("childThreadId") ?: j.str("subAgentThreadId"),
                     role = j.str("agentPath") ?: j.str("agentNickname") ?: j.str("agentRole") ?: "子智能体",
                     agentType = j.str("kind") ?: j.str("agentRole") ?: "codex",
-                    taskPrompt = promptInfo,
+                    taskPrompt = j.str("prompt").orEmpty(),
                     resultSummary = j.str("result") ?: j.str("summary").orEmpty(),
                     durationMs = call.durationMs
                 )
@@ -1121,7 +1121,7 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
                     nativeEventId = item.id.ifBlank { null },
                     title = call.command,
                     steps = planSteps,
-                    markdownSummary = call.output
+                    markdownSummary = t.planExplanation.orEmpty()
                 )
             }
             else -> StructuredBlock.ToolExecution(
@@ -1389,12 +1389,27 @@ class CodexTranscript(var threadId: String = "", private val attachmentContext: 
                 command = j.str("query")?.ifBlank { null } ?: j.o("action").str("query") ?: j.o("action").str("url") ?: "网页搜索",
                 status = if (turnRunning && item.streaming) "RUNNING" else "SUCCESS", interactionType = "codex")
             "imageView" -> ToolCall(id = id, name = "view_image", toolType = ToolType.VIEW_FILE,
-                command = j.str("path")?.substringAfterLast('/') ?: "图片", status = "SUCCESS", interactionType = "codex")
+                command = j.str("path")?.substringAfterLast('/') ?: "图片", status = "SUCCESS", interactionType = "codex",
+                filePaths = listOfNotNull(j.str("path")?.takeIf(String::isNotBlank)))
             "imageGeneration" -> ToolCall(id = id, name = "image_generation", toolType = ToolType.GENERATE_IMAGE,
                 command = j.str("revisedPrompt") ?: "生成图片",
                 status = if (j.o("failure") != null) "FAILED" else status(j.str("status")),
                 output = j.str("savedPath").orEmpty(), interactionType = "codex")
-            "collabAgentToolCall", "subAgentActivity" -> ToolCall(id = id, name = "subagent", toolType = ToolType.UNKNOWN,
+            "subAgentActivity" -> {
+                val childId = j.str("agentThreadId")
+                val lifecycle = if (childId == null) j.str("kind") else t.items.values.lastOrNull {
+                    it.type == "subAgentActivity" && it.json.str("agentThreadId") == childId
+                }?.json?.str("kind") ?: j.str("kind")
+                val childStatus = when (lifecycle) {
+                    "started", "interacted" -> "RUNNING"
+                    "completed" -> "SUCCESS"
+                    "interrupted" -> "CANCELED"
+                    else -> "UNKNOWN"
+                }
+                ToolCall(id = id, name = "subagent", toolType = ToolType.UNKNOWN,
+                    command = j.str("agentPath").orEmpty(), status = childStatus, interactionType = "codex")
+            }
+            "collabAgentToolCall" -> ToolCall(id = id, name = "subagent", toolType = ToolType.UNKNOWN,
                 command = j.str("prompt")?.take(80) ?: j.str("agentPath") ?: "子智能体", status = status(j.str("status")),
                 interactionType = "codex")
             PLAN_TYPE -> {

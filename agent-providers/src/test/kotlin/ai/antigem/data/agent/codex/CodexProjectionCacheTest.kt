@@ -1,6 +1,8 @@
 package ai.antigem.data.agent.codex
 
 import ai.antigem.domain.model.MessageRole
+import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.StructuredBlock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
@@ -10,6 +12,16 @@ class CodexProjectionCacheTest {
     private fun obj(text: String) = Json.parseToJsonElement(text).jsonObject
     private fun replies(transcript: CodexTranscript, awaiting: Set<String> = emptySet()) =
         transcript.toChatMessages("chat", awaiting, null).filter { it.role == MessageRole.ASSISTANT }
+
+    @Test
+    fun completedStartItemDoesNotMeanTheChildCompleted() {
+        val transcript = CodexTranscript("chat")
+        transcript.loadHistory(listOf(obj("""{"id":"live","status":"inProgress","items":[]}""")), true)
+        transcript.apply("item/completed", obj("""{"turnId":"live","item":{"id":"spawn","type":"subAgentActivity","agentThreadId":"child","agentPath":"/root/beta_only","kind":"started","model":"gpt-6.2-sol","reasoningEffort":"low"}}"""))
+        val child = replies(transcript).flatMap { it.structuredBlocks }.filterIsInstance<StructuredBlock.SubagentActivity>().single()
+        assertEquals(ExecutionState.RUNNING, child.status)
+        assertEquals("", child.taskPrompt)
+    }
 
     @Test
     fun completedTurnReusedAcrossLiveDeltaAndInvalidatedByLateUpdate() {

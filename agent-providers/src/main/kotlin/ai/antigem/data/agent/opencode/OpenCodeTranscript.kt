@@ -11,6 +11,7 @@ import ai.antigem.domain.model.ChoiceQuestionnaire
 import ai.antigem.domain.model.ContextCompactionRecord
 import ai.antigem.domain.model.ContextWindowState
 import ai.antigem.domain.model.ExecutionState
+import ai.antigem.domain.model.FileDiffEntry
 import ai.antigem.domain.model.MessageRole
 import ai.antigem.domain.model.MetricSource
 import ai.antigem.domain.model.MetricValue
@@ -86,6 +87,8 @@ class OpenCodeTranscript(var sessionId: String = "", private val attachmentConte
         var streaming = false
         // tool
         var toolName: String = ""
+        var toolTitle: String? = null
+        var fileChanges: List<FileDiffEntry> = emptyList()
         var toolStatus: String = "RUNNING"
         var toolInput: JsonObject = JsonObject(emptyMap())
         var nativeChildId: String? = null
@@ -324,8 +327,10 @@ class OpenCodeTranscript(var sessionId: String = "", private val attachmentConte
                             val p = Part("tool:${co.str("id")}", Part.Kind.TOOL)
                             p.toolName = co.str("name").orEmpty()
                             val state = co.o("state")
+                            p.toolTitle = state.str("title")?.takeIf(String::isNotBlank)
                             state.o("input")?.let { p.toolInput = it }
                             p.nativeChildId = childIdFromMetadata(state.o("metadata"))
+                            fileChangesOf(state.o("metadata"), p.toolInput)?.let { p.fileChanges = it }
                             p.toolOutput = contentText(state.a("content"))
                             p.toolStatus = when (state.str("status")) {
                                 "completed" -> "SUCCESS"
@@ -526,6 +531,7 @@ class OpenCodeTranscript(var sessionId: String = "", private val attachmentConte
                 val key = "tool:$toolId"
                 val part = msg.parts.find { it.key == key } ?: Part(key, Part.Kind.TOOL).also { msg.parts.add(it) }
                 d.str("name")?.let { part.toolName = it }
+                d.str("title")?.takeIf(String::isNotBlank)?.let { part.toolTitle = it }
                 childIdFromMetadata(d.o("metadata"))?.let { part.nativeChildId = it }
                 when (type) {
                     "session.tool.input.started" -> { part.toolStatus = "RUNNING"; part.startedAt = System.currentTimeMillis() }
@@ -552,6 +558,7 @@ class OpenCodeTranscript(var sessionId: String = "", private val attachmentConte
                         part.endedAt = System.currentTimeMillis()
                     }
                 }
+                fileChangesOf(d.o("metadata"), part.toolInput)?.let { part.fileChanges = it }
             }
             "session.retry.scheduled" -> {
                 // "attempt" is the attempt about to run: attempt 2 is the first retry
@@ -974,7 +981,26 @@ class OpenCodeTranscript(var sessionId: String = "", private val attachmentConte
     }
 
     private fun childIdFromMetadata(metadata: JsonObject?): String? =
-        (metadata.str("sessionID") ?: metadata.str("sessionId"))?.takeIf { it.isNotBlank() }
+        (metadata.str("sessionID") ?: metadata.str("sessionId") ?: metadata.o("metadata").str("sessionID"))
+            ?.takeIf(String::isNotBlank)
+
+    private fun fileChangesOf(metadata: JsonObject?, input: JsonObject): List<FileDiffEntry>? {
+        val files = metadata.a("files") ?: metadata.o("metadata").a("files") ?: return null
+        val target = input.str("path")
+        return files.mapNotNull { element ->
+            val file = element.obj() ?: return@mapNotNull null
+            val path = file.str("file")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val patch = file.str("patch") ?: return@mapNotNull null
+            val resolvedPath = target?.takeIf { !path.startsWith('/') && it.endsWith("/$path") } ?: path
+            FileDiffEntry(path = resolvedPath, changeType = when (file.str("status")) {
+                "added" -> "add"
+                "deleted" -> "delete"
+                "modified" -> "modify"
+                else -> file.str("status").orEmpty()
+            }, addedLines = file.long("additions")?.takeIf { it in 0..Int.MAX_VALUE }?.toInt(),
+                removedLines = file.long("deletions")?.takeIf { it in 0..Int.MAX_VALUE }?.toInt(), diffPreview = patch)
+        }
+    }
 
     private fun structuredBlockForTool(step: Msg, p: Part, call: ToolCall, form: Form?, sequence: Int): StructuredBlock {
         val ts = p.startedAt ?: step.created
@@ -1022,6 +1048,10 @@ class OpenCodeTranscript(var sessionId: String = "", private val attachmentConte
                 taskPrompt = p.toolInput.str("description") ?: p.toolInput.str("prompt").orEmpty(),
                 resultSummary = p.toolOutput.take(240),
                 durationMs = call.durationMs
+            )
+            p.fileChanges.isNotEmpty() -> StructuredBlock.FileDiff(
+                id = call.id, sequence = sequence, timestampMs = ts, status = execState,
+                nativeEventId = p.key, entries = p.fileChanges, summary = call.actionTitle.orEmpty()
             )
             else -> StructuredBlock.ToolExecution(
                 id = call.id,
@@ -1221,6 +1251,12 @@ class OpenCodeTranscript(var sessionId: String = "", private val attachmentConte
             p.toolError?.takeIf { it.isNotBlank() && !p.toolOutput.contains(it) }?.let { if (isNotEmpty()) append("\n"); append(it) }
             if (isEmpty() && p.toolName.equals("todowrite", true)) append(todoChecklist(p.toolInput))
         }
+        val type = toolTypeFor(p.toolName)
+        val path = if (type == ToolType.VIEW_FILE || type == ToolType.EDIT_FILE) {
+            listOf("filePath", "file_path", "path").firstNotNullOfOrNull { p.toolInput.str(it)?.takeIf(String::isNotBlank) }
+        } else null
+        val line = if (p.toolName == "read") (p.toolInput["offset"] as? JsonPrimitive)
+            ?.takeUnless { it.isString }?.longOrNull?.takeIf { it > 0 } else null
         return ToolCall(
             id = safeId(p.key.removePrefix("tool:")),
             name = p.toolName.ifBlank { "tool" },
@@ -1232,9 +1268,10 @@ class OpenCodeTranscript(var sessionId: String = "", private val attachmentConte
             durationMs = p.startedAt?.let { s -> p.endedAt?.let { e -> (e - s).coerceAtLeast(0) } },
             interactionType = "opencode",
             inputRaw = p.toolInput.toString(),
-            filePaths = if (toolTypeFor(p.toolName) in setOf(ToolType.VIEW_FILE, ToolType.EDIT_FILE)) {
-                listOfNotNull(listOf("filePath", "file_path", "path").firstNotNullOfOrNull { p.toolInput.str(it)?.takeIf { value -> value.isNotBlank() } })
-            } else emptyList()
+            filePaths = listOfNotNull(path),
+            fileLineNumbers = if (path != null && line != null) mapOf(path to line) else emptyMap(),
+            actionTitle = p.toolTitle?.takeUnless { it == p.toolName }
+                ?: p.toolInput.str("description")?.takeIf(String::isNotBlank)
         )
     }
 
