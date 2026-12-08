@@ -160,14 +160,9 @@ The settings row badge displays `<N> skills · <M> plugins`. Tapping it opens th
 ---
 
 ## 8. Terminal & Shell (`TERMINAL`)
-*Subtitle: "SSH configuration, local tools, and styling"*
-- **Menu Row Status**: The row in the main settings menu displays **"SSH"** when SSH mode or remote server mode is active, and **"Local"** otherwise.
-- **Use Terminal via SSH**: Switch toggle to route all terminal sessions over direct SSH.
-- **Mode Badge**: **Local Mode** (*"Built-in chroot rootfs environment"*) or **SSH Mode** (*"Direct SSH to Termux sshd without local rootfs"*). (When remote server mode is active, the description displays *"Runs on your remote server over SSH"*).
-- **SSH Connection Fields** (when SSH is active): **SSH Host**, **Port**, **User**, and **Password**.
-- **SSH Buttons**:
-  - **Test SSH Connection**: Live connection test reporting *"✓ SSH connection successful!"* or failure details.
-  - **Save SSH Settings**: Saves credentials and displays *"✓ SSH settings saved successfully!"*.
+- **Menu Row Status**: Displays **SSH** when terminal SSH or remote server mode is active, and **Local** otherwise.
+- **Terminal connection**: Choose local or SSH execution for terminal tabs. In SSH mode, use **SSH connection settings** to open the shared runtime/server settings. **Test SSH Connection** in this panel checks the saved login.
+- **Remote Server Mode**: Uses the SSH credentials configured in **Servers & Connectivity**; the terminal does not maintain separate credentials.
 - **Embedded Linux Rootfs Card**:
   - Title: **Embedded Linux Rootfs**.
   - Status: Shows **"Installed and ready"** (with green badge **Installed ✓**) or **"Not installed (>30MB download)"** (with amber badge **Not Installed**).

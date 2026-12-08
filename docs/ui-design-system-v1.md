@@ -624,7 +624,7 @@ FeedbackControlsPreview 与 AgentExecutionPreview 提供浅色、深色和交互
 
 #### 安装与更新面板（已确认）
 
-CLI、Linux 运行环境、应用更新及工具链共用任务面板视觉与布局契约：上方为实际对象标识、名称及必要版本/架构信息，中间为当前阶段、实际进度与可获得的传输数据，下方为可执行的主次操作。使用 DsGroupedCard、DsProgress / DsIndeterminateTrack / DsActivityIndicator、DsActionPair 与公共日志面板；阶段变化保持进度与操作区域布局稳定。日志默认折叠，用户展开后保留其选择。取消、后台运行、重试、安装及完成操作仅在实际任务支持时展示，离开页面不改变既有任务生命周期。以 FullScreenLocalToolsInstaller、LocalToolsInstallDialog、AppUpdateDialog 及各 CLI/运行环境安装入口为迁移对象；先复用已有实现，缺失的跨业务展示能力集中补齐，不合并独立安装业务。
+CLI、Linux 运行环境、应用更新及工具链共用任务面板视觉与布局契约：上方为实际对象标识、名称及必要版本/架构信息，中间为当前阶段、实际进度与可获得的传输数据，下方为可执行的主次操作。使用 DsGroupedCard、DsProgress / DsIndeterminateTrack / DsActivityIndicator、DsActionPair 与公共日志面板；阶段变化保持进度与操作区域布局稳定。日志默认折叠，用户展开后保留其选择。取消、后台运行、重试、安装及完成操作仅在实际任务支持时展示，离开页面不改变既有任务生命周期。以 FullScreenLocalToolsInstaller、AppUpdateDialog 及各 CLI/运行环境安装入口为迁移对象；先复用已有实现，缺失的跨业务展示能力集中补齐，不合并独立安装业务。
 
 #### 服务管理与账号卡片（已确认）
 

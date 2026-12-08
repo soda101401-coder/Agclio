@@ -87,13 +87,8 @@ Under **Settings → Terminal & Shell**, you can configure whether the shell exe
 
 ### A. Terminal Execution Mode:
 - **Local Mode** (*"Built-in chroot rootfs environment"*): Shell commands execute directly on your device.
-- **Use Terminal via SSH** (*"Direct SSH to Termux sshd without local rootfs"*):
-  - Toggle switch to route the terminal over network SSH.
-  - Fields: **SSH Host**, **Port** (e.g. `8022`), **User**, and **Password**.
-  - **Test SSH Connection**: Runs a test handshake and displays status (*"✓ SSH connection successful!"* or error details).
-  - **Save SSH Settings**: Saves credentials and displays *"✓ SSH settings saved successfully!"*.
-- **Remote Server Mode**: If Remote Server mode is turned on in **Settings → Servers & Connectivity**, the card title changes to **Terminal on the remote server** (*"Runs on your remote server over SSH"*), displaying note:
-  > *"Remote server mode is on: the terminal and shell runs use the SSH login from Settings > Servers (<user>@<host>:<port>). Nothing to set here."*
+- **SSH**: Choose SSH in Terminal & Shell, then open **SSH connection settings**. It takes you to the shared runtime/server settings, where you edit the host, port, user and authentication. Return to Terminal & Shell to **test the SSH connection**.
+- **Remote Server Mode**: Terminal sessions use the SSH login from **Settings → Servers & Connectivity**. Do not enter a second set of credentials in Terminal & Shell.
 
 ### B. Embedded Linux Rootfs (Local Tools):
 - **Status Indicator**:
