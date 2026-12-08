@@ -14,6 +14,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.rememberSettingsOperation
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -22,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 /** Explicit inventory of one server/location. Never start a CLI just to open settings. */
 @Composable
@@ -33,7 +33,8 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
     var directory by remember { mutableStateOf("") }
     var manager by remember { mutableStateOf<OpenCodePtyManager?>(null) }
     var entries by remember { mutableStateOf<List<OpenCodePtyInfo>?>(null) }
-    var loading by remember { mutableStateOf(false) }
+    val pageOperation = rememberSettingsOperation()
+    val loading by pageOperation.busy
     var error by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<OpenCodePtyInfo?>(null) }
     var renaming by remember { mutableStateOf<OpenCodePtyInfo?>(null) }
@@ -48,17 +49,14 @@ internal fun OpenCodeNativePtyPanel(client: OpenCodeBridgeClient) {
     }
 
     fun operation(action: suspend () -> Unit) {
-        if (loading) return
-        loading = true
-        error = false
-        scope.launch {
+        pageOperation.launch(scope, onStart = { error = false }) {
             try { action() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
                 error = true
                 manager = null
                 entries = null
-            } finally { loading = false }
+            }
         }
     }
 

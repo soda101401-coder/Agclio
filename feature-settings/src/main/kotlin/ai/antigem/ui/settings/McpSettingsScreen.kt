@@ -22,7 +22,6 @@ import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsAction
 import ai.antigem.ui.designsystem.DsActionGroup
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import ai.antigem.ui.designsystem.DsButtonKind
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsDisclosureHeader
@@ -1094,7 +1093,8 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
     val browser = androidx.compose.ui.platform.LocalUriHandler.current
     var attempt by remember(server.name) { mutableStateOf<ai.antigem.data.remote.services.AgyMcpService.OAuthAttempt?>(null) }
     var code by remember(server.name) { mutableStateOf("") }
-    var busy by remember(server.name) { mutableStateOf(false) }
+    val pageOperation = rememberSettingsOperation(server.name)
+    val busy by pageOperation.busy
     var error by remember(server.name) { mutableStateOf<String?>(null) }
     if (server.hasAuthToken) Text("原生服务报告已授权", style = AntiGemDesign.typography.rowSubtitle)
     if (server.needsPluginSignIn) {
@@ -1102,16 +1102,13 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
     }
     if (server.oauthAvailable && !server.needsPluginSignIn && attempt == null) {
         DsButton(text = "浏览器授权", kind = DsButtonKind.SECONDARY, modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = {
-            if (busy) return@DsButton
-            busy = true; error = null
-            scope.launch {
+            pageOperation.launch(scope, onStart = { error = null }) {
                 try {
                     val challenge = service.prepareOAuth(server.name).getOrThrow()
                     attempt = challenge
                     browser.openUri(challenge.authUrl)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                 catch (_: Exception) { attempt = null; error = "无法打开原生授权，请刷新服务器。" }
-                finally { busy = false }
             }
         })
     }
@@ -1126,12 +1123,10 @@ private fun HubMcpOAuthPanel(server: ai.antigem.domain.model.McpServerState, ref
             DsAction("提交", {
                 if (!busy && code.isNotBlank()) {
                     val submitted = code
-                    code = ""; attempt = null; busy = true; error = null
-                    scope.launch {
+                    pageOperation.launch(scope, onStart = { code = ""; attempt = null; error = null }) {
                         try { service.completeOAuth(challenge, submitted).getOrThrow(); refresh() }
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { error = "授权未获确认，请刷新状态后重新授权。" }
-                        finally { busy = false }
                     }
                 }
             }, DsButtonKind.PRIMARY, enabled = !busy && code.isNotBlank())

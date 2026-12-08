@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun usesNativeAgySettings(): Boolean {
@@ -45,7 +44,8 @@ internal fun AgyNativeConfigScreen(
         val scope = rememberCoroutineScope()
         var snapshot by remember { mutableStateOf<AgyNativeConfigSnapshot?>(null) }
         var draft by remember { mutableStateOf("") }
-        var busy by remember { mutableStateOf(false) }
+        val pageOperation = rememberSettingsOperation()
+        val busy by pageOperation.busy
         var error by remember { mutableStateOf<String?>(null) }
         var saved by remember { mutableStateOf(false) }
         var confirmSave by remember { mutableStateOf(false) }
@@ -60,13 +60,9 @@ internal fun AgyNativeConfigScreen(
         var expandedServer by remember(snapshot) { mutableStateOf<String?>(null) }
 
         fun perform(save: Boolean) {
-            if (busy) return
             val before = snapshot
             val text = draft
-            busy = true
-            error = null
-            saved = false
-            scope.launch {
+            pageOperation.launch(scope, onStart = { error = null; saved = false }) {
                 try {
                     val result = if (save) manager.save(checkNotNull(before), text, targetRuntimeId)
                         else if (targetRuntimeId != null) manager.inspectForRuntime(target, targetRuntimeId)
@@ -78,7 +74,7 @@ internal fun AgyNativeConfigScreen(
                     throw cancelled
                 } catch (failure: Exception) {
                     error = failure.message ?: "无法处理原生配置。"
-                } finally { busy = false }
+                }
             }
         }
         LaunchedEffect(Unit) { perform(false) }
@@ -233,14 +229,12 @@ internal fun AgyNativeConfigScreen(
                 val before = snapshot
                 selectedField = null
                 if (!busy && before != null && draft == before.text) {
-                    busy = true; saved = false; error = null
-                    scope.launch {
+                    pageOperation.launch(scope, onStart = { saved = false; error = null }) {
                         try {
                             val after = manager.patch(before, field.path, value, targetRuntimeId)
                             snapshot = after; draft = after.text; saved = true
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (failure: Exception) { error = failure.message ?: "无法修改原生字段。" }
-                        finally { busy = false }
                     }
                 }
             })
@@ -260,15 +254,12 @@ internal fun AgyNativeConfigScreen(
                     val excerpt = importExcerpt
                     val capturedScope = importScope
                     importSnapshot = null
-                    busy = true
-                    error = null
-                    scope.launch {
+                    pageOperation.launch(scope, onStart = { error = null }) {
                         try {
                             val created = importer.importExcerpt(original, excerpt, capturedScope)
                             importNotice = if (created) "已复制到公共${if (original.target.workspace == null) "全局" else "项目"}记忆" else "已有相同内容或已编辑的原生副本，保留现有记忆"
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (failure: Exception) { error = failure.message ?: "原生知识导入失败。" }
-                        finally { busy = false }
                     }
                 },
                 content = {

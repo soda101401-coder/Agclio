@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class DnsAction { AUTO, MANUAL, ANDROID, TAKEOVER, RESTORE }
@@ -29,7 +28,8 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
     val context = LocalContext.current.applicationContext
     val states by LinuxEnvironmentManager.dnsStates.collectAsState()
     val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
+    val pageOperation = rememberSettingsOperation()
+    val busy by pageOperation.busy
     var error by remember { mutableStateOf<String?>(null) }
     var action by remember { mutableStateOf<DnsAction?>(null) }
     var manual by remember { mutableStateOf("") }
@@ -40,16 +40,11 @@ internal fun IndependentLinuxNetworkSettings(cardBg: Color, selected: LinuxTermi
         catch (failure: Exception) { error = failure.message.orEmpty() }
     }
     fun apply(block: suspend () -> Unit) {
-        if (busy) return
         val target = selected
-        busy = true
-        error = null
-        report = null
-        scope.launch {
+        pageOperation.launch(scope, onStart = { error = null; report = null }) {
             try { block() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { error = target.title + ": " + failure.message.orEmpty() }
-            finally { busy = false }
         }
     }
     val state = states[selected]

@@ -4,6 +4,7 @@ import ai.antigem.data.agent.codex.CodexChatBackend
 import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.designsystem.*
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.rememberSettingsOperation
 import ai.antigem.ui.settings.SettingsDesign
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -16,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /** This manages the currently selected Codex host, not an independent cloud relay. */
 @Composable
@@ -25,7 +25,8 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
     var status by remember { mutableStateOf<CodexChatBackend.NativeRemoteStatus?>(null) }
     var devices by remember { mutableStateOf<List<CodexChatBackend.NativeRemoteClient>?>(null) }
     var pairing by remember { mutableStateOf<CodexChatBackend.NativeRemotePairing?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    val pageOperation = rememberSettingsOperation()
+    val busy by pageOperation.busy
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeTone by remember { mutableStateOf(DsStatusTone.DANGER) }
     var enableConfirmation by remember { mutableStateOf<Boolean?>(null) }
@@ -54,10 +55,8 @@ internal fun CodexRemoteControlPage(backend: CodexChatBackend) {
         }
     }
     fun operation(block: suspend () -> Unit) {
-        if (busy) return
-        busy = true
-        scope.launch {
-            try { notice = null; noticeTone = DsStatusTone.DANGER; block() } finally { busy = false }
+        pageOperation.launch(scope) {
+            notice = null; noticeTone = DsStatusTone.DANGER; block()
         }
     }
     LaunchedEffect(backend) { operation { refresh() } }

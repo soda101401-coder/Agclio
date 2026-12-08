@@ -469,7 +469,8 @@ private fun NativeGlobalContextRuntimePage(
     var target by remember { mutableStateOf(NativeGlobalContextTarget.CODEX) }
     val nativeEntries = remember(entries) { entries.filter { it.enabled && it.nativeOnly && it.text.isNotBlank() } }
     var preview by remember(target, nativeEntries) { mutableStateOf<NativeGlobalContextPublisher.Preview?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    val pageOperation = rememberSettingsOperation()
+    val busy by pageOperation.busy
     var message by remember(target) { mutableStateOf<String?>(null) }
     var messageTone by remember(target) { mutableStateOf(DsStatusTone.NEUTRAL) }
     var confirm by remember(target, nativeEntries) { mutableStateOf(false) }
@@ -487,15 +488,10 @@ private fun NativeGlobalContextRuntimePage(
         }
     }
     fun inspect(remove: Boolean) {
-        if (busy) return
-        busy = true
-        preview = null
-        message = null
-        scope.launch {
+        pageOperation.launch(scope, onStart = { preview = null; message = null }) {
             try { preview = publisher.preview(target, remove, expectedRuntimeId = runtimeId) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: Exception) { messageTone = DsStatusTone.DANGER; message = failure.message ?: "读取失败。" }
-            finally { busy = false }
         }
     }
     Column(Modifier.fillMaxSize().bouncyVerticalScroll(rememberScrollState()).navigationBarsPadding().padding(AntiGemDesign.spacing.screenHorizontal),
@@ -561,8 +557,7 @@ private fun NativeGlobalContextRuntimePage(
             confirm = false
             val p = preview
             if (!busy && p?.changed == true) {
-                busy = true
-                scope.launch {
+                pageOperation.launch(scope) {
                     try {
                         val result = publisher.publish(p)
                         preview = null
@@ -575,7 +570,7 @@ private fun NativeGlobalContextRuntimePage(
                         messageTone = DsStatusTone.DANGER
                         message = failure.message ?: "同步失败，请重新预览。"
                         revision++
-                    } finally { busy = false }
+                    }
                 }
             }
         })

@@ -22,7 +22,6 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private data class BackgroundTarget(val distro: LinuxTerminalRuntime?, val policy: LinuxExecPolicy) {
@@ -36,7 +35,8 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     val scope = rememberCoroutineScope()
     val snapshot by RuntimeHostClient.snapshot.collectAsState()
     val connected by RuntimeHostClient.connected.collectAsState()
-    var busy by remember { mutableStateOf(false) }
+    val pageOperation = rememberSettingsOperation()
+    val busy by pageOperation.busy
     var showGuide by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var target by remember { mutableStateOf<BackgroundTarget?>(null) }
@@ -61,14 +61,10 @@ internal fun RuntimeHostSettings(cardBg: Color) {
     }
 
     fun control(block: () -> Unit) {
-        if (busy) return
-        busy = true
-        error = null
-        scope.launch {
+        pageOperation.launch(scope, onStart = { error = null }) {
             try { withContext(Dispatchers.IO) { block() } }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { error = failure.message.orEmpty() }
-            finally { busy = false }
         }
     }
     LaunchedEffect(Unit) {

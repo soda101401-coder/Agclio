@@ -2,6 +2,11 @@ package ai.antigem.ui.settings
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -27,6 +32,48 @@ class SettingsOperationTest {
         assertFalse(operation.busy.value)
         operation.run { calls++ }
         assertEquals(2, calls)
+    }
+
+    @Test
+    fun launchReservesImmediatelyAndSharesGateWithSuspendOperation() = runBlocking {
+        val operation = SettingsOperation()
+        val release = CompletableDeferred<Unit>()
+        var starts = 0
+        var calls = 0
+        coroutineScope {
+            operation.launch(this, onStart = { starts++ }) {
+                calls++
+                release.await()
+            }
+            assertTrue(operation.busy.value)
+            operation.launch(this, onStart = { starts++ }) { calls++ }
+            operation.run { calls++ }
+            assertEquals(1, starts)
+            release.complete(Unit)
+        }
+        assertEquals(1, calls)
+        assertFalse(operation.busy.value)
+    }
+
+    @Test
+    fun launchReleasesReservationWhenScopeIsAlreadyCancelled() = runBlocking {
+        val operation = SettingsOperation()
+        val cancelledScope = CoroutineScope(coroutineContext + Job()).also { it.cancel() }
+        operation.launch(cancelledScope) { error("cancelled scope must not execute") }
+        yield()
+        assertFalse(operation.busy.value)
+        operation.run { assertTrue(operation.busy.value) }
+        assertFalse(operation.busy.value)
+    }
+
+    @Test
+    fun launchReleasesReservationIfPreparationFails() = runBlocking {
+        val operation = SettingsOperation()
+        val result = runCatching {
+            operation.launch(this, onStart = { error("prepare failure") }) { error("must not execute") }
+        }
+        assertTrue(result.isFailure)
+        assertFalse(operation.busy.value)
     }
 
     @Test

@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: String, enabled: Boolean) {
@@ -21,7 +20,8 @@ internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: S
     val reader = remember(context) { AgyNativeMcpCache(context) }
     val scope = rememberCoroutineScope()
     var cache by remember(snapshot, server) { mutableStateOf<AgyCachedMcpDefinitions?>(null) }
-    var busy by remember(snapshot, server) { mutableStateOf(false) }
+    val pageOperation = rememberSettingsOperation(snapshot, server)
+    val busy by pageOperation.busy
     var error by remember(snapshot, server) { mutableStateOf<String?>(null) }
     var detail by remember(snapshot, server) { mutableStateOf<AgyCachedMcpTool?>(null) }
     var instructions by remember(snapshot, server) { mutableStateOf(false) }
@@ -29,12 +29,10 @@ internal fun AgyNativeMcpCachePanel(snapshot: AgyNativeConfigSnapshot, server: S
     DsSettingsGroup(1) {
         DsSettingsRow(title = "读取原生工具定义",
             icon = DsRoundedIcons.Refresh, enabled = enabled && !busy, onClick = {
-                busy = true; error = null; cache = null
-                scope.launch {
+                pageOperation.launch(scope, onStart = { error = null; cache = null }) {
                     try { cache = reader.read(snapshot, server) }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (failure: Exception) { error = failure.message ?: "无法读取工具缓存。" }
-                    finally { busy = false }
                 }
             })
     }
@@ -157,16 +155,14 @@ internal fun AgyNativeMcpCliPanel(snapshot: AgyNativeConfigSnapshot, enabled: Bo
     val manager = remember(context) { AgyNativePluginManager(context) }
     val scope = rememberCoroutineScope()
     var open by remember(snapshot.runtimeId) { mutableStateOf(false) }
-    var loading by remember(snapshot.runtimeId) { mutableStateOf(false) }
+    val pageOperation = rememberSettingsOperation(snapshot.runtimeId)
+    val loading by pageOperation.busy
     var output by remember(snapshot.runtimeId) { mutableStateOf<String?>(null) }
     var error by remember(snapshot.runtimeId) { mutableStateOf<String?>(null) }
     var server by remember(snapshot.runtimeId) { mutableStateOf("") }
     fun read(change: Boolean? = null) {
-        if (loading) return
-        loading = true
-        error = null
         val name = server.trim()
-        scope.launch {
+        pageOperation.launch(scope, onStart = { error = null }) {
             try {
                 output = if (change == null) manager.inspectMcp(snapshot.runtimeId)
                     else manager.setMcpEnabled(snapshot.runtimeId, name, change)
@@ -175,7 +171,7 @@ internal fun AgyNativeMcpCliPanel(snapshot: AgyNativeConfigSnapshot, enabled: Bo
             catch (failure: Exception) {
                 error = failure.message ?: "AGY MCP 原生命令失败。"
                 if (change != null) onChanged()
-            } finally { loading = false }
+            }
         }
     }
     DsSettingsGroup(1) {

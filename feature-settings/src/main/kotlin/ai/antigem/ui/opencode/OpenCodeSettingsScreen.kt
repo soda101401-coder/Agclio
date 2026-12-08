@@ -22,6 +22,7 @@ import ai.antigem.ui.designsystem.SettingsRowList
 
 import ai.antigem.core.resources.R
 import ai.antigem.ui.settings.SettingsContentCard
+import ai.antigem.ui.settings.rememberSettingsOperation
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -782,16 +783,14 @@ private fun OpenCodeDefaultShellPanel(client: ai.antigem.data.agent.opencode.Ope
         mutableStateOf<ai.antigem.data.agent.opencode.OpenCodeBridgeClient.McpLocation?>(null)
     }
     var settings by remember(client, runtime.id) { mutableStateOf<OpenCodeShellSettings?>(null) }
-    var busy by remember(client, runtime.id) { mutableStateOf(false) }
+    val pageOperation = rememberSettingsOperation(client, runtime.id)
+    val busy by pageOperation.busy
     var failure by remember(client, runtime.id) { mutableStateOf<String?>(null) }
 
     fun runSelection(value: String?, change: Boolean) {
-        if (busy) return
         val previous = location
         val previousSettings = settings
-        busy = true
-        failure = null
-        scope.launch {
+        pageOperation.launch(scope, onStart = { failure = null }) {
             try {
                 val target = client.mcpLocation(null)
                 if (target.isNative && !target.isNativeConnected) error("请先启动当前环境的 OpenCode 服务。")
@@ -819,7 +818,7 @@ private fun OpenCodeDefaultShellPanel(client: ai.antigem.data.agent.opencode.Ope
                 settings = null
                 failure = if (change) "无法确认 Shell 修改结果，请刷新：${error.message.orEmpty()}"
                     else error.message ?: "当前 OpenCode 版本未提供可读取的 Shell 设置。"
-            } finally { busy = false }
+            }
         }
     }
 

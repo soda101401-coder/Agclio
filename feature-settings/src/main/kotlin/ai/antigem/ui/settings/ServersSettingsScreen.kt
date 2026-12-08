@@ -1483,7 +1483,8 @@ internal fun AgyHubOwnerControls() {
     }
     val state = statuses[currentRuntime.id] ?: LocalServerManager.AgyHubPreviewStatus(runtimeId = currentRuntime.id)
     val available = LocalServerManager.agyHubSelectionAvailable(context)
-    var busy by remember(currentRuntime.id) { mutableStateOf(false) }
+    val pageOperation = rememberSettingsOperation(currentRuntime.id)
+    val busy by pageOperation.busy
     var action by remember(currentRuntime.id) { mutableStateOf<String?>(null) }
     var error by remember(currentRuntime.id) { mutableStateOf<String?>(null) }
     val phase = when (state.phase) {
@@ -1554,16 +1555,14 @@ internal fun AgyHubOwnerControls() {
                     ai.antigem.data.remote.AgyAccounts.busyForRuntime(currentRuntime.id)) {
                     error = "AGY 仍有运行任务，请先停止任务。"
                 } else {
-                    busy = true
-                    error = null
-                    scope.launch {
+                    pageOperation.launch(scope, onStart = { error = null }) {
                         try {
                             if (requested == "stop") LocalServerManager.stopSelectedAgyHub(currentRuntime.id)
                             else LocalServerManager.restartSelectedAgyHub(context, currentRuntime)
                         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                         catch (failure: Exception) {
                             error = failure.message?.take(200) ?: "Hub 操作未确认"
-                        } finally { busy = false }
+                        }
                     }
                 }
             })
