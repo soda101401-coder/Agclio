@@ -20,6 +20,7 @@ import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.AgentCoalescingTask
 import ai.antigem.data.agent.mergeAgentConversations
 import ai.antigem.data.agent.AgentCliJobObserver
+import ai.antigem.data.agent.HistoryReadTracker
 import ai.antigem.data.agent.claude.BridgeStartup
 import ai.antigem.data.agent.acp.AcpElicitationForm
 import ai.antigem.data.agent.opencode.a
@@ -596,7 +597,7 @@ class CodexChatBackend(
         limitsJob?.cancel(); limitsJob = null
         messagePublisher.cancel()
         historyRefreshQueue.cancel()
-        lastHistoryRead.clear()
+        historyReads.clear()
         detach()
         _conversations.value = emptyList()
         _login.value = null
@@ -1123,52 +1124,27 @@ class CodexChatBackend(
         }
     }
 
-    private val historyLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
-    private val lastHistoryRead = java.util.concurrent.ConcurrentHashMap<String, Pair<RustCodexRuntime.Binding, Long>>()
+    private val historyReads = HistoryReadTracker<RustCodexRuntime.Binding?>(::historyKey, { a, b -> a === b })
 
-    private suspend fun refreshThreadsPeriodically() = kotlinx.coroutines.coroutineScope {
-        if (!client.usesRustRuntime()) {
-            refreshThreads()
-            return@coroutineScope
-        }
+    private suspend fun refreshThreadsPeriodically() {
+        if (!client.usesRustRuntime()) return refreshThreads()
         val selected = ai.antigem.data.local.RuntimeEnvironments.current(application).id
         val focused = store.currentConversation.value?.takeIf { isFocusedNativeChat(it) }?.id?.let(::nativeRuntimeId)
-        val runningOwners = _conversations.value.asSequence().filter { it.isRunning }
-            .mapNotNull { nativeRuntimeId(it.id) }.toSet()
-        val now = android.os.SystemClock.elapsedRealtimeNanos()
-        RustCodexRuntime.activeBindings(application).forEach { binding ->
-            val id = binding.runtime.id
-            val previous = lastHistoryRead[id]
-            val interval = if (id == selected || id == focused || id in runningOwners) 60_000_000_000L else 300_000_000_000L
-            if (previous == null || previous.first !== binding || now - previous.second >= interval) launch { refreshThreads(binding) }
-        }
-        Unit
+        val active = setOf(selected, focused) + _conversations.value.filter { it.isRunning }.mapNotNull { nativeRuntimeId(it.id) }
+        historyReads.refreshAll(RustCodexRuntime.activeBindings(application), ::refreshThreads) { it?.runtime?.id in active }
     }
 
     private fun historyKey(binding: RustCodexRuntime.Binding?) =
         binding?.runtime?.id ?: "remote:" + AuthPreferences.currentBridgeHttpUrl
 
-    suspend fun refreshThreads() = kotlinx.coroutines.coroutineScope {
-        val bindings = if (client.usesRustRuntime()) RustCodexRuntime.activeBindings(application) else listOf(null)
-        bindings.forEach { binding -> launch { refreshThreads(binding) } }
-        Unit
-    }
+    suspend fun refreshThreads() = historyReads.refreshAll(
+        if (client.usesRustRuntime()) RustCodexRuntime.activeBindings(application) else listOf(null), ::refreshThreads,
+    )
 
-    private suspend fun refreshThreads(binding: RustCodexRuntime.Binding?) {
-        val requestedAt = android.os.SystemClock.elapsedRealtimeNanos()
-        val lock = historyLocks.computeIfAbsent(historyKey(binding)) { kotlinx.coroutines.sync.Mutex() }
-        lock.lock()
-        try {
-            if (binding != null) {
-                if (!RustCodexRuntime.isActiveBinding(application, binding)) return
-                val previous = lastHistoryRead[binding.runtime.id]
-                if (previous != null && previous.first === binding && previous.second >= requestedAt) return
-            }
-            readThreads(binding, android.os.SystemClock.elapsedRealtimeNanos())
-        } finally {
-            lock.unlock()
-        }
-    }
+    private suspend fun refreshThreads(binding: RustCodexRuntime.Binding?) = historyReads.refresh(
+        binding, { binding == null || RustCodexRuntime.isActiveBinding(application, binding) },
+        { startedAt -> readThreads(binding, startedAt) },
+    )
 
     private suspend fun readThreads(binding: RustCodexRuntime.Binding?, startedAt: Long) {
         val base = listOf("cli", "vscode", "exec", "appServer")
@@ -1205,8 +1181,7 @@ class CodexChatBackend(
                     if (old.archived) !archiveComplete else !normalComplete)
             }
             publishConversations(retained + scoped)
-            if (binding != null) lastHistoryRead[binding.runtime.id] =
-                binding to startedAt
+            if (binding != null) historyReads.record(binding, startedAt)
         }
     }
 

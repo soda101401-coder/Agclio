@@ -1,12 +1,16 @@
 package ai.antigem.data.agent
 
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Coalesce catalog invalidations per environment, keeping the latest instance.
  * All queue state is confined to the backend's serialized worker.
@@ -55,4 +59,40 @@ internal class HistoryRefreshQueue<T>(
             old.forEach { it.cancel() }
         }
     }
+}
+
+/** Shared read cadence and per-owner serialization; adapters still validate and publish native history. */
+internal class HistoryReadTracker<T>(
+    private val keyOf: (T) -> String,
+    private val sameOwner: (T, T) -> Boolean,
+    private val clock: () -> Long = android.os.SystemClock::elapsedRealtimeNanos,
+) {
+    private val locks = ConcurrentHashMap<String, Mutex>()
+    private val lastRead = ConcurrentHashMap<String, Pair<T, Long>>()
+
+    fun isDue(target: T, active: Boolean, now: Long): Boolean {
+        val previous = lastRead[keyOf(target)]
+        val interval = if (active) 60_000_000_000L else 300_000_000_000L
+        return previous == null || !sameOwner(previous.first, target) || now - previous.second >= interval
+    }
+
+    suspend fun refreshAll(targets: Iterable<T>, refresh: suspend (T) -> Unit, active: ((T) -> Boolean)? = null) = coroutineScope {
+        val now = clock()
+        targets.forEach { if (active == null || isDue(it, active(it), now)) launch { refresh(it) } }
+        Unit
+    }
+
+    suspend fun refresh(target: T, valid: suspend () -> Boolean, read: suspend (Long) -> Unit) {
+        val requestedAt = clock()
+        val key = keyOf(target)
+        locks.computeIfAbsent(key) { Mutex() }.withLock {
+            if (!valid()) return@withLock
+            val previous = lastRead[key]
+            if (previous != null && sameOwner(previous.first, target) && previous.second >= requestedAt) return@withLock
+            read(clock())
+        }
+    }
+
+    fun record(target: T, startedAt: Long) { lastRead[keyOf(target)] = target to startedAt }
+    fun clear() = lastRead.clear()
 }

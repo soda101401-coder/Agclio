@@ -4,6 +4,7 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HistoryRefreshQueueTest {
@@ -48,5 +49,51 @@ class HistoryRefreshQueueTest {
                 scope.cancel()
             }
         }
+    }
+
+    @Test
+    fun historyReadsKeepOwnerCadenceAndOnlyRecordPublishedHistory() = runBlocking {
+        var now = 1L
+        val tracker = HistoryReadTracker<String>({ it.substringBefore(':') }, { a, b -> a == b }, { now })
+        assertTrue(tracker.isDue("A:1", true, now))
+        tracker.refresh("A:1", { false }) { error("invalid owner was read") }
+        assertTrue(tracker.isDue("A:1", true, now))
+        tracker.refresh("A:1", { true }) { /* failed or unpublished native read */ }
+        assertTrue(tracker.isDue("A:1", true, now))
+        tracker.refresh("A:1", { true }) { tracker.record("A:1", it) }
+        assertFalse(tracker.isDue("A:1", true, now))
+        assertTrue(tracker.isDue("A:2", false, now))
+        assertTrue(tracker.isDue("B:1", false, now))
+        now += 60_000_000_000L
+        assertTrue(tracker.isDue("A:1", true, now))
+        assertFalse(tracker.isDue("A:1", false, now))
+        now += 240_000_000_000L
+        assertTrue(tracker.isDue("A:1", false, now))
+        tracker.clear()
+        assertTrue(tracker.isDue("A:1", false, 1L))
+    }
+
+    @Test
+    fun historyReadsCoalesceRequestsQueuedBeforeSameOwnerRead() = runBlocking {
+        var now = 1L
+        val tracker = HistoryReadTracker<String>({ it.substringBefore(':') }, { a, b -> a == b }, { now })
+        val release = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        val blocker = launch(start = CoroutineStart.UNDISPATCHED) {
+            tracker.refresh("A:1", { true }) {
+                started.complete(Unit)
+                release.await()
+            }
+        }
+        started.await()
+        now = 2L
+        val first = launch(start = CoroutineStart.UNDISPATCHED) {
+            tracker.refresh("A:1", { true }) { tracker.record("A:1", it) }
+        }
+        val second = launch(start = CoroutineStart.UNDISPATCHED) {
+            tracker.refresh("A:1", { true }) { error("duplicate read") }
+        }
+        release.complete(Unit)
+        joinAll(blocker, first, second)
     }
 }
