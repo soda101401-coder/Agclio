@@ -29,6 +29,7 @@ import ai.antigem.data.local.RuntimeEnvironments
 import ai.antigem.data.local.RuntimeEnvironmentHealth
 import ai.antigem.data.local.LocalServerStatus
 import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.preferences.DeveloperDebugPrefs
 import ai.antigem.data.remote.RemoteServerManager
 import ai.antigem.data.ssh.SshSessionFactory
 import ai.antigem.theme.AppColors
@@ -644,10 +645,12 @@ internal fun ServersSubScreen(
             }
         }
         DsSectionHeader(stringResource(R.string.linux_settings_connection_group))
+        LaunchedEffect(context) { DeveloperDebugPrefs.ensureInit(context) }
+        val devDebug by DeveloperDebugPrefs.enabled.collectAsState()
         val pages = buildList {
             if (!remote && phoneChroot) add(RuntimePage.UBUNTU)
             add(RuntimePage.CONNECTION)
-            if (remote || phoneLinux == null) add(RuntimePage.PATHS)
+            if (remote || (phoneLinux == null && devDebug)) add(RuntimePage.PATHS)
             if (remote) add(RuntimePage.SSH)
             if (remote && !tunnel) add(RuntimePage.PROXY)
             if (remote) add(RuntimePage.FORWARDS)
@@ -680,8 +683,22 @@ internal fun ServersSubScreen(
                     onClick = { profileName = loadedProfile?.takeIf { it.first == remote }?.second.orEmpty(); profileWithSecrets = false; showSaveProfile = true })
             }
         }
-        FeatureGuideRow(title = stringResource(R.string.agclio_ui_runtime_guide),
-            subtitle = stringResource(R.string.linux_guide_runtime_subtitle), onClick = { showGuide = true })
+        DsSettingsGroup(1, containerColor = cardBg) {
+            DsSettingsRow(
+                title = "开发者调试",
+                subtitle = "开启后显示内核探针、套接字、原生进程清单与路径覆盖等调试项",
+                icon = DsRoundedIcons.Code,
+                trailing = {
+                    SettingsSwitch(devDebug, onCheckedChange = {
+                        DeveloperDebugPrefs.setEnabled(context, it)
+                    })
+                }
+            )
+        }
+        if (devDebug) {
+            FeatureGuideRow(title = stringResource(R.string.agclio_ui_runtime_guide),
+                subtitle = stringResource(R.string.linux_guide_runtime_subtitle), onClick = { showGuide = true })
+        }
         if (canFactoryReset) DsSettingsGroup(1, containerColor = cardBg) {
             DsSettingsRow(stringResource(R.string.agclio_ui_factory_reset),
                 destructive = true, enabled = !applying, showChevron = true, onClick = { showFactoryReset = true })
