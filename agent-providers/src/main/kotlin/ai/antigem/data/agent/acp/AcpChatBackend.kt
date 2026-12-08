@@ -832,14 +832,24 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
         selection.isNotEmpty() && it.isAbsolute && it.isDirectory && it.canExecute()
     }
 
-    data class Discovery(val providers: List<AcpProvider>, val registryAvailable: Boolean)
+    data class Discovery(
+        val providers: List<AcpProvider>,
+        val registryAvailable: Boolean,
+        val catalog: List<AcpCatalogEntry> = emptyList(),
+    )
 
     suspend fun discover(): Discovery = withContext(Dispatchers.IO) {
         val runtime = RuntimeEnvironments.current(app)
         executionUnavailable(runtime)?.let { error(it) }
-        val registry = runCatching { AcpRegistry.fetch() }.getOrNull()
+        val rawRegistry = runCatching { AcpRegistry.fetchRaw() }.getOrNull()
+        val catalog = rawRegistry?.let { runCatching { AcpRegistry.parseCatalog(it) }.getOrNull() }.orEmpty()
+        val registryLocal = catalog.flatMap { entry ->
+            entry.localCommands.map { cmd -> AcpProvider("", entry.name, cmd, registryId = entry.id) }
+        }
         val known = AgentKind.entries.mapNotNull { AcpPreferences.builtIn(it) }
-        val found = (known + registry.orEmpty()).mapNotNull { provider ->
+        val presets = AcpRegistry.builtInCliPresets()
+        val candidates = (known + registryLocal + presets).distinctBy { it.command }
+        val found = candidates.mapNotNull { provider ->
             currentCoroutineContext().ensureActive()
             val selected = cliRuntime(runtime, provider.directory)
             if (!selected.supportsStdio) return@mapNotNull null
@@ -857,7 +867,7 @@ class AcpChatBackend private constructor(private val app: Application) : AgentCh
                 usesAgyAccount = provider.usesManagedAgyAccount,
             )
         }.distinctBy { it.command }
-        Discovery(found, registry != null)
+        Discovery(found, rawRegistry != null, catalog)
     }
 
     /** Authenticates the official CLI in the selected runtime, independently of Hub and Go. */

@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.antigem.data.agent.acp.AcpCatalogEntry
 import ai.antigem.data.agent.acp.AcpChatBackend
 import ai.antigem.data.agent.acp.AcpPreferences
 import ai.antigem.data.agent.acp.AcpProvider
@@ -114,9 +116,9 @@ internal fun AgentTransportModeSection(agent: AgentKind) {
     val options = buildList {
         add("" to "原生")
         if (builtIn != null) add("acp" to "ACP")
-        if (agent != AgentKind.AGY) providers.firstOrNull {
-            it.id == "custom" && it.enabled && !it.usesAgyAccount
-        }?.let { add(it.id to it.name) }
+        if (agent != AgentKind.AGY) providers.filter {
+            it.enabled && !it.usesAgyAccount
+        }.take(2).forEach { add(it.id to it.name) }
     }
     if (options.size <= 1) return
 
@@ -197,6 +199,8 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     var editing by remember { mutableStateOf<AcpProvider?>(null) }
     var deleting by remember { mutableStateOf<AcpProvider?>(null) }
     var discovered by remember { mutableStateOf<List<AcpProvider>>(emptyList()) }
+    var catalog by remember { mutableStateOf<List<AcpCatalogEntry>>(emptyList()) }
+    var showCatalog by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
 
@@ -212,6 +216,16 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 status = failure.message ?: "ACP 检测失败"
             } finally {
                 checking = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!checking && discovered.isEmpty()) {
+            runCatching {
+                val result = backend.discover()
+                discovered = result.providers
+                catalog = result.catalog
             }
         }
     }
@@ -271,9 +285,9 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                     val options = buildList {
                         add("" to "原生")
                         if (builtIn != null) add("acp" to "ACP")
-                        if (agent != AgentKind.AGY) providers.firstOrNull {
-                            it.id == "custom" && it.enabled && !it.usesAgyAccount
-                        }?.let { add(it.id to it.name) }
+                        if (agent != AgentKind.AGY) providers.filter {
+                            it.enabled && !it.usesAgyAccount
+                        }.take(2).forEach { add(it.id to it.name) }
                     }
 
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
@@ -397,7 +411,7 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DsButton(
-                    text = if (checking) "检测中…" else "发现已安装 Agent",
+                    text = if (checking) "扫描中…" else "重新扫描本机",
                     kind = DsButtonKind.SECONDARY,
                     minHeight = 36.dp,
                     modifier = Modifier.weight(1f),
@@ -408,19 +422,31 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                             check {
                                 val result = backend.discover()
                                 discovered = result.providers
-                                val source = if (result.registryAvailable) "" else "（官方目录暂不可用）"
-                                "找到 ${discovered.size} 个本地启动项$source"
+                                catalog = result.catalog
+                                val source = if (result.registryAvailable) "" else "（离线预设）"
+                                "检测到 ${discovered.size} 个本机 ACP CLI$source"
                             }
                         }
                     }
                 )
                 DsButton(
-                    text = "ACP 官方目录",
+                    text = if (showCatalog) "收起官方目录" else "官方目录 (${catalog.size})",
                     kind = DsButtonKind.SECONDARY,
                     minHeight = 36.dp,
                     modifier = Modifier.weight(1f),
-                    leadingIcon = DsRoundedIcons.External,
-                    onClick = { runCatching { uriHandler.openUri("https://agentclientprotocol.com") } }
+                    onClick = {
+                        if (catalog.isEmpty() && !checking) {
+                            check {
+                                val result = backend.discover()
+                                discovered = result.providers
+                                catalog = result.catalog
+                                showCatalog = true
+                                if (result.registryAvailable) "已加载官方目录（${catalog.size} 个）" else "官方目录暂不可用"
+                            }
+                        } else {
+                            showCatalog = !showCatalog
+                        }
+                    }
                 )
             }
 
@@ -437,17 +463,69 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 found.id == "agy" || found.usesAgyAccount || providers.any { it.command == found.command }
             }
             if (newCandidates.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 DsHairlineDivider()
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "已检测到本机 CLI（一键添加）",
+                    style = AntiGemDesign.typography.sectionTitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
                 newCandidates.forEachIndexed { idx, candidate ->
                     if (idx > 0) DsHairlineDivider()
                     ai.antigem.ui.designsystem.DsSettingsRow(
                         title = candidate.name,
-                        subtitle = candidate.command.first(),
-                        trailingText = "添加",
-                        showChevron = true,
-                        onClick = { editing = candidate.copy(id = AcpPreferences.newId()) }
+                        subtitle = candidate.command.joinToString(" "),
+                        trailingText = "一键添加",
+                        showChevron = false,
+                        onClick = {
+                            val saved = candidate.copy(id = AcpPreferences.newId(), enabled = true)
+                            preferences.save(saved)
+                            check {
+                                val result = backend.probe(saved)
+                                val auth = result.authState ?: if (result.offersLogin) "需登录" else "已就绪"
+                                listOfNotNull("已添加 ${saved.name}", result.version, "ACP v${result.protocol}", auth).joinToString(" · ")
+                            }
+                        }
                     )
+                }
+            }
+
+            if (showCatalog && catalog.isNotEmpty()) {
+                val catalogCandidates = catalog.filterNot { entry ->
+                    entry.id == "agy" || providers.any { it.registryId == entry.id }
+                }
+                if (catalogCandidates.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    DsHairlineDivider()
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "ACP 官方目录（支持 npx / uvx 按需启动）",
+                        style = AntiGemDesign.typography.sectionTitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    catalogCandidates.forEachIndexed { idx, entry ->
+                        val cmd = entry.localCommands.firstOrNull() ?: entry.packageCommand ?: return@forEachIndexed
+                        if (idx > 0) DsHairlineDivider()
+                        ai.antigem.ui.designsystem.DsSettingsRow(
+                            title = entry.name,
+                            subtitle = cmd.joinToString(" "),
+                            trailingText = "添加",
+                            showChevron = false,
+                            onClick = {
+                                val saved = AcpProvider(
+                                    id = AcpPreferences.newId(),
+                                    name = entry.name,
+                                    command = cmd,
+                                    registryId = entry.id,
+                                )
+                                preferences.save(saved)
+                                status = "已添加 ${entry.name}，点击“验证连接”可立即测试握手"
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -466,15 +544,18 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
     }
 
     editing?.let { custom ->
-        var name by remember { mutableStateOf(custom.name) }
-        var executable by remember { mutableStateOf(custom.command.firstOrNull().orEmpty()) }
-        var arguments by remember { mutableStateOf(custom.command.drop(1).joinToString("\n")) }
-        var directory by remember { mutableStateOf(custom.directory) }
-        var environment by remember { mutableStateOf(custom.environment.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
-        var mcp by remember { mutableStateOf(custom.mcpServers.takeIf { it.isNotEmpty() }?.toString().orEmpty()) }
+        var name by remember(custom.id) { mutableStateOf(custom.name) }
+        var commandLine by remember(custom.id) { mutableStateOf(formatAcpCommandLine(custom.command)) }
+        var directory by remember(custom.id) { mutableStateOf(custom.directory) }
+        var environment by remember(custom.id) { mutableStateOf(custom.environment.entries.joinToString("\n") { "${it.key}=${it.value}" }) }
+        var mcp by remember(custom.id) { mutableStateOf(custom.mcpServers.takeIf { it.isNotEmpty() }?.toString().orEmpty()) }
+        var showAdvanced by remember(custom.id) {
+            mutableStateOf(custom.directory.isNotBlank() || custom.environment.isNotEmpty() || custom.mcpServers.isNotEmpty())
+        }
+        val parsedCommand = remember(commandLine) { parseAcpCommandLine(commandLine) }
         val servers = if (mcp.isBlank()) JsonArray(emptyList()) else runCatching { Json.parseToJsonElement(mcp) as? JsonArray }.getOrNull()
         val lines = environment.lineSequence().filter(String::isNotBlank).toList()
-        val valid = servers != null && servers.all { it is JsonObject } && name.isNotBlank() && executable.isNotBlank() &&
+        val valid = servers != null && servers.all { it is JsonObject } && name.isNotBlank() && parsedCommand.isNotEmpty() &&
             (directory.isBlank() || directory.startsWith("/")) &&
             lines.all { it.substringBefore('=').matches(Regex("[A-Za-z_][A-Za-z0-9_]*")) && '=' in it }
         DsConfirmDialog(
@@ -484,15 +565,14 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
             confirmEnabled = valid,
             onDismiss = { editing = null },
             onConfirm = {
-                val command = listOf(executable.trim()) + arguments.lines().filter(String::isNotBlank)
                 val overrides = lines.associate { it.substringBefore('=') to it.substringAfter('=') }
                 preferences.save(
                     custom.copy(
                         name = name.trim(),
-                        command = command,
+                        command = parsedCommand,
                         directory = directory.trim(),
                         environment = overrides,
-                        usesAgyAccount = custom.usesAgyAccount && command == custom.command && overrides == custom.environment,
+                        usesAgyAccount = custom.usesAgyAccount && parsedCommand == custom.command && overrides == custom.environment,
                         mcpServers = servers ?: JsonArray(emptyList()),
                     )
                 )
@@ -503,12 +583,33 @@ internal fun AcpSettings(enabled: Set<AgentKind>, showBuiltInModes: Boolean = tr
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                DsTextField(value = name, onValueChange = { name = it }, label = "名称", modifier = Modifier.fillMaxWidth(), placeholder = "例如 my-agent", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-                DsTextField(value = executable, onValueChange = { executable = it }, label = "可执行程序", modifier = Modifier.fillMaxWidth(), placeholder = "例如 npx 或 /usr/bin/my-agent", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-                DsTextField(value = arguments, onValueChange = { arguments = it }, label = "启动参数，每行一个", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "每行一个参数，例如 --stdio", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-                DsTextField(value = directory, onValueChange = { directory = it }, label = "工作目录（可选）", modifier = Modifier.fillMaxWidth(), placeholder = "例如 /sdcard/Projects", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-                DsTextField(value = environment, onValueChange = { environment = it }, label = "环境变量，每行 NAME=value", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "NAME=value", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
-                DsTextField(value = mcp, onValueChange = { mcp = it }, label = "MCP servers（ACP JSON 数组，可选）", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "例如 [{\"name\":\"fs\",\"command\":\"...\"}]", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+                DsTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = "名称",
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "例如 Gemini CLI",
+                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                )
+                DsTextField(
+                    value = commandLine,
+                    onValueChange = { commandLine = it },
+                    label = "启动命令（自动拆参数）",
+                    singleLine = false,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "例如 gemini --acp 或 npx -y @kilocode/cli acp",
+                    colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor())
+                )
+                DsButton(
+                    text = if (showAdvanced) "收起高级选项" else "高级选项（工作目录 / 环境变量 / MCP）",
+                    kind = DsButtonKind.TEXT,
+                    onClick = { showAdvanced = !showAdvanced }
+                )
+                if (showAdvanced) {
+                    DsTextField(value = directory, onValueChange = { directory = it }, label = "工作目录（可选）", modifier = Modifier.fillMaxWidth(), placeholder = "例如 /sdcard/Projects", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+                    DsTextField(value = environment, onValueChange = { environment = it }, label = "环境变量，每行 NAME=value", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "NAME=value", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+                    DsTextField(value = mcp, onValueChange = { mcp = it }, label = "MCP servers（ACP JSON 数组，可选）", singleLine = false, modifier = Modifier.fillMaxWidth(), placeholder = "例如 [{\"name\":\"fs\",\"command\":\"...\"}]", colors = ai.antigem.ui.designsystem.dsTextFieldColors(ai.antigem.ui.designsystem.dsGroupedCardColor()))
+                }
             }
         }
     }
@@ -553,4 +654,44 @@ fun AgyAcpPermissionControl() {
         onDismiss = { confirmEnable = false },
         onConfirm = { confirmEnable = false; apply(true) }
     )
+}
+
+
+private fun formatAcpCommandLine(command: List<String>): String =
+    command.joinToString(" ") { arg ->
+        if (arg.any { it.isWhitespace() || it == '"' || it == '\'' }) {
+            "\"${arg.replace("\"", "\\\"")}\""
+        } else arg
+    }
+
+private fun parseAcpCommandLine(input: String): List<String> {
+    val result = mutableListOf<String>()
+    val current = StringBuilder()
+    var quote: Char? = null
+    var escape = false
+    for (ch in input) {
+        if (escape) {
+            current.append(ch)
+            escape = false
+            continue
+        }
+        if (ch == '\\' && quote != '\'') {
+            escape = true
+            continue
+        }
+        if (quote != null) {
+            if (ch == quote) quote = null else current.append(ch)
+            continue
+        }
+        when {
+            ch == '"' || ch == '\'' -> quote = ch
+            ch.isWhitespace() -> if (current.isNotEmpty()) {
+                result += current.toString()
+                current.setLength(0)
+            }
+            else -> current.append(ch)
+        }
+    }
+    if (current.isNotEmpty()) result += current.toString()
+    return result
 }

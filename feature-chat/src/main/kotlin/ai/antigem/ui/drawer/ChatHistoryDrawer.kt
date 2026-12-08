@@ -705,7 +705,10 @@ fun ChatHistoryDrawer(
                         Modifier.fillMaxWidth().background(canvas).padding(top = 6.dp, bottom = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             if (teamsOnly) {
                                 DsIconButton(DsRoundedIcons.Back, stringResource(android.R.string.cancel), onClick = {
                                     if (selectedTeamId != null) selectedTeamId = null else teamsOnly = false

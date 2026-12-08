@@ -244,6 +244,9 @@ internal object LinuxGuestDnsFiles {
                     while (buffer.hasRemaining()) channel.write(buffer)
                     channel.force(true)
                 }
+                // FileChannel CREATE_NEW applies the Android process umask (often 0077),
+                // stripping group/other read bits before the post-write verification.
+                Files.setPosixFilePermissions(p.resolver, PosixFilePermissions.fromString(change.after.mode))
             } catch (failure: FileAlreadyExistsException) {
                 // No resolver bytes were written by this transaction. Do not
                 // strand a journal claiming a concurrent guest creation.

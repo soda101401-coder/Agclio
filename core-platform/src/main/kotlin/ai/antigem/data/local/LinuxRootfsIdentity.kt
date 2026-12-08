@@ -84,10 +84,13 @@ internal object LinuxRootfsIdentity {
                 catch (failure: Exception) {
                     return LinuxCompatibility.failureDetail("Guest entrypoint unreachable: $path", failure)
                 }
-            val elf = try { RuntimeElf.read(file) }
-                catch (failure: Exception) {
-                    return LinuxCompatibility.failureDetail("Guest entrypoint ELF: $path", failure)
-                } ?: return "Invalid guest ELF: " + path
+            val elf = try {
+                RuntimeElf.read(file) ?: shebangInterpreter(file)?.let { target ->
+                    RuntimeElf.read(readable(root, target))
+                }
+            } catch (failure: Exception) {
+                return LinuxCompatibility.failureDetail("Guest entrypoint ELF: $path", failure)
+            } ?: return "Invalid guest ELF: " + path
             if (elf.abi != "arm64-v8a") return "Guest ABI mismatch: " + path + " (" + elf.abi + ")"
             val interpreter = elf.interpreter ?: continue
             if (elf.libc != libc) return "Guest libc mismatch: " + path + " (" + elf.libc + ")"
@@ -105,5 +108,15 @@ internal object LinuxRootfsIdentity {
                 return "Invalid guest loader: " + interpreter
         }
         return null
+    }
+
+    /** Some minimal distros (e.g., Rocky Linux 10 coreutils-single) wrap /usr/bin/env in a #! script. */
+    private fun shebangInterpreter(file: File): String? {
+        val header = ByteArray(256)
+        val count = file.inputStream().use { it.read(header) }
+        if (count < 4 || header[0] != '#'.code.toByte() || header[1] != '!'.code.toByte()) return null
+        val firstLine = header.decodeToString(2, count).lineSequence().firstOrNull()?.trim() ?: return null
+        val interpreter = firstLine.substringBefore(' ').substringBefore('\t').trim()
+        return interpreter.takeIf { it.startsWith("/") && it.length > 1 }
     }
 }

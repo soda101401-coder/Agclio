@@ -197,14 +197,24 @@ internal fun ChatTopBar(
                         ai.antigem.domain.model.AgentKind.CLAUDE,
                     ).filter { it in enabledAgents }
                 }
+                val allAcpProviders by viewModel.acpProviders.collectAsState()
+                val enabledCustomAcp = remember(allAcpProviders) {
+                    allAcpProviders.filter { it.enabled && !it.usesAgyAccount }
+                }
+                val activeCustomAcp = remember(currentConv?.acpProvider, enabledCustomAcp) {
+                    val id = currentConv?.acpProvider?.takeIf { it.isNotBlank() } ?: return@remember null
+                    enabledCustomAcp.firstOrNull { it.id == id }
+                }
                 val activeKey = activeAgent.name
-                val activeAgentLabel = if (isPaseoChat && ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) == null) {
-                    "Paseo"
-                } else when (activeAgent) {
-                    ai.antigem.domain.model.AgentKind.AGY -> "AGY"
-                    ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
-                    ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
-                    ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
+                val activeAgentLabel = when {
+                    activeCustomAcp != null -> activeCustomAcp.name
+                    isPaseoChat && ai.antigem.data.agent.paseo.paseoAgentKind(currentConv?.paseoProvider) == null -> "Paseo"
+                    else -> when (activeAgent) {
+                        ai.antigem.domain.model.AgentKind.AGY -> "AGY"
+                        ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
+                        ai.antigem.domain.model.AgentKind.CODEX -> "Codex"
+                        ai.antigem.domain.model.AgentKind.CLAUDE -> "Claude"
+                    }
                 }
                 var showAgentDropdown by remember { mutableStateOf(false) }
                 var showWorkspaceDropdown by remember { mutableStateOf(false) }
@@ -221,13 +231,22 @@ internal fun ChatTopBar(
                 val currentWorkspacePath = currentConv?.workspaceUri?.removePrefix("file://")?.trimEnd('/').orEmpty()
 
                 val handlePickAgent: (ai.antigem.domain.model.AgentKind) -> Unit = { agent ->
-                    if (agent != activeAgent || isPaseoChat) {
+                    if (agent != activeAgent || isPaseoChat || activeCustomAcp != null) {
+                        if (isChatStarted || activeCustomAcp != null) {
+                            onSaveCurrentScroll()
+                            onClearConversationBackStack()
+                            if (!isPaseoChat) viewModel.startNewChat(agent)
+                        }
+                        onPickAgent(agent)
+                    }
+                }
+                val handlePickCustomAcp: (ai.antigem.data.agent.acp.AcpProvider) -> Unit = { provider ->
+                    if (provider.id != activeCustomAcp?.id) {
                         if (isChatStarted) {
                             onSaveCurrentScroll()
                             onClearConversationBackStack()
-                            if (!isPaseoChat) viewModel.startNewChat()
                         }
-                        onPickAgent(agent)
+                        viewModel.startNewAcpChat(provider)
                     }
                 }
 
@@ -311,6 +330,18 @@ internal fun ChatTopBar(
                         val widths = allocateAgentCapsuleWidths(available, minWidths, preferredWidths)
                         val widthsByAgent = agentOptions.mapIndexed { index, option -> option.value to widths[index] }.toMap()
                         Box(contentAlignment = Alignment.Center) {
+                        if (enabledCustomAcp.isNotEmpty()) {
+                            TopBarAgentDropdownPopover(
+                                expanded = showAgentDropdown,
+                                agents = orderedAgents,
+                                selectedAgent = activeAgent,
+                                onSelect = handlePickAgent,
+                                customAcpProviders = enabledCustomAcp,
+                                selectedCustomAcpId = activeCustomAcp?.id,
+                                onSelectCustomAcp = handlePickCustomAcp,
+                                onDismiss = { showAgentDropdown = false }
+                            )
+                        }
                         Surface(
                             shape = CircleShape,
                             color = topControlFill,
@@ -382,7 +413,9 @@ internal fun ChatTopBar(
                                                 },
                                                 onDoubleClick = if (longPressOpensModel && !canExpandCapsule) onOpenChatTelemetry else null,
                                                 onClick = {
-                                                    if (canExpandCapsule) {
+                                                    if (enabledCustomAcp.isNotEmpty()) {
+                                                        showAgentDropdown = true
+                                                    } else if (canExpandCapsule) {
                                                         capsuleExpanded = true
                                                     } else if (showStatusDot) {
                                                         statusMenuOpen = true
@@ -683,6 +716,9 @@ internal fun ChatTopBar(
                             agents = orderedAgents,
                             selectedAgent = activeAgent,
                             onSelect = handlePickAgent,
+                            customAcpProviders = enabledCustomAcp,
+                            selectedCustomAcpId = activeCustomAcp?.id,
+                            onSelectCustomAcp = handlePickCustomAcp,
                             onDismiss = { showAgentDropdown = false }
                         )
                     }
@@ -813,6 +849,9 @@ internal fun ChatTopBar(
                             agents = orderedAgents,
                             selectedAgent = activeAgent,
                             onSelect = handlePickAgent,
+                            customAcpProviders = enabledCustomAcp,
+                            selectedCustomAcpId = activeCustomAcp?.id,
+                            onSelectCustomAcp = handlePickCustomAcp,
                             onDismiss = { showAgentDropdown = false }
                         )
                     }
@@ -1002,11 +1041,14 @@ private fun TopBarAgentDropdownPopover(
     agents: List<ai.antigem.domain.model.AgentKind>,
     selectedAgent: ai.antigem.domain.model.AgentKind,
     onSelect: (ai.antigem.domain.model.AgentKind) -> Unit,
+    customAcpProviders: List<ai.antigem.data.agent.acp.AcpProvider> = emptyList(),
+    selectedCustomAcpId: String? = null,
+    onSelectCustomAcp: (ai.antigem.data.agent.acp.AcpProvider) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     TopBarDropdownPopup(expanded, onDismiss) { interactive, closeWithAction ->
         agents.forEach { agent ->
-            val isSelected = agent == selectedAgent
+            val isSelected = selectedCustomAcpId == null && agent == selectedAgent
             val label = when (agent) {
                 ai.antigem.domain.model.AgentKind.AGY -> "AGY"
                 ai.antigem.domain.model.AgentKind.OPENCODE -> "OpenCode"
@@ -1024,6 +1066,23 @@ private fun TopBarAgentDropdownPopover(
                         tone = ai.antigem.ui.components.BrandLogoTone.BrandColor)
                 }
             )
+        }
+        if (customAcpProviders.isNotEmpty()) {
+            ai.antigem.ui.designsystem.DsHairlineDivider(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+            customAcpProviders.forEach { provider ->
+                val isSelected = provider.id == selectedCustomAcpId
+                DsActionItem(
+                    text = { Text(provider.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    onClick = { closeWithAction { onSelectCustomAcp(provider) } },
+                    enabled = interactive,
+                    selected = isSelected,
+                    leadingIcon = {
+                        Icon(DsRoundedIcons.Hub, null, modifier = Modifier.size(DsRoundedIcons.popoverSize))
+                    }
+                )
+            }
         }
     }
 }

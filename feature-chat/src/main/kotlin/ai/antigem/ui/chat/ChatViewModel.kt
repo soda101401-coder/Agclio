@@ -856,6 +856,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application), a
     /** New chat with [agent] (e.g. `/clear` in a Claude chat), without changing the new-chat default. */
     fun startNewChat(agent: AgentKind) = startNewChat(agent, nativeOnly = false)
 
+    fun startNewAcpChat(provider: ai.antigem.data.agent.acp.AcpProvider) {
+        val hostAgent = enabledAgents.value.firstOrNull { it != AgentKind.AGY }
+            ?: newChatAgent.value.takeIf { it in enabledAgents.value }
+            ?: enabledAgents.value.firstOrNull()
+            ?: AgentKind.OPENCODE
+        startNewChat(hostAgent, nativeOnly = false, provider = provider)
+    }
+
     fun startCloudChat(projectId: String) {
         startNewChat(AgentKind.AGY, nativeOnly = true)
         agyBackend.setNewChatCloudProject(projectId)
