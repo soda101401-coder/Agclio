@@ -68,6 +68,8 @@ import ai.antigem.theme.AntiGemDesign
 import ai.antigem.ui.components.MarkdownDocViewerModal
 import ai.antigem.ui.designsystem.DsButton
 import ai.antigem.ui.designsystem.DsButtonKind
+import ai.antigem.ui.designsystem.DsHintBanner
+import ai.antigem.ui.designsystem.DsStatusTone
 import ai.antigem.ui.designsystem.DsCheckbox
 import ai.antigem.ui.designsystem.DsConfirmDialog
 import ai.antigem.ui.designsystem.DsHairlineDivider
@@ -299,6 +301,7 @@ fun FileExplorer(
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var deep by remember { mutableStateOf(false) }
+    var deepSearchError by remember { mutableStateOf<String?>(null) }
     var deepResults by remember { mutableStateOf<List<ExplorerEntry>?>(null) }
     var deepLoading by remember { mutableStateOf(false) }
     var deepTruncated by remember { mutableStateOf(false) }
@@ -418,6 +421,7 @@ fun FileExplorer(
         searchJob?.cancel()
         searchJob = null
         searchGeneration++
+        deepSearchError = null
         deepLoading = false
     }
 
@@ -838,7 +842,7 @@ fun FileExplorer(
                     searchSide == side && directory == path && needle == query.trim() &&
                     searching && deep && listingIsCurrent()) {
                     result.onSuccess { deepResults = it.first; deepTruncated = it.second }
-                        .onFailure { snack(it.message ?: context.getString(R.string.workspace_file_search_failed)) }
+                        .onFailure { deepSearchError = it.message?.takeIf { message -> message.isNotBlank() } ?: context.getString(R.string.workspace_file_search_failed) }
                 }
             } finally {
                 if (generation == searchGeneration) deepLoading = false
@@ -1200,8 +1204,15 @@ fun FileExplorer(
                         )
                     }
                 }
-                searching && deep && deepLoading && deepResults == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                searching && deep && deepLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     DsLoadingRow(label = stringResource(R.string.file_explorer_searching_all_subfolders_of, folderName.toString()))
+                }
+                searching && deep && deepSearchError != null -> Column(
+                    Modifier.fillMaxWidth().padding(AntiGemDesign.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(AntiGemDesign.spacing.sm)
+                ) {
+                    DsHintBanner(text = deepSearchError.orEmpty(), tone = DsStatusTone.DANGER)
+                    DsButton(text = stringResource(R.string.chat_screen_retry), onClick = { startDeepSearch() })
                 }
                 searching && visible.isEmpty() && query.isNotBlank() -> EmptyState(
                     DsRoundedIcons.SearchOff, "没有匹配项",

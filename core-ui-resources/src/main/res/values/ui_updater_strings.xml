@@ -8,4 +8,8 @@
     <string name="app_update_dialog_downloaded_launching_installer">"Downloaded! Launching installer..."</string>
     <string name="app_update_dialog_download_failed">"Download failed: %1$s"</string>
     <string name="app_update_dialog_install">Install</string>
+    <string name="app_update_dialog_ready_to_install">Download complete. Tap Install to continue.</string>
+    <string name="app_update_dialog_installer_opened">Opened the system installer.</string>
+    <string name="app_update_dialog_install_permission">Allow this app to install unknown apps, then return and tap Install.</string>
+    <string name="app_update_dialog_installer_failed">Could not open the system installer. The APK is saved; tap Install to try again.</string>
 </resources>

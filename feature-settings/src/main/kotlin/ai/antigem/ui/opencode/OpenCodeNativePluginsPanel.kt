@@ -29,12 +29,12 @@ internal fun OpenCodeNativePluginsPanel(backend: OpenCodeChatBackend) {
         .collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentRemoteMode)
     val endpoint by auth.agyBridgeHttpUrl.collectAsState(initial = ai.antigem.data.preferences.AuthPreferences.currentBridgeHttpUrl)
     key(backend, runtime.id, remote, endpoint) {
-        OpenCodeNativePluginsContent(backend)
+        OpenCodeNativePluginsContent(backend, canInstall = !remote)
     }
 }
 
 @Composable
-private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend) {
+private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend, canInstall: Boolean) {
     val project by IdeDaemonManager.activeProject.collectAsState()
     val revision by backend.nativePluginRevision.collectAsState()
     val scope = rememberCoroutineScope()
@@ -65,7 +65,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend) {
     SettingsContentCard {
         DsSectionHeader("OpenCode 原生插件", subtitle = inventory?.directory ?: "当前选中的工作区")
         DsActionGroup(actions = buildList {
-            add(DsAction("添加 npm 插件", { pluginSpec = ""; showAddPlugin = true }, DsButtonKind.SECONDARY,
+            if (canInstall) add(DsAction("添加 npm 插件", { pluginSpec = ""; showAddPlugin = true }, DsButtonKind.SECONDARY,
                 enabled = !busy && inventory != null, leadingIcon = DsRoundedIcons.Add))
             if (inventory?.canCheck == true) add(DsAction("检查更新", { scope.launch { pageOperation.run { reload(checkUpdates = true) } } },
                 DsButtonKind.TEXT, enabled = !busy))
@@ -127,7 +127,7 @@ private fun OpenCodeNativePluginsContent(backend: OpenCodeChatBackend) {
         Text("此处显示 OpenCode 自身加载的插件。共享 Skills 仍在下方管理。桌面 GUI 插件不会在 Android 执行。",
             style = AntiGemDesign.typography.rowSubtitle)
     }
-    if (showAddPlugin) {
+    if (canInstall && showAddPlugin) {
         val trimmed = pluginSpec.trim()
         val validSpec = trimmed.length in 1..214 &&
             trimmed.matches(Regex("^(@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*(@[A-Za-z0-9._^~-]+)?$"))

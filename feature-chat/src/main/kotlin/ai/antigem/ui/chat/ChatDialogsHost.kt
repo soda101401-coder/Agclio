@@ -305,6 +305,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
 
     // Local Tools Setup & Progress Dialog (unified with FullScreenLocalToolsInstaller)
     if (showLocalToolsInstallDialog) {
+        // ui-native: the existing full-screen installer needs its own edge-to-edge window and insets.
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { onDismissLocalToolsInstall() },
             properties = androidx.compose.ui.window.DialogProperties(
@@ -385,7 +386,7 @@ internal fun BoxScope.ChatUtilityDialogsHost(
                 onDismissAttachFromFiles()
                 viewModel.addExplorerFiles(picked)
             },
-            pickFilesLabel = "Attach",
+            pickFilesLabel = stringResource(R.string.main_ui_attach_files),
             showClipboard = false,
             onDismiss = { onDismissAttachFromFiles() }
         )

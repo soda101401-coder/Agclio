@@ -59,6 +59,7 @@ fun AppUpdateDialog(
     val updateManager = remember { AppUpdateManager(context) }
 
     var downloadState by remember { mutableStateOf<DownloadState>(DownloadState.Idle) }
+    var installRequest by remember { mutableStateOf<AppUpdateManager.ApkInstallRequest?>(null) }
 
     val primaryColor = DsRoundedIcons.foreground()
     val surfaceColor = dsGroupedCardColor()
@@ -273,8 +274,17 @@ fun AppUpdateDialog(
                     }
                     is DownloadState.Completed -> {
                         DsHintBanner(
-                            text = stringResource(R.string.app_update_dialog_downloaded_launching_installer),
-                            tone = DsStatusTone.SUCCESS
+                            text = stringResource(when (installRequest) {
+                                AppUpdateManager.ApkInstallRequest.LAUNCHED -> R.string.app_update_dialog_installer_opened
+                                AppUpdateManager.ApkInstallRequest.PERMISSION_REQUIRED -> R.string.app_update_dialog_install_permission
+                                AppUpdateManager.ApkInstallRequest.FAILED -> R.string.app_update_dialog_installer_failed
+                                null -> R.string.app_update_dialog_ready_to_install
+                            }),
+                            tone = when (installRequest) {
+                                AppUpdateManager.ApkInstallRequest.PERMISSION_REQUIRED -> DsStatusTone.WARNING
+                                AppUpdateManager.ApkInstallRequest.FAILED -> DsStatusTone.DANGER
+                                else -> DsStatusTone.SUCCESS
+                            }
                         )
                         Spacer(Modifier.height(AntiGemDesign.spacing.md))
                     }
@@ -298,7 +308,7 @@ fun AppUpdateDialog(
                 val runUpdate: () -> Unit = {
                     if (downloadState is DownloadState.Completed) {
                         val file = (downloadState as DownloadState.Completed).file
-                        updateManager.installApk(file)
+                        installRequest = updateManager.requestApkInstall(file)
                     } else if (downloadState !is DownloadState.Downloading) {
                         coroutineScope.launch {
                             downloadState = DownloadState.Downloading(0f, 0L, 0L)
@@ -307,7 +317,7 @@ fun AppUpdateDialog(
                             }
                             result.onSuccess { apkFile ->
                                 downloadState = DownloadState.Completed(apkFile)
-                                updateManager.installApk(apkFile)
+                                installRequest = updateManager.requestApkInstall(apkFile)
                             }.onFailure { err ->
                                 downloadState = DownloadState.Error(err.message ?: "未知错误")
                             }

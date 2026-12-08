@@ -142,4 +142,5 @@
     <string name="linux_executor_new_processes">Applies to new terminals, CLI processes and package operations in this distribution. Running processes are not changed.</string>
     <string name="linux_executor_auto_resolved">Selected for new launches: %1$s</string>
     <string name="linux_executor_format_incompatible">This environment uses a different executor filesystem format</string>
+    <string name="linux_independent_download_pending">Preparing or downloading image layer</string>
 </resources>

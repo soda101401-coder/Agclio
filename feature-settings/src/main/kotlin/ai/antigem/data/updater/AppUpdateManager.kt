@@ -404,7 +404,11 @@ class AppUpdateManager(private val context: Context) {
     /**
      * Launches the system Package Installer using FileProvider.
      */
-    fun installApk(apkFile: File): Boolean {
+    fun installApk(apkFile: File): Boolean = requestApkInstall(apkFile) == ApkInstallRequest.LAUNCHED
+
+    internal enum class ApkInstallRequest { LAUNCHED, PERMISSION_REQUIRED, FAILED }
+
+    internal fun requestApkInstall(apkFile: File): ApkInstallRequest {
         return try {
             val authority = "${context.packageName}.fileprovider"
             val apkUri = FileProvider.getUriForFile(context, authority, apkFile)
@@ -423,15 +427,15 @@ class AppUpdateManager(private val context: Context) {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     context.startActivity(manageIntent)
-                    return false
+                    return ApkInstallRequest.PERMISSION_REQUIRED
                 }
             }
 
             context.startActivity(intent)
-            true
+            ApkInstallRequest.LAUNCHED
         } catch (e: Exception) {
             Log.e(TAG, "Failed to launch package installer: ${e.message}", e)
-            false
+            ApkInstallRequest.FAILED
         }
     }
 }

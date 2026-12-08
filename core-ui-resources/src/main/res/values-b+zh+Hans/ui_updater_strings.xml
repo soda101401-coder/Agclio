@@ -8,4 +8,8 @@
     <string name="app_update_dialog_downloaded_launching_installer">"已下载！正在启动安装程序…"</string>
     <string name="app_update_dialog_download_failed">"下载失败：%1$s"</string>
     <string name="app_update_dialog_install">安装</string>
+    <string name="app_update_dialog_ready_to_install">已下载，点击安装继续。</string>
+    <string name="app_update_dialog_installer_opened">已打开系统安装程序。</string>
+    <string name="app_update_dialog_install_permission">请允许此应用安装未知应用，再返回点击安装。</string>
+    <string name="app_update_dialog_installer_failed">无法打开系统安装程序。安装包已保留，可再次点击安装。</string>
 </resources>

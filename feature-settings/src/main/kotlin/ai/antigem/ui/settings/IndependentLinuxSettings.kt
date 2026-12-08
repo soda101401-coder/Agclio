@@ -136,7 +136,8 @@ internal fun IndependentLinuxSettings(
 private fun linuxInstallLabel(status: LinuxInstallStatus?, fallback: String): String =
     when (status?.phase) {
         LinuxInstallPhase.DOWNLOADING -> listOfNotNull(
-            stringResource(R.string.linux_independent_downloading, status.percent), status.detail).joinToString(" · ")
+            if (status.percent > 0) stringResource(R.string.linux_independent_downloading, status.percent)
+            else stringResource(R.string.linux_independent_download_pending), status.detail).joinToString(" · ")
         LinuxInstallPhase.EXTRACTING -> stringResource(R.string.linux_independent_extracting)
         LinuxInstallPhase.VERIFYING -> stringResource(R.string.linux_maintenance_verifying)
         LinuxInstallPhase.MAINTAINING -> stringResource(R.string.linux_maintenance_working)
