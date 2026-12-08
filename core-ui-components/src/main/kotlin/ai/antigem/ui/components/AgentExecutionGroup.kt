@@ -66,7 +66,7 @@ internal fun executionStateLabel(state: ExecutionState): String = when (state) {
 
 internal fun executionStateIcon(state: ExecutionState): androidx.compose.ui.graphics.vector.ImageVector? = when (state) {
     ExecutionState.SUCCESS -> DsRoundedIcons.Check
-    ExecutionState.FAILED -> DsRoundedIcons.Warning
+    ExecutionState.FAILED -> DsRoundedIcons.ExecutionFailed
     ExecutionState.REJECTED, ExecutionState.CANCELED -> DsRoundedIcons.Close
     ExecutionState.TERMINATED -> DsRoundedIcons.Stop
     ExecutionState.QUEUED, ExecutionState.RUNNING,
